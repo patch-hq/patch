@@ -134,7 +134,7 @@ describe('ChatRoute — /loop command (02-host.md § Self-wake)', () => {
     renderChat();
     typeAndSend('/loop 5m');
 
-    expect(useUiStore.getState().errors[0]?.message).toContain('/loop');
+    expect(useUiStore.getState().errors[0]!.detail).toContain('/loop');
     expect(api.setLoop).not.toHaveBeenCalled();
   });
 

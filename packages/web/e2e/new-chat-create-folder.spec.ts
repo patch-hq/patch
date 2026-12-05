@@ -80,7 +80,7 @@ test('sending to a missing typed path does not send and points at Create', async
   const composer = page.getByTestId('composer-input');
   await composer.fill('hello');
   await composer.press('Enter');
-  await expect(page.locator('.toast .t-title')).toContainText('doesn’t exist yet');
+  await expect(page.locator('.toast .t-title')).toContainText('Folder not found');
   await expect(page.getByTestId('folder-create')).toBeVisible();
   if (SHOTS) await page.screenshot({ path: `${process.env['NF_SHOTS']}/4-send-blocked.png` });
   expect(posts).toBe(0);

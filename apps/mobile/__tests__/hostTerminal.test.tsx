@@ -25,6 +25,7 @@ import { useFolderStore } from '../src/stores/folderStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { lightColors } from '../src/lib/theme';
+import { toastText } from './helpers/errorTitle';
 
 const { wsMock, listSpy } = vi.hoisted(() => ({
   wsMock: { send: vi.fn(), safeSend: vi.fn() },
@@ -322,8 +323,8 @@ describe('Host terminal', () => {
       throw new Error('PatchWs: not connected');
     });
     fromPage(r, { type: 'data', data: 'x' });
-    expect(useUiStore.getState().errors.map((e) => e.message)).toEqual([
-      'terminal: PatchWs: not connected',
+    expect(useUiStore.getState().errors.map((e) => toastText(e))).toEqual([
+      'Send failed: PatchWs: not connected',
     ]);
   });
 
@@ -348,9 +349,9 @@ describe('Host terminal', () => {
     const { r } = openLive();
     fromPage(r, { type: 'error', message: 'Terminal is not defined' });
     fromPage(r, 'garbage');
-    expect(useUiStore.getState().errors.map((e) => e.message)).toEqual([
-      'terminal page: Terminal is not defined',
-      'terminal page sent something that is not JSON: garbage',
+    expect(useUiStore.getState().errors.map((e) => toastText(e))).toEqual([
+      'Terminal failed: Terminal is not defined',
+      'Terminal failed: terminal page sent something that is not JSON: garbage',
     ]);
   });
 

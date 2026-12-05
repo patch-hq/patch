@@ -21,6 +21,7 @@ import {
 import type { PendingAttachment } from '../stores/composerAttachmentStore';
 import { useUiStore } from '../stores/uiStore';
 import { fixed, fonts, radii, space, useTheme } from '../lib/theme';
+import { errorCopy } from '@patch/wire';
 
 /** What Done hands back: the annotated copy, ready to replace the original. */
 export interface AnnotatedImage {
@@ -52,7 +53,7 @@ export function ImageAnnotatorModal({
 
   const fail = React.useCallback((message: string): void => {
     setError(message);
-    useUiStore.getState().pushError(message);
+    useUiStore.getState().pushError(errorCopy.failed('annotate'), { detail: message });
   }, []);
 
   React.useEffect(() => {

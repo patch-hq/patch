@@ -76,7 +76,8 @@ describe('meeting speaker names (desktop shell)', () => {
     await startMeeting('c1');
     failed({ message: 'Accessibility is not allowed' });
     expect(pushError).toHaveBeenCalledWith(
-      expect.stringMatching(/Speaker names unavailable.*Accessibility/),
+      expect.objectContaining({ text: 'No speaker names' }),
+      expect.objectContaining({ detail: expect.stringMatching(/Accessibility/) }),
     );
     endMeeting('c1');
     expect(bridge.stopMeetingSpeakers).toHaveBeenCalled();
@@ -88,7 +89,10 @@ describe('meeting speaker names (desktop shell)', () => {
     pushError.mockClear();
     await startMeeting('c1');
     vi.advanceTimersByTime(NO_PARTICIPANTS_AFTER_MS);
-    expect(pushError).toHaveBeenCalledWith(expect.stringMatching(/no call participants found/));
+    expect(pushError).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'No speaker names' }),
+      expect.objectContaining({ detail: expect.stringMatching(/No call participants found/) }),
+    );
     endMeeting('c1');
 
     pushError.mockClear();

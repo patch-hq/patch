@@ -126,7 +126,7 @@ describe('ChatRoute — /model command (spec/04 § Model)', () => {
     renderChat(ws);
     typeAndSend('/model');
 
-    expect(useUiStore.getState().errors[0]?.message).toContain('/model');
+    expect(useUiStore.getState().errors[0]!.detail).toContain('/model');
     expect(ws.send).not.toHaveBeenCalled();
   });
 
@@ -136,7 +136,7 @@ describe('ChatRoute — /model command (spec/04 § Model)', () => {
     renderChat(ws);
     typeAndSend('/model gpt-nonexistent');
 
-    expect(useUiStore.getState().errors[0]?.message).toContain('gpt-nonexistent');
+    expect(useUiStore.getState().errors[0]!.detail).toContain('gpt-nonexistent');
     expect(ws.send).not.toHaveBeenCalled();
   });
 
@@ -146,7 +146,7 @@ describe('ChatRoute — /model command (spec/04 § Model)', () => {
     renderChat(ws);
     typeAndSend('/model 5.5');
 
-    expect(useUiStore.getState().errors[0]?.message).toContain('5.5');
+    expect(useUiStore.getState().errors[0]!.detail).toContain('5.5');
     expect(ws.send).not.toHaveBeenCalled();
   });
 

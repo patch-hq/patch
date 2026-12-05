@@ -22,6 +22,7 @@ import {
   parseHostWasOfflineLine,
   restartingVersion,
   type WireEvent,
+  errorCopy,
 } from '@patch/wire';
 import { loadCredential, decodeSurfaceClaims } from '../lib/credential.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -1005,7 +1006,7 @@ export class PatchWs {
     if (event.type === 'auth.expired') {
       // Transient — the credential aged out rather than being revoked. Show a
       // non-destructive notice; do NOT clear the credential or force re-pair.
-      useUiStore.getState().pushError(`session expired: ${event.reason}`);
+      useUiStore.getState().pushError(errorCopy.title('sessionExpired'), { detail: event.reason });
       return;
     }
     if (event.type === 'host.online') {
@@ -1133,7 +1134,9 @@ export class PatchWs {
       return;
     }
     if (event.type === 'chat.error' && event.error.code === 'claude_settings_invalid') {
-      useUiStore.getState().pushError(event.error.message);
+      useUiStore
+        .getState()
+        .pushError(errorCopy.title('claudeSettingsInvalid'), { detail: event.error.message });
       return;
     }
     if (event.type === 'claude_settings.list' || event.type === 'claude_settings.updated') {
@@ -1163,13 +1166,9 @@ export class PatchWs {
       // The answer to this window's own Copy: only the window the user is in writes the clipboard.
       if (event.text !== '' && document.hasFocus()) {
         navigator.clipboard.writeText(event.text).catch((err: unknown) => {
-          useUiStore
-            .getState()
-            .pushError(
-              'Couldn’t copy from the browser',
-              undefined,
-              err instanceof Error ? err.message : String(err),
-            );
+          useUiStore.getState().pushError(errorCopy.failed('copy'), {
+            detail: err instanceof Error ? err.message : String(err),
+          });
         });
       }
       return;
@@ -1264,7 +1263,9 @@ export class PatchWs {
             ...(event.priority ? { priority: event.priority } : {}),
           });
         } catch (err) {
-          useUiStore.getState().pushError(err instanceof Error ? err.message : String(err));
+          useUiStore.getState().pushError(errorCopy.title('pushFailed'), {
+            detail: err instanceof Error ? err.message : String(err),
+          });
         }
         return;
       }
@@ -1472,7 +1473,11 @@ export class PatchWs {
     // looked like it had done nothing at all. Surfaced as the same toast every
     // other host refusal in Settings uses (mirrors mobile's hostRefusalStore).
     if (event.type === 'chat.error' && event.chatId === 'pending-spawn') {
-      useUiStore.getState().pushError(event.error.message);
+      const refused = errorCopy.fromCode(
+        { code: event.error.code, message: event.error.message },
+        'host',
+      );
+      useUiStore.getState().pushError(refused.title, { detail: refused.detail });
     }
     // spec/12 § Guaranteed input delivery — retire the pending mark on any
     // outgoing input this event confirms was received (ack / queued / running /

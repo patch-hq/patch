@@ -16,7 +16,6 @@
 
 import { AppState } from 'react-native';
 import { store, CHAT_LIST_KEY } from './credential';
-import { useUiStore } from '../stores/uiStore';
 import type { ChatListRow } from '../stores/types';
 
 /**
@@ -37,7 +36,7 @@ export function loadCachedChatList(): ChatListRow[] {
     return parsed as ChatListRow[];
   } catch (e) {
     store().delete(CHAT_LIST_KEY);
-    useUiStore.getState().pushError(`chat list cache unreadable: ${(e as Error).message}`);
+    console.error('chat list cache:', (e as Error).message);
     return [];
   }
 }

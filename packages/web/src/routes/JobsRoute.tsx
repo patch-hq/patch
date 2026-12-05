@@ -20,7 +20,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import type { Job, JobAction, JobLatestRun } from '@patch/wire/jobs';
-import { compactModelLabel } from '@patch/wire';
+import { compactModelLabel, errorCopy } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { JobDefaults } from './JobDefaults.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -47,7 +47,6 @@ import {
   type JobStatusFilter,
   type JobTriggerFilter,
 } from '../lib/jobFilter.js';
-import { failed } from '../lib/errorCopy.js';
 import { useModelCatalog } from '../lib/models.js';
 
 /**
@@ -139,7 +138,7 @@ export function JobsRoute(): JSX.Element {
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       enabled ? api.enableJob(id) : api.disableJob(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['jobs'] }),
-    onError: (e) => pushError(failed('toggle'), undefined, (e as Error).message),
+    onError: (e) => pushError(errorCopy.failed('update'), { detail: (e as Error).message }),
   });
 
   // Archive / un-archive is one PATCH of one field (spec/08 § Archived jobs).
@@ -148,13 +147,13 @@ export function JobsRoute(): JSX.Element {
     mutationFn: ({ id, archived }: { id: string; archived: boolean }) =>
       api.patchJob(id, { archived }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['jobs'] }),
-    onError: (e) => pushError(failed('archive'), undefined, (e as Error).message),
+    onError: (e) => pushError(errorCopy.failed('archive'), { detail: (e as Error).message }),
   });
 
   const deleteMut = useMutation({
     mutationFn: (id: string) => api.deleteJob(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['jobs'] }),
-    onError: (e) => pushError(failed('delete'), undefined, (e as Error).message),
+    onError: (e) => pushError(errorCopy.failed('delete'), { detail: (e as Error).message }),
   });
 
   // Run now (spec/08 § Manual run): no success toast — landing on the job is
@@ -165,7 +164,7 @@ export function JobsRoute(): JSX.Element {
       void qc.invalidateQueries({ queryKey: ['jobs'] });
       navigate(`/jobs/${id}`);
     },
-    onError: (e) => pushError(failed('run now'), undefined, (e as Error).message),
+    onError: (e) => pushError(errorCopy.failed('run'), { detail: (e as Error).message }),
   });
 
   const actions: RowActions = {

@@ -11,6 +11,8 @@ import {
   type MeetingNotesOp,
   type MeetingSettings,
   type MeetingWriteup,
+  errorCopy,
+  type ErrorTitle,
 } from '@patch/wire';
 import type { MeetingEngine } from '@patch/wire/audio';
 import { getActiveWs } from '../api/ws.js';
@@ -128,16 +130,18 @@ function watchSpeakers(bridge: PatchDesktopBridge): void {
     if (sawParticipants) return;
     useUiStore
       .getState()
-      .pushError(
-        'Speaker names unavailable: no call participants found in Teams, Zoom or a browser. Open the call window and check Patch is allowed in Privacy & Security > Accessibility. Lines stay "Them".',
-      );
+
+      .pushError(errorCopy.title('speakerNamesOff'), {
+        detail:
+          'No call participants found. Open the call window and allow Patch in Privacy & Security.',
+      });
   }, NO_PARTICIPANTS_AFTER_MS);
   const offSpeakers = bridge.onMeetingSpeakers(({ participants, speaking }) => {
     if (participants.length > 0) sawParticipants = true;
     speakerLog.record(speaking, Date.now());
   });
   const offFailed = bridge.onMeetingSpeakersFailed?.(({ message }) =>
-    useUiStore.getState().pushError(`Speaker names unavailable: ${message}`),
+    useUiStore.getState().pushError(errorCopy.title('speakerNamesOff'), { detail: message }),
   );
   stopSpeakerWatch = () => {
     clearTimeout(noParticipants);
@@ -181,7 +185,9 @@ function systemFeed(bridge: PatchDesktopBridge): PcmFeed {
       });
       const offFailed = bridge.onSystemAudioFailed?.(({ message }) => {
         stopCapture();
-        useUiStore.getState().pushError(`System audio stopped: ${message}`);
+        useUiStore
+          .getState()
+          .pushError(errorCopy.title('meetingAudioStopped'), { detail: message });
       });
       return () => {
         offPcm();
@@ -232,7 +238,9 @@ async function beginCapture(chatId: string, opts: { names?: boolean } = {}): Pro
             device: deviceLabel(),
           });
         } catch (err) {
-          useUiStore.getState().pushError(`Meeting audio not sent: ${(err as Error).message}`);
+          useUiStore
+            .getState()
+            .pushError(errorCopy.title('meetingAudioNotSent'), { detail: (err as Error).message });
         }
       },
       {
@@ -241,7 +249,8 @@ async function beginCapture(chatId: string, opts: { names?: boolean } = {}): Pro
         onSilence: () => endMeeting(chatId),
         // Follow the mic when the default input changes; say so if that fails.
         openMic: () => navigator.mediaDevices.getUserMedia({ audio: true }),
-        onMicError: (err) => useUiStore.getState().pushError(err.message),
+        onMicError: (err) =>
+          useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: err.message }),
         ...rawTap(),
       },
     );
@@ -253,8 +262,8 @@ async function beginCapture(chatId: string, opts: { names?: boolean } = {}): Pro
   useMeetingStore.getState().setCapturing(chatId);
 }
 
-function report(what: string, err: unknown): void {
-  useUiStore.getState().pushError(`${what}: ${(err as Error).message}`);
+function report(title: ErrorTitle, err: unknown): void {
+  useUiStore.getState().pushError(title, { detail: (err as Error).message });
 }
 
 export async function startMeeting(chatId: string, opts: { names?: boolean } = {}): Promise<void> {
@@ -268,7 +277,7 @@ export async function startMeeting(chatId: string, opts: { names?: boolean } = {
     });
   } catch (err) {
     stopCapture();
-    report('Could not start the meeting', err);
+    report(errorCopy.title('meetingNotStarted'), err);
   }
 }
 
@@ -277,7 +286,7 @@ export async function listenHere(chatId: string): Promise<void> {
   try {
     await beginCapture(chatId);
   } catch (err) {
-    report('Could not listen', err);
+    report(errorCopy.title('micFailed'), err);
   }
 }
 
@@ -303,7 +312,7 @@ export async function resumeEndedMeeting(chatId: string): Promise<void> {
     ws().send({ type: 'meeting.control_request', chatId, action: 'resume' });
   } catch (err) {
     stopCapture();
-    report('Could not resume the meeting', err);
+    report(errorCopy.title('meetingNotResumed'), err);
   }
 }
 
@@ -417,9 +426,9 @@ function stopCapture(): void {
   void getDesktopBridge()
     ?.endMeetingRecording?.()
     .then((dir) => {
-      if (dir) useUiStore.getState().pushError(`Meeting audio saved to ${dir}`);
+      if (dir) useUiStore.getState().pushNotice('Meeting audio saved', undefined, dir);
     })
-    .catch((err: Error) => report('Could not save the meeting recording', err));
+    .catch((err: Error) => report(errorCopy.failed('save'), err));
   stopSpeakerWatch?.();
   stopSpeakerWatch = null;
   capture = null;

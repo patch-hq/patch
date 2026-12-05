@@ -10,6 +10,7 @@ import { space, typography, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
 import { SettingsPage } from './SettingsPage';
 import { ErrorLine, Muted, Row, SettingsButton } from './ui';
+import { errorCopy } from '@patch/wire';
 
 /** Fast while something is moving, so the banner and Stop are never stale. */
 const POLL_MS = 2_000;
@@ -52,7 +53,7 @@ function ComputerUseList(): React.ReactElement {
       await api.stopComputerUse(hostId);
       await load();
     } catch (e) {
-      useUiStore.getState().pushError(`Stop failed. Try again. ${(e as Error).message}`);
+      useUiStore.getState().pushError(errorCopy.failed('stop'), { detail: (e as Error).message });
     } finally {
       setStopping(null);
     }

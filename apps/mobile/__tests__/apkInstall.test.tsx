@@ -21,6 +21,7 @@ import { resolveNotificationAction } from '../src/lib/notificationLink';
 import { refreshPublishedApk, usePublishedApkStore } from '../src/lib/publishedApk';
 import { AppUpdateBanner } from '../src/components/AppUpdateBanner';
 import { useUiStore } from '../src/stores/uiStore';
+import { toastText } from './helpers/errorTitle';
 
 const NEEDS_INSTALL = {
   version: '1.2.3',
@@ -75,8 +76,8 @@ describe('installApk', () => {
       message: 'the download answered HTTP 404',
     });
     expect(IntentLauncher.__started).toEqual([]);
-    expect(useUiStore.getState().errors.map((e) => e.message)).toEqual([
-      'Could not install Patch 1.2.3: the download answered HTTP 404',
+    expect(useUiStore.getState().errors.map((e) => toastText(e))).toEqual([
+      'Install failed: the download answered HTTP 404',
     ]);
   });
 

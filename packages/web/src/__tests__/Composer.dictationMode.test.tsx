@@ -220,18 +220,19 @@ describe('composer dictation mode', () => {
       await ready.catch(() => {});
     });
     expect(screen.queryByTestId('dictation-mode-status')).toBeNull();
-    expect(useUiStore.getState().errors.some((t) => t.message.includes('denied'))).toBe(true);
+    expect(useUiStore.getState().errors.some((t) => toastText(t).includes('denied'))).toBe(true);
   });
 
   it('surfaces a transcription error', () => {
     mount();
     keepDictating();
     act(() => cb.onError('voice transcription failed: boom'));
-    expect(useUiStore.getState().errors.some((t) => t.message.includes('boom'))).toBe(true);
+    expect(useUiStore.getState().errors.some((t) => toastText(t).includes('boom'))).toBe(true);
   });
 });
 
 import { cleanup } from '@testing-library/react';
+import { toastText } from './helpers/errorTitle.js';
 function cleanupUnmount(): void {
   cleanup();
 }

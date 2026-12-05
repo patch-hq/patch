@@ -22,6 +22,7 @@ import { api, type ChatListEntry } from '../api/rest';
 import { useChatStore } from '../stores/chatStore';
 import { useUiStore } from '../stores/uiStore';
 import { toChatListRow } from './chatListRow';
+import { errorCopy } from '@patch/wire';
 
 export const SECTION_PAGE_SIZE = 30;
 
@@ -64,7 +65,9 @@ function usePagedSection(
         .catch((e: Error) => {
           loadingRef.current = false;
           if (!liveRef.current) return;
-          useUiStore.getState().pushError(`failed to load ${what} chats: ${e.message}`);
+          useUiStore
+            .getState()
+            .pushError(errorCopy.title('loadChatsFailed'), { detail: e.message });
         });
     },
     [fetchPage, what],

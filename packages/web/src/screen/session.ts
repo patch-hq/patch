@@ -10,17 +10,21 @@ import { warmCallSounds } from '../lib/callSound.js';
 import { loadChatIndex } from '../lib/chatIndex.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { type ErrorTitle, errorCopy } from '@patch/wire';
 
 /** Start the account socket and load what the screen lists. Failures go to the uiStore's error list, which the page shows. */
 export function startSession(tokenKey: string): void {
   useCredentialStorageKey(tokenKey);
-  const report = (what: string) => (e: Error) =>
-    useUiStore.getState().pushError(`${what}: ${e.message}`);
+  const report = (title: ErrorTitle) => (e: Error) =>
+    useUiStore.getState().pushError(title, { detail: e.message });
   const ws = new PatchWs(defaultWsUrl());
   setActiveWs(ws);
   ws.connect();
   // Render the call sounds now, so the first call button has one ready to start (as the app does).
-  warmCallSounds().catch(report('Call sounds could not be warmed'));
-  void loadChatIndex().catch(report('Could not load chats'));
-  void usePreferencesStore.getState().load().catch(report('Could not load settings'));
+  warmCallSounds().catch((e: Error) => console.error('call sounds warm-up:', e.message));
+  void loadChatIndex().catch(report(errorCopy.title('loadChatsFailed')));
+  void usePreferencesStore
+    .getState()
+    .load()
+    .catch(report(errorCopy.title('loadSettingsFailed')));
 }

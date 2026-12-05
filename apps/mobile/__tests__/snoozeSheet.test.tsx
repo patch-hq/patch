@@ -32,6 +32,7 @@ import { __resetRouterMock, routerMock } from './stubs/expo-router';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { __clearAllMmkv } from './stubs/mmkv';
+import { toastText } from './helpers/errorTitle';
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
@@ -352,7 +353,7 @@ describe('the Snooze sheet', () => {
     press(r, 'snooze-sheet-preset-1-hour');
     press(r, 'snooze-sheet-confirm');
     await vi.waitFor(() => expect(useChatStore.getState().chats['c']?.snoozedUntil).toBeNull());
-    expect(useUiStore.getState().errors.some((e) => e.message.includes('snooze failed'))).toBe(
+    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('Snooze failed'))).toBe(
       true,
     );
   });
@@ -369,7 +370,7 @@ describe('the Snooze sheet', () => {
     );
     press(r, 'snooze-sheet-confirm');
     expect(snoozeChatSpy).not.toHaveBeenCalled();
-    expect(useUiStore.getState().errors.some((e) => /future/.test(e.message))).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => /future/.test(toastText(e)))).toBe(true);
     actSync(() =>
       findHost(r.root, byTestId('snooze-sheet-custom-input')).props['onChangeText'](
         '2099-01-02 09:30',

@@ -11,6 +11,7 @@ import { api } from '../api/rest';
 import { useUiStore } from '../stores/uiStore';
 import { parseCustomSnooze } from '../lib/snooze';
 import { radii, space, typography, useTheme } from '../lib/theme';
+import { errorCopy } from '@patch/wire';
 
 export function WakeSheet({
   chatId,
@@ -40,7 +41,9 @@ export function WakeSheet({
       }
       onClose();
     } catch (e) {
-      useUiStore.getState().pushError(`setting wake failed: ${(e as Error).message}`);
+      useUiStore
+        .getState()
+        .pushError(errorCopy.failed('save wake'), { detail: (e as Error).message });
       setSaving(false);
     }
   };

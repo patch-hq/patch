@@ -23,6 +23,7 @@ import type { WireEvent } from '@patch/wire';
 import { store } from '../lib/credential';
 import { getWs } from '../api/ws';
 import { useUiStore } from './uiStore';
+import { errorCopy } from '@patch/wire';
 
 /** How long after the last local edit we wait before telling the server. */
 export const DRAFT_SEND_DEBOUNCE_MS = 400;
@@ -32,7 +33,6 @@ const CACHE_KEY = 'patch.newChatDrafts.v1';
  * (`NEW_CHAT_DRAFT_KEY` in `lib/newChat.ts`) — read once, then removed. */
 const OLD_SINGLE_DRAFT_KEY = 'patch.composerDraft:new';
 
-const SAVE_FAILED_MESSAGE = 'Couldn’t save your draft — it will be lost if you reload.';
 const NOT_CONNECTED_MESSAGE = 'PatchWs: not connected';
 
 /** True when `text` is a real draft — not empty, not whitespace-only. Same
@@ -113,7 +113,9 @@ function persist(drafts: Record<string, NewChatDraft>, order: string[]): void {
   try {
     store().set(CACHE_KEY, JSON.stringify({ drafts, order }));
   } catch (err) {
-    useUiStore.getState().pushError(`${SAVE_FAILED_MESSAGE} (${(err as Error).message})`);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
   }
 }
 
@@ -243,7 +245,9 @@ function flushPending(id: string): void {
     pendingOp.delete(id);
   } catch (err) {
     if ((err as Error).message === NOT_CONNECTED_MESSAGE) return;
-    useUiStore.getState().pushError(`${SAVE_FAILED_MESSAGE} (${(err as Error).message})`);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
   }
 }
 

@@ -3,7 +3,7 @@
 
 import { useMemo, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { timeZoneChoices } from '@patch/wire';
+import { timeZoneChoices, errorCopy } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { forgetAccountOnDevice } from '../../lib/forgetAccountOnDevice.js';
 import { Toggle } from '../../components/Toggle.js';
@@ -11,7 +11,6 @@ import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { patchShared } from './sharedWrite.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Group, Row, SettingsPage } from './ui.js';
-import { failed } from '../../lib/errorCopy.js';
 
 export function AccountPage(): JSX.Element {
   const pushError = useUiStore((s) => s.pushError);
@@ -45,7 +44,7 @@ export function AccountPage(): JSX.Element {
       // Self-revoke this surface (server requires the id).
       if (surfaceId) await api.revoke(surfaceId);
     } catch (e) {
-      pushError(failed('revoke'), undefined, (e as Error).message);
+      pushError(errorCopy.failed('revoke'), { detail: (e as Error).message });
     }
     await forgetAccountOnDevice();
     window.location.reload();

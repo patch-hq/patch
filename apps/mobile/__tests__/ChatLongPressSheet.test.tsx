@@ -60,6 +60,7 @@ import {
   toggleArchive,
   togglePin,
 } from '../src/components/ChatLongPressSheet';
+import { toastText } from './helpers/errorTitle';
 
 function row(overrides: Partial<ChatRow> = {}): ChatRow {
   return {
@@ -340,7 +341,7 @@ describe('ChatLongPressSheet — opened via showChatLongPressSheet(row)', () => 
     update(r, <ChatLongPressSheet />);
     menuItem(r.root, 'Hide chat').props['onPress']();
     await vi.waitFor(() => expect(useChatStore.getState().chats['c1']?.hidden).toBeFalsy());
-    expect(useUiStore.getState().errors.some((e) => /hide failed: nope/.test(e.message))).toBe(
+    expect(useUiStore.getState().errors.some((e) => /hide failed: nope/i.test(toastText(e)))).toBe(
       true,
     );
   });
@@ -428,7 +429,7 @@ describe('ChatLongPressSheet — snooze (spec/04 § Snooze)', () => {
 });
 
 describe('pin / archive / delete — refused by the server', () => {
-  const failures = (): string[] => useUiStore.getState().errors.map((e) => e.message);
+  const failures = (): string[] => useUiStore.getState().errors.map((e) => toastText(e));
   beforeEach(() => {
     useUiStore.setState({ errors: [] });
   });
@@ -439,7 +440,7 @@ describe('pin / archive / delete — refused by the server', () => {
     togglePin(before);
     expect(useChatStore.getState().chats['c1']?.pinned).toBe(true);
     await vi.waitFor(() => expect(useChatStore.getState().chats['c1']?.pinned).toBe(false));
-    expect(failures().some((m) => /pin failed: nope/.test(m))).toBe(true);
+    expect(failures().some((m) => /pin failed: nope/i.test(m))).toBe(true);
   });
 
   it('a refused archive brings the chat back to active and says so', async () => {
@@ -447,7 +448,7 @@ describe('pin / archive / delete — refused by the server', () => {
     toggleArchive(useChatStore.getState().chats['c1']!);
     expect(useChatStore.getState().chats['c1']?.status).toBe('archived');
     await vi.waitFor(() => expect(useChatStore.getState().chats['c1']?.status).toBe('active'));
-    expect(failures().some((m) => /archive failed: nope/.test(m))).toBe(true);
+    expect(failures().some((m) => /archive failed: nope/i.test(m))).toBe(true);
   });
 
   it('a refused unpin puts the pin back at its ORIGINAL time, not a fresh one', async () => {
@@ -491,7 +492,7 @@ describe('pin / archive / delete — refused by the server', () => {
     expect(after.timelines['c1']?.map((e) => e.content)).toEqual(['hello']);
     expect(after.branchGraphs['c1']?.activeBranchId).toBe('b0');
     expect(after.chats['c1']?.lastReadSeq).toBe(visitedAt);
-    expect(failures().some((m) => /delete failed: nope/.test(m))).toBe(true);
+    expect(failures().some((m) => /delete failed: nope/i.test(m))).toBe(true);
   });
 
   it('an accepted delete leaves the chat gone', async () => {

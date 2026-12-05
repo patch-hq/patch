@@ -33,7 +33,7 @@ import {
   inferLanguage,
 } from './EditorRail.js';
 import { isNoHeadBaseline, relativeToChatFolder } from '../lib/openDiff.js';
-import { isHostAway } from '@patch/wire';
+import { isHostAway, errorCopy } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { DocumentEditor } from './DocumentEditor.js';
 import { DocModeSelect, SuggestionsPanel, CommentsPanel, HistoryPanel } from './DocToolsPanel.js';
@@ -144,7 +144,7 @@ export function FileEditorTab({
       onError={(msg) =>
         msg === 'host_offline' || isHostAway(useChatStore.getState().chats[chatId]?.chatStatus)
           ? undefined
-          : pushError(`files: ${msg}`)
+          : pushError(errorCopy.title('loadFilesFailed'), { detail: msg })
       }
       onNotice={(title, detail) => pushNotice(title, undefined, detail)}
       onSave={(p, content) => onSendEvent({ type: 'file.write', chatId, path: p, content })}

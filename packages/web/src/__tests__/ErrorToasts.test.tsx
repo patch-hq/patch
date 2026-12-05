@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, fireEvent, act } from '@testing-library/react';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import { TOAST_TTL_MS, useUiStore } from '../stores/uiStore.js';
+import { testTitle } from './helpers/errorTitle.js';
 
 afterEach(() => {
   cleanup();
@@ -21,7 +22,9 @@ describe('ErrorToasts', () => {
 
   it('an error is an alert with a bold title, a detail line and a × — no Retry without a retry', () => {
     render(<ErrorToasts />);
-    push(() => useUiStore.getState().pushError('Host offline', undefined, 'dev-host stopped'));
+    push(() =>
+      useUiStore.getState().pushError(testTitle('Host offline'), { detail: 'dev-host stopped' }),
+    );
     const toast = screen.getByRole('alert');
     expect(toast.querySelector('b.t-title')?.textContent).toBe('Host offline');
     expect(screen.getByTestId('toast-detail').textContent).toBe('dev-host stopped');
@@ -44,7 +47,7 @@ describe('ErrorToasts', () => {
     push(() => {
       useUiStore.getState().pushOk('Copied');
       useUiStore.getState().pushNotice('Already sent');
-      useUiStore.getState().pushError('Couldn’t save');
+      useUiStore.getState().pushError(testTitle('Couldn’t save'));
     });
     const [ok, info, error] = screen.getAllByTestId('toast');
     expect(ok!.querySelector('.t-x')).toBeNull();
@@ -67,7 +70,7 @@ describe('ErrorToasts', () => {
   it('a retry is drawn as the action, labelled Retry', () => {
     const retry = vi.fn();
     render(<ErrorToasts />);
-    push(() => useUiStore.getState().pushError('Host offline', retry));
+    push(() => useUiStore.getState().pushError(testTitle('Host offline'), { retry: retry }));
     fireEvent.click(screen.getByText('Retry'));
     expect(retry).toHaveBeenCalledTimes(1);
     expect(useUiStore.getState().errors).toHaveLength(0);
@@ -76,23 +79,23 @@ describe('ErrorToasts', () => {
   it('× removes just that toast', () => {
     render(<ErrorToasts />);
     push(() => {
-      useUiStore.getState().pushError('a');
-      useUiStore.getState().pushError('b');
+      useUiStore.getState().pushError(testTitle('a'));
+      useUiStore.getState().pushError(testTitle('b'));
     });
     fireEvent.click(screen.getAllByLabelText('Dismiss')[0]!);
     expect(useUiStore.getState().errors.map((e) => e.message)).toEqual(['b']);
   });
 
   it('does not dedupe two errors that differ only in their detail', () => {
-    useUiStore.getState().pushError('Couldn’t start the chat', undefined, 'HTTP 500');
-    useUiStore.getState().pushError('Couldn’t start the chat', undefined, 'HTTP 502');
+    useUiStore.getState().pushError(testTitle('Couldn’t start the chat'), { detail: 'HTTP 500' });
+    useUiStore.getState().pushError(testTitle('Couldn’t start the chat'), { detail: 'HTTP 502' });
     expect(useUiStore.getState().errors).toHaveLength(2);
   });
 
   it('an error persists until dismissed', () => {
     vi.useFakeTimers();
     render(<ErrorToasts />);
-    push(() => useUiStore.getState().pushError('Host offline'));
+    push(() => useUiStore.getState().pushError(testTitle('Host offline')));
     act(() => vi.advanceTimersByTime(10 * 60_000));
     expect(useUiStore.getState().errors).toHaveLength(1);
   });
@@ -129,7 +132,8 @@ describe('ErrorToasts', () => {
   it('shows at most three, the newest; older ones wait behind', () => {
     render(<ErrorToasts />);
     push(() => {
-      for (const t of ['one', 'two', 'three', 'four']) useUiStore.getState().pushError(t);
+      for (const t of ['one', 'two', 'three', 'four'])
+        useUiStore.getState().pushError(testTitle(t));
     });
     expect(
       screen.getAllByTestId('toast').map((e) => e.querySelector('.t-title')?.textContent),
@@ -140,7 +144,7 @@ describe('ErrorToasts', () => {
   });
 
   it('a route change clears info and ok toasts but keeps errors', () => {
-    useUiStore.getState().pushError('Host offline');
+    useUiStore.getState().pushError(testTitle('Host offline'));
     useUiStore.getState().pushNotice('Already sent');
     useUiStore.getState().pushOk('Copied');
     useUiStore.getState().clearTransientToasts();

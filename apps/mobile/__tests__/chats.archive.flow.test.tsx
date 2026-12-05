@@ -17,6 +17,7 @@ import { useUiStore } from '../src/stores/uiStore';
 import { __resetRouterMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { setSectionOpen } from '../src/lib/sectionCollapse';
+import { toastText } from './helpers/errorTitle';
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
@@ -138,8 +139,8 @@ describe('archiving from the Chats tab', () => {
     expect(useChatStore.getState().chats['c1']!.status).toBe('active');
     const t = texts(r);
     expect(t.indexOf('Plan the trip')).toBeLessThan(t.indexOf('Archived ▾'));
-    expect(useUiStore.getState().errors.map((e) => e.message)).toContain(
-      'archive failed: host offline',
+    expect(useUiStore.getState().errors.map((e) => toastText(e))).toContain(
+      'Archive failed: host offline',
     );
   });
 });

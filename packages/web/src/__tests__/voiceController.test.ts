@@ -42,7 +42,6 @@ import {
   startCall,
   toggleCallMute,
   endVoiceCall,
-  describeCallError,
 } from '../lib/voiceController.js';
 import { CALL_RESUME_DELAYS_MS } from '@patch/wire/call-line';
 import { CALL_RESUME_WINDOW_MS } from '@patch/wire/audio';
@@ -60,6 +59,7 @@ import type {
   AudioSessionCallbacks,
   OpenAudioSessionOpts,
 } from '../lib/audioSession.js';
+import { toastText } from './helpers/errorTitle.js';
 
 // --- call (audio-session) stub -------------------------------------------
 let lastCallbacks: AudioSessionCallbacks | null = null;
@@ -237,7 +237,7 @@ describe('voiceController', () => {
       expect(
         useUiStore
           .getState()
-          .errors.some((t) => /live transcript unavailable.*socket closed/.test(t.message)),
+          .errors.some((t) => /live transcript off.*socket closed/i.test(toastText(t))),
       ).toBe(true);
       await sendVoiceNote();
       expect(voiceNoteSpy).toHaveBeenCalled();
@@ -248,7 +248,7 @@ describe('voiceController', () => {
         throw new Error('no token');
       });
       await startVoiceNote('c1', 'toggle');
-      expect(useUiStore.getState().errors.some((t) => /no token/.test(t.message))).toBe(true);
+      expect(useUiStore.getState().errors.some((t) => /no token/.test(toastText(t)))).toBe(true);
       await sendVoiceNote();
       expect(voiceNoteSpy).toHaveBeenCalled();
     });
@@ -376,7 +376,7 @@ describe('voiceController', () => {
     void startVoiceNote('c1', 'ptt');
     await sendVoiceNote();
     expect(useVoiceStore.getState().note).toBeNull();
-    expect(useUiStore.getState().errors[0]?.message).toContain('nothing recorded');
+    expect(useUiStore.getState().errors[0]?.message).toBe('Nothing recorded');
     expect(voiceNoteSpy).not.toHaveBeenCalled();
   });
 
@@ -875,7 +875,10 @@ describe('voiceController', () => {
     });
     await startVoiceCall('c1');
     expect(useVoiceStore.getState().call).toBeNull();
-    expect(useUiStore.getState().errors[0]?.message).toBe('voice call: mic denied');
+    expect(useUiStore.getState().errors[0]).toMatchObject({
+      message: 'Call failed',
+      detail: 'mic denied',
+    });
   });
 
   it('D3: a tts_unavailable audio error opens read-aloud setup and ends the call', async () => {
@@ -897,7 +900,10 @@ describe('voiceController', () => {
     expect(vi.mocked(playCallSound).mock.calls).toEqual([['failed']]);
     expect(useVoiceStore.getState().call).toBeNull();
     expect(endSpy).toHaveBeenCalledWith('ended');
-    expect(useUiStore.getState().errors[0]?.message).toBe('voice call: backend unavailable');
+    expect(useUiStore.getState().errors[0]).toMatchObject({
+      message: 'Call failed',
+      detail: 'backend unavailable',
+    });
   });
 
   it('if the call is ended while the session is still opening, the late session is ended immediately', async () => {
@@ -1000,14 +1006,6 @@ describe('voiceController', () => {
       cb.onTranscriptFinal('late text', true);
       cb.onTtsStart();
     }).not.toThrow();
-  });
-
-  // ========================= D3 error mapping =============================
-
-  it('describeCallError passes through a generic error unchanged (prefixed)', () => {
-    expect(describeCallError('concurrency_cap: too many sessions')).toBe(
-      'voice call: concurrency_cap: too many sessions',
-    );
   });
 });
 

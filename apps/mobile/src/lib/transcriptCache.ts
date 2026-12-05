@@ -33,7 +33,6 @@
 
 import { store } from './credential';
 import { CHAT_WINDOW } from './chatWindow';
-import { useUiStore } from '../stores/uiStore';
 
 const KEY_PREFIX = 'patch.transcript.v1.';
 const INDEX_KEY = 'patch.transcript.index.v1';
@@ -128,7 +127,7 @@ function readTail(chatId: string): unknown[] | null {
     // The tail alone cannot be trusted to sit on top of the blob any more:
     // drop the chat whole, as with an unreadable blob, so it is refetched.
     deleteChatKeys(chatId);
-    useUiStore.getState().pushError(`transcript cache unreadable: ${(e as Error).message}`);
+    console.error('transcript cache:', (e as Error).message);
     return null;
   }
 }
@@ -206,7 +205,7 @@ function readBlob(chatId: string): CachedChat | null {
     return parsed as CachedChat;
   } catch (e) {
     deleteChatKeys(chatId);
-    useUiStore.getState().pushError(`transcript cache unreadable: ${(e as Error).message}`);
+    console.error('transcript cache:', (e as Error).message);
     return null;
   }
 }
@@ -295,7 +294,7 @@ function flush(): void {
     }
     store().set(INDEX_KEY, JSON.stringify(index));
   } catch (e) {
-    useUiStore.getState().pushError(`transcript cache write failed: ${(e as Error).message}`);
+    console.error('transcript cache:', (e as Error).message);
   }
 }
 
@@ -351,7 +350,7 @@ export function saveResolution(
     ];
     writeBlob(chatId, held);
   } catch (e) {
-    useUiStore.getState().pushError(`transcript cache write failed: ${(e as Error).message}`);
+    console.error('transcript cache:', (e as Error).message);
   }
 }
 
@@ -411,6 +410,6 @@ export function pruneTranscripts(keep: Set<string>): void {
     store().set(INDEX_KEY, JSON.stringify(index));
     store().delete(LEGACY_SYNCED_KEY);
   } catch (e) {
-    useUiStore.getState().pushError(`transcript cache prune failed: ${(e as Error).message}`);
+    console.error('transcript cache:', (e as Error).message);
   }
 }

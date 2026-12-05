@@ -9,6 +9,7 @@ import {
   rateLimitWindowState,
   type ClaudeBedrock,
   type RateLimitWindow,
+  errorCopy,
 } from '@patch/wire';
 import { getWs } from '../api/ws';
 import { usePresenceStore } from '../stores/presenceStore';
@@ -74,7 +75,9 @@ export function useAccountUsage(): AccountUsageRow[] {
           backendId: w.backendId,
         });
       } catch (e) {
-        useUiStore.getState().pushError(`usage refresh failed: ${(e as Error).message}`);
+        useUiStore
+          .getState()
+          .pushError(errorCopy.title('usageRefreshFailed'), { detail: (e as Error).message });
       }
     }
   }, [wantedKey]);

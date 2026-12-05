@@ -32,6 +32,7 @@ import { _resetSendQueue } from '../lib/sendQueue.js';
 import { setActiveWs } from '../api/ws.js';
 import * as imageResizeModule from '../lib/imageResize.js';
 import { api, type UploadedAttachment } from '../api/rest.js';
+import { toastText } from './helpers/errorTitle.js';
 
 type Ws = Parameters<typeof ChatRoute>[0]['ws'];
 type Upload = { ok: true; ref: UploadedAttachment };
@@ -200,7 +201,7 @@ describe('ChatRoute — a message with attachments shows at once, pending, while
       expect(within(msg).getByTestId('upload-status')).toHaveTextContent('Not uploaded'),
     );
     // The attach-time upload reports its own failure (store), so it is in the message.
-    expect(useUiStore.getState().errors.some((e) => /413 too large/.test(e.message))).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => /413 too large/.test(toastText(e)))).toBe(true);
     expect(inputs(send)).toHaveLength(0);
 
     fireEvent.click(within(msg).getByTestId('upload-retry'));

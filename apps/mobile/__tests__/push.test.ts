@@ -11,6 +11,8 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
+const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
 vi.mock('../src/api/rest', () => ({
   api: { pushRegister: vi.fn(async () => undefined), pushUnregister: vi.fn(async () => undefined) },
 }));
@@ -269,9 +271,8 @@ describe('initPush — listeners', () => {
     Notifications.__emitPushToken({ data: 'native-rotated-token' });
     await new Promise((resolve) => setTimeout(resolve, 0));
     Notifications.__setExpoPushTokenError(null);
-    expect(useUiStore.getState().errors.map((e) => e.message)).toEqual([
-      'push token refresh failed: offline',
-    ]);
+    expect(logged).toHaveBeenCalledWith('push token refresh:', 'offline');
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 
   it('a rotation the server refuses to register is reported, not swallowed', async () => {
@@ -285,9 +286,8 @@ describe('initPush — listeners', () => {
     Notifications.__setExpoPushToken({ data: 'ExponentPushToken[rotated]' });
     Notifications.__emitPushToken({ data: 'native-rotated-token' });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(useUiStore.getState().errors.map((e) => e.message)).toEqual([
-      'push token refresh failed: server 500',
-    ]);
+    expect(logged).toHaveBeenCalledWith('push token refresh:', 'server 500');
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 });
 

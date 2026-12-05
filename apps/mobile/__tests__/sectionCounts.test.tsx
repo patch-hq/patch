@@ -15,6 +15,8 @@ vi.mock('../src/api/rest', () => ({ api: { chatSectionCounts } }));
 
 import { useSectionCounts } from '../src/lib/sectionCounts';
 
+const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
 const entry = (status: 'active' | 'archived') =>
   toChatListRow({
     chatId: 'c1',
@@ -113,7 +115,8 @@ describe('useSectionCounts', () => {
     chatSectionCounts.mockRejectedValueOnce(new Error('boom'));
     mount();
     await actAsync(async () => undefined);
-    expect(pushError).toHaveBeenCalledWith('failed to load section counts: boom');
+    expect(logged).toHaveBeenCalledWith('section counts:', 'boom');
+    expect(pushError).not.toHaveBeenCalled();
     pushError.mockRestore();
   });
 });

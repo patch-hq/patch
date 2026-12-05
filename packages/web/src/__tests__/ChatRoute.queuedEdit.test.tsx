@@ -15,6 +15,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { deliveryTracker } from '../lib/deliveryTracker.js';
 import { setActiveWs } from '../api/ws.js';
+import { toastText } from './helpers/errorTitle.js';
 
 type Ws = Parameters<typeof ChatRoute>[0]['ws'];
 
@@ -150,9 +151,7 @@ describe('ChatRoute — editing a queued message', () => {
         ]);
     });
     expect(screen.queryByTestId('msg-edit-input')).toBeNull();
-    expect(useUiStore.getState().errors.some((e) => /already been sent/i.test(e.message))).toBe(
-      true,
-    );
+    expect(useUiStore.getState().errors.some((e) => /already sent/i.test(toastText(e)))).toBe(true);
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).value).toBe(
       'what I meant',
     );

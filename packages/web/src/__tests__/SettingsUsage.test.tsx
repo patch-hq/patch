@@ -22,8 +22,9 @@ import {
 } from './settingsHarness.js';
 import { loadShared, sharedState } from './sharedHelpers.js';
 import { bedrockMonth } from '@patch/wire';
+import { toastText } from './helpers/errorTitle.js';
 
-const errors = (): string[] => useUiStore.getState().errors.map((e) => e.message);
+const errors = (): string[] => useUiStore.getState().errors.map(toastText);
 
 /** A row's action, opening its ⋯ menu first if it is shut. */
 function action(menu: string, item: string): HTMLElement {
@@ -380,7 +381,7 @@ describe('Settings → Usage → changing accounts', () => {
       action('account-menu-claude-code-acct-a', 'account-refresh-claude-code-acct-a'),
     );
     expect(send).not.toHaveBeenCalled();
-    expect(errors().some((e) => e.includes('no online host'))).toBe(true);
+    expect(errors().some((e) => /no online host/i.test(e))).toBe(true);
   });
 
   it('reorders by keyboard and settles on the server’s order', async () => {

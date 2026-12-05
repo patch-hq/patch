@@ -18,6 +18,7 @@ import { useVoiceStore } from '../src/stores/voiceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { getWs } from '../src/api/ws';
 import { startVoiceCall } from '../src/lib/voiceCall';
+import { toastText } from './helpers/errorTitle';
 
 vi.mock('../src/api/ws', () => ({
   getWs: vi.fn(),
@@ -160,8 +161,8 @@ describe('IncomingCallSheet — accept', () => {
     });
     const r = renderRN(<IncomingCallSheet />);
     expect(() => findHost(r.root, byLabel('Accept call')).props.onPress()).not.toThrow();
-    expect(useUiStore.getState().errors[0]?.message).toContain(
-      'failed to send call response — retry: socket not open',
+    expect(toastText(useUiStore.getState().errors[0]!)).toContain(
+      'Call response failed: socket not open',
     );
     expect(startVoiceCall).not.toHaveBeenCalled();
     expect(useVoiceStore.getState().incomingCall?.callId).toBe('c1');
@@ -203,8 +204,8 @@ describe('IncomingCallSheet — decline', () => {
     });
     const r = renderRN(<IncomingCallSheet />);
     findHost(r.root, byLabel('Decline call')).props.onPress();
-    expect(useUiStore.getState().errors[0]?.message).toContain(
-      'failed to send call response — retry: socket not open',
+    expect(toastText(useUiStore.getState().errors[0]!)).toContain(
+      'Call response failed: socket not open',
     );
     expect(useVoiceStore.getState().incomingCall?.callId).toBe('c2');
   });

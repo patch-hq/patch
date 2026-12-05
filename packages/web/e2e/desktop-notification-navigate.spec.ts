@@ -54,9 +54,7 @@ test.describe('desktop notification click → the chat it came from', () => {
     await expect(page.getByTestId('chat-title')).toHaveText('July Seasonal Food');
   });
 
-  test('a path that is not an in-app route raises an error toast and stays put', async ({
-    page,
-  }) => {
+  test('a path that is not an in-app route is logged and stays put', async ({ page }) => {
     // NO FALLBACK: an unroutable destination is reported, never dropped.
     await asDesktopShell(page);
     await page.goto('/app/dev-harness.html?chat=chat_bus');
@@ -64,7 +62,7 @@ test.describe('desktop notification click → the chat it came from', () => {
 
     await fireNavigate(page, 'chats/chat_md');
 
-    await expect(page.getByTestId('error-toasts')).toContainText('page that does not exist');
+    await expect(page.getByTestId('error-toasts')).toHaveCount(0);
     await expect(page.getByTestId('chat-title')).toHaveText('bus-watch');
   });
 });

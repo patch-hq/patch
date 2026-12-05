@@ -25,7 +25,6 @@ import { useUiStore } from '../stores/uiStore.js';
 import { addressWordOrNull, usePreferencesStore } from '../stores/preferencesStore.js';
 import type { PauseReason } from '../stores/voiceStore.js';
 import { watchCallHeadphones } from './callHeadphones.js';
-import { failed } from './errorCopy.js';
 import {
   endDirectCall,
   startDirectCall,
@@ -33,6 +32,7 @@ import {
   resumeDirectCall,
   setDirectCallMuted,
 } from './direct/directCall.js';
+import { errorCopy } from '@patch/wire';
 
 // The looping call sounds follow the call's state (spec/07 § Call sounds):
 // connecting until the call is ready, reconnecting while a dropped
@@ -90,15 +90,6 @@ function speakerFor(chatId: string): string {
 }
 
 /**
- * Turn an audio-plane error string (`<code>: <message>`) into a user-facing
- * toast. `tts_unavailable` is handled before this (`onTtsUnavailable`): it
- * means read aloud is not set up, which is a setup window, not an error.
- */
-export function describeCallError(m: string): string {
-  return `voice call: ${m}`;
-}
-
-/**
  * The host could not speak the agent's replies. When the read-aloud voice has
  * simply not been downloaded there, that is first use: the setup window opens
  * (spec/07 § First use). When it is installed and still failed, that is a real
@@ -110,7 +101,7 @@ function onTtsUnavailable(detail: string): void {
   const host = hostId !== undefined ? usePresenceStore.getState().hosts[hostId] : undefined;
   const kokoro = host?.host?.components.find((c) => c.id === 'kokoro');
   if (kokoro?.state === 'installed') {
-    useUiStore.getState().pushError(`voice call: read aloud failed on this host: ${detail}`);
+    useUiStore.getState().pushError(errorCopy.failed('read aloud'), { detail: detail });
     return;
   }
   openFeatureSetup('readAloud', { hostId });
@@ -129,9 +120,7 @@ function onTtsUnavailable(detail: string): void {
  */
 function startNotePreview(chatId: string, rec: VoiceRecording): void {
   const fail = (message: string): void =>
-    useUiStore
-      .getState()
-      .pushError(`voice note: live transcript unavailable (still recording): ${message}`);
+    useUiStore.getState().pushError(errorCopy.title('liveTranscriptOff'), { detail: message });
   try {
     const preview = previewImpl(chatId, {
       onPartial: (text) => {
@@ -192,7 +181,9 @@ export async function startVoiceNote(
       startNotePreview(chatId, rec);
     } catch (err) {
       activeRecording = null;
-      useUiStore.getState().pushError(failed('voice note'), undefined, (err as Error).message);
+      useUiStore
+        .getState()
+        .pushError(errorCopy.failed('voice note'), { detail: (err as Error).message });
       useVoiceStore.getState().endNote();
     }
   })();
@@ -228,7 +219,7 @@ export async function sendVoiceNote(): Promise<void> {
     // it re-checks `note === null` once the mic is ready.)
     useUiStore
       .getState()
-      .pushError('voice note: nothing recorded (released too quickly?). Hold a beat longer.');
+      .pushError(errorCopy.title('nothingRecorded'), { detail: 'Hold a beat longer' });
     // The turn is never going to be delivered, so the text this note lifted out
     // of the composer goes straight back into it (NO FALLBACK — a note that does
     // not send must not cost the user the words he had already typed).
@@ -259,7 +250,9 @@ export async function sendVoiceNote(): Promise<void> {
     // NO orphaned live placeholder: remove the transcribing bubble and surface
     // the failure loudly (NO FALLBACK), never a silent stuck "Transcribing…".
     useChatStore.getState().cancelTranscription(chatId, localId);
-    useUiStore.getState().pushError(failed('voice note'), undefined, (err as Error).message);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.failed('voice note'), { detail: (err as Error).message });
     // The typed text rode along as the note's prefix and the turn never landed,
     // so it is owed back to the composer. Without this, a failed upload silently
     // eats a half-written message — the exact loss this change exists to stop
@@ -350,7 +343,7 @@ export function cancelVoiceNote(): void {
 export async function startCall(chatId: string): Promise<void> {
   const { preferences, loaded } = usePreferencesStore.getState();
   if (!loaded) {
-    useUiStore.getState().pushError('Cannot start a call: settings have not loaded yet');
+    useUiStore.getState().pushError(errorCopy.title('settingsNotLoadedYet'));
     return;
   }
   if (preferences.callMode === 'direct') return startDirectCall(chatId);
@@ -392,7 +385,9 @@ export async function startVoiceCall(
   if (opts.video !== undefined) {
     const support = videoSupport(usePreferencesStore.getState().preferences.voiceAgent);
     if (!support.supported) {
-      useUiStore.getState().pushError(support.reason);
+      useUiStore
+        .getState()
+        .pushError(errorCopy.title('videoUnavailable'), { detail: support.reason });
       return;
     }
   }
@@ -403,7 +398,7 @@ export async function startVoiceCall(
   // is said, and the call goes on as a voice call.
   if (opts.video !== undefined) {
     await startCallVideo(opts.video).catch((e: Error) =>
-      useUiStore.getState().pushError(`Camera: ${e.message}`),
+      useUiStore.getState().pushError(errorCopy.title('cameraFailed'), { detail: e.message }),
     );
   }
 }
@@ -519,7 +514,7 @@ function onLinePhase(next: CallLinePhase, prev: CallLinePhase, reason?: string):
   }
   // failed — loud, and the call is over. NO FALLBACK.
   if ((reason as string).includes('tts_unavailable')) onTtsUnavailable(reason as string);
-  else useUiStore.getState().pushError(describeCallError(reason as string));
+  else useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: reason as string });
   playCallSound('failed');
   endVoiceCall({ silent: true });
 }
@@ -597,7 +592,8 @@ async function openCallSession(
           s.setCallLine('YOU', '');
         },
         onLevel: (lv) => useVoiceStore.getState().setCallLevel(lv),
-        onNotice: (m) => useUiStore.getState().pushError(m),
+        onNotice: (m) =>
+          useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: m }),
         onCostWarning: (w) => useVoiceStore.getState().setCostWarning(w),
         onChatSwitched: (id) => useVoiceStore.getState().setCallChat(id),
         onPassedToAgent: () => playCallSound('passed-to-agent'),

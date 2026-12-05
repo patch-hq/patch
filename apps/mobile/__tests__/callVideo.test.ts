@@ -26,6 +26,7 @@ import {
   startVideoCall,
   stopCallVideo,
 } from '../src/lib/callVideo';
+import { toastText } from './helpers/errorTitle';
 
 function agent(provider: 'gemini' | 'openai' | 'elevenlabs' | 'local', openaiModel?: string) {
   const a = structuredClone(DEFAULT_VOICE_AGENT);
@@ -48,7 +49,7 @@ beforeEach(() => {
   });
 });
 
-const errors = (): string[] => useUiStore.getState().errors.map((e) => e.message);
+const errors = (): string[] => useUiStore.getState().errors.map((e) => toastText(e));
 
 describe('the camera on a call', () => {
   it('every call starts with the camera off', () => {

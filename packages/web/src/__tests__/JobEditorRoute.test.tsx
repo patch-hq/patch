@@ -23,6 +23,7 @@ import { ConfirmModal } from '../components/ConfirmModal.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { resetModelCatalog } from '../lib/models.js';
+import { toastText } from './helpers/errorTitle.js';
 
 // The lazy editor factory first pulls in the self-hosted Monaco bootstrap, which
 // imports the real `monaco-editor` — jsdom cannot evaluate it (it reaches for
@@ -1935,7 +1936,7 @@ describe('JobEditorRoute (single-page form)', () => {
       ),
     ).toBe(false);
     const errs = useUiStore.getState().errors;
-    expect(errs.some((e) => /Skill or .*Prompt/i.test(e.message))).toBe(true);
+    expect(errs.some((e) => /Skill or .*Prompt/i.test(toastText(e)))).toBe(true);
     vi.unstubAllGlobals();
   });
 
@@ -1953,7 +1954,7 @@ describe('JobEditorRoute (single-page form)', () => {
       ),
     ).toBe(false);
     const errs = useUiStore.getState().errors;
-    expect(errs.some((e) => /name is required/i.test(e.message))).toBe(true);
+    expect(errs.some((e) => /name needed/i.test(toastText(e)))).toBe(true);
     // Name field is right there on the same page to fix.
     expect(screen.getByTestId('job-name')).toBeInTheDocument();
     vi.unstubAllGlobals();
@@ -1996,7 +1997,7 @@ describe('JobEditorRoute (single-page form)', () => {
     ).toBe(false);
 
     const errs = useUiStore.getState().errors;
-    expect(errs.some((e) => /couldn’t read that schedule/i.test(e.message))).toBe(true);
+    expect(errs.some((e) => /couldn’t read schedule/i.test(toastText(e)))).toBe(true);
     // The default cron is still sitting there, unsubmitted (the raw input is
     // auto-revealed for an unparsed phrase — see the `scheduleUnparsed` branch
     // above) — nothing silently shipped it.
@@ -2726,7 +2727,9 @@ describe('JobEditorRoute (single-page form)', () => {
       fireEvent.click(screen.getByTestId('job-save'));
       await waitFor(() =>
         expect(
-          useUiStore.getState().errors.some((e) => /gate command runs on/.test(e.message)),
+          useUiStore
+            .getState()
+            .errors.some((e) => /choose a host.*gate command/i.test(toastText(e))),
         ).toBe(true),
       );
     });
@@ -3755,9 +3758,7 @@ describe('JobEditorRoute (single-page form)', () => {
     await screen.findByTestId('job-name');
     fireEvent.click(screen.getByTestId('job-run-now'));
     await waitFor(() => {
-      expect(useUiStore.getState().errors.some((e) => /run now failed/i.test(e.message))).toBe(
-        true,
-      );
+      expect(useUiStore.getState().errors.some((e) => /run failed/i.test(toastText(e)))).toBe(true);
     });
   });
 
@@ -3791,7 +3792,7 @@ describe('JobEditorRoute (single-page form)', () => {
       ),
     ).toBe(false);
     expect(
-      useUiStore.getState().errors.some((e) => /choose a folder for the chat/i.test(e.message)),
+      useUiStore.getState().errors.some((e) => /choose a folder.*for the chat/i.test(toastText(e))),
     ).toBe(true);
   });
 
@@ -4095,7 +4096,9 @@ describe('JobEditorRoute (single-page form)', () => {
     await screen.findByTestId('job-name');
     fireEvent.click(screen.getByTestId('job-save'));
     await waitFor(() => {
-      expect(useUiStore.getState().errors.some((e) => /patch failed/i.test(e.message))).toBe(true);
+      expect(useUiStore.getState().errors.some((e) => /update failed/i.test(toastText(e)))).toBe(
+        true,
+      );
     });
   });
 

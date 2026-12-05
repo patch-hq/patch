@@ -16,6 +16,7 @@ import {
   BACKGROUND_ACCOUNT_AUTO,
   DEFAULT_CLEANUP_PERIOD_DAYS,
   parseSmallJobModels,
+  errorCopy,
 } from '@patch/wire';
 import { patchShared } from './sharedWrite.js';
 import { hourLabel } from '../../lib/snoozePresets.js';
@@ -37,7 +38,7 @@ function SmallJobModelsRow(): JSX.Element {
     if (draft.trim() === text) return;
     const parsed = parseSmallJobModels(draft);
     if ('error' in parsed) {
-      pushError(`small-job models: ${parsed.error}`);
+      pushError(errorCopy.title('invalidValue'), { detail: parsed.error });
       setDraft(text);
       return;
     }

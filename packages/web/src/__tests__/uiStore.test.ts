@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
+import { testTitle } from './helpers/errorTitle.js';
 
 describe('uiStore toasts', () => {
   beforeEach(() => {
@@ -15,7 +16,7 @@ describe('uiStore toasts', () => {
   });
 
   it('an error toast has no timer: it stays until dismissed', () => {
-    useUiStore.getState().pushError('revoke failed: invalid body');
+    useUiStore.getState().pushError(testTitle('revoke failed: invalid body'));
     expect(useUiStore.getState().errors[0]!.level).toBe('error');
     vi.advanceTimersByTime(10 * 60_000);
     expect(useUiStore.getState().errors).toHaveLength(1);
@@ -28,8 +29,8 @@ describe('uiStore toasts', () => {
   });
 
   it('clearToasts removes every toast immediately (navigation clear)', () => {
-    useUiStore.getState().pushError('a');
-    useUiStore.getState().pushError('b');
+    useUiStore.getState().pushError(testTitle('a'));
+    useUiStore.getState().pushError(testTitle('b'));
     expect(useUiStore.getState().errors).toHaveLength(2);
     useUiStore.getState().clearToasts();
     expect(useUiStore.getState().errors).toHaveLength(0);
@@ -348,15 +349,15 @@ describe('uiStore error toast dedupe + dismiss', () => {
   });
 
   it('pushError dedupes an identical pending error instead of stacking a duplicate', () => {
-    useUiStore.getState().pushError('same message');
-    useUiStore.getState().pushError('same message');
+    useUiStore.getState().pushError(testTitle('same message'));
+    useUiStore.getState().pushError(testTitle('same message'));
     expect(useUiStore.getState().errors).toHaveLength(1);
   });
 
   it('dismissError removes a specific toast by id', () => {
-    useUiStore.getState().pushError('a');
+    useUiStore.getState().pushError(testTitle('a'));
     const id = useUiStore.getState().errors[0]!.id;
-    useUiStore.getState().pushError('b');
+    useUiStore.getState().pushError(testTitle('b'));
     useUiStore.getState().dismissError(id);
     expect(useUiStore.getState().errors).toHaveLength(1);
     expect(useUiStore.getState().errors[0]!.message).toBe('b');
@@ -364,7 +365,7 @@ describe('uiStore error toast dedupe + dismiss', () => {
 
   it('pushError stores the retry callback when provided', () => {
     const retry = vi.fn();
-    useUiStore.getState().pushError('retryable', retry);
+    useUiStore.getState().pushError(testTitle('retryable'), { retry: retry });
     expect(useUiStore.getState().errors[0]!.retry).toBe(retry);
   });
 });

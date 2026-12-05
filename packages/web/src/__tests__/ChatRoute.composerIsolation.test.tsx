@@ -19,6 +19,7 @@ import { deliveryTracker } from '../lib/deliveryTracker.js';
 import { setActiveWs } from '../api/ws.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
+import { toastText } from './helpers/errorTitle.js';
 
 // `hydrate` REPLACES the whole `chats` map from the rows it's given (it must
 // — it's also how a chat disappearing server-side is reflected locally), so
@@ -207,7 +208,9 @@ describe('ChatRoute composer isolation across navigation', () => {
     } finally {
       spy.mockRestore();
     }
-    expect(useUiStore.getState().errors.some((t) => /unsent message/i.test(t.message))).toBe(true);
+    expect(useUiStore.getState().errors.some((t) => /draft not saved/i.test(toastText(t)))).toBe(
+      true,
+    );
   });
 
   it('a successful send clears that chat s entry — returning shows an empty composer', () => {

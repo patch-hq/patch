@@ -3,7 +3,6 @@ import { render, cleanup, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { PageNotFound } from '../components/PageNotFound.js';
 import { AppErrorBoundary } from '../components/AppErrorBoundary.js';
-import { failed } from '../lib/errorCopy.js';
 
 afterEach(cleanup);
 
@@ -50,11 +49,5 @@ describe('AppErrorBoundary', () => {
       </AppErrorBoundary>,
     );
     expect(screen.getByText('fine')).toBeTruthy();
-  });
-});
-
-describe('failed', () => {
-  it('writes a capitalised sentence with no raw message in it', () => {
-    expect(failed('archive')).toBe('Archive failed');
   });
 });

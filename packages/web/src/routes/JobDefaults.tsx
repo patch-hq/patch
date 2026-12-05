@@ -11,7 +11,7 @@ import { LayerEditor } from './settings/AgentPage.js';
 import { patchShared } from './settings/sharedWrite.js';
 import { useModelOptions } from './settings/modelOptions.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { failed } from '../lib/errorCopy.js';
+import { errorCopy } from '@patch/wire';
 
 export function JobDefaults(): JSX.Element {
   const prompt = usePreferencesStore((s) => s.preferences.jobAutonomyPrompt);
@@ -70,7 +70,7 @@ function JobDefaultModelRow(): JSX.Element {
         data-testid="job-default-model"
         onChange={(e) => {
           void update({ jobDefaultModel: e.target.value }).catch((err: Error) =>
-            pushError(failed('settings'), undefined, err.message),
+            pushError(errorCopy.title('settingsNotSaved'), { detail: err.message }),
           );
         }}
       >
@@ -116,7 +116,7 @@ function AgentDefaultModelRow(): JSX.Element {
         data-testid="agent-default-model"
         onChange={(e) => {
           void update({ agentDefaultModel: e.target.value }).catch((err: Error) =>
-            pushError(failed('settings'), undefined, err.message),
+            pushError(errorCopy.title('settingsNotSaved'), { detail: err.message }),
           );
         }}
       >

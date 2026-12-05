@@ -23,6 +23,7 @@ import { useUiStore } from '../src/stores/uiStore';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { __clearAllMmkv, TEST_SERVER_URL } from './stubs/mmkv';
+import { toastText } from './helpers/errorTitle';
 
 vi.mock('../src/api/rest', () => ({
   api: { listPads: vi.fn(), getPad: vi.fn(), patchPad: vi.fn(), deletePad: vi.fn() },
@@ -197,7 +198,7 @@ describe('Pad screen', () => {
       wv.props['onOpenWindow']({ nativeEvent: { targetUrl: 'file:///etc/passwd' } });
     });
     expect(open).toHaveBeenCalledTimes(1);
-    expect(useUiStore.getState().errors.some((e) => e.message.includes('file:'))).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('file:'))).toBe(true);
   });
 
   it('says so when the Pad cannot be loaded', async () => {
@@ -226,7 +227,7 @@ describe('Pad screen', () => {
     await press(r, 'pad-name');
     await actAsync(() => get(r, 'pad-name-input').props['onChangeText']('X'));
     await actAsync(() => get(r, 'pad-name-input').props['onSubmitEditing']());
-    expect(useUiStore.getState().errors.some((e) => e.message.includes('nope'))).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('nope'))).toBe(true);
   });
 
   it('opens the owning chat', async () => {
@@ -251,7 +252,7 @@ describe('Pad screen', () => {
       __getLastAlert()!.buttons!.find((b) => b.style === 'destructive')!.onPress!(),
     );
     await flush();
-    expect(useUiStore.getState().errors.some((e) => e.message.includes('locked'))).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('locked'))).toBe(true);
   });
 
   it('polls the Pad so badges follow edits', async () => {

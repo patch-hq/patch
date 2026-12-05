@@ -21,6 +21,7 @@ import { useBrowserHandoffStore } from '../src/stores/browserHandoffStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock } from './stubs/expo-router';
 import { openRow, openSheet } from './testUtils/status';
+import { toastText } from './helpers/errorTitle';
 
 const ws = vi.hoisted(() => ({ safeSend: vi.fn(), send: vi.fn() }));
 vi.mock('../src/api/ws', () => ({ getWs: () => ws }));
@@ -193,7 +194,7 @@ describe('background commands', () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(useUiStore.getState().errors.at(-1)?.message).toBe('stopping the task failed: nope');
+    expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe('Stop failed: nope');
   });
 
   it('Stop all appears only with two or more running, and stops each', async () => {

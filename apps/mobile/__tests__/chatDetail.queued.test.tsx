@@ -18,6 +18,7 @@ import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { getComposerDraft, clearComposerDraft } from '../src/lib/composerDraft';
 import { __setLocalSearchParams } from './stubs/expo-router';
+import { toastText } from './helpers/errorTitle';
 
 vi.mock('../src/api/rest', () => ({
   api: {
@@ -264,7 +265,7 @@ describe('editing a queued message', () => {
       action: 'unqueue',
       reason: 'delivered',
     });
-    expect(useUiStore.getState().errors[0]?.message).toMatch(/can't be removed/);
+    expect(toastText(useUiStore.getState().errors[0]!)).toMatch(/can't be removed/);
     expect(queryHost(r.root, byTestId('queued-tools'))).not.toBeNull();
   });
 
@@ -281,7 +282,7 @@ describe('editing a queued message', () => {
       action: 'edit',
       reason: 'delivered',
     });
-    expect(useUiStore.getState().errors[0]?.message).toMatch(/can't be edited/);
+    expect(toastText(useUiStore.getState().errors[0]!)).toMatch(/can't be edited/);
     expect(getComposerDraft('c1')).toBe('my edit');
   });
 
@@ -292,7 +293,7 @@ describe('editing a queued message', () => {
     actSync(() => findHost(r.root, byTestId('queued-edit-input')).props.onChangeText('my edit'));
     apply({ type: 'chat.dequeued', chatId: 'c1', localId: 'A', reason: 'running' });
     expect(getComposerDraft('c1')).toBe('my edit');
-    expect(useUiStore.getState().errors[0]?.message).toMatch(/already been sent/);
+    expect(toastText(useUiStore.getState().errors[0]!)).toMatch(/already sent/i);
     expect(queryHost(r.root, byTestId('queued-edit-input'))).toBeNull();
   });
 });

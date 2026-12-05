@@ -70,9 +70,8 @@ describe('useReadAloud', () => {
     useReadAloud.getState().speak('a:1', 'hello');
     await flush();
     expect(useReadAloud.getState().speaking).toBeNull();
-    expect(JSON.stringify(useUiStore.getState())).toContain(
-      'read aloud failed: voice engine is not ready',
-    );
+    expect(JSON.stringify(useUiStore.getState())).toContain('Read aloud failed');
+    expect(JSON.stringify(useUiStore.getState())).toContain('voice engine is not ready');
   });
   it('a player error surfaces as a toast', async () => {
     vi.spyOn(api, 'ttsClip').mockResolvedValue('AAAA');
@@ -80,7 +79,8 @@ describe('useReadAloud', () => {
     await flush();
     video.__players()[0]?.emit('statusChange', { status: 'error', error: { message: 'bad wav' } });
     expect(useReadAloud.getState().speaking).toBeNull();
-    expect(JSON.stringify(useUiStore.getState())).toContain('read aloud failed: bad wav');
+    expect(JSON.stringify(useUiStore.getState())).toContain('Read aloud failed');
+    expect(JSON.stringify(useUiStore.getState())).toContain('bad wav');
   });
   it('the speed cycles, persists, and applies to a clip already playing', async () => {
     vi.spyOn(api, 'ttsClip').mockResolvedValue('AAAA');

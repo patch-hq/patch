@@ -20,6 +20,7 @@ import {
   voiceToolCountNote,
   withVoiceToolSwitch,
   type McpServerConfig,
+  errorCopy,
 } from '@patch/wire';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
@@ -229,7 +230,8 @@ function ServerList({
   }
   const saveQuiet = (next: McpServerConfig[]): void => {
     const problem = save(next);
-    if (problem !== null && problem !== 'Not sent') pushError(problem);
+    if (problem !== null && problem !== 'Not sent')
+      pushError(errorCopy.failed('save'), { detail: problem });
   };
 
   return (
@@ -297,7 +299,8 @@ function ServerList({
                 if (!ok) return;
                 const problem = save(servers.filter((_, j) => j !== i));
                 if (problem === null) setEditing(null);
-                else if (problem !== 'Not sent') pushError(problem);
+                else if (problem !== 'Not sent')
+                  pushError(errorCopy.failed('save'), { detail: problem });
               }}
             />
           ) : (
@@ -437,7 +440,7 @@ function McpSignIn({ url }: { url: string }): JSX.Element {
           type="button"
           className="set-btn ghost"
           data-testid="mcp-signout"
-          onClick={() => void writeShared('Sign out', () => api.mcpOAuthSignOut(url))}
+          onClick={() => void writeShared('sign out', () => api.mcpOAuthSignOut(url))}
         >
           Sign out
         </button>

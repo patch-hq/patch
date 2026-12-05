@@ -2,6 +2,7 @@
 // schema errors here so the user sees something rather than a silent skip.
 
 import { create } from 'zustand';
+import { errorDetailLine, type ErrorTitle } from '@patch/wire';
 import { store } from '../lib/credential';
 import type { ChatStateFilter } from '../lib/stateFilter';
 import {
@@ -37,6 +38,14 @@ function loadStateFilter(): ChatStateFilter {
   // A missing or garbled value is a legitimate first run — not a swallowed
   // error — and falls back to 'all'.
   return STATE_FILTERS.includes(raw as ChatStateFilter) ? (raw as ChatStateFilter) : 'all';
+}
+
+/** What can ride with an error title: the raw message, or a named next step. */
+export interface PushErrorOptions {
+  /** The original code or message, one line; the full text is the hover/long-press title. */
+  detail?: string | undefined;
+  /** A named next step (e.g. Settings). */
+  action?: { label: string; run: () => void } | undefined;
 }
 
 export interface UiError {
@@ -100,7 +109,7 @@ interface UiState {
   setTaskAddChatId(chatId: string | null): void;
   setCodexSignInHost(hostId: string | null): void;
   /** An error toast: a title and an optional detail line. Stays until dismissed. */
-  pushError(msg: string, detail?: string): void;
+  pushError(title: ErrorTitle, opts?: PushErrorOptions): void;
   /** A neutral, auto-dismissing toast. */
   pushNotice(msg: string, detail?: string): void;
   /** A done-and-fine toast: auto-dismissing, no ×. */
@@ -148,15 +157,28 @@ export const useUiStore = create<UiState>((set, get) => ({
     store().set(GROUPING_KEY, v);
     set({ grouping: v });
   },
-  pushError(msg, detail) {
+  pushError(errorTitle, opts) {
+    const msg = errorTitle.text;
+    const detail = errorDetailLine(opts?.detail);
     // The same error again (a flapping reconnect) is one toast, not a stack of them.
-    if (get().errors.some((e) => e.level === 'error' && e.message === msg && e.detail === detail)) {
+    if (
+      get().errors.some(
+        (e) => e.level === 'error' && e.message === msg && (e.detail ?? null) === detail,
+      )
+    ) {
       return;
     }
     set({
       errors: [
         ...get().errors,
-        { id: ++_id, message: msg, at: Date.now(), level: 'error', ...(detail ? { detail } : {}) },
+        {
+          id: ++_id,
+          message: msg,
+          at: Date.now(),
+          level: 'error',
+          ...(detail ? { detail } : {}),
+          ...(opts?.action ? { action: opts.action } : {}),
+        },
       ],
     });
   },

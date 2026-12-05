@@ -14,6 +14,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useAppTasksStore } from '../stores/appTasksStore.js';
 import { componentTaskId } from '../lib/componentTasks.js';
 import { ModalOverlay } from './ModalOverlay.js';
+import { errorCopy } from '@patch/wire';
 
 /** The components the local route downloads (about 1.9 GB together). */
 const LOCAL_COMPONENTS = ['whisper', 'kokoro'] as const;
@@ -82,7 +83,9 @@ export function SpeechSetupModal(): JSX.Element | null {
       close();
       void startMeeting(chatId);
     } catch (err) {
-      useUiStore.getState().pushError(`Could not save the speech key: ${(err as Error).message}`);
+      useUiStore
+        .getState()
+        .pushError(errorCopy.title('speechKeyFailed'), { detail: (err as Error).message });
     } finally {
       setBusy(false);
     }

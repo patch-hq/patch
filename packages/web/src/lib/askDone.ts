@@ -1,10 +1,9 @@
 // "Done" for a patch_ask_human (spec/04 § Current status): the user did what the
 // agent asked. The host clears the ask, tells the agent and restores the snooze.
 
-import { threadRowState } from '@patch/wire';
+import { threadRowState, errorCopy } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { failed } from './errorCopy.js';
 import type { ChatRow } from '../stores/types.js';
 
 /** Whether the chat has a declared action request outstanding. */
@@ -15,13 +14,15 @@ export function isAskOutstanding(row: ChatRow | undefined): boolean {
 export function pressAskReject(chatId: string): void {
   void api
     .askReject(chatId)
-    .catch((e: Error) => useUiStore.getState().pushError(failed('reject'), undefined, e.message));
+    .catch((e: Error) =>
+      useUiStore.getState().pushError(errorCopy.failed('reject'), { detail: e.message }),
+    );
 }
 
 export function pressAskDone(chatId: string): void {
   void api
     .askDone(chatId)
     .catch((e: Error) =>
-      useUiStore.getState().pushError(failed('mark done'), undefined, e.message),
+      useUiStore.getState().pushError(errorCopy.failed('mark done'), { detail: e.message }),
     );
 }

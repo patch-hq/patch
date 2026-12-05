@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useInstallPickedProviders } from './lib/useInstallPickedProviders.js';
 import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, errorCopy } from '@patch/wire';
 import { Sidebar } from './components/Sidebar.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
 import { loadSnoozedChats } from './lib/snoozedRows.js';
@@ -113,7 +113,6 @@ import { setAppNavigate } from './lib/appNavigate.js';
 import { startComponentTaskSync } from './lib/componentTasks.js';
 import { startBackendTaskSync } from './lib/backendTasks.js';
 import { useNotificationLevelSync } from './lib/useNotificationLevelSync.js';
-import { failed } from './lib/errorCopy.js';
 import { loadChatList, saveChatList } from './lib/chatListCache.js';
 export function AppShell(): JSX.Element {
   // Batch mode (patch/todo.md § Features to add): watch the batch and notify
@@ -216,13 +215,13 @@ export function AppShell(): JSX.Element {
   });
   useEffect(() => {
     if (snoozedError) {
-      pushError(`failed to load snoozed chats: ${(snoozedError as Error).message}`);
+      pushError(errorCopy.title('loadChatsFailed'), { detail: (snoozedError as Error).message });
     }
   }, [snoozedError, pushError]);
 
   useEffect(() => {
     if (chatsError) {
-      pushError(`failed to load chats: ${(chatsError as Error).message}`);
+      pushError(errorCopy.title('loadChatsFailed'), { detail: (chatsError as Error).message });
     }
   }, [chatsError, pushError]);
 
@@ -251,7 +250,9 @@ export function AppShell(): JSX.Element {
     // NO FALLBACK — a roster that failed to load is a visibly short Recent
     // projects list, so say so rather than quietly rendering the stale one.
     if (folderRosterError) {
-      pushError(`failed to load projects: ${(folderRosterError as Error).message}`);
+      pushError(errorCopy.title('loadProjectsFailed'), {
+        detail: (folderRosterError as Error).message,
+      });
     }
   }, [folderRosterError, pushError]);
 
@@ -274,7 +275,7 @@ export function AppShell(): JSX.Element {
     void usePreferencesStore
       .getState()
       .load()
-      .catch((e: Error) => pushError(`failed to load settings: ${e.message}`));
+      .catch((e: Error) => pushError(errorCopy.title('loadSettingsFailed'), { detail: e.message }));
   }, [pushError]);
 
   // Info and ok toasts do not follow the person to another view; an error stays
@@ -489,7 +490,7 @@ export function AppShell(): JSX.Element {
           .sort((a, b) => a.lastUpdated - b.lastUpdated);
         const target = unread[0];
         if (target) navigate(`/chats/${target.chatId}`);
-        else pushError('no unread chats');
+        else pushError(errorCopy.title('noUnread'));
       },
       onPrevFolder: () => navigateFolder(-1, location, navigate),
       onNextFolder: () => navigateFolder(1, location, navigate),
@@ -510,7 +511,7 @@ export function AppShell(): JSX.Element {
         useChatStore.getState().setArchived(activeChatId, archived);
         void api.archiveChat(activeChatId, archived).catch((e) => {
           useChatStore.getState().setArchived(activeChatId, !archived);
-          pushError(failed('archive'), undefined, (e as Error).message);
+          pushError(errorCopy.failed('archive'), { detail: (e as Error).message });
         });
       },
       onFilePicker: () => {
@@ -532,7 +533,7 @@ export function AppShell(): JSX.Element {
         if (!experimentalOn()) return;
         // ⌘' — G3-1: open the diff editor on the chat's MOST RECENT agent edit.
         if (!activeChatId) {
-          pushError('no chat focused');
+          pushError(errorCopy.title('noChatFocused'));
           return;
         }
         void openMostRecentEditDiff(activeChatId)
@@ -548,9 +549,11 @@ export function AppShell(): JSX.Element {
               });
               return;
             }
-            pushError('no recent diff to open');
+            pushError(errorCopy.title('noRecentDiff'));
           })
-          .catch((err) => pushError(`editor: ${(err as Error).message}`));
+          .catch((err) =>
+            pushError(errorCopy.title('editorFailed'), { detail: (err as Error).message }),
+          );
       },
       onVoiceHoldStart: (at) => {
         // The dictate chord dictates into the composer on screen, exactly like
@@ -614,7 +617,7 @@ export function AppShell(): JSX.Element {
         captureScreenForAgents(location.pathname)
           .then(() => ui.pushOk('Screen captured'))
           .catch((err: unknown) =>
-            ui.pushError('Could not capture this screen', undefined, (err as Error).message),
+            ui.pushError(errorCopy.failed('screenshot'), { detail: (err as Error).message }),
           );
       },
       onToggleTerminal: () => {
@@ -828,7 +831,7 @@ export function AppShell(): JSX.Element {
               .getState()
               .resolvePermission(perm.chatId, requestId, approve ? 'approve' : 'deny');
           } catch (e) {
-            pushError(failed('permission send'), undefined, (e as Error).message);
+            pushError(errorCopy.failed('permission'), { detail: (e as Error).message });
           }
         }}
       />

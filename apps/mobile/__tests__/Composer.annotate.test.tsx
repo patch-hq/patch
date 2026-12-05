@@ -48,6 +48,7 @@ vi.mock('expo-file-system', () => ({
 }));
 
 import { Composer } from '../src/components/Composer';
+import { toastText } from './helpers/errorTitle';
 
 const IMG = {
   key: 'img-1',
@@ -208,7 +209,9 @@ describe('Composer — annotate pencil', () => {
       await flush();
     });
     expect(names()).toEqual([]);
-    expect(useUiStore.getState().errors.some((e) => /annotate failed/.test(e.message))).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => /annotate failed/i.test(toastText(e)))).toBe(
+      true,
+    );
   });
 });
 

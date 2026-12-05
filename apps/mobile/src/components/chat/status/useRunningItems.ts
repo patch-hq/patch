@@ -4,7 +4,7 @@
 import React from 'react';
 import { useRouter } from 'expo-router';
 import { Bot, CalendarClock, Globe, Terminal } from 'lucide-react-native';
-import { isHostAway, type StrayProcessRow, type WatchTaskRow } from '@patch/wire';
+import { isHostAway, type StrayProcessRow, type WatchTaskRow, errorCopy } from '@patch/wire';
 import { api } from '../../../api/rest';
 import { getWs } from '../../../api/ws';
 import { useBrowserHandoffStore } from '../../../stores/browserHandoffStore';
@@ -108,7 +108,7 @@ export function useWatchTaskItems(chatId: string): StatusItem[] {
     try {
       await api.watchStop(chatId, task.taskId);
     } catch (e) {
-      useUiStore.getState().pushError(`stopping the task failed: ${(e as Error).message}`);
+      useUiStore.getState().pushError(errorCopy.failed('stop'), { detail: (e as Error).message });
     }
   };
 

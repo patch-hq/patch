@@ -21,6 +21,7 @@ import * as imageResizeModule from '../lib/imageResize.js';
 import * as voiceRecorderModule from '../lib/voiceRecorder.js';
 import type { VoiceRecording } from '../lib/voiceRecorder.js';
 import type { startDictationPreview, DictationPreviewCallbacks } from '../lib/dictationPreview.js';
+import { toastText } from './helpers/errorTitle.js';
 
 vi.mock('../lib/voiceController.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/voiceController.js')>();
@@ -1032,7 +1033,7 @@ describe('Composer', () => {
       fireEvent.mouseDown(screen.getByTestId('composer-job-option-j1'));
       await waitFor(() =>
         expect(
-          useUiStore.getState().errors.some((e) => String(e.message ?? e).includes('nope')),
+          useUiStore.getState().errors.some((e) => String(toastText(e) ?? e).includes('nope')),
         ).toBe(true),
       );
     });
@@ -2632,9 +2633,7 @@ describe('Composer', () => {
       await waitFor(() => expect(preview.opened()).toBe(1));
       fireEvent.click(screen.getByTestId('send-btn'));
       await waitFor(() =>
-        expect(useUiStore.getState().errors.at(-1)?.message).toBe(
-          'voice: nothing heard, nothing sent',
-        ),
+        expect(useUiStore.getState().errors.at(-1)?.message).toBe('Nothing heard'),
       );
       expect(onSend).not.toHaveBeenCalled();
       expect(mic.getAttribute('aria-pressed')).toBe('false');
@@ -2677,7 +2676,7 @@ describe('Composer', () => {
       await waitFor(() => expect(preview.opened()).toBe(1));
       fireEvent.click(screen.getByTestId('send-btn'));
       await waitFor(() =>
-        expect(useUiStore.getState().errors.at(-1)?.message).toBe('Voice transcription failed'),
+        expect(useUiStore.getState().errors.at(-1)?.message).toBe('Transcription failed'),
       );
       expect(onSend).not.toHaveBeenCalled();
       expect(input().value).toBe('typed first');
@@ -2776,7 +2775,7 @@ describe('Composer', () => {
       await waitFor(() => expect(rec.stop).not.toHaveBeenCalled());
       fireEvent.mouseDown(mic);
       await waitFor(() =>
-        expect(useUiStore.getState().errors.at(-1)?.message).toBe('Voice transcription failed'),
+        expect(useUiStore.getState().errors.at(-1)?.message).toBe('Transcription failed'),
       );
       expect(input().value).toBe('');
     });
@@ -2796,7 +2795,7 @@ describe('Composer', () => {
       const mic = screen.getByTestId('voice-note-btn');
       fireEvent.mouseDown(mic);
       await waitFor(() =>
-        expect(useUiStore.getState().errors.at(-1)?.message).toContain('could not start recording'),
+        expect(useUiStore.getState().errors.at(-1)?.message).toBe('Recording failed'),
       );
       expect(mic.getAttribute('aria-pressed')).toBe('false');
     });
@@ -2888,7 +2887,7 @@ describe('Composer', () => {
       vi.useRealTimers();
       await waitFor(() =>
         expect(
-          useUiStore.getState().errors.some((e) => e.message.includes('nothing recorded')),
+          useUiStore.getState().errors.some((e) => /nothing recorded/i.test(toastText(e))),
         ).toBe(true),
       );
     });
@@ -3046,9 +3045,7 @@ describe('Composer', () => {
       preview.fail('wss closed');
       await waitFor(() =>
         expect(
-          useUiStore
-            .getState()
-            .errors.some((e) => e.message.includes('live transcript unavailable')),
+          useUiStore.getState().errors.some((e) => /live transcript off/i.test(toastText(e))),
         ).toBe(true),
       );
 
@@ -3075,7 +3072,9 @@ describe('Composer', () => {
       fireEvent.mouseDown(mic);
       fireEvent.mouseUp(mic);
       await waitFor(() =>
-        expect(useUiStore.getState().errors.some((e) => e.message.includes('no token'))).toBe(true),
+        expect(useUiStore.getState().errors.some((e) => toastText(e).includes('no token'))).toBe(
+          true,
+        ),
       );
       // Told about the preview, NOT told the mic failed — and the clip is real.
       expect(

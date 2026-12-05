@@ -4,6 +4,7 @@
 // `chat.queued.delivery`, `chat.queue_refused`); web and phone read it through
 // these pure helpers and guess nothing.
 
+import { errorCopy, type ErrorTitle } from './error-copy.js';
 import type { ChatStatusInfo, LimitNext, QueueDelivery, TurnEndCause } from './events.js';
 
 type StatusLike = Pick<
@@ -149,18 +150,21 @@ export const QUEUE_PROMOTE_LABEL = 'Send now';
 export const QUEUE_EDIT_LABEL = 'Edit';
 export const QUEUE_REMOVE_LABEL = 'Remove';
 
-/** The error toast for a queue control the server refused. */
-export function queueRefusedText(
+/** The error toast for a queue control the server refused: a title and one detail line. */
+export function queueRefusedCopy(
   action: 'unqueue' | 'promote' | 'edit',
   reason: 'delivered' | 'unknown',
-): string {
+): { title: ErrorTitle; detail: string } {
   const why =
     reason === 'unknown'
-      ? "That message isn't in the queue any more"
-      : `That message has already gone in, so it can't be ${
+      ? "It isn't in the queue any more"
+      : `It has already gone in, so it can't be ${
           action === 'unqueue' ? 'removed' : action === 'promote' ? 'sent now' : 'edited'
         }`;
-  return action === 'edit' ? `${why}. Your edit is in the composer.` : `${why}.`;
+  return {
+    title: errorCopy.title('queueRefused'),
+    detail: action === 'edit' ? `${why}. Your edit is in the composer.` : `${why}.`,
+  };
 }
 
 // ------------------------------------------------------------- how a turn ended

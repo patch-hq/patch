@@ -140,9 +140,7 @@ test.describe('new chat header', () => {
     await page.goto(NEW);
     await page.getByTestId('new-chat-model').click();
     const box = page.getByTestId('model-popup-error');
-    await expect(box.locator('span').first()).toHaveText(
-      'Couldn’t load the model list for that host. Try again in a moment.',
-    );
+    await expect(box.locator('span').first()).toHaveText('Couldn’t load models');
     // The code is nowhere on screen until asked for: collapsed by default.
     const detail = page.getByTestId('model-popup-error-detail');
     await expect(detail).toBeVisible();
@@ -476,7 +474,7 @@ test.describe('new chat header', () => {
     await composer.fill('my first message');
     await composer.press('Enter');
 
-    const SENTENCE = 'That folder isn’t on that host. Pick another project.';
+    const SENTENCE = 'Folder not found';
     const toast = page.locator('.toast');
     await expect(toast).toHaveCount(1);
     await expect(toast.locator('.t-title')).toHaveText(SENTENCE);
@@ -529,8 +527,8 @@ test.describe('new chat header', () => {
     await composer.press('Enter');
 
     // The harness has no backend, so unrelated background errors also stay up: pick ours.
-    const toast = page.locator('.toast', { hasText: 'Pick a model before starting the chat.' });
-    await expect(toast.locator('.t-title')).toHaveText('Pick a model before starting the chat.');
+    const toast = page.locator('.toast', { hasText: 'Choose a model' });
+    await expect(toast.locator('.t-title')).toHaveText('Choose a model');
     // The title is the one sentence; the code and the host's own words are the
     // single detail line beneath it (full text on hover), not part of the title.
     const detail = page.getByTestId('toast-detail');

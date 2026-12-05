@@ -22,11 +22,11 @@ import {
   providerDescriptor,
   providerForModel,
   type ProviderId,
+  errorCopy,
 } from '@patch/wire';
 import { anyProviderConnected, usePreferencesStore } from '../stores/preferencesStore.js';
 import { modelCatalogHostId, useModelCatalog, type ModelOption } from '../lib/models.js';
 import { modelSpentReason, useCredit } from '../lib/credit.js';
-import { humaniseError } from '../lib/errorCopy.js';
 import { ErrorDetail } from './ErrorDetail.js';
 
 export interface ModelPickerProps {
@@ -126,7 +126,7 @@ export function ModelPicker({
   const credit = useCredit(modelCatalogHostId(), lockedAccountId);
   // A failed load carries the host's code (`oauth_unavailable`, `upstream`).
   // The pop-up reads the sentence; the code stays one click down.
-  const problem = humaniseError({ code: catalog.error }, 'models');
+  const problem = errorCopy.fromCode({ code: catalog.error }, 'models');
   // With no AI connected there is nothing to list, and the host's refusal is not news.
   // An ACP agent or a local model needs no account, so models the host does
   // list are shown whatever the accounts say.
@@ -216,13 +216,13 @@ export function ModelPicker({
         </div>
       ) : catalog.status === 'error' ? (
         <div className="model-popup-status" data-testid="model-popup-error">
-          <span>{problem.sentence}</span>
+          <span>{problem.title.text}</span>
           <ErrorDetail detail={problem.detail} testId="model-popup-error-detail" />
         </div>
       ) : null}
       {!noProvider && catalog.status === 'ready'
         ? (catalog.backendErrors ?? []).map((e) => {
-            const h = humaniseError({ code: e.code, message: e.message }, 'models');
+            const h = errorCopy.fromCode({ code: e.code, message: e.message }, 'models');
             return (
               <div
                 key={e.backend}
@@ -230,7 +230,7 @@ export function ModelPicker({
                 data-testid={`model-popup-backend-error-${e.backend}`}
               >
                 <span>
-                  {e.backend}: {h.sentence}
+                  {e.backend}: {h.title.text}
                 </span>
                 <ErrorDetail
                   detail={h.detail}

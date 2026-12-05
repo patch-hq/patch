@@ -19,6 +19,7 @@ import {
   PROVIDERS,
   type PermissionMode,
   permissionModeOptionLabel,
+  errorCopy,
 } from '@patch/wire';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
@@ -31,7 +32,6 @@ import { shortcutLabel } from '../../lib/shortcuts.js';
 import { patchShared } from './sharedWrite.js';
 import { useModelOptions } from './modelOptions.js';
 import { Group, Pills, Row, SettingsPage } from './ui.js';
-import { failed } from '../../lib/errorCopy.js';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from '@patch/wire/jobs';
 import { PromptRow } from './PromptRow.js';
 import { PositiveNumberInput } from './PositiveNumberInput.js';
@@ -103,7 +103,7 @@ function DefaultModelRow(): JSX.Element {
         data-testid="default-model"
         onChange={(e) => {
           void update({ defaultModel: e.target.value }).catch((err: Error) =>
-            pushError(failed('settings'), undefined, err.message),
+            pushError(errorCopy.title('settingsNotSaved'), { detail: err.message }),
           );
         }}
       >
@@ -211,9 +211,9 @@ function QuestionsGroup(): JSX.Element {
     ) {
       // Said here rather than sent and refused: a silently-ignored keystroke
       // would leave the field showing a number no host is running.
-      pushError(
-        `Question timeout must be between ${QUESTION_EXPIRY_SECONDS_MIN} and ${QUESTION_EXPIRY_SECONDS_MAX} seconds`,
-      );
+      pushError(errorCopy.title('invalidValue'), {
+        detail: `Question timeout: ${QUESTION_EXPIRY_SECONDS_MIN}–${QUESTION_EXPIRY_SECONDS_MAX} seconds`,
+      });
       return;
     }
     if (n === questionExpirySeconds) return;
@@ -349,7 +349,9 @@ function ChatsGroup(): JSX.Element {
   const update = usePreferencesStore((s) => s.update);
   const pushError = useUiStore((s) => s.pushError);
   const write = (patch: Parameters<typeof update>[0]): void => {
-    void update(patch).catch((e: Error) => pushError(failed('settings'), undefined, e.message));
+    void update(patch).catch((e: Error) =>
+      pushError(errorCopy.title('settingsNotSaved'), { detail: e.message }),
+    );
   };
   return (
     <Group label="Chats" testid="settings-transcript">

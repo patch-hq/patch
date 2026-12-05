@@ -28,6 +28,7 @@ import { callVideoSupport, flipCallCamera, stopCallVideo } from '../lib/callVide
 import { sendVideoFrame } from '../lib/voiceCall';
 import { frameFits, pickPictureSize } from '../lib/videoFrames';
 import { fixed, fonts, radii, space, textMin } from '../lib/theme';
+import { errorCopy } from '@patch/wire';
 
 /** The room kept above the system navigation bar for the composer, which every chat screen ends in. */
 export const COMPOSER_CLEARANCE = 96;
@@ -75,7 +76,7 @@ function CameraPreview(): React.ReactElement | null {
         if (facing !== undefined && picked !== undefined) setSized({ facing, size: picked });
       })
       .catch((e: unknown) => {
-        useUiStore.getState().pushError(`Camera: ${String(e)}`);
+        useUiStore.getState().pushError(errorCopy.title('cameraFailed'), { detail: String(e) });
         stopCallVideo();
       });
   };
@@ -107,7 +108,9 @@ function CameraPreview(): React.ReactElement | null {
           });
         } catch (e) {
           if (stopped) return;
-          useUiStore.getState().pushError(`Camera: ${(e as Error).message}`);
+          useUiStore
+            .getState()
+            .pushError(errorCopy.title('cameraFailed'), { detail: (e as Error).message });
           stopCallVideo();
           return;
         }

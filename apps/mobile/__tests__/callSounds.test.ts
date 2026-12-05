@@ -31,6 +31,8 @@ import {
 } from '../src/lib/callSounds';
 import { useUiStore } from '../src/stores/uiStore';
 
+const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
 const native = {
   preload: vi.fn(async (_name: string, _uri: string, _loop: boolean) => undefined),
   start: vi.fn(async (_name: string) => undefined),
@@ -78,7 +80,7 @@ describe('call sounds', () => {
   it('a sound that cannot play says so', async () => {
     native.start.mockRejectedValueOnce(new Error('no output'));
     await playCallSound('ended');
-    expect(useUiStore.getState().errors[0]?.message).toContain('ended sound failed: no output');
+    expect(logged).toHaveBeenCalledWith('call sound:', 'no output');
   });
 
   it('loops a looping sound once, however often it is started, until it is stopped', async () => {
@@ -107,7 +109,7 @@ describe('call sounds', () => {
   it('a loop that cannot start says so and can be started again', async () => {
     native.start.mockRejectedValueOnce(new Error('busy'));
     await startCallSoundLoop('agent-calling');
-    expect(useUiStore.getState().errors[0]?.message).toContain('agent-calling sound failed: busy');
+    expect(logged).toHaveBeenCalledWith('call sound:', 'busy');
     expect(playingCallSoundLoops()).toEqual([]);
     await startCallSoundLoop('agent-calling');
     expect(playingCallSoundLoops()).toEqual(['agent-calling']);
@@ -130,16 +132,15 @@ describe('call sounds', () => {
     await startCallSoundLoop('connecting');
     native.stop.mockRejectedValueOnce(new Error('gone'));
     await stopCallSoundLoop('connecting');
-    expect(useUiStore.getState().errors[0]?.message).toContain(
-      'stopping the connecting sound failed: gone',
-    );
+    expect(logged).toHaveBeenCalledWith('call sound:', 'gone');
   });
 
   it('there are no call sounds without the native module (NO FALLBACK)', async () => {
     delete NativeModules['PatchCallSounds'];
     await playCallSound('connected');
-    expect(useUiStore.getState().errors[0]?.message).toContain(
-      'PatchCallSounds native module missing',
+    expect(logged).toHaveBeenCalledWith(
+      'call sound:',
+      expect.stringContaining('PatchCallSounds native module missing'),
     );
   });
 });

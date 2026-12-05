@@ -26,11 +26,9 @@
 
 import { create } from 'zustand';
 import { useUiStore } from './uiStore.js';
+import { errorCopy } from '@patch/wire';
 
 const STORAGE_KEY = 'patch.question-drafts.v1';
-
-const SAVE_FAILED_MESSAGE =
-  'Couldn’t save your answer in progress — it will be lost if you reload.';
 
 /**
  * How long a draft survives. Drafts are keyed by `requestId`, which is never
@@ -119,7 +117,9 @@ function persist(drafts: Record<string, QuestionDraft>): void {
     // it must not be silent either — the selections are still on screen and
     // still submittable, and the only thing lost is surviving a remount, so
     // say exactly that (the same bargain `composerDraftStore` strikes).
-    useUiStore.getState().pushError(SAVE_FAILED_MESSAGE, undefined, (err as Error).message);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
   }
 }
 

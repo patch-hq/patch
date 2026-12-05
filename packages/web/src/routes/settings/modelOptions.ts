@@ -7,7 +7,7 @@
 // can never unpin it.
 
 import { useEffect } from 'react';
-import { humaniseError } from '../../lib/errorCopy.js';
+import { errorCopy } from '@patch/wire';
 import { loadModels, useModelCatalog } from '../../lib/models.js';
 import { anyProviderConnected, usePreferencesStore } from '../../stores/preferencesStore.js';
 import { catalogueHostId, usePresenceStore } from '../../stores/presenceStore.js';
@@ -56,6 +56,6 @@ export function useModelOptions(value: string): {
 
 /** A failed load, said in words; the host's own code goes in `detail`. */
 function modelListFailure(code: string | null | undefined): { text: string; detail: string } {
-  const { sentence, detail } = humaniseError({ code: code ?? 'unknown error' }, 'models');
-  return { text: sentence, detail };
+  const { title, detail } = errorCopy.fromCode({ code: code ?? 'unknown error' }, 'models');
+  return { text: title.text, detail };
 }

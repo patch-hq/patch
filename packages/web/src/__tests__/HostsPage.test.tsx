@@ -32,6 +32,8 @@ import {
   setSharedAccounts,
 } from './presenceHelpers.js';
 import { loadShared, resetShared, sharedState } from './sharedHelpers.js';
+import { errorCopy } from '@patch/wire';
+import { toastText } from './helpers/errorTitle.js';
 
 type Page = 'hosts' | 'agent' | 'memories';
 
@@ -64,7 +66,7 @@ function openRow(hostId: string): void {
   fireEvent.click(open);
 }
 
-const errors = (): string[] => useUiStore.getState().errors.map((e) => e.message);
+const errors = (): string[] => useUiStore.getState().errors.map(toastText);
 
 let send: ReturnType<typeof vi.fn>;
 /** Answers for the REST calls a test makes; anything unrouted never settles. */
@@ -252,7 +254,9 @@ describe('Settings → Hosts', () => {
     // What the host's async chat.error becomes once ws.ts routes it — see
     // ws.test.ts for that routing itself.
     act(() =>
-      useUiStore.getState().pushError('host.update: host host-a did not update — no update'),
+      useUiStore.getState().pushError(errorCopy.title('hostRefused'), {
+        detail: 'host.update: host host-a did not update — no update',
+      }),
     );
     expect(button).not.toBeDisabled();
     expect(button).toHaveTextContent('Update');
@@ -598,7 +602,7 @@ describe('Settings → Hosts → rename', () => {
     fireEvent.keyDown(field(), { key: 'Enter' });
     fireEvent.blur(field());
     expect(renames()).toEqual([]);
-    expect(errors()).toContain('a host name cannot be empty');
+    expect(errors()).toContain('Name needed');
   });
 
   it('Escape restores the reported name and sends nothing', () => {
@@ -628,7 +632,7 @@ describe('Settings → Hosts → a host that reports while its page is open', ()
     const field = screen.getByTestId('host-host-z-name-input') as HTMLInputElement;
     expect(field).toHaveValue('desk');
     fireEvent.blur(field);
-    expect(errors()).not.toContain('a host name cannot be empty');
+    expect(errors()).not.toContain('Name needed');
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -702,7 +706,7 @@ describe('Settings → Hosts → remove', () => {
     openRow('host-a');
     fireEvent.click(screen.getByTestId('host-host-a-remove'));
     fireEvent.click(await screen.findByTestId('confirm-ok'));
-    await waitFor(() => expect(errors()).toContain('remove failed: the server has no host host-a'));
+    await waitFor(() => expect(errors()).toContain('Host not found: host-a'));
     expect(usePresenceStore.getState().hosts['host-a']).toBeDefined();
   });
 
@@ -712,7 +716,7 @@ describe('Settings → Hosts → remove', () => {
     openRow('host-a');
     fireEvent.click(screen.getByTestId('host-host-a-remove'));
     fireEvent.click(await screen.findByTestId('confirm-ok'));
-    await waitFor(() => expect(errors()).toContain('remove failed: database_locked'));
+    await waitFor(() => expect(errors()).toContain('Remove failed: database_locked'));
     expect(usePresenceStore.getState().hosts['host-a']).toBeDefined();
     expect(screen.getByTestId('host-host-a')).toBeInTheDocument();
     expect(screen.getByTestId('host-detail-host-a')).toBeInTheDocument();
@@ -740,7 +744,7 @@ describe('Settings → Hosts → remove', () => {
     openRow('host-a');
     fireEvent.click(screen.getByTestId('host-host-a-remove'));
     fireEvent.click(await screen.findByTestId('confirm-ok'));
-    await waitFor(() => expect(errors()).toContain(`remove failed: ${said}`));
+    await waitFor(() => expect(errors()).toContain(`Remove failed: ${said}`));
     expect(usePresenceStore.getState().hosts['host-a']).toBeDefined();
   });
 
@@ -1093,7 +1097,7 @@ describe('Settings → Hosts → Replace with…', () => {
     await waitFor(() =>
       expect(useUiStore.getState().errors).toContainEqual(
         expect.objectContaining({
-          message: 'Replacing the host failed',
+          message: 'Replace host failed',
           detail: 'beta could not take 1 of 3 chats',
         }),
       ),

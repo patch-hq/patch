@@ -86,6 +86,7 @@ vi.mock('../src/api/rest', () => ({
 }));
 
 import { Composer } from '../src/components/Composer';
+import { toastText } from './helpers/errorTitle';
 
 /** Put `count` image attachments in c1's composer, as a picker or paste would
  *  — uploads immediately (step 3 of 3), same as the real attach path. */
@@ -243,8 +244,8 @@ describe('Composer — image picker (attach photo/image button)', () => {
     unsub();
     // The explainer (what + why) is shown before the OS dialog.
     expect(asked).toEqual(['photos']);
-    const errors = useUiStore.getState().errors.map((e) => e.message);
-    expect(errors.some((m) => /attach image failed: photo library permission denied/.test(m))).toBe(
+    const errors = useUiStore.getState().errors.map((e) => toastText(e));
+    expect(errors.some((m) => /attach failed: photo library permission denied/i.test(m))).toBe(
       true,
     );
   });
@@ -322,9 +323,9 @@ describe('Composer — camera (take a photo)', () => {
       await flush();
     });
     expect(launchCameraSpy).not.toHaveBeenCalled();
-    const errors = useUiStore.getState().errors.map((e) => e.message);
+    const errors = useUiStore.getState().errors.map((e) => toastText(e));
     unsub();
-    expect(errors.some((m) => /take photo failed: camera permission denied/.test(m))).toBe(true);
+    expect(errors.some((m) => /photo failed: camera permission denied/i.test(m))).toBe(true);
   });
 
   it('uploads a captured photo IMMEDIATELY (attach time); send just uses the already-uploaded ref', async () => {
@@ -523,8 +524,8 @@ describe('Composer — document picker (attach any file button)', () => {
       pickFromAddMenu(r.root, 'file');
       await flush();
     });
-    const errors = useUiStore.getState().errors.map((e) => e.message);
-    expect(errors.some((m) => /attach file failed: picker crashed/.test(m))).toBe(true);
+    const errors = useUiStore.getState().errors.map((e) => toastText(e));
+    expect(errors.some((m) => /attach failed: picker crashed/i.test(m))).toBe(true);
   });
 });
 
@@ -668,8 +669,8 @@ describe('Composer — upload-on-send', () => {
     });
 
     expect(submitSpy).not.toHaveBeenCalled();
-    const errors = useUiStore.getState().errors.map((e) => e.message);
-    expect(errors.some((m) => /attachment upload failed: server 500/.test(m))).toBe(true);
+    const errors = useUiStore.getState().errors.map((e) => toastText(e));
+    expect(errors.some((m) => /upload failed: server 500/i.test(m))).toBe(true);
     // Nothing is dropped: the message — text and files — is in the stream,
     // marked Not uploaded, for Retry or ×.
     const entry = useChatStore.getState().timelines['c1']?.[0];

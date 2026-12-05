@@ -288,7 +288,7 @@ describe('Settings → Providers → Secrets', () => {
     fireEvent.click(screen.getByTestId('secret-editor-save'));
     await waitFor(() =>
       expect(screen.getByTestId('error-toasts')).toHaveTextContent(
-        'secret TODOIST_TOKEN: The host did not answer',
+        /Save failed.*The host did not answer/,
       ),
     );
     expect(screen.getByTestId('secret-editor')).toBeInTheDocument();
@@ -307,9 +307,7 @@ describe('Settings → Providers → Secrets', () => {
     fireEvent.click(screen.getByTestId('confirm-ok'));
     // No sentence in the body: the error code is what is said.
     await waitFor(() =>
-      expect(screen.getByTestId('error-toasts')).toHaveTextContent(
-        'secret TODOIST_TOKEN: daemon_timeout',
-      ),
+      expect(screen.getByTestId('error-toasts')).toHaveTextContent(/Delete failed.*daemon_timeout/),
     );
   });
 

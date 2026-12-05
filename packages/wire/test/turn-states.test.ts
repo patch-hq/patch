@@ -6,7 +6,7 @@ import {
   goalPausedByStop,
   headerPill,
   queueChip,
-  queueRefusedText,
+  queueRefusedCopy,
   sendLabel,
   stopOffered,
   turnEndLine,
@@ -169,11 +169,12 @@ describe('goalPausedByStop', () => {
   });
 });
 
-describe('queueRefusedText', () => {
-  it('says why, per control', () => {
-    expect(queueRefusedText('unqueue', 'delivered')).toMatch(/can't be removed/);
-    expect(queueRefusedText('promote', 'delivered')).toMatch(/can't be sent now/);
-    expect(queueRefusedText('edit', 'delivered')).toMatch(/composer/);
-    expect(queueRefusedText('edit', 'unknown')).toMatch(/isn't in the queue/);
+describe('queueRefusedCopy', () => {
+  it('titles every refusal the same and says why, per control, in the detail', () => {
+    expect(queueRefusedCopy('unqueue', 'delivered').title.text).toBe('Not queued');
+    expect(queueRefusedCopy('unqueue', 'delivered').detail).toMatch(/can't be removed/);
+    expect(queueRefusedCopy('promote', 'delivered').detail).toMatch(/can't be sent now/);
+    expect(queueRefusedCopy('edit', 'delivered').detail).toMatch(/composer/);
+    expect(queueRefusedCopy('edit', 'unknown').detail).toMatch(/isn't in the queue/);
   });
 });

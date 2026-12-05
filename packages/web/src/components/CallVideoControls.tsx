@@ -24,6 +24,7 @@ import {
   startCallVideo,
   stopCallVideo,
 } from '../lib/callVideo.js';
+import { errorCopy } from '@patch/wire';
 
 /** Whether this browser or app can share a screen. */
 function canShareScreen(): boolean {
@@ -39,10 +40,15 @@ export function CallVideoButtons(): JSX.Element | null {
   const call = useVoiceStore((s) => s.call);
   if (!call || paused !== null) return null;
   const support = callVideoSupport();
-  const fail = (e: unknown): void => useUiStore.getState().pushError((e as Error).message);
+  const fail = (e: unknown): void =>
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('videoFailed'), { detail: (e as Error).message });
   const press = (source: 'camera' | 'screen'): void => {
     if (!support.supported) {
-      useUiStore.getState().pushError(support.reason);
+      useUiStore
+        .getState()
+        .pushError(errorCopy.title('videoUnavailable'), { detail: support.reason });
       return;
     }
     if (video?.source === source) stopCallVideo();
@@ -126,7 +132,10 @@ export function CallVideoPreview(): JSX.Element | null {
   const area = { width: win.width, height: Math.max(0, win.height - COMPOSER_CLEARANCE) };
   const box = previewBox(win.width, size);
   const origin = previewOrigin(corner, area, box, MARGIN);
-  const fail = (e: unknown): void => useUiStore.getState().pushError((e as Error).message);
+  const fail = (e: unknown): void =>
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('videoFailed'), { detail: (e as Error).message });
   return createPortal(
     <div
       className="vb-video"

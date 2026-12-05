@@ -21,7 +21,6 @@ import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { clearComposerDraft, useComposerDraftStore } from '../stores/composerDraftStore.js';
-import { useUiStore } from '../stores/uiStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 
 const STORAGE_KEY = 'patch.unsentNewChats';
@@ -93,9 +92,7 @@ export function discardUnsentNewChats(onScreen: string | null): void {
     // NO FALLBACK: a refused delete leaves a real empty chat behind, which the
     // user must hear about rather than find later.
     void api.deleteChat(chatId).catch((e: unknown) => {
-      useUiStore
-        .getState()
-        .pushError(`could not remove the empty new chat: ${(e as Error).message}`);
+      console.error('empty new chat removal:', (e as Error).message);
     });
   }
 }

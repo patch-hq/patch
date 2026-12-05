@@ -64,6 +64,7 @@ import {
   type PermissionMode,
   type RecurrenceFields,
   lockableAccounts,
+  errorCopy,
 } from '@patch/wire';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../src/lib/theme';
 import { useGoBack } from '../../src/lib/goBack';
@@ -1098,9 +1099,7 @@ export default function JobEditor(): React.ReactElement {
                     if (h && !h.online) {
                       useUiStore
                         .getState()
-                        .pushError(
-                          `${hostName(hostId)} is offline — pick a folder on another host`,
-                        );
+                        .pushError(errorCopy.title('hostOffline'), { detail: hostName(hostId) });
                       return;
                     }
                     setForm({ ...form, spawnHostId: hostId, spawnFolder: folder });

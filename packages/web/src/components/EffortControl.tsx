@@ -14,7 +14,7 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { Brain } from 'lucide-react';
 import type { EffortLevel } from '@patch/wire';
-import { modelSupportsEffort } from '@patch/wire';
+import { modelSupportsEffort, errorCopy } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -67,9 +67,7 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
     if (pending === false) return;
     const t = setTimeout(() => {
       setPending(false);
-      pushError(
-        `${hostLabel} did not switch the effort level — this chat is still on the value it had`,
-      );
+      pushError(errorCopy.title('effortNotSwitched'), { detail: hostLabel });
     }, EFFORT_CONFIRM_TIMEOUT_MS);
     return () => clearTimeout(t);
   }, [pending, hostLabel, pushError]);

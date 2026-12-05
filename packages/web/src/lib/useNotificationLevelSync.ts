@@ -28,7 +28,7 @@ export function useNotificationLevelSync(): void {
   useEffect(() => {
     if (!loaded || level === null) return;
     writeNotificationsOff(level === 'off').catch((err: unknown) =>
-      pushError(`notifications: ${err instanceof Error ? err.message : String(err)}`),
+      console.error('notification level sync:', err instanceof Error ? err.message : String(err)),
     );
   }, [loaded, level, pushError]);
 

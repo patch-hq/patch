@@ -9,7 +9,7 @@
 // optimistic, reverting + surfacing a toast on failure (NO FALLBACK).
 
 import { useEffect, useState, type JSX } from 'react';
-import { GOAL_PAUSED_BY_STOP_TEXT, goalPausedByStop } from '@patch/wire';
+import { GOAL_PAUSED_BY_STOP_TEXT, goalPausedByStop, errorCopy } from '@patch/wire';
 import { CircleCheck, CircleX, Pause, Target, X } from 'lucide-react';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -85,9 +85,9 @@ export function GoalBanner({
       else await api.setGoal(row.chatId, next, plan);
     } catch (err) {
       setGoal(row.chatId, prev, prevPlan);
-      pushError(
-        `${next === null ? 'clearing' : 'updating'} goal failed: ${(err as Error).message}`,
-      );
+      pushError(next === null ? errorCopy.failed('clear goal') : errorCopy.failed('set goal'), {
+        detail: (err as Error).message,
+      });
     }
   }
 

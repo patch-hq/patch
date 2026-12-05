@@ -83,6 +83,7 @@ vi.mock('../src/api/ws', () => ({
 }));
 
 import NewChat from '../app/new-chat';
+import { toastText } from './helpers/errorTitle';
 
 const HOST = 'd1';
 const OTHER = 'd2';
@@ -689,7 +690,7 @@ describe('NewChat — folder picker sheet, several hosts', () => {
     await press(r, `folder-sheet-host-${OTHER}`);
     await press(r, 'folder-sheet-row-/p/other');
     expect(pillText(r)).toBe('one · d1-box');
-    expect(useUiStore.getState().errors[0]?.message).toContain('d2-box is offline');
+    expect(toastText(useUiStore.getState().errors[0]!)).toContain('Host offline: d2-box');
   });
 
   it('with several hosts, none home, and no chats — no host is guessed', async () => {
@@ -701,9 +702,7 @@ describe('NewChat — folder picker sheet, several hosts', () => {
     typeText(r, 'hi');
     await send(r);
     expect(api.createChat).not.toHaveBeenCalled();
-    expect(useUiStore.getState().errors[0]?.message).toBe(
-      'Choose which host to start the chat on.',
-    );
+    expect(toastText(useUiStore.getState().errors[0]!)).toBe('Choose a host');
   });
 });
 
@@ -762,7 +761,7 @@ describe('NewChat — the first send creates the chat', () => {
     typeText(r, 'keep me');
     await send(r);
     expect(api.createChat).not.toHaveBeenCalled();
-    expect(useUiStore.getState().errors[0]?.message).toBe('Choose a folder before sending.');
+    expect(toastText(useUiStore.getState().errors[0]!)).toBe('Choose a folder');
     expect(findHost(r.root, byType('TextInput')).props.value).toBe('keep me');
   });
 
@@ -775,8 +774,8 @@ describe('NewChat — the first send creates the chat', () => {
     const r = await renderReady();
     typeText(r, 'hello');
     await send(r);
-    expect(useUiStore.getState().errors[0]?.message).toBe(
-      'Failed to create chat: folder_not_found',
+    expect(toastText(useUiStore.getState().errors[0]!)).toBe(
+      'Couldn’t create chat: folder_not_found',
     );
     expect(useChatStore.getState().chats['chat_ghost']).toBeUndefined();
     expect(routerMock.replace).not.toHaveBeenCalled();
@@ -791,7 +790,7 @@ describe('NewChat — the first send creates the chat', () => {
     await send(r);
     const failed = useNewChatDraftStore.getState().drafts[draftId];
     expect(failed?.text).toBe('a long first message');
-    expect(failed?.failure?.sentence).toBe('Failed to create chat: folder_not_found');
+    expect(failed?.failure?.sentence).toBe('Couldn’t create chat: folder_not_found');
     expect(hasText(findHost(r.root, byTestId('new-chat-failed-error')), 'folder_not_found')).toBe(
       true,
     );
@@ -816,7 +815,7 @@ describe('NewChat — the first send creates the chat', () => {
     const r = await renderReady();
     typeText(r, 'hello');
     await send(r);
-    expect(useUiStore.getState().errors[0]?.message).toBe('Failed to create chat: network down');
+    expect(toastText(useUiStore.getState().errors[0]!)).toBe('Couldn’t create chat: network down');
   });
 
   it('a shared file waiting in the new-chat composer uploads into the NEW chat', async () => {
@@ -918,9 +917,9 @@ describe('NewChat — the first send creates the chat', () => {
     await send(r);
     expect(routerMock.replace).toHaveBeenCalledWith('/chats/chat_new?justCreated=1');
     expect(useChatStore.getState().timelines['chat_new']?.[0]?.upload?.failed).toBe(true);
-    expect(
-      useUiStore.getState().errors.some((e) => e.message === 'attachment upload failed: 413'),
-    ).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => toastText(e) === 'Upload failed: 413')).toBe(
+      true,
+    );
     await actAsync(async () => {
       r.unmount();
       await flush();

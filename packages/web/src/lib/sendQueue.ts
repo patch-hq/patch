@@ -28,7 +28,7 @@ import { useToolsStore } from '../stores/toolsStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { deliveryTracker } from './deliveryTracker.js';
 import { downscaleImageFile } from './imageResize.js';
-import { failed as failedSentence } from './errorCopy.js';
+import { errorCopy } from '@patch/wire';
 
 /**
  * A file a turn is sent with. `file` is the local copy the user picked —
@@ -184,11 +184,7 @@ export function retryUpload(chatId: string, localId: string): void {
   if (!item) {
     // The files went with the page that picked them (it reloaded). Say so
     // rather than leave a Retry that does nothing.
-    useUiStore
-      .getState()
-      .pushError(
-        'attachment upload failed: the files are no longer available — discard and resend',
-      );
+    useUiStore.getState().pushError(errorCopy.title('filesGone'), { detail: 'Discard and resend' });
     return;
   }
   failed.delete(key(chatId, localId));
@@ -309,9 +305,7 @@ async function upload(item: Outgoing): Promise<void> {
     useChatStore.getState().patchLocalMessage(chatId, localId, {
       upload: { done: 0, total, failed: true },
     });
-    useUiStore
-      .getState()
-      .pushError(failedSentence('attachment upload'), undefined, (e as Error).message);
+    useUiStore.getState().pushError(errorCopy.failed('upload'), { detail: (e as Error).message });
   }
   drain(chatId);
 }

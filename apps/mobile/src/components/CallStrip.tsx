@@ -31,6 +31,7 @@ import { callVideoSupport, flipCallCamera, startCallCamera, stopCallVideo } from
 import { useUiStore } from '../stores/uiStore';
 import { agentWorkingLabel } from '@patch/wire/direct-call';
 import type { DirectCallStatus } from '@patch/wire/direct-call-runtime';
+import { errorCopy } from '@patch/wire';
 
 /** What a direct call's line is doing, when it is not just listening. */
 export function directLine(status: DirectCallStatus, now: number): string {
@@ -265,7 +266,10 @@ export function CallStrip(): React.ReactElement | null {
               testID="call-camera-toggle"
               onPress={() => {
                 const support = callVideoSupport();
-                if (!support.supported) useUiStore.getState().pushError(support.reason);
+                if (!support.supported)
+                  useUiStore
+                    .getState()
+                    .pushError(errorCopy.title('videoUnavailable'), { detail: support.reason });
                 else if (video !== null) stopCallVideo();
                 else void startCallCamera();
               }}

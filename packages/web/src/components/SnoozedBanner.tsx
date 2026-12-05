@@ -14,7 +14,7 @@ import { api } from '../api/rest.js';
 import { isSnoozed } from '../stores/types.js';
 import type { ChatRow } from '../stores/types.js';
 import { formatWakeTime } from './SnoozeMenu.js';
-import { failed } from '../lib/errorCopy.js';
+import { errorCopy } from '@patch/wire';
 
 export function SnoozedBanner({ row }: { row: ChatRow }): JSX.Element | null {
   const setSnoozed = useChatStore((s) => s.setSnoozed);
@@ -29,7 +29,7 @@ export function SnoozedBanner({ row }: { row: ChatRow }): JSX.Element | null {
       await api.snoozeChat(row.chatId, null);
     } catch (err) {
       setSnoozed(row.chatId, was);
-      pushError(failed('unsnooze'), undefined, (err as Error).message);
+      pushError(errorCopy.failed('unsnooze'), { detail: (err as Error).message });
     }
   }
 

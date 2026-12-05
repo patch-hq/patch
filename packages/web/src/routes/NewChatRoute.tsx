@@ -25,6 +25,9 @@ import {
   compactModelLabel,
   providerForModel,
   lockableAccounts,
+  errorCopy,
+  STEP_LABEL,
+  type HumanError,
 } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { ApiError } from '../api/rest.js';
@@ -60,7 +63,7 @@ import { NavHistoryControls } from '../components/NavHistoryControls.js';
 import { Edit3, FolderOpen, Home } from 'lucide-react';
 import { loadModels, useModelCatalog } from '../lib/models.js';
 import { creditDefaultAccountId, modelSpent, modelSpentReason, useCredit } from '../lib/credit.js';
-import { humaniseError } from '../lib/errorCopy.js';
+import type { PushErrorOptions } from '../stores/uiStore.js';
 import { ErrorDetail } from '../components/ErrorDetail.js';
 import { HostPicker } from '../components/HostPicker.js';
 import { ModelPicker } from '../components/ModelPicker.js';
@@ -100,6 +103,21 @@ interface SpawnRejection {
  * alongside, the 202 while we were awaiting the create request — never
  * flashes the message or the navigation into view even for a frame.
  */
+/** A coded failure as a toast: the raw code + message as detail, the next step as its action. */
+function humanToast(human: HumanError, navigate: (to: string) => void): PushErrorOptions {
+  return {
+    detail: human.detail,
+    ...(human.step === 'settings'
+      ? { action: { label: STEP_LABEL.settings, run: () => navigate('/settings/hosts') } }
+      : {}),
+  };
+}
+
+/** A coded failure as the draft's kept failure note. */
+function failureOf(human: HumanError): { sentence: string; detail?: string } {
+  return { sentence: human.title.text, ...(human.detail ? { detail: human.detail } : {}) };
+}
+
 function findSpawnRejection(chatId: string): SpawnRejection | null {
   const timeline = useChatStore.getState().timelines[chatId];
   if (!timeline) return null;
@@ -211,10 +229,10 @@ function BrowseError({ err }: { err: unknown }): JSX.Element {
       </div>
     );
   }
-  const human = humaniseError({ code, message }, 'browse');
+  const human = errorCopy.fromCode({ code, message }, 'browse');
   return (
     <div className="error" data-testid="folder-browser-error">
-      <p>{human.sentence}</p>
+      <p>{human.title.text}</p>
       <ErrorDetail detail={human.detail} testId="folder-browser-error-detail" />
     </div>
   );
@@ -725,7 +743,7 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
       setNewFolderName(null);
       setPickerOpen(false);
     } catch (err) {
-      pushError(`Couldn’t create the folder: ${(err as Error).message}`);
+      pushError(errorCopy.title('folderNotCreated'), { detail: (err as Error).message });
     } finally {
       setCreatingFolder(false);
     }
@@ -816,7 +834,7 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
       return null;
     }
     if (folderOnOtherHost) {
-      pushError('That folder is on another host — choose a folder on this host.');
+      pushError(errorCopy.title('folderNotFound'), { detail: 'It’s on another host' });
       return null;
     }
     if (submitting) return null;
@@ -832,7 +850,9 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
           if (err instanceof ApiError && err.status === 404) {
             setDebouncedTyped(trimmed);
             setPickerOpen(true);
-            pushError(`${trimmed} doesn’t exist yet. Create it from the folder picker.`);
+            pushError(errorCopy.title('folderNotFound'), {
+              detail: `${trimmed} — create it from the folder picker`,
+            });
             setSubmitting(false);
             return null;
           }
@@ -840,7 +860,7 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
         }
       }
       if (pickerHostId === null) {
-        pushError('Choose which host to start the chat on.');
+        pushError(errorCopy.title('chooseHost'));
         setSubmitting(false);
         return null;
       }
@@ -885,10 +905,10 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
       // Surfaced as one error toast (spec/12 — the 400 folder_not_found must
       // not fail silently, and must not be said twice either), humanised down
       // to one sentence with the code kept in the toast's Details.
-      const human = humaniseError({ code, message: msg }, 'spawn');
-      pushError(human.sentence, undefined, human.detail);
+      const human = errorCopy.fromCode({ code, message: msg }, 'spawn');
+      pushError(human.title, humanToast(human, navigate));
       lastCreateFailure.current = {
-        sentence: human.sentence,
+        sentence: human.title.text,
         ...(human.detail ? { detail: human.detail } : {}),
       };
       setSubmitting(false);
@@ -960,9 +980,9 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
       useChatStore.getState().removeChat(chatId);
       createdChatId.current = null;
       setPendingFirst(null);
-      const human = humaniseError(immediateRejection, 'spawn');
-      keepAsFailed(message, human);
-      pushError(human.sentence, undefined, human.detail);
+      const human = errorCopy.fromCode(immediateRejection, 'spawn');
+      keepAsFailed(message, failureOf(human));
+      pushError(human.title, humanToast(human, navigate));
       setSubmitting(false);
       return false; // composer restores the typed first message
     }
@@ -997,7 +1017,7 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
       if (spawnErr === null) return;
       useChatStore.getState().removeChat(chatId);
       if (createdChatId.current === chatId) createdChatId.current = null;
-      const human = humaniseError(spawnErr, 'spawn');
+      const human = errorCopy.fromCode(spawnErr, 'spawn');
       // The draft went with the send: bring the message back as a failed one
       // and move the user onto it, off the chat that no longer exists.
       const failedId = useDraftStore.getState().create(folder.trim());
@@ -1005,9 +1025,9 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
         ...(pickerHostId ? { hostId: pickerHostId } : {}),
         ...(model !== null ? { model } : {}),
       });
-      useDraftStore.getState().markFailed(failedId, message, human);
+      useDraftStore.getState().markFailed(failedId, message, failureOf(human));
       navigate(`/chats/new?draft=${encodeURIComponent(failedId)}`, { replace: true });
-      pushError(human.sentence, undefined, human.detail);
+      pushError(human.title, humanToast(human, navigate));
     });
 
     return true;
@@ -1028,8 +1048,8 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
     const spawnErr = await waitForSpawnRejection(chatId);
     if (spawnErr !== null) {
       useChatStore.getState().removeChat(chatId);
-      const human = humaniseError(spawnErr, 'spawn');
-      pushError(human.sentence, undefined, human.detail);
+      const human = errorCopy.fromCode(spawnErr, 'spawn');
+      pushError(human.title, humanToast(human, navigate));
       setSubmitting(false);
       return;
     }
@@ -1060,8 +1080,8 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
     const spawnErr = await waitForSpawnRejection(chatId);
     if (spawnErr !== null) {
       useChatStore.getState().removeChat(chatId);
-      const human = humaniseError(spawnErr, 'spawn');
-      pushError(human.sentence, undefined, human.detail);
+      const human = errorCopy.fromCode(spawnErr, 'spawn');
+      pushError(human.title, humanToast(human, navigate));
       setSubmitting(false);
       return;
     }
@@ -1097,7 +1117,7 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
     void status.then(
       (st) => {
         if (!st.installed || !st.hostId) {
-          pushError('No Patch host on this computer, so a dropped folder cannot be opened.');
+          pushError(errorCopy.title('noLocalHost'), { detail: 'A dropped folder can’t be opened' });
           return;
         }
         userEditedFolder.current = true;
@@ -1106,7 +1126,7 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
         setChosenHostId(st.hostId);
         setPickerOpen(false);
       },
-      (err: unknown) => pushError(`Could not read this computer's host: ${String(err)}`),
+      (err: unknown) => pushError(errorCopy.title('localHostFailed'), { detail: String(err) }),
     );
   }
   const chatDrop = useWholeChatDrop(composerRef, dropFolder);
@@ -1163,7 +1183,7 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
   function makeDefaultModel(): void {
     if (effectiveModel === null) return;
     void updatePreferences({ defaultModel: effectiveModel }).catch((err: Error) =>
-      pushError(err.message),
+      pushError(errorCopy.title('settingsNotSaved'), { detail: err.message }),
     );
   }
   function chooseModel(id: string): void {

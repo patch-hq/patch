@@ -47,6 +47,7 @@ import type { WireEvent } from '@patch/wire';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { getActiveWs } from '../api/ws.js';
+import { errorCopy } from '@patch/wire';
 
 /** How often an unacked response is resent while the link looks up. */
 export const PERMISSION_DELIVERY_RETRY_MS = 5_000;
@@ -58,7 +59,6 @@ export const PERMISSION_DELIVERY_RETRY_MS = 5_000;
  */
 export const PERMISSION_DELIVERY_WARN_AFTER_MS = 20_000;
 
-export const UNDELIVERED_MESSAGE = 'Answer not delivered';
 export const DELIVERED_MESSAGE = 'Answer delivered';
 
 interface PendingResponse {
@@ -192,7 +192,9 @@ export class PermissionDeliveryTracker {
     if (entry.warned) return;
     if (this.now() - entry.firstSentAt < this.warnAfterMs) return;
     entry.warned = true;
-    useUiStore.getState().pushError(UNDELIVERED_MESSAGE, () => this.doSend(entry));
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('notDelivered'), { retry: () => this.doSend(entry) });
   }
 
   /**

@@ -21,6 +21,7 @@ import {
 import { useChatStore } from '../stores/chatStore.js';
 import { useToolsStore } from '../stores/toolsStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { toastText } from './helpers/errorTitle.js';
 
 const image = (name: string): OutgoingFile => ({
   file: new File(['x'], name, { type: 'image/png' }),
@@ -144,9 +145,7 @@ describe('sendQueue', () => {
 
   it('Retry of a turn whose files are gone (page reloaded) says so instead of doing nothing', () => {
     retryUpload('c1', 'nope');
-    expect(useUiStore.getState().errors.some((e) => /no longer available/.test(e.message))).toBe(
-      true,
-    );
+    expect(useUiStore.getState().errors.some((e) => /files gone/i.test(toastText(e)))).toBe(true);
   });
 
   it('× revokes the local previews and removes the turn', async () => {

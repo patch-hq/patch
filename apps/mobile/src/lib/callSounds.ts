@@ -12,7 +12,6 @@
 // calling, agent working) repeats until it is stopped. A failure to play is
 // surfaced, not swallowed.
 import { Image, NativeModules, Platform } from 'react-native';
-import { useUiStore } from '../stores/uiStore';
 import { CALL_SOUND_ASSETS } from './callSoundAssets';
 
 export type CallSoundName =
@@ -112,7 +111,7 @@ export async function playCallSound(cue: CallCue): Promise<void> {
   try {
     await native().start(cue);
   } catch (e) {
-    useUiStore.getState().pushError(`voice call: ${cue} sound failed: ${(e as Error).message}`);
+    console.error('call sound:', (e as Error).message);
   }
 }
 
@@ -128,7 +127,7 @@ export async function startCallSoundLoop(name: LoopingSound): Promise<void> {
     await native().start(name);
   } catch (e) {
     if (loops.get(name) === mine) loops.delete(name);
-    useUiStore.getState().pushError(`voice call: ${name} sound failed: ${(e as Error).message}`);
+    console.error('call sound:', (e as Error).message);
   }
 }
 
@@ -137,9 +136,7 @@ export async function stopCallSoundLoop(name: LoopingSound): Promise<void> {
   try {
     await native().stop(name);
   } catch (e) {
-    useUiStore
-      .getState()
-      .pushError(`voice call: stopping the ${name} sound failed: ${(e as Error).message}`);
+    console.error('call sound:', (e as Error).message);
   }
 }
 

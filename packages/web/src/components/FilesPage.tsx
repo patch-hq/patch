@@ -32,7 +32,7 @@ import {
 } from './EditorRail.js';
 import { ColumnDivider } from './ColumnDivider.js';
 import { Breadcrumb, PlacesMenu } from './HostFilesPage.js';
-import { isHostAway } from '@patch/wire';
+import { isHostAway, errorCopy } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore, EMPTY_BROWSE_STATE } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -77,7 +77,8 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
   // A host that is away already says so once; its timeouts add no second message.
   const hostAway = useChatStore((s) => isHostAway(s.chats[chatId]?.chatStatus));
   useEffect(() => {
-    if (recursiveError && !hostAway) pushError(`files: ${(recursiveError as Error).message}`);
+    if (recursiveError && !hostAway)
+      pushError(errorCopy.title('loadFilesFailed'), { detail: (recursiveError as Error).message });
   }, [recursiveError, hostAway, pushError]);
 
   // spec/14 § File browser — live updates: a `patch.file_changed` push for
@@ -116,7 +117,8 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
     try {
       converted = await api.convertDocx(chatId, next.path);
     } catch (err) {
-      if (!isHostOffline(err)) pushError((err as Error).message);
+      if (!isHostOffline(err))
+        pushError(errorCopy.failed('convert'), { detail: (err as Error).message });
       return;
     }
     openTab({ kind: 'file', chatId, path: converted.mdPath });
@@ -165,9 +167,9 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
     } catch (err) {
       if (isHostOffline(err)) return;
       const body2 = err instanceof ApiError ? (err.body as { message?: unknown } | null) : null;
-      pushError(
-        `files: ${typeof body2?.message === 'string' ? body2.message : (err as Error).message}`,
-      );
+      pushError(errorCopy.title('loadFilesFailed'), {
+        detail: typeof body2?.message === 'string' ? body2.message : (err as Error).message,
+      });
     }
   }
 

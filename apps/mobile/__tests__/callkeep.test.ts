@@ -12,6 +12,7 @@ import { getWs } from '../src/api/ws';
 import { useUiStore } from '../src/stores/uiStore';
 import { useVoiceStore, type IncomingCall } from '../src/stores/voiceStore';
 import { startVoiceCall } from '../src/lib/voiceCall';
+import { toastText } from './helpers/errorTitle';
 
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn() }));
 vi.mock('../src/api/ws', () => ({ getWs: vi.fn() }));
@@ -134,7 +135,7 @@ describe('answerCall event', () => {
     const uuid = (RNCallKeep.displayIncomingCall as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
     __emitCallKeepEvent('answerCall', { callUUID: uuid });
     expect(
-      useUiStore.getState().errors.some((e) => e.message.includes('failed to send call response')),
+      useUiStore.getState().errors.some((e) => toastText(e).includes('Call response failed')),
     ).toBe(true);
     expect(startVoiceCall).toHaveBeenCalledWith('chat1', 'call', {});
   });
@@ -221,7 +222,7 @@ describe('endCall event', () => {
     const uuid = (RNCallKeep.displayIncomingCall as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
     __emitCallKeepEvent('endCall', { callUUID: uuid });
     expect(
-      useUiStore.getState().errors.some((e) => e.message.includes('failed to send call response')),
+      useUiStore.getState().errors.some((e) => toastText(e).includes('Call response failed')),
     ).toBe(true);
   });
 });

@@ -65,6 +65,7 @@ import {
   MODEL_CONFIRM_TIMEOUT_MS,
   PENDING_SEND_TIMEOUT_MS,
 } from '../src/components/Composer';
+import { toastText } from './helpers/errorTitle';
 
 let submitSpy: ReturnType<typeof vi.spyOn>;
 
@@ -508,9 +509,9 @@ describe('Composer model pill', () => {
       vi.advanceTimersByTime(MODEL_CONFIRM_TIMEOUT_MS + 1);
     });
     expect(textOf(findHost(r.root, byTestId('composer-model-pill')))).toContain('Opus 5.5');
-    expect(
-      useUiStore.getState().errors.some((e) => /did not switch the model/.test(e.message)),
-    ).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => /model not switched/i.test(toastText(e)))).toBe(
+      true,
+    );
   });
 });
 

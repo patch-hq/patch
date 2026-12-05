@@ -29,6 +29,7 @@ import {
   type VoiceConfig,
 } from '@patch/wire/audio';
 import type { SettingsResponse } from '../src/api/rest';
+import { toastText } from './helpers/errorTitle';
 
 const { meMock, voiceTokenMock, voiceTranscribeMock, seq } = vi.hoisted(() => {
   const seq = { n: 0 };
@@ -198,7 +199,7 @@ for (const mode of ['call', 'hands-free'] as const) {
             sock.emitClose(4400, 'refused');
             await flush();
             expect(useVoiceStore.getState().callError).toBe(message);
-            expect(useUiStore.getState().errors.at(-1)?.message).toBe(`voice call: ${message}`);
+            expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe(`Call failed: ${message}`);
             // Nothing reopened a session on another engine.
             expect(voiceTokenMock).toHaveBeenCalledTimes(1);
             expect(FakeCallTransport.instances).toHaveLength(1);
@@ -224,7 +225,8 @@ for (const mode of ['call', 'hands-free'] as const) {
               const st = useVoiceStore.getState();
               expect(st.callError).toBe(`${engine} failed — closed the session (code 1011)`);
               expect(
-                useUiStore.getState().errors.at(-1)?.message ?? useUiStore.getState().errors.at(-1),
+                toastText(useUiStore.getState().errors.at(-1)!) ??
+                  useUiStore.getState().errors.at(-1),
               ).toEqual(expect.stringContaining(`${engine} failed`));
               // Audio released; nothing reopened a session on another engine.
               expect(sock.close).toHaveBeenCalled();

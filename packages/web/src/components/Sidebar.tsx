@@ -52,6 +52,7 @@ import {
   type PermissionMode,
   SNOOZE_UNTIL_COMPLETE,
   isSnoozeUntilComplete,
+  errorCopy,
 } from '@patch/wire';
 import { StatusBadge } from './StatusBadge.js';
 import { CONNECT_PATH } from './ClaudeDisconnectedBanner.js';
@@ -128,7 +129,6 @@ import { NotificationBell } from './NotificationBell.js';
 import { useChatBadge } from './ChatStatusBadge.js';
 import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
 import { NewChatSplit } from './NewChatSplit.js';
-import { failed } from '../lib/errorCopy.js';
 import { isRunning } from '../stores/types.js';
 
 // How long a row's badge must be QUIET before we show its new value.
@@ -2156,7 +2156,9 @@ const ChatRowView = memo(function ChatRowView({
         return;
       }
       useChatStore.getState().setArchived(row.chatId, !next);
-      useUiStore.getState().pushError(failed('archive'), undefined, (err as Error).message);
+      useUiStore
+        .getState()
+        .pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
     });
   }
 
@@ -2176,7 +2178,7 @@ const ChatRowView = memo(function ChatRowView({
     useChatStore.getState().setPinned(row.chatId, !was);
     void api.pinChat(row.chatId, !was).catch((err) => {
       useChatStore.getState().setPinned(row.chatId, was);
-      useUiStore.getState().pushError(failed('pin'), undefined, (err as Error).message);
+      useUiStore.getState().pushError(errorCopy.failed('pin'), { detail: (err as Error).message });
     });
   }
 
@@ -2191,7 +2193,9 @@ const ChatRowView = memo(function ChatRowView({
     useChatStore.getState().setDeleted(row.chatId, false);
     void api.restoreChat(row.chatId).catch((err) => {
       useChatStore.getState().setDeleted(row.chatId, true);
-      useUiStore.getState().pushError(failed('restore'), undefined, (err as Error).message);
+      useUiStore
+        .getState()
+        .pushError(errorCopy.failed('restore'), { detail: (err as Error).message });
     });
   }
 
@@ -2208,7 +2212,9 @@ const ChatRowView = memo(function ChatRowView({
     useChatStore.getState().setSnoozed(row.chatId, null);
     void api.snoozeChat(row.chatId, null).catch((err) => {
       useChatStore.getState().setSnoozed(row.chatId, was);
-      useUiStore.getState().pushError(failed('unsnooze'), undefined, (err as Error).message);
+      useUiStore
+        .getState()
+        .pushError(errorCopy.failed('unsnooze'), { detail: (err as Error).message });
     });
   }
 
@@ -2225,7 +2231,7 @@ const ChatRowView = memo(function ChatRowView({
     useChatStore.getState().setHidden(row.chatId, false);
     void api.hideChat(row.chatId, false).catch((err) => {
       useChatStore.getState().setHidden(row.chatId, true);
-      useUiStore.getState().pushError(failed('show'), undefined, (err as Error).message);
+      useUiStore.getState().pushError(errorCopy.failed('show'), { detail: (err as Error).message });
     });
   }
 
@@ -2241,7 +2247,7 @@ const ChatRowView = memo(function ChatRowView({
     useChatStore.getState().setHidden(row.chatId, true);
     void api.hideChat(row.chatId, true).catch((err) => {
       useChatStore.getState().setHidden(row.chatId, false);
-      useUiStore.getState().pushError(failed('hide'), undefined, (err as Error).message);
+      useUiStore.getState().pushError(errorCopy.failed('hide'), { detail: (err as Error).message });
     });
   }
 
@@ -2261,7 +2267,9 @@ const ChatRowView = memo(function ChatRowView({
     useChatStore.getState().setName(row.chatId, next);
     void api.renameChat(row.chatId, next).catch((err) => {
       useChatStore.getState().setName(row.chatId, previous);
-      useUiStore.getState().pushError(failed('rename'), undefined, (err as Error).message);
+      useUiStore
+        .getState()
+        .pushError(errorCopy.failed('rename'), { detail: (err as Error).message });
     });
   }
 
@@ -2281,7 +2289,9 @@ const ChatRowView = memo(function ChatRowView({
     useChatStore.getState().setGoal(row.chatId, next);
     void api.setGoal(row.chatId, next).catch((err) => {
       useChatStore.getState().setGoal(row.chatId, previous);
-      useUiStore.getState().pushError(failed('setting goal'), undefined, (err as Error).message);
+      useUiStore
+        .getState()
+        .pushError(errorCopy.failed('set goal'), { detail: (err as Error).message });
     });
   }
 
@@ -2298,7 +2308,9 @@ const ChatRowView = memo(function ChatRowView({
     useChatStore.getState().setDeleted(row.chatId, true);
     void api.deleteChat(row.chatId).catch((err) => {
       useChatStore.getState().setDeleted(row.chatId, false);
-      useUiStore.getState().pushError(failed('delete'), undefined, (err as Error).message);
+      useUiStore
+        .getState()
+        .pushError(errorCopy.failed('delete'), { detail: (err as Error).message });
     });
   }
 
@@ -3074,7 +3086,9 @@ function bulkContextItems(chatIds: string[], navigate: (to: string) => void): Co
         useChatStore.getState().setPinned(chatId, pinTo);
         void api.pinChat(chatId, pinTo).catch((err) => {
           useChatStore.getState().setPinned(chatId, !pinTo);
-          useUiStore.getState().pushError(failed('pin'), undefined, (err as Error).message);
+          useUiStore
+            .getState()
+            .pushError(errorCopy.failed('pin'), { detail: (err as Error).message });
         });
       }),
     },
@@ -3092,7 +3106,9 @@ function bulkContextItems(chatIds: string[], navigate: (to: string) => void): Co
         useChatStore.getState().setHidden(chatId, true);
         void api.hideChat(chatId, true).catch((err) => {
           useChatStore.getState().setHidden(chatId, false);
-          useUiStore.getState().pushError(failed('hide'), undefined, (err as Error).message);
+          useUiStore
+            .getState()
+            .pushError(errorCopy.failed('hide'), { detail: (err as Error).message });
         });
       }),
     },
@@ -3137,7 +3153,7 @@ function archiveSelected(chatIds: string[], navigate: (to: string) => void): voi
         store.setArchived(chatId, true);
         void api.archiveChat(chatId, true).catch((err) => {
           useChatStore.getState().setArchived(chatId, false);
-          ui.pushError(failed('archive'), undefined, (err as Error).message);
+          ui.pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
         });
       }
       useSelectionStore.getState().clear();
@@ -3170,7 +3186,7 @@ function deleteSelected(chatIds: string[]): void {
           .then(() => clearComposerDraft(chatId))
           .catch((err) => {
             useChatStore.getState().setDeleted(chatId, false);
-            ui.pushError(failed('delete'), undefined, (err as Error).message);
+            ui.pushError(errorCopy.failed('delete'), { detail: (err as Error).message });
           });
       }
       useSelectionStore.getState().clear();
@@ -3197,7 +3213,7 @@ function archiveProject(name: string, rows: ChatRow[], navigate: (to: string) =>
         store.setArchived(c.chatId, true);
         void api.archiveChat(c.chatId, true).catch((err) => {
           store.setArchived(c.chatId, false);
-          ui.pushError(failed('archive'), undefined, (err as Error).message);
+          ui.pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
         });
       }
     });
@@ -3235,7 +3251,7 @@ function archiveAllInProject(
         store.setArchived(c.chatId, true);
         void api.archiveChat(c.chatId, true).catch((err) => {
           store.setArchived(c.chatId, false);
-          ui.pushError(failed('archive'), undefined, (err as Error).message);
+          ui.pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
         });
       }
     });

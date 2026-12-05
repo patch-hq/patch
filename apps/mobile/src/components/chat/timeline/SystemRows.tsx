@@ -10,7 +10,7 @@ import { presentFailure } from '../../../lib/usage';
 import { radii, space, textMin, typography, useTheme } from '../../../lib/theme';
 import { retrySource, retryTurn } from '../../../lib/sendQueue';
 import { showMessageActions } from '../../MessageActions';
-import { taskNotificationSummary } from '@patch/wire';
+import { taskNotificationSummary, errorCopy } from '@patch/wire';
 import { useUiStore } from '../../../stores/uiStore';
 
 // spec/15 ## Chat detail — a background task completion that arrived as a raw `<task-notification>`
@@ -165,7 +165,7 @@ export function SessionGoneRow({
                 setDrafting(false);
                 useUiStore
                   .getState()
-                  .pushError(`Could not start a linked chat: ${linkedChatError(err)}`);
+                  .pushError(errorCopy.title('linkedChatFailed'), { detail: linkedChatError(err) });
               },
             );
           }}

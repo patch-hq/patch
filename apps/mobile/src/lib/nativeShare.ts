@@ -14,6 +14,7 @@ import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
 import { resolveShare, type NativeSharePayload } from './shareIntent';
 import { useShareStore } from '../stores/shareStore';
 import { useUiStore } from '../stores/uiStore';
+import { errorCopy } from '@patch/wire';
 
 const MODULE_NAME = 'PatchShare';
 const EVENT = 'PatchShareReceived';
@@ -39,7 +40,7 @@ function handlePayload(payload: NativeSharePayload | null | undefined): void {
   const { payload: shared, errors } = resolveShare(payload);
   // A file that could not be read is said out loud, by name — the rest of the
   // share still goes through (NO FALLBACK: never a silently shorter share).
-  for (const e of errors) useUiStore.getState().pushError(`share: ${e}`);
+  for (const e of errors) useUiStore.getState().pushError(errorCopy.failed('share'), { detail: e });
   if (shared) useShareStore.getState().setPending(shared);
 }
 
@@ -52,7 +53,7 @@ export function initShareIntent(): void {
   const mod = getModule();
   if (!mod) return;
   void mod.getInitialShare().then(handlePayload, (e: unknown) => {
-    useUiStore.getState().pushError(`share: ${(e as Error).message}`);
+    useUiStore.getState().pushError(errorCopy.failed('share'), { detail: (e as Error).message });
   });
   const emitter = new NativeEventEmitter(NativeModules[MODULE_NAME]);
   emitter.addListener(EVENT, handlePayload);

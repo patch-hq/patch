@@ -37,7 +37,7 @@ import {
   type VoiceCatalogView,
   type VoiceEngine,
 } from '@patch/wire/audio';
-import { modelAccountConnected } from '@patch/wire';
+import { modelAccountConnected, errorCopy } from '@patch/wire';
 import { accountKeys, useAccountKeys } from '../../lib/accountKeys.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
@@ -85,16 +85,14 @@ export function useVoiceCatalog(provider: CatalogProvider): VoiceCatalogView {
 /** Ask every online host to read the provider's lists again, with the account's key. */
 export function refreshVoiceCatalog(provider: CatalogProvider): void {
   if (accountKeys()?.[provider] !== true) {
-    useUiStore
-      .getState()
-      .pushError(
-        `The account has no ${CATALOG_PROVIDER_LABEL[provider]} key. Add it in Settings → Connected services.`,
-      );
+    useUiStore.getState().pushError(errorCopy.title('noAccountKey'), {
+      detail: `${CATALOG_PROVIDER_LABEL[provider]}: add it in Settings → Connected services`,
+    });
     return;
   }
   const hosts = Object.values(usePresenceStore.getState().hosts).filter((h) => h.online);
   if (hosts.length === 0) {
-    useUiStore.getState().pushError('No host is online to read the lists.');
+    useUiStore.getState().pushError(errorCopy.title('noHostOnline'));
     return;
   }
   for (const h of hosts) {

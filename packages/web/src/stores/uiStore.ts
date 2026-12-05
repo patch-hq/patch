@@ -7,6 +7,7 @@
 //   failed REST calls surface in the banner queue rather than vanishing.
 
 import { create } from 'zustand';
+import { errorCopy, errorDetailLine, type ErrorTitle } from '@patch/wire';
 import {
   CHAT_SORTS,
   CHAT_STATE_FILTERS,
@@ -694,6 +695,16 @@ export interface ToastAction {
   run: () => void;
 }
 
+/** What can ride with an error title: the raw message, a Retry, or a named next step. */
+export interface PushErrorOptions {
+  /** The original code or message. Collapsed to one line; the full text is the hover title. */
+  detail?: string | undefined;
+  /** Re-run the failed thing: drawn as the toast's action, labelled Retry. */
+  retry?: (() => void) | undefined;
+  /** A named next step (e.g. Settings). Wins over `retry`. */
+  action?: ToastAction | undefined;
+}
+
 export interface ErrorToast {
   id: string;
   /** The toast's bold title: a few words. */
@@ -1066,10 +1077,11 @@ interface UiState {
   prompt(opts: PromptOptions): Promise<string | null>;
   resolvePrompt(value: string | null): void;
   /**
-   * `message` is the title: a few words. `detail` is one line under it (what
-   * went wrong, or the original code + message). Stays until dismissed.
+   * `title` comes from the one copy module (`errorCopy` in @patch/wire); a call
+   * site cannot build one. `detail` is one line under it — the original code or
+   * message. Stays until dismissed.
    */
-  pushError(message: string, retry?: (() => void) | undefined, detail?: string): void;
+  pushError(title: ErrorTitle, opts?: PushErrorOptions): void;
   /** A neutral, auto-dismissing toast. `action` adds a single named button that
    *  takes the user to whatever the notice is about. */
   pushNotice(message: string, action?: ToastAction | undefined, detail?: string): void;
@@ -1401,7 +1413,9 @@ export const useUiStore = create<UiState>((set, get) => ({
             .openTab({ kind: 'file', chatId: r.chatId, path: c.mdPath }, opts),
         )
         .catch((err: unknown) => {
-          if (!isHostOffline(err)) get().pushError((err as Error).message);
+          if (!isHostOffline(err)) {
+            get().pushError(errorCopy.failed('convert'), { detail: (err as Error).message });
+          }
         });
       return;
     }
@@ -1511,12 +1525,14 @@ export const useUiStore = create<UiState>((set, get) => ({
     if (get().confirmDialog !== null) set({ confirmDialog: null });
     if (resolve) resolve(result);
   },
-  pushError(message, retry, detail) {
+  pushError(errorTitle, opts) {
+    const message = errorTitle.text;
+    const detail = errorDetailLine(opts?.detail);
     // Dedupe identical errors: a flapping WS reconnect (e.g. an expired
-    // credential) fires the same message repeatedly — without this they pile
-    // up as a stack of identical toasts. Two failures that humanise to the
-    // same sentence but carry DIFFERENT details are two failures, so the
-    // detail is part of the identity.
+    // credential) fires the same title repeatedly — without this they pile
+    // up as a stack of identical toasts. Two failures that share a title but
+    // carry DIFFERENT details are two failures, so the detail is part of the
+    // identity.
     const existing = get().errors.find(
       (e) => e.level === 'error' && e.message === message && (e.detail ?? '') === (detail ?? ''),
     );
@@ -1528,9 +1544,9 @@ export const useUiStore = create<UiState>((set, get) => ({
           id: toastId(),
           message,
           level: 'error',
-          retry: retry ?? null,
-          action: null,
-          detail: detail !== undefined && detail !== '' ? detail : null,
+          retry: opts?.retry ?? null,
+          action: opts?.action ?? null,
+          detail,
           at: Date.now(),
         },
       ],

@@ -35,6 +35,7 @@ import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { __resetRouterMock, routerMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
+import { toastText } from './helpers/errorTitle';
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
@@ -595,8 +596,8 @@ describe('search — archived rows', () => {
     const r = renderRN(<ChatsScreen />);
     openSearch(r);
     await actAsync(async () => {});
-    expect(useUiStore.getState().errors.map((e) => e.message)).toContain(
-      'failed to load archived chats: boom',
+    expect(useUiStore.getState().errors.map((e) => toastText(e))).toContain(
+      'Couldn’t load chats: boom',
     );
   });
 

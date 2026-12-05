@@ -85,6 +85,7 @@ import { ensurePermission } from './permissionGate';
 import { ensureVoiceReady } from './voiceReadiness';
 import { useChatStore } from '../stores/chatStore';
 import { deriveChatTitle } from './labels';
+import { errorCopy } from '@patch/wire';
 
 export class VoiceAudioConnectError extends Error {
   override readonly name = 'VoiceAudioConnectError';
@@ -234,7 +235,7 @@ function onLinePhase(next: CallLinePhase, prev: CallLinePhase, reason?: string):
   const why = reason as string;
   console.log(`[patch-voice] call failed: ${why}`);
   st.setError(why);
-  useUiStore.getState().pushError(`voice call: ${why}`);
+  useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: why });
   const sessionId = _line?.sessionId ?? null;
   if (sessionId !== null && st.activeSession !== null) {
     callEnds.end(st.activeSession.chatId, sessionId);
@@ -501,7 +502,7 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
   try {
     frame = decodeAudio(text);
   } catch (e) {
-    useUiStore.getState().pushError(`voice call: malformed audio frame: ${(e as Error).message}`);
+    console.error('call audio frame:', (e as Error).message);
     return;
   }
   switch (frame.type) {
@@ -600,13 +601,15 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
             has: async () => (await Audio.getPermissionsAsync()).granted,
             ask: () => ensurePermission('microphone'),
           })
-            .then((t) => useUiStore.getState().pushError(`voice call: ${t}`))
+            .then((t) =>
+              useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: t }),
+            )
             .catch((e: unknown) =>
-              useUiStore.getState().pushError(`voice call: microphone check failed: ${String(e)}`),
+              useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: String(e) }),
             );
           break;
         }
-        useUiStore.getState().pushError(`voice call: ${frame.message}`);
+        useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: frame.message });
         break;
       }
       // LOUD + visible: the call bar names it. A hosted engine's failure names the engine.
@@ -687,9 +690,7 @@ export async function endVoiceCall(): Promise<void> {
     // Said, not swallowed — but the call is over either way: a bar left up over
     // a closed socket cannot be retried, and a cross-engine mode switch that is
     // waiting on this would never start its new session.
-    useUiStore
-      .getState()
-      .pushError(`voice call: audio service did not stop: ${(e as Error).message}`);
+    console.error('call audio service:', (e as Error).message);
   } finally {
     useVoiceStore.getState().setActive(null);
   }
@@ -748,9 +749,7 @@ useVoiceStore.subscribe((st, prev) => {
   if (st.activeSession !== null || prev.activeSession === null) return;
   _serviceActions?.();
   _serviceActions = null;
-  void stopVoiceAudioService().catch((e: Error) =>
-    useUiStore.getState().pushError(`voice call: audio service did not stop: ${e.message}`),
-  );
+  void stopVoiceAudioService().catch((e: Error) => console.error('call audio service:', e.message));
 });
 
 function serviceState(change: Partial<VoiceServiceState> = {}): VoiceServiceState {
@@ -806,9 +805,7 @@ function onServiceAction(action: VoiceServiceAction): void {
       if (store.callPaused === 'held') resumeVoiceCall();
       return;
     case 'telecom_failed':
-      useUiStore
-        .getState()
-        .pushError('voice call: Android would not register the call, so headset routing is off');
+      console.error('call registration:', 'Android would not register the call');
       return;
   }
 }
@@ -845,7 +842,7 @@ export function pauseVoiceCall(reason: PauseReason = 'button'): void {
   console.log(`[patch-voice] call paused (${reason})`);
   void playCallSound('paused');
   void updateVoiceAudioService(session.chatId, serviceState({ paused: true })).catch((e: Error) =>
-    useUiStore.getState().pushError(`voice call: pause: ${e.message}`),
+    console.error('call pause:', e.message),
   );
 }
 
@@ -863,7 +860,7 @@ export function resumeVoiceCall(): void {
     st.setCallPaused(null);
     st.setCallPhase('connecting');
     void updateVoiceAudioService(session.chatId, serviceState({ paused: false })).catch(
-      (e: Error) => useUiStore.getState().pushError(`voice call: resume: ${e.message}`),
+      (e: Error) => console.error('call resume:', e.message),
     );
     void resumeDirectCall();
     return;
@@ -880,7 +877,7 @@ export function resumeVoiceCall(): void {
 export async function startCall(chatId: string): Promise<void> {
   const prefs = useSettingsStore.getState().data?.preferences;
   if (!prefs) {
-    useUiStore.getState().pushError('Cannot start a call: settings have not loaded yet');
+    useUiStore.getState().pushError(errorCopy.title('settingsNotLoadedYet'));
     return;
   }
   if (prefs.callMode === 'direct') return startDirectVoiceCall(chatId);

@@ -8,13 +8,12 @@
 
 import type { JSX } from 'react';
 import { Bell } from 'lucide-react';
-import { describeReminderEvery } from '@patch/wire';
+import { describeReminderEvery, errorCopy } from '@patch/wire';
 import { CloseIcon } from './icons.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
 import type { ChatRow } from '../stores/types.js';
-import { failed } from '../lib/errorCopy.js';
 
 export function ReminderBanner({ row }: { row: ChatRow }): JSX.Element | null {
   const setReminder = useChatStore((s) => s.setReminder);
@@ -31,7 +30,7 @@ export function ReminderBanner({ row }: { row: ChatRow }): JSX.Element | null {
       await api.setReminder(row.chatId, null);
     } catch (err) {
       setReminder(row.chatId, prev, prevEvery);
-      pushError(failed('clearing reminder'), undefined, (err as Error).message);
+      pushError(errorCopy.failed('clear reminder'), { detail: (err as Error).message });
     }
   }
 

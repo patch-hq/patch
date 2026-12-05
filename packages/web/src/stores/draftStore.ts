@@ -23,7 +23,7 @@
 // first-run state), never a silently-wrong draft.
 
 import { create } from 'zustand';
-import { canonicalizeHostNames, type NewChatDraftBody } from '@patch/wire';
+import { canonicalizeHostNames, type NewChatDraftBody, errorCopy } from '@patch/wire';
 import { getActiveWs } from '../api/ws.js';
 import { hasDraftText } from '../lib/draftText.js';
 import { useUiStore } from './uiStore.js';
@@ -129,11 +129,7 @@ function persist(drafts: Record<string, Draft>, order: string[]): void {
     // "where did my message go?" bug — say so.
     useUiStore
       .getState()
-      .pushError(
-        'Couldn\u2019t save your draft \u2014 it will be lost if you reload.',
-        undefined,
-        (err as Error).message,
-      );
+      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
   }
 }
 
@@ -173,7 +169,7 @@ function flushPending(id: string): void {
     if ((err as Error).message === NOT_CONNECTED_MESSAGE) return;
     useUiStore
       .getState()
-      .pushError('Couldn\u2019t save your draft to the server.', undefined, (err as Error).message);
+      .pushError(errorCopy.title('draftNotSavedToServer'), { detail: (err as Error).message });
   }
 }
 

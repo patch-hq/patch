@@ -29,6 +29,7 @@ import type { AttachmentKind, DraftAttachmentRef } from '@patch/wire';
 import { api } from '../api/rest';
 import { useUiStore } from './uiStore';
 import { downscaleImage } from '../lib/imageResize';
+import { errorCopy } from '@patch/wire';
 
 /** Where a draft key's attachments upload to/serve from — the two draft
  *  kinds have different routes (spec/14 & spec/15 § Composer → Attachments):
@@ -216,7 +217,7 @@ export const useComposerAttachmentStore = create<ComposerAttachmentState>((set, 
     });
     if (entry?.status === 'uploaded') {
       doDelete(target, key).catch((err: Error) => {
-        useUiStore.getState().pushError(`couldn’t remove attachment: ${err.message}`);
+        useUiStore.getState().pushError(errorCopy.failed('remove'), { detail: err.message });
       });
     }
   },
@@ -280,7 +281,7 @@ export const useComposerAttachmentStore = create<ComposerAttachmentState>((set, 
     }));
     if (old.status === 'uploaded') {
       doDelete(target, key).catch((err: Error) => {
-        useUiStore.getState().pushError(`couldn’t remove attachment: ${err.message}`);
+        useUiStore.getState().pushError(errorCopy.failed('remove'), { detail: err.message });
       });
     }
     trackUpload(draftKey, target, entry.key, file);
@@ -402,7 +403,7 @@ async function runUpload(
           : Promise.resolve()
         : doDelete(target, ref.id);
       settle.catch((err: Error) => {
-        useUiStore.getState().pushError(`couldn’t release the draft’s attachments: ${err.message}`);
+        console.error('draft attachment release:', err.message);
       });
       return updated;
     }
@@ -428,7 +429,7 @@ async function runUpload(
       });
       return { byKey: { ...s.byKey, [draftKey]: list } };
     });
-    useUiStore.getState().pushError(`attachment upload failed: ${(err as Error).message}`);
+    useUiStore.getState().pushError(errorCopy.failed('upload'), { detail: (err as Error).message });
     return updated;
   }
 }

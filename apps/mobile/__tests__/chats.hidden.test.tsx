@@ -25,6 +25,9 @@ import { useUiStore } from '../src/stores/uiStore';
 import { __resetRouterMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { getSectionOpen, setSectionOpen } from '../src/lib/sectionCollapse';
+import { toastText } from './helpers/errorTitle';
+
+const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
@@ -142,9 +145,7 @@ describe('Hidden section — header', () => {
     const r = renderRN(<ChatsScreen />);
     await actAsync(async () => {});
     expect(findAllHost(r.root, byTestId('hidden-count'))).toHaveLength(0);
-    expect(
-      useUiStore.getState().errors.some((e) => e.message.startsWith('failed to load section')),
-    ).toBe(true);
+    expect(logged).toHaveBeenCalledWith('section counts:', expect.any(String));
   });
 
   it('remembers being opened across launches', () => {
@@ -176,8 +177,8 @@ describe('Hidden section — rows', () => {
     setSectionOpen('hidden', true);
     renderRN(<ChatsScreen />);
     await actAsync(async () => {});
-    expect(useUiStore.getState().errors.map((e) => e.message)).toContain(
-      'failed to load hidden chats: boom',
+    expect(useUiStore.getState().errors.map((e) => toastText(e))).toContain(
+      'Couldn’t load chats: boom',
     );
   });
 
@@ -284,8 +285,8 @@ describe('Hidden section — Show', () => {
     await actAsync(async () => {});
     expect(useChatStore.getState().chats['h1']?.hidden).toBe(true);
     expect(hasText(r.root, '/work')).toBe(false);
-    expect(useUiStore.getState().errors.map((e) => e.message)).toContain(
-      'show failed: no such chat',
+    expect(useUiStore.getState().errors.map((e) => toastText(e))).toContain(
+      'Show failed: no such chat',
     );
   });
 

@@ -5,8 +5,9 @@
 // to the agent as a chat turn. Each runs INSTEAD of sending a turn, except
 // `/goal <text>`, which sets the goal and then sends the text as the turn.
 
-import { parseReminderArg, type ReminderEvery } from '@patch/wire';
+import { parseReminderArg, type ReminderEvery, errorCopy, type ErrorTitle } from '@patch/wire';
 import type { ModelOption } from './models';
+import type { PushErrorOptions } from '../stores/uiStore';
 
 export const SLASH_COMMANDS = [
   { name: 'clear', description: 'Clear the visible chat transcript' },
@@ -57,7 +58,7 @@ export interface SlashDeps {
   setReminder(reminder: string | null, every?: ReminderEvery | null): void;
   clearTimeline(): void;
   chooseModel(modelId: string): void;
-  pushError(message: string): void;
+  pushError(title: ErrorTitle, opts?: PushErrorOptions): void;
   api: {
     setGoal(chatId: string, goal: string | null): Promise<unknown>;
     setReminder(
@@ -84,7 +85,7 @@ export function runSlashCommand(text: string, d: SlashDeps): SlashResult {
     d.setGoal(goal);
     void d.api.setGoal(d.chatId, goal).catch((e: Error) => {
       d.setGoal(prev);
-      d.pushError(`setting goal failed: ${e.message}`);
+      d.pushError(errorCopy.failed('set goal'), { detail: e.message });
     });
     return goal === null ? { handled: true } : { handled: false, text: goal };
   }
@@ -95,7 +96,7 @@ export function runSlashCommand(text: string, d: SlashDeps): SlashResult {
     try {
       parsed = parseReminderArg(reminderArg);
     } catch (e) {
-      d.pushError(`setting reminder failed: ${(e as Error).message}`);
+      d.pushError(errorCopy.failed('set reminder'), { detail: (e as Error).message });
       return { handled: true };
     }
     const { reminder, every } = parsed;
@@ -104,7 +105,7 @@ export function runSlashCommand(text: string, d: SlashDeps): SlashResult {
     d.setReminder(reminder, every);
     void d.api.setReminder(d.chatId, reminder, every).catch((e: Error) => {
       d.setReminder(prev, prevEvery);
-      d.pushError(`setting reminder failed: ${e.message}`);
+      d.pushError(errorCopy.failed('set reminder'), { detail: e.message });
     });
     return { handled: true };
   }
@@ -115,13 +116,15 @@ export function runSlashCommand(text: string, d: SlashDeps): SlashResult {
     const message = (loop[2] ?? '').trim();
     if (every === null) {
       void d.api.setLoop(d.chatId, null).catch((e: Error) => {
-        d.pushError(`stopping loop failed: ${e.message}`);
+        d.pushError(errorCopy.failed('stop loop'), { detail: e.message });
       });
     } else if (message === '') {
-      d.pushError('usage: /loop <interval> <message>');
+      d.pushError(errorCopy.title('invalidCommand'), {
+        detail: 'Usage: /loop <interval> <message>',
+      });
     } else {
       void d.api.setLoop(d.chatId, { every, message }).catch((e: Error) => {
-        d.pushError(`starting loop failed: ${e.message}`);
+        d.pushError(errorCopy.failed('start loop'), { detail: e.message });
       });
     }
     return { handled: true };
@@ -130,20 +133,23 @@ export function runSlashCommand(text: string, d: SlashDeps): SlashResult {
   const model = argOf('model', text);
   if (model !== undefined) {
     if (model === null) {
-      d.pushError('usage: /model <name>');
+      d.pushError(errorCopy.title('invalidCommand'), { detail: 'Usage: /model <name>' });
     } else if (d.hostId === null) {
-      d.pushError('model failed: this chat has no host to read models from');
+      d.pushError(errorCopy.title('hostNotFound'), { detail: 'This chat has no host' });
     } else {
       void d.api
         .models(d.hostId)
         .then((r) => {
           const match = matchModel(model, r.models);
-          if (match.status === 'not_found') d.pushError(`model not found: ${model}`);
+          if (match.status === 'not_found')
+            d.pushError(errorCopy.title('modelNotFound'), { detail: model });
           else if (match.status === 'ambiguous')
-            d.pushError(`"${model}" matches more than one model: ${match.candidates.join(', ')}`);
+            d.pushError(errorCopy.title('severalMatches'), {
+              detail: `${model}: ${match.candidates.join(', ')}`,
+            });
           else d.chooseModel(match.modelId);
         })
-        .catch((e: Error) => d.pushError(`model failed: ${e.message}`));
+        .catch((e: Error) => d.pushError(errorCopy.failed('switch model'), { detail: e.message }));
     }
     return { handled: true };
   }

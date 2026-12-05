@@ -10,6 +10,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { setupOptions, titleFor } from '../lib/featureSetup.js';
 import { ModalOverlay } from './ModalOverlay.js';
+import { errorCopy } from '@patch/wire';
 
 export function FeatureSetupModal(): JSX.Element | null {
   const request = useFeatureSetupStore((s) => s.request);
@@ -31,7 +32,9 @@ export function FeatureSetupModal(): JSX.Element | null {
     void stt.status().then(
       (s) => live && setLocalBytes(s.installed ? null : s.downloadBytes),
       (e: Error) =>
-        useUiStore.getState().pushError(`Could not read the speech model: ${e.message}`),
+        useUiStore
+          .getState()
+          .pushError(errorCopy.title('speechModelFailed'), { detail: e.message }),
     );
     return () => {
       live = false;
@@ -64,7 +67,7 @@ export function FeatureSetupModal(): JSX.Element | null {
       await selected.start(key);
       close();
     } catch (e) {
-      useUiStore.getState().pushError((e as Error).message);
+      useUiStore.getState().pushError(errorCopy.failed('set up'), { detail: (e as Error).message });
     } finally {
       setBusy(false);
     }
