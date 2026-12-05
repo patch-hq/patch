@@ -112,11 +112,23 @@ export async function startRealStack(): Promise<RealStack> {
       try {
         probe.send({ type: 'chat.history_request', requestId: 'seed', chatId, limit: 1 } as never);
         const deadline = Date.now() + 60_000;
+        let last: number | undefined;
         for (;;) {
-          const page = await probe.waitFor('chat.history', undefined, 5000);
-          const last = (page.entries.at(-1) as { seq?: number } | undefined)?.seq;
-          if (last === count - 1) break;
-          if (Date.now() > deadline) throw new Error(`seedChat: server stopped at seq ${last}`);
+          // A request made before the server has taken the chat in can go
+          // unanswered: ask again until the deadline, which still fails loudly.
+          const page = await probe
+            .waitFor('chat.history', undefined, 5000)
+            .catch((e: unknown) => {
+              if (Date.now() > deadline) {
+                throw new Error(`seedChat: no history for ${chatId} (last seq ${last}): ${String(e)}`);
+              }
+              return null;
+            });
+          if (page !== null) {
+            last = (page.entries.at(-1) as { seq?: number } | undefined)?.seq;
+            if (last === count - 1) break;
+            if (Date.now() > deadline) throw new Error(`seedChat: server stopped at seq ${last}`);
+          }
           probe.send({
             type: 'chat.history_request',
             requestId: 'seed',

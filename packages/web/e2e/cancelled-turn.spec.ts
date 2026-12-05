@@ -17,13 +17,11 @@ test.describe('stopped turn status', () => {
     page,
   }) => {
     await page.goto(STOPPED);
-    // Not on the user's message any more.
-    await expect(
-      page.locator('[data-turn-stopped="true"] [data-testid="turn-stopped"]'),
-    ).toHaveCount(0);
+    // Not on the user's message: it follows the reply the turn stopped on.
+    await expect(page.getByTestId('msg').first().getByTestId('turn-stopped')).toHaveCount(0);
 
     const status = page.getByTestId('turn-stopped');
-    await expect(status).toHaveText(/Stopped\./);
+    await expect(status).toContainText('You stopped this.');
     await expect(status).not.toContainText('cancelled');
 
     const continueBtn = page.getByTestId('turn-stopped-continue');
@@ -71,12 +69,10 @@ test.describe('stopped turn status', () => {
 test.describe('interrupted turn status', () => {
   test('the interrupted status sits at the cut-off point with no action', async ({ page }) => {
     await page.goto(INTERRUPTED);
-    await expect(
-      page.locator('[data-turn-interrupted="true"] [data-testid="turn-interrupted"]'),
-    ).toHaveCount(0);
+    await expect(page.getByTestId('msg').first().getByTestId('turn-interrupted')).toHaveCount(0);
 
     const status = page.getByTestId('turn-interrupted');
-    await expect(status).toHaveText(/Interrupted by a newer message\./);
+    await expect(status).toHaveText('Interrupted by your next message.');
     await expect(status).not.toContainText('cancelled');
 
     // No retry, no Continue — the agent already saw it via the promoted turn.

@@ -60,15 +60,17 @@ describe('e2e: a stopped chat is silent, the turn after it is not', () => {
 
     const states = record(client, ['chat.state', 'chat.stopped']);
     const idles = (): number =>
-      states.filter((e) => e.type === 'chat.state' && e.chatId === chatId && e.activity === 'idle')
-        .length;
+      states.filter(
+        (e) => e.type === 'chat.state' && e.chatId === chatId && e.chatStatus?.state === 'idle',
+      ).length;
 
     // ---- the user sends a turn, then stops it.
     client.sendInput({ chatId, message: 'a long turn', localId: 'L1' });
     await until(
       () =>
         states.some(
-          (e) => e.type === 'chat.state' && e.chatId === chatId && e.activity === 'running',
+          (e) =>
+            e.type === 'chat.state' && e.chatId === chatId && e.chatStatus?.state === 'running',
         ),
       3000,
       'turn running',
@@ -85,7 +87,7 @@ describe('e2e: a stopped chat is silent, the turn after it is not', () => {
 
     // The settling frame says the turn was stopped, and the server stayed quiet.
     const settled = states.filter(
-      (e) => e.type === 'chat.state' && e.chatId === chatId && e.activity === 'idle',
+      (e) => e.type === 'chat.state' && e.chatId === chatId && e.chatStatus?.state === 'idle',
     );
     expect((settled.at(-1) as { turnStopped?: boolean }).turnStopped).toBe(true);
     expect(raised.filter((n) => n.chatId === chatId)).toEqual([]);
@@ -118,7 +120,7 @@ describe('e2e: a stopped chat is silent, the turn after it is not', () => {
     await until(() => raised.some((n) => n.chatId === chatId), 3000, 'the finished turn announced');
 
     const finished = states.filter(
-      (e) => e.type === 'chat.state' && e.chatId === chatId && e.activity === 'idle',
+      (e) => e.type === 'chat.state' && e.chatId === chatId && e.chatStatus?.state === 'idle',
     );
     expect((finished.at(-1) as { turnStopped?: boolean }).turnStopped).toBe(false);
     expect(raised.filter((n) => n.chatId === chatId).map((n) => n.channel)).toEqual([

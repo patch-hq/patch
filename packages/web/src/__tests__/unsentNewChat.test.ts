@@ -14,6 +14,7 @@ import {
   markUnsentNewChat,
 } from '../lib/unsentNewChat.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
@@ -32,6 +33,7 @@ beforeEach(() => {
   useChatStore.getState()._reset();
   useChatStore.setState({ hydrated: true });
   useComposerDraftStore.getState()._reset();
+  useComposerAttachmentStore.getState()._reset();
   useVoiceStore.getState().endCall();
   useUiStore.setState({ errors: [] });
 });
@@ -62,6 +64,17 @@ describe('unsentNewChat', () => {
 
     discardUnsentNewChats(null);
     expect(deleteChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a chat that has only photos attached, and stops watching it', () => {
+    created();
+    useComposerAttachmentStore.setState({
+      byKey: { [ID]: [{ key: 'a1', name: 'p.jpg', kind: 'image', status: 'uploaded' }] },
+    });
+    discardUnsentNewChats('chat_md');
+
+    expect(useChatStore.getState().chats[ID]).toBeDefined();
+    expect(deleteChat).not.toHaveBeenCalled();
   });
 
   it('leaves the chat alone while it is the one on screen', () => {

@@ -59,12 +59,24 @@ vi.mock('../api/rest.js', async (importOriginal) => {
   };
 });
 
+function wsMock(send: ReturnType<typeof vi.fn>): Parameters<typeof ChatRoute>[0]['ws'] {
+  return { send, requestHistory() {} } as unknown as Parameters<typeof ChatRoute>[0]['ws'];
+}
+
 function seedChat(
   chatId: string,
   timeline: ChatEventEntry[],
   opts: {
     jobId?: string;
-    chatStatus?: { state: string; since: number };
+    chatStatus?: {
+      state: string;
+      since: number;
+      lastEnd?: {
+        turnId: string;
+        cause: 'completed' | 'stopped' | 'interrupted' | 'failed' | 'cut-off';
+      };
+      waitingOn?: 'permission' | 'question' | 'handoff';
+    };
     permissionMode?: 'bypassPermissions' | 'default';
   } = {},
 ): void {
@@ -777,7 +789,30 @@ describe('ChatRoute regression', () => {
       expect(screen.getByTestId('other-chat-page')).toBeInTheDocument();
     });
 
+    it('names a chat the roster leaves out by asking the server', async () => {
+      vi.mocked(api.getChat).mockResolvedValueOnce({
+        chatId: 'c-arch',
+        name: 'Old archived chat',
+      } as never);
+      seedChat('c-agents', [
+        {
+          seq: 1,
+          kind: 'tool_call',
+          tool: 'mcp__patch__patch_send_to',
+          callId: 'k1',
+          toolArgs: { chatId: 'c-arch', message: 'hello' },
+          at: 0,
+        },
+      ]);
+      renderWithChatPage('c-agents');
+      await waitFor(() =>
+        expect(screen.getByTestId('agent-msg-sent').textContent).toContain('Old archived chat'),
+      );
+      expect(screen.getByTestId('agent-msg-sent').textContent).not.toContain('another chat');
+    });
+
     it('says when a send was refused', () => {
+      vi.mocked(api.getChat).mockRejectedValueOnce(new ApiError(404, 'chat not found', null));
       seedChat('c-agents', [
         {
           seq: 1,
@@ -798,7 +833,7 @@ describe('ChatRoute regression', () => {
         },
       ]);
       renderWithChatPage('c-agents');
-      expect(screen.getByTestId('agent-msg-sent').textContent).toContain('another chat');
+      expect(screen.getByTestId('agent-msg-sent').textContent).toContain('c-gone');
       expect(screen.getByTestId('agent-msg-status').textContent).toBe('Not sent');
     });
 
@@ -827,6 +862,43 @@ describe('ChatRoute regression', () => {
       expect(screen.getByTestId('agent-msg-from').textContent).toContain('Release notes');
       fireEvent.click(screen.getByTestId('agent-msg-link'));
       expect(screen.getByTestId('other-chat-page')).toBeInTheDocument();
+    });
+
+    it('draws another chat\'s answer to a call as a formatted "From" card that opens it', () => {
+      seedChat('c-agents', [
+        {
+          seq: 1,
+          kind: 'message',
+          role: 'system',
+          content: '[call] [reply from Angle grinder; chat c-grinder] **Wear** goggles.',
+          at: 0,
+        },
+        {
+          seq: 2,
+          kind: 'message',
+          role: 'system',
+          content: '[call] [failed from Garden; chat c-garden] The turn failed.',
+          at: 1,
+        },
+        {
+          seq: 3,
+          kind: 'message',
+          role: 'system',
+          content: '[call] <- "Old line": Plain **bold**.',
+          at: 2,
+        },
+      ]);
+      renderWithChatPage('c-agents');
+      const cards = screen.getAllByTestId('call-reply');
+      expect(cards).toHaveLength(3);
+      expect(cards[0]!.getAttribute('data-chat-id')).toBe('c-grinder');
+      expect(cards[0]!.textContent).toContain('Angle grinder');
+      expect(cards[0]!.querySelector('strong')?.textContent).toBe('Wear');
+      expect(cards[0]!.textContent).not.toContain('**');
+      expect(cards[1]!.textContent).toContain('Failed');
+      expect(cards[2]!.textContent).toContain('Old line');
+      expect(cards[2]!.getAttribute('data-chat-id')).toBeNull();
+      expect(screen.queryByTestId('call-summary')).not.toBeInTheDocument();
     });
 
     it('draws a side thread\'s send-back as a "From" card', () => {
@@ -1969,20 +2041,58 @@ describe('ChatRoute regression', () => {
       chatId: 'c-unqueue',
       localId: 'Q1',
     });
+    // Nothing is removed until the server's `chat.dequeued` says so.
     expect(useChatStore.getState().timelines['c-unqueue']?.some((e) => e.localId === 'Q1')).toBe(
-      false,
+      true,
     );
   });
 
-  it('unqueue with no ws still removes locally, without throwing', () => {
-    seedChat('c-unqueue-nows', [
-      { seq: 1, kind: 'message', role: 'user', content: 'x', queued: true, localId: 'Q2', at: 0 },
+  it('a refused remove says why and keeps the message queued', () => {
+    seedChat('c-unqueue-refused', [
+      { seq: 1, kind: 'message', role: 'user', content: 'x', queued: true, localId: 'Q9', at: 0 },
     ]);
-    renderChat('c-unqueue-nows', null);
-    fireEvent.click(screen.getByTestId('queued-remove'));
-    expect(
-      useChatStore.getState().timelines['c-unqueue-nows']?.some((e) => e.localId === 'Q2'),
-    ).toBe(false);
+    renderChat('c-unqueue-refused', null);
+    act(() => {
+      useChatStore.getState().applyEvent({
+        type: 'chat.queue_refused',
+        chatId: 'c-unqueue-refused',
+        localId: 'Q9',
+        action: 'unqueue',
+        reason: 'delivered',
+      });
+    });
+    expect(useUiStore.getState().errors.some((e) => /can't be removed/.test(e.message))).toBe(true);
+    expect(screen.getByTestId('queued-badge')).toBeInTheDocument();
+  });
+
+  it('a refused edit says why and puts the edited text in the composer', () => {
+    const send = vi.fn();
+    seedChat('c-edit-refused', [
+      { seq: 1, kind: 'message', role: 'user', content: 'old', queued: true, localId: 'E9', at: 0 },
+    ]);
+    renderChat('c-edit-refused', wsMock(send));
+    fireEvent.click(screen.getByTestId('msg-content'));
+    const box = screen.getByTestId('msg-edit-input') as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'new text' } });
+    fireEvent.click(screen.getByTestId('msg-edit-save'));
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'chat.edit_queued_request',
+        localId: 'E9',
+        message: 'new text',
+      }),
+    );
+    act(() => {
+      useChatStore.getState().applyEvent({
+        type: 'chat.queue_refused',
+        chatId: 'c-edit-refused',
+        localId: 'E9',
+        action: 'edit',
+        reason: 'delivered',
+      });
+    });
+    expect(useUiStore.getState().errors.some((e) => /can't be edited/.test(e.message))).toBe(true);
+    expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).value).toBe('new text');
   });
 
   it('unqueue whose ws.send throws surfaces "unqueue failed: …" (local removal already happened)', () => {
@@ -2082,9 +2192,6 @@ describe('ChatRoute regression', () => {
   // `dev-harness.tsx` renders ChatRoute with `ws={null}`, so the frames are
   // only observable here.
   describe('sending while a turn runs only queues (spec/04 § Message queueing)', () => {
-    function wsMock(send: ReturnType<typeof vi.fn>) {
-      return { send, requestHistory() {} } as unknown as Parameters<typeof ChatRoute>[0]['ws'];
-    }
     const types = (send: ReturnType<typeof vi.fn>): string[] =>
       send.mock.calls.map((c) => (c[0] as { type: string }).type);
 
@@ -2160,7 +2267,8 @@ describe('ChatRoute regression', () => {
       );
       renderChat('c-up-still', wsMock(send));
       const up = screen.getByTestId('queued-promote');
-      expect(up).toHaveAttribute('title', 'Run next');
+      expect(up).toHaveTextContent('Send now');
+      expect(screen.getByTestId('queued-remove')).toHaveAttribute('aria-label', 'Remove');
       fireEvent.click(up);
       expect(send).toHaveBeenCalledWith({
         type: 'chat.promote_request',
@@ -2179,74 +2287,121 @@ describe('ChatRoute regression', () => {
     expect(screen.queryByTestId('queued-remove')).not.toBeInTheDocument();
   });
 
-  // spec/04 ## Message queueing — the chip says WHEN a queued turn goes in.
-  it('numbers the queued block: the head reads "Queued" and the rest read their place in the line', () => {
+  // spec/04 ## Message queueing — the chip says WHEN a queued turn goes in, as
+  // the server states it (`chat.queued.delivery`).
+  it('numbers the queued block and says when each goes in, from the server delivery', () => {
+    const d = (when: 'tool' | 'turn') => ({ when, since: 0 });
     seedChat('c-queue-pos', [
       { seq: 1, kind: 'message', role: 'user', content: 'settled', at: 0 },
       { seq: 2, kind: 'message', role: 'assistant', content: 'reply', at: 0 },
-      { seq: 3, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'N1', at: 0 },
-      { seq: 4, kind: 'message', role: 'user', content: 'b', queued: true, localId: 'N2', at: 0 },
-      { seq: 5, kind: 'message', role: 'user', content: 'c', queued: true, localId: 'N3', at: 0 },
+      {
+        seq: 3,
+        kind: 'message',
+        role: 'user',
+        content: 'a',
+        queued: true,
+        delivery: d('tool'),
+        localId: 'N1',
+        at: 0,
+      },
+      {
+        seq: 4,
+        kind: 'message',
+        role: 'user',
+        content: 'b',
+        queued: true,
+        delivery: d('tool'),
+        localId: 'N2',
+        at: 0,
+      },
+      {
+        seq: 5,
+        kind: 'message',
+        role: 'user',
+        content: 'c',
+        queued: true,
+        delivery: d('turn'),
+        localId: 'N3',
+        at: 0,
+      },
     ]);
     renderChat('c-queue-pos');
     // Counted over the queued block only — the settled turns above it do not
     // push the first queued message to "3rd".
     expect(screen.getAllByTestId('queued-badge').map((el) => el.textContent)).toEqual([
-      'Queued · next tool call',
-      '2nd in queue · next tool call',
-      '3rd in queue · next tool call',
+      'Goes in after this step',
+      '2nd · after this step',
+      '3rd · after this turn',
     ]);
   });
 
-  it('names the event that releases each queued turn', () => {
-    seedChat('c-queue-why', [
+  it('carries only the place from a server that states no delivery', () => {
+    seedChat('c-queue-old', [
+      { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'O1', at: 0 },
+      { seq: 2, kind: 'message', role: 'user', content: 'b', queued: true, localId: 'O2', at: 0 },
+    ]);
+    renderChat('c-queue-old');
+    expect(screen.getAllByTestId('queued-badge').map((el) => el.textContent)).toEqual([
+      'Queued',
+      '2nd in queue',
+    ]);
+  });
+
+  it('says what a held message waits on, and offers Send now and Remove on a stuck one', () => {
+    seedChat('c-queue-held', [
       {
         seq: 1,
         kind: 'message',
         role: 'user',
         content: 'a',
         queued: true,
-        queuedOwnTurn: true,
-        localId: 'W1',
+        delivery: { when: 'held', reason: 'approval', since: 0 },
+        localId: 'H1',
         at: 0,
       },
-      { seq: 2, kind: 'message', role: 'user', content: 'b', queued: true, localId: 'W2', at: 0 },
+      {
+        seq: 2,
+        kind: 'message',
+        role: 'user',
+        content: 'b',
+        queued: true,
+        delivery: { when: 'stuck', since: Date.now() - 4 * 60_000 },
+        localId: 'H2',
+        at: 0,
+      },
     ]);
-    renderChat('c-queue-why');
+    renderChat('c-queue-held', wsMock(vi.fn()));
     const chips = screen.getAllByTestId('queued-badge');
-    expect(chips[0]).toHaveAttribute('title', 'Runs when the current turn finishes');
-    expect(chips[1]).toHaveAttribute(
-      'title',
-      'Runs after the current turn and 1 message ahead of it',
-    );
-  });
-
-  it('renumbers the queued block immediately when a turn is removed', () => {
-    seedChat('c-queue-renumber-rm', [
-      { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'D1', at: 0 },
-      { seq: 2, kind: 'message', role: 'user', content: 'b', queued: true, localId: 'D2', at: 0 },
-    ]);
-    renderChat('c-queue-renumber-rm', null);
-    // Drop the head; the one behind it is promoted into its place.
-    fireEvent.click(screen.getAllByTestId('queued-remove')[0]!);
-    const chips = screen.getAllByTestId('queued-badge');
-    expect(chips).toHaveLength(1);
-    expect(chips[0]!.textContent).toBe('Queued · next tool call');
+    expect(chips[0]).toHaveTextContent('Waiting for your approval');
+    expect(chips[1]).toHaveTextContent('Not sent yet · waiting 4 min');
+    expect(chips[1]).toHaveAttribute('data-tone', 'stuck');
+    expect(screen.getAllByTestId('queued-remove')).toHaveLength(2);
   });
 
   // spec/04 ## Message queueing — waiting on a running turn and waiting on the
   // host to reconnect are different states and must not read alike.
-  it('a message waiting on an away host reads Waiting, on the chip and the pending line alike', () => {
+  it('a message the server holds for an away host reads as waiting for the host', () => {
     seedChat(
       'c-queue-vs-offline',
       [
         { seq: 1, kind: 'message', role: 'user', content: 'x', deliveryPending: true, at: 0 },
-        { seq: 2, kind: 'message', role: 'user', content: 'y', queued: true, localId: 'V1', at: 0 },
+        {
+          seq: 2,
+          kind: 'message',
+          role: 'user',
+          content: 'y',
+          queued: true,
+          delivery: { when: 'held', reason: 'host_away', since: 0 },
+          localId: 'V1',
+          at: 0,
+        },
       ],
       { chatStatus: { state: 'queued_offline', since: 0 } },
     );
     renderChat('c-queue-vs-offline');
-    expect(screen.getByTestId('queued-badge')).toHaveTextContent('Waiting');
+    expect(screen.getByTestId('queued-badge')).toHaveTextContent(
+      'Waiting for the host to come back',
+    );
     expect(screen.getByTestId('delivery-pending')).toHaveTextContent('Waiting');
   });
 
@@ -2464,84 +2619,89 @@ describe('ChatRoute regression', () => {
     expect(screen.queryByTestId('turn-failed-continue')).not.toBeInTheDocument();
   });
 
-  // spec/14 § Running-turn controls — a bare-stopped turn is an outcome. The
-  // host emits no reply and no error for it, so the message must say it was
-  // stopped and offer Continue — never "retry", which would resubmit text the
-  // agent already has in context.
-  it('a turnStopped message shows the stopped status (muted, not the failed line) with Continue', () => {
-    seedChat('c-turn-stopped', [
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'user',
-        content: 'refactor the scheduler',
-        turnStopped: true,
-        at: 0,
-      },
-    ]);
+  // spec/14 § Running-turn controls — the server states how the last turn ended
+  // (`chatStatus.lastEnd`); the line is drawn from that, with Continue on a stop,
+  // never "retry", which would resubmit text the agent already has in context.
+  it('a stopped end shows "You stopped this." (muted, not the failed line) with Continue', () => {
+    seedChat(
+      'c-turn-stopped',
+      [{ seq: 1, kind: 'message', role: 'user', content: 'refactor the scheduler', at: 0 }],
+      { chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't1', cause: 'stopped' } } },
+    );
     renderChat('c-turn-stopped');
     const line = screen.getByTestId('turn-stopped');
-    expect(line).toHaveTextContent('Stopped.');
-    expect(line).not.toHaveTextContent(/cancelled/i);
+    expect(line).toHaveTextContent('You stopped this.');
     expect(screen.getByTestId('turn-stopped-continue')).toHaveTextContent('Continue');
-    // Not an error: it must not borrow the failed treatment.
     expect(screen.queryByTestId('turn-failed')).not.toBeInTheDocument();
     expect(screen.queryByTestId('delivery-failed')).not.toBeInTheDocument();
-    expect(screen.getByTestId('msg')).toHaveAttribute('data-turn-stopped', 'true');
   });
 
-  // spec/14 § Running-turn controls — a turn cut off by a promoted message is
-  // muted with NO action: the agent already saw it via the promoted turn's own
-  // run, so there is nothing to retry and nothing to continue.
-  it('a turnInterrupted message shows a muted status with no action', () => {
-    seedChat('c-turn-interrupted', [
+  it('an interrupted end shows a muted line with no action', () => {
+    seedChat(
+      'c-turn-interrupted',
+      [{ seq: 1, kind: 'message', role: 'user', content: 'rename the config module', at: 0 }],
       {
-        seq: 1,
-        kind: 'message',
-        role: 'user',
-        content: 'rename the config module',
-        turnInterrupted: true,
-        at: 0,
+        chatStatus: { state: 'running', since: 0, lastEnd: { turnId: 't1', cause: 'interrupted' } },
       },
-    ]);
+    );
     renderChat('c-turn-interrupted');
     const line = screen.getByTestId('turn-interrupted');
-    expect(line).toHaveTextContent('Interrupted by a newer message.');
-    expect(line).not.toHaveTextContent(/cancelled/i);
-    const msg = screen.getByTestId('msg');
-    expect(msg).toHaveAttribute('data-turn-interrupted', 'true');
+    expect(line).toHaveTextContent('Interrupted by your next message.');
     expect(screen.queryByTestId('turn-stopped-continue')).not.toBeInTheDocument();
     expect(line.querySelector('button')).toBeNull();
   });
 
-  it('the stopped status sits after the partial reply, before the next user message', () => {
-    seedChat('c-stop-place', [
-      { seq: 1, kind: 'message', role: 'user', content: 'first', turnStopped: true, at: 0 },
-      { seq: 2, kind: 'message', role: 'assistant', content: 'partial reply', at: 1 },
-      { seq: 3, kind: 'message', role: 'user', content: 'second', at: 2 },
-    ]);
+  it('a completed or failed end draws no line of its own', () => {
+    for (const cause of ['completed', 'failed', 'cut-off'] as const) {
+      seedChat(`c-end-${cause}`, [{ seq: 1, kind: 'message', role: 'user', content: 'x', at: 0 }], {
+        chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't1', cause } },
+      });
+    }
+    renderChat('c-end-completed');
+    expect(screen.queryByTestId('turn-stopped')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('turn-interrupted')).not.toBeInTheDocument();
+  });
+
+  it('a stop stays where the turn ended, by turn id, once later turns follow', () => {
+    seedChat(
+      'c-stop-place',
+      [
+        { seq: 1, kind: 'message', role: 'user', content: 'first', at: 0 },
+        { seq: 2, kind: 'message', role: 'assistant', content: 'partial reply', at: 1 },
+        { seq: 3, kind: 'message', role: 'user', content: 'second', at: 2 },
+        { seq: 4, kind: 'message', role: 'assistant', content: 'done', at: 3 },
+      ],
+      { chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't2', cause: 'completed' } } },
+    );
+    useChatStore.setState({
+      turnEnds: { 'c-stop-place': [{ turnId: 't1', cause: 'stopped', anchor: { seq: 2 } }] },
+    });
     renderChat('c-stop-place');
     const msgs = screen.getAllByTestId('msg');
     const line = screen.getByTestId('turn-stopped');
-    // Not inside the user message that started the turn.
     expect(msgs[0]!.contains(line)).toBe(false);
     expect(msgs[1]!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(line.compareDocumentPosition(msgs[2]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Only the newest end offers Continue; this one is history.
+    expect(screen.queryByTestId('turn-stopped-continue')).not.toBeInTheDocument();
   });
 
-  it('tapping "Continue" on a stopped message sends a fresh nudge turn, not the original text', () => {
+  it('tapping "Continue" on a stopped turn sends a fresh nudge turn', () => {
     const send = vi.fn();
-    seedChat('c-stop-continue', [
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'user',
-        content: 'refactor the scheduler',
-        localId: 'L-stop-old',
-        turnStopped: true,
-        at: 0,
-      },
-    ]);
+    seedChat(
+      'c-stop-continue',
+      [
+        {
+          seq: 1,
+          kind: 'message',
+          role: 'user',
+          content: 'refactor the scheduler',
+          localId: 'L-stop-old',
+          at: 0,
+        },
+      ],
+      { chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't1', cause: 'stopped' } } },
+    );
     renderChat('c-stop-continue', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
@@ -2553,33 +2713,11 @@ describe('ChatRoute regression', () => {
         message: 'Continue',
       }),
     );
-    // A fresh turn, not a resend of the original — the agent already has the
-    // original message in context, and resubmitting it would duplicate it.
     const sentLocalId = send.mock.calls[0]?.[0]?.localId;
     expect(sentLocalId).toBeDefined();
     expect(sentLocalId).not.toBe('L-stop-old');
     const tl = useChatStore.getState().timelines['c-stop-continue'] ?? [];
-    const fresh = tl.find((e) => e.localId === sentLocalId);
-    expect(fresh?.content).toBe('Continue');
-  });
-
-  it('a failed turn keeps the failed line even if it is also marked stopped (the error is the stronger signal)', () => {
-    seedChat('c-stop-and-failed', [
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'user',
-        content: 'x',
-        turnFailed: true,
-        turnErrorMessage: 'boom',
-        turnFailedSeq: 3,
-        turnStopped: true,
-        at: 0,
-      },
-    ]);
-    renderChat('c-stop-and-failed');
-    expect(screen.getByTestId('turn-failed')).toBeInTheDocument();
-    expect(screen.queryByTestId('turn-stopped')).not.toBeInTheDocument();
+    expect(tl.find((e) => e.localId === sentLocalId)?.content).toBe('Continue');
   });
 
   it('shows "Sending…" for a delivery-pending message while the host is online', () => {
@@ -4184,6 +4322,33 @@ describe('ChatRoute regression', () => {
       );
     });
 
+    it('renders an appeal and the judge answer as quiet system rows', () => {
+      seedChat('c-goal-appeal', [
+        {
+          seq: 0,
+          kind: 'message',
+          role: 'system',
+          content: '[goal appeal: appealed]\nThe agent argues for "blocked": step 3 says confirm',
+          at: 0,
+        },
+        {
+          seq: 1,
+          kind: 'message',
+          role: 'system',
+          content: '[goal appeal: rejected]\nStep 3 is not in the history',
+          at: 1,
+        },
+      ]);
+      renderChat('c-goal-appeal');
+      const labels = screen.getAllByTestId('goal-appeal-summary').map((n) => n.textContent);
+      expect(labels).toEqual([
+        expect.stringContaining('Goal ruling appealed'),
+        expect.stringContaining('Appeal rejected'),
+      ]);
+      fireEvent.click(screen.getAllByTestId('goal-appeal-summary')[1]!);
+      expect(screen.getByTestId('goal-appeal-detail').textContent).toContain('not in the history');
+    });
+
     describe('voice hand-off rows (spec/14 § Main chat panel — Hand-off rows)', () => {
       const handoff = {
         seq: 1,
@@ -5762,5 +5927,20 @@ describe('ChatRoute — the host was offline line', () => {
     const line = screen.getByTestId('host-line');
     expect(line).toHaveTextContent('Mac was offline');
     expect(line).toHaveTextContent('16:41 to 17:02');
+  });
+
+  it('draws back-to-back lines as one outage, but keeps those with a message between', () => {
+    seedChat('c-host-run', [
+      { seq: 1, kind: 'message', role: 'system', content: 'Mac was offline 17:36 to 17:37', at: 0 },
+      { seq: 2, kind: 'message', role: 'system', content: 'Mac was offline 17:38 to 18:24', at: 0 },
+      { seq: 3, kind: 'message', role: 'system', content: 'Mac was offline 18:25 to 19:16', at: 0 },
+      { seq: 4, kind: 'message', role: 'user', content: 'hello', at: 0 },
+      { seq: 5, kind: 'message', role: 'system', content: 'Mac was offline 20:00 to 20:05', at: 0 },
+    ]);
+    renderChat('c-host-run');
+    const lines = screen.getAllByTestId('host-line');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toHaveTextContent('17:36 to 19:16');
+    expect(lines[1]).toHaveTextContent('20:00 to 20:05');
   });
 });

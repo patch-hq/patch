@@ -11,7 +11,7 @@ import {
   type OpenAIWsCtor,
 } from '../src/audio/openai-realtime.js';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
-import { PASS_TO_AGENT_TOOL_NAME } from '../src/audio/voiceAgent.js';
+import { PASS_TO_AGENT_TOOL_NAME, SPOKEN_REPLY_RULE } from '../src/audio/voiceAgent.js';
 import {
   fakeVoiceAgentLink,
   FAKE_START_CONTEXT,
@@ -239,7 +239,9 @@ describe('OpenAIRealtimeSession', () => {
     const { deps, last } = makeDeps({ instructions: 'Be this chat.', tone: 'Warm.' });
     const ws = await open(new OpenAIRealtimeSession(makeInit(), deps), last);
     const update = ws.ofType('session.update')[0] as { session: { instructions: string } };
-    expect(update.session.instructions).toBe(`Be this chat.\n\nWarm.\n\n${FAKE_START_CONTEXT}`);
+    expect(update.session.instructions).toBe(
+      `Be this chat.\n\nWarm.\n\n${FAKE_START_CONTEXT}\n\n${SPOKEN_REPLY_RULE}`,
+    );
     expect(ws.ofType('conversation.item.create')).toHaveLength(0);
   });
 

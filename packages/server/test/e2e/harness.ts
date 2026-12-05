@@ -37,6 +37,7 @@ import {
   AttachmentChatNotFoundError,
 } from '../../../host/src/chatRunner.js';
 import { createMetaStore } from '../../../host/src/meta.js';
+import type { BrowserManager } from '../../../host/src/browser.js';
 import {
   createMockSdkBackend,
   type MockSdkBackend,
@@ -78,6 +79,8 @@ export async function until(pred: () => boolean, timeoutMs: number, label: strin
 }
 
 export interface HarnessOptions {
+  /** Shorten the server queue's stuck threshold and sweep (ms) so a stuck message shows within a test. */
+  serverQueueStuck?: { stuckMs: number; sweepMs: number };
   /**
    * Working window (ms) the mock SDK holds a turn `running` after emitting its
    * content, before returning. Gives a real in-flight window for queueing /
@@ -113,6 +116,11 @@ export interface HarnessOptions {
    * (refuse a turn with a limit, hold one open). The mock stays the only mock.
    */
   wrapSdk?: (mock: MockSdkBackend) => SdkBackend;
+  /**
+   * The main host's browser, in place of the real Chromium (which on a Mac takes
+   * over the screen). Only for tests of what the host does around a hand-off.
+   */
+  browser?: BrowserManager;
 }
 
 export interface E2EHarness {
@@ -222,7 +230,12 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
   });
 
   // ---- Server (REAL InboundHostLink — no hostLink injected) ----
-  const built = await buildAll({ registry, logger: false, hostOfflineGraceMs: 0 });
+  const built = await buildAll({
+    registry,
+    logger: false,
+    hostOfflineGraceMs: 0,
+    ...(opts.serverQueueStuck ? { serverQueueStuck: opts.serverQueueStuck } : {}),
+  });
   await built.app.listen({ port: 0, host: '127.0.0.1' });
   const addr = built.app.server.address() as AddressInfo;
   const port = addr.port;
@@ -279,6 +292,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
       emit,
       logger: silent,
       generateTitle: wrappedTitle,
+      ...(opts.browser && id === hostId ? { browser: opts.browser } : {}),
     });
     hostDaemon.hydrate();
 
@@ -321,6 +335,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
           const stateEvent = hostDaemon.currentStateEvent(state.chatId);
           if (stateEvent) send(stateEvent);
         }
+        send(hostDaemon.factsSnapshot());
         // Mirror index.ts's self-description, for the capabilities the server
         // gates frames on (spec/03 § host.host).
         send(
@@ -582,6 +597,10 @@ async function handleServerEvent(
         return;
       case 'chat.stop_request':
         await daemon.stopChat(event.chatId);
+        return;
+      case 'chat.promote_request':
+        // As the real host does (host/src/index.ts): interrupt so the server's queue hands over now.
+        await daemon.promoteInput(event.chatId);
         return;
       case 'chat.unqueue_request':
         daemon.unqueueInput(event.chatId, event.localId);

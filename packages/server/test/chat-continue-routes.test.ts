@@ -193,7 +193,6 @@ describe('linked chats', () => {
           type: 'chat.state',
           chatId: 'c1',
           permissionMode: 'auto',
-          activity: 'idle',
           lastUpdated: 5,
         },
         'd1',

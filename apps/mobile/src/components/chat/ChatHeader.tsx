@@ -1,3 +1,4 @@
+import { useRaisedStatusBar } from '../../lib/statusBarTone';
 import React from 'react';
 import type { ChatRow } from '../../stores/types';
 import { ChatActionsMenu } from '../ChatActionsMenu';
@@ -22,6 +23,8 @@ export function ChatHeader({
   onToggleFind: () => void;
 }): React.ReactElement {
   const colors = useTheme();
+  // The status-bar strip matches this screen's white top bar (spec/15 § Safe area).
+  useRaisedStatusBar();
   const router = useRouter();
   const [titleModalOpen, setTitleModalOpen] = React.useState(false);
   const hostLabel = usePresenceStore((s) =>

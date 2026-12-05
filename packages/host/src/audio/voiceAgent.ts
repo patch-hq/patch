@@ -82,9 +82,9 @@ export const FIND_CHATS_DESCRIPTION =
   "Find the user's chats by a few words of a name or folder. Answers at once, grouped under " +
   'headings: active chats first, then snoozed, hidden and archived, each line saying which it is, ' +
   'whether the chat is working and when it was last active. The default scope is active chats ' +
-  'only; when none match but snoozed, hidden or archived ones do, the answer says so. Use scope ' +
-  'all to include snoozed, hidden and archived chats; a message to an archived chat brings it ' +
-  'back. An empty query lists the open chats, active ones first. Never read an id aloud.';
+  'only; when none match but snoozed, hidden or archived ones do, the answer counts them. Use scope ' +
+  'all only when the user wants a snoozed, hidden or archived chat; a message to an archived chat ' +
+  'brings it back. The Manager chat is found by its name. An empty query lists the open chats, active ones first. Never read an id aloud.';
 
 export const LIST_OPEN_CHATS_DESCRIPTION =
   'List the open chats (not archived), active ones first, then snoozed and hidden ones, each ' +
@@ -247,11 +247,15 @@ export function voiceAgentTools(opts: {
   return tools;
 }
 
+/** What the voice must know about its own output, whatever the user's instructions say. */
+export const SPOKEN_REPLY_RULE =
+  'Your replies are spoken aloud, not read: use plain spoken sentences, with no emoji, symbols or markdown.';
+
 /**
  * The voice agent's instructions: the user's voice instructions, then any
  * other text the user set for this kind of session (a voice device's
  * speaking-aloud prompt, who is speaking), then the tone, then the start
- * context. Nothing else is added.
+ * context, then the one fixed rule that replies are spoken.
  */
 export function voiceAgentInstructions(parts: {
   instructions: string;
@@ -259,7 +263,13 @@ export function voiceAgentInstructions(parts: {
   tone?: string;
   startContext?: string;
 }): string {
-  return [parts.instructions, ...(parts.extra ?? []), parts.tone ?? '', parts.startContext ?? '']
+  return [
+    parts.instructions,
+    ...(parts.extra ?? []),
+    parts.tone ?? '',
+    parts.startContext ?? '',
+    SPOKEN_REPLY_RULE,
+  ]
     .map((p) => p.trim())
     .filter((p) => p !== '')
     .join('\n\n');
@@ -426,10 +436,25 @@ export function isNoiseTranscript(text: string): boolean {
  * audio chunk, which is when the surface starts playing it.
  */
 export function heardPart(text: string, heardMs: number, audioMs: number): string {
-  if (audioMs <= 0 || heardMs >= audioMs) return text;
+  const { heard, rest } = splitHeard(text, heardMs, audioMs);
+  return rest === '' ? text : heard === '' ? '' : `${heard}…`;
+}
+
+/**
+ * The same cut as `heardPart`, with both sides kept: `heard` ends at a word
+ * boundary (no mark) and `rest` is everything after it, beginning with the
+ * space it was cut at, so `heard + rest` is always `text`.
+ */
+export function splitHeard(
+  text: string,
+  heardMs: number,
+  audioMs: number,
+): { heard: string; rest: string } {
+  if (audioMs <= 0 || heardMs >= audioMs) return { heard: text, rest: '' };
   const keep = Math.floor((text.length * Math.max(0, heardMs)) / audioMs);
-  if (keep <= 0) return '';
+  if (keep <= 0) return { heard: '', rest: text };
   const cut = text.slice(0, keep);
   const space = cut.lastIndexOf(' ');
-  return `${(space > 0 ? cut.slice(0, space) : cut).trimEnd()}…`;
+  const heard = (space > 0 ? cut.slice(0, space) : cut).trimEnd();
+  return { heard, rest: text.slice(heard.length) };
 }

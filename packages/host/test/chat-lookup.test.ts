@@ -124,6 +124,11 @@ const makeLookup = (
 });
 
 describe('find_chats', () => {
+  test('the Manager is found by its name, from another chat', async () => {
+    const { tools } = makeLookup();
+    expect(await tools.findChats('manager', CALLER)).toContain('"Manager"');
+  });
+
   test('an empty query lists the most recent chats, never the Manager', async () => {
     const { tools } = makeLookup();
     const out = await tools.findChats('', CALLER);
@@ -188,7 +193,7 @@ describe('find_chats', () => {
   test('archived chats are found too, and say they are archived', async () => {
     const { tools } = makeLookup();
     expect(await tools.findChats('old', CALLER)).toBe(
-      'No active chats match; 1 archived one does:\nArchived chats:\n"Old thing" (old, archived)\nIds for calling a tool back, never to be said aloud:\nOld thing = c-old',
+      'No active chats match "old"; 1 archived one does: call find_chats with scope all to list them.',
     );
     expect(await tools.findChats('old', CALLER, 'all')).toBe(
       'Archived chats:\n"Old thing" (old, archived)\nIds for calling a tool back, never to be said aloud:\nOld thing = c-old',
@@ -268,10 +273,12 @@ describe('find_chats', () => {
       expect(out).toContain('Also 1 hidden chats match: call find_chats with scope all.');
     });
 
-    test('when only hidden chats match, the default scope says none are active and lists them', async () => {
+    test('when only hidden chats match, the default scope counts them and does not list them', async () => {
       const out = await lookup().findChats('contact', CALLER);
-      expect(out.split('\n')[0]).toBe('No active chats match; 1 hidden one does:');
-      expect(out).toContain('"Crow Lane contact" (crow, hidden');
+      expect(out).toBe(
+        'No active chats match "contact"; 1 hidden one does: call find_chats with scope all to list them.',
+      );
+      expect(out).not.toContain('Crow Lane contact"');
     });
 
     test('an empty query ranks active first and counts the rest by default', async () => {
@@ -450,6 +457,23 @@ describe('chat_status', () => {
     expect(out).not.toContain('…');
   });
 
+  test('the start roster reuses a fresh list read and refreshes once it is stale', async () => {
+    let clock = NOW;
+    const list = vi.fn(async () => OPEN_CHATS);
+    const tools = createChatLookup({
+      now: () => clock,
+      listChats: async () => CHATS,
+      listOpenChats: list,
+      peekChat: vi.fn(),
+    });
+    await tools.openChatsRoster(CALLER);
+    await tools.openChatsRoster(CALLER);
+    expect(list).toHaveBeenCalledTimes(1);
+    clock += 31_000;
+    await tools.openChatsRoster(CALLER);
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
   test('find_chats lists every match, not the first few', async () => {
     const many = Array.from({ length: 15 }, (_, i) => ({
       chatId: `x-${i}`,
@@ -533,9 +557,14 @@ describe('resolveChat (a chat named on a call)', () => {
     expect(resolveChat(chats, 'garden planning').chatId).toBe('c1');
     expect(resolveChat(chats, 'shed').chatId).toBe('c2');
   });
-  test('none or several is a lookup error naming the choices; the Manager is not a name', () => {
+  test('none or several is a lookup error naming the choices', () => {
     expect(() => resolveChat(chats, 'garden')).toThrow(/Several chats match "garden"/);
-    expect(() => resolveChat(chats, 'manager')).toThrow(/No chat matches/);
+    expect(() => resolveChat(chats, 'nothing here')).toThrow(/No chat matches/);
+  });
+  test('the Manager is a name from any other chat, but not from a call already on it', () => {
+    expect(resolveChat(chats, 'manager', 'c1').chatId).toBe(MANAGER_CHAT_ID);
+    expect(resolveChat(chats, 'manager').chatId).toBe(MANAGER_CHAT_ID);
+    expect(() => resolveChat(chats, 'manager', MANAGER_CHAT_ID)).toThrow(/No chat matches/);
   });
   test('an archived chat is a name like any other', () => {
     expect(resolveChat(chats, 'tax').chatId).toBe('c3');

@@ -198,6 +198,11 @@ async function releaseAudio(): Promise<void> {
   await stopVoiceAudioService().catch(() => undefined);
 }
 
+/** Reply audio is PCM16 mono at 24 kHz: 48 bytes a millisecond. */
+const REPLY_AUDIO_BYTES_PER_MS = 48;
+/** When the reply audio received so far will have played (epoch ms). */
+let _replyPlaysUntil = 0;
+
 /**
  * Silence on a line that is still open (spec/07 § A dropped call comes back):
  * the bar shows Lost contact and the reconnecting sound plays until the host is
@@ -358,18 +363,9 @@ async function openAttempt(
       throw new Error('mic permission denied');
     }
     if (!current()) return;
-    await Audio.setAudioModeAsync({
-      allowsRecordingIOS: true,
-      playsInSilentModeIOS: true,
-      staysActiveInBackground: true,
-      // Voice call wants AUDIOFOCUS_GAIN, not duck — but expo-av's API
-      // only exposes the duck flag (KNOWN-GAP). Keep duck=false so the
-      // call isn't ducked by other media; full GAIN requires a native
-      // module on top of AudioManager.requestAudioFocus.
-      shouldDuckAndroid: false,
-      playThroughEarpieceAndroid: false,
-    });
-    if (!current()) return;
+    // No expo-av audio mode here: on Android it sets MODE_NORMAL and turns the
+    // speakerphone on, undoing the headset route the voice service sets, so the
+    // reply played from the phone with earbuds in. The service owns the route.
 
     // Upgrade the call bar to this attempt's session (real id + audio URL).
     // The timer keeps running off the call's own start.
@@ -446,6 +442,9 @@ async function openAttempt(
         onReplyAudio: (bytes) => {
           if (replies++ === 0) console.log(`[patch-voice] call first reply audio (${bytes}B)`);
           line.turn('reply_audio');
+          const now = Date.now();
+          _replyPlaysUntil = Math.max(_replyPlaysUntil, now) + bytes / REPLY_AUDIO_BYTES_PER_MS;
+          line.replyAudio(attempt, _replyPlaysUntil - now);
         },
         onMicError: (message) => {
           // LOUD + visible in the call bar — never a live-looking call that hears nothing.
@@ -579,6 +578,8 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
       break;
     case 'audio.barge_in':
       // The user spoke over the agent; the native session has already cut playback.
+      _replyPlaysUntil = 0;
+      line.replyStopped();
       useVoiceStore.getState().setCallPhase('listening');
       break;
     case 'audio.call_switched':
@@ -774,6 +775,7 @@ function serviceState(change: Partial<VoiceServiceState> = {}): VoiceServiceStat
     cost: costText(st.callCost),
     line: lineStatusText({
       paused: (change.paused ?? st.callPaused !== null) === true,
+      held: st.callPaused === 'held',
       reconnecting: st.callReconnectingSince !== null,
       connecting: st.callPhase === 'connecting',
     }),
@@ -806,6 +808,17 @@ function onServiceAction(action: VoiceServiceAction): void {
       return;
     case 'headset_added':
       if (store.callPaused === 'headphones') resumeVoiceCall();
+      return;
+    case 'hold':
+      pauseVoiceCall('held');
+      return;
+    case 'unhold':
+      if (store.callPaused === 'held') resumeVoiceCall();
+      return;
+    case 'telecom_failed':
+      useUiStore
+        .getState()
+        .pushError('voice call: Android would not register the call, so headset routing is off');
       return;
   }
 }

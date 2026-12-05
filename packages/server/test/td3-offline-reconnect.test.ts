@@ -157,7 +157,6 @@ async function startStack(): Promise<Stack> {
             type: 'chat.state',
             permissionMode: 'bypassPermissions',
             chatId: state.chatId,
-            activity: state.activity,
             lastUpdated: state.lastUpdated,
             status: state.status,
             name: state.name,
@@ -274,7 +273,7 @@ describe('TD3 — offline/reconnect (live mock-backend stack)', () => {
   ): Promise<void> {
     const idle = surface.waitFor(
       'chat.state',
-      (e) => e.chatId === chatId && e.activity === 'idle',
+      (e) => e.chatId === chatId && e.chatStatus?.state === 'idle',
       4000,
     );
     surface.sendInput({ chatId, message, localId });

@@ -392,6 +392,46 @@ describe('SharedSettingsService', () => {
     expect(sent.map((s) => s.event.type)).toEqual(['settings.snapshot']);
   });
 
+  it('still snapshots every host when one ChatGPT account holds malformed authJson, and says so', async () => {
+    service.handleHostEvent({
+      type: 'settings.account_signed_in',
+      hostId: 'd1',
+      requestId: 'r',
+      account: { id: 'bad', label: 'Broken', kind: 'chatgpt', authJson: 'not json' },
+    });
+    service.handleHostEvent({
+      type: 'settings.account_signed_in',
+      hostId: 'd1',
+      requestId: 'r2',
+      account: {
+        id: 'good',
+        label: 'Fine',
+        kind: 'chatgpt',
+        authJson: JSON.stringify({ tokens: { access_token: 'a', refresh_token: 'r' } }),
+      },
+    });
+    online = ['d1'];
+    service.hostOnline('d1');
+    await new Promise((r) => setTimeout(r, 10));
+    sent = [];
+    service.hostOnline('d1');
+    const snap = snapshots('d1');
+    expect(snap).toHaveLength(1);
+    expect(snap[0]!.event.secrets.codex.map((a) => a.id)).toEqual(['good']);
+    expect(service.changedEvent().problem).toContain('Broken');
+  });
+
+  it('refuses to import a ChatGPT account whose authJson is not JSON', () => {
+    service.mergeImport('d1', {
+      settings: {},
+      secrets: {
+        ...EMPTY_SHARED_SECRETS,
+        codex: [{ id: 'bad', label: 'Broken', kind: 'chatgpt', authJson: 'not json' }],
+      },
+    });
+    expect(service.accountIds('codex')).toEqual([]);
+  });
+
   it('takes host-held settings from the FIRST host imported only', () => {
     service.mergeImport('d1', {
       settings: { permissionModeDefault: 'plan', questionExpirySeconds: 60, defaultModel: 'x' },
@@ -808,6 +848,23 @@ describe('SharedSettingsService', () => {
     expect(() => reloaded.update({ claudeSettings: {} } as never)).toThrow();
   });
 
+  it('drops a saved goal judge prompt (an old full copy of the default) and starts with no guidance', () => {
+    writeFileSync(
+      join(dir, 'settings.json'),
+      JSON.stringify({
+        sweepEnabled: false,
+        goalEvalPrompt: 'You are judging... (old 4-verdict copy)',
+      }),
+    );
+    const reloaded = make();
+    expect(reloaded.current()).not.toHaveProperty('goalEvalPrompt');
+    expect(reloaded.current().goalGuidance).toBe('');
+    reloaded.update({ sweepEnabled: true });
+    expect(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))).not.toHaveProperty(
+      'goalEvalPrompt',
+    );
+  });
+
   it('an already-imported host is sent the snapshot and asked for nothing: it holds no provider key', async () => {
     online = ['d1'];
     const sent: string[] = [];
@@ -878,6 +935,83 @@ describe('SharedSettingsService', () => {
     });
     await expect(silent.adoptInto('d9', 'claude-login')).rejects.toMatchObject({
       code: 'daemon_timeout',
+    });
+  });
+
+  describe('the ElevenLabs speech model', () => {
+    const hostWith = (hostId: string, models: string[] | null, refused: string[] = []): WireEvent =>
+      ({
+        type: 'host.host',
+        voiceLocal: { whisper: false, parakeet: false, kokoro: false },
+        voiceCatalog:
+          models === null
+            ? {}
+            : {
+                elevenlabs: {
+                  speechModels: models.map((id) => ({ id, label: id })),
+                  unavailableSpeechModels: refused.map((id) => ({
+                    id,
+                    label: id,
+                    reason: 'unsupported_model',
+                  })),
+                  at: 1,
+                },
+              },
+        autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
+        autoJobUsage: [],
+        hostId,
+        hostName: hostId,
+        platform: 'darwin',
+        arch: 'arm64',
+        hostVersion: '0.1.1',
+        updateAvailable: false,
+        permissionModeDefault: 'default',
+        permissionOverrides: 0,
+        defaultModel: 'claude-opus-5',
+        runsManager: false,
+        backends: [],
+        components: [],
+      }) as WireEvent;
+
+    it('takes a model every online host found calls can speak with', () => {
+      online = ['d1', 'd2'];
+      service.handleHostEvent(hostWith('d1', ['eleven_flash_v2_5', 'eleven_turbo_v2_5']));
+      service.handleHostEvent(hostWith('d2', ['eleven_flash_v2_5', 'eleven_turbo_v2_5']));
+      expect(service.update({ elevenLabsModel: 'eleven_turbo_v2_5' }).elevenLabsModel).toBe(
+        'eleven_turbo_v2_5',
+      );
+    });
+
+    it('refuses a model the hosts found calls cannot use, naming the ones they can', () => {
+      online = ['d1'];
+      service.handleHostEvent(hostWith('d1', ['eleven_flash_v2_5', 'eleven_turbo_v2_5']));
+      expect(() => service.update({ elevenLabsModel: 'eleven_v4_turbo' })).toThrow(
+        'ElevenLabs model eleven_v4_turbo cannot be used for calls. The models that can: eleven_flash_v2_5, eleven_turbo_v2_5.',
+      );
+      expect(service.current().elevenLabsModel).toBeUndefined();
+    });
+
+    it('takes a model the live stream refused for speech outside a call, not for calls', () => {
+      online = ['d1'];
+      service.handleHostEvent(hostWith('d1', ['eleven_flash_v2_5'], ['eleven_v4']));
+      expect(service.update({ elevenLabsSpeechModel: 'eleven_v4' }).elevenLabsSpeechModel).toBe(
+        'eleven_v4',
+      );
+      expect(() => service.update({ elevenLabsModel: 'eleven_v4' })).toThrow(
+        /cannot be used for calls/,
+      );
+      expect(() => service.update({ elevenLabsSpeechModel: 'eleven_v9' })).toThrow(
+        'ElevenLabs does not list a speech model eleven_v9. The models it lists: eleven_flash_v2_5, eleven_v4.',
+      );
+    });
+
+    it('refuses any model when no online host has read the list', () => {
+      online = ['d1'];
+      service.handleHostEvent(hostWith('d1', null));
+      service.handleHostEvent(hostWith('d2', ['eleven_flash_v2_5']));
+      expect(() => service.update({ elevenLabsModel: 'eleven_flash_v2_5' })).toThrow(
+        /No computer has read ElevenLabs' speech models yet/,
+      );
     });
   });
 });
@@ -965,6 +1099,45 @@ describe('shared settings routes', () => {
         payload: { value: GROQ },
       });
       expect(unknown.statusCode).toBe(404);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('sets, shows and clears the Anthropic workspace, and drops it with the key', async () => {
+    const { built, auth } = await boot();
+    const put = (workspaceId: string | null) =>
+      built.app.inject({
+        method: 'PUT',
+        url: '/api/providers/keys/anthropic/workspace',
+        headers: auth,
+        payload: { workspaceId },
+      });
+    const anthropic = (body: { secrets: { providerKeys: { id: string }[] } }) =>
+      body.secrets.providerKeys.find((k) => k.id === 'anthropic');
+    try {
+      expect((await put('wrkspc_01abc')).statusCode).toBe(404);
+      await built.app.inject({
+        method: 'PUT',
+        url: '/api/providers/keys/anthropic',
+        headers: auth,
+        payload: { value: GROQ },
+      });
+      const bad = await put('Default');
+      expect(bad.statusCode).toBe(400);
+      expect(bad.json().error).toBe('invalid_value');
+      const set = await put(' wrkspc_01abc ');
+      expect(set.statusCode).toBe(200);
+      expect(anthropic(set.json())).toMatchObject({ workspaceId: 'wrkspc_01abc' });
+      const cleared = await put(null);
+      expect(anthropic(cleared.json())).not.toHaveProperty('workspaceId');
+      await put('wrkspc_01abc');
+      const revoked = await built.app.inject({
+        method: 'DELETE',
+        url: '/api/providers/keys/anthropic',
+        headers: auth,
+      });
+      expect(anthropic(revoked.json())).toEqual({ id: 'anthropic', set: false });
     } finally {
       await built.app.close();
     }
@@ -1113,26 +1286,27 @@ describe('shared settings routes', () => {
     }
   });
 
-  it('PATCH /api/settings sets the goal judge prompt, model and refusal limit, and refuses bad values', async () => {
+  it('PATCH /api/settings sets the goal judge guidance, model and refusal limit, and refuses bad values', async () => {
     const { built, auth } = await boot();
     try {
       const patch = (payload: object) =>
         built.app.inject({ method: 'PATCH', url: '/api/settings', headers: auth, payload });
       const res = await patch({
-        goalEvalPrompt: 'Judge harshly.',
+        goalGuidance: 'Judge harshly.',
         goalModel: 'claude-sonnet-5',
         goalRefusalLimit: 5,
         goalStringency: 3,
       });
       expect(res.statusCode).toBe(200);
       expect(res.json().preferences).toMatchObject({
-        goalEvalPrompt: 'Judge harshly.',
+        goalGuidance: 'Judge harshly.',
         goalModel: 'claude-sonnet-5',
         goalRefusalLimit: 5,
         goalStringency: 3,
       });
       expect((await patch({ goalStringency: 4 })).statusCode).toBe(400);
-      expect((await patch({ goalEvalPrompt: '' })).statusCode).toBe(400);
+      expect((await patch({ goalGuidance: '' })).statusCode).toBe(200);
+      expect((await patch({ goalEvalPrompt: 'old' })).statusCode).toBe(400);
       expect((await patch({ goalRefusalLimit: 0 })).statusCode).toBe(400);
       expect((await patch({ goalModel: '' })).statusCode).toBe(400);
       const after = await built.app.inject({ method: 'GET', url: '/api/settings', headers: auth });

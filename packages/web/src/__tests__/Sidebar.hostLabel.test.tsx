@@ -36,7 +36,6 @@ function seedChat(chatId: string, name: string, hostId = 'd1'): void {
     disabled: false,
     lastUpdated: 0,
     lastUserActivity: 0,
-    awaitingPermission: false,
     lastReadSeq: 5,
     preview: null,
     goal: null,
@@ -50,8 +49,6 @@ function seedChat(chatId: string, name: string, hostId = 'd1'): void {
     lastSeq: 9, // done — unseen activity
     jobId: null,
     model: null,
-    rateLimitResumingAt: null,
-    resumeKind: null,
   };
   useChatStore.setState((s) => ({ chats: { ...s.chats, [chatId]: row } }));
 }

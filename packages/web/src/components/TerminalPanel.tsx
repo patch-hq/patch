@@ -96,6 +96,9 @@ export function TerminalPanel({
   // live line the user is typing".
   const [historyAt, setHistoryAt] = useState<number | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  // Whether the view follows new output. Dropped when the user scrolls up,
+  // restored when they scroll back to the bottom.
+  const followRef = useRef(true);
 
   /** Send a frame, reporting a dead socket into the scrollback rather than dropping it. */
   function send(event: WireEvent, forChat = chatId): boolean {
@@ -177,12 +180,19 @@ export function TerminalPanel({
     // list would re-run this on every render.
   }, [pending, session?.status, chatId]);
 
-  // Follow the tail as output streams in.
+  // Follow the tail as output streams in, unless the user has scrolled up.
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el) return;
+    if (!el || !followRef.current) return;
     el.scrollTop = el.scrollHeight;
   }, [session?.chunks.length]);
+
+  function onTerminalScroll(): void {
+    const el = scrollRef.current;
+    /* v8 ignore next -- scroll events only fire on a mounted element. */
+    if (!el) return;
+    followRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+  }
 
   /**
    * Run a line in this session exactly as if it had been typed: into the
@@ -268,7 +278,7 @@ export function TerminalPanel({
           {tailPath(session?.folder || folder)}
         </span>
       </header>
-      <div className="terminal-scroll mono" data-testid="terminal-scroll" ref={scrollRef}>
+      <div className="terminal-scroll mono" data-testid="terminal-scroll" ref={scrollRef} onScroll={onTerminalScroll}>
         {(session?.chunks ?? []).map((c, i) => (
           <span key={i} className={`term-${c.stream}`}>
             {c.data}

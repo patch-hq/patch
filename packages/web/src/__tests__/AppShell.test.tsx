@@ -168,7 +168,6 @@ function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
     disabled: false,
     lastUpdated: Date.now(),
     lastUserActivity: Date.now(),
-    awaitingPermission: false,
     lastReadSeq: -1,
     preview: null,
     goal: null,
@@ -183,8 +182,6 @@ function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
     jobId: null,
     model: null,
     effort: null,
-    rateLimitResumingAt: null,
-    resumeKind: null,
     ...overrides,
   };
 }
@@ -219,9 +216,9 @@ function makeFetch(chats: ChatRow[] = []): ReturnType<typeof vi.fn> {
     // The folder roster the sidebar seeds Recent projects from (spec/04
     // § Folders → Folder roster) — loaded at boot alongside GET /api/chats.
     if (u === '/api/chats/folders') return json({ folders: [] });
-    // Snoozed chats follow the snapshot in at boot (the sidebar folds them into
-    // their project) — none in these fixtures.
-    if (u.startsWith('/api/chats?snoozed=only')) return json({ chats: [], nextCursor: null });
+    // The lifecycle lists (snoozed at boot, archived/hidden when their section
+    // opens) — none in these fixtures.
+    if (/^\/api\/chats\?\w+=only/.test(u)) return json({ chats: [], nextCursor: null });
     // The section totals the collapsed sidebar rows badge (spec/04 § Section
     // counts) — also loaded at boot. Cold storage is empty in these fixtures.
     if (u === '/api/chats/counts') {

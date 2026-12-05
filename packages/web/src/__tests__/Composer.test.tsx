@@ -2307,6 +2307,42 @@ describe('Composer', () => {
       });
     });
 
+    it('the draft can be edited while dictating, and the live words follow the caret', async () => {
+      const rec = makeRec();
+      render(
+        <Composer
+          chatId="c1"
+          hostId="d1"
+          onSend={() => {}}
+          previewFactory={preview.factory}
+          recorderFactory={async () => rec as unknown as VoiceRecording}
+          initialValue="ab cd"
+        />,
+      );
+      const mic = screen.getByTestId('voice-note-btn');
+      fireEvent.mouseDown(mic);
+      fireEvent.mouseUp(mic);
+      await waitFor(() => expect(preview.opened()).toBe(1));
+      input().setSelectionRange(2, 2);
+      fireEvent.select(input());
+      preview.emit('XX');
+      expect(input().value).toBe('ab XX cd');
+      expect(input().readOnly).toBe(false);
+      // Type "Z" right before the live words.
+      const setNative = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!;
+      act(() => {
+        setNative.call(input(), 'abZ XX cd');
+        input().setSelectionRange(3, 3);
+        input().dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(input().value).toBe('abZ XX cd');
+      preview.emit('XXY');
+      expect(input().value).toBe('abZ XXY cd');
+    });
+
     it('a hands-free toggle dictation keeps listening through a long silence — only a second tap ends it', async () => {
       vi.useFakeTimers();
       const rec = makeRec();

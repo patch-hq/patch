@@ -134,7 +134,25 @@ export const DeviceTvUnlockedFrame = z
   .strict();
 export type DeviceTvUnlockedFrame = z.infer<typeof DeviceTvUnlockedFrame>;
 
+/**
+ * A voice device's answer to a `diag` (spec/16 § Diagnostics). A capture comes
+ * as further frames for the same request, each with a base64 chunk of PCM16
+ * 16 kHz mono in `audio`; `more` is true until the last.
+ */
+export const DeviceDiagResultFrame = z
+  .object({
+    type: z.literal('diag_result'),
+    requestId: z.string().min(1),
+    ok: z.boolean(),
+    output: z.string(),
+    audio: z.string().optional(),
+    more: z.boolean(),
+  })
+  .strict();
+export type DeviceDiagResultFrame = z.infer<typeof DeviceDiagResultFrame>;
+
 export const DeviceControlInbound = z.discriminatedUnion('type', [
+  DeviceDiagResultFrame,
   DeviceTvResultFrame,
   DeviceTvUnlockedFrame,
   DeviceCardDismissedFrame,
@@ -292,7 +310,25 @@ export const DeviceTvCommandFrame = z
   .strict();
 export type DeviceTvCommandFrame = z.infer<typeof DeviceTvCommandFrame>;
 
+/** One diagnostic command for a voice device to run; it answers with `diag_result`. */
+export const DeviceDiagFrame = z
+  .object({
+    type: z.literal('diag'),
+    // The firmware keeps 39 characters of the id and 255 of the command.
+    requestId: z.string().min(1).max(39),
+    command: z.string().min(1).max(255),
+    /**
+     * A clip for the command (`inject`): base64 PCM16 16 kHz mono, sent in
+     * chunks, each frame repeating the command, `more` true until the last.
+     */
+    audio: z.string().optional(),
+    more: z.boolean().optional(),
+  })
+  .strict();
+export type DeviceDiagFrame = z.infer<typeof DeviceDiagFrame>;
+
 export const DeviceControlOutbound = z.discriminatedUnion('type', [
+  DeviceDiagFrame,
   DeviceTvConfigFrame,
   DeviceTvCommandFrame,
   DeviceScreenFrame,

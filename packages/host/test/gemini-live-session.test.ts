@@ -17,7 +17,7 @@ import {
 import { liveToolbox } from './helpers/liveToolbox.js';
 import { MockVad } from '../src/audio/vad.js';
 import type { SessionInit } from '../src/audio/session.js';
-import { PASS_TO_AGENT_TOOL_NAME } from '../src/audio/voiceAgent.js';
+import { PASS_TO_AGENT_TOOL_NAME, SPOKEN_REPLY_RULE } from '../src/audio/voiceAgent.js';
 import {
   fakeVoiceAgentLink,
   FAKE_START_CONTEXT,
@@ -67,17 +67,24 @@ export class FakeTimeline {
   log: string[] = [];
   /** Every text a turn was set to, as `role:text`: what the chat showed as it grew. */
   writes: string[] = [];
+  /** Every `[said, unspoken]` an assistant turn was set to: what the chat showed, greyed or not. */
+  shown: Array<[string, string]> = [];
   beginTurn(
     chatId: string,
     role: 'user' | 'assistant',
-  ): { set(text: string): void; finish(): void } {
+  ): { set(text: string, unspoken?: string): void; finish(): void } {
     let text = '';
+    let whole = '';
     let logged = '';
     if (role === 'assistant') this.log.push(`begin:${chatId}`);
     return {
-      set: (t: string) => {
-        if (role === 'assistant') this.log.push(`delta:${t.slice(text.length)}`);
+      set: (t: string, unspoken = '') => {
+        // The log follows the reply's words as they arrive, said or not yet.
+        if (role === 'assistant' && t + unspoken !== whole)
+          this.log.push(`delta:${(t + unspoken).slice(whole.length)}`);
+        if (role === 'assistant') this.shown.push([t, unspoken]);
         this.writes.push(`${role}:${t.trim()}`);
+        whole = t + unspoken;
         text = t;
       },
       finish: () => {
@@ -294,7 +301,7 @@ describe('GeminiLiveSession — connect + setup', () => {
       { setup: { systemInstruction: { parts: Array<{ text: string }> } } },
     ];
     expect(first.setup.systemInstruction.parts[0]!.text).toBe(
-      `Be the voice of this chat.\n\n${FAKE_START_CONTEXT}`,
+      `Be the voice of this chat.\n\n${FAKE_START_CONTEXT}\n\n${SPOKEN_REPLY_RULE}`,
     );
     // The history is not replayed as turns as well.
     expect(ws.sentJson().some((f) => 'clientContent' in (f as object))).toBe(false);
@@ -307,7 +314,7 @@ describe('GeminiLiveSession — connect + setup', () => {
       { setup: { systemInstruction: { parts: Array<{ text: string }> } } },
     ];
     expect(first.setup.systemInstruction.parts[0]!.text).toBe(
-      `Voice.\n\nCalm and slow.\n\n${FAKE_START_CONTEXT}`,
+      `Voice.\n\nCalm and slow.\n\n${FAKE_START_CONTEXT}\n\n${SPOKEN_REPLY_RULE}`,
     );
   });
 

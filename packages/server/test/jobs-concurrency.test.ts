@@ -23,6 +23,7 @@ import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { JobLogs, type RunLogEntry } from '../src/jobs/logs.js';
 import { JobDispatcher } from '../src/jobs/dispatcher.js';
 import type { Job } from '../src/jobs/types.js';
+import { withStatus } from './support/turn-facts.js';
 
 const silentLogger = pino({ level: 'silent' });
 
@@ -49,21 +50,24 @@ function seqIds(): () => string {
 }
 
 function stateEvent(chatId: string, activity: ChatActivity): WireEvent {
-  return {
+  return withStatus({
     type: 'chat.state',
     chatId,
     activity,
     lastUpdated: 1,
     permissionMode: 'bypassPermissions',
-  };
+  }) as WireEvent;
 }
 
 function parkedStateEvent(chatId: string, activity: ChatActivity, resumeAt: number): WireEvent {
   return {
     ...stateEvent(chatId, activity),
-    rateLimitResumingAt: resumeAt,
-    resumeKind: 'rate_limit',
-  };
+    chatStatus: {
+      state: 'paused',
+      since: 0,
+      limit: { scope: 'unknown', message: '', next: 'resume_at_reset', resumeAt },
+    },
+  } as WireEvent;
 }
 
 function spawnedEvent(chatId: string): WireEvent {
@@ -495,7 +499,7 @@ describe('job concurrency gate', () => {
       hostLink: link2,
       logger: silentLogger,
       idGenerator: seqIds(),
-      chatActivity: (id) => (id === heldChat ? 'running' : null),
+      chatPhase: (id) => (id === heldChat ? 'running' : null),
     });
     expect(second.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
     // Reconciliation runs when the link comes up; a still-running chat keeps
@@ -539,7 +543,7 @@ describe('job concurrency gate', () => {
       hostLink: link2,
       logger: silentLogger,
       idGenerator: seqIds(),
-      chatActivity: () => null,
+      chatPhase: () => null,
     });
     expect(second.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
     link2.setStatus('offline');
@@ -579,7 +583,7 @@ describe('job concurrency gate', () => {
       logger: silentLogger,
       idGenerator: seqIds(),
       // A positive answer: the host is back and that chat is done.
-      chatActivity: () => 'idle',
+      chatPhase: () => 'idle',
     });
     link2.setStatus('offline');
     link2.setStatus('online');
@@ -621,7 +625,7 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
       slotTimeoutMs: 60_000,
       // Nothing ever resolves this chat — it really is gone.
-      chatActivity: () => null,
+      chatPhase: () => null,
     });
     link2.setStatus('offline');
     link2.setStatus('online');
@@ -667,7 +671,7 @@ describe('job concurrency gate', () => {
       logger: silentLogger,
       idGenerator: seqIds(),
       slotTimeoutMs: 60_000,
-      chatActivity: () => null,
+      chatPhase: () => null,
       nowMs: () => clock,
     });
     link2.setStatus('offline');

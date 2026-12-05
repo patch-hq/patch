@@ -9,6 +9,7 @@ export type ChatStatusLabelKind =
   | 'updating'
   | 'waiting'
   | 'interrupted'
+  | 'retrying'
   | 'failed'
   | 'not_sent';
 
@@ -31,6 +32,8 @@ export function chatStatusLabel(
       return { kind: 'waiting', text: 'Waiting' };
     case 'interrupted':
       return { kind: 'interrupted', text: 'Interrupted' };
+    case 'running':
+      return status.reason === 'retrying' ? { kind: 'retrying', text: 'Retrying' } : null;
     case 'failed':
       return status.reason === 'held_message_expired'
         ? { kind: 'not_sent', text: 'Not sent' }

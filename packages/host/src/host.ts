@@ -61,12 +61,8 @@ export interface HostDescriptionInput {
    */
   defaultModel?: string | undefined;
   runsManager: boolean;
-  /** This host can take its queued messages from the server (spec/04). */
-  serverQueue?: boolean | undefined;
   /** This host hands a script fire its trigger event (`PATCH_PAYLOAD_FILE`). */
   scriptPayload?: boolean | undefined;
-  /** Reports a turn that met a limit as a fact on its end (`chat.turn_ended.limit`). */
-  limitFacts?: boolean | undefined;
   /** Runs an ACP agent's own sign-in (`acp.login_request`). */
   acpLogin?: boolean | undefined;
   managerFinished?: boolean | undefined;
@@ -92,6 +88,7 @@ export interface HostDescriptionInput {
   geminiVoice?: string | undefined;
   deepgramVoice?: string | undefined;
   elevenLabsModel?: ElevenLabsTtsModel | undefined;
+  elevenLabsSpeechModel?: ElevenLabsTtsModel | undefined;
   /** What this host read from each speech engine's API: voices, or why not. */
   ttsVoices?: HostTtsVoices | undefined;
   /** The on-device speech engines this host has installed (`host.host.voiceLocal`). */
@@ -142,6 +139,8 @@ export interface HostDescriptionInput {
   unsupportedMcpEntries: { name: string; reason: string }[];
   /** Whether Patch's own tools server is wired into chats (Settings → MCP). Absent = host predates it. */
   patchMcpEnabled?: boolean | undefined;
+  /** Whether the host holds system sleep off on AC power (Settings → Hosts). */
+  keepAwakeOnAc?: boolean | undefined;
   /** Patch's own voice tool groups switched off for the voice (Settings → MCP). */
   voiceToolGroupsOff: ToolGroup[];
   /** Patch's own tool groups switched off for every chat's agent (Settings → Tools). */
@@ -175,9 +174,7 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     permissionOverrides: input.permissionOverrides,
     ...(input.defaultModel !== undefined ? { defaultModel: input.defaultModel } : {}),
     runsManager: input.runsManager,
-    ...(input.serverQueue !== undefined ? { serverQueue: input.serverQueue } : {}),
     ...(input.scriptPayload !== undefined ? { scriptPayload: input.scriptPayload } : {}),
-    ...(input.limitFacts !== undefined ? { limitFacts: input.limitFacts } : {}),
     ...(input.acpLogin !== undefined ? { acpLogin: input.acpLogin } : {}),
     ...(input.managerFinished !== undefined ? { managerFinished: input.managerFinished } : {}),
     ...(input.managerClear !== undefined ? { managerClear: input.managerClear } : {}),
@@ -194,6 +191,9 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.geminiVoice !== undefined ? { geminiVoice: input.geminiVoice } : {}),
     ...(input.deepgramVoice !== undefined ? { deepgramVoice: input.deepgramVoice } : {}),
     ...(input.elevenLabsModel !== undefined ? { elevenLabsModel: input.elevenLabsModel } : {}),
+    ...(input.elevenLabsSpeechModel !== undefined
+      ? { elevenLabsSpeechModel: input.elevenLabsSpeechModel }
+      : {}),
     ...(input.ttsVoices !== undefined ? { ttsVoices: input.ttsVoices } : {}),
     voiceLocal: input.voiceLocal,
     voiceCatalog: input.voiceCatalog,
@@ -232,6 +232,7 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     harnessMcpServers: input.harnessMcpServers,
     unsupportedMcpEntries: input.unsupportedMcpEntries,
     ...(input.patchMcpEnabled !== undefined ? { patchMcpEnabled: input.patchMcpEnabled } : {}),
+    ...(input.keepAwakeOnAc !== undefined ? { keepAwakeOnAc: input.keepAwakeOnAc } : {}),
     voiceToolGroupsOff: input.voiceToolGroupsOff,
     agentToolGroupsOff: input.agentToolGroupsOff,
     mcpTools: input.mcpTools,

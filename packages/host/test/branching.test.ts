@@ -7,7 +7,7 @@
 // gives each entry an id as the real SDK does and forks its session file at
 // one.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -212,6 +212,8 @@ describe('spec/04 § Branching — forking while a turn is running', () => {
     const inFlight = daemon.sendInput({ chatId, message: 'second question', localId: 'l2' });
     await forkAt(daemon, { chatId, seq: turn.seq, message: 'rephrased', localId: 'l3' });
     await inFlight;
+    // The server's queue hands the fork over once the chat is free.
+    await vi.waitFor(() => expect(metaStore.read(chatId)!.sessionId).not.toBe(rootSessionId));
 
     // The running turn finished on the ORIGINAL session; the fork then ran on
     // its own — a fork carried through the queue forks when IT runs, never

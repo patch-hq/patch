@@ -24,24 +24,20 @@ import {
   existsSync,
   readFileSync,
   renameSync,
+  rmSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { open } from 'node:fs/promises';
 import type { Logger } from 'pino';
 import {
   deriveStatus,
   type AccountStateLookup,
   emptyFacts,
-  factsFromHostState,
-  factsOnRequestRaised,
-  factsOnHeldResolved,
-  factsOnRequestResolved,
-  factsOnTurnEnded,
-  factsOnTurnStarted,
+  AT_REST,
+  factsOnHostSnapshot,
   isAllowedTransition,
   isMidTurn,
-  factsOnTurnsLost,
-  legacyActivity,
   nextStatus,
   restoredFacts,
   type ChatStatusFacts,
@@ -58,6 +54,7 @@ import type {
   WireEvent,
   ChatContextUsage,
   GoalProgress,
+  HostChatFacts,
   FinishedGoal,
   ReminderEvery,
   ChatBranch,
@@ -143,11 +140,6 @@ export interface ChatSummary {
    */
   permissionMode: PermissionMode;
   folder: string;
-  /**
-   * The server's status said the old way, for readers that predate
-   * `chatStatus` (`chat-status.ts` § legacyActivity). Never a host's word.
-   */
-  activity: 'idle' | 'running' | 'awaiting-permission' | 'errored';
   status: 'active' | 'archived' | 'errored' | 'deleted';
   pinned: boolean;
   /**
@@ -237,13 +229,6 @@ export interface ChatSummary {
   /** The running sub-agent share of `backgroundTasks`; `null` is unknown. */
   runningAgents: number | null;
   /**
-   * Why the chat is `errored`, mirrored from the host's `chat.state`. Held here
-   * so a surface that cold-starts from REST (a reload, a reconnect) can still
-   * say what failed instead of a bare "Failed". `null` whenever the chat is not
-   * errored.
-   */
-  lastError: { code: string; message: string; at: number } | null;
-  /**
    * How full the chat's context window is, as the host last reported on
    * `chat.state` (spec/14 § Composer — context ring). Mirrored for the same
    * cold-start reason as `backgroundTasks`. `null` means nothing measured.
@@ -289,11 +274,8 @@ export interface ChatRegistryOptions {
 /** How long a change waits before the mirror is written, so a burst is one write. */
 const PERSIST_DELAY_MS = 1_000;
 
-/** Superseded lines the index may carry past two per chat before it is rewritten. */
+/** Superseded lines the index may carry past twice its live entries before it is rewritten. */
 const COMPACT_SLACK_LINES = 1_000;
-
-/** How far past a slot's start a host's own report must be before an idle chat counts as having worked. */
-export const WORK_EVIDENCE_MS = 10_000;
 
 /** Spawn-time error codes that should remove the chat from the registry. */
 const SPAWN_TIME_ERROR_CODES = new Set<ChatErrorCode>(['folder_not_found']);
@@ -309,11 +291,6 @@ export class ChatRegistry {
    * this mirror does not know is not on that host.
    */
   private readonly syncedHosts = new Set<string>();
-  /**
-   * Chats each freshly attached host has reported a live turn for since it
-   * attached, until its `folders.list` closes the announcement.
-   */
-  private readonly announcing = new Map<string, Set<string>>();
   private readonly logger: Pick<Logger, 'warn'> | undefined;
   private readonly now: () => number;
   private readonly jobChatLinks: { get(chatId: string): string | null } | undefined;
@@ -321,12 +298,16 @@ export class ChatRegistry {
   private readonly legacyPath: string | null;
   /** The row object last written for each chat. Rows are replaced, never edited, so a different object means a change. */
   private written = new Map<string, ChatSummary>();
-  private writtenWorked = new Map<string, number>();
   /** Lines now in the index file, superseded ones included. */
   private indexLines = 0;
+  /** Each live entry's line as last written, so a rewrite of the index does not serialise every row again. */
+  private readonly lines = {
+    c: new Map<string, string>(),
+    f: new Map<string, string>(),
+  };
+  /** While the index is being rewritten: the lines appended since the rewrite took its snapshot. */
+  private compacting: string[] | null = null;
   private persistTimer: NodeJS.Timeout | null = null;
-  /** When each chat was last seen working (running, or waiting on a permission). Saved with the mirror. */
-  private readonly workedAt = new Map<string, number>();
   /** The account feed's latest position: one more each time a row changes. */
   private feedCounter = 0;
   /** What the server knows of each chat, from which its status is derived (`chat-status.ts`). Saved with the mirror. */
@@ -336,8 +317,6 @@ export class ChatRegistry {
   private owed: (chatId: string) => boolean = () => false;
   /** Each account's state, as the shared settings hold it (spec/10 § Account states). */
   private accountState: AccountStateLookup = () => undefined;
-  /** Whether a host reports limits on a turn's end (`host.host.limitFacts`). */
-  private hostLimitFacts: (hostId: string) => boolean = () => false;
   /** Told of every status change a fact made that no host `chat.state` carries. */
   private readonly statusListeners = new Set<(event: ChatStateEvent) => void>();
   /** The latest turn details each chat's host reported, carried on the server's own frames. */
@@ -371,42 +350,102 @@ export class ChatRegistry {
     try {
       const lines: string[] = [];
       for (const [chatId, row] of this.chats) {
-        if (this.written.get(chatId) !== row) lines.push(JSON.stringify({ c: row }));
+        if (this.written.get(chatId) === row) continue;
+        const line = JSON.stringify({ c: row });
+        this.lines.c.set(chatId, line);
+        this.written.set(chatId, row);
+        lines.push(line);
       }
       for (const chatId of this.written.keys()) {
-        if (!this.chats.has(chatId)) lines.push(JSON.stringify({ x: chatId }));
-      }
-      for (const [chatId, at] of this.workedAt) {
-        if (this.writtenWorked.get(chatId) !== at) lines.push(JSON.stringify({ w: [chatId, at] }));
+        if (this.chats.has(chatId)) continue;
+        lines.push(JSON.stringify({ x: chatId }));
+        this.written.delete(chatId);
+        this.lines.c.delete(chatId);
       }
       for (const [chatId, f] of this.facts) {
-        if (this.writtenFacts.get(chatId) !== f) lines.push(JSON.stringify({ f: [chatId, f] }));
+        if (this.writtenFacts.get(chatId) === f) continue;
+        const line = JSON.stringify({ f: [chatId, f] });
+        this.lines.f.set(chatId, line);
+        this.writtenFacts.set(chatId, f);
+        lines.push(line);
+      }
+      for (const chatId of this.writtenFacts.keys()) {
+        if (this.facts.has(chatId)) continue;
+        this.writtenFacts.delete(chatId);
+        this.lines.f.delete(chatId);
       }
       if (lines.length > 0) {
         appendFileSync(this.persistPath, lines.join('\n') + '\n');
         this.indexLines += lines.length;
-        this.written = new Map(this.chats);
-        this.writtenWorked = new Map(this.workedAt);
-        this.writtenFacts = new Map(this.facts);
+        this.compacting?.push(...lines);
       }
       if (this.legacyPath && existsSync(this.legacyPath)) unlinkSync(this.legacyPath);
-      if (this.indexLines > this.chats.size * 2 + COMPACT_SLACK_LINES) this.compact();
+      if (
+        this.compacting === null &&
+        this.indexLines > this.liveLines() * 2 + COMPACT_SLACK_LINES
+      ) {
+        void this.compactInBackground();
+      }
     } catch (err) {
       this.logger?.warn({ err }, 'chat-registry: could not write the chat index');
     }
   }
 
-  /** Rewrite the index as one line per live chat, dropping the superseded ones. */
+  /** Lines a compacted index holds: one per chat row and facts. */
+  private liveLines(): number {
+    return this.lines.c.size + this.lines.f.size;
+  }
+
+  private snapshot(): string[] {
+    return [...this.lines.c.values(), ...this.lines.f.values()];
+  }
+
+  /** Rewrite the index as one line per live entry, dropping the superseded ones. Startup only: it blocks. */
   private compact(): void {
     if (this.persistPath === null) return;
     const tmp = `${this.persistPath}.tmp`;
-    const lines: string[] = [];
-    for (const row of this.chats.values()) lines.push(JSON.stringify({ c: row }));
-    for (const [chatId, at] of this.workedAt) lines.push(JSON.stringify({ w: [chatId, at] }));
-    for (const [chatId, f] of this.facts) lines.push(JSON.stringify({ f: [chatId, f] }));
+    const lines = this.snapshot();
     writeFileSync(tmp, lines.length > 0 ? lines.join('\n') + '\n' : '');
     renameSync(tmp, this.persistPath);
     this.indexLines = lines.length;
+  }
+
+  /**
+   * The same rewrite while the server runs. The index is tens of megabytes on a
+   * busy account, so it is written and synced off the event loop; lines appended
+   * meanwhile go to the old file as usual and are added to the new one before it
+   * replaces it, so nothing written during the rewrite is lost.
+   */
+  private async compactInBackground(): Promise<void> {
+    if (this.persistPath === null) return;
+    const path = this.persistPath;
+    const tmp = `${path}.tmp`;
+    const lines = this.snapshot();
+    const meanwhile: string[] = [];
+    this.compacting = meanwhile;
+    try {
+      const fh = await open(tmp, 'w');
+      try {
+        if (lines.length > 0) await fh.writeFile(lines.join('\n') + '\n');
+        // Synced here, so the rename below has no data left to force out.
+        await fh.sync();
+      } finally {
+        await fh.close();
+      }
+      if (meanwhile.length > 0) appendFileSync(tmp, meanwhile.join('\n') + '\n');
+      renameSync(tmp, path);
+      this.indexLines = lines.length + meanwhile.length;
+    } catch (err) {
+      this.logger?.warn({ err }, 'chat-registry: could not compact the chat index');
+      rmSync(tmp, { force: true });
+    } finally {
+      this.compacting = null;
+    }
+  }
+
+  /** Settles once any rewrite in progress has finished. For tests and shutdown ordering. */
+  async idle(): Promise<void> {
+    while (this.compacting !== null) await new Promise((r) => setTimeout(r, 5));
   }
 
   private markDirty(): void {
@@ -415,11 +454,12 @@ export class ChatRegistry {
     this.persistTimer.unref();
   }
 
-  private adopt(chat: ChatSummary): void {
-    if (typeof chat?.chatId !== 'string' || chat.chatId === '') return;
+  private adopt(chat: ChatSummary): boolean {
+    if (typeof chat?.chatId !== 'string' || chat.chatId === '') return false;
     this.chats.set(chat.chatId, chat);
     this.spawnedSet.add(chat.chatId);
     if ((chat.feedPos ?? 0) > this.feedCounter) this.feedCounter = chat.feedPos!;
+    return true;
   }
 
   private restore(): void {
@@ -432,7 +472,6 @@ export class ChatRegistry {
           let entry: {
             c?: ChatSummary;
             x?: string;
-            w?: [string, number];
             f?: [string, ChatStatusFacts];
           };
           try {
@@ -448,44 +487,43 @@ export class ChatRegistry {
             }
             throw err;
           }
-          if (entry.c) this.adopt(entry.c);
-          else if (typeof entry.x === 'string') {
+          if (entry.c) {
+            if (this.adopt(entry.c)) this.lines.c.set(entry.c.chatId, line);
+          } else if (typeof entry.x === 'string') {
             this.chats.delete(entry.x);
             this.spawnedSet.delete(entry.x);
-            this.workedAt.delete(entry.x);
             this.facts.delete(entry.x);
-          } else if (Array.isArray(entry.w) && typeof entry.w[1] === 'number') {
-            this.workedAt.set(entry.w[0], entry.w[1]);
+            this.lines.c.delete(entry.x);
+            this.lines.f.delete(entry.x);
           } else if (Array.isArray(entry.f) && typeof entry.f[1] === 'object') {
             this.facts.set(entry.f[0], restoredFacts(entry.f[1]));
+            this.lines.f.set(entry.f[0], line);
           }
         });
         this.indexLines = lines.length;
         // Once per start, drop every superseded line.
-        if (this.indexLines > this.chats.size + this.workedAt.size + this.facts.size) {
+        if (this.indexLines > this.chats.size + this.facts.size) {
           this.compact();
         }
       } else if (this.legacyPath && existsSync(this.legacyPath)) {
         const parsed = parsePersisted(readFileSync(this.legacyPath, 'utf8')) as {
           chats?: ChatSummary[];
-          worked?: Record<string, number>;
         };
-        for (const [chatId, at] of Object.entries(parsed.worked ?? {})) {
-          if (typeof at === 'number') this.workedAt.set(chatId, at);
-        }
         for (const chat of parsed.chats ?? []) this.adopt(chat);
+        for (const [chatId, row] of this.chats)
+          this.lines.c.set(chatId, JSON.stringify({ c: row }));
         // Write the whole index now; the old file goes at the first flush.
         this.compact();
       }
       this.written = new Map(this.chats);
-      this.writtenWorked = new Map(this.workedAt);
       this.writtenFacts = new Map(this.facts);
     } catch (err) {
       // NO FALLBACK: say so, then start empty rather than guess at a damaged file.
       this.chats.clear();
       this.spawnedSet.clear();
-      this.workedAt.clear();
       this.facts.clear();
+      this.lines.c.clear();
+      this.lines.f.clear();
       this.logger?.warn(
         { err },
         'chat-registry: could not read the saved chat index; starting empty',
@@ -506,16 +544,12 @@ export class ChatRegistry {
       const row = this.chats.get(event.chatId);
       if (row) {
         // Whatever a host put in these is not the server's word, so it goes.
-        const { activity: _activity, lastError: _lastError, chatStatus: _status, ...facts } = event;
-        void _activity;
-        void _lastError;
+        const { chatStatus: _status, ...facts } = event;
         void _status;
         out = {
           ...facts,
-          activity: row.activity,
           ...(row.chatStatus ? { chatStatus: row.chatStatus } : {}),
           ...(row.feedPos !== undefined ? { feedPos: row.feedPos } : {}),
-          ...(row.lastError ? { lastError: row.lastError as ChatStateEvent['lastError'] } : {}),
         };
       }
     }
@@ -533,17 +567,9 @@ export class ChatRegistry {
     this.owed = owed;
   }
 
-  /**
-   * Where account states come from, and which hosts report limits as facts on
-   * a turn's end. A chat stopped on a limit or a sign-in reads its status from
-   * the state of the account it ran on.
-   */
-  setAccounts(opts: {
-    state: AccountStateLookup;
-    hostLimitFacts: (hostId: string) => boolean;
-  }): void {
+  /** Where account states come from: a chat stopped on a limit or a sign-in reads its status from the account it ran on. */
+  setAccounts(opts: { state: AccountStateLookup }): void {
     this.accountState = opts.state;
-    this.hostLimitFacts = opts.hostLimitFacts;
   }
 
   /**
@@ -553,7 +579,7 @@ export class ChatRegistry {
    */
   accountStatesChanged(): void {
     for (const [chatId, facts] of this.facts) {
-      if (facts.limit === null && facts.lastEnd?.outcome !== 'failed') continue;
+      if (facts.host.owed === null && facts.host.failed === null) continue;
       this.applyFacts(chatId, facts, { tell: true, own: true });
     }
   }
@@ -586,16 +612,10 @@ export class ChatRegistry {
     if (this.gated.has(event)) return;
     if (event.type === 'folders.list') {
       this.syncedHosts.add(event.hostId);
-      this.dropLostTurns(event.hostId);
-      this.markHostBack(event.hostId);
     }
-    // A host says it holds a live turn by starting one, or by reporting the chat running.
-    if (
-      event.type === 'chat.turn_started' ||
-      (event.type === 'chat.state' && typeof event.runningSince === 'number')
-    ) {
-      const host = this.chats.get(event.chatId)?.hostId;
-      if (host) this.announcing.get(host)?.add(event.chatId);
+    if (event.type === 'host.chat_facts') {
+      this.replaceHostFacts(event.hostId, event.chats, event.complete === true);
+      return;
     }
     if (event.type === 'chat.spawned') {
       this.spawnedSet.add(event.chatId);
@@ -621,7 +641,6 @@ export class ChatRegistry {
         hostId: event.hostId,
         permissionMode: 'auto',
         folder: event.folder,
-        activity: 'idle',
         status: 'active',
         pinned: false,
         pinnedAt: null,
@@ -635,7 +654,6 @@ export class ChatRegistry {
         jobId: this.jobChatLinks?.get(event.chatId) ?? null,
         model: event.model ?? null,
         effort: null,
-        lastError: null,
         // Nothing has reported on this chat's background work yet — unknown,
         // which is not the same as none.
         backgroundTasks: null,
@@ -647,60 +665,6 @@ export class ChatRegistry {
         feedPos: ++this.feedCounter,
       });
       if (!this.facts.has(event.chatId)) this.facts.set(event.chatId, emptyFacts());
-      return;
-    }
-    if (event.type === 'chat.turn_started' || event.type === 'chat.turn_ended') {
-      if (!this.chats.has(event.chatId)) return;
-      const prev = this.facts.get(event.chatId) ?? emptyFacts();
-      const next =
-        event.type === 'chat.turn_started'
-          ? factsOnTurnStarted(prev, event.turnId, event.branchId)
-          : factsOnTurnEnded(prev, event.turnId, event.outcome, event.error, event.limit);
-      if (event.type === 'chat.turn_started') this.workedAt.set(event.chatId, this.now());
-      this.applyFacts(event.chatId, next, { tell: true });
-      return;
-    }
-    // The host took a message the server held for it, or refused it (spec/12 §
-    // Chat status): it is no longer queued for an offline host. An ack the
-    // server's own queue makes for one surface is not the host's.
-    if (
-      (event.type === 'chat.input_ack' &&
-        typeof (event as { forSurfaceId?: unknown }).forSurfaceId !== 'string') ||
-      (event.type === 'chat.error' && event.rejectedLocalId !== undefined)
-    ) {
-      const localId = event.type === 'chat.input_ack' ? event.localId : event.rejectedLocalId!;
-      const prev = this.facts.get(event.chatId);
-      if (!prev || !this.chats.has(event.chatId)) return;
-      const next = factsOnHeldResolved(prev, localId);
-      if (next !== prev) this.applyFacts(event.chatId, next, { tell: true, own: true });
-      return;
-    }
-    if (event.type === 'patch.browser_handoff.state') {
-      // The agent waiting for the user to take over a tab is blocked on them as
-      // an approval is; a shared view for review blocks nothing.
-      if (event.shared === true || !this.chats.has(event.chatId)) return;
-      const prev = this.facts.get(event.chatId) ?? emptyFacts();
-      const id = `handoff:${event.handoffId}`;
-      const next =
-        event.status === 'waiting'
-          ? factsOnRequestRaised(prev, id, 'browser_handoff')
-          : factsOnRequestResolved(prev, id);
-      if (JSON.stringify(next) !== JSON.stringify(prev)) {
-        this.applyFacts(event.chatId, next, { tell: true });
-      }
-      return;
-    }
-    if (event.type === 'chat.permission_request' || event.type === 'chat.permission_response') {
-      // A request replayed to one surface is history, not a new fact.
-      if (typeof (event as { forSurfaceId?: unknown }).forSurfaceId === 'string') return;
-      const chatId = event.chatId;
-      if (chatId === undefined || !this.chats.has(chatId)) return;
-      const prev = this.facts.get(chatId) ?? emptyFacts();
-      const next =
-        event.type === 'chat.permission_request'
-          ? factsOnRequestRaised(prev, event.requestId, event.request.tool)
-          : factsOnRequestResolved(prev, event.requestId);
-      this.applyFacts(chatId, next, { tell: true });
       return;
     }
     if (event.type === 'chat.branches') {
@@ -783,7 +747,6 @@ export class ChatRegistry {
         hostId: existing?.hostId ?? event.hostId ?? '',
         permissionMode: event.permissionMode,
         folder: event.folder ?? existing?.folder ?? '',
-        activity: existing?.activity ?? 'idle',
         status: event.status ?? existing?.status ?? 'active',
         pinned: event.pinned ?? existing?.pinned ?? false,
         // Unpinning sends `null`, which is meaningful — only keep the existing
@@ -844,7 +807,6 @@ export class ChatRegistry {
           : existing?.session !== undefined
             ? { session: existing.session }
             : {}),
-        lastError: existing?.lastError ?? null,
         branches: existing?.branches ?? [],
         activeBranchId: existing?.activeBranchId ?? null,
         ...(existing?.chatStatus ? { chatStatus: existing.chatStatus } : {}),
@@ -856,13 +818,8 @@ export class ChatRegistry {
         ...(event.turnStopped !== undefined ? { turnStopped: event.turnStopped } : {}),
         ...(event.turnSummary !== undefined ? { turnSummary: event.turnSummary } : {}),
       });
-      const facts = factsFromHostState(
-        this.facts.get(event.chatId) ?? emptyFacts(),
-        event,
-        this.hostLimitFacts(next.hostId),
-      );
       // This frame is the host's own word for the chat; it reaches surfaces itself.
-      this.applyFacts(event.chatId, facts, { tell: false });
+      this.applyFacts(event.chatId, this.facts.get(event.chatId) ?? emptyFacts(), { tell: false });
       this.markDirty();
       return;
     }
@@ -908,25 +865,6 @@ export class ChatRegistry {
     return this.chats.get(chatId);
   }
 
-  /**
-   * Has this chat done work since `since`? A chat is reported idle before its
-   * first turn starts, so an idle chat is only known to be FINISHED if there is
-   * evidence it worked. Two kinds count:
-   *
-   *   - the mirror saw it working after `since` (kept across restarts), or
-   *   - failing that, its host reports it idle with a first message accepted and
-   *     its own clock well past `since`: a turn that has been accepted and
-   *     started runs at once, so one still at rest that long afterwards has run.
-   *     This covers a chat that finished while the server was down, or before
-   *     this was kept.
-   */
-  hasWorkedSince(chatId: string, since: number): boolean {
-    if ((this.workedAt.get(chatId) ?? -1) >= since) return true;
-    const chat = this.chats.get(chatId);
-    if (!chat || chat.preview === null) return false;
-    return chat.lastUpdated >= since + WORK_EVIDENCE_MS;
-  }
-
   /** Whether this host has re-announced its chats since the server started. */
   hasSynced(hostId: string): boolean {
     return this.syncedHosts.has(hostId);
@@ -958,20 +896,10 @@ export class ChatRegistry {
       );
     }
     const chatStatus = nextStatus(prev ?? null, target, this.now());
-    const activity = legacyActivity(facts, owed);
-    const lastError = lastErrorOf(facts, row.lastError, chatStatus.since);
-    if (
-      JSON.stringify(prev) === JSON.stringify(chatStatus) &&
-      activity === row.activity &&
-      JSON.stringify(lastError) === JSON.stringify(row.lastError)
-    ) {
-      return null;
-    }
+    if (JSON.stringify(prev) === JSON.stringify(chatStatus)) return null;
     const next: ChatSummary = {
       ...row,
       chatStatus,
-      activity,
-      lastError,
       feedPos: ++this.feedCounter,
     };
     this.chats.set(chatId, next);
@@ -986,42 +914,6 @@ export class ChatRegistry {
       }
     }
     return event;
-  }
-
-  /**
-   * The server holds a message for this chat's offline host (spec/12 § Chat
-   * status). Returns the `chat.state` to broadcast, or null when the chat is
-   * unknown or its status does not change for it (a chat mid-turn keeps its own).
-   */
-  markQueued(chatId: string, localId: string): ChatStateEvent | null {
-    const existing = this.chats.get(chatId);
-    if (!existing) return null;
-    const facts = this.facts.get(chatId) ?? emptyFacts();
-    const from = existing.chatStatus?.state ?? 'idle';
-    if (facts.held.includes(localId)) return null;
-    const held = [...facts.held, localId];
-    // Another message behind one already held: remembered, the status unchanged.
-    if (from === 'queued_offline') {
-      this.applyFacts(chatId, { ...facts, held }, { tell: false, own: true });
-      return null;
-    }
-    if (!isAllowedTransition(from, 'queued_offline')) return null;
-    return this.applyFacts(chatId, { ...facts, held }, { tell: false, own: true });
-  }
-
-  /**
-   * A host left the account: nothing the server held for it will be
-   * delivered. Returns the `chat.state` of each chat that changed.
-   */
-  dropHeldForHost(hostId: string): ChatStateEvent[] {
-    const events: ChatStateEvent[] = [];
-    for (const [chatId, row] of this.chats) {
-      const facts = this.facts.get(chatId);
-      if (row.hostId !== hostId || !facts || facts.held.length === 0) continue;
-      const event = this.applyFacts(chatId, { ...facts, held: [] }, { tell: false, own: true });
-      if (event) events.push(event);
-    }
-    return events;
   }
 
   /**
@@ -1048,53 +940,50 @@ export class ChatRegistry {
     return events;
   }
 
-  private readonly turnsLostListeners = new Set<(chatId: string, hostId: string) => void>();
-  /** Hear each chat whose open turns were closed because its host holds none. */
-  onTurnsLost(listener: (chatId: string, hostId: string) => void): void {
-    this.turnsLostListeners.add(listener);
-  }
-
-  /** A host attached: which chats it reports a live turn for, until its `folders.list` closes the announcement. */
-  hostAttached(hostId: string): void {
-    this.announcing.set(hostId, new Set());
+  /**
+   * One chat reads its host as away: the queue restored a message for it while the
+   * host has not reattached, so the chat says it is waiting for the host from that
+   * moment, not once the host's restart window ends.
+   */
+  markChatAway(chatId: string, how: 'restarting' | 'offline'): void {
+    const facts = this.facts.get(chatId) ?? emptyFacts();
+    if (facts.away !== null) return;
+    this.applyFacts(
+      chatId,
+      { ...facts, away: how, awaySince: this.now() },
+      { tell: true, own: true },
+    );
   }
 
   /**
-   * The host closed its announcement. A chat it reported no live turn for has none, whatever the server still holds open (a missed end, or facts
-   * restored from disk): those turns are closed as interrupted, never re-sent.
+   * A host's snapshot: each chat named takes its facts whole and the host is
+   * speaking for it again. With `complete` the host named every chat it holds
+   * work for, so any other chat of that host is at rest.
    */
-  private dropLostTurns(hostId: string): void {
-    const spoken = this.announcing.get(hostId);
-    this.announcing.delete(hostId);
-    if (!spoken) return;
-    for (const [chatId, row] of this.chats) {
-      if (row.hostId !== hostId || spoken.has(chatId)) continue;
-      const facts = this.facts.get(chatId);
-      if (!facts || facts.openTurns.length === 0) continue;
-      this.logger?.warn(
-        { chatId, hostId, turns: facts.openTurns },
-        'chat-registry: the host holds no turn for this chat; closing its open turns as interrupted',
-      );
-      this.applyFacts(chatId, factsOnTurnsLost(facts), { tell: true, own: true });
-      for (const listener of this.turnsLostListeners) listener(chatId, hostId);
+  private replaceHostFacts(
+    hostId: string,
+    chats: readonly HostChatFacts[],
+    complete: boolean,
+  ): void {
+    const named = new Map(chats.map(({ chatId, ...host }) => [chatId, host]));
+    if (complete) {
+      for (const [chatId, row] of this.chats) {
+        if (row.hostId === hostId && !named.has(chatId)) named.set(chatId, AT_REST);
+      }
+    }
+    for (const [chatId, host] of named) {
+      if (!this.chats.has(chatId)) continue;
+      const facts = factsOnHostSnapshot(this.facts.get(chatId) ?? emptyFacts(), host);
+      this.applyFacts(chatId, facts, { tell: true });
+      const owner = this.chats.get(chatId)?.hostId ?? hostId;
+      for (const listener of this.hostFactsListeners) listener(chatId, owner);
     }
   }
 
-  /**
-   * The host is back and has finished announcing what it holds (`folders.list`).
-   * A chat it spoke for has already had its away mark cleared by the host's
-   * own frame; one it did not speak for, with nothing in flight, is as its
-   * kept facts say. A chat that was mid-turn stays away until the host speaks
-   * for it: only the host can say whether that turn is still going. Status
-   * listeners are told of each change.
-   */
-  markHostBack(hostId: string): void {
-    for (const [chatId, row] of this.chats) {
-      if (row.hostId !== hostId) continue;
-      const facts = this.facts.get(chatId);
-      if (!facts || facts.away === null || isMidTurn(facts)) continue;
-      this.applyFacts(chatId, { ...facts, away: null, awaySince: null }, { tell: true, own: true });
-    }
+  private readonly hostFactsListeners = new Set<(chatId: string, hostId: string) => void>();
+  /** Hear each chat whose facts a host snapshot just replaced. */
+  onHostFacts(listener: (chatId: string, hostId: string) => void): void {
+    this.hostFactsListeners.add(listener);
   }
 
   /**
@@ -1107,7 +996,7 @@ export class ChatRegistry {
     for (const [chatId, row] of this.chats) {
       if (row.hostId !== hostId) continue;
       const facts = this.facts.get(chatId);
-      const inFlight = facts !== undefined && (isMidTurn(facts) || facts.held.length > 0);
+      const inFlight = facts !== undefined && (isMidTurn(facts) || this.owed(chatId));
       const live = row.status === 'active' && row.lastUpdated >= activeSince;
       if (inFlight || live) ids.push(chatId);
     }
@@ -1131,16 +1020,10 @@ export class ChatRegistry {
    * the one way a chat goes from `queued_offline` to `failed`. Returns the
    * `chat.state` to broadcast, or null for a chat the registry does not know.
    */
-  markHeldExpired(chatId: string, message: string, localId?: string): ChatStateEvent | null {
+  markHeldExpired(chatId: string, message: string): ChatStateEvent | null {
     if (!this.chats.has(chatId)) return null;
     const facts = this.facts.get(chatId) ?? emptyFacts();
-    const held =
-      localId === undefined ? [] : facts.held.filter((id) => id !== localId && id !== '*');
-    return this.applyFacts(
-      chatId,
-      { ...facts, held, heldExpired: message },
-      { tell: false, own: true },
-    );
+    return this.applyFacts(chatId, { ...facts, heldExpired: message }, { tell: false, own: true });
   }
 
   /** The account feed's latest position (spec/03 § Account feed). */
@@ -1172,7 +1055,6 @@ export class ChatRegistry {
       type: 'chat.state',
       chatId: next.chatId,
       hostId: next.hostId,
-      activity: next.activity,
       permissionMode: next.permissionMode,
       status: next.status,
       lastUpdated: next.lastUpdated,
@@ -1192,7 +1074,6 @@ export class ChatRegistry {
       snoozeRecords: next.snoozeRecords,
       runningSince: next.runningSince,
       hidden: next.hidden,
-      ...(next.lastError ? { lastError: next.lastError as ChatStateEvent['lastError'] } : {}),
       ...(next.chatStatus ? { chatStatus: next.chatStatus } : {}),
       ...(next.feedPos !== undefined ? { feedPos: next.feedPos } : {}),
       goal: next.goal,
@@ -1273,7 +1154,6 @@ export class ChatRegistry {
   remove(chatId: string): void {
     this.chats.delete(chatId);
     this.spawnedSet.delete(chatId);
-    this.workedAt.delete(chatId);
     this.facts.delete(chatId);
     this.markDirty();
   }
@@ -1462,25 +1342,4 @@ export function compareChatOrder(
     return order === 'asc' ? a.lastUpdated - b.lastUpdated : b.lastUpdated - a.lastUpdated;
   }
   return a.chatId < b.chatId ? -1 : a.chatId > b.chatId ? 1 : 0;
-}
-
-/**
- * The failure behind a status, in the shape older surfaces read (`lastError`).
- * Taken from the turn's own ended fact, never from a host's conclusion; `at`
- * holds while the failure is the same one.
- */
-function lastErrorOf(
-  facts: ChatStatusFacts,
-  prev: ChatSummary['lastError'],
-  since: number,
-): ChatSummary['lastError'] {
-  let next: { code: string; message: string } | null = null;
-  if (facts.heldExpired !== null) {
-    next = { code: 'held_message_expired', message: facts.heldExpired };
-  } else if (facts.openTurns.length === 0 && facts.lastEnd?.outcome === 'failed') {
-    next = facts.lastEnd.error ?? { code: 'unknown', message: 'The turn failed.' };
-  }
-  if (next === null) return null;
-  if (prev && prev.code === next.code && prev.message === next.message) return prev;
-  return { ...next, at: since };
 }

@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { generateUserKeypair, mintSurfaceCredential, mintDaemonKey } from '@patch/auth';
 import { WireTestClient } from '@patch/wire/test-client';
 import { CLOSE_SERVER_RESTARTING, restartingVersion } from '@patch/wire';
+import { turnStarted } from './support/turn-facts.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from '../src/in-process-host-link.js';
@@ -652,22 +653,15 @@ describe('WS hub relay', () => {
       const c = await makeAuthedClient(h, user, 'srf-status');
       const seen: string[] = [];
       c.on('chat.state', (e) => seen.push(e.chatStatus?.state ?? 'none'));
-      // A host's activity is not the server's word: only the turn fact makes it run.
+      // A host's chat.state is not the server's word: only the turn fact makes it run.
       h.hostLink.emit({
         type: 'chat.state',
         chatId: 'chat-1',
         hostId: 'd1',
-        activity: 'running',
         permissionMode: 'auto',
         lastUpdated: 2,
       });
-      h.hostLink.emit({
-        type: 'chat.turn_started',
-        chatId: 'chat-1',
-        turnId: 't1',
-        seq: -1,
-        at: 3,
-      });
+      h.hostLink.emit(turnStarted('chat-1'));
       await new Promise((r) => setTimeout(r, 50));
       expect(seen).toEqual(['idle', 'running']);
       await c.close();
@@ -890,7 +884,6 @@ describe('WS hub relay', () => {
           type: 'chat.state',
           chatId: 'chat-2',
           hostId: 'd1',
-          activity: 'running',
           permissionMode: 'auto',
           lastUpdated: 5,
         });

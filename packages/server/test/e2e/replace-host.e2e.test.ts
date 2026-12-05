@@ -52,11 +52,7 @@ describe('e2e: replacing a host', () => {
     await until(() => !h!.built.hostLink.isOnline(a.hostId), 5000, 'A offline');
     const before = log.highWater(chatId);
     client.sendInput({ chatId, message: 'held while A is gone', localId: 'H1' });
-    await until(
-      () => h!.built.chatRegistry.factsOf(chatId)?.held.length === 1,
-      3000,
-      'message held for A',
-    );
+    await until(() => h!.built.serverQueue.owes(chatId), 3000, 'message held for A');
 
     // The plan: B has the folder (same machine, same path).
     const plan = await h.built.app.inject({

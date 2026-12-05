@@ -118,6 +118,7 @@ export function hostTurnFailureReport(event: WireEvent, from: string | null): Is
   if (/usage limit|rate limit|out of credit/i.test(message)) return null;
   if (/terminated by signal SIG(TERM|INT|HUP)\b/.test(message)) return null;
   if (/Could not load AWS credentials|Token is expired|aws sso login/i.test(message)) return null;
+  if (/API Error: No response from API/.test(message)) return null;
   return { kind: 'server-error', message, surface: 'host' };
 }
 
@@ -352,8 +353,14 @@ export class IssueFiler {
 
   private readEnabled(): boolean {
     if (!existsSync(this.settingsFile)) return false;
-    const parsed = JSON.parse(readFileSync(this.settingsFile, 'utf8')) as { enabled?: unknown };
-    return parsed.enabled === true;
+    try {
+      const parsed = JSON.parse(readFileSync(this.settingsFile, 'utf8')) as { enabled?: unknown };
+      return parsed.enabled === true;
+    } catch (err) {
+      // A one-flag setting must not stop the server starting: log loudly, report disabled.
+      this.opts.logger.warn({ err }, 'issue-filer: settings unreadable, issue reporting disabled');
+      return false;
+    }
   }
 
   private readState(): State {

@@ -52,7 +52,10 @@ export function ChatStatusBadge({
 /** What the badge's hover says beyond its name: the failure, the reset, which kind of away. */
 export function badgeDetail(badge: DisplayBadge, row: ChatRow): string | null {
   const status = row.chatStatus;
-  if (badge === 'errored') return status?.message ?? row.lastError?.message ?? null;
+  if (badge === 'errored') return status?.message ?? null;
+  if (status?.reason === 'retrying' && status.retryAt !== undefined) {
+    return `Retrying at ${formatWhen(status.retryAt)}`;
+  }
   if (badge === 'paused' && status?.resetsAt !== undefined) {
     return `Paused until ${formatWhen(status.resetsAt)}`;
   }

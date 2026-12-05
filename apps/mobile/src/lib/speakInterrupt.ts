@@ -16,7 +16,6 @@
 
 import { ensureVoiceReady } from './voiceReadiness';
 import { useChatStore } from '../stores/chatStore';
-import { Audio } from 'expo-av';
 import { AnnouncementLog, decodeAudio, type AudioEvent } from '@patch/wire/audio';
 import { answerHeartbeat } from './audioHeartbeat';
 import { api } from '../api/rest';
@@ -82,14 +81,6 @@ async function teardown(reason: string): Promise<void> {
   // them back here would cut the agent off mid-sentence.
   if (useVoiceStore.getState().activeSession) return;
   await stopTtsPlayback().catch(() => undefined);
-  // Hand the audio back — this is what lets the paused podcast resume.
-  await Audio.setAudioModeAsync({
-    allowsRecordingIOS: false,
-    playsInSilentModeIOS: true,
-    staysActiveInBackground: false,
-    shouldDuckAndroid: true,
-    playThroughEarpieceAndroid: false,
-  }).catch(() => undefined);
 }
 
 /**
@@ -130,16 +121,6 @@ export function speakInterrupt(callId: string, chatId: string, message: string):
       const tok = await api.voiceToken(chatId, 'announcement');
       if (stale()) return;
       if (!tok.audioUrl) throw new Error('server returned empty audioUrl');
-      // Take the audio for the length of the message only. No recording flag:
-      // this session holds no microphone, which is the whole point.
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: false,
-        playsInSilentModeIOS: true,
-        staysActiveInBackground: true,
-        shouldDuckAndroid: false,
-        playThroughEarpieceAndroid: false,
-      });
-      if (stale()) return;
       await startTtsPlayback();
       // No stop here: the sink is shared, and whoever replaced this interrupt
       // (another interrupt, or a call) now owns it.

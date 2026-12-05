@@ -69,16 +69,31 @@ describe('ElevenLabsBackend.synthesize', () => {
     ]);
   });
 
-  test('a model chosen in Settings applies to every purpose', async () => {
+  test('the call model speaks a conversation and the speech model everything else', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(streamOf([1, 0]));
     const b = createElevenLabs({
       apiKey: 'k'.repeat(20),
-      getModel: () => 'eleven_v3',
+      getModel: () => 'eleven_turbo_v2_5',
+      getSpeechModel: () => 'eleven_v4',
       logger,
       fetchImpl,
     });
     await b.synthesize('Hi', 'v', { purpose: 'announce' });
-    expect(JSON.parse(fetchImpl.mock.calls[0]![1].body).model_id).toBe('eleven_v3');
+    await b.synthesize('Hi', 'v', { purpose: 'live' });
+    expect(JSON.parse(fetchImpl.mock.calls[0]![1].body).model_id).toBe('eleven_v4');
+    expect(JSON.parse(fetchImpl.mock.calls[1]![1].body).model_id).toBe('eleven_turbo_v2_5');
+  });
+
+  test('a call model chosen in Settings leaves speech outside a call on its default', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(streamOf([1, 0]));
+    const b = createElevenLabs({
+      apiKey: 'k'.repeat(20),
+      getModel: () => 'eleven_turbo_v2_5',
+      logger,
+      fetchImpl,
+    });
+    await b.synthesize('Hi', 'v', { purpose: 'announce' });
+    expect(JSON.parse(fetchImpl.mock.calls[0]![1].body).model_id).toBe(ELEVENLABS_ANNOUNCE_MODEL);
   });
 
   test('announcements use the higher-quality model', async () => {
@@ -346,5 +361,43 @@ describe('ElevenLabsBackend Voice Design', () => {
       voice_description: 'd',
       generated_voice_id: 'g1',
     });
+  });
+});
+
+describe('createTtsRouter — nothing unspeakable reaches an engine', () => {
+  test('every engine is given text without emoji, for a whole reply and for a clip', async () => {
+    const ids: TtsBackendId[] = ['kokoro', 'elevenlabs', 'openai', 'gemini', 'deepgram'];
+    const got: Array<[TtsBackendId, string]> = [];
+    const engine = (id: TtsBackendId): TtsBackend => ({
+      id,
+      synthesize: vi.fn(async (text: string) => {
+        got.push([id, text]);
+        return { iterator: (async function* () {})(), cancel: async () => undefined };
+      }),
+      openReply: vi.fn(() => ({
+        say: (s: string) => got.push([id, s]),
+        end: () => undefined,
+        cancel: async () => undefined,
+        audio: (async function* () {})(),
+      })),
+      listVoices: vi.fn().mockResolvedValue([]),
+      isReady: () => true,
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+    const backends = Object.fromEntries(ids.map((id) => [id, engine(id)])) as Record<
+      TtsBackendId,
+      TtsBackend
+    >;
+    let choice: TtsBackendId = 'kokoro';
+    const tts = createTtsRouter(backends, () => choice);
+    for (const id of ids) {
+      choice = id;
+      tts.openReply().say('Trains are great 🚂.');
+      await tts.synthesize('All aboard 🚂🇬🇧');
+    }
+    expect(got).toHaveLength(ids.length * 2);
+    for (const [, text] of got)
+      expect(text).not.toMatch(/\p{Extended_Pictographic}|[\u{1F1E6}-\u{1F1FF}]/u);
+    expect(got.map(([, t]) => t.trim())).toContain('Trains are great .');
   });
 });

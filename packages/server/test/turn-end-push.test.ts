@@ -196,7 +196,6 @@ describe('turn-end push, end to end (spec/09 § Chat completion)', () => {
         type: 'chat.state',
         chatId: 'c1',
         hostId: 'd1',
-        activity: 'idle',
         permissionMode: 'auto',
         folder: '/home/tom/projects/bed-planner',
         lastUpdated: 0,

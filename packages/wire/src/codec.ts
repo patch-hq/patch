@@ -160,7 +160,7 @@ export type CompatDecodeResult =
       event: WireEventT;
       /**
        * Dotted paths of the unknown keys stripped to make this frame decode,
-       * qualified by event type — e.g. `chat.state.limitBlock.resetsAt`. Empty
+       * qualified by event type — e.g. `chat.state.account.label`. Empty
        * on the ordinary path, i.e. a sender this build's own age.
        */
       tolerated: string[];

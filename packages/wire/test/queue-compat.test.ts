@@ -40,7 +40,6 @@ describe('what a newer server adds to frames an older host or surface reads', ()
       type: 'chat.state',
       chatId: 'c1',
       hostId: 'd1',
-      activity: 'idle',
       permissionMode: 'auto',
       folder: '/w',
       lastUpdated: 1,
@@ -66,5 +65,54 @@ describe('what a newer server adds to frames an older host or surface reads', ()
     };
     expect(decode(JSON.stringify(message)).type).toBe('chat.message');
     expect(decode(JSON.stringify({ ...message, midTurn: true })).type).toBe('chat.message');
+  });
+});
+
+describe('turn control: what the server states about the turn and the queue', () => {
+  const chatState = {
+    type: 'chat.state',
+    chatId: 'c1',
+    hostId: 'd1',
+    permissionMode: 'auto',
+    folder: '/w',
+    lastUpdated: 1,
+    chatStatus: { state: 'waiting_for_user', since: 1, reason: 'permission' },
+  };
+
+  it('chatStatus carries lastEnd, waitingOn and messageEffect as optional fields', () => {
+    expect(decode(JSON.stringify(chatState)).type).toBe('chat.state');
+    const full = {
+      ...chatState,
+      chatStatus: {
+        ...chatState.chatStatus,
+        lastEnd: { turnId: 't1', cause: 'interrupted' },
+        waitingOn: 'handoff',
+        messageEffect: 'cancels',
+      },
+    };
+    expect(decode(JSON.stringify(full))).toEqual(full);
+  });
+
+  it('chat.queued carries delivery as an optional field', () => {
+    const queued = { type: 'chat.queued', chatId: 'c1', localId: 'L1', message: 'hi', queueSeq: 1 };
+    expect(decode(JSON.stringify(queued)).type).toBe('chat.queued');
+    for (const when of ['tool', 'turn', 'held', 'stuck']) {
+      const withDelivery = { ...queued, delivery: { when, since: 5 } };
+      expect(decode(JSON.stringify(withDelivery))).toEqual(withDelivery);
+    }
+    const held = { ...queued, delivery: { when: 'held', reason: 'approval', since: 5 } };
+    expect(decode(JSON.stringify(held))).toEqual(held);
+  });
+
+  it('a queue refusal is a new event type: an older reader drops it, not refuses it', () => {
+    const refused = {
+      type: 'chat.queue_refused',
+      chatId: 'c1',
+      localId: 'L1',
+      action: 'unqueue',
+      reason: 'unknown',
+    };
+    expect(decode(JSON.stringify(refused))).toEqual(refused);
+    expect(() => decode(JSON.stringify({ ...refused, reason: 'nope' }))).toThrow();
   });
 });

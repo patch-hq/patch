@@ -132,7 +132,6 @@ function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
     disabled: false,
     lastUpdated: Date.now(),
     lastUserActivity: Date.now(),
-    awaitingPermission: false,
     lastReadSeq: -1,
     preview: null,
     goal: null,
@@ -147,8 +146,6 @@ function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
     jobId: null,
     model: null,
     effort: null,
-    rateLimitResumingAt: null,
-    resumeKind: null,
     ...overrides,
   };
 }
@@ -532,14 +529,20 @@ describe('integration: stopping a turn with nothing queued marks it stopped and 
         type: 'chat.state',
         permissionMode: 'bypassPermissions' as const,
         chatId: 'c1',
-        chatStatus: { state: 'idle', since: 0 },
+        chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't1', cause: 'stopped' } },
         lastUpdated: Date.now() + 2000,
       } as WireEvent);
-      fake.receive({ type: 'chat.stopped', chatId: 'c1', reason: 'user-stop' } as WireEvent);
+      fake.receive({
+        type: 'chat.stopped',
+        chatId: 'c1',
+        reason: 'user-stop',
+        turnId: 't1',
+        cause: 'stopped',
+      } as WireEvent);
     });
 
     const stopped = await screen.findByTestId('turn-stopped');
-    expect(stopped).toHaveTextContent('Stopped.');
+    expect(stopped).toHaveTextContent('You stopped this.');
     // The partial reply is settled — no caret still promising more text.
     expect(document.querySelector('.stream-caret')).toBeNull();
 

@@ -15,7 +15,9 @@ describe('call widget: committed android/ mirrors the plugin', () => {
     expect(read('res/layout/call_widget.xml')).toBe(files.LAYOUT_XML);
     expect(read('res/drawable/call_widget_bg.xml')).toBe(files.BG_XML);
     expect(read('res/drawable/ic_call_widget.xml')).toBe(files.ICON_XML);
+    expect(read('res/drawable/call_widget_preview.xml')).toBe(files.PREVIEW_XML);
     expect(read('res/xml/call_widget_info.xml')).toBe(files.INFO_XML);
+    expect(files.INFO_XML).toContain('android:previewImage="@drawable/call_widget_preview"');
   });
   it('provider source is identical', () => {
     expect(read('java/dev/patchhq/app/CallWidgetProvider.kt')).toBe(

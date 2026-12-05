@@ -49,6 +49,13 @@ const ICON_XML = `<?xml version="1.0" encoding="utf-8"?>
 </vector>
 `;
 
+const PREVIEW_XML = `<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+  <item android:drawable="@drawable/call_widget_bg" />
+  <item android:drawable="@drawable/ic_call_widget" android:gravity="center" android:width="32dp" android:height="32dp" />
+</layer-list>
+`;
+
 const INFO_XML = `<?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="56dp"
@@ -59,6 +66,8 @@ const INFO_XML = `<?xml version="1.0" encoding="utf-8"?>
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
     android:initialLayout="@layout/call_widget"
+    android:previewLayout="@layout/call_widget"
+    android:previewImage="@drawable/call_widget_preview"
     android:description="@string/call_widget_label" />
 `;
 
@@ -102,6 +111,7 @@ const withFiles = (config) =>
       write('layout', 'call_widget.xml', LAYOUT_XML);
       write('drawable', 'call_widget_bg.xml', BG_XML);
       write('drawable', 'ic_call_widget.xml', ICON_XML);
+      write('drawable', 'call_widget_preview.xml', PREVIEW_XML);
       write('xml', 'call_widget_info.xml', INFO_XML);
       const javaDir = path.join(cfg.modRequest.platformProjectRoot, 'app/src/main/java', PKG_PATH);
       fs.mkdirSync(javaDir, { recursive: true });
@@ -111,4 +121,4 @@ const withFiles = (config) =>
   ]);
 
 module.exports = (config) => withFiles(withStrings(withReceiver(config)));
-module.exports.files = { LAYOUT_XML, BG_XML, ICON_XML, INFO_XML };
+module.exports.files = { LAYOUT_XML, BG_XML, ICON_XML, PREVIEW_XML, INFO_XML };

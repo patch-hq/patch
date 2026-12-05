@@ -173,9 +173,9 @@ describe('ChatRoute — editing a queued message', () => {
       chatId: 'c-qe-empty',
       localId: 'Q1',
     });
-    expect(queuedMsgs.length).toBeDefined();
+    // It leaves the list when the server dequeues it, not before.
     expect(
       screen.queryAllByTestId('msg').filter((m) => m.getAttribute('data-queued')),
-    ).toHaveLength(0);
+    ).toHaveLength(1);
   });
 });

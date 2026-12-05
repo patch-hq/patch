@@ -17,6 +17,7 @@
 //
 // All commands accept `--json`. Without `--json`, output is a small table.
 
+import { resolve as resolvePath } from 'node:path';
 import { loadHostNames, statusText } from './status-text.js';
 import { Command } from 'commander';
 import type { CommonOpts } from './_common.js';
@@ -201,9 +202,12 @@ export function registerChatsCommands(program: Command): void {
       ) => {
         await run(opts, async () => {
           const rootOpts = cmd.parent?.parent?.opts() as { folder?: string } | undefined;
-          const folder = folderArg ?? opts.folder ?? rootOpts?.folder;
-          if (!folder)
+          const folderRaw = folderArg ?? opts.folder ?? rootOpts?.folder;
+          if (!folderRaw)
             throw new Error('chats spawn: <folder> (positional or --folder) is required');
+          // The host has no idea what the CLI's cwd is: resolve here so `.`
+          // or a relative path means the caller's folder, not the host's `/`.
+          const folder = resolvePath(folderRaw);
           // `--model` / `--dangerously-skip-permissions` are ALSO defined on the
           // root `patch` program (for the bare-`patch` TUI launch). Commander
           // binds a flag shared with an ancestor at the ANCESTOR level, so the
@@ -315,6 +319,21 @@ export function registerChatsCommands(program: Command): void {
         const res = await t.post<{ ok: true; resumed?: boolean }>(path);
         if (opts.json) emitJson(res);
         else emitText(res.resumed === false ? 'nothing parked' : 'resumed');
+      });
+    });
+
+  chats
+    .command('continue <id>')
+    .description('Continue a chat whose turn was cut off, with one visible "Continue" message')
+    .option('--json', 'JSON output')
+    .action(async (rawId: string, opts: CommonOpts) => {
+      await run(opts, async () => {
+        const t = getTransport(opts);
+        const id = await resolveChatId(t, rawId);
+        const path = pickPath(t, `/chats/${id}/continue-turn`, `/api/chats/${id}/continue-turn`);
+        const res = await t.post<{ ok: true; continued: boolean }>(path);
+        if (opts.json) emitJson(res);
+        else emitText(res.continued ? 'continued' : 'not interrupted');
       });
     });
 

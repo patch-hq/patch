@@ -140,7 +140,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     type: 'chat.state',
     permissionMode: 'bypassPermissions',
     chatId: 'c1',
-    activity: 'running',
     lastUpdated: 1700000000,
   },
   'chat.stopped': { type: 'chat.stopped', chatId: 'c1', reason: 'user' },
@@ -160,6 +159,13 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     queueSeq: 1,
   },
   'chat.dequeued': { type: 'chat.dequeued', chatId: 'c1', localId: 'L2', reason: 'running' },
+  'chat.queue_refused': {
+    type: 'chat.queue_refused',
+    chatId: 'c1',
+    localId: 'L2',
+    action: 'promote',
+    reason: 'delivered',
+  },
   'chat.unqueue_request': { type: 'chat.unqueue_request', chatId: 'c1', localId: 'L2' },
   // spec/10 § Usage — stop waiting out a limit and try the parked turn now.
   'chat.resume_now_request': { type: 'chat.resume_now_request', chatId: 'c1' },
@@ -224,6 +230,34 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     seq: 4,
   },
   'host.online': { type: 'host.online', hostId: 'host-a' },
+  'host.chat_facts': {
+    type: 'host.chat_facts',
+    hostId: 'host-a',
+    chats: [
+      {
+        chatId: 'chat-1',
+        turns: [{ turnId: 't1', branchId: 'b1' }],
+        requests: [
+          {
+            id: 'h1',
+            question: false,
+            kind: 'handoff',
+            message: 'cancels',
+            label: 'Sign in to Cloudflare',
+          },
+        ],
+        pending: 0,
+        owed: null,
+        retrying: null,
+        interrupted: false,
+        declaredQuestion: false,
+        toolSince: null,
+        failed: null,
+        accountId: null,
+      },
+    ],
+    complete: true,
+  },
   'host.offline': { type: 'host.offline', hostId: 'host-a', reason: 'heartbeat-timeout' },
   'host.health': {
     type: 'host.health',
@@ -1252,7 +1286,11 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     dataBase64: 'YmFzZTY0',
     warnings: [],
   },
-  'server.queue_mode': { type: 'server.queue_mode', enabled: true },
+  'host.queue_input': {
+    type: 'host.queue_input',
+    hostId: 'h1',
+    event: { type: 'chat.input', chatId: 'c1', message: 'hi', localId: 'L1' },
+  },
   'patch.queue_pull.request': {
     type: 'patch.queue_pull.request',
     requestId: 'qp1',
@@ -2532,7 +2570,6 @@ describe('codec', () => {
     const settled = {
       type: 'chat.state',
       chatId: 'c1',
-      activity: 'idle',
       permissionMode: 'auto',
       lastUpdated: 1700000000,
     } as const;
@@ -2569,12 +2606,12 @@ describe('codec', () => {
     });
   });
 
-  // Spec constraint: activity must be exactly idle|running|awaiting-permission|errored
-  test('decode rejects chat.state with invalid activity value', () => {
+  // Spec constraint: permissionMode must be one of the known modes
+  test('decode rejects chat.state with invalid permissionMode value', () => {
     const bad = {
       type: 'chat.state',
       chatId: 'c1',
-      activity: 'paused',
+      permissionMode: 'paused',
       lastUpdated: 1700000000,
     };
     expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);

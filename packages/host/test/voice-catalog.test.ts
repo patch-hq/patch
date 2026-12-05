@@ -207,20 +207,61 @@ describe('readVoiceCatalog', () => {
           name: 'Eleven v3 conversational',
           can_do_text_to_speech: true,
         },
+        { model_id: 'eleven_flash_v2_5', name: 'Eleven Flash v2.5', can_do_text_to_speech: true },
         { model_id: 'eleven_sts', name: 'STS', can_do_text_to_speech: false },
       ],
     });
-    const read = await readVoiceCatalog('elevenlabs', 'e-key', { fetchImpl });
+    const probed: string[][] = [];
+    const read = await readVoiceCatalog('elevenlabs', 'e-key', {
+      fetchImpl,
+      speechStreamProbe: async (key, model, voice) => {
+        probed.push([key, model, voice]);
+        return model === 'eleven_v3_conversational'
+          ? "Model 'eleven_v3_conversational' is not supported on the text-to-speech websocket endpoint."
+          : null;
+      },
+    });
     expect(read.models).toEqual([{ id: 'claude-haiku-4-5', label: 'claude-haiku-4-5' }]);
     expect(read.voices).toEqual([
       { id: 'v1', label: 'Mine (designed)' },
       { id: 'v2', label: 'Zed' },
     ]);
-    expect(read.speechModels).toEqual([
-      { id: 'eleven_v3_conversational', label: 'Eleven v3 conversational' },
+    // Only a model the live speech stream a call uses accepts is offered; each is tried on
+    // a voice from the list, and nothing is spoken, so the check costs nothing.
+    expect(probed).toEqual([
+      ['e-key', 'eleven_v3_conversational', 'v1'],
+      ['e-key', 'eleven_flash_v2_5', 'v1'],
+    ]);
+    expect(read.speechModels).toEqual([{ id: 'eleven_flash_v2_5', label: 'Eleven Flash v2.5' }]);
+    expect(read.unavailableSpeechModels).toEqual([
+      {
+        id: 'eleven_v3_conversational',
+        label: 'Eleven v3 conversational',
+        reason:
+          "Model 'eleven_v3_conversational' is not supported on the text-to-speech websocket endpoint.",
+      },
     ]);
     // ElevenLabs' API lists no speech to text models: Scribe's documented one.
     expect(read.transcriptionModels).toEqual([{ id: 'scribe_v2', label: 'scribe_v2' }]);
+  });
+
+  test('ElevenLabs: a stream check that cannot be made fails the read, never a shorter list', async () => {
+    const fetchImpl = fakeFetch({
+      '/v1/convai/llm/list': { llms: [] },
+      '/v2/voices?page_size=100': {
+        voices: [{ voice_id: 'v1', name: 'A', category: 'premade' }],
+        has_more: false,
+      },
+      '/v1/models': [{ model_id: 'eleven_flash_v2_5', name: 'Flash', can_do_text_to_speech: true }],
+    });
+    await expect(
+      readVoiceCatalog('elevenlabs', 'e-key', {
+        fetchImpl,
+        speechStreamProbe: async () => {
+          throw new Error('ElevenLabs speech stream check failed: timed out');
+        },
+      }),
+    ).rejects.toThrow('timed out');
   });
 
   test('Groq: its active Whisper models, read from its API', async () => {
@@ -371,6 +412,21 @@ describe('readVoiceCatalog', () => {
     });
     expect(fetchImpl.calls[0]).toContain('"x-api-key":"a-key"');
     expect(fetchImpl.calls[0]).toContain('"anthropic-version"');
+  });
+
+  test('Anthropic: an organisation-level key names its workspace on every request', async () => {
+    const fetchImpl = fakeFetch({
+      '/v1/models?limit=1000': { data: [{ id: 'claude-haiku-5-5' }] },
+    });
+    await readVoiceCatalog('anthropic', 'a-key', {
+      fetchImpl,
+      anthropicWorkspaceId: 'wrkspc_01ab',
+    });
+    // The model list, then the probe of each model.
+    expect(fetchImpl.calls.length).toBeGreaterThan(1);
+    for (const call of fetchImpl.calls) {
+      expect(call).toContain('"anthropic-workspace-id":"wrkspc_01ab"');
+    }
   });
 
   test('Anthropic: a failed read says why', async () => {
@@ -598,8 +654,13 @@ describe('the Local models a call can use are the ones that answer a test reques
     const read = await readVoiceCatalog('gemini', 'g', {
       fetchImpl: fakeFetch({
         '/v1beta/models?pageSize=1000': textModels('gemma-4-31b-it'),
+        // The tag split across pieces of the stream, as Gemma sends it.
         '/v1beta/openai/chat/completions': () =>
-          new Response('data: {"choices":[{"delta":{"content":"<thought>The user"}}]}\n\n'),
+          new Response(
+            'data: {"choices":[{"delta":{"content":"<"}}]}\n\n' +
+              'data: {"choices":[{"delta":{"content":"thou"}}]}\n\n' +
+              'data: {"choices":[{"delta":{"content":"ght>The user"}}]}\n\n',
+          ),
       }),
     });
     expect(read.localModels).toEqual([]);

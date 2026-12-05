@@ -8,6 +8,7 @@
 // - when an attempt is live (the host acknowledged it), and when it is lost: a
 //   closed connection, the host gone, or no answer in time. Silence on a line
 //   that is still open never loses it: after three seconds without a heartbeat
+//   or reply audio, counted from when the speech already received has played,
 //   the surface is told contact is lost (what the user sees and hears), and
 //   told again when the host is heard from;
 // - trying to resume a lost line, on one backoff, naming the session it was last
@@ -135,6 +136,8 @@ export class CallLine {
   private redialTimer: unknown = null;
   private windowTimer: unknown = null;
   private silenceTimer: unknown = null;
+  /** When the reply audio received so far will have finished playing (clock ms). */
+  private playingUntil = 0;
   private silent = false;
   private turnAt: Turn | null = null;
   private log: CallLogEntry[] = [];
@@ -267,16 +270,35 @@ export class CallLine {
   }
 
   /**
+   * Reply audio from the host on `attempt`'s session: the host is heard, and
+   * `queuedMs` more of its speech is waiting to play. Speech the user is still
+   * hearing is not a lost line, so silence is only counted once it has played.
+   */
+  replyAudio(attempt: number, queuedMs: number): void {
+    if (!this.isCurrent(attempt) || this.state !== 'live') return;
+    this.playingUntil = Math.max(this.playingUntil, this.clock.now() + Math.max(0, queuedMs));
+    this.hear();
+  }
+
+  /** The reply's queued audio was dropped (the user spoke over it). */
+  replyStopped(): void {
+    this.playingUntil = 0;
+    if (this.silenceTimer !== null) this.hear();
+  }
+
+  /**
    * The host was heard: contact is back if it was lost, and three seconds from
-   * now with nothing more heard it is lost. Indication only; the line stays up.
+   * now, or from when the speech already received has played, with nothing
+   * more heard it is lost. Indication only; the line stays up.
    */
   private hear(): void {
     this.clear('silenceTimer');
     this.setContact(true);
+    const playing = Math.max(0, this.playingUntil - this.clock.now());
     this.silenceTimer = this.clock.setTimeout(() => {
       this.silenceTimer = null;
       this.setContact(false);
-    }, HEARTBEAT_LOST_AFTER_MS);
+    }, playing + HEARTBEAT_LOST_AFTER_MS);
   }
 
   private setContact(heard: boolean): void {
@@ -526,10 +548,12 @@ export class CallLine {
  */
 export function lineStatusText(line: {
   paused: boolean;
+  /** Paused because another call took over (the phone holds it), not by the user. */
+  held?: boolean;
   reconnecting: boolean;
   connecting: boolean;
 }): string | null {
-  if (line.paused) return null;
+  if (line.paused) return line.held === true ? 'On hold' : null;
   if (line.reconnecting) return 'Lost contact';
   if (line.connecting) return 'Connecting…';
   return null;

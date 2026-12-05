@@ -16,6 +16,8 @@ export interface SleepGuard {
    * Tailscale between turns. Idempotent; `-w` ends it when the daemon dies.
    */
   holdWhilePluggedIn(): void;
+  /** Let go of the hold `holdWhilePluggedIn` took. Idempotent; turns still hold via `acquire`. */
+  releasePluggedInHold(): void;
 }
 
 export interface SleepGuardOptions {
@@ -28,7 +30,12 @@ export interface SleepGuardOptions {
 export function createSleepGuard(opts: SleepGuardOptions): SleepGuard {
   const platform = opts.platform ?? process.platform;
   // Only macOS sleeps out from under a running process in this way.
-  if (platform !== 'darwin') return { acquire: () => () => undefined, holdWhilePluggedIn: () => undefined };
+  if (platform !== 'darwin')
+    return {
+      acquire: () => () => undefined,
+      holdWhilePluggedIn: () => undefined,
+      releasePluggedInHold: () => undefined,
+    };
   const spawn = opts.spawn ?? ((cmd, args) => nodeSpawn(cmd, args, { stdio: 'ignore' }));
   const pid = opts.pid ?? process.pid;
   let holders = 0;
@@ -40,14 +47,25 @@ export function createSleepGuard(opts: SleepGuardOptions): SleepGuard {
       if (lifeHold !== null) return;
       const c = spawn('/usr/bin/caffeinate', ['-s', '-w', String(pid)]);
       c.on('error', (err) => {
-        opts.logger.error({ err }, 'sleep guard: lifetime caffeinate failed — the Mac may sleep on AC');
+        opts.logger.error(
+          { err },
+          'sleep guard: lifetime caffeinate failed — the Mac may sleep on AC',
+        );
         if (lifeHold === c) lifeHold = null;
       });
       c.on('exit', () => {
+        // A release we asked for clears lifeHold first, so only a surprise lands here.
+        if (lifeHold !== c) return;
         opts.logger.error('sleep guard: lifetime caffeinate exited — the Mac may sleep on AC');
-        if (lifeHold === c) lifeHold = null;
+        lifeHold = null;
       });
       lifeHold = c;
+    },
+    releasePluggedInHold() {
+      if (lifeHold === null) return;
+      const c = lifeHold;
+      lifeHold = null;
+      c.kill();
     },
     acquire() {
       holders += 1;

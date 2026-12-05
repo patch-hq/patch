@@ -103,6 +103,31 @@ describe('the Manager’s bounded context', () => {
     ).toHaveLength(8);
   });
 
+  it('a call heard since the last turn is in the Voice conversation note once, not again in the Handoff note', async () => {
+    n = 0;
+    const { daemon, sdk, folder } = setup(4);
+    const chatId = await daemon.spawnChat({ folder });
+    await turn(daemon, sdk, chatId);
+    daemon.recordVoiceMessage({
+      chatId,
+      role: 'user',
+      content: '[voice • mobile] is the key set up',
+    });
+    daemon.recordVoiceMessage({
+      chatId,
+      role: 'assistant',
+      content: '[voice • mobile] let me check',
+    });
+    await turn(daemon, sdk, chatId, 'native-2'); // 2 typed + 2 spoken: the window
+    const prompt = sdk.lastOptions()!.prompt;
+    expect(sdk.lastOptions()!.resumeSessionId).toBeUndefined();
+    expect(prompt.match(/is the key set up/g)).toHaveLength(1);
+    expect(prompt.match(/let me check/g)).toHaveLength(1);
+    expect(prompt).toMatch(/\[Note: Voice conversation\][\s\S]*is the key set up/);
+    // What the Handoff note carries before the call is still there.
+    expect(prompt).toContain('Manager: reply 1');
+  });
+
   it('a session holds between half the window and the window, carried messages included', async () => {
     n = 0;
     const { daemon, sdk, folder, events } = setup(8);

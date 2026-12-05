@@ -286,6 +286,8 @@ function ProviderKeys(): JSX.Element {
   const shared = usePreferencesStore((s) => s.shared);
   const [editing, setEditing] = useState<ProviderKeyId | null>(null);
   const [draft, setDraft] = useState('');
+  const [editingWorkspace, setEditingWorkspace] = useState(false);
+  const [workspaceDraft, setWorkspaceDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const presence = usePresenceStore((s) => s.hosts);
   const limitFor = (id: ProviderKeyId): ReturnType<typeof voiceLimitFor> =>
@@ -319,6 +321,13 @@ function ProviderKeys(): JSX.Element {
     }
   }
 
+  async function saveWorkspace(workspaceId: string | null): Promise<void> {
+    if (await run('Anthropic workspace', () => api.setAnthropicWorkspace(workspaceId))) {
+      setEditingWorkspace(false);
+      setWorkspaceDraft('');
+    }
+  }
+
   async function revoke(id: ProviderKeyId): Promise<void> {
     const { label } = providerKeyInfo(id);
     const ok = await useUiStore.getState().confirm({
@@ -336,11 +345,18 @@ function ProviderKeys(): JSX.Element {
       {shared.secrets.providerKeys.map((k) => {
         const { label } = providerKeyInfo(k.id);
         const row = `provider-key-${k.id}`;
-        const status = k.set ? `Set${k.last4 ? ` · ends ${k.last4}` : ''}` : 'Not set';
+        const workspaces = k.check?.workspaces;
+        const workspaceName =
+          workspaces?.find((w) => w.id === k.workspaceId)?.name ?? k.workspaceId;
+        const status = k.set
+          ? `Set${k.last4 ? ` · ends ${k.last4}` : ''}${workspaceName ? ` · workspace ${workspaceName}` : ''}`
+          : 'Not set';
+        // An organisation-level Anthropic key works only once a workspace is named.
+        const workspaceAsked = k.set && (k.check?.needsWorkspace === true || !!k.workspaceId);
         return (
           <div
             key={k.id}
-            className={`set-row${editing === k.id ? ' stack' : ''}`}
+            className={`set-row${editing === k.id || (workspaceAsked && editingWorkspace) ? ' stack' : ''}`}
             data-testid={row}
             data-source={k.set ? 'ui' : 'none'}
           >
@@ -368,8 +384,22 @@ function ProviderKeys(): JSX.Element {
                   </span>
                 ) : null}
               </div>
-              {editing === k.id ? null : (
+              {editing === k.id || (workspaceAsked && editingWorkspace) ? null : (
                 <div className="set-row-ctrl">
+                  {workspaceAsked ? (
+                    <button
+                      type="button"
+                      className={`set-btn${k.workspaceId ? '' : ' primary'}`}
+                      data-testid={`${row}-workspace-edit`}
+                      disabled={!reachable || busy}
+                      onClick={() => {
+                        setEditingWorkspace(true);
+                        setWorkspaceDraft(k.workspaceId ?? '');
+                      }}
+                    >
+                      {k.workspaceId ? 'Change workspace' : 'Set workspace'}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className={`set-btn${k.set ? '' : ' primary'}`}
@@ -396,6 +426,87 @@ function ProviderKeys(): JSX.Element {
                 </div>
               )}
             </div>
+            {workspaceAsked && editingWorkspace ? (
+              <form
+                className="set-inline"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const v = workspaceDraft.trim();
+                  if (v !== '') void saveWorkspace(v);
+                }}
+              >
+                {workspaces ? (
+                  <select
+                    className="set-grow"
+                    aria-label="Anthropic workspace"
+                    data-testid={`${row}-workspace-select`}
+                    value={workspaceDraft}
+                    onChange={(e) => setWorkspaceDraft(e.target.value)}
+                    autoFocus
+                  >
+                    {workspaceDraft === '' ? <option value="">Choose a workspace</option> : null}
+                    {workspaces.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <>
+                    {k.check?.workspacesError ? (
+                      <span
+                        className="set-sub set-sub-error"
+                        data-testid={`${row}-workspaces-error`}
+                      >
+                        {k.check.workspacesError}
+                      </span>
+                    ) : null}
+                    <input
+                      type="text"
+                      className="set-grow"
+                      autoComplete="off"
+                      spellCheck={false}
+                      aria-label="Anthropic workspace ID"
+                      placeholder="wrkspc_…"
+                      data-testid={`${row}-workspace-input`}
+                      value={workspaceDraft}
+                      onChange={(e) => setWorkspaceDraft(e.target.value)}
+                      autoFocus
+                    />
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="set-btn ghost"
+                  data-testid={`${row}-workspace-cancel`}
+                  onClick={() => {
+                    setEditingWorkspace(false);
+                    setWorkspaceDraft('');
+                  }}
+                >
+                  Cancel
+                </button>
+                {k.workspaceId ? (
+                  <button
+                    type="button"
+                    className="set-btn danger"
+                    data-testid={`${row}-workspace-clear`}
+                    disabled={!reachable || busy}
+                    onClick={() => void saveWorkspace(null)}
+                  >
+                    Clear
+                  </button>
+                ) : null}
+                <button
+                  type="submit"
+                  className="set-btn primary"
+                  data-testid={`${row}-workspace-save`}
+                  disabled={!reachable || busy || workspaceDraft.trim() === ''}
+                >
+                  Save
+                </button>
+              </form>
+            ) : null}
             {editing === k.id ? (
               <form
                 className="set-inline"

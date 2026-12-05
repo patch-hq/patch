@@ -76,6 +76,7 @@ import { buildContextMenuTemplate } from './context-menu';
 import { buildAppMenuTemplate } from './app-menu';
 import { InAppBrowser } from './in-app-browser';
 import { AgentBrowser, agentBrowserEndpointFile } from './agent-browser';
+import { blurPasswordFocus } from './secure-input-guard';
 import { PANEL_WIDTH_FRACTION } from './in-app-browser-layout';
 import { routeLink, routeWindowOpen } from './link-policy';
 import { parseWindowSize, type ChildWindowSize } from './window-size';
@@ -125,7 +126,7 @@ import { watchSpeakers } from './meeting-speakers';
 import { MeetingRecorder } from './meeting-recording';
 import { machineId } from './machine-id';
 import { quietInstanceFromEnv, standInPermissions } from './quiet-instance';
-import { createFileLogger, ignoreStreamEpipe } from './stdio-guard';
+import { createFileLogger, ignoreStreamEpipe, survivesNetworkErrors } from './stdio-guard';
 import { initUiLog } from './ui-activity-log';
 import { attachUiActivityLog } from './ui-activity-hooks';
 import {
@@ -174,6 +175,7 @@ if (QUIET) app.setPath('userData', QUIET.userDataDir);
 // A dead stdout (terminal/parent gone) must never throw in main.
 ignoreStreamEpipe(process.stdout);
 ignoreStreamEpipe(process.stderr);
+survivesNetworkErrors(process, (line) => console.error(line));
 
 const GLOBAL_HOTKEY = process.env['PATCH_GLOBAL_HOTKEY'] ?? 'Control+Space';
 // spec/14 ## Global hotkey: ⌃⇧Space → toggle a voice CALL with Manager
@@ -2863,6 +2865,16 @@ export function bootstrap(): void {
     }
     mainWindow = createMainWindow();
     console.log('[patch] start: main window open');
+    // A password field left focused turns macOS Secure Keyboard Entry on when the
+    // display wakes; drop that focus on wake and unlock (secure-input-guard.ts).
+    const dropPasswordFocus = (): void => {
+      for (const w of BrowserWindow.getAllWindows()) {
+        if (!w.isDestroyed()) void blurPasswordFocus(w.webContents);
+      }
+      agentBrowser?.blurHiddenPasswordFields();
+    };
+    powerMonitor.on('resume', dropPasswordFocus);
+    powerMonitor.on('unlock-screen', dropPasswordFocus);
     // A quiet instance takes no tray icon and, above all, no global hotkeys: they
     // belong to the Patch someone is actually using.
     if (!QUIET) {

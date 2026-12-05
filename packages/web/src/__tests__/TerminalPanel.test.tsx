@@ -296,6 +296,32 @@ describe('TerminalPanel — queued work', () => {
     expect(useTerminalStore.getState().pending['c1']).toBeUndefined();
   });
 
+  it('stops following new output once the user scrolls up, and resumes at the bottom', async () => {
+    renderPanel(makeWs());
+    await goLive();
+    const el = screen.getByTestId('terminal-scroll');
+    // jsdom has no layout: give the scroller a fixed geometry.
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, value: 1000 });
+    Object.defineProperty(el, 'clientHeight', { configurable: true, value: 200 });
+    const append = (text: string) =>
+      act(() => {
+        useTerminalStore.getState().appendLocal('c1', text);
+      });
+
+    append('one\n');
+    expect(el.scrollTop).toBe(1000);
+
+    el.scrollTop = 100;
+    fireEvent.scroll(el);
+    append('two\n');
+    expect(el.scrollTop).toBe(100);
+
+    el.scrollTop = 800;
+    fireEvent.scroll(el);
+    append('three\n');
+    expect(el.scrollTop).toBe(1000);
+  });
+
   it('nothing runs while the session is still starting', async () => {
     const ws = makeWs();
     useTerminalStore.getState().queuePending('c1', { kind: 'command', text: 'tail -f out' });

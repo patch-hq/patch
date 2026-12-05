@@ -7,10 +7,11 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { ChatErrorEvent, ChatStateEvent, WireEvent } from '@patch/wire';
+import type { ChatErrorEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
+import { lastOwed } from './serverView.js';
 
 const NOW = 1_700_000_000_000;
 const RESETS_AT = NOW + 3 * 3_600_000;
@@ -58,8 +59,6 @@ function setup(script: (n: number) => 'hang' | 'carry-on', autoResume = false) {
 
 const errorsIn = (e: WireEvent[]): ChatErrorEvent[] =>
   e.filter((x): x is ChatErrorEvent => x.type === 'chat.error');
-const statesIn = (e: WireEvent[]): ChatStateEvent[] =>
-  e.filter((x): x is ChatStateEvent => x.type === 'chat.state');
 
 describe('a turn that goes quiet after the provider rejects the window', () => {
   it('ends as a limit failure within the grace period instead of hanging', async () => {
@@ -80,7 +79,7 @@ describe('a turn that goes quiet after the provider rejects the window', () => {
     const chatId = await daemon.spawnChat({ folder });
     await daemon.sendInput({ chatId, message: 'go' });
     expect(errorsIn(events)).toHaveLength(0);
-    expect(statesIn(events).at(-1)?.rateLimitResumingAt).toBe(RESETS_AT);
+    expect(lastOwed(events)?.resumeAt).toBe(RESETS_AT);
     expect(runs.n).toBe(1);
     daemon.shutdown();
   });

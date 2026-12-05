@@ -63,15 +63,15 @@ function framesFor(states: WireEvent[], chatId: string): StateFrame[] {
 }
 
 function runningCount(states: WireEvent[], chatId: string): number {
-  return framesFor(states, chatId).filter((e) => e.activity === 'running').length;
+  return framesFor(states, chatId).filter((e) => e.chatStatus?.state === 'running').length;
 }
 
 /** The frame that settled the most recent run, if it has settled. */
 function settlingFrame(states: WireEvent[], chatId: string): StateFrame | undefined {
   const frames = framesFor(states, chatId);
-  const lastRunning = frames.map((e) => e.activity).lastIndexOf('running');
+  const lastRunning = frames.map((e) => e.chatStatus?.state).lastIndexOf('running');
   if (lastRunning < 0) return undefined;
-  return frames.slice(lastRunning + 1).find((e) => e.activity === 'idle');
+  return frames.slice(lastRunning + 1).find((e) => e.chatStatus?.state === 'idle');
 }
 
 const CLOSING = 'Dug over the top bed and sowed rocket. Nothing else outstanding.';

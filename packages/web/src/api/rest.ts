@@ -108,8 +108,6 @@ export interface ChatSummaryRow {
    * whole cold-start roster away.
    */
   backgroundTasks?: number | null;
-  /** Why the chat is errored; null otherwise. Absent from an older server. */
-  lastError?: { code: string; message: string; at: number } | null;
   /** The sub-agent share of `backgroundTasks`; absent or null is unknown. */
   runningAgents?: number | null;
   /** The status the server derived (spec/05 § Chat status). Absent from an older server. */
@@ -1148,6 +1146,8 @@ export const api = {
         lastHeartbeat: number | null;
         /** When it last connected, to the hour; null until it has. */
         lastSeenAt: number | null;
+        /** A voice device's firmware version, while it is connected. */
+        fwVersion?: string;
         isCurrent: boolean;
         /** What it last reported it can run for a direct call; absent: never reported (spec/05 § Speech engines). */
         speechEngines?: SpeechEngineReport;
@@ -1184,6 +1184,11 @@ export const api = {
     request<SharedState>(`/api/providers/keys/${encodeURIComponent(keyId)}`, {
       method: 'PUT',
       body: { value },
+    }),
+  setAnthropicWorkspace: (workspaceId: string | null) =>
+    request<SharedState>('/api/providers/keys/anthropic/workspace', {
+      method: 'PUT',
+      body: { workspaceId },
     }),
   revokeProviderKey: (keyId: ProviderKeyId) =>
     request<SharedState>(`/api/providers/keys/${encodeURIComponent(keyId)}`, {

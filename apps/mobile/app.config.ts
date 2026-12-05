@@ -14,7 +14,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.2.14',
+  version: '0.2.19',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -129,7 +129,22 @@ const config: ExpoConfig = {
   // 0.2.14: the call notification asks to be a Live Update (pinned and expanded
   // at the top of the lock screen) and declares POST_PROMOTED_NOTIFICATIONS; a
   // manifest and native change, so it needs a fresh APK.
-  runtimeVersion: '0.2.14',
+  //
+  // 0.2.15: the call notification does not pop up over the app while the app
+  // is open (a native change to the voice service), so it needs a fresh APK.
+  //
+  // 0.2.16: each call is a Core-Telecom VoIP call (TelecomCall.kt, a new native
+  // dependency), so Android does the call's audio; it needs a fresh APK.
+  //
+  // 0.2.17: a call held for another call comes back by itself when that call
+  // ends, and the notification reads On hold (TelecomCall.kt, CallNotificationText.kt).
+  //
+  // 0.2.18: a reply's audio gathers a short lead-in before it plays from an
+  // empty track, so a late chunk does not leave a gap (PcmPlayer.kt, PlaybackLeadIn.kt).
+  //
+  // 0.2.19: the status-bar ready chip (plugins/withReadyChip.js) — the JS calls
+  // PatchReadyChip and throws when it is missing, so it must not reach a 0.2.18 APK.
+  runtimeVersion: '0.2.19',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -260,6 +275,7 @@ const config: ExpoConfig = {
     './plugins/withShareIntent',
     './plugins/withImagePaste',
     './plugins/withCrashCapture',
+    './plugins/withReadyChip',
     './plugins/withCallWidget',
     './plugins/withPhoneControl',
     [

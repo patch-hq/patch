@@ -9,7 +9,7 @@
 // ends with neither words nor a tool call is a failure, never an empty reply.
 
 import type { KeyedLocalProvider, LocalModel } from '@patch/wire/audio';
-import { providerKeyInfo } from '@patch/wire';
+import { anthropicKeyHeaders, providerKeyInfo } from '@patch/wire';
 import { readKey, type KeySource } from './keySource.js';
 import { throwIfProviderLimit } from './providerLimits.js';
 import type { EngineTokens } from './voiceCost.js';
@@ -231,6 +231,8 @@ export interface AnthropicChatModelOptions {
   /** Claude 5.5 thinks by default; `low` effort keeps a spoken turn quick (`LOCAL_MODELS`). */
   reasoningEffort?: LocalModel['reasoningEffort'] | undefined;
   apiKey: KeySource;
+  /** The workspace an organisation-level key works in (`anthropic-workspace-id`). */
+  workspaceId?: KeySource;
   /** Test seam. */
   fetchImpl?: typeof fetch;
   url?: string;
@@ -317,8 +319,7 @@ export function anthropicChatModel(opts: AnthropicChatModelOptions): CascadeMode
         method: 'POST',
         signal: req.signal,
         headers: {
-          'x-api-key': key,
-          'anthropic-version': '2023-06-01',
+          ...anthropicKeyHeaders(key, readKey(opts.workspaceId)),
           'content-type': 'application/json',
         },
         body: JSON.stringify({
@@ -422,10 +423,12 @@ export function chatModel(opts: {
   model: string;
   reasoningEffort?: LocalModel['reasoningEffort'] | undefined;
   apiKey: KeySource;
+  /** Anthropic only: see `AnthropicChatModelOptions.workspaceId`. */
+  workspaceId?: KeySource;
   fetchImpl?: typeof fetch;
 }): CascadeModel {
-  const { provider, ...rest } = opts;
+  const { provider, workspaceId, ...rest } = opts;
   return provider === 'anthropic'
-    ? anthropicChatModel(rest)
+    ? anthropicChatModel({ ...rest, ...(workspaceId !== undefined ? { workspaceId } : {}) })
     : openAiChatModel({ provider, ...rest });
 }

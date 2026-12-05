@@ -186,6 +186,28 @@ describe('Settings → Hosts', () => {
     );
   });
 
+  it('a Mac host shows Keep awake when plugged in, and flipping it sends host.settings', () => {
+    reportHost('host-a', { hostName: 'laptop', platform: 'darwin', keepAwakeOnAc: true });
+    usePresenceStore.getState().setHostOnline('host-a', true);
+    renderPage('hosts');
+    fireEvent.click(screen.getByTestId('host-host-a-keep-awake'));
+    expect(send).toHaveBeenCalledWith({
+      type: 'host.settings',
+      hostId: 'host-a',
+      keepAwakeOnAc: false,
+    });
+  });
+
+  it('shows no keep-awake row on a host that is not a Mac or predates the setting', () => {
+    reportHost('host-a', { hostName: 'box', platform: 'linux', keepAwakeOnAc: true });
+    reportHost('host-b', { hostName: 'old mac', platform: 'darwin' });
+    usePresenceStore.getState().setHostOnline('host-a', true);
+    renderPage('hosts');
+    expect(screen.queryByTestId('host-host-a-keep-awake')).toBeNull();
+    openRow('host-b');
+    expect(screen.queryByTestId('host-host-b-keep-awake')).toBeNull();
+  });
+
   it('Update on a host that has one sends host.update to it', () => {
     reportHost('host-a', { hostName: 'laptop', updateAvailable: true });
     usePresenceStore.getState().setHostOnline('host-a', true);
@@ -867,7 +889,6 @@ describe('chat header names its host', () => {
               folder: '/work/proj',
               name: 'A chat',
               pinned: false,
-              awaitingPermission: false,
               todos: [],
             } as never
           }
@@ -889,7 +910,6 @@ describe('chat header names its host', () => {
               folder: '/work/proj',
               name: 'A chat',
               pinned: false,
-              awaitingPermission: false,
               todos: [],
             } as never
           }

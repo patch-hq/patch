@@ -156,3 +156,83 @@ check(
     expect(count, 'only the chat with a live turn is loaded').toBe(1);
   },
 );
+
+/** A message sent just as a turn ends, and the host restarted straight after: both answered once, the chat ends idle. */
+async function sendAsTurnEndsThenRestart(c: Ctx): Promise<void> {
+  const { st } = c;
+  const { s, chat } = await c.newChat();
+  await sendAndSettle(s, chat, 'warm up', 'L0');
+  s.send(chat, 'first', 'L1');
+  await until('the first answer to start arriving', 45_000, () =>
+    s.frames('chat.message', chat).some((m) => m.content === 'reply: first'),
+  );
+  s.send(chat, 'second', 'L2');
+  await st.restartHostGraceful();
+  await until('the second answer', 60_000, () =>
+    s.frames('chat.message', chat).some((m) => m.content === 'reply: second'),
+  );
+  await waitStatus(s, chat, 'idle', 30_000);
+  await sleep(2_000);
+  const page = await s.history(chat);
+  c.note('status run', s.statusRun(chat));
+  c.note('record', messages(page.entries));
+  expect(userCount(page.entries, 'first')).toBe(1);
+  expect(userCount(page.entries, 'second')).toBe(1);
+  expect(st.received().filter((r) => r.text === 'second')).toHaveLength(1);
+  expect(mentioning(page.entries, /interrupted/i), 'no false "interrupted" line').toEqual([]);
+  expect(s.status(chat)).toBe('idle');
+}
+
+for (let i = 1; i <= 10; i++) {
+  check(
+    `RC${i}`,
+    `send as a turn ends, then restart the host: repeat ${i} of 10`,
+    TODOIST.hostRestart,
+    sendAsTurnEndsThenRestart,
+  );
+}
+
+/**
+ * A message sent as a turn ends, the host killed straight after, the moment swept across
+ * the turn-end window: each message reaches the provider once, the chat ends idle, and
+ * whatever the record says about an interruption is captured.
+ */
+async function sendRacingTurnEndThenKill(c: Ctx, n: number): Promise<void> {
+  const { st } = c;
+  const i = n % 20;
+  const { s, chat } = await c.newChat();
+  await sendAndSettle(s, chat, 'warm up', 'L0');
+  const a = `[hold:rk${n}] A${i}`;
+  s.send(chat, a, 'LA');
+  await until(
+    'A at the provider',
+    30_000,
+    () => st.received().filter((r) => r.text === a).length === 1,
+  );
+  st.release(`rk${n}`);
+  await sleep(i * 6);
+  s.send(chat, `B${i}`, 'LB');
+  await sleep((i * 7) % 40);
+  await st.killHost();
+  await st.startHost();
+  await until('B answered', 90_000, () =>
+    s.frames('chat.message', chat).some((m) => m.content === `reply: B${i}`),
+  );
+  await waitStatus(s, chat, 'idle', 30_000);
+  await sleep(3_000);
+  const page = await s.history(chat);
+  c.note('status run', s.statusRun(chat));
+  c.note('record', messages(page.entries));
+  c.note('interrupted entries', mentioning(page.entries, /interrupted/i));
+  c.note('host log', st.logTail('host', 60).replace(/\n/g, ' | ').slice(0, 6000));
+  expect(st.received().filter((r) => r.text === `B${i}`)).toHaveLength(1);
+  expect(userCount(page.entries, `B${i}`)).toBe(1);
+  expect(mentioning(page.entries, /interrupted/i), 'no false "interrupted" line').toEqual([]);
+  expect(s.status(chat)).toBe('idle');
+}
+
+for (let i = 0; i < Number(process.env['RK_N'] ?? 20); i++) {
+  check(`RK${i}`, `send racing a turn's end, host killed: repeat ${i}`, TODOIST.hostRestart, (c) =>
+    sendRacingTurnEndThenKill(c, i),
+  );
+}

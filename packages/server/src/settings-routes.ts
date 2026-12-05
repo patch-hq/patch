@@ -108,6 +108,7 @@ const OrderBody = z.object({ accountIds: z.array(z.string().min(1)).min(1) }).st
 const StrategyBody = z.object({ strategy: AccountStrategy }).strict();
 const AdoptBody = z.object({ hostId: z.string().min(1) }).strict();
 const KeyBody = z.object({ value: z.string().min(1) }).strict();
+const WorkspaceBody = z.object({ workspaceId: z.string().min(1).nullable() }).strict();
 const SignInStartBody = z
   .object({
     label: z.string().min(1).optional(),
@@ -616,6 +617,15 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
   app.delete(
     '/api/providers/keys/:keyId',
     handle(undefined, (req) => shared.revokeProviderKey(keyOf(req))),
+  );
+
+  // An organisation-level Anthropic key works only in a named workspace.
+  app.put(
+    '/api/providers/keys/anthropic/workspace',
+    handle(WorkspaceBody, async (_req, body) => {
+      shared.setAnthropicWorkspace(body.workspaceId);
+      await shared.checkProviderKey('anthropic');
+    }),
   );
 
   // ---- ACP agents' accounts (spec/10 § Signing in) ----

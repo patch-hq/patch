@@ -152,8 +152,6 @@ export function ensureSpecialThreads(opts: EnsureSpecialThreadsOptions): void {
         // Never read for these — special threads are skipped by the
         // chat-completion notifier outright (spec/09 § Chat completion).
         turnOrigin: 'user',
-        turnStopped: false,
-        turnRetrying: false,
         lastMessages: [],
         lastUpdated: meta.updatedAt,
         sessionId: meta.sessionId,

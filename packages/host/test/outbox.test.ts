@@ -46,7 +46,7 @@ class FakeSocket extends EventEmitter {
 
 const authOk = (extra: Record<string, unknown> = {}) => ({
   type: 'auth.ok',
-  protocol: 2,
+  protocol: 3,
   accountId: 'a',
   surfaceId: 'h1',
   hosts: [],
@@ -201,7 +201,7 @@ describe('server link with an outbox and an inbox', () => {
     sockets[0]!.open();
     expect(sockets[0]!.sent[0]).toMatchObject({
       type: 'hello',
-      protocol: 2,
+      protocol: 3,
       outboxEpoch: outbox.epoch(),
     });
   });
@@ -324,27 +324,6 @@ describe('server link with an outbox and an inbox', () => {
     const log = toolLogEvent({ ts: 1, tool: 'patch_peek' } as never);
     link.send(log);
     expect(s.sent).toEqual([{ type: 'host.outbox', position: 0, event: log }]);
-  });
-
-  it('sends chat.state as facts only: no activity, no lastError', () => {
-    link.start();
-    const s = connect();
-    s.sent.length = 0;
-    link.send({
-      type: 'chat.state',
-      chatId: 'c1',
-      hostId: 'h1',
-      activity: 'running',
-      lastError: { code: 'x', message: 'y' },
-      permissionMode: 'auto',
-      folder: '/w',
-      lastUpdated: 1,
-      queuedTurns: 2,
-    } as unknown as WireEvent);
-    const sent = s.sent[0] as Record<string, unknown>;
-    expect(sent['activity']).toBeUndefined();
-    expect(sent['lastError']).toBeUndefined();
-    expect(sent['queuedTurns']).toBe(2);
   });
 
   it('never puts what the record keeps in the lossy buffer', () => {

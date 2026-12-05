@@ -30,7 +30,6 @@ import {
   type LogRecordBody,
   type LoggedEvent,
   type NativeRef,
-  type TurnOutcome,
   isReservedSpecialThread,
 } from '@patch/wire';
 
@@ -112,19 +111,6 @@ export interface HydrateResult {
   nextSeq: number;
   /** Set when the log ended in a torn line that was cut off. */
   repaired: { droppedBytes: number } | null;
-  /** A turn the previous process started and never ended, now closed as `interrupted`. */
-  interruptedTurnId: string | null;
-  /**
-   * The outcome the log itself recorded for the chat's last turn, when that
-   * turn was already closed (null while `interruptedTurnId` is set, or before
-   * the chat's first turn). The authoritative check for a `pendingTurns` entry
-   * meta.json still lists as owed: `completed`/`stopped` means the turn this
-   * log's own record shows already settled, and a resend of it would reprompt
-   * a conversation that is, on this evidence, already finished.
-   */
-  lastTurnOutcome: TurnOutcome | null;
-  /** The `localId` of the turn `lastTurnOutcome` describes — see `scanTail`. */
-  lastTurnLocalId: string | undefined;
 }
 
 interface IndexEntry {
@@ -160,6 +146,10 @@ interface ChatLogState {
   indexHw: number;
   index: IndexEntry[] | undefined;
   turn: { turnId: string; dedupe: Set<string> } | undefined;
+  /** Turns started and not yet ended, by turn id, with the branch each runs on. */
+  open: Map<string, string>;
+  /** The turns a dead process left open, found when the log was loaded: the only ones a restart's resume may end. */
+  inherited: Set<string>;
   localIds: Set<string> | undefined;
   /** Set when the log cannot be written; every append refuses with this. */
   broken: string | undefined;
@@ -198,7 +188,7 @@ export class ChatLog {
 
   /**
    * Load a chat's position from its log without holding it open: repair a torn
-   * tail, find the highest seq, and close a turn a dead process left open.
+   * tail and find the highest seq.
    * `floor` is the highest next-seq any other store remembers (meta.json, the
    * legacy `seq` file); the result never goes below it.
    */
@@ -208,17 +198,12 @@ export class ChatLog {
       return {
         nextSeq: Math.max(existing.nextSeq, floor),
         repaired: null,
-        interruptedTurnId: null,
-        lastTurnOutcome: null,
-        lastTurnLocalId: undefined,
       };
     }
     const state = this.freshState(chatId, floor);
     this.chats.set(chatId, state);
     let repaired: HydrateResult['repaired'] = null;
     let openTurns: { turnId: string; branchId: string }[] = [];
-    let lastTurnOutcome: TurnOutcome | null = null;
-    let lastTurnLocalId: string | undefined;
     if (this.fs.existsSync(state.path)) {
       try {
         repaired = this.repairTail(chatId, state);
@@ -228,8 +213,6 @@ export class ChatLog {
         state.lastMessageSeq = scan.lastMessageSeq;
         state.nextSeq = Math.max(state.nextSeq, scan.hw + 1);
         openTurns = scan.openTurns;
-        lastTurnOutcome = scan.lastTurnOutcome;
-        lastTurnLocalId = scan.lastTurnLocalId;
         const first = this.readFirstRecord(chatId, state);
         if (first) {
           state.started = first.rec.k === 'log.start';
@@ -247,27 +230,26 @@ export class ChatLog {
         throw err;
       }
     }
-    // Every turn.start is closed by exactly one turn.end: branches run turns side
-    // by side, so more than one can be open when the host dies.
-    let interruptedTurnId: string | null = null;
+    // Turns a dead process left open stay open (`openTurns`): the caller carries one on,
+    // or ends each with `closeInterrupted`. Branches run turns side by side, so more
+    // than one can be open when the host dies.
     if (!state.broken) {
       for (const open of openTurns) {
-        this.append(
-          chatId,
-          { k: 'turn.end', outcome: 'interrupted' },
-          { branchId: open.branchId, sync: true },
-          open.turnId,
-        );
-        interruptedTurnId ??= open.turnId;
+        state.open.set(open.turnId, open.branchId);
+        state.inherited.add(open.turnId);
       }
     }
-    return {
-      nextSeq: state.nextSeq,
-      repaired,
-      interruptedTurnId,
-      lastTurnOutcome,
-      lastTurnLocalId,
-    };
+    return { nextSeq: state.nextSeq, repaired };
+  }
+
+  /** End a turn a dead process left open, as `interrupted`. */
+  closeInterrupted(chatId: string, turn: { turnId: string; branchId: string }): void {
+    this.append(
+      chatId,
+      { k: 'turn.end', outcome: 'interrupted' },
+      { branchId: turn.branchId, sync: true },
+      turn.turnId,
+    );
   }
 
   private freshState(chatId: string, floor: number): ChatLogState {
@@ -286,6 +268,8 @@ export class ChatLog {
       indexHw: -1,
       index: undefined,
       turn: undefined,
+      open: new Map(),
+      inherited: new Set(),
       localIds: undefined,
       broken: undefined,
       lastBranchId: `${chatId}-b0`,
@@ -364,19 +348,6 @@ export class ChatLog {
     hw: number;
     /** Every turn started and never ended, newest first. */
     openTurns: { turnId: string; branchId: string }[];
-    /** The last turn's own recorded outcome, when it was already closed. */
-    lastTurnOutcome: TurnOutcome | null;
-    /**
-     * The `localId` the last turn's own `turn.start` carried — found by
-     * continuing the backward walk past its `turn.end` (and whatever `event`
-     * records sit between them) rather than stopping at the first boundary.
-     * `resumeInterruptedTurns` uses this to tell "this `pendingTurns` head IS
-     * the turn the log just showed settled" (resend is stale, drop it) apart
-     * from "this head is a QUEUED turn that never got its own attempt" (goes
-     * out verbatim) — both present identically as "pendingTurns non-empty,
-     * last logged outcome completed/stopped" without it.
-     */
-    lastTurnLocalId: string | undefined;
     /** Head of the latest user/assistant message, or null. */
     lastMessage: string | null;
     /** The seq of that message, or -1. */
@@ -395,9 +366,7 @@ export class ChatLog {
     // Turns whose end was seen and whose start is still further back.
     const endedAwaitingStart = new Set<string>();
     let lastStartWasOpen = false;
-    let lastTurnOutcome: TurnOutcome | null = null;
-    let lastTurnLocalId: string | undefined;
-    let turnBoundarySettled = false;
+    // The newest turn's start, or the log's start: the walk reaches it before it stops.
     let turnStartFound = false;
     this.walkBackwards(chatId, state, (rec) => {
       if (lastMessage === null) {
@@ -424,28 +393,7 @@ export class ChatLog {
           lastStartWasOpen = true;
         }
       }
-      if (!turnStartFound) {
-        if (rec.rec.k === 'turn.end') {
-          if (!turnBoundarySettled) {
-            turnBoundarySettled = true;
-            lastTurnOutcome = rec.rec.outcome;
-          }
-          // An earlier turn's own end, reached while still walking back for
-          // the last turn's `turn.start` — strict log alternation means this
-          // cannot happen before that start is found, so there is nothing to
-          // do here beyond not re-settling `lastTurnOutcome`.
-        } else if (rec.rec.k === 'log.start') {
-          turnBoundarySettled = true;
-          turnStartFound = true;
-        } else if (rec.rec.k === 'turn.start') {
-          turnStartFound = true;
-          lastTurnLocalId = rec.rec.localId;
-          if (!turnBoundarySettled) {
-            // The last turn was never closed — it is OPEN.
-            turnBoundarySettled = true;
-          }
-        }
-      }
+      if (rec.rec.k === 'turn.start' || rec.rec.k === 'log.start') turnStartFound = true;
       return !(
         hwSettled &&
         turnStartFound &&
@@ -457,7 +405,7 @@ export class ChatLog {
     });
     // A reply with no turn record before it (the start of the log) is counted.
     if (special && lastMessageSeq < 0 && candidate >= 0) lastMessageSeq = candidate;
-    return { hw, openTurns, lastTurnOutcome, lastTurnLocalId, lastMessage, lastMessageSeq };
+    return { hw, openTurns, lastMessage, lastMessageSeq };
   }
 
   private walkBackwards(
@@ -604,19 +552,18 @@ export class ChatLog {
   }
 
   /**
-   * Events the turn before the open one logged — the earlier life of a turn a
-   * restart cut short and the new host carries on. Those sit between the last
-   * two `turn.start` records.
+   * Events logged since the last `turn.start`: the turn a restart left running
+   * and the new host carries on.
    */
-  interruptedTurnEvents(chatId: string): Array<{ record: LogRecord; event: LoggedEvent }> {
+  openTurnEvents(chatId: string): Array<{ record: LogRecord; event: LoggedEvent }> {
     const records = this.read(chatId);
-    const starts: number[] = [];
+    let start = -1;
     records.forEach((r, i) => {
-      if (r.rec.k === 'turn.start') starts.push(i);
+      if (r.rec.k === 'turn.start') start = i;
     });
-    if (starts.length < 2) return [];
+    if (start < 0) return [];
     const out: Array<{ record: LogRecord; event: LoggedEvent }> = [];
-    for (const record of records.slice(starts[starts.length - 2], starts[starts.length - 1])) {
+    for (const record of records.slice(start)) {
       if (record.rec.k === 'event') out.push({ record, event: record.rec.event });
     }
     return out;
@@ -630,6 +577,22 @@ export class ChatLog {
   endTurn(chatId: string): void {
     const s = this.chats.get(chatId);
     if (s) s.turn = undefined;
+  }
+
+  /** The turns the log holds open: started, not ended. */
+  openTurns(chatId: string): { turnId: string; branchId: string }[] {
+    const open = this.chats.get(chatId)?.open;
+    return open ? [...open].map(([turnId, branchId]) => ({ turnId, branchId })) : [];
+  }
+
+  /**
+   * The turns the previous process left open and nothing has ended since. A turn this
+   * process started is open too, but it is not left over: a restart's resume must
+   * never end it.
+   */
+  leftOpenTurns(chatId: string): { turnId: string; branchId: string }[] {
+    const inherited = this.chats.get(chatId)?.inherited;
+    return this.openTurns(chatId).filter((t) => inherited?.has(t.turnId));
   }
 
   currentTurnId(chatId: string): string | undefined {
@@ -672,9 +635,11 @@ export class ChatLog {
       );
     }
     this.writeRecord(chatId, state, record);
-    if (o.sync) this.fsyncState(chatId, state);
-    else this.markDirty(state);
     if (state.localIds) collectLocalIds(record, state.localIds);
+    // The listener (the host outbox) hears of the record BEFORE the slow
+    // fsync: a host killed during the fsync has the record on disk (the write
+    // is done) and so must have it owed to the server, or the server holds a
+    // turn open that the log shows ended.
     if (this.recordListener) {
       try {
         this.recordListener(chatId, record);
@@ -685,6 +650,8 @@ export class ChatLog {
         );
       }
     }
+    if (o.sync) this.fsyncState(chatId, state);
+    else this.markDirty(state);
     return true;
   }
 
@@ -720,7 +687,12 @@ export class ChatLog {
       state.lastBranchId = record.branchId;
       state.recordedHw = Math.max(state.recordedHw, record.seq);
       const said = messageHead(record);
-      if (record.rec.k === 'turn.start') state.turnOrigin = record.rec.origin;
+      if (record.rec.k === 'turn.start') {
+        state.turnOrigin = record.rec.origin;
+        if (record.turnId !== undefined) state.open.set(record.turnId, record.branchId);
+      } else if (record.rec.k === 'turn.end' && record.turnId !== undefined) {
+        state.open.delete(record.turnId);
+      }
       if (said !== null) {
         state.lastMessage = said;
         if (!(isReservedSpecialThread(chatId) && state.turnOrigin === 'machine')) {
@@ -1127,6 +1099,43 @@ export class ChatLog {
    * on turn starts — so a surface redelivering one after a restart is still
    * recognised as a redelivery.
    */
+  /** The seq the user's message of the turn sent under `localId` was drawn at, or undefined if it never was. */
+  drawnSeqOf(chatId: string, localId: string): number | undefined {
+    for (const rec of this.read(chatId)) {
+      const r = rec.rec;
+      if (
+        r.k === 'event' &&
+        r.event.type === 'chat.message' &&
+        r.event.role === 'user' &&
+        r.event.localId === localId
+      ) {
+        return r.event.seq;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Whether the turn sent under `localId` has an end in the log that finished it
+   * (completed or stopped). The log's turn end is the one record of a turn being over.
+   */
+  turnFinished(chatId: string, localId: string): boolean {
+    const state = this.stateOf(chatId);
+    if (!this.fs.existsSync(state.path)) return false;
+    const outcomes = new Map<string, string>();
+    let finished = false;
+    this.walkBackwards(chatId, state, (rec) => {
+      if (rec.rec.k === 'turn.end' && rec.turnId) outcomes.set(rec.turnId, rec.rec.outcome);
+      else if (rec.rec.k === 'turn.start' && rec.rec.localId === localId && rec.turnId) {
+        const outcome = outcomes.get(rec.turnId);
+        finished = outcome === 'completed' || outcome === 'stopped';
+        return false;
+      }
+      return true;
+    });
+    return finished;
+  }
+
   localIds(chatId: string): Set<string> {
     const state = this.stateOf(chatId);
     if (!state.localIds) {

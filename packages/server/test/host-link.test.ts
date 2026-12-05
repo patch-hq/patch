@@ -593,32 +593,15 @@ describe('InboundHostLink', () => {
       expect(frames.length).toBe(seen);
     });
 
-    it('holds a message for a host that is away, tells the chat it is held, and sends it when the host attaches', async () => {
-      const held: Array<[string, string]> = [];
+    it('holds a message for a host that is away, and sends it when the host attaches', async () => {
       const inbox = new HostInbox({ logger: silentLogger });
-      link = newLink({
-        inbox,
-        resolveChatHost: () => 'd1',
-        onHeld: (chatId, localId) => held.push([chatId, localId]),
-      });
+      link = newLink({ inbox, resolveChatHost: () => 'd1' });
       link.send('srf-1', input('L1'));
       link.send('srf-1', input('L2'));
-      expect(held).toEqual([
-        ['c1', 'L1'],
-        ['c1', 'L2'],
-      ]);
       const { frames } = await attached(link);
       await waitFor(() => frames.length === 2, 1000);
       expect(frames.map((f) => (f.event as { localId: string }).localId)).toEqual(['L1', 'L2']);
       expect(frames.map((f) => f.position)).toEqual([0, 1]);
-    });
-
-    it('does not tell the chat a message is held when its host is here', async () => {
-      const held: string[] = [];
-      link = newLink({ resolveChatHost: () => 'd1', onHeld: (_c, l) => held.push(l) });
-      await attached(link);
-      link.send('srf-1', input('L1'));
-      expect(held).toEqual([]);
     });
 
     it('refuses a message it cannot write, sends nothing, and says so to the caller', async () => {

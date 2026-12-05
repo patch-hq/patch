@@ -2,7 +2,9 @@
 // that turn instead of re-sending it as "cut off" (spec/02 § Turns outlive the
 // host). A turn with no runner left is cut off as before.
 
-import { describe, expect, it } from 'vitest';
+import type { WireEvent } from '@patch/wire';
+import { lastFacts } from './serverView.js';
+import { describe, expect, it, vi } from 'vitest';
 import {
   existsSync,
   mkdirSync,
@@ -13,9 +15,10 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawn, type ChildProcess } from 'node:child_process';
 import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
-import { createMetaStore } from '../src/meta.js';
+import { createMetaStore, type MetaStore } from '../src/meta.js';
 import type { DurableTurnConfig } from '../src/durableTurn.js';
 import type { SdkBackend, SdkRunOptions } from '../src/sdkBackend.js';
 
@@ -28,9 +31,10 @@ function host(
   durableTurns: DurableTurnConfig,
   events: unknown[] = [],
   logger: pino.Logger = silent,
+  store?: MetaStore,
 ) {
   let id = 0;
-  const metaStore = createMetaStore(home);
+  const metaStore = store ?? createMetaStore(home);
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
@@ -66,12 +70,6 @@ function leaveTurn(
     writeFileSync(join(dir, 's'), '');
   }
   return dir;
-}
-
-function lastState(events: unknown[], chatId: string): Record<string, unknown> | undefined {
-  return (events as Array<Record<string, unknown>>)
-    .filter((e) => e['type'] === 'chat.state' && e['chatId'] === chatId)
-    .at(-1);
 }
 
 async function interruptedChat(
@@ -126,7 +124,162 @@ async function interruptedChat(
   return { seen, dir, chatId, cfg, secondEvents };
 }
 
+/**
+ * A chat whose turn L1 finished in the log, with the runner directory (and, if `owed`,
+ * the owed record) the previous host left behind; then a second host starts over it.
+ */
+async function finishedTurnLeftover(
+  state: 'live' | 'exited',
+  owed: boolean,
+  runner?: { pid: number; claudePid: number },
+) {
+  const home = mkdtempSync(join(tmpdir(), 'patch-dres-'));
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-dresf-')));
+  const cfg: DurableTurnConfig = {
+    turnsDir: join(home, 'turns'),
+    runner: { command: 'unused', args: [] },
+  };
+  const done: SdkBackend = {
+    async *run() {
+      yield { type: 'result', sessionId: 'sess' };
+    },
+  };
+  const first = host(home, done, cfg);
+  const chatId = await first.daemon.spawnChat({ folder });
+  void first.daemon.sendInput({ chatId, message: 'finished', localId: 'L1' });
+  await tick(60);
+  const dir = leaveTurn(cfg, chatId, 'L1', state, { offset: 42, envelopes: 2 });
+  if (runner) {
+    writeFileSync(join(dir, 'runner.json'), JSON.stringify(runner));
+  }
+  if (owed) {
+    first.metaStore.update(chatId, (m) => ({
+      ...m,
+      pendingTurn: { message: 'finished', localId: 'L1' },
+    }));
+  }
+  const seen: SdkRunOptions[] = [];
+  const second = host(
+    home,
+    {
+      async *run(opts) {
+        seen.push(opts);
+        yield { type: 'result', sessionId: 'sess2' };
+      },
+    },
+    cfg,
+  );
+  second.daemon.hydrate();
+  await tick(60);
+  return { seen, dir, chatId, second };
+}
+
 describe('resuming a turn that outlived the host', () => {
+  // The host died after recording a turn's end and before dropping the owed record or the
+  // runner's directory. The log's end is the one authority: the turn is finished, so it is
+  // neither reattached nor re-run, and both leftovers go.
+  // The same fault, aimed at the instant between the end write and the owed record's
+  // clearing, with the runner's directory still on disk: x20, none re-run or Continued.
+  it.each(Array.from({ length: 20 }, (_, n) => n))(
+    'killed between the turn end and clearing the owed record, runner directory left: finished (run %i)',
+    async () => {
+      const home = mkdtempSync(join(tmpdir(), 'patch-dres-'));
+      const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-dresf-')));
+      const cfg: DurableTurnConfig = {
+        turnsDir: join(home, 'turns'),
+        runner: { command: 'unused', args: [] },
+      };
+      const real = createMetaStore(home);
+      let dead = false;
+      const dying: MetaStore = {
+        ...real,
+        write: (m) => (dead ? undefined : real.write(m)),
+        update: (id, mut) => {
+          const cur = real.read(id);
+          if (dead && cur) return cur;
+          if (cur?.pendingTurn?.localId === 'L1' && mut(cur).pendingTurn === undefined) {
+            dead = true;
+            return cur;
+          }
+          return real.update(id, mut);
+        },
+      };
+      const done: SdkBackend = {
+        async *run() {
+          yield { type: 'result', sessionId: 'sess' };
+        },
+      };
+      const first = host(home, done, cfg, [], silent, dying);
+      const chatId = await first.daemon.spawnChat({ folder });
+      void first.daemon.sendInput({ chatId, message: 'finished', localId: 'L1' });
+      await tick(60);
+      expect(dead).toBe(true);
+      expect(real.read(chatId)?.pendingTurn?.localId).toBe('L1');
+      const dir = leaveTurn(cfg, chatId, 'L1', 'exited', { offset: 42, envelopes: 2 });
+
+      const seen: SdkRunOptions[] = [];
+      const second = host(
+        home,
+        {
+          async *run(opts) {
+            seen.push(opts);
+            yield { type: 'result', sessionId: 'sess2' };
+          },
+        },
+        cfg,
+      );
+      second.daemon.hydrate();
+      await tick(60);
+
+      expect(seen).toHaveLength(0);
+      expect(existsSync(dir)).toBe(false);
+      expect(second.metaStore.read(chatId)?.pendingTurn).toBeUndefined();
+      expect(second.metaStore.read(chatId)?.interrupted).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ['exited', true],
+    ['exited', false],
+  ] as const)(
+    'a %s runner directory (owed record still there: %s) for a turn the log shows finished is dropped',
+    async (state, owed) => {
+      const { seen, dir, chatId, second } = await finishedTurnLeftover(state, owed);
+      expect(seen).toHaveLength(0);
+      expect(existsSync(dir)).toBe(false);
+      expect(second.metaStore.read(chatId)?.pendingTurn).toBeUndefined();
+    },
+  );
+
+  // A runner still alive for a finished turn is stopped with its claude, not just
+  // forgotten: real processes stand in for the runner and its claude.
+  it('a live runner for a turn the log shows finished is stopped, and its directory removed', async () => {
+    const stand = (): ChildProcess =>
+      spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+        detached: true,
+        stdio: 'ignore',
+      });
+    const runner = stand();
+    const claude = stand();
+    try {
+      const { seen, dir } = await finishedTurnLeftover('live', true, {
+        pid: runner.pid!,
+        claudePid: claude.pid!,
+      });
+      expect(seen).toHaveLength(0);
+      expect(existsSync(dir)).toBe(false);
+      for (const child of [runner, claude]) {
+        for (let i = 0; i < 100 && child.exitCode === null && child.signalCode === null; i++) {
+          await tick(20);
+        }
+        expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
+      }
+    } finally {
+      runner.kill('SIGKILL');
+      claude.kill('SIGKILL');
+    }
+  });
+
   it.each(['live', 'exited'] as const)(
     'reattaches to a %s turn and re-sends the prompt verbatim',
     async (state) => {
@@ -142,11 +295,10 @@ describe('resuming a turn that outlived the host', () => {
     },
   );
 
-  // A job-fired chat's first turn is its spawn prompt, which carries no
-  // localId. 2026-11-05: the re-send was given a fresh random id, the marker
-  // (undefined) never matched it, and the reattach was dropped as stale — eight
-  // times, each cutting the turn off.
-  it('reattaches to a spawn-prompt turn that has no localId', async () => {
+  // A job-fired chat's first turn is its spawn prompt. It is given its id when
+  // it is accepted, the same on the owed-turn record and in the turn directory,
+  // so a restart matches it like any other turn.
+  it('reattaches to a spawn-prompt turn by the id it was accepted under', async () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-dres-'));
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-dresf-')));
     const cfg: DurableTurnConfig = {
@@ -161,7 +313,9 @@ describe('resuming a turn that outlived the host', () => {
     const first = host(home, firstBackend, cfg);
     const chatId = await first.daemon.spawnChat({ folder, prompt: 'job prompt' });
     await tick();
-    leaveTurn(cfg, chatId, undefined, 'live', { offset: 7, envelopes: -1 });
+    const owedId = first.metaStore.read(chatId)?.pendingTurn?.localId;
+    expect(owedId).toBeDefined();
+    leaveTurn(cfg, chatId, owedId, 'live', { offset: 7, envelopes: -1 });
 
     const seen: SdkRunOptions[] = [];
     const second = host(
@@ -178,6 +332,7 @@ describe('resuming a turn that outlived the host', () => {
     await tick(60);
     expect(seen).toHaveLength(1);
     expect(seen[0]?.prompt).toBe('job prompt');
+    expect(seen[0]?.durableTurn?.localId).toBe(owedId);
     expect(seen[0]?.durableTurn?.attach).toEqual({ consumed: { offset: 7, envelopes: -1 } });
   });
 
@@ -238,7 +393,7 @@ describe('resuming a turn that outlived the host', () => {
       localId: 'L1',
       attach: { consumed: { offset: 42, envelopes: 2 } },
     });
-    expect(seen).toHaveLength(2);
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
     expect(seen[1]?.prompt).toContain('sent during the restart');
     expect(seen[1]?.durableTurn?.attach).toBeUndefined();
   });
@@ -248,7 +403,7 @@ describe('resuming a turn that outlived the host', () => {
     // Not re-sent under a hidden reminder: the chat is Interrupted and waits for
     // Continue (spec/12 § Continue).
     expect(seen).toHaveLength(0);
-    expect(lastState(secondEvents, chatId)).toMatchObject({ interrupted: true });
+    expect(lastFacts(secondEvents as WireEvent[], chatId)).toMatchObject({ interrupted: true });
     expect(existsSync(dir)).toBe(false);
   });
 
@@ -335,7 +490,7 @@ describe('a corrupt durable turn file', () => {
       logger,
     );
     expect(seen).toHaveLength(0);
-    expect(lastState(secondEvents, chatId)).toMatchObject({ interrupted: true });
+    expect(lastFacts(secondEvents as WireEvent[], chatId)).toMatchObject({ interrupted: true });
     expect(lines.some((l) => l.chatId === chatId && String(l.dir).includes(chatId))).toBe(true);
   });
 });

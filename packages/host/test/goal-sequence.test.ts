@@ -3,7 +3,7 @@
 // to the agent, and a cadence on which the judge also says whether the work is
 // on track.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -72,7 +72,14 @@ describe('goal sequence', () => {
     await tick();
     await daemon.setGoal(chatId, 'First', { then: ['Second', 'Third'] });
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(200);
+    await vi.waitFor(
+      () => {
+        expect(seen).toEqual(['First', 'Second', 'Third']);
+        expect(daemon.chatState.get(chatId)?.goal).toBe('Third');
+        expect(daemon.chatState.get(chatId)?.lastGoal?.condition).toBe('Second');
+      },
+      { timeout: 10_000 },
+    );
 
     expect(seen).toEqual(['First', 'Second', 'Third']);
     const state = daemon.chatState.get(chatId);
@@ -109,7 +116,9 @@ describe('goal sequence', () => {
       checkInEvery: { unit: 'minutes', n: 10 },
     });
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(150);
+    await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.goal).toBe('Second'), {
+      timeout: 10_000,
+    });
     const state = daemon.chatState.get(chatId);
     expect(state?.goal).toBe('Second');
     expect(state?.goalReminderEvery).toEqual({ unit: 'turns', n: 3 });
@@ -123,7 +132,10 @@ describe('goal sequence', () => {
     await tick();
     await daemon.setGoal(chatId, 'First', { then: ['Second', 'Third'] });
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(100);
+    await vi.waitFor(
+      () => expect(daemon.chatState.get(chatId)?.declaredStatus?.text).toContain('No such repo'),
+      { timeout: 10_000 },
+    );
     const state = daemon.chatState.get(chatId);
     expect(state?.goal).toBeNull();
     expect(state?.goalQueue).toEqual([]);
@@ -163,7 +175,7 @@ describe('goal reminders', () => {
     await tick();
     await daemon.setGoal(chatId, 'Ship it', { remindEvery: { unit: 'turns', n: 2 } });
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(300);
+    await vi.waitFor(() => expect(prompts.length).toBeGreaterThanOrEqual(4));
 
     const marker = "Reminder: this chat's goal is still active";
     const flags = prompts.map((p) => p.includes(marker));
@@ -181,7 +193,7 @@ describe('goal reminders', () => {
     await tick();
     await daemon.setGoal(chatId, 'Ship it');
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(250);
+    await vi.waitFor(() => expect(evals).toBeGreaterThanOrEqual(4), { timeout: 10_000 });
     expect(prompts.some((p) => p.includes("Reminder: this chat's goal"))).toBe(false);
   });
 });
@@ -206,7 +218,11 @@ describe('goal check-in', () => {
     await tick();
     await daemon.setGoal(chatId, 'Ship it', { checkInEvery: { unit: 'turns', n: 2 } });
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(300);
+    await vi.waitFor(() => expect(asked.length).toBeGreaterThanOrEqual(4), { timeout: 10_000 });
+    await vi.waitFor(
+      () => expect(daemon.chatState.get(chatId)?.goalProgress?.lastCheckIn).toBeDefined(),
+      { timeout: 10_000 },
+    );
 
     expect(asked.slice(0, 4)).toEqual([undefined, true, undefined, true]);
     const progress = daemon.chatState.get(chatId)?.goalProgress;
@@ -228,7 +244,11 @@ describe('goal check-in', () => {
     await tick();
     await daemon.setGoal(chatId, 'Ship it', { checkInEvery: { unit: 'turns', n: 1 } });
     await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(150);
+    await vi.waitFor(
+      () =>
+        expect(daemon.chatState.get(chatId)?.goalProgress?.lastCheckIn?.status).toBe('off_track'),
+      { timeout: 10_000 },
+    );
     const state = daemon.chatState.get(chatId);
     expect(state?.goal).toBe('Ship it');
     expect(state?.goalProgress?.lastCheckIn?.status).toBe('off_track');
@@ -250,19 +270,30 @@ describe('goal judge — check-in', () => {
   };
   it('parses an on-track read, and rejects a half-formed one', () => {
     expect(
-      parseGoalVerdict(
-        '{"verdict":"not_met","reason":"r","onTrack":"off_track","onTrackReason":"stuck"}',
-      ),
+      parseGoalVerdict({
+        verdict: 'not_met',
+        reason: 'r',
+        onTrack: 'off_track',
+        onTrackReason: 'stuck',
+      }),
     ).toEqual({ verdict: 'not_met', reason: 'r', onTrack: 'off_track', onTrackReason: 'stuck' });
-    expect(parseGoalVerdict('{"verdict":"not_met","reason":"r","onTrack":"maybe"}')).toBeNull();
-    expect(parseGoalVerdict('{"verdict":"not_met","reason":"r","onTrack":"on_track"}')).toBeNull();
+    expect(parseGoalVerdict({ verdict: 'not_met', reason: 'r', onTrack: 'maybe' })).toBeNull();
+    expect(parseGoalVerdict({ verdict: 'not_met', reason: 'r', onTrack: 'on_track' })).toBeNull();
   });
   it('asks for the on-track read only on a check-in', async () => {
     const sdk = createMockSdkBackend();
-    sdk.enqueue([
-      { type: 'assistant', content: '{"verdict":"met","reason":"ok"}' },
-      { type: 'result', sessionId: 's' },
-    ]);
+    const call = [
+      {
+        type: 'tool_use' as const,
+        tool: {
+          name: 'mcp__goaljudge__give_verdict',
+          args: { verdict: 'met', reason: 'ok' },
+          callId: 'v',
+        },
+      },
+      { type: 'result' as const, sessionId: 's' },
+    ];
+    sdk.enqueue(call);
     const evaluate = makeGoalEvaluator({
       sdkBackend: sdk,
       resolveOAuth: () => ({ ok: true, accessToken: 't' }),
@@ -270,12 +301,14 @@ describe('goal judge — check-in', () => {
     });
     await evaluate(input);
     expect(sdk.lastOptions()?.prompt).not.toContain('CHECK-IN');
-    sdk.enqueue([
-      { type: 'assistant', content: '{"verdict":"met","reason":"ok"}' },
-      { type: 'result', sessionId: 's' },
-    ]);
+    expect(
+      Object.keys(sdk.lastOptions()?.answerTool?.inputSchema['properties'] as object),
+    ).not.toContain('onTrack');
+    sdk.enqueue(call);
     await evaluate({ ...input, checkIn: true });
     expect(sdk.lastOptions()?.prompt).toContain('CHECK-IN');
-    expect(sdk.lastOptions()?.prompt).toContain('onTrackReason');
+    expect(
+      Object.keys(sdk.lastOptions()?.answerTool?.inputSchema['properties'] as object),
+    ).toContain('onTrackReason');
   });
 });

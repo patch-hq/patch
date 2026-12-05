@@ -32,7 +32,6 @@ function row(chatId: string, badge: 'working' | 'done', name = chatId): ChatRow 
     disabled: false,
     lastUpdated: 0,
     lastUserActivity: 0,
-    awaitingPermission: false,
     lastReadSeq: 5,
     preview: null,
     goal: null,
@@ -46,8 +45,6 @@ function row(chatId: string, badge: 'working' | 'done', name = chatId): ChatRow 
     lastSeq: 5,
     jobId: null,
     model: null,
-    rateLimitResumingAt: null,
-    resumeKind: null,
   };
   return badge === 'working'
     ? { ...base, chatStatus: { state: 'running', since: 0 } }

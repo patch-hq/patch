@@ -25,6 +25,7 @@ import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from '../src/in-process-host-link.js';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from '../src/jobs/types.js';
 import { hostConfirms } from './host-answer.js';
+import { turnEnded, turnStarted } from './support/turn-facts.js';
 
 const ACCOUNT_KP: UserKeypair = generateUserKeypair();
 
@@ -462,13 +463,7 @@ describe('jobs E2E [running server]', () => {
       chatId: heldChat,
       folder: '/work',
     } as WireEvent);
-    h.hostLink.emit({
-      type: 'chat.turn_started',
-      chatId: heldChat,
-      turnId: 'held',
-      seq: -1,
-      at: 1,
-    });
+    h.hostLink.emit(turnStarted(heldChat));
     h.hostLink.emit({
       type: 'chat.state',
       chatId: heldChat,
@@ -493,14 +488,7 @@ describe('jobs E2E [running server]', () => {
       lastUpdated: 2,
       permissionMode: 'bypassPermissions',
     } as WireEvent);
-    h.hostLink.emit({
-      type: 'chat.turn_ended',
-      chatId: heldChat,
-      turnId: 'held',
-      seq: -1,
-      at: 3,
-      outcome: 'completed',
-    });
+    h.hostLink.emit(turnEnded(heldChat));
     h.hostLink.emit({
       type: 'chat.state',
       chatId: heldChat,

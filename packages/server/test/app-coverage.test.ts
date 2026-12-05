@@ -6,6 +6,7 @@
 // real-backend construction branch, the patch.call startCall failure path,
 // and the /app SPA mount (wildcard route + root redirect).
 
+import { processLoopLag } from '@patch/wire/loop-lag';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -79,6 +80,24 @@ describe('app.ts — logger option branches', () => {
     try {
       const res = await app.inject({ method: 'GET', url: '/api/healthz' });
       expect(res.statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('reports the event loop’s recent stalls on /api/healthz', async () => {
+    processLoopLag.record(1_500);
+    const app = await build({
+      logger: false,
+      registry: Registry.load(dir),
+      hostLink: new InProcessHostLink(),
+    });
+    try {
+      const body = (await app.inject({ method: 'GET', url: '/api/healthz' })).json();
+      expect(body.loopLag).toMatchObject({ alertMs: 1_000, thresholdMs: 250 });
+      expect(body.loopLag.stalls).toBeGreaterThanOrEqual(1);
+      expect(body.loopLag.maxMs).toBeGreaterThanOrEqual(1_500);
+      expect(body.loopLag.alerts).toBeGreaterThanOrEqual(1);
     } finally {
       await app.close();
     }

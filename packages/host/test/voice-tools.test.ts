@@ -106,6 +106,37 @@ describe('VoiceToolbox', () => {
     expect(set.specs).toEqual([]);
     expect(set.problems[0]).toMatch(/home tools are not available.*connection refused/);
   });
+
+  it('starts a call without a server that has not answered, and announces its tools when it does', async () => {
+    const { state } = setup([config()]);
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((r) => (answer = r));
+    const toolbox = new VoiceToolbox({
+      logger,
+      servers: () => state.servers,
+      groupsOff: () => [],
+      secrets: () => undefined,
+      startWaitMs: 20,
+      connect: async () => {
+        await answered;
+        const [a, b] = InMemoryTransport.createLinkedPair();
+        await state.server.connect(b);
+        const client = new Client({ name: 't', version: '1' });
+        await client.connect(a);
+        return client;
+      },
+    });
+    const changed = vi.fn();
+    toolbox.onToolsChanged(changed);
+    const set = await toolbox.open();
+    expect(set.specs).toEqual([]);
+    expect(set.problems[0]).toMatch(/home has not answered yet/);
+    answer();
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledWith('home'));
+    const later = await toolbox.open();
+    expect(later.specs.map((t) => t.name)).toContain('home__GetState');
+    expect(later.problems).toEqual([]);
+  });
 });
 
 const link = (): VoiceAgentLink => {

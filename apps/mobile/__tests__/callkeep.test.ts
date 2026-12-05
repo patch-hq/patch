@@ -110,6 +110,16 @@ describe('answerCall event', () => {
     expect(useVoiceStore.getState().incomingCall).toBeNull();
   });
 
+  it('ends the ringing call once answered, without taking that end for a decline', () => {
+    const report = vi.spyOn(RNCallKeep, 'reportEndCallWithUUID');
+    ring();
+    const uuid = (RNCallKeep.displayIncomingCall as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
+    __emitCallKeepEvent('answerCall', { callUUID: uuid });
+    expect(report).toHaveBeenCalledWith(uuid, 4);
+    __emitCallKeepEvent('endCall', { callUUID: uuid });
+    expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ response: 'decline' }));
+  });
+
   it('ignores an answerCall for a stale/unknown callUUID', () => {
     __emitCallKeepEvent('answerCall', { callUUID: 'not-the-active-call' });
     expect(send).not.toHaveBeenCalled();

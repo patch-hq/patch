@@ -7,6 +7,7 @@ import { describe, it, expect, vi } from 'vitest';
 import pino from 'pino';
 import {
   parseGoalVerdict,
+  verdictTool,
   makeGoalEvaluator,
   renderGoalTranscript,
   renderAgentStatement,
@@ -30,35 +31,18 @@ const baseInput = {
 };
 
 describe('parseGoalVerdict', () => {
-  it('parses a met verdict', () => {
-    expect(parseGoalVerdict('{"verdict":"met","reason":"Release shipped and tagged"}')).toEqual({
-      verdict: 'met',
-      reason: 'Release shipped and tagged',
-    });
-  });
-
-  it('parses a not_met verdict', () => {
-    expect(parseGoalVerdict('{"verdict":"not_met","reason":"Tests still failing"}')).toEqual({
-      verdict: 'not_met',
-      reason: 'Tests still failing',
-    });
-  });
-
-  it('parses an impossible verdict', () => {
-    expect(
-      parseGoalVerdict('{"verdict":"impossible","reason":"The repo no longer exists"}'),
-    ).toEqual({ verdict: 'impossible', reason: 'The repo no longer exists' });
-  });
-
-  it('tolerates a ```json fenced reply', () => {
-    expect(parseGoalVerdict('```json\n{"verdict":"met","reason":"done"}\n```')).toEqual({
-      verdict: 'met',
-      reason: 'done',
-    });
-  });
+  it.each(['met', 'not_met', 'refused', 'blocked', 'waiting', 'impossible'])(
+    'parses a %s verdict',
+    (verdict) => {
+      expect(parseGoalVerdict({ verdict, reason: 'Because.' })).toEqual({
+        verdict,
+        reason: 'Because.',
+      });
+    },
+  );
 
   it('caps an over-long reason with an ellipsis', () => {
-    const out = parseGoalVerdict(`{"verdict":"not_met","reason":"${'a'.repeat(2500)}"}`);
+    const out = parseGoalVerdict({ verdict: 'not_met', reason: 'a'.repeat(2500) });
     expect(out).not.toBeNull();
     expect((out as { reason: string }).reason.length).toBeLessThanOrEqual(2000);
     expect((out as { reason: string }).reason.endsWith('…')).toBe(true);
@@ -66,32 +50,53 @@ describe('parseGoalVerdict', () => {
 
   it('keeps a multi-sentence reason whole', () => {
     const reason = 'The work was built and checked. '.repeat(15).trim();
-    expect(parseGoalVerdict(JSON.stringify({ verdict: 'met', reason }))?.reason).toBe(reason);
+    expect(parseGoalVerdict({ verdict: 'met', reason })?.reason).toBe(reason);
   });
 
-  it('parses a blocked verdict', () => {
-    expect(parseGoalVerdict('{"verdict":"blocked","reason":"Needs the prod password"}')).toEqual({
-      verdict: 'blocked',
-      reason: 'Needs the prod password',
-    });
-  });
-
-  it('parses a refused verdict', () => {
+  it('carries a check-in on-track answer', () => {
     expect(
-      parseGoalVerdict('{"verdict":"refused","reason":"It declined to run the migration"}'),
-    ).toEqual({ verdict: 'refused', reason: 'It declined to run the migration' });
+      parseGoalVerdict({
+        verdict: 'not_met',
+        reason: 'r',
+        onTrack: 'off_track',
+        onTrackReason: 'going in circles',
+      }),
+    ).toEqual({
+      verdict: 'not_met',
+      reason: 'r',
+      onTrack: 'off_track',
+      onTrackReason: 'going in circles',
+    });
+    expect(parseGoalVerdict({ verdict: 'met', reason: 'r', onTrack: 'maybe' })).toBeNull();
   });
 
-  it('returns null for unparseable JSON', () => {
-    expect(parseGoalVerdict('not json at all')).toBeNull();
-    expect(parseGoalVerdict('')).toBeNull();
-    expect(parseGoalVerdict('   ')).toBeNull();
+  it('returns null for anything that is not a usable call', () => {
+    expect(parseGoalVerdict(undefined)).toBeNull();
+    expect(parseGoalVerdict('met')).toBeNull();
+    expect(parseGoalVerdict({ verdict: 'maybe', reason: 'x' })).toBeNull();
+    expect(parseGoalVerdict({ verdict: 'met' })).toBeNull();
+    expect(parseGoalVerdict({ verdict: 'met', reason: '  ' })).toBeNull();
+  });
+});
+
+describe('verdictTool', () => {
+  it('holds every verdict with its meaning, so no prompt edit can remove them', () => {
+    const tool = verdictTool();
+    const verdict = (
+      tool.inputSchema['properties'] as Record<string, { enum: string[]; description: string }>
+    )['verdict']!;
+    expect(verdict.enum).toEqual(['met', 'not_met', 'refused', 'blocked', 'waiting', 'impossible']);
+    for (const v of verdict.enum) expect(verdict.description).toContain(`"${v}":`);
   });
 
-  it('returns null for an unrecognised verdict or missing reason', () => {
-    expect(parseGoalVerdict('{"verdict":"maybe","reason":"x"}')).toBeNull();
-    expect(parseGoalVerdict('{"verdict":"met"}')).toBeNull();
-    expect(parseGoalVerdict('{"verdict":"met","reason":""}')).toBeNull();
+  it('narrows the verdicts for a second opinion and adds on-track for a check-in', () => {
+    const narrow = verdictTool({ verdicts: ['blocked', 'impossible'] });
+    expect(
+      (narrow.inputSchema['properties'] as Record<string, { enum: string[] }>)['verdict']!.enum,
+    ).toEqual(['blocked', 'impossible']);
+    expect(
+      Object.keys(verdictTool({ checkIn: true }).inputSchema['properties'] as object),
+    ).toContain('onTrack');
   });
 });
 
@@ -137,43 +142,47 @@ describe('renderGoalTranscript', () => {
   });
 });
 
+const TOOL = 'mcp__goaljudge__give_verdict';
+const verdictCall = (args: Record<string, unknown>) => [
+  { type: 'tool_use' as const, tool: { name: TOOL, args, callId: 'v1' } },
+  { type: 'result' as const, sessionId: 's' },
+];
+
 describe('makeGoalEvaluator', () => {
   const okOAuth = (): OAuthCheckResult => ({ ok: true, accessToken: 'tok-123' });
 
-  it('judges on the default model, Sonnet 5.5, when Settings names none', async () => {
+  it('judges on the default model, answers through the verdict tool and may read files', async () => {
     const sdk = createMockSdkBackend();
-    sdk.enqueue([
-      { type: 'assistant', content: '{"verdict":"met","reason":"All good"}' },
-      { type: 'result', sessionId: 'sess-1' },
-    ]);
+    sdk.enqueue(verdictCall({ verdict: 'met', reason: 'All good' }));
     const resolveOAuth = vi.fn(okOAuth);
     const evaluate = makeGoalEvaluator({ sdkBackend: sdk, resolveOAuth, logger: silent });
-    const out = await evaluate(baseInput);
+    const out = await evaluate({ ...baseInput, historyFile: '/tmp/h.txt' });
     expect(out).toEqual({ verdict: 'met', reason: 'All good' });
     expect(resolveOAuth).toHaveBeenCalledWith(GOAL_EVAL_MODEL);
     const opts = sdk.lastOptions();
     expect(opts?.model).toBe(GOAL_EVAL_MODEL);
-    expect(opts?.inferenceProfile).toBe('classifier');
+    expect(opts?.inferenceProfile).toBe('investigator');
+    expect(opts?.answerTool?.name).toBe('give_verdict');
     expect(opts?.permissionMode).toBe('bypassPermissions');
     expect(opts?.oauthAccessToken).toBe('tok-123');
     expect(opts?.cwd).toBe(baseInput.folder);
     expect(opts?.prompt).toContain(baseInput.condition);
     expect(opts?.prompt).toContain(baseInput.transcript);
+    expect(opts?.prompt).toContain('/tmp/h.txt');
+    expect(opts?.prompt).toContain('CHECK BEFORE YOU RULE');
+    expect(opts?.prompt).not.toContain('JSON');
   });
 
-  it('stringency 1 judges from the last reply alone, 2 reads the chat, 3 lets the judge check resources', async () => {
+  it('checks before ruling at every stringency level; the level only changes what it is handed', async () => {
     const run = async (stringency?: 1 | 2 | 3) => {
       const sdk = createMockSdkBackend();
-      sdk.enqueue([
-        { type: 'assistant', content: '{"verdict":"met","reason":"ok"}' },
-        { type: 'result', sessionId: 's' },
-      ]);
+      sdk.enqueue(verdictCall({ verdict: 'met', reason: 'ok' }));
       const evaluate = makeGoalEvaluator({
         sdkBackend: sdk,
         resolveOAuth: okOAuth,
         logger: silent,
         settings: () => ({
-          prompt: 'Judge.',
+          guidance: '',
           model: GOAL_EVAL_MODEL,
           ...(stringency !== undefined ? { stringency } : {}),
         }),
@@ -182,29 +191,22 @@ describe('makeGoalEvaluator', () => {
       return sdk.lastOptions();
     };
     const one = await run(1);
-    expect(one?.inferenceProfile).toBe('classifier');
+    expect(one?.inferenceProfile).toBe('investigator');
+    expect(one?.prompt).toContain('CHECK BEFORE YOU RULE');
     expect(one?.prompt).not.toContain(baseInput.transcript);
     expect(one?.prompt).toContain(baseInput.agentStatement);
-    expect(one?.prompt).toContain('at its word');
     const two = await run(2);
-    expect(two?.inferenceProfile).toBe('classifier');
+    expect(two?.inferenceProfile).toBe('investigator');
     expect(two?.prompt).toContain(baseInput.transcript);
-    expect(two?.prompt).not.toContain('TRUST:');
+    expect(two?.prompt).not.toContain('DEPTH: maximum');
     expect((await run())?.prompt).toBe(two?.prompt);
-    const three = await run(3);
-    expect(three?.inferenceProfile).toBe('investigator');
-    expect(three?.prompt).toContain(baseInput.transcript);
-    expect(three?.prompt).toContain('TRUST: none');
+    expect((await run(3))?.prompt).toContain('DEPTH: maximum');
   });
 
   it('judges a chat on a model endpoint on that model, and any other chat on the judge model', async () => {
     const sdk = createMockSdkBackend();
-    const verdict = [
-      { type: 'assistant' as const, content: '{"verdict":"met","reason":"ok"}' },
-      { type: 'result' as const, sessionId: 's' },
-    ];
-    sdk.enqueue(verdict);
-    sdk.enqueue(verdict);
+    sdk.enqueue(verdictCall({ verdict: 'met', reason: 'ok' }));
+    sdk.enqueue(verdictCall({ verdict: 'met', reason: 'ok' }));
     const resolveOAuth = vi.fn(okOAuth);
     const evaluate = makeGoalEvaluator({ sdkBackend: sdk, resolveOAuth, logger: silent });
     await evaluate({ ...baseInput, chatModel: 'openai/endpoint/ollama/qwen3:8b' });
@@ -216,15 +218,8 @@ describe('makeGoalEvaluator', () => {
 
   it('gives the judge the host-verified background state so a "waiting" claim can be tested', async () => {
     const sdk = createMockSdkBackend();
-    sdk.enqueue([
-      { type: 'assistant', content: '{"verdict":"not_met","reason":"monitor already exited"}' },
-      { type: 'result', sessionId: 'sess-1' },
-    ]);
-    const evaluate = makeGoalEvaluator({
-      sdkBackend: sdk,
-      resolveOAuth: vi.fn(async () => ({ ok: true as const, accessToken: 't' })),
-      logger: silent,
-    });
+    sdk.enqueue(verdictCall({ verdict: 'not_met', reason: 'monitor already exited' }));
+    const evaluate = makeGoalEvaluator({ sdkBackend: sdk, resolveOAuth: okOAuth, logger: silent });
     await evaluate(baseInput);
     const prompt = sdk.lastOptions()?.prompt ?? '';
     expect(prompt).toContain('verified by the host');
@@ -234,10 +229,7 @@ describe('makeGoalEvaluator', () => {
 
   it('gives the judge the user scope and the agent blockers, and says out-of-scope work is not unmet', async () => {
     const sdk = createMockSdkBackend();
-    sdk.enqueue([
-      { type: 'assistant', content: '{"verdict":"met","reason":"in scope done"}' },
-      { type: 'result', sessionId: 'sess-sc' },
-    ]);
+    sdk.enqueue(verdictCall({ verdict: 'met', reason: 'in scope done' }));
     const evaluate = makeGoalEvaluator({ sdkBackend: sdk, resolveOAuth: okOAuth, logger: silent });
     await evaluate(baseInput);
     const prompt = sdk.lastOptions()?.prompt ?? '';
@@ -247,75 +239,103 @@ describe('makeGoalEvaluator', () => {
     expect(prompt).toContain('only the user can clear it');
   });
 
-  it('tells the judge a goal keeps going through questions and offers, and what a refusal is', async () => {
+  it('puts the precedence rules in the fixed core: goal text, then a skill checkpoint, then the push to continue', async () => {
     const sdk = createMockSdkBackend();
-    sdk.enqueue([
-      { type: 'assistant', content: '{"verdict":"not_met","reason":"Go ahead"}' },
-      { type: 'result', sessionId: 'sess-p' },
-    ]);
+    sdk.enqueue(verdictCall({ verdict: 'blocked', reason: 'step 3' }));
     const evaluate = makeGoalEvaluator({ sdkBackend: sdk, resolveOAuth: okOAuth, logger: silent });
     await evaluate(baseInput);
     const prompt = sdk.lastOptions()?.prompt ?? '';
     expect(prompt).toContain('asking whether to go ahead');
-    expect(prompt).toContain('"refused"');
-    expect(prompt).toContain('"blocked"');
-    expect(prompt).toContain('without asking again');
+    expect(prompt).toContain('PRECEDENCE');
+    expect(prompt).toContain("don't stop for confirmations");
+    expect(prompt).toContain('checkpoint in a skill');
+    expect(prompt).toContain('blocked, not not_met');
   });
 
-  it('judges with the prompt and model Settings gives, and still ends with the reply format', async () => {
+  it('adds the guidance Settings gives after the fixed core, never in place of it', async () => {
     const sdk = createMockSdkBackend();
-    sdk.enqueue([
-      { type: 'assistant', content: '{"verdict":"met","reason":"ok"}' },
-      { type: 'result', sessionId: 'sess-s' },
-    ]);
+    sdk.enqueue(verdictCall({ verdict: 'met', reason: 'ok' }));
     const resolveOAuth = vi.fn(okOAuth);
     const evaluate = makeGoalEvaluator({
       sdkBackend: sdk,
       resolveOAuth,
       logger: silent,
-      settings: () => ({ prompt: 'Be very strict about what counts.', model: 'claude-sonnet-5' }),
+      settings: () => ({ guidance: 'Be very strict about what counts.', model: 'claude-sonnet-5' }),
     });
     await evaluate(baseInput);
     expect(resolveOAuth).toHaveBeenCalledWith('claude-sonnet-5');
     const opts = sdk.lastOptions();
     expect(opts?.model).toBe('claude-sonnet-5');
     expect(opts?.prompt).toContain('Be very strict about what counts.');
-    expect(opts?.prompt).not.toContain('standing instruction'); // the default text is replaced
-    expect(opts?.prompt).toContain(baseInput.condition);
-    expect(opts?.prompt).toContain(baseInput.transcript);
-    expect(opts?.prompt?.trimEnd().endsWith('No prose outside the JSON.')).toBe(true);
+    expect(opts?.prompt).toContain('standing instruction');
+    expect(opts?.prompt?.indexOf('standing instruction')).toBeLessThan(
+      opts?.prompt?.indexOf('Be very strict') ?? 0,
+    );
+  });
+
+  it('adds nothing when the guidance is empty', async () => {
+    const sdk = createMockSdkBackend();
+    sdk.enqueue(verdictCall({ verdict: 'met', reason: 'ok' }));
+    const evaluate = makeGoalEvaluator({
+      sdkBackend: sdk,
+      resolveOAuth: okOAuth,
+      logger: silent,
+      settings: () => ({ guidance: '  ', model: GOAL_EVAL_MODEL }),
+    });
+    await evaluate(baseInput);
+    expect(sdk.lastOptions()?.prompt).not.toContain('EXTRA GUIDANCE');
   });
 
   it('judges a chat on the model Settings names, whichever provider the chat runs on', async () => {
     const sdk = createMockSdkBackend();
-    sdk.enqueue([
-      { type: 'assistant', content: '{"verdict":"met","reason":"ok"}' },
-      { type: 'result', sessionId: 'sess-c' },
-    ]);
+    sdk.enqueue(verdictCall({ verdict: 'met', reason: 'ok' }));
     const resolveOAuth = vi.fn(okOAuth);
     const evaluate = makeGoalEvaluator({
       sdkBackend: sdk,
       resolveOAuth,
       logger: silent,
-      settings: () => ({ prompt: 'x', model: 'openai/gpt-5-codex' }),
+      settings: () => ({ guidance: '', model: 'openai/gpt-5-codex' }),
     });
     await evaluate(baseInput);
     expect(resolveOAuth).toHaveBeenCalledWith('openai/gpt-5-codex');
     expect(sdk.lastOptions()?.model).toBe('openai/gpt-5-codex');
   });
 
-  it('falls back to assembled delta text when no final assistant message arrives', async () => {
+  it('puts the appeal, its evidence and the ruling it disputes in front of the judge', async () => {
     const sdk = createMockSdkBackend();
-    sdk.enqueue([
-      { type: 'assistant_delta', content: '{"verdict":"impossible",' },
-      { type: 'assistant_delta', content: '"reason":"no longer possible"}' },
-      { type: 'result', sessionId: 'sess-3' },
-    ]);
+    sdk.enqueue(
+      verdictCall({ verdict: 'blocked', reason: 'Step 3 says to confirm; it is in the history' }),
+    );
     const evaluate = makeGoalEvaluator({ sdkBackend: sdk, resolveOAuth: okOAuth, logger: silent });
-    expect(await evaluate(baseInput)).toEqual({
-      verdict: 'impossible',
-      reason: 'no longer possible',
+    const out = await evaluate({
+      ...baseInput,
+      appeal: {
+        verdict: 'blocked',
+        argument: 'The skill says to stop and confirm',
+        evidence: [
+          { kind: 'skill_step', where: 'new-feature step 3', quote: 'confirm with the user' },
+        ],
+        previous: { verdict: 'not_met', reason: 'Go ahead' },
+      },
     });
+    expect(out?.verdict).toBe('blocked');
+    const prompt = sdk.lastOptions()?.prompt ?? '';
+    expect(prompt).toContain('disputes the latest ruling');
+    expect(prompt).toContain('not_met — Go ahead');
+    expect(prompt).toContain('new-feature step 3');
+    expect(prompt).toContain('confirm with the user');
+    expect(prompt).toContain('PRECEDENCE');
+  });
+
+  it('offers only blocked and impossible for the second opinion on an impossible ruling', async () => {
+    const sdk = createMockSdkBackend();
+    sdk.enqueue(verdictCall({ verdict: 'blocked', reason: 'needs the password' }));
+    const evaluate = makeGoalEvaluator({ sdkBackend: sdk, resolveOAuth: okOAuth, logger: silent });
+    await evaluate({ ...baseInput, reviewImpossible: { reason: 'no access' } });
+    const props = sdk.lastOptions()?.answerTool?.inputSchema['properties'] as {
+      verdict: { enum: string[] };
+    };
+    expect(props.verdict.enum).toEqual(['blocked', 'impossible']);
   });
 
   it('returns null when no credential is available (no SDK call)', async () => {
@@ -330,12 +350,19 @@ describe('makeGoalEvaluator', () => {
     expect(runSpy).not.toHaveBeenCalled();
   });
 
-  it('returns null when the model reply is not the documented JSON shape', async () => {
+  it('returns null when the judge ends without calling the verdict tool', async () => {
     const sdk = createMockSdkBackend();
     sdk.enqueue([
       { type: 'assistant', content: 'I think it is probably done.' },
       { type: 'result', sessionId: 'sess-4' },
     ]);
+    const evaluate = makeGoalEvaluator({ sdkBackend: sdk, resolveOAuth: okOAuth, logger: silent });
+    expect(await evaluate(baseInput)).toBeNull();
+  });
+
+  it('returns null when the verdict call is not usable', async () => {
+    const sdk = createMockSdkBackend();
+    sdk.enqueue(verdictCall({ verdict: 'maybe', reason: 'x' }));
     const evaluate = makeGoalEvaluator({ sdkBackend: sdk, resolveOAuth: okOAuth, logger: silent });
     expect(await evaluate(baseInput)).toBeNull();
   });

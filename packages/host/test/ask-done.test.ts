@@ -75,6 +75,7 @@ describe('resolveAsk', () => {
         chatId,
         message:
           'The user says they have done this: plug the drive in. Check it has taken effect, then continue.',
+        origin: 'machine',
       }),
     );
     const st = daemon.chatState.get(chatId)!;
@@ -89,7 +90,11 @@ describe('resolveAsk', () => {
     const send = vi.spyOn(daemon, 'sendInput');
     await daemon.resolveAsk(chatId, 'user', true);
     expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({ chatId, message: 'Rejected: plug the drive in' }),
+      expect.objectContaining({
+        chatId,
+        message: 'Rejected: plug the drive in',
+        origin: 'machine',
+      }),
     );
     release();
     daemon.shutdown();

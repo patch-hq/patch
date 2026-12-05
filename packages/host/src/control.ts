@@ -48,6 +48,7 @@ import type {
   HostBackend,
   WireEvent,
 } from '@patch/wire';
+import { processLoopLag } from '@patch/wire/loop-lag';
 import {
   ChatNotFoundError,
   FolderNotFoundError,
@@ -572,17 +573,19 @@ const GoalFinishBody = z
   })
   .strict();
 
-// patch_goal_needs_you: the agent's list of things only the user can do, for the judge to validate.
-const GoalNeedsYouBody = z
+// patch_goal_appeal: the agent disputes the latest goal ruling; the judge checks the evidence and answers.
+const GoalAppealBody = z
   .object({
     chatId: z.string().min(1),
-    items: z
+    verdict: z.enum(['met', 'blocked', 'waiting', 'impossible']),
+    argument: z.string().min(1),
+    evidence: z
       .array(
         z
           .object({
-            kind: z.enum(['decision', 'action']),
-            what: z.string().min(1),
-            evidence: z.string().min(1),
+            kind: z.enum(['skill_step', 'user_message', 'file', 'tool_result']),
+            where: z.string().min(1),
+            quote: z.string().min(1).optional(),
           })
           .strict(),
       )
@@ -622,6 +625,7 @@ const BrowserOpenBody = z
 const BrowserHandoffBody = z
   .object({
     chatId: z.string().min(1),
+    branchId: z.string().min(1).optional(),
     tabId: z.string().min(1),
     reason: z.string().min(1),
     callbackPort: z.number().int().min(1).max(65535).optional(),
@@ -1237,7 +1241,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   }
 
   app.get('/healthz', async (): Promise<HealthzResponse> => {
-    return { ok: true, version: VERSION, gitSha: GIT_SHA };
+    return { ok: true, version: VERSION, gitSha: GIT_SHA, loopLag: processLoopLag.summary() };
   });
 
   function checkAuth(req: FastifyRequest): { ok: true } | { ok: false; reason: string } {
@@ -1420,6 +1424,18 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     if (!state) return reply.code(404).send({ error: 'not found' });
     const resumed = opts.daemon.resumeRateLimitedNow(state.chatId);
     return { ok: true, resumed };
+  });
+
+  // POST /chats/:id/continue-turn — Continue a cut-off turn (spec/12 § Continue),
+  // the same request a surface's button sends. `continued: false` means the
+  // chat was not interrupted or failed.
+  app.post<{ Params: { id: string } }>('/chats/:id/continue-turn', async (req, reply) => {
+    const auth = checkAuth(req);
+    if (!auth.ok) return reply.code(401).send({ error: auth.reason });
+    if (!opts.daemon) return reply.code(503).send({ error: 'host not initialised' });
+    const state = opts.daemon.chatState.resolve(req.params.id);
+    if (!state) return reply.code(404).send({ error: 'not found' });
+    return { ok: true, continued: await opts.daemon.continueChat(state.chatId) };
   });
 
   // POST /chats/:id/archive — archive/unarchive a chat over the local UDS.
@@ -2631,19 +2647,19 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     }
   });
 
-  // patch_goal_needs_you — the agent says it is blocked on the user; the judge
-  // validates the claim and the goal moves to Needs you, or it is sent back.
-  app.post('/internal/goal/needs-you', async (req, reply) => {
+  // patch_goal_appeal — the agent disputes the latest ruling on its goal; the
+  // judge checks the evidence itself and accepts or rejects with a reason.
+  app.post('/internal/goal/appeal', async (req, reply) => {
     const start = Date.now();
     if (require503(reply)) return;
-    const parsed = GoalNeedsYouBody.safeParse(req.body);
+    const parsed = GoalAppealBody.safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
     }
-    const { chatId, items } = parsed.data;
-    const tool = 'patch_goal_needs_you';
+    const { chatId, verdict, argument, evidence } = parsed.data;
+    const tool = 'patch_goal_appeal';
     try {
-      const out = await opts.daemon!.claimGoalNeedsYou(chatId, items);
+      const out = await opts.daemon!.appealGoalRuling(chatId, { verdict, argument, evidence });
       toolLog({ tool, callerChatId: chatId, durationMs: Date.now() - start, ok: true });
       return { ok: out.accepted, ...out };
     } catch (err) {
@@ -2857,12 +2873,21 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
             message: 'share cannot be combined with callbackPort or timeoutSeconds',
           });
         }
-        const shared = await opts.daemon!.browserShare(rest);
+        const { branchId: _branch, ...sharing } = rest;
+        const shared = await opts.daemon!.browserShare(sharing);
         return { ok: true, ...shared };
       }
+      // The agent's tool call is this request: when its connection goes (the MCP
+      // child died, the turn was stopped) nobody is waiting for the answer, so
+      // the hand-off is cancelled rather than left open for the user.
+      const gone = new AbortController();
+      reply.raw.on('close', () => {
+        if (!reply.raw.writableEnded) gone.abort();
+      });
       const result = await opts.daemon!.browserHandoff({
         ...rest,
         ...(timeoutSeconds !== undefined ? { timeoutMs: timeoutSeconds * 1000 } : {}),
+        signal: gone.signal,
       });
       return { ok: true, ...result };
     } catch (err) {

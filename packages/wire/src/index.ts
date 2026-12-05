@@ -3,15 +3,18 @@
 // See spec/03-wire-protocol.md for the full event catalogue.
 // Per spec/18-tech-stack.md: pure TS, zero runtime deps beyond zod.
 
+import type { LoopLagSummary } from './loop-lag.js';
+export type { LoopLagSummary } from './loop-lag.js';
+
 /**
- * The protocol hosts and the server speak to each other. Version 2: a numbered,
+ * The protocol hosts and the server speak to each other. Version 3: hosts send each chat's status facts whole (`host.chat_facts`). Version 2: a numbered,
  * persisted inbox per host (`host.inbox`), the outbox as the only transcript
  * path, and no per-feature flags in `auth.ok`. A peer below the minimum is told
  * to update and dropped; nothing older is spoken.
  */
-export const WIRE_PROTOCOL_VERSION = 2;
-export const MIN_HOST_PROTOCOL = 2;
-export const MIN_SERVER_PROTOCOL = 2;
+export const WIRE_PROTOCOL_VERSION = 3;
+export const MIN_HOST_PROTOCOL = 3;
+export const MIN_SERVER_PROTOCOL = 3;
 
 // Server healthz response — kept here because it's the one shape every
 // surface needs even before WS auth, and putting it next to the wire types
@@ -20,6 +23,12 @@ export interface HealthzResponse {
   ok: true;
   version: string;
   gitSha: string;
+  /**
+   * The process's event-loop stalls over the last `windowMs` (spec/07 § A
+   * dropped call comes back). A stalled loop answers nothing, so a high
+   * `maxMs` is why calls start late and links drop.
+   */
+  loopLag: LoopLagSummary;
 }
 
 // ---------------------------------------------------------------------------
@@ -169,6 +178,7 @@ export interface VersionReport {
 }
 
 export * from './agent-return.js';
+export * from './system-message-summary.js';
 export * from './chat-send.js';
 export * from './delay.js';
 export * from './events.js';
@@ -204,6 +214,7 @@ export * from './bedrock.js';
 export * from './codec.js';
 export * from './host-health.js';
 export * from './chat-status-label.js';
+export * from './turn-states.js';
 export * from './codepoints.js';
 export * from './cron-tz.js';
 // The account's time zone, the one every agent-facing time is told in (spec/07 § Times).

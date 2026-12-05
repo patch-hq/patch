@@ -346,7 +346,7 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
       sendOutboxEntry(opts.outbox.append(event), event);
       return;
     }
-    rawSend(factsOnly(event));
+    rawSend(event);
   }
 
   /** After `auth.ok`: everything the server has not acknowledged, in order. */
@@ -645,9 +645,9 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
       // `online` stays true until the socket's `close` event, but a socket that
       // is already closing no longer writes: buffer for the reconnect.
       if (open) {
-        rawSend(factsOnly(event));
+        rawSend(event);
       } else {
-        buffer.push(factsOnly(event));
+        buffer.push(event);
       }
     },
     isOnline(): boolean {
@@ -689,7 +689,7 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
         buffer.push({
           type: 'chat.state',
           chatId,
-          queuedTurns: i,
+          lastUpdated: i,
         } as WireEvent);
       }
       return buffer.size();
@@ -730,17 +730,4 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
       }
     },
   };
-}
-
-/**
- * A `chat.state` as the server takes it (spec/12 § Chat status): the facts only.
- * The server decides each chat's status, so a host sends no `activity` and no
- * `lastError`.
- */
-function factsOnly(event: WireEvent): WireEvent {
-  if (event.type !== 'chat.state') return event;
-  const { activity: _activity, lastError: _lastError, ...facts } = event;
-  void _activity;
-  void _lastError;
-  return facts as WireEvent;
 }

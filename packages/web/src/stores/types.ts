@@ -7,7 +7,6 @@
 import { isHostAwayStatus } from '@patch/wire';
 import type {
   ChatContextUsage,
-  ChatStateEvent,
   ChatStatus,
   EffortLevel,
   FinishedGoal,
@@ -56,8 +55,6 @@ export interface ChatRow {
    */
   continuedFrom?: string;
   continuedIn?: string;
-  /** Set when this chat is awaiting a permission decision. */
-  awaitingPermission: boolean;
   /**
    * Local-only: the highest per-chat `seq` the user had seen the last time they
    * opened this chat. Drives unread vs read. We track read state by SEQ, not by
@@ -213,47 +210,8 @@ export interface ChatRow {
    * beyond the picker reading "Default".
    */
   effort: EffortLevel | null;
-  /**
-   * ms-epoch when this chat's rate-limit auto-resume is scheduled, or `null`
-   * when no retry is pending. Surfaced by the host when `autoResumeRateLimit`
-   * is on and a turn was blocked by a usage/rate-limit error. Shown above the
-   * composer as "paused — resuming at HH:MM".
-   */
-  rateLimitResumingAt: number | null;
-  /**
-   * Distinguishes the pause reason when `rateLimitResumingAt` is set:
-   * `'rate_limit'` for a 429/usage-limit block (shows "Usage limit — paused");
-   * `'overloaded'` for a transient 529 (shows "Server busy — paused"). `null`
-   * when no resume is pending. Optional for back-compat with older hosts.
-   */
-  resumeKind: 'rate_limit' | 'overloaded' | null;
   /** Since when the turn has been held for its host to wake fully; `null` when not held. */
   waitingForWakeSince?: number | null;
-  /**
-   * Why the chat is blocked, in figures — which account, which pool, how full,
-   * when it clears. `null` when it is not blocked.
-   *
-   * Carried separately from the provider's sentence on purpose. "You've hit
-   * your monthly spend limit · your session limit resets 9:40am (UTC)" names
-   * two different limits, states a time in a zone the reader is not in, and
-   * says nothing about which of several accounts it is talking about — and it
-   * was the only thing a surface had to show.
-   *
-   * Optional rather than required so the two dozen existing row fixtures do not
-   * all have to declare a field they say nothing about; `emptyRow` sets it, so
-   * every row the app actually builds carries it.
-   */
-  limitBlock?: ChatStateEvent['limitBlock'] | null;
-  /**
-   * What releases the pause (`chat.state.limitNext`, spec/12 § A usage or rate
-   * limit): the host by itself, the user choosing a provider, or the user
-   * pressing Continue. `null` when nothing is paused.
-   */
-  limitNext?: ChatStateEvent['limitNext'] | null;
-  /** Credit is back for a chat that stopped for it; the card offers Continue. */
-  creditReturned?: boolean;
-  /** Why the chat's last turn failed (`chat.state` while errored); `null` otherwise. */
-  lastError?: ChatStateEvent['lastError'] | null;
   /**
    * The account the chat's latest turn ran on (`chat.state`, spec/10 § Backend
    * credentials). Null until a turn has run on the host holding the chat.
@@ -372,19 +330,6 @@ export function statusOf(row: { chatStatus?: { state: string } } | undefined): s
 /** The server says a turn is in flight on this chat. */
 export function isRunning(row: { chatStatus?: { state: string } } | undefined): boolean {
   return statusOf(row) === 'running';
-}
-
-/**
- * Whether the Stop control belongs on the composer. A chat parked only on the
- * agent's own question is waiting for the user, not working, so there is
- * nothing to stop; an approval (a turn paused mid-work) still can be stopped.
- */
-export function isStoppable(row: Pick<ChatRow, 'chatStatus' | 'pendingPermissions'>): boolean {
-  const state = statusOf(row);
-  if (state === 'running') return true;
-  if (state !== 'waiting_for_user') return false;
-  const pending = row.pendingPermissions;
-  return pending.length > 0 && pending.some((p) => p.tool !== 'AskUserQuestion');
 }
 
 /**

@@ -16,6 +16,7 @@
 // reaches for another engine.
 
 import type { TtsBackendId, TtsVoice } from '@patch/wire';
+import { withoutSymbols } from './speechText.js';
 
 export interface TtsChunk {
   /** PCM16 mono @ 24 kHz. */
@@ -87,8 +88,18 @@ export function createTtsRouter(
 ): TtsSpeaker {
   const active = (): TtsBackend => backends[choice()];
   return {
-    synthesize: (text, voice, opts) => active().synthesize(text, voice ?? voiceFor(choice()), opts),
-    openReply: (voice, opts) => active().openReply(voice ?? voiceFor(choice()), opts),
+    synthesize: (text, voice, opts) =>
+      active().synthesize(withoutSymbols(text), voice ?? voiceFor(choice()), opts),
+    openReply: (voice, opts) => {
+      const reply = active().openReply(voice ?? voiceFor(choice()), opts);
+      // Every engine is spoken through here: no emoji or symbol reaches any of them.
+      return Object.assign(Object.create(reply) as TtsReply, {
+        say: (sentence: string) => reply.say(withoutSymbols(sentence)),
+        end: () => reply.end(),
+        cancel: () => reply.cancel(),
+        audio: reply.audio,
+      });
+    },
     isReady: () => active().isReady(),
     close: async () => {
       await Promise.all(Object.values(backends).map((b) => b.close()));

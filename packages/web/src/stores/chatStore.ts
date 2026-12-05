@@ -19,13 +19,15 @@ import type {
   MessageCompaction,
   PendingWake,
   PermissionMode,
+  QueueDelivery,
   ReminderEvery,
   StatusKind,
   SystemContextItem,
   TodoItem,
+  TurnEndCause,
   WireEvent,
 } from '@patch/wire';
-import { headCodePoints, isHostGoneState, isTransientChatError } from '@patch/wire';
+import { headCodePoints, isHostGoneState, isTransientChatError, turnEndLine } from '@patch/wire';
 import {
   deriveBadge,
   statusOf,
@@ -145,6 +147,21 @@ interface ChatState {
   /** Per-chat event timeline for the main panel. */
   timelines: Record<string, ChatEventEntry[]>;
   /**
+   * spec/14 § Running-turn controls — where each stopped or interrupted turn
+   * ended, by `turnId`, so its line stays at that point of the transcript as
+   * later turns follow. The cause comes from the server (`chat.stopped`,
+   * `chatStatus.lastEnd`); nothing here works one out.
+   */
+  turnEnds: Record<string, TurnEndMark[]>;
+  /** The latest queue control the server refused (`chat.queue_refused`); the route says why. `nonce` makes a repeat a new event. */
+  queueRefusal: {
+    chatId: string;
+    localId: string;
+    action: 'unqueue' | 'promote' | 'edit';
+    reason: 'delivered' | 'unknown';
+    nonce: number;
+  } | null;
+  /**
    * spec/14 § Tool runs — each chat's AI summaries of its closed tool runs,
    * keyed by the run's FIRST call id. Not timeline entries: a summary labels
    * the collapsed run whose calls it names, and a row of its own would split
@@ -199,7 +216,6 @@ interface ChatState {
     rows: Array<
       Omit<
         ChatRow,
-        | 'awaitingPermission'
         | 'lastReadSeq'
         | 'preview'
         | 'goal'
@@ -221,8 +237,6 @@ interface ChatState {
         | 'jobId'
         | 'model'
         | 'effort'
-        | 'rateLimitResumingAt'
-        | 'resumeKind'
         | 'lastUserActivity'
         | 'createdAt'
       > & {
@@ -255,8 +269,6 @@ interface ChatState {
         model?: string | null;
         // Same reason as model: omitting it preserves the known effort.
         effort?: EffortLevel | null;
-        rateLimitResumingAt?: number | null;
-        resumeKind?: 'rate_limit' | 'overloaded' | null;
         // Optional: an older server predates the field. Store-side merge falls
         // back to the existing value, then to `lastUpdated` (spec/14 § Sidebar
         // ordering).
@@ -290,7 +302,6 @@ interface ChatState {
     rows: Array<
       Omit<
         ChatRow,
-        | 'awaitingPermission'
         | 'lastReadSeq'
         | 'preview'
         | 'goal'
@@ -312,8 +323,6 @@ interface ChatState {
         | 'jobId'
         | 'model'
         | 'effort'
-        | 'rateLimitResumingAt'
-        | 'resumeKind'
         | 'lastUserActivity'
         | 'createdAt'
       > & {
@@ -348,8 +357,6 @@ interface ChatState {
         model?: string | null;
         // Same reason: omitting it preserves the known effort.
         effort?: EffortLevel | null;
-        rateLimitResumingAt?: number | null;
-        resumeKind?: 'rate_limit' | 'overloaded' | null;
         // Optional: an older server predates the field. Store-side merge falls
         // back to the existing value, then to `lastUpdated` (spec/14 § Sidebar
         // ordering).
@@ -363,8 +370,7 @@ interface ChatState {
   /**
    * Locally resolve a pending permission once the user has answered (the WS
    * `chat.permission_response` is fired separately by the component). Clears
-   * the request from the row's pending list, marks the timeline card resolved,
-   * and drops `awaitingPermission` when nothing is left outstanding.
+   * the request from the row's pending list and marks the timeline card resolved.
    *
    * `answers` is only ever supplied for an `AskUserQuestion`, and is stored on
    * the resolved entry as `permissionAnswers` so the card can still show what
@@ -459,12 +465,6 @@ interface ChatState {
    */
   ensureChat(chatId: string, folder: string): void;
   /**
-   * Optimistically drop a still-queued message when the user removes it (the
-   * component also fires `chat.unqueue_request`). The host's `chat.dequeued`
-   * echo then no-ops. spec/04 ## Message queueing.
-   */
-  removeQueued(chatId: string, localId: string): void;
-  /**
    * spec/12 § Guaranteed input delivery — delivery state machine for an
    * optimistic outgoing user turn, keyed by `localId`:
    *   - `clearDelivery` — observed as delivered (ack / queued / running / reply
@@ -537,6 +537,11 @@ interface ChatState {
    */
   historyMore: Record<string, boolean>;
   setHistoryMore(chatId: string, more: boolean): void;
+  /** Turn ends a history page states, each drawn after the entry at its `seq`; ones already held are kept. */
+  noteHistoryTurnEnds(
+    chatId: string,
+    ends: ReadonlyArray<{ turnId: string; cause: TurnEndCause; seq: number }>,
+  ): void;
   /** An older page is on its way for this chat. */
   historyLoadingEarlier: Record<string, true>;
   setHistoryLoadingEarlier(chatId: string, on: boolean): void;
@@ -788,6 +793,12 @@ export interface ChatEventEntry {
    */
   voice?: boolean;
   /**
+   * A voice reply's words not yet said: still to be spoken as the call plays
+   * it, or never spoken after the user cut in. `content` is what was heard;
+   * this follows it, greyed (spec/14 § Messages). Display only.
+   */
+  unspoken?: string;
+  /**
    * spec/20-hooks.md § On the user's message — the `advise` outcome(s) a
    * `POST /api/hooks/check` returned for this SENT message, attached via
    * `patchLocalMessage` right after send. Client-local, this surface's own
@@ -824,6 +835,8 @@ export interface ChatEventEntry {
   queued?: boolean;
   /** On a queued turn: it needs a run of its own, so it waits for the running turn to end rather than a tool boundary. */
   queuedOwnTurn?: boolean;
+  /** On a queued turn: when the server will put it in, as it last said (spec/04 § Message queueing). Absent from an older server. */
+  delivery?: QueueDelivery;
   /**
    * This user message reached the agent at a tool boundary of the turn that was
    * already running (spec/04 § Message delivery). `midTurnStep` is how many tool
@@ -912,27 +925,6 @@ export interface ChatEventEntry {
    */
   turnFailedSeq?: number;
   /**
-   * spec/14 § Running-turn controls — this turn was interrupted by a NEWER
-   * message being promoted ahead of it (`chat.stopped` fired while the chat's
-   * `activity` is still `running` — the drain never went idle in between). The
-   * agent DID see this turn; the promoted turn's run is what resumed the same
-   * session, so there is nothing to retry and re-sending would duplicate it.
-   * Rendered as a muted "Interrupted by a newer message." with no action.
-   */
-  turnInterrupted?: boolean;
-  /**
-   * spec/14 § Running-turn controls — this turn was interrupted by the user
-   * pressing Stop / `Esc` / `patch chats stop` with nothing queued behind it
-   * (`chat.stopped` fired while the chat's `activity` had already settled
-   * `idle`). The agent saw it and started on it, so "Continue" sends a fresh
-   * nudge turn rather than re-submitting this message's text, which would
-   * duplicate what the agent already has in context.
-   *
-   * NOT an error: a stop is something the user asked for, so it renders muted
-   * rather than in the danger colour.
-   */
-  turnStopped?: boolean;
-  /**
    * Composer attachments carried by a user turn (spec/14 § Composer). Refs
    * only; the renderer builds each inline URL from the chatId + id
    * (`/api/chats/:chatId/attachment/:id`). Set on the optimistic outgoing echo
@@ -1011,7 +1003,6 @@ function emptyRow(chatId: string, folder: string): ChatRow {
     disabled: false,
     lastUpdated: 0,
     lastUserActivity: 0,
-    awaitingPermission: false,
     // -1 = nothing read yet, so a hydrated-but-never-opened chat reads as
     // unread (real stream seqs are >= 0). A visit advances this to the row's
     // current `lastSeq` (see markRead).
@@ -1048,13 +1039,6 @@ function emptyRow(chatId: string, folder: string): ChatRow {
     // until then, and also correct forever for a chat with no override or one
     // on the Codex backend.
     effort: null,
-    // `null` until a rate-limit auto-resume is scheduled; cleared when it fires
-    // or is cancelled (host's `rateLimitResumingAt` field in `chat.state`).
-    rateLimitResumingAt: null,
-    resumeKind: null,
-    limitBlock: null,
-    limitNext: null,
-    creditReturned: false,
     // Nobody has counted this chat's background work yet. `null` is unknown,
     // not zero — the sidebar draws no background state until a host that
     // tracks them reports a number (spec/02 § Background task completions).
@@ -1120,6 +1104,13 @@ function stepsInCurrentTurn(
 /** Chats whose last failure the host reported it is retrying (outlives one applyEvent). */
 const retryingChats = new Set<string>();
 
+/** How one turn ended and where in the transcript (`anchor`: the entry it follows; null: an empty transcript). */
+export interface TurnEndMark {
+  turnId: string;
+  cause: TurnEndCause;
+  anchor: { seq: number; localId?: string } | null;
+}
+
 export const useChatStore = create<ChatState>((set, get) => ({
   chats: {},
   hydrated: false,
@@ -1132,6 +1123,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   activeChatId: null,
   openKebabFor: null,
   timelines: {},
+  turnEnds: {},
+  queueRefusal: null,
   toolRunSummaries: {},
   voiceHandoffs: {},
   delegateUpdates: {},
@@ -1223,16 +1216,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const model = r.model !== undefined ? r.model : (existing?.model ?? null);
       // See `hydrate`/`mergeChats` above: same rule for the effort override.
       const effort = r.effort !== undefined ? r.effort : (existing?.effort ?? null);
-      // rateLimitResumingAt can clear (timer fired) — `null` is meaningful.
-      const rateLimitResumingAt =
-        r.rateLimitResumingAt !== undefined
-          ? r.rateLimitResumingAt
-          : (existing?.rateLimitResumingAt ?? null);
-      const resumeKind = r.resumeKind !== undefined ? r.resumeKind : (existing?.resumeKind ?? null);
-      // Same rule as rateLimitResumingAt above: an explicit `null` CLEARS the
-      // block (the pause ended), an absent field preserves what is known — a
-      // host that predates the field must not blank it on every state frame.
-      const limitBlock = r.limitBlock !== undefined ? r.limitBlock : (existing?.limitBlock ?? null);
       // A status CAN clear (the user answered, the chat moved on), so `null` is
       // meaningful — only keep the known value when the field is OMITTED.
       const statusSummary =
@@ -1293,9 +1276,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           jobId,
           model,
           effort,
-          rateLimitResumingAt,
-          resumeKind,
-          limitBlock,
           statusSummary,
           statusKind,
           statusDeclared,
@@ -1334,9 +1314,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           jobId,
           model,
           effort,
-          rateLimitResumingAt,
-          resumeKind,
-          limitBlock,
           statusSummary,
           statusKind,
           statusDeclared,
@@ -1418,13 +1395,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const model = r.model !== undefined ? r.model : (existing?.model ?? null);
       // See `hydrate` above.
       const effort = r.effort !== undefined ? r.effort : (existing?.effort ?? null);
-      const rateLimitResumingAt =
-        r.rateLimitResumingAt !== undefined
-          ? r.rateLimitResumingAt
-          : (existing?.rateLimitResumingAt ?? null);
-      const resumeKind = r.resumeKind !== undefined ? r.resumeKind : (existing?.resumeKind ?? null);
-      // See `hydrate` above: an explicit null clears, an absent field preserves.
-      const limitBlock = r.limitBlock !== undefined ? r.limitBlock : (existing?.limitBlock ?? null);
       // A status CAN clear (the user answered, the chat moved on), so `null` is
       // meaningful — only keep the known value when the field is OMITTED.
       const statusSummary =
@@ -1476,9 +1446,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           jobId,
           model,
           effort,
-          rateLimitResumingAt,
-          resumeKind,
-          limitBlock,
           statusSummary,
           statusKind,
           statusDeclared,
@@ -1514,9 +1481,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           jobId,
           model,
           effort,
-          rateLimitResumingAt,
-          resumeKind,
-          limitBlock,
           statusSummary,
           statusKind,
           statusDeclared,
@@ -1550,6 +1514,27 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // spec/04 § Branching — reassigned only by `chat.branches`, so an ordinary
     // event hands zustand the SAME container and never invalidates a subscriber.
     let branchGraphs = state.branchGraphs;
+    // Reassigned only by a turn end / queue refusal, for the same reason.
+    let turnEnds = state.turnEnds;
+    let queueRefusal = state.queueRefusal;
+    // Note how a turn ended, once per `turnId`, anchored to the transcript as it
+    // stands (the last settled entry). Replays and re-sent statuses add nothing.
+    const noteTurnEnd = (chatId: string, turnId: string, cause: TurnEndCause): void => {
+      if (turnEndLine(cause) === null) return;
+      if (turnEnds[chatId]?.some((m) => m.turnId === turnId)) return;
+      const tl = timelines[chatId] ?? [];
+      let anchor: TurnEndMark['anchor'] = null;
+      for (let i = tl.length - 1; i >= 0; i--) {
+        const e = tl[i]!;
+        if (e.queued) continue;
+        anchor = { seq: e.seq, ...(e.localId !== undefined ? { localId: e.localId } : {}) };
+        break;
+      }
+      turnEnds = {
+        ...turnEnds,
+        [chatId]: [...(turnEnds[chatId] ?? []), { turnId, cause, anchor }],
+      };
+    };
     // Reassigned only by a side-thread-tagged `chat.permission_request`, for
     // the same reason.
     let sideThreadPermissions = state.sideThreadPermissions;
@@ -1749,8 +1734,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
         turnFailed: false,
         turnErrorMessage: undefined,
         turnFailedSeq: undefined,
-        turnInterrupted: false,
-        turnStopped: false,
         deliveryPending: false,
         deliveryFailed: false,
         ...(systemContext && systemContext.length > 0
@@ -1960,40 +1943,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
             ...((event.continuedIn ?? row.continuedIn) !== undefined
               ? { continuedIn: event.continuedIn ?? row.continuedIn }
               : {}),
-            awaitingPermission: state === 'waiting_for_user',
-            // Rate-limit auto-resume timestamp — null when no retry is pending,
-            // set when the host schedules one, cleared when it fires. Null is
-            // meaningful so only keep the existing value when OMITTED (undefined).
-            rateLimitResumingAt:
-              event.rateLimitResumingAt !== undefined
-                ? event.rateLimitResumingAt
-                : row.rateLimitResumingAt,
-            // Resume kind (rate_limit vs overloaded) — cleared alongside
-            // rateLimitResumingAt. Absent on payloads from older hosts.
-            resumeKind: event.resumeKind !== undefined ? event.resumeKind : row.resumeKind,
             waitingForWakeSince:
               event.waitingForWakeSince !== undefined
                 ? event.waitingForWakeSince
                 : (row.waitingForWakeSince ?? null),
-            // The figures behind the pause — which account, which pool, how
-            // full, when it clears. Same absent/null rule as the two above.
-            limitBlock:
-              event.limitBlock !== undefined ? event.limitBlock : (row.limitBlock ?? null),
-            // What releases the pause, and whether credit has come back. Same
-            // absent/null rule: an older host never sends them.
-            limitNext: event.limitNext !== undefined ? event.limitNext : (row.limitNext ?? null),
-            creditReturned:
-              event.creditReturned !== undefined
-                ? event.creditReturned
-                : (row.creditReturned ?? false),
-            // Why the chat failed, for the failed badge's tooltip, as the server
-            // sent it. Only meaningful while the server says it failed.
-            lastError:
-              state !== 'failed' && state !== 'waiting_for_sign_in'
-                ? null
-                : event.lastError !== undefined
-                  ? event.lastError
-                  : (row.lastError ?? null),
             // spec/04 § Model — a chat's model can change mid-chat, and this is
             // how the change reaches every surface holding the chat, including
             // the ones that did not ask for it. It is also the acknowledgement of
@@ -2033,6 +1986,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ? { chatStatus: event.chatStatus ?? row.chatStatus }
               : {}),
           };
+          // The status states how the last turn ended; a stop or interruption is
+          // noted once, by its turn, however many times the status is re-sent.
+          if (event.chatStatus?.lastEnd) {
+            noteTurnEnd(
+              event.chatId,
+              event.chatStatus.lastEnd.turnId,
+              event.chatStatus.lastEnd.cause,
+            );
+          }
           // The host is speaking for this chat again. If it reports anything
           // other than `errored`, the host-link-lost notice the SERVER raised
           // while the host was gone has resolved — the turn carried on, or was
@@ -2096,33 +2058,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
               timelines[event.chatId] = held.map((e) =>
                 e.queued === true ? { ...e, queued: false } : e,
               );
-            }
-          }
-          // The chat's turn is in flight, so it is not parked on a limit — the
-          // host clears the pause as the next turn starts, and the two states
-          // cannot both be true (spec/12 § A usage or rate limit). Drop the
-          // pause whatever this frame's own fields said, so a host path that
-          // forgets to publish the clear cannot leave a notice describing a
-          // limit that is blocking nothing, behind a `Try now` with nothing to
-          // run. `idle` and `errored` are NOT triggers: an armed pause is an
-          // idle chat and a limit nobody parked is an errored one.
-          if (state === 'running' || state === 'waiting_for_user') {
-            const settled = chats[event.chatId]!;
-            if (
-              settled.limitBlock !== null ||
-              settled.rateLimitResumingAt !== null ||
-              settled.resumeKind !== null ||
-              (settled.limitNext ?? null) !== null ||
-              settled.creditReturned === true
-            ) {
-              chats[event.chatId] = {
-                ...settled,
-                limitBlock: null,
-                rateLimitResumingAt: null,
-                resumeKind: null,
-                limitNext: null,
-                creditReturned: false,
-              };
             }
           }
           break;
@@ -2302,6 +2237,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
                 seq: event.seq,
                 streaming: false,
                 ...(spoken ? { voice: true } : {}),
+                ...(spoken && event.unspoken ? { unspoken: event.unspoken } : {}),
                 ...(event.createdAt !== undefined ? { messageAt: event.createdAt } : {}),
               };
               timelines[event.chatId] = updated;
@@ -2385,6 +2321,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
                 // in a call, are as last written.
                 ...(event.role === 'assistant' || spoken ? { content } : {}),
                 ...(spoken ? { voice: true } : {}),
+                ...(spoken ? { unspoken: event.unspoken } : {}),
                 ...(event.createdAt !== undefined ? { messageAt: event.createdAt } : {}),
                 ...(event.attachments && event.attachments.length > 0
                   ? { attachments: event.attachments }
@@ -2514,6 +2451,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ? { voiceHandoff: true }
               : {}),
             ...(spoken ? { voice: true } : {}),
+            ...(spoken && event.unspoken ? { unspoken: event.unspoken } : {}),
             at: Date.now(),
           });
           break;
@@ -2632,6 +2570,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ...list[idx]!,
               content: event.message,
               ...(event.ownTurn ? { queuedOwnTurn: true } : {}),
+              ...(event.delivery ? { delivery: event.delivery } : {}),
             };
           } else if (idx >= 0) {
             // `chat.queued` is a positive delivery signal (spec/12): the host
@@ -2645,6 +2584,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ...msg!,
               queued: true,
               ...(event.ownTurn ? { queuedOwnTurn: true } : {}),
+              ...(event.delivery ? { delivery: event.delivery } : {}),
               deliveryPending: false,
               deliveryFailed: false,
             });
@@ -2661,6 +2601,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               localId: event.localId,
               queued: true,
               ...(event.ownTurn ? { queuedOwnTurn: true } : {}),
+              ...(event.delivery ? { delivery: event.delivery } : {}),
               at: Date.now(),
             });
           }
@@ -2668,51 +2609,41 @@ export const useChatStore = create<ChatState>((set, get) => ({
           break;
         }
         case 'chat.stopped': {
-          // spec/14 § Running-turn controls — an interrupted turn is an OUTCOME,
-          // not a non-event. The host settles the chat idle with NO chat.error
-          // and NO reply, so with no case here the stopped message reads exactly
-          // like one still being worked on, and any half-streamed reply keeps its
-          // live caret forever.
+          // spec/14 § Running-turn controls — the turn ended by a person's act.
+          // The host states which turn and why; this settles what was in flight
+          // and notes the end by `turnId` so the line is drawn where it happened.
           const stoppedRow = chats[event.chatId];
           if (stoppedRow?.openCallIds?.length) {
             chats[event.chatId] = { ...stoppedRow, openCallIds: [] };
           }
           const cur = timelines[event.chatId];
-          if (!cur) break;
-          const list = [...cur];
-          // The reply stopped mid-stream: settle it so the caret goes away and the
-          // partial text reads as all there is.
-          for (let i = list.length - 1; i >= 0; i--) {
-            const e = list[i]!;
-            if (e.kind === 'message' && e.role === 'assistant' && e.streaming) {
-              list[i] = { ...e, streaming: false };
-              break;
+          if (cur) {
+            const list = [...cur];
+            // The reply stopped mid-stream: settle it so the caret goes away.
+            for (let i = list.length - 1; i >= 0; i--) {
+              const e = list[i]!;
+              if (e.kind === 'message' && e.role === 'assistant' && e.streaming) {
+                list[i] = { ...e, streaming: false };
+                break;
+              }
             }
+            timelines[event.chatId] = list;
           }
-          // Promoted vs bare stop (spec/09 § A turn the user stopped): on a
-          // PROMOTE, `chat.stopped` lands before the drain's own `chat.dequeued`
-          // / `chat.state{running}` for the turn it promoted, so `activity` is
-          // still `running` here — the session resumed on its own, the agent DID
-          // see this turn, and there is nothing to do. On a BARE stop (nothing
-          // queued), the aborted run's own settle already flipped `activity` to
-          // `idle` before this event arrives, so a running chat here means a
-          // promote and anything else (idle, or no row at all) means bare.
-          // A host that names the interruption (`reason: 'interrupted'`) settles it;
-          // the chat still being `running` is only the inference for one that does not.
-          const promoted =
-            event.reason === 'interrupted' || statusOf(chats[event.chatId]) === 'running';
-          // The interrupted turn's own message is the newest user entry that had
-          // actually started: anything still `queued` (type-ahead behind this
-          // turn) or `deliveryPending` (not yet observed) was never the running
-          // turn, and one already resolved to a failure is not an interruption.
-          for (let i = list.length - 1; i >= 0; i--) {
-            const e = list[i]!;
-            if (e.kind !== 'message' || e.role !== 'user') continue;
-            if (e.queued || e.deliveryPending || e.deliveryFailed || e.turnFailed) continue;
-            list[i] = promoted ? { ...e, turnInterrupted: true } : { ...e, turnStopped: true };
-            break;
+          if (event.turnId !== undefined && event.cause !== undefined) {
+            noteTurnEnd(event.chatId, event.turnId, event.cause);
           }
-          timelines[event.chatId] = list;
+          break;
+        }
+        case 'chat.queue_refused': {
+          // The server refused a queue control; nothing changed locally, so the
+          // message stays where it was. The route says why (and restores an edit).
+          queueRefusal = {
+            chatId: event.chatId,
+            localId: event.localId,
+            action: event.action,
+            reason: event.reason,
+            nonce: (state.queueRefusal?.nonce ?? 0) + 1,
+          };
           break;
         }
         case 'chat.dequeued': {
@@ -3019,7 +2950,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           };
           chats[event.chatId] = {
             ...row,
-            awaitingPermission: true,
             pendingPermissions: [...row.pendingPermissions, perm],
             lastSeq: Math.max(row.lastSeq, event.seq),
           };
@@ -3092,6 +3022,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({
       chats: reuseUnchangedRows(state.chats, chats),
       timelines,
+      turnEnds,
+      queueRefusal,
       branchGraphs,
       sideThreadPermissions,
       toolRunSummaries,
@@ -3114,9 +3046,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       [chatId]: {
         ...row,
         pendingPermissions: remaining,
-        // Clear the paused flag only when nothing else is outstanding; the
-        // status itself is the server's, on its next `chat.state`.
-        awaitingPermission: remaining.length > 0,
       },
     };
     const existing = state.timelines[chatId];
@@ -3177,7 +3106,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
         [chatId]: {
           ...row,
           pendingPermissions: [],
-          awaitingPermission: false,
         },
       },
     });
@@ -3319,14 +3247,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
         [chatId]: cur.filter((e) => !(e.localId === localId && e.kind === 'message')),
       },
     });
-  },
-
-  removeQueued(chatId, localId) {
-    const cur = get().timelines[chatId];
-    if (!cur) return;
-    const list = cur.filter((e) => !(e.localId === localId && e.queued === true));
-    if (list.length === cur.length) return;
-    set({ timelines: { ...get().timelines, [chatId]: list } });
   },
 
   clearDelivery(chatId, localId) {
@@ -3586,6 +3506,23 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set((s) => ({ timelines: { ...s.timelines, [chatId]: [] } }));
   },
 
+  noteHistoryTurnEnds(chatId, ends) {
+    const held = get().turnEnds[chatId] ?? [];
+    const fresh = ends.filter(
+      (e) => turnEndLine(e.cause) !== null && !held.some((m) => m.turnId === e.turnId),
+    );
+    if (fresh.length === 0) return;
+    set((st) => ({
+      turnEnds: {
+        ...st.turnEnds,
+        [chatId]: [
+          ...held,
+          ...fresh.map((e) => ({ turnId: e.turnId, cause: e.cause, anchor: { seq: e.seq } })),
+        ],
+      },
+    }));
+  },
+
   setHistoryMore(chatId, more) {
     set((st) => {
       if ((st.historyMore[chatId] ?? false) === more) return st;
@@ -3632,6 +3569,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       activeChatId: null,
       openKebabFor: null,
       timelines: {},
+      turnEnds: {},
+      queueRefusal: null,
       toolRunSummaries: {},
       voiceHandoffs: {},
       delegateUpdates: {},

@@ -68,6 +68,10 @@ import type { VoiceProvider } from './toolSchemas.js';
 
 /** Audio kept from before the VAD fires, so the first word is not clipped. */
 const PREROLL_MS = 400;
+/** A frame the VAD scores at least this is speech, for where an utterance's speech ends. */
+const SPEECH_PROB = 0.5;
+/** Audio kept after the last speech, so the final word is not clipped. The rest of the pause is not sent. */
+const END_PAD_MS = 200;
 /** An utterance this long with no end is cut off rather than held for ever. */
 const MAX_UTTERANCE_MS = 60_000;
 /** With Smart Turn, how long a pause that sounds unfinished is waited out before it is the end anyway. */
@@ -145,6 +149,10 @@ export class CascadeSession implements VoiceSessionLike {
   private inSpeech = false;
   private utterance: Int16Array[] = [];
   private utteranceMs = 0;
+  /** How far into the utterance the last speech frame ends. */
+  private speechEndMs = 0;
+  /** When the VAD last reported the end of speech, for how long the turn waited to be sure. */
+  private vadEndedAt = 0;
   private liveStream?: LiveTranscriptStream;
   private lastPartial = '';
   /** The utterance being spoken, in the chat from its first words (once they are for Patch). */
@@ -350,9 +358,9 @@ export class CascadeSession implements VoiceSessionLike {
     const manager = this.d.manager;
     this.tools = this.call.tools({
       provider: this.d.modelProvider,
-      handoff: manager ? 'never' : (this.d.handoff ?? 'auto'),
+      handoff: this.d.handoff ?? 'auto',
       lookBack: true,
-      switchChat: !manager,
+      switchChat: true,
       ...(manager ? { quick: MANAGER_QUICK_TOOLS } : {}),
     });
   }
@@ -448,8 +456,10 @@ export class CascadeSession implements VoiceSessionLike {
     }
     this.utterance.push(frame);
     this.utteranceMs += ms;
+    if (r.prob >= SPEECH_PROB) this.speechEndMs = this.utteranceMs;
     this.liveStream?.push(frame);
     if (r.event === 'utterance_end') {
+      this.vadEndedAt = this.now();
       this.pausedMs = 0;
       this.nextPauseCheckMs = 0;
     } else if (this.pausedMs !== null) this.pausedMs += ms;
@@ -466,6 +476,7 @@ export class CascadeSession implements VoiceSessionLike {
     this.pausedMs = null;
     this.utterance = [...this.preroll];
     this.utteranceMs = this.prerollMs;
+    this.speechEndMs = this.prerollMs;
     this.preroll = [];
     this.prerollMs = 0;
     this.lastPartial = '';
@@ -559,7 +570,13 @@ export class CascadeSession implements VoiceSessionLike {
     this.pausedMs = null;
     this.liveStream?.close();
     this.liveStream = undefined;
-    const pcm = this.joinedUtterance();
+    // Only the speech goes to the transcriber: the pause that ended the turn is not audio to read or to pay for.
+    const all = this.joinedUtterance();
+    const keep = Math.min(
+      all.length,
+      Math.ceil(((this.speechEndMs + END_PAD_MS) * SMART_TURN_SAMPLE_RATE) / 1000),
+    );
+    const pcm = all.subarray(0, keep);
     this.utterance = [];
     const seconds = pcm.length / SMART_TURN_SAMPLE_RATE;
     this.utteranceEndedAt = this.now();
@@ -591,6 +608,7 @@ export class CascadeSession implements VoiceSessionLike {
       this.d.sttEngine === 'groq' ? Math.max(GROQ_MIN_BILLED_SECONDS, seconds) : seconds;
     this.log('heard', {
       ms: this.now() - sttStart,
+      waitedMs: this.vadEndedAt === 0 ? null : sttStart - this.vadEndedAt,
       chars: text.length,
       seconds: Number(seconds.toFixed(1)),
     });

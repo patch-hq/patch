@@ -19,6 +19,7 @@ import {
   RESTART_RETRY_MS,
   RESTART_WINDOW_MS,
   decodeCompat,
+  parseHostWasOfflineLine,
   restartingVersion,
   type WireEvent,
 } from '@patch/wire';
@@ -40,6 +41,7 @@ import { useDraftStore } from '../stores/draftStore.js';
 import { useSignInStore } from '../stores/signInStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
+import { takeSignInRaise } from '../lib/signInRaise.js';
 import { deliveryTracker } from '../lib/deliveryTracker.js';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
 import { callEnds } from '../lib/callEnds.js';
@@ -167,6 +169,15 @@ export const STORE_BATCH_MS = 16;
 export const FEED_RECENT_CHATS = 30;
 /** How long store changes are gathered before the follow set is re-checked. */
 export const FOLLOW_SYNC_MS = 300;
+
+/**
+ * The "<host> was offline" line is fanned out to every surface like a failed turn's
+ * error, so it can be the only entry held for a chat never read. Counting it would put
+ * the history cursor past the whole unseen history and the chat would open blank.
+ */
+function isHostOfflineRow(e: { kind: string; role?: string; content?: string }): boolean {
+  return e.kind === 'message' && e.role === 'system' && parseHostWasOfflineLine(e.content) !== null;
+}
 
 export class PatchWs {
   private ws: WebSocket | null = null;
@@ -487,6 +498,7 @@ export class PatchWs {
               // surface never read. Counting it would put the cursor past
               // the whole unseen history. A re-delivered error is de-duplicated.
               e.kind !== 'error' &&
+              !isHostOfflineRow(e) &&
               e.seq > max
                 ? e.seq
                 : max,
@@ -603,7 +615,10 @@ export class PatchWs {
     const follow: Array<{ chatId: string; after: number }> = [];
     for (const chatId of ids) {
       const after = (timelines[chatId] ?? []).reduce(
-        (max, e) => (e.localId === undefined && e.streaming !== true && e.seq > max ? e.seq : max),
+        (max, e) =>
+          e.localId === undefined && e.streaming !== true && !isHostOfflineRow(e) && e.seq > max
+            ? e.seq
+            : max,
         -1,
       );
       if (!already.has(chatId)) this.lastHistoryCursor.set(chatId, after);
@@ -1086,10 +1101,15 @@ export class PatchWs {
       // in a chat pinned to a host whose credential was fine.
       usePresenceStore.getState().setHostAccount(event);
       // A sign-in finishes in the user's browser, which is then frontmost. Bring
-      // the desktop app back so they land where they left off. Only a change
-      // from signed-out to signed-in on a host already known: the first report
-      // after connecting is not a sign-in.
-      if (previous !== undefined && previous.connected !== true && event.connected === true) {
+      // the desktop app back so they land where they left off — but only for a
+      // sign-in this app started: a restarting host also goes from signed-out
+      // to signed-in, and that must not pull the app over what they are doing.
+      if (
+        previous !== undefined &&
+        previous.connected !== true &&
+        event.connected === true &&
+        takeSignInRaise()
+      ) {
         getDesktopBridge()?.requestRaise?.();
       }
       return;
@@ -1482,6 +1502,7 @@ export class PatchWs {
       this.flushStoreQueue();
       const store = useChatStore.getState();
       store.setReplaying(event.chatId, false);
+      if (event.turnEnds?.length) store.noteHistoryTurnEnds(event.chatId, event.turnEnds);
       if (ask?.kind === 'before') {
         store.setHistoryLoadingEarlier(event.chatId, false);
       }

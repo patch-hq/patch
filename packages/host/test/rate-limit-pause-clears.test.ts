@@ -18,11 +18,10 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/sdkBackend.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { asServerSees } from './serverView.js';
+import { asServerSees, lastOwed } from './serverView.js';
 
 const NOW = 1_700_000_000_000;
 const RESETS_AT = NOW + 3 * 3_600_000;
-const DELAY_MS = RESETS_AT - NOW;
 
 const PROVIDER_SENTENCE =
   "Claude Code returned an error result: You've hit your monthly spend limit · " +
@@ -77,66 +76,11 @@ function setup(opts: { autoResume?: boolean } = {}) {
 const statesIn = (events: WireEvent[]): ChatStateEvent[] =>
   asServerSees(events).filter((e): e is ChatStateEvent => e.type === 'chat.state');
 
-// These three maps are the pause, and none of them has a public setter or
-// deleter — they are only ever written by the limit path itself. The states
-// below are reached in production by a race (a parked turn taken out from under
-// a live timer; a resume id the redelivery guard has already seen; a surface
-// holding a pause the host has dropped), which cannot be staged through the
-// public API without also staging the race. Reach in and set the state, then
-// exercise the real code path over it.
-type LimitBlock = NonNullable<ChatStateEvent['limitBlock']>;
-type Internals = {
-  rateLimitPendingTurns: Map<string, { message: string; localId?: string }>;
-  limitBlocks: Map<string, LimitBlock>;
-  seenLocalIds: Map<string, Set<string | undefined>>;
-};
-const internals = (daemon: Daemon): Internals => daemon as unknown as Internals;
-
+// The pause is one record (the owed turn's park), so a surface can no longer hold a
+// pause the host has dropped. What remains to check is that the pause lifts when
+// the timer fires or Try now is pressed, in every way those can end.
 afterEach(() => {
   vi.useRealTimers();
-});
-
-describe('the auto-resume timer firing', () => {
-  it('clears the pause on the surface even when there is no turn left to run', async () => {
-    vi.useFakeTimers();
-    const { daemon, events, folder } = setup({ autoResume: true });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
-    expect(statesIn(events).at(-1)?.rateLimitResumingAt).toBe(RESETS_AT);
-
-    // The owed turn goes missing between arming and firing.
-    internals(daemon).rateLimitPendingTurns.delete(chatId);
-    events.length = 0;
-    await vi.advanceTimersByTimeAsync(DELAY_MS + 10);
-
-    const last = statesIn(events).at(-1);
-    expect(last, 'the timer emitted no state at all').toBeDefined();
-    expect(last?.rateLimitResumingAt ?? null).toBeNull();
-    expect(last?.limitBlock ?? null).toBeNull();
-    daemon.shutdown();
-  });
-
-  it('clears the pause on the surface even when the re-send is deduped', async () => {
-    vi.useFakeTimers();
-    const { daemon, events, logs, folder, runs } = setup({ autoResume: true });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
-    expect(statesIn(events).at(-1)?.limitBlock?.scope).toBe('week');
-
-    // `sendInput` has already seen the id this resume will mint, so it will
-    // re-ack it and run nothing — emitting no state of its own.
-    internals(daemon).seenLocalIds.get(chatId)?.add(`rl-resume-${chatId}-${NOW}`);
-    events.length = 0;
-    await vi.advanceTimersByTimeAsync(DELAY_MS + 10);
-
-    expect(logs.join('\n')).toContain('duplicate localId, re-acked without re-running');
-    expect(runs.n, 'the turn should NOT have re-run — that is the premise').toBe(1);
-    const last = statesIn(events).at(-1);
-    expect(last, 'the deduped resume emitted no state at all').toBeDefined();
-    expect(last?.rateLimitResumingAt ?? null).toBeNull();
-    expect(last?.limitBlock ?? null).toBeNull();
-    daemon.shutdown();
-  });
 });
 
 describe('Try now on a chat with nothing parked', () => {
@@ -153,24 +97,10 @@ describe('Try now on a chat with nothing parked', () => {
     // the bubble. This is the press that used to do nothing at all.
     events.length = 0;
     expect(daemon.resumeRateLimitedNow(chatId)).toBe(false);
-    const last = statesIn(events).at(-1);
-    expect(last, 'a press with nothing parked emitted no state at all').toBeDefined();
-    expect(last?.rateLimitResumingAt ?? null).toBeNull();
-    expect(last?.limitBlock ?? null).toBeNull();
+    expect(statesIn(events).at(-1), 'a press with nothing parked emitted no state').toBeDefined();
+    expect(lastOwed(events)).toBeNull();
     // …and the log still says which of the two things happened.
-    expect(logs.join('\n')).toContain('cleared a stale usage-limit pause');
-    daemon.shutdown();
-  });
-
-  it('drops a limit block the host is still holding for it', async () => {
-    const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    internals(daemon).limitBlocks.set(chatId, { scope: 'week', resetsAt: RESETS_AT, raw: 'x' });
-    events.length = 0;
-
-    expect(daemon.resumeRateLimitedNow(chatId)).toBe(false);
-    expect(internals(daemon).limitBlocks.has(chatId)).toBe(false);
-    expect(statesIn(events).at(-1)?.limitBlock ?? null).toBeNull();
+    expect(logs.join('\n')).toContain('nothing to resume');
     daemon.shutdown();
   });
 

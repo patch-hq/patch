@@ -619,9 +619,9 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
     const tools = this.call
       .tools({
         provider: 'gemini',
-        handoff: manager ? 'never' : (this.deps.handoff ?? 'auto'),
+        handoff: this.deps.handoff ?? 'auto',
         lookBack: true,
-        switchChat: !manager,
+        switchChat: true,
         ...(manager ? { quick: MANAGER_QUICK_TOOLS } : {}),
       })
       .map(geminiTool);

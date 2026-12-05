@@ -60,7 +60,6 @@ function row(overrides: Partial<ChatRow> = {}): ChatRow {
     disabled: false,
     lastUpdated: 0,
     lastUserActivity: 0,
-    awaitingPermission: false,
     lastReadSeq: -1,
     preview: null,
     goal: null,
@@ -75,8 +74,6 @@ function row(overrides: Partial<ChatRow> = {}): ChatRow {
     jobId: null,
     model: 'claude-sonnet-4-6',
     effort: null,
-    rateLimitResumingAt: null,
-    resumeKind: null,
     ...overrides,
   };
 }

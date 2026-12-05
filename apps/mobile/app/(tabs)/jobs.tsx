@@ -12,6 +12,7 @@
 // on the Chats tab: one plain text field, filtering the already-loaded list on
 // every keystroke (`lib/jobsFilter.ts`), no request and nothing to submit.
 
+import { useRaisedStatusBar } from '../../src/lib/statusBarTone';
 import React from 'react';
 import { Alert, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
@@ -154,6 +155,8 @@ export default function Jobs(): React.ReactElement {
   const router = useRouter();
   const experimental = useExperimentalFeatures();
   const colors = useTheme();
+  // The status-bar strip matches this screen's white top bar (spec/15 § Safe area).
+  useRaisedStatusBar();
   const [jobs, setJobs] = React.useState<JobShape[]>([]);
   const [loading, setLoading] = React.useState(true);
   // The search box's raw text. The visible list is derived from it on every

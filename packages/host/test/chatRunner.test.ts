@@ -22,7 +22,7 @@ import { createClaudeSessionProbe, encodeFolder } from '../src/history.js';
 import { chatTranscriptPath } from '../src/claudeSessionStore.js';
 import { limitError } from './limitErrors.js';
 import { readBack } from './helpers/readBack.js';
-import { asServerSees } from './serverView.js';
+import { asServerSees, lastOwed } from './serverView.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -476,15 +476,22 @@ describe('Host ChatRunner', () => {
     const p2 = daemon.sendInput({ chatId, message: 'b', localId: 'B' });
     await Promise.all([p1, p2]);
 
-    // B was queued behind A (type-ahead) AND still got its delivery receipt —
-    // the two concepts are distinct: chat.queued is type-ahead; chat.input_ack
-    // is the delivery receipt.
+    // B met a busy host, so it went back to the server's queue; it is handed over
+    // again once A is done, and only then acknowledged.
     expect(
-      events.some((e) => e.type === 'chat.queued' && (e as { localId: string }).localId === 'B'),
+      events.some(
+        (e) =>
+          e.type === 'host.queue_input' &&
+          (e as { event: { localId: string } }).event.localId === 'B',
+      ),
     ).toBe(true);
-    expect(
-      events.some((e) => e.type === 'chat.input_ack' && (e as { localId: string }).localId === 'B'),
-    ).toBe(true);
+    await vi.waitFor(() =>
+      expect(
+        events.some(
+          (e) => e.type === 'chat.input_ack' && (e as { localId: string }).localId === 'B',
+        ),
+      ).toBe(true),
+    );
     // A (run-now) is acked too.
     expect(
       events.some((e) => e.type === 'chat.input_ack' && (e as { localId: string }).localId === 'A'),
@@ -3550,7 +3557,7 @@ describe('Host ChatRunner', () => {
     });
   });
 
-  describe('drainQueue: a queued turn that fails does not fire onTurnCommitted', () => {
+  describe('a queued turn that fails does not fire onTurnCommitted', () => {
     it('a queued turn erroring settles without calling onTurnCommitted for it', async () => {
       const home = mkdtempSync(join(tmpdir(), 'patch-queue-fail-'));
       const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-queue-fail-folder-')));
@@ -3594,8 +3601,9 @@ describe('Host ChatRunner', () => {
       await new Promise((r) => setTimeout(r, 5));
       const p2 = daemon.sendInput({ chatId, message: 'b', localId: 'B' }); // queues behind A
       await Promise.all([p1, p2]);
+      // B goes back to the server's queue and runs once A is done.
+      await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.activity).toBe('errored'));
       expect(committed).toEqual([chatId]); // only turn A committed; B errored
-      expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
     });
 
     it('a queued turn that SUCCEEDS with no onTurnCommitted hook configured is a safe no-op', async () => {
@@ -3624,12 +3632,12 @@ describe('Host ChatRunner', () => {
       const chatId = await daemon.spawnChat({ folder });
       const p1 = daemon.sendInput({ chatId, message: 'a', localId: 'A' });
       await new Promise((r) => setTimeout(r, 5));
-      const p2 = daemon.sendInput({ chatId, message: 'b', localId: 'B' }); // queues behind A, then succeeds via drainQueue
+      const p2 = daemon.sendInput({ chatId, message: 'b', localId: 'B' }); // goes back to the queue behind A, then succeeds
       await expect(Promise.all([p1, p2])).resolves.toBeDefined();
       expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
     });
 
-    it('a queued turn that SUCCEEDS calls a configured onTurnCommitted hook (drainQueue path)', async () => {
+    it('a queued turn that SUCCEEDS calls a configured onTurnCommitted hook', async () => {
       const home = mkdtempSync(join(tmpdir(), 'patch-queue-hook-'));
       const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-queue-hook-folder-')));
       mkdirSync(folder, { recursive: true });
@@ -3656,11 +3664,11 @@ describe('Host ChatRunner', () => {
       const chatId = await daemon.spawnChat({ folder });
       const p1 = daemon.sendInput({ chatId, message: 'a', localId: 'A' });
       await new Promise((r) => setTimeout(r, 5));
-      const p2 = daemon.sendInput({ chatId, message: 'b', localId: 'B' }); // queues behind A, then succeeds via drainQueue
+      const p2 = daemon.sendInput({ chatId, message: 'b', localId: 'B' }); // goes back to the queue behind A, then succeeds
       await Promise.all([p1, p2]);
-      // Turn A commits via the run-now path, turn B via drainQueue — both call
-      // the hook.
-      expect(committed).toEqual([chatId, chatId]);
+      // Turn A commits where it was sent, turn B once the server's queue hands it
+      // over — both call the hook.
+      await vi.waitFor(() => expect(committed).toEqual([chatId, chatId]));
     });
   });
 
@@ -4261,14 +4269,8 @@ describe('Host ChatRunner', () => {
       // (status='active' since setActivity('errored') sets activity, not status)
       const state = daemon.chatState.get(chatId);
       expect(state?.activity).toBe('errored');
-      // No rateLimitResumingAt emitted on chat.state (auto-resume was never armed).
-      const stateEvents = asServerSees(events).filter(
-        (e) => e.type === 'chat.state' && (e as { chatId: string }).chatId === chatId,
-      );
-      const lastState = stateEvents[stateEvents.length - 1] as
-        | { rateLimitResumingAt?: number | null }
-        | undefined;
-      expect(lastState?.rateLimitResumingAt ?? null).toBeNull();
+      // No resume time in the owed limit (auto-resume was never armed).
+      expect(lastOwed(events, chatId)?.resumeAt).toBeUndefined();
     });
 
     it('a rate-limit throw that states no reset pauses visibly and arms no guessed retry', async () => {
@@ -4305,16 +4307,8 @@ describe('Host ChatRunner', () => {
       // spec/10 § Limits: never retried on a timer before its reset. With no
       // stated reset there is none, so nothing is armed (the old 60s guess is
       // gone) and the chat waits for the user.
-      const stateEvents2 = events2.filter(
-        (e) => e.type === 'chat.state' && (e as { chatId: string }).chatId === chatId2,
-      );
-      const armed = stateEvents2.find(
-        (e) =>
-          ((e as { rateLimitResumingAt?: number | null }).rateLimitResumingAt ?? null) !== null,
-      );
-      expect(armed).toBeUndefined();
-      const last = stateEvents2.at(-1) as { limitNext?: string | null } | undefined;
-      expect(last?.limitNext).toBe('ask');
+      expect(lastOwed(events2, chatId2)?.resumeAt).toBeUndefined();
+      expect(lastOwed(events2, chatId2)?.next).toBe('ask');
 
       // Parked, but a usage limit is a failed turn: errored (triangle), not idle (green tick).
       const state2 = host2.chatState.get(chatId2);
@@ -4376,13 +4370,7 @@ describe('Host ChatRunner', () => {
       await new Promise((r) => setTimeout(r, 40));
 
       // The scheduled resume time should equal RESETS_AT (not a fallback).
-      const stateEvents3 = events3.filter(
-        (e) => e.type === 'chat.state' && (e as { chatId: string }).chatId === chatId3,
-      );
-      const pausedState3 = stateEvents3.find(
-        (e) => (e as { rateLimitResumingAt?: number | null }).rateLimitResumingAt != null,
-      ) as { rateLimitResumingAt: number } | undefined;
-      expect(pausedState3?.rateLimitResumingAt).toBe(RESETS_AT);
+      expect(lastOwed(events3, chatId3)?.resumeAt).toBe(RESETS_AT);
 
       host3.shutdown();
     });
@@ -4436,13 +4424,11 @@ describe('Host ChatRunner', () => {
 
       // For a 529/overload the resume should use 5s backoff (first retry),
       // NOT the session's RESETS_AT_FUTURE (1 hour away).
-      const stateEvents3b = events3b.filter((e) => e.type === 'chat.state');
-      const pausedState3b = stateEvents3b.find(
-        (e) => (e as { rateLimitResumingAt?: number | null }).rateLimitResumingAt != null,
-      ) as { rateLimitResumingAt: number; resumeKind?: string } | undefined;
-      // 5s backoff: NOW + 5000
-      expect(pausedState3b?.rateLimitResumingAt).toBe(NOW + 5_000);
-      expect(pausedState3b?.resumeKind).toBe('overloaded');
+      // It is a retry, not a limit: the chat reads retrying and holds no limit.
+      expect(lastOwed(events3b)).toBeNull();
+      expect(
+        events3b.some((e) => e.type === 'host.chat_facts' && e.chats.some((c) => c.retrying)),
+      ).toBe(true);
 
       host3b.shutdown();
     });
@@ -4508,13 +4494,7 @@ describe('Host ChatRunner', () => {
       await new Promise((r) => setTimeout(r, 40));
 
       // Should pick SESSION_RESETS_AT (1 hour), not WEEK_RESETS_AT (3 days).
-      const pausedState3c = events3c
-        .filter((e) => e.type === 'chat.state')
-        .find((e) => (e as { rateLimitResumingAt?: number | null }).rateLimitResumingAt != null) as
-        | { rateLimitResumingAt: number; resumeKind?: string }
-        | undefined;
-      expect(pausedState3c?.rateLimitResumingAt).toBe(SESSION_RESETS_AT);
-      expect(pausedState3c?.resumeKind).toBe('rate_limit');
+      expect(lastOwed(events3c)?.resumeAt).toBe(SESSION_RESETS_AT);
 
       host3c.shutdown();
     });
@@ -4594,7 +4574,7 @@ describe('Host ChatRunner', () => {
       // Timer is now pending. Shut down — should clear it.
       host5.shutdown();
       expect(host5['rateLimitTimers'].size).toBe(0);
-      expect(host5['rateLimitPendingTurns'].size).toBe(0);
+      expect(host5['owed'].creditParks()).toHaveLength(0);
       void events5;
       void secondRunFired;
     });

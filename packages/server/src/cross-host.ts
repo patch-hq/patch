@@ -343,7 +343,6 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
           hidden: c.hidden,
           snoozed: chatRegistry.isSnoozed(c),
           job: c.jobId !== null,
-          activity: c.activity,
           ...(c.chatStatus !== undefined ? { chatStatus: c.chatStatus } : {}),
           pinned: c.pinned,
           pinnedAt: c.pinnedAt,
@@ -467,24 +466,34 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
         chatLogStore,
         isHostOnline: (hostId: string) => hostLink.isOnline(hostId),
       };
-      const outcome =
-        event.type === 'patch.peek.request'
-          ? peekChat(reads, event.targetChatId, event.limit)
-          : chatHistory(reads, event.targetChatId, event.fromSeq, event.limit);
-      if (!outcome.ok) {
-        logger.warn(
-          { from: fromHostId, target: event.targetChatId, code: outcome.error.code },
-          `${event.type} named a chat this server does not know`,
-        );
-      }
-      hostLink.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
-        type:
-          event.type === 'patch.peek.request' ? 'patch.peek.response' : 'patch.history.response',
-        requestId: event.requestId,
-        sourceChatId: event.sourceChatId,
-        targetChatId: event.targetChatId,
-        ...outcome,
-      });
+      const answer = (): void => {
+        const outcome =
+          event.type === 'patch.peek.request'
+            ? peekChat(reads, event.targetChatId, event.limit)
+            : chatHistory(reads, event.targetChatId, event.fromSeq, event.limit);
+        if (!outcome.ok) {
+          logger.warn(
+            { from: fromHostId, target: event.targetChatId, code: outcome.error.code },
+            `${event.type} named a chat this server does not know`,
+          );
+        }
+        hostLink.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
+          type:
+            event.type === 'patch.peek.request' ? 'patch.peek.response' : 'patch.history.response',
+          requestId: event.requestId,
+          sourceChatId: event.sourceChatId,
+          targetChatId: event.targetChatId,
+          ...outcome,
+        });
+      };
+      // The chat's record, and a subagent's parent's, read off the event loop first.
+      void chatLogStore
+        .warm(event.targetChatId)
+        .then(() => {
+          const parent = chatLogStore.parentOf(event.targetChatId);
+          return parent ? chatLogStore.warm(parent) : undefined;
+        })
+        .then(answer);
       return;
     }
 

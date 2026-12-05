@@ -11,12 +11,10 @@
 //   {"ack":n}                         the host applied everything up to n
 // Rewritten with only what is owed once enough is acknowledged.
 //
-// A message nobody picked up for `HELD_INPUT_MAX_AGE_MS` is not delivered, and
-// never dropped in silence (spec/12 § Host-offline UX): it is replaced, at the
-// same position, by a `chat.held_input_expired` notice, so the chat's own writer
-// records the failure when the host returns, and `onExpired` lets the server tell
-// surfaces now.
+// Transport only: what waits for an away host, and when it expires, is the
+// server queue's (`server-queue.ts`).
 
+import { open } from 'node:fs/promises';
 import {
   closeSync,
   existsSync,
@@ -33,14 +31,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
-import {
-  HELD_INPUT_MAX_AGE_MS,
-  isInboxEvent,
-  type ChatHeldInputExpiredEvent,
-  type WireEvent,
-} from '@patch/wire';
-
-export { HELD_INPUT_MAX_AGE_MS };
+import { isInboxEvent, type WireEvent } from '@patch/wire';
 
 export interface InboxEntry {
   position: number;
@@ -49,28 +40,16 @@ export interface InboxEntry {
   at: number;
 }
 
-/** One message that reached its expiry, and the notice now at its position. */
-export interface ExpiredInboxEntry {
-  hostId: string;
-  expired: InboxEntry;
-  notice: InboxEntry & { event: ChatHeldInputExpiredEvent };
-}
-
 export interface HostInboxOptions {
   /** Where the inbox files live. Absent keeps the inbox in memory only (tests). */
   dataDir?: string;
   logger: Pick<Logger, 'warn' | 'error'>;
   now?: () => number;
-  /** A host's name, for the notice that replaces an expired message. */
-  hostName?: (hostId: string) => string | undefined;
   /** Rewrite the file once this many dead lines have built up. */
   compactAfter?: number;
 }
 
 export const INBOX_COMPACT_AFTER = 2_000;
-
-/** setTimeout's signed-32-bit ceiling (~24.8 days). */
-const MAX_TIMEOUT_MS = 2_147_483_000;
 
 interface HostState {
   epoch: string;
@@ -83,15 +62,11 @@ interface HostState {
 export class HostInbox {
   private readonly dir: string | null;
   private readonly now: () => number;
-  private readonly hostName: (hostId: string) => string | undefined;
   private readonly compactAfter: number;
   private readonly hosts = new Map<string, HostState>();
-  private onExpired: ((expired: ExpiredInboxEntry[]) => void) | undefined;
-  private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly opts: HostInboxOptions) {
     this.now = opts.now ?? (() => Date.now());
-    this.hostName = opts.hostName ?? (() => undefined);
     this.compactAfter = opts.compactAfter ?? INBOX_COMPACT_AFTER;
     this.dir = opts.dataDir ? join(opts.dataDir, 'host-inbox') : null;
     if (this.dir !== null) {
@@ -102,15 +77,6 @@ export class HostInbox {
         this.hosts.set(hostId, this.load(hostId));
       }
     }
-  }
-
-  /**
-   * Who is told when a message expires. Armed here, and checked by `expireDue`
-   * once everything it tells is ready (the server at boot).
-   */
-  setOnExpired(handler: (expired: ExpiredInboxEntry[]) => void): void {
-    this.onExpired = handler;
-    this.arm();
   }
 
   /** Names this host's inbox; a host that remembers another epoch starts again. */
@@ -131,7 +97,6 @@ export class HostInbox {
     this.write(hostId, `${JSON.stringify(lineOf(entry))}\n`, true);
     state.next += 1;
     state.entries.push(entry);
-    this.arm();
     return entry;
   }
 
@@ -163,7 +128,6 @@ export class HostInbox {
     state.deadLines += dropped + 1;
     if (state.deadLines >= this.compactAfter) this.compact(hostId, state);
     else this.write(hostId, `${JSON.stringify({ ack: state.acked })}\n`, false);
-    this.arm();
   }
 
   /**
@@ -171,7 +135,6 @@ export class HostInbox {
    * to `to`, in order, and nothing else does. Returns how many went.
    */
   handOver(fromHostId: string, toHostId: string): number {
-    this.expireDue();
     const from = this.hosts.get(fromHostId);
     if (!from) return 0;
     const moving = [...from.entries];
@@ -184,47 +147,6 @@ export class HostInbox {
   forget(hostId: string): void {
     if (!this.hosts.delete(hostId)) return;
     if (this.dir !== null) rmSync(this.pathOf(hostId), { force: true });
-    this.arm();
-  }
-
-  /** Expire anything past its holding time now. */
-  expireDue(): void {
-    const cutoff = this.now() - HELD_INPUT_MAX_AGE_MS;
-    const expired: ExpiredInboxEntry[] = [];
-    for (const [hostId, state] of this.hosts) {
-      state.entries = state.entries.map((entry) => {
-        if (entry.event.type !== 'chat.input' || entry.at >= cutoff) return entry;
-        const notice: InboxEntry & { event: ChatHeldInputExpiredEvent } = {
-          position: entry.position,
-          surfaceId: entry.surfaceId,
-          at: this.now(),
-          event: {
-            type: 'chat.held_input_expired',
-            chatId: entry.event.chatId,
-            text: entry.event.message,
-            heldAt: entry.at,
-            hostName: this.hostName(hostId) ?? hostId,
-          },
-        };
-        this.write(hostId, `${JSON.stringify(lineOf(notice))}\n`, true);
-        expired.push({ hostId, expired: entry, notice });
-        return notice;
-      });
-    }
-    if (expired.length > 0) {
-      this.opts.logger.warn(
-        { count: expired.length, chats: expired.map((e) => e.notice.event.chatId) },
-        'host inbox: messages for an away host expired undelivered; the chats are told',
-      );
-      this.onExpired?.(expired);
-    }
-    this.arm();
-  }
-
-  /** Stop the expiry timer (server shutdown, tests). */
-  stop(): void {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = undefined;
   }
 
   private state(hostId: string): HostState {
@@ -235,25 +157,6 @@ export class HostInbox {
       this.write(hostId, `${JSON.stringify({ epoch: state.epoch })}\n`, true);
     }
     return state;
-  }
-
-  /** Arm one timer for the soonest message still to expire. */
-  private arm(): void {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = undefined;
-    if (!this.onExpired) return;
-    let soonest: number | undefined;
-    for (const state of this.hosts.values()) {
-      for (const entry of state.entries) {
-        if (entry.event.type !== 'chat.input') continue;
-        const at = entry.at + HELD_INPUT_MAX_AGE_MS;
-        if (soonest === undefined || at < soonest) soonest = at;
-      }
-    }
-    if (soonest === undefined) return;
-    const delay = Math.min(Math.max(0, soonest - this.now()) + 1, MAX_TIMEOUT_MS);
-    this.timer = setTimeout(() => this.expireDue(), delay);
-    this.timer.unref?.();
   }
 
   private pathOf(hostId: string): string {
@@ -361,6 +264,16 @@ function lineOf(entry: InboxEntry): { p: number; s: string; e: WireEvent; at: nu
 }
 
 /** Make a directory's entries (a file just created or renamed in it) durable. */
+/** The same, off the event loop. */
+export async function fsyncDirAsync(dir: string): Promise<void> {
+  const fh = await open(dir, 'r');
+  try {
+    await fh.sync();
+  } finally {
+    await fh.close();
+  }
+}
+
 export function fsyncDir(dir: string): void {
   const fd = openSync(dir, 'r');
   try {

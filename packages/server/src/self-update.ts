@@ -17,10 +17,12 @@
 // plainly, once per release, what to run instead. NO FALLBACK: a failure is
 // logged loudly with where to look, and the same release is tried again later.
 
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdir, readdir, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { readMirrorState } from './release-mirror.js';
 
 /** How often a deferral that is still going is logged as an error, so a stuck update is never quiet. */
@@ -80,27 +82,28 @@ export interface SelfUpdaterOptions {
   /** For what needs attention: a deferral that has gone on too long, an install that failed. */
   logError: (msg: string) => void;
   now?: () => number;
-  /** Starts the installer; returns the transient unit's name. Replaced in tests. */
-  launch?: (installer: string, home: string, unit: string) => void;
+  /** Starts the installer as the transient unit `unit`. Replaced in tests. */
+  launch?: (installer: string, home: string, unit: string) => Promise<void>;
 }
 
-function launchWithSystemd(installer: string, home: string, unit: string): void {
-  // Returns once the unit has started; the install itself carries on in it.
+const execFileAsync = promisify(execFile);
+
+// Everything here runs while the server is serving: the unpacked release is
+// hundreds of megabytes, so removing, unpacking and launching it never block
+// the event loop.
+async function launchWithSystemd(installer: string, home: string, unit: string): Promise<void> {
+  // Resolves once the unit has started; the install itself carries on in it.
   // PATH carried across: the installer writes it into the unit, and finds node on it.
-  execFileSync(
-    'systemd-run',
-    [
-      '--user',
-      '--collect',
-      '--quiet',
-      `--unit=${unit}`,
-      `--setenv=PATH=${process.env.PATH ?? ''}`,
-      installer,
-      '--home',
-      home,
-    ],
-    { stdio: 'ignore' },
-  );
+  await execFileAsync('systemd-run', [
+    '--user',
+    '--collect',
+    '--quiet',
+    `--unit=${unit}`,
+    `--setenv=PATH=${process.env.PATH ?? ''}`,
+    installer,
+    '--home',
+    home,
+  ]);
 }
 
 /** Under systemd, as the user unit the installer writes? */
@@ -113,8 +116,8 @@ function runsAsUserUnit(): boolean {
   return Boolean(process.env.INVOCATION_ID) && existsSync(join(unitDir, 'patch-server.service'));
 }
 
-/** One check: called after every mirror tick. */
-export function createSelfUpdater(opts: SelfUpdaterOptions): () => void {
+/** One check: called after every mirror tick. A check while an install is starting does nothing. */
+export function createSelfUpdater(opts: SelfUpdaterOptions): () => Promise<void> {
   const now = opts.now ?? Date.now;
   const launch = opts.launch ?? launchWithSystemd;
   const attempted = new Map<string, number>();
@@ -123,7 +126,10 @@ export function createSelfUpdater(opts: SelfUpdaterOptions): () => void {
   const deferred = new Map<string, { since: number; alertedAt: number }>();
   const tarball = join(opts.downloadsDir, 'server-release', 'patch-server.tar.gz');
 
-  return () => {
+  let starting = false;
+
+  return async () => {
+    if (starting) return;
     const mirrored = readMirrorState(opts.downloadsDir, opts.log)?.version ?? null;
     const plan = planSelfUpdate({
       running: opts.running,
@@ -160,17 +166,18 @@ export function createSelfUpdater(opts: SelfUpdaterOptions): () => void {
     attempted.set(plan.to, now());
 
     const updates = join(opts.home, 'updates');
+    starting = true;
     try {
-      rmSync(updates, { recursive: true, force: true });
-      mkdirSync(updates, { recursive: true });
-      execFileSync('tar', ['-xzf', tarball, '-C', updates]);
-      const dirs = readdirSync(updates);
+      await rm(updates, { recursive: true, force: true });
+      await mkdir(updates, { recursive: true });
+      await execFileAsync('tar', ['-xzf', tarball, '-C', updates]);
+      const dirs = await readdir(updates);
       if (dirs.length !== 1)
         throw new Error(`expected one release in the tarball, found ${dirs.length}`);
       const installer = join(updates, dirs[0]!, 'install');
       if (!existsSync(installer)) throw new Error(`${installer} is missing`);
       const unit = `patch-server-update-${plan.to.replace(/\./g, '-')}-${now()}`;
-      launch(installer, opts.home, unit);
+      await launch(installer, opts.home, unit);
       opts.log(
         `self-update: installing release ${plan.to} over ${opts.running}; ` +
           `progress in: journalctl --user -u ${unit}`,
@@ -180,6 +187,8 @@ export function createSelfUpdater(opts: SelfUpdaterOptions): () => void {
         `self-update FAILED to start installing ${plan.to}: ` +
           `${err instanceof Error ? err.message : String(err)} (tries again in ${RETRY_AFTER_MS / 60_000} min)`,
       );
+    } finally {
+      starting = false;
     }
   };
 }

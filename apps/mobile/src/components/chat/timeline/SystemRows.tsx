@@ -8,27 +8,72 @@ import { draftLinkedChat, linkedChatError } from '../../../lib/linkedChat';
 import { getWs } from '../../../api/ws';
 import { presentFailure } from '../../../lib/usage';
 import { radii, space, textMin, typography, useTheme } from '../../../lib/theme';
-import { retrySource, retryTurn, sendMessage } from '../../../lib/sendQueue';
+import { retrySource, retryTurn } from '../../../lib/sendQueue';
 import { showMessageActions } from '../../MessageActions';
-import { taskNotificationSummary } from '@patch/wire';
+import { systemMessageSummary, taskNotificationSummary } from '@patch/wire';
 import { useUiStore } from '../../../stores/uiStore';
 
 // spec/15 ## Chat detail — a background task completion that arrived as a raw `<task-notification>`
 // user turn: one collapsed line with the block's own summary, the raw block a tap away.
 export function TaskNotificationItem({ entry }: { entry: ChatEventEntry }): React.ReactElement {
+  const content = entry.content ?? '';
+  return (
+    <QuietRow
+      testID="bg-task-notice"
+      summary={taskNotificationSummary(content) ?? 'Background task'}
+      content={content}
+      label="Background task"
+    />
+  );
+}
+
+/** The summary line for a user-role turn Patch started itself (same labels as web). */
+export function automatedTurnSummary(entry: ChatEventEntry): string {
+  if (entry.hookTrigger) {
+    const names = entry.hookTrigger.hooks.map((h) => h.hookName).join(', ');
+    return names.length > 0 ? `Hook blocked — ${names}` : 'Hook blocked';
+  }
+  if (entry.goalTrigger) {
+    const reason = entry.goalTrigger.reason;
+    return reason.length > 0 ? `Goal not met — ${reason}` : 'Goal not met';
+  }
+  return systemMessageSummary(entry.content ?? '', entry.origin === 'machine' ? 'machine' : 'job');
+}
+
+/** A turn Patch started itself (watch update, wake, todo, job, hook, goal): one collapsed line, never a user bubble. */
+export function AutomatedTurnItem({ entry }: { entry: ChatEventEntry }): React.ReactElement {
+  return (
+    <QuietRow
+      testID="automated-turn"
+      summary={automatedTurnSummary(entry)}
+      content={entry.content ?? ''}
+      label="Automated message"
+    />
+  );
+}
+
+function QuietRow({
+  testID,
+  summary,
+  content,
+  label,
+}: {
+  testID: string;
+  summary: string;
+  content: string;
+  label: string;
+}): React.ReactElement {
   const colors = useTheme();
   const [expanded, setExpanded] = React.useState(false);
-  const content = entry.content ?? '';
-  const summary = taskNotificationSummary(content) ?? 'Background task';
   return (
-    <View testID="bg-task-notice" style={{ marginBottom: space.xs }}>
+    <View testID={testID} style={{ marginBottom: space.xs }}>
       <Pressable
-        testID="bg-task-notice-summary"
+        testID={`${testID}-summary`}
         onPress={() => setExpanded((v) => !v)}
         onLongPress={() => showMessageActions(content)}
         delayLongPress={350}
         style={{ flexDirection: 'row', alignItems: 'center' }}
-        accessibilityLabel={`Background task — tap to ${expanded ? 'collapse' : 'expand'}`}
+        accessibilityLabel={`${label} — tap to ${expanded ? 'collapse' : 'expand'}`}
       >
         {expanded ? (
           <ChevronDown size={14} color={colors.ink3} />
@@ -222,7 +267,7 @@ export function TurnErrorRow({
           <Pressable
             accessibilityRole="button"
             testID="turn-error-continue"
-            onPress={() => sendMessage(chatId, 'Continue', [])}
+            onPress={() => getWs().send({ type: 'chat.continue_request', chatId })}
           >
             <Text style={{ color: colors.red, textDecorationLine: 'underline' }}>Continue</Text>
           </Pressable>

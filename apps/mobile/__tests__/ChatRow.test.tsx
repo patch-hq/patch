@@ -65,7 +65,6 @@ function makeRow(overrides: Partial<ChatRowT> = {}): ChatRowT {
     pinned: false,
     pinnedAt: null,
     lastUpdated: 100,
-    awaitingPermission: false,
     lastReadSeq: 200, // > lastSeq → 'read' badge by default
     preview: 'Sounds good, see you then',
     pendingPermissions: [],

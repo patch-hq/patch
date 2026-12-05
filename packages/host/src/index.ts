@@ -1,4 +1,9 @@
-import { LOOP_LAG_LOG_MS, watchLoopLag } from '@patch/wire/loop-lag';
+import {
+  LOOP_LAG_ALERT_MS,
+  LOOP_LAG_LOG_MS,
+  processLoopLag,
+  watchLoopLag,
+} from '@patch/wire/loop-lag';
 import { cutoffMs } from './cleanup.js';
 import { removeRetiredNativeCopies } from './retiredNativeCopies.js';
 import { removeRetiredTelegramFolder } from './retiredTelegramThread.js';
@@ -119,7 +124,6 @@ import {
   providerForBackendId,
   type SharedSettings,
   type SharedSettingsPatch,
-  DEFAULT_GOAL_EVAL_PROMPT,
   DEFAULT_MEETING_ACTIONS_PROMPT,
   DEFAULT_MEETING_NOTES_PROMPT,
   DEFAULT_MEETING_MODEL,
@@ -149,7 +153,6 @@ import { PadClient } from './pads.js';
 import { RemoteJobsStore } from './jobs-interface.js';
 import { QueuePullClient } from './queuePull.js';
 import {
-  assessHostHealth,
   HOST_HEALTH_INTERVAL_MS,
   isEndpointModel,
   isRetiredLocalSessionId,
@@ -877,10 +880,16 @@ async function startHost(
   rotateDaemonLog();
   setInterval(rotateDaemonLog, 60 * 60_000).unref();
   // Measurement only (spec/07 § A dropped call comes back): a stalled loop
-  // cannot answer a heartbeat, so a stall is logged, with how long it was.
+  // cannot answer a heartbeat, so a stall is logged, with how long it was, and
+  // counted for the control socket's /healthz. Past a second it is an error.
   watchLoopLag({
     thresholdMs: LOOP_LAG_LOG_MS,
-    onLag: (lagMs) => logger.warn({ lagMs }, 'host event loop stalled'),
+    onLag: (lagMs) => {
+      processLoopLag.record(lagMs);
+      if (lagMs > LOOP_LAG_ALERT_MS)
+        logger.error({ lagMs }, 'host event loop STALLED over a second');
+      else logger.warn({ lagMs }, 'host event loop stalled');
+    },
   });
   const codexAccounts = new CodexAccounts({
     root: join(config.patchHome, 'openai'),
@@ -1003,6 +1012,9 @@ async function startHost(
   }
   /** The ElevenLabs speech model (`host.settings` → `elevenLabsModel`); absent keeps the per-purpose defaults. */
   let elevenLabsModel: ElevenLabsTtsModel | undefined = persistedHostState.elevenLabsModel;
+  /** The ElevenLabs model for speech outside a call (`elevenLabsSpeechModel`); absent keeps the full model. */
+  let elevenLabsSpeechModel: ElevenLabsTtsModel | undefined =
+    persistedHostState.elevenLabsSpeechModel;
   /**
    * The voice agent setup and tones (spec/07 § The voice agent), and each
    * device's dictation engine — shared settings, not persisted: they arrive
@@ -1083,6 +1095,7 @@ async function startHost(
   const voiceCatalog = new VoiceCatalogStore({
     ...(testHooks?.voiceCatalogFetch ? { fetchImpl: testHooks.voiceCatalogFetch } : {}),
     key: (provider) => providerKeys.get(provider),
+    anthropicWorkspace: () => providerKeys.anthropicWorkspace(),
     onChange: () => publishHost(),
     onError: (provider, message) =>
       logger.error({ provider, err: message }, 'voice: could not read the provider catalog'),
@@ -1117,6 +1130,10 @@ async function startHost(
   let managerVoicePrompt: string = DEFAULT_SHARED_SETTINGS.managerVoicePrompt;
   /** spec/07 § Voice instructions — `host.settings` → `voiceInstructions`. */
   let voiceInstructions: string = DEFAULT_SHARED_SETTINGS.voiceInstructions;
+  /** spec/07 § Direct calls — `host.settings` → `voiceDirectCallReply`. */
+  let voiceDirectCallReply: string = DEFAULT_SHARED_SETTINGS.voiceDirectCallReply;
+  /** Chats a device is on a direct call to, from `patch.voice.direct_call_start` / `_end`. */
+  const directCallChats = new Map<string, number>();
   /** spec/07 § Video on a call and § Spend guards — `host.settings` → `videoSharpness`, `callCostWarnUsd`, `callCostAutoStop`, `callCostAutoStopUsd`. */
   let videoSharpness: VideoSharpness = DEFAULT_SHARED_SETTINGS.videoSharpness;
   /** spec/07 § Keeping voice and text as one conversation — `host.settings` → `voiceStartMessages`. */
@@ -1142,7 +1159,7 @@ async function startHost(
   let meetingResearchSeconds = DEFAULT_MEETING_RESEARCH_SECONDS;
   let meetingTranscriptionModel = '';
   let goalStringency: GoalStringency = persistedHostState.goalStringency ?? DEFAULT_GOAL_STRINGENCY;
-  let goalEvalPrompt: string = persistedHostState.goalEvalPrompt ?? DEFAULT_GOAL_EVAL_PROMPT;
+  let goalGuidance: string = persistedHostState.goalGuidance ?? '';
   // Settings → Agent: the check-in a running background task sends its agent.
   let watchCheckInPrompt: string =
     persistedHostState.watchCheckInPrompt ?? DEFAULT_WATCH_CHECK_IN_PROMPT;
@@ -1226,6 +1243,7 @@ async function startHost(
   }
   // Patch's own tools server. On unless the user switched it off (Settings → MCP).
   let patchMcpEnabled = persistedHostState.patchMcpEnabled ?? true;
+  let keepAwakeOnAc = persistedHostState.keepAwakeOnAc ?? true;
   // The voice's tools (spec/07 § Voice tools): which of Patch's own tool groups
   // are off for it, and what each MCP server offered when last read, for Settings.
   let voiceToolGroupsOff: ToolGroup[] = persistedHostState.voiceToolGroupsOff ?? [];
@@ -1675,11 +1693,9 @@ async function startHost(
       ...(defaultModel !== undefined ? { defaultModel } : {}),
       runsManager,
       // This host can take its queued messages from the server (spec/04).
-      serverQueue: true,
       // Script and gate fires get their trigger event (spec/08).
       scriptPayload: true,
       // A turn that met a limit is said on its end; the server reads the account (spec/12).
-      limitFacts: true,
       // An ACP agent's own sign-in can be run here (spec/10 § Signing in).
       acpLogin: true,
       // Finished chats and Clear reach the Manager here (spec/06).
@@ -1721,6 +1737,7 @@ async function startHost(
         ),
       ),
       ...(elevenLabsModel !== undefined ? { elevenLabsModel } : {}),
+      ...(elevenLabsSpeechModel !== undefined ? { elevenLabsSpeechModel } : {}),
       ttsVoices: { ...ttsVoices },
       voiceLocal: voiceLocal(),
       voiceCatalog: voiceCatalog.snapshot(),
@@ -1750,6 +1767,7 @@ async function startHost(
       harnessMcpServers,
       unsupportedMcpEntries: unsupportedClaudeMcpEntries(),
       patchMcpEnabled,
+      keepAwakeOnAc,
       voiceToolGroupsOff,
       agentToolGroupsOff,
       mcpTools,
@@ -1966,6 +1984,7 @@ async function startHost(
   const elevenlabs = createElevenLabs({
     apiKey: () => providerKeys.get('elevenlabs'),
     getModel: () => elevenLabsModel,
+    getSpeechModel: () => elevenLabsSpeechModel,
     logger: logger.child({ component: 'elevenlabs' }),
     onUsage: (usage) => {
       voiceLedger.recordSpeech(usage);
@@ -2660,6 +2679,14 @@ async function startHost(
       hostStateStore.update({ elevenLabsModel });
       logger.info({ elevenLabsModel }, 'elevenlabs model changed');
     }
+    if (
+      shared.elevenLabsSpeechModel !== undefined &&
+      shared.elevenLabsSpeechModel !== elevenLabsSpeechModel
+    ) {
+      elevenLabsSpeechModel = shared.elevenLabsSpeechModel;
+      hostStateStore.update({ elevenLabsSpeechModel });
+      logger.info({ elevenLabsSpeechModel }, 'elevenlabs speech model changed');
+    }
     if (JSON.stringify(shared.voiceAgent) !== JSON.stringify(voiceAgent)) {
       voiceAgent = shared.voiceAgent;
       logger.info({ voiceAgent }, 'voice agent setup changed');
@@ -2677,6 +2704,10 @@ async function startHost(
     if (shared.voiceInstructions !== voiceInstructions) {
       voiceInstructions = shared.voiceInstructions;
       logger.info('voice instructions changed');
+    }
+    if (shared.voiceDirectCallReply !== voiceDirectCallReply) {
+      voiceDirectCallReply = shared.voiceDirectCallReply;
+      logger.info('direct call reply note changed');
     }
     videoSharpness = shared.videoSharpness;
     voiceStartMessages = shared.voiceStartMessages;
@@ -2720,17 +2751,17 @@ async function startHost(
       logger.info({ managerContextWindow }, 'manager context window changed');
     }
     if (
-      shared.goalEvalPrompt !== goalEvalPrompt ||
+      shared.goalGuidance !== goalGuidance ||
       shared.goalModel !== goalModel ||
       shared.goalRefusalLimit !== goalRefusalLimit ||
       shared.goalStringency !== goalStringency
     ) {
-      goalEvalPrompt = shared.goalEvalPrompt;
+      goalGuidance = shared.goalGuidance;
       goalModel = shared.goalModel;
       goalRefusalLimit = shared.goalRefusalLimit;
       goalStringency = shared.goalStringency;
       daemon.setGoalRefusalLimit(goalRefusalLimit);
-      hostStateStore.update({ goalEvalPrompt, goalModel, goalRefusalLimit, goalStringency });
+      hostStateStore.update({ goalGuidance, goalModel, goalRefusalLimit, goalStringency });
       logger.info({ goalModel, goalRefusalLimit, goalStringency }, 'goal settings changed');
     }
     meetingPrompts = {
@@ -3044,7 +3075,9 @@ async function startHost(
     };
     // Provider keys go first: a speech engine named in the settings is checked
     // against the keys this snapshot carries, so they must already be held.
-    await part('provider keys', () => providerKeys.replaceAll(snapshot.secrets.providerKeys));
+    await part('provider keys', () =>
+      providerKeys.replaceAll(snapshot.secrets.providerKeys, snapshot.secrets.anthropicWorkspaceId),
+    );
     // Before the settings, which apply the endpoints the keys belong to.
     await part('model endpoint keys', () => {
       endpointKeys = snapshot.secrets.endpointKeys;
@@ -3254,13 +3287,12 @@ async function startHost(
   const credentialReportTimer = setInterval(reportRefreshedCredentials, 60_000);
   credentialReportTimer.unref();
 
-  // Heartbeat health (spec/03 § Host health): tell the server how this host
-  // is coping, and hold new turns while its memory is critically short — work
-  // started now would only be cut off when the kernel kills something.
+  // Heartbeat health (spec/03 § Host health): tell the server how this host is
+  // coping. The server's queue holds back new turns while its memory is critically
+  // short — work started now would only be cut off when the kernel kills something.
   const healthSampler = createHealthSampler();
   const sleepGuard = createSleepGuard({ logger });
-  sleepGuard.holdWhilePluggedIn();
-  let memoryCritical = false;
+  if (keepAwakeOnAc) sleepGuard.holdWhilePluggedIn();
   const reportHealth = async (): Promise<void> => {
     let sample: Awaited<ReturnType<typeof healthSampler.sample>>;
     try {
@@ -3268,17 +3300,6 @@ async function startHost(
     } catch (err) {
       logger.error({ err }, 'host health: could not sample this host');
       return;
-    }
-    const critical = assessHostHealth(sample).critical;
-    if (critical !== memoryCritical) {
-      memoryCritical = critical;
-      logger.warn(
-        { critical },
-        critical
-          ? 'host health: memory critical, holding new turns'
-          : 'host health: memory recovered, releasing held turns',
-      );
-      if (!critical) daemon.releaseHeldTurns();
     }
     if (linkOnline) {
       link.send({
@@ -3384,6 +3405,8 @@ async function startHost(
       sender(codexAccounts.report());
       sender(acpAccounts.report(selfHostId, ACP_BACKEND_ID));
       for (const state of daemon.list()) announceChat(state);
+      // The facts behind every chat's status, whole; a chat left out is at rest.
+      sender(daemon.factsSnapshot());
       // spec/04 § Folders: publish the host-owned folder list so every
       // surface's new-chat / schedule-editor picker is populated from the same
       // source. `snapshot()` records the baseline so a later identical
@@ -3469,10 +3492,6 @@ async function startHost(
       }
       if (event.type === 'host.reconciled') {
         daemon.resumeAfterReconciliation();
-        return;
-      }
-      if (event.type === 'server.queue_mode') {
-        queuePull.setEnabled(event.enabled);
         return;
       }
       if (event.type === 'patch.queue_pull.response') {
@@ -3904,12 +3923,16 @@ async function startHost(
       }
       if (event.type === 'patch.voice.direct_call_start') {
         // spec/07 § Call lines — a direct call opened on its device.
+        directCallChats.set(event.chatId, (directCallChats.get(event.chatId) ?? 0) + 1);
         chatVoice.directCallStarted({ chatId: event.chatId });
         return;
       }
       if (event.type === 'patch.voice.direct_call_end') {
         // spec/07 § Call cost — a direct call ended on its device: price what its
         // cloud engines were sent, keep it, and leave its line in the chat.
+        const open = (directCallChats.get(event.chatId) ?? 0) - 1;
+        if (open > 0) directCallChats.set(event.chatId, open);
+        else directCallChats.delete(event.chatId);
         chatVoice.directCallEnded(
           costDirectCall({
             sessionId: event.callId,
@@ -4175,6 +4198,13 @@ async function startHost(
           hostStateStore.update({ patchMcpEnabled });
           applyHarnessConfig();
           logger.info({ patchMcpEnabled }, 'patch MCP server toggled');
+        }
+        if (event.keepAwakeOnAc !== undefined) {
+          keepAwakeOnAc = event.keepAwakeOnAc;
+          hostStateStore.update({ keepAwakeOnAc });
+          if (keepAwakeOnAc) sleepGuard.holdWhilePluggedIn();
+          else sleepGuard.releasePluggedInHold();
+          logger.info({ keepAwakeOnAc }, 'keep awake on AC toggled');
         }
         if (event.voiceToolGroupsOff !== undefined) {
           voiceToolGroupsOff = event.voiceToolGroupsOff;
@@ -4944,14 +4974,6 @@ async function startHost(
         throw new Error(`The Patch server refused to archive the chat (status ${ans.status}).`);
       }
     },
-    askAgent: async (request) => {
-      await daemon.submitInput({
-        chatId: MANAGER_CHAT_ID,
-        message: request,
-        localId: `manager-voice-agent-${Date.now()}`,
-        origin: 'machine',
-      });
-    },
     recordNote: (line) => {
       try {
         daemon.recordCallNote(MANAGER_CHAT_ID, line);
@@ -5143,7 +5165,6 @@ async function startHost(
   const creditResume = new CreditResume({
     rotation: accountRotation,
     resumeParked: () => daemon.resumeAllRateLimited(),
-    offerErrored: () => daemon.offerErroredOnExhaustedAccount(),
     refreshUsage: () => void accountUsage?.refreshAll(true),
     hasOrphanedParks: () => daemon.hasOrphanedCreditParks(),
     hasCreditParks: () => daemon.hasCreditParks(),
@@ -5954,7 +5975,7 @@ async function startHost(
     evaluateGoal: makeGoalEvaluator({
       sdkBackend: meteredBackend(routedBackend, 'goalCheck', autoJobLog),
       resolveOAuth: resolveModelOAuth,
-      settings: () => ({ prompt: goalEvalPrompt, model: goalModel, stringency: goalStringency }),
+      settings: () => ({ guidance: goalGuidance, model: goalModel, stringency: goalStringency }),
       logger,
     }),
     // spec/04 § Snooze — until done: a chat snoozed without a goal gets one
@@ -6024,7 +6045,6 @@ async function startHost(
       return undefined;
     },
     sleepGuard,
-    holdTurns: () => memoryCritical,
     sleepWatch: createSleepWatch({
       logger,
       // Whatever the server link held across the gap is stale: re-handshake now
@@ -6051,6 +6071,7 @@ async function startHost(
     checkAgentResponseHooks: true,
     // spec/06 § Bounded context — persisted global preference.
     managerContextWindow,
+    directCallNote: (chatId) => (directCallChats.has(chatId) ? voiceDirectCallReply : undefined),
     openChatsRoster: () => chatLookup.openChatsRoster(MANAGER_CHAT_ID),
     onRateLimit: reportUsage,
     onTurnEnd: (_chatId, accountId) => {
@@ -7465,6 +7486,7 @@ async function startHost(
     geminiApiKey: () => providerKeys.get('gemini'),
     groqApiKey: () => providerKeys.get('groq'),
     anthropicApiKey: () => providerKeys.get('anthropic'),
+    anthropicWorkspaceId: () => providerKeys.anthropicWorkspace(),
     // The Local voice agent's Claude subscription models: Claude Code on the account gate, as chats run.
     claudeSubscription: {
       backend: rawSdkBackend,
@@ -7543,6 +7565,13 @@ async function startHost(
       daemon.flushHistory();
     } catch (err) {
       logger.error({ err }, 'patch-daemon: history log flush failed on shutdown');
+    }
+    // The live-chats list names only chats that still have work, so the next
+    // start loads only those.
+    try {
+      daemon.trimLiveChats();
+    } catch (err) {
+      logger.error({ err }, 'patch-daemon: live-chats list trim failed on shutdown');
     }
     // Everything that can wait on something outside the host runs together,
     // each with its own budget (shutdownSteps.ts): one slow close must not
@@ -9044,21 +9073,10 @@ export async function handleServerEvent(
         logger.info({ chatId: event.chatId, resumed }, 'manual resume from a usage-limit pause');
         return;
       }
-      case 'chat.unqueue_request': {
-        // spec/04 ## Message queueing: cancel a still-pending queued turn.
-        daemon.unqueueInput(event.chatId, event.localId);
-        return;
-      }
-      case 'chat.edit_queued_request': {
-        // spec/04 ## Message queueing § Edit: replace a still-pending queued
-        // turn's typed text in place.
-        daemon.editQueuedInput(event.chatId, event.localId, event.message);
-        return;
-      }
       case 'chat.promote_request': {
-        // spec/04 ## Message queueing: interrupt the running turn so the
-        // queue starts draining now. Does not reorder the queue.
-        await daemon.promoteInput(event.chatId, event.localId);
+        // spec/04 ## Message queueing: interrupt the running turn so the server's
+        // queue starts handing over now. Does not reorder the queue.
+        await daemon.promoteInput(event.chatId);
         return;
       }
       case 'chat.fork_request': {

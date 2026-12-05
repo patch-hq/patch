@@ -28,6 +28,7 @@ export class QueueTracker {
           message: event.message,
           queueSeq: event.queueSeq,
           ...(event.ownTurn ? { ownTurn: true } : {}),
+          ...(event.delivery ? { delivery: event.delivery } : {}),
         });
         return;
       }
@@ -43,7 +44,7 @@ export class QueueTracker {
         return;
       case 'chat.state':
         // A chat that is not running cannot be holding anything behind a turn.
-        if (event.activity === 'idle') this.queues.delete(event.chatId);
+        if (event.chatStatus?.state === 'idle') this.queues.delete(event.chatId);
         return;
       case 'host.offline':
         // The host's queue is gone with the host's process; it announces what

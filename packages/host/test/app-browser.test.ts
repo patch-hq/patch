@@ -18,6 +18,7 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { BrowserManager, UserHandedBackError } from '../src/browser.js';
 import { BrowserHandoff } from '../src/browserHandoff.js';
+import { TurnControl } from '../src/turnControl.js';
 import { appBrowserLink } from '../src/appBrowser.js';
 
 const DESKTOP = resolve(__dirname, '../../desktop');
@@ -176,7 +177,12 @@ describe.skipIf(!runnable)('the agent browser in the Patch app', () => {
 
   it('streams the live view and takes the user’s input, pausing the agent while they drive', async () => {
     const events: WireEvent[] = [];
-    const handoff = new BrowserHandoff({ browser, emit: (e) => events.push(e), logger: silent });
+    const handoff = new BrowserHandoff({
+      blockers: new TurnControl(),
+      browser,
+      emit: (e) => events.push(e),
+      logger: silent,
+    });
     try {
       const tab = await browser.open({ url: `${site.base}/`, chatId: 'c5' });
       handoff.watch('c5', tab.tabId, true, { viewerId: 'v1' });

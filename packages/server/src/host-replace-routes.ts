@@ -45,6 +45,8 @@ export interface HostReplaceRoutesDeps {
   registry: Registry;
   hostLink: HostLink;
   chatRegistry: ChatRegistry;
+  /** A chat now lives on this host: what waits for it can go there. */
+  chatMoved: (chatId: string, hostId: string) => void;
   chatLogStore: ChatLogStore;
   idGenerator: () => string;
   broadcastChatState: (state: ChatStateEvent) => void;
@@ -300,6 +302,7 @@ export function registerHostReplaceRoutes(app: FastifyInstance, deps: HostReplac
       if (!row) continue;
       const state = deps.chatRegistry.rehome(chatId, to, row.folder);
       if (state) deps.broadcastChatState(state);
+      deps.chatMoved(chatId, to);
     }
     if (answer.refused.length > 0) {
       deps.logger.error(

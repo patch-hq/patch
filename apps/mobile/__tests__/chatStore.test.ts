@@ -188,6 +188,30 @@ describe('mobile chatStore', () => {
     expect(tl[0]?.voice).toBe(true);
   });
 
+  it("a voice reply's unspoken words are kept beside what was heard, changed in place, and dropped once said", () => {
+    const store = useChatStore.getState();
+    const say = (content: string, unspoken?: string) =>
+      store.applyEvent({
+        type: 'chat.message',
+        chatId: 'c1',
+        seq: 7,
+        role: 'assistant',
+        content: `[voice • mobile] ${content}`,
+        ...(unspoken !== undefined ? { unspoken } : {}),
+      });
+    const entries = () =>
+      (useChatStore.getState().timelines['c1'] ?? []).filter((e) => e.seq === 7);
+    say('', 'A cloud of gas.');
+    expect(entries()).toHaveLength(1);
+    expect(entries()[0]).toMatchObject({ content: '', unspoken: 'A cloud of gas.', voice: true });
+    say('A cloud…', ' of gas.');
+    expect(entries()).toHaveLength(1);
+    expect(entries()[0]).toMatchObject({ content: 'A cloud…', unspoken: ' of gas.' });
+    say('A cloud of gas.');
+    expect(entries()).toHaveLength(1);
+    expect(entries()[0]?.unspoken).toBeUndefined();
+  });
+
   it('reconciles a voice echo against the daemon-tagged persisted copy + marks it voice', () => {
     const store = useChatStore.getState();
     store.appendLocalUserMessage('c1', 'read me the news', 'L9');
@@ -292,7 +316,6 @@ describe('mobile chatStore', () => {
     const row = useChatStore.getState().chats['c1'];
     if (!row) throw new Error('row missing');
     expect(row.pendingPermissions).toHaveLength(1);
-    expect(row.awaitingPermission).toBe(true);
     expect(row.chatStatus).toBeUndefined();
   });
 
@@ -507,7 +530,6 @@ describe('mobile chatStore', () => {
     const row = useChatStore.getState().chats['c1'];
     if (!row) throw new Error('row missing');
     expect(row.pendingPermissions).toHaveLength(0);
-    expect(row.awaitingPermission).toBe(false);
     // The status is the server's next word, never flipped here.
     expect(row.chatStatus).toBeUndefined();
     expect(deriveBadge(row)).not.toBe('permission');
@@ -553,7 +575,6 @@ describe('mobile chatStore', () => {
     const row = useChatStore.getState().chats['c1'];
     if (!row) throw new Error('row missing');
     expect(row.pendingPermissions.map((p) => p.requestId)).toEqual(['r2']);
-    expect(row.awaitingPermission).toBe(true);
     const cards = (useChatStore.getState().timelines['c1'] ?? []).filter(
       (e) => e.kind === 'permission',
     );
@@ -589,7 +610,6 @@ describe('mobile chatStore', () => {
     const row = useChatStore.getState().chats['c1'];
     if (!row) throw new Error('row missing');
     expect(row.pendingPermissions).toHaveLength(0);
-    expect(row.awaitingPermission).toBe(false);
     const card = (useChatStore.getState().timelines['c1'] ?? []).find(
       (e) => e.kind === 'permission',
     );
@@ -655,7 +675,6 @@ describe('mobile chatStore', () => {
       requestId: 'rq',
       request: { tool: 'AskUserQuestion', description: 'Ask the user a question', args: {} },
     });
-    expect(useChatStore.getState().chats['c1']?.awaitingPermission).toBe(true);
 
     useChatStore.getState().applyEvent({
       type: 'chat.permission_response',
@@ -668,7 +687,6 @@ describe('mobile chatStore', () => {
     const row = useChatStore.getState().chats['c1'];
     if (!row) throw new Error('row missing');
     expect(row.pendingPermissions).toHaveLength(0);
-    expect(row.awaitingPermission).toBe(false);
     const card = (useChatStore.getState().timelines['c1'] ?? []).find(
       (e) => e.kind === 'permission' && e.requestId === 'rq',
     );
@@ -893,7 +911,7 @@ describe('mobile chatStore', () => {
       expect(useChatStore.getState().chats['cb']!.hostId).toBe('host-b');
     });
 
-    it('chat.state updates activity/status/pinned/name/folder/lastUpdated and derives awaitingPermission', () => {
+    it('chat.state updates activity/status/pinned/name/folder/lastUpdated', () => {
       useChatStore.getState().applyEvent({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
@@ -908,7 +926,6 @@ describe('mobile chatStore', () => {
       });
       const row = useChatStore.getState().chats['c1']!;
       expect(row.chatStatus?.state).toBe('waiting_for_user');
-      expect(row.awaitingPermission).toBe(true);
       expect(row.pinned).toBe(true);
       expect(row.pinnedAt).toBe(5);
       expect(row.name).toBe('Named');
@@ -942,7 +959,6 @@ describe('mobile chatStore', () => {
       expect(row.pinnedAt).toBe(9);
       expect(row.name).toBe('Existing');
       expect(row.folder).toBe('~/orig');
-      expect(row.awaitingPermission).toBe(false);
     });
 
     // spec/02 § Self-wake — the wake bar (spec/15 § Chat detail) reads this

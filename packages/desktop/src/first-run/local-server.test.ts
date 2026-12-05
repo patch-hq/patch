@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
@@ -43,7 +44,9 @@ process.on('SIGTERM', () => process.exit(0));`,
   return dir;
 }
 
-const scratch = () => mkdtempSync(join(tmpdir(), 'patch-local-'));
+// realpath: on macOS tmpdir() is a symlink (/var -> /private/var) and the server
+// reports the resolved path, so expected paths must be built from the same form.
+const scratch = () => realpathSync(mkdtempSync(join(tmpdir(), 'patch-local-')));
 const opts = (root: string, over: { releaseDir?: string } = {}) => ({
   home: join(root, 'server'),
   node: { execPath: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } },

@@ -32,7 +32,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
 import { generateUserKeypair, mintDaemonKey, mintSurfaceCredential } from '@patch/auth';
@@ -707,9 +707,12 @@ export class RealStack {
   failNextPrompts(count: number): void {
     writeFileSync(join(this.fakeDir, 'fault-error'), String(count));
   }
-  /** Every prompt ends in a usage-limit error until `releaseLimit()`. */
-  hitLimit(): void {
-    writeFileSync(join(this.fakeDir, 'fault-limit'), '');
+  /**
+   * Every prompt ends in a stated usage limit (a `rate_limit_event`, as Claude
+   * Code sends it) resetting `resetInSeconds` ahead, until `releaseLimit()`.
+   */
+  hitLimit(resetInSeconds = 30): void {
+    writeFileSync(join(this.fakeDir, 'fault-limit'), String(resetInSeconds));
   }
   releaseLimit(): void {
     rmSync(join(this.fakeDir, 'fault-limit'), { force: true });
@@ -797,7 +800,7 @@ export class RealStack {
         if (e.isDirectory()) {
           const r = find(full);
           if (r) return r;
-        } else if (basename(d) === 'host-inbox' && e.name.endsWith('.jsonl')) return full;
+        } else if (e.name === 'server-queue.json') return full;
       }
       return undefined;
     };

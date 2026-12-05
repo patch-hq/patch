@@ -15,8 +15,6 @@ import {
   readdirSync,
   openSync,
   readFileSync,
-  renameSync,
-  writeFileSync,
   writeSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -24,7 +22,8 @@ import type { Logger } from 'pino';
 import { isReservedSpecialThread, type WireEvent } from '@patch/wire';
 import { entryBranch, type ChatLogStore } from './chat-log-store.js';
 import type { ChatRegistry } from './chat-registry.js';
-import { fsyncDir } from './host-inbox.js';
+import { fsyncDir, fsyncDirAsync } from './host-inbox.js';
+import { mkdir, open, rename } from 'node:fs/promises';
 
 /**
  * What became of one host frame.
@@ -118,14 +117,15 @@ export class HostIngest {
   }
 
   /**
-   * Make everything taken so far durable, then the ledger: after this returns
-   * the host may be told `through`. Throws when the record cannot be made
+   * Make everything taken so far durable, then the ledger: once this resolves
+   * the host may be told `through`. Rejects when the record cannot be made
    * durable; what was taken since the last flush is then forgotten, so the host's
-   * resend is taken again rather than skipped.
+   * resend is taken again rather than skipped. The syncs run off the event loop:
+   * on a busy disk one can take seconds, and every chat waits while the loop does.
    */
-  flush(hostId: string, through: number): void {
+  async flush(hostId: string, through: number): Promise<void> {
     try {
-      this.opts.chatLogStore.makeDurable();
+      await this.opts.chatLogStore.makeDurable();
       // What the chats' statuses were derived from what was just recorded goes to disk
       // with it: a host is told its turn boundary is kept only once the server would
       // still read that chat as running after a restart.
@@ -136,7 +136,7 @@ export class HostIngest {
         entry.through = through;
         this.ledgerDirty = true;
       }
-      this.saveLedger();
+      await this.saveLedger();
       const set = this.handled.get(hostId);
       if (set) for (const p of set) if (p <= entry.through) set.delete(p);
     } catch (err) {
@@ -249,21 +249,37 @@ export class HostIngest {
     return { verdict: outcome === 'ignored' ? 'ignored' : 'recorded', broadcast: live };
   }
 
-  private saveLedger(): void {
+  /** The ledger write in progress, so two hosts' flushes write it one after the other. */
+  private ledgerWrite: Promise<void> = Promise.resolve();
+
+  private saveLedger(): Promise<void> {
+    const next = this.ledgerWrite.then(() => this.writeLedger());
+    this.ledgerWrite = next.catch(() => undefined);
+    return next;
+  }
+
+  private async writeLedger(): Promise<void> {
     if (this.ledgerPath === null || !this.ledgerDirty) return;
-    const dir = join(this.ledgerPath, '..');
-    mkdirSync(dir, { recursive: true });
-    const tmp = `${this.ledgerPath}.tmp`;
-    writeFileSync(tmp, JSON.stringify(Object.fromEntries(this.ledger)));
-    const fd = openSync(tmp, 'r');
-    try {
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    renameSync(tmp, this.ledgerPath);
-    fsyncDir(dir);
+    // Taken now: whatever changes from here is written by the next save.
     this.ledgerDirty = false;
+    const text = JSON.stringify(Object.fromEntries(this.ledger));
+    const dir = join(this.ledgerPath, '..');
+    const tmp = `${this.ledgerPath}.tmp`;
+    try {
+      await mkdir(dir, { recursive: true });
+      const fh = await open(tmp, 'w');
+      try {
+        await fh.writeFile(text);
+        await fh.sync();
+      } finally {
+        await fh.close();
+      }
+      await rename(tmp, this.ledgerPath);
+      await fsyncDirAsync(dir);
+    } catch (err) {
+      this.ledgerDirty = true;
+      throw err;
+    }
   }
 }
 

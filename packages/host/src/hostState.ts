@@ -76,6 +76,7 @@ const HostStateFile = z
     geminiVoice: z.string().min(1).optional(),
     deepgramVoice: z.string().min(1).optional(),
     elevenLabsModel: z.string().min(1).optional(),
+    elevenLabsSpeechModel: z.string().min(1).optional(),
     /**
      * How many user messages between auto-regen of the chat name
      * (`host.settings` → `chatNameInterval`). `0` disables periodic regen.
@@ -96,12 +97,12 @@ const HostStateFile = z
     managerPrompt: z.string().min(1).optional(),
     managerFolder: z.string().optional(),
     /**
-     * The goal judge's settings (`shared` → `goalEvalPrompt`, `goalModel`,
+     * The goal judge's settings (`shared` → `goalGuidance`, `goalModel`,
      * `goalRefusalLimit`, spec/04 § Goals), kept so a host that restarts before the
      * server's first push still judges goals the way Settings says. Absent means
      * the built-in defaults stand.
      */
-    goalEvalPrompt: z.string().min(1).optional(),
+    goalGuidance: z.string().optional(),
     watchCheckInPrompt: z.string().min(1).optional(),
     watchCheckInMinutes: z.number().int().positive().optional(),
     goalModel: z.string().min(1).optional(),
@@ -185,6 +186,8 @@ const HostStateFile = z
     harnessMcpServers: McpServerList.optional(),
     /** Whether Patch's own tools server is wired into chats. Absent means on. */
     patchMcpEnabled: z.boolean().optional(),
+    /** Whether the host holds system sleep off on AC power between turns. Absent means on. */
+    keepAwakeOnAc: z.boolean().optional(),
     /** Patch's own voice tool groups switched off for the voice (Settings → MCP). */
     voiceToolGroupsOff: z.array(ToolGroup).optional(),
     /** Patch's own tool groups switched off for every chat's agent (Settings → Tools). */
@@ -225,6 +228,35 @@ export type HostStateFile = z.infer<typeof HostStateFile>;
 /** Keys this host knows, so a stripped one can be named in the warning. */
 const KNOWN_HOST_STATE_KEYS = new Set(Object.keys(HostStateFile.shape));
 
+/**
+ * An MCP server saved before its Voice switch was stored has no `voice`. It was
+ * on for the voice then (the switch defaulted on), so it is written as on, and
+ * said so — otherwise the host refuses to start after the update.
+ */
+function migrateMcpVoice(
+  raw: unknown,
+  path: string,
+  logger: Pick<Logger, 'warn'> | undefined,
+): unknown {
+  if (typeof raw !== 'object' || raw === null) return raw;
+  const servers = (raw as { harnessMcpServers?: unknown }).harnessMcpServers;
+  if (!Array.isArray(servers)) return raw;
+  const filled: string[] = [];
+  for (const s of servers) {
+    if (typeof s === 'object' && s !== null && !('voice' in s)) {
+      (s as Record<string, unknown>)['voice'] = true;
+      filled.push(String((s as { name?: unknown }).name));
+    }
+  }
+  if (filled.length > 0) {
+    logger?.warn(
+      { path, servers: filled },
+      'host state: MCP servers saved before the Voice switch was stored, set to voice on (what they were)',
+    );
+  }
+  return raw;
+}
+
 export class HostStateStore {
   private readonly path: string;
   private state: HostStateFile;
@@ -232,7 +264,9 @@ export class HostStateStore {
   constructor(patchHome: string, logger?: Pick<Logger, 'warn'>) {
     this.path = join(patchHome, 'host.json');
     if (existsSync(this.path)) {
-      const raw = HostStateFile.parse(JSON.parse(readFileSync(this.path, 'utf8')));
+      const raw = HostStateFile.parse(
+        migrateMcpVoice(JSON.parse(readFileSync(this.path, 'utf8')), this.path, logger),
+      );
       // Drop what this version does not know, and SAY which — a key silently
       // carried forward would be written back on the next update, and a key
       // silently dropped is a setting that stopped applying with no trace.

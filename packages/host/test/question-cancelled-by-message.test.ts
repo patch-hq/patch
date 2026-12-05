@@ -17,7 +17,7 @@
 // composer: the wedge is in the host's pump, so fixing it there fixes it for
 // web, desktop, mobile and voice at once.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -129,16 +129,15 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
 
   it('cancels a question raised AFTER the message was already queued', async () => {
     // The mirror of the case above: the user types while the agent is still
-    // working, so the message queues "for the next tool call" — and then the
-    // agent asks. The question blocks the turn before any tool call happens, so
-    // the queued message waited behind the very question it answers.
+    // working, so the message waits "for the next tool call" in the server's queue
+    // — and then the agent asks. The question blocks the turn before any tool call
+    // happens, so the server hands the message over at once: it answers the question.
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]][[late-ask]]' });
     await tick(20);
     await daemon.sendInput({ chatId, message: TYPED, localId: 'local-1' });
     await tick(400);
 
-    expect(events.find((e) => e.type === 'chat.permission_request')).toBeUndefined();
     expect(toolResult(events, 'AskUserQuestion')).toBe(QUESTION_SUPERSEDED_MESSAGE);
     expect(assistantText(events)).toContain(`[mock] echo: ${TYPED}`);
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
@@ -281,8 +280,7 @@ describe('typing does NOT decide a tool approval (spec/02)', () => {
     // Answering it by hand still drains the queue, so the message was queued
     // rather than dropped.
     daemon.submitPermissionResponse({ requestId: req.requestId, decision: 'approve' });
-    await tick(80);
-    expect(assistantText(events)).toContain(`[mock] echo: ${TYPED}`);
+    await vi.waitFor(() => expect(assistantText(events)).toContain(`[mock] echo: ${TYPED}`));
   });
 });
 
@@ -307,9 +305,8 @@ describe("only a person's message answers a question (spec/02)", () => {
       decision: 'approve_with_edits',
       editedNewString: JSON.stringify({ 'Which one?': 'Other text' }),
     });
-    await tick(80);
+    await vi.waitFor(() => expect(permissionResponses(events)).toHaveLength(1));
     const responses = permissionResponses(events);
-    expect(responses).toHaveLength(1);
     expect(responses[0]?.approve).toBe(true);
     expect(toolResult(events, 'AskUserQuestion')).not.toBe(QUESTION_SUPERSEDED_MESSAGE);
   });

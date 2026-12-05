@@ -13,7 +13,7 @@ object CallNotificationText {
    * line and no cost running.
    */
   fun body(mode: String, paused: Boolean, line: String?, cost: String?): String? =
-    (if (paused) listOf("Paused")
+    (if (paused) listOf(line?.takeIf { it.isNotBlank() } ?: "Paused")
       else
         listOfNotNull(
           line?.takeIf { it.isNotBlank() },

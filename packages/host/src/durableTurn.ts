@@ -25,8 +25,7 @@
 // Nothing here waits for an idle host: the point is that a restart can
 // happen at any moment.
 
-import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import {
   appendFileSync,
@@ -86,8 +85,8 @@ export interface DurableTurnLog {
 export interface DurableTurnRequest {
   config: DurableTurnConfig;
   chatId: string;
-  /** The turn's surface id, so a restart can match the turn to its runner. */
-  localId?: string | undefined;
+  /** The turn's id: minted when the turn is accepted, the same on `meta.pendingTurns` and in turn.json. */
+  localId: string;
   /** The account the turn runs on, kept so a reattaching host blames the right one. */
   accountId?: string | undefined;
   /** Set when this run carries on a turn a previous host started. */
@@ -217,17 +216,34 @@ export function inspectTurnDir(dir: string): TurnOnDisk | undefined {
 }
 
 /**
- * Record `localId` as the id of the turn in `dir`. A turn started without one
- * (a spawn prompt) is re-sent under a fresh id at a restart; the next restart
- * compares that id with this file, so the file must carry it or the live turn
- * reads as a different one and is killed.
+ * The turn on disk for `chatId` that a restarted host carries on as turn
+ * `localId`, or undefined. This is the only place that decides which turn
+ * directory belongs to which owed turn: the id alone. A turn this process is
+ * itself running is not a survivor of anything.
  */
-export function stampTurnLocalId(dir: string, localId: string): void {
-  const path = join(dir, TURN_META);
-  const meta = readJson<Record<string, unknown>>(path);
-  if (!meta) return;
-  if (meta.localId === localId) return;
-  writeJsonAtomic(path, { ...meta, localId });
+export function survivingTurn(
+  config: DurableTurnConfig,
+  chatId: string,
+  localId: string,
+): TurnOnDisk | undefined {
+  if (hasDurableTurn(chatId)) return undefined;
+  const disk = inspectTurn(config, chatId);
+  return disk !== undefined && disk.state !== 'lost' && disk.localId === localId ? disk : undefined;
+}
+
+/**
+ * The host has recorded the end of the turn it sent under `localId`: its directory,
+ * kept until now, goes. A turn this process still runs, or another turn's directory,
+ * is left alone.
+ */
+export function removeFinishedTurn(
+  config: DurableTurnConfig,
+  chatId: string,
+  localId: string | undefined,
+): void {
+  if (localId === undefined || hasDurableTurn(chatId)) return;
+  if (inspectTurn(config, chatId)?.localId !== localId) return;
+  rmSync(turnDirFor(config, chatId), { recursive: true, force: true });
 }
 
 /** Every chat that has a turn directory. */
@@ -304,6 +320,227 @@ export function versionDirsInUse(turnsDir: string, versionsDir: string): Set<str
     if (dirname(dir) === root) used.add(dir);
   }
   return used;
+}
+
+// ---- The runner link: everything a turn keeps on disk and on its socket ------
+
+/** What the owner of a link wants to hear about the runner. */
+export interface RunnerLinkEvents {
+  /** The turn has settled (finished, failed or been let go): nothing more matters. */
+  isSettled(): boolean;
+  /** A frame from the runner: `{t:'out',line,end}` or `{t:'exit',...}`. */
+  frame(f: { t?: string; line?: string; end?: number } & Partial<RunnerExit>): void;
+  /** The socket closed with no word from the runner; `exit` is what it left on disk, if anything. */
+  closed(exit: RunnerExit | undefined): void;
+  /** The turn directory was removed on purpose, so there is no runner to reach. */
+  retired(): void;
+  /** The runner could not be reached. */
+  unreachable(message: string): void;
+}
+
+export interface RunnerLaunch {
+  harness?: string | undefined;
+  /** What the runner needs to start the agent; travels over its stdin, never a file. */
+  spec: unknown;
+  /** Called with the reason when the runner could not be started or its stdin failed. */
+  onFail(message: string): void;
+}
+
+/**
+ * The host's half of one turn's runner, for any provider. Claude (`DurableTurn`)
+ * and Codex (`DurableCodexProcess`) differ only in the protocol spoken over
+ * the frames; the runner process, `turn.json`, the socket and its retries, the
+ * consumed offset and who owns the directory are all here.
+ *
+ * A turn directory belongs to one turn, named by `localId`. Directories are
+ * per chat, so a newer turn of the chat reuses the one this turn made, and a
+ * replaced turn must not remove or kill the runner of the turn that replaced it.
+ */
+export class RunnerLink {
+  readonly chatId: string;
+  readonly dir: string;
+  consumed: Consumed | null;
+  private consumedDirty = false;
+  private sock: Socket | undefined;
+  private queue: string[] = [];
+  private buf = '';
+  private letGo = false;
+
+  constructor(private readonly req: DurableTurnRequest) {
+    this.chatId = req.chatId;
+    this.dir = turnDirFor(req.config, req.chatId);
+    this.consumed = req.attach?.consumed ?? null;
+  }
+
+  get localId(): string {
+    return this.req.localId;
+  }
+  get connected(): boolean {
+    return this.sock !== undefined;
+  }
+  get detached(): boolean {
+    return this.letGo;
+  }
+
+  /** Whether this turn still owns the directory (a newer turn of the chat has not taken it). */
+  ownsDir(): boolean {
+    const meta = readJson<{ localId?: string }>(join(this.dir, TURN_META));
+    return meta === undefined || meta.localId === this.req.localId;
+  }
+
+  /** The turn on disk this link carries on, checked: the runner is not gone and speaks a protocol we do. */
+  attachable(what: string): TurnOnDisk {
+    const disk = inspectTurnDir(this.dir);
+    if (!disk || disk.state === 'lost') {
+      throw new Error(`${what}: nothing to reattach to for chat ${this.chatId}`);
+    }
+    if (!SUPPORTED_RUNNER_PROTOCOLS.includes(disk.protocol)) {
+      throw new Error(
+        `${what}: chat ${this.chatId}'s runner speaks protocol ${disk.protocol}; this host speaks ${SUPPORTED_RUNNER_PROTOCOLS.join(', ')}`,
+      );
+    }
+    return disk;
+  }
+
+  /**
+   * Start this turn's runner. A directory still on disk is a turn nobody will
+   * carry on (restart recovery either carries a turn on or retires it): say so,
+   * keep its log, and end it. `beforeRetire` lets the owner mark a turn of this
+   * process that is the one being replaced.
+   */
+  launch(launch: RunnerLaunch, beforeRetire?: () => void): ChildProcess {
+    const log = this.req.log;
+    if (existsSync(this.dir)) {
+      log.error(
+        { chatId: this.chatId, dir: this.dir },
+        'durable turn: a previous turn of this chat was still on disk; ending it',
+      );
+      keepRunnerLog(this.dir, 'leftover');
+      beforeRetire?.();
+      retireTurn(this.dir);
+    }
+    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    writeJsonAtomic(join(this.dir, TURN_META), {
+      chatId: this.chatId,
+      localId: this.req.localId,
+      ...(launch.harness !== undefined ? { harness: launch.harness } : {}),
+      ...(this.req.accountId !== undefined ? { accountId: this.req.accountId } : {}),
+      startedAt: Date.now(),
+    });
+    const logFd = openSync(join(this.dir, RUNNER_LOG), 'a');
+    const command = inWorkSlice(this.req.config.runner.command, [
+      ...this.req.config.runner.args,
+      this.dir,
+    ]);
+    const child = spawn(command.command, command.args, {
+      cwd: this.dir,
+      // Its own session: launchd/systemd stopping the host, or the host's own
+      // process group going, must not reach it.
+      detached: true,
+      stdio: ['pipe', 'ignore', logFd],
+      windowsHide: true,
+    });
+    closeSync(logFd);
+    const stdin = child.stdin as Writable;
+    stdin.on('error', (err) => launch.onFail(`turn runner stdin: ${err.message}`));
+    stdin.end(JSON.stringify(launch.spec));
+    child.on('error', (err) => launch.onFail(`could not start the turn runner: ${err.message}`));
+    child.unref();
+    return child;
+  }
+
+  /** Connect to the runner's socket (it creates it a moment after it starts) and ask for everything from the start. */
+  connect(events: RunnerLinkEvents, attempt = 0): void {
+    const sock = connect(join(this.dir, RUNNER_SOCKET));
+    sock.once('connect', () => {
+      this.sock = sock;
+      sock.setEncoding('utf8');
+      sock.on('data', (chunk: string) => this.onData(chunk, events));
+      sock.on('close', () => {
+        if (events.isSettled() || this.letGo || isDetachingDurableTurns()) return;
+        // Every frame the runner sent arrives before `close`, so an exit it
+        // recorded but whose frame never came is still read from disk.
+        events.closed(readJson<RunnerExit>(join(this.dir, RUNNER_EXIT)));
+      });
+      sock.on('error', () => undefined);
+      sock.write(`${JSON.stringify({ t: 'attach', from: 0 })}\n`);
+      for (const f of this.queue) sock.write(f);
+      this.queue = [];
+    });
+    sock.once('error', (err: NodeJS.ErrnoException) => {
+      if (this.sock === sock) return;
+      if (!events.isSettled() && !this.letGo && !existsSync(this.dir)) {
+        events.retired();
+        return;
+      }
+      if (
+        (err.code === 'ENOENT' || err.code === 'ECONNREFUSED') &&
+        attempt < 400 &&
+        !events.isSettled()
+      ) {
+        setTimeout(() => this.connect(events, attempt + 1), 25);
+        return;
+      }
+      events.unreachable(`could not reach the turn runner: ${err.message}`);
+    });
+  }
+
+  private onData(chunk: string, events: RunnerLinkEvents): void {
+    this.buf += chunk;
+    let nl = this.buf.indexOf('\n');
+    while (nl !== -1) {
+      const raw = this.buf.slice(0, nl);
+      this.buf = this.buf.slice(nl + 1);
+      nl = this.buf.indexOf('\n');
+      if (this.letGo) return;
+      const f = parseLine(raw);
+      if (f) events.frame(f as Parameters<RunnerLinkEvents['frame']>[0]);
+    }
+  }
+
+  /** Send a frame to the runner; held until the socket is up. */
+  send(frame: unknown): void {
+    if (this.letGo) return;
+    const text = `${JSON.stringify(frame)}\n`;
+    if (this.sock) this.sock.write(text);
+    else this.queue.push(text);
+  }
+
+  /** Ask the runner to signal the agent's whole process group. */
+  kill(signal: NodeJS.Signals): void {
+    this.send({ t: 'kill', signal });
+  }
+
+  /** The host has handled the runner's output up to `offset` (and `envelopes` of the message ending there). */
+  noteConsumed(offset: number, envelopes: number, persist = true): void {
+    this.consumed = { offset, envelopes };
+    this.consumedDirty = true;
+    if (persist) this.persistConsumed();
+  }
+
+  persistConsumed(): void {
+    if (!this.consumedDirty || this.consumed === null || !existsSync(this.dir)) return;
+    writeJsonAtomic(join(this.dir, CONSUMED), this.consumed);
+    this.consumedDirty = false;
+  }
+
+  /** Let go without ending anything: the next host reattaches. */
+  detach(): void {
+    this.persistConsumed();
+    this.letGo = true;
+    this.sock?.destroy();
+  }
+
+  /** End the socket politely, after a kill frame has been sent. */
+  endSocket(): void {
+    this.sock?.end();
+  }
+  get socketOpen(): boolean {
+    return this.sock !== undefined && !this.sock.destroyed;
+  }
+  writeRaw(frame: unknown): void {
+    this.sock?.write(`${JSON.stringify(frame)}\n`);
+  }
 }
 
 // ---- Live turns in this process ---------------------------------------------
@@ -383,26 +620,14 @@ export interface MessagePlan {
 export class DurableTurn {
   readonly chatId: string;
   readonly dir: string;
+  readonly link: RunnerLink;
   private proc: RunnerProcess | undefined;
-  private consumed: Consumed | null;
-  private consumedDirty = false;
   private readonly skipUntil: Consumed | null;
-  /**
-   * Turn directories are per chat, so a newer turn of the chat reuses the one
-   * this turn made. The id in turn.json says whose it is: a turn that has been
-   * replaced must not remove or kill the runner of the turn that replaced it.
-   */
-  private readonly ownerId: string | undefined;
 
   constructor(private readonly req: DurableTurnRequest) {
     this.chatId = req.chatId;
-    this.dir = turnDirFor(req.config, req.chatId);
-    // A reattached turn carries on the previous host's directory, so it takes
-    // that directory's owner id (none, for one written before ids existed).
-    this.ownerId = req.attach
-      ? readJson<{ ownerId?: string }>(join(this.dir, TURN_META))?.ownerId
-      : randomUUID();
-    this.consumed = req.attach?.consumed ?? null;
+    this.link = new RunnerLink(req);
+    this.dir = this.link.dir;
     this.skipUntil = req.attach ? (req.attach.consumed ?? null) : null;
   }
 
@@ -416,7 +641,14 @@ export class DurableTurn {
     const exit = readJson<RunnerExit>(join(this.dir, RUNNER_EXIT));
     const code = exit?.code ?? this.proc?.exitCode ?? null;
     const signal = exit?.signal ?? this.proc?.exitSignal ?? null;
-    return `claude exited code=${code} signal=${signal}`;
+    const base = `claude exited code=${code} signal=${signal}`;
+    // Why a process that exited on its own did so is on its stderr (a session it
+    // could not resume, for one); the message carries the end of it.
+    if (code === null || code === 0) return base;
+    const stderr = join(this.dir, CLAUDE_STDERR);
+    if (!existsSync(stderr)) return base;
+    const tail = readFileSync(stderr, 'utf8').trim().slice(-300);
+    return tail === '' ? base : `${base}: ${tail}`;
   }
 
   /** Log a warning about this turn to the host log. */
@@ -451,54 +683,20 @@ export class DurableTurn {
   };
 
   private start(opts: SpawnOptions): RunnerProcess {
-    if (existsSync(this.dir)) {
-      // Restart recovery either carries on a chat's turn or retires it, so a
-      // directory still here is a turn nobody will carry on. Say so: its
-      // claude may have been doing work this turn now replaces.
-      this.req.log.error(
-        { chatId: this.chatId, dir: this.dir },
-        'durable turn: a previous turn of this chat was still on disk; ending it',
-      );
-      keepRunnerLog(this.dir, 'leftover');
-      // A turn of this chat still running in this process is the one being
-      // replaced: its runner is about to be SIGTERMed, and that is an ending
-      // it should report as a kill, not as a runner that died unexplained.
-      for (const t of liveTurns)
-        if (t !== this && t.chatId === this.chatId && t instanceof DurableTurn) t.proc?.supersede();
-      retireTurn(this.dir);
-    }
-    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    writeJsonAtomic(join(this.dir, TURN_META), {
-      chatId: this.chatId,
-      ownerId: this.ownerId,
-      ...(this.req.localId !== undefined ? { localId: this.req.localId } : {}),
-      ...(this.req.accountId !== undefined ? { accountId: this.req.accountId } : {}),
-      startedAt: Date.now(),
-    });
-    const logFd = openSync(join(this.dir, RUNNER_LOG), 'a');
-    const launch = inWorkSlice(this.req.config.runner.command, [
-      ...this.req.config.runner.args,
-      this.dir,
-    ]);
-    const child = spawn(launch.command, launch.args, {
-      cwd: this.dir,
-      // Its own session: launchd/systemd stopping the host, or the host's
-      // own process group going, must not reach it.
-      detached: true,
-      stdio: ['pipe', 'ignore', logFd],
-      windowsHide: true,
-    });
-    closeSync(logFd);
     const proc = new RunnerProcess(this, 'fresh');
-    // The spawn spec — credentials included — travels over the pipe, never
-    // through a file.
-    const stdin = child.stdin as Writable;
-    stdin.on('error', (err) => proc.fail(new Error(`turn runner stdin: ${err.message}`)));
-    stdin.end(
-      JSON.stringify({ command: opts.command, args: opts.args, cwd: opts.cwd, env: opts.env }),
-    );
-    child.on('error', (err) =>
-      proc.fail(new Error(`could not start the turn runner: ${err.message}`)),
+    const child = this.link.launch(
+      {
+        spec: { command: opts.command, args: opts.args, cwd: opts.cwd, env: opts.env },
+        onFail: (message) => proc.fail(new Error(message)),
+      },
+      () => {
+        // A turn of this chat still running in this process is the one being
+        // replaced: its runner is about to be SIGTERMed, and that is an ending
+        // it should report as a kill, not as a runner that died unexplained.
+        for (const t of liveTurns)
+          if (t !== this && t.chatId === this.chatId && t instanceof DurableTurn)
+            t.proc?.supersede();
+      },
     );
     child.on('exit', (code, signal) => {
       // Once connected, the socket closing is what reports a runner that went.
@@ -508,6 +706,17 @@ export class DurableTurn {
       const retired = proc.superseded || proc.killed || !existsSync(this.dir);
       if (retired && !proc.finished) {
         proc.finish(code, signal);
+      } else if (
+        !proc.finished &&
+        !proc.connected &&
+        !detaching &&
+        existsSync(join(this.dir, RUNNER_EXIT))
+      ) {
+        // claude was over before the host connected, and the runner wrote down
+        // everything it said and how it ended: read that, whole, rather than
+        // reporting a runner that "did not report" — the lost-session text sits
+        // in claude's stderr, and a half-read exit is what let it be retried.
+        proc.finishFromDisk();
       } else if (!proc.finished && !proc.connected && !detaching) {
         proc.fail(
           new Error(
@@ -516,24 +725,15 @@ export class DurableTurn {
         );
       }
     });
-    child.unref();
     proc.connect();
     return proc;
   }
 
   private reattach(): RunnerProcess {
-    const disk = inspectTurnDir(this.dir);
-    if (!disk || disk.state === 'lost') {
-      throw new Error(`durable turn: nothing to reattach to for chat ${this.chatId}`);
-    }
-    if (!SUPPORTED_RUNNER_PROTOCOLS.includes(disk.protocol)) {
-      throw new Error(
-        `durable turn: chat ${this.chatId}'s runner speaks protocol ${disk.protocol}; this host speaks ${SUPPORTED_RUNNER_PROTOCOLS.join(', ')}`,
-      );
-    }
+    const disk = this.link.attachable('durable turn');
     const proc = new RunnerProcess(this, 'attach', readAttachState(this.dir));
     this.req.log.info(
-      { chatId: this.chatId, state: disk.state, consumed: this.consumed },
+      { chatId: this.chatId, state: disk.state, consumed: this.link.consumed },
       'durable turn: reattaching to a turn the previous host started',
     );
     return proc;
@@ -554,38 +754,39 @@ export class DurableTurn {
 
   /** Record that `envelopes` of the message ending at `offset` were handled (-1 = all). */
   noteConsumed(offset: number, envelopes: number, persist: boolean): void {
-    this.consumed = { offset, envelopes };
-    this.consumedDirty = true;
-    if (persist) this.persistConsumed();
+    this.link.noteConsumed(offset, envelopes, persist);
   }
 
   persistConsumed(): void {
-    if (!this.consumedDirty || this.consumed === null || !existsSync(this.dir)) return;
-    writeJsonAtomic(join(this.dir, CONSUMED), this.consumed);
-    this.consumedDirty = false;
+    this.link.persistConsumed();
   }
 
   detach(): void {
-    this.persistConsumed();
-    this.proc?.detach();
+    this.link.detach();
   }
 
   /**
-   * The run is over. A finished turn's directory goes; one this process is
-   * letting go of stays for the next host. A run that ended with claude still
+   * The run is over. A turn that finished normally leaves its directory for the host
+   * to remove once it has recorded the turn's end (`removeFinishedTurn`), so a host
+   * killed between the two finds the runner's record, not nothing. One this process
+   * is letting go of stays for the next host. A run that ended with claude still
    * going (the SDK gave up on it) ends claude too, so nothing is left behind.
    */
   release(): void {
     if (detaching) return;
     liveTurns.delete(this);
     const proc = this.proc;
-    if (!proc || proc.exited) {
+    if (!proc) {
       this.removeDirIfOwned();
+      return;
+    }
+    if (proc.exited) {
+      if (proc.failure) this.removeDirIfOwned();
       return;
     }
     proc.kill('SIGKILL');
     const timer = setTimeout(() => {
-      if (!this.ownsDir()) return;
+      if (!this.link.ownsDir()) return;
       this.req.log.warn({ chatId: this.chatId }, 'durable turn: runner did not exit; retiring it');
       keepRunnerLog(this.dir, 'unresponsive');
       retireTurn(this.dir);
@@ -597,15 +798,10 @@ export class DurableTurn {
     });
   }
 
-  /** False once a newer turn of this chat has taken the directory over. */
-  private ownsDir(): boolean {
-    const meta = readJson<{ ownerId?: string }>(join(this.dir, TURN_META));
-    return meta === undefined || meta.ownerId === this.ownerId;
-  }
-
   private removeDirIfOwned(): void {
-    if (this.ownsDir() && this.proc?.failure) keepRunnerLog(this.dir, 'failed');
-    if (this.ownsDir()) rmSync(this.dir, { recursive: true, force: true });
+    if (!this.link.ownsDir()) return;
+    if (this.proc?.failure) keepRunnerLog(this.dir, 'failed');
+    rmSync(this.dir, { recursive: true, force: true });
   }
 
   get isDetaching(): boolean {
@@ -636,6 +832,11 @@ export interface AttachState {
   initHooks: HookConfig;
   /** Control requests from claude that a host has already answered. */
   answered: Set<string>;
+  /**
+   * The first host got the turn's prompt to claude (a host killed before that left claude
+   * waiting for it). `unknown` when the runner kept no record: nothing then proves it was not.
+   */
+  promptSent: boolean | 'unknown';
 }
 
 function parseLine(line: string): Record<string, unknown> | undefined {
@@ -650,8 +851,14 @@ function parseLine(line: string): Record<string, unknown> | undefined {
 /** Read what was said TO claude: its initialisation, and every answer it was given. */
 export function readAttachState(dir: string): AttachState {
   const path = join(dir, RUNNER_IN);
-  const state: AttachState = { initRequestId: undefined, initHooks: null, answered: new Set() };
+  const state: AttachState = {
+    initRequestId: undefined,
+    initHooks: null,
+    answered: new Set(),
+    promptSent: 'unknown',
+  };
   if (!existsSync(path)) return state;
+  state.promptSent = false;
   for (const line of readFileSync(path, 'utf8').split('\n')) {
     if (line.length === 0) continue;
     const m = parseLine(line);
@@ -665,6 +872,8 @@ export function readAttachState(dir: string): AttachState {
     } else if (m['type'] === 'control_response') {
       const id = (m as unknown as ControlResponseLine).response?.request_id;
       if (typeof id === 'string') state.answered.add(id);
+    } else if (m['type'] === 'user') {
+      state.promptSent = true;
     }
   }
   return state;
@@ -707,14 +916,10 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
   exitSignal: string | null = null;
   finished = false;
   exited = false;
-  private sock: Socket | undefined;
   get connected(): boolean {
-    return this.sock !== undefined;
+    return this.turn.link.connected;
   }
-  private queue: string[] = [];
   private inBuf = '';
-  private outBuf = '';
-  private detached = false;
   // Reattach only.
   private newInitRequestId: string | undefined;
   private promptDropped = false;
@@ -747,70 +952,30 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
     });
   }
 
-  connect(attempt = 0): void {
-    const sock = connect(join(this.turn.dir, RUNNER_SOCKET));
-    sock.once('connect', () => {
-      this.sock = sock;
-      sock.setEncoding('utf8');
-      sock.on('data', (chunk: string) => this.onSocketData(chunk));
-      sock.on('close', () => {
-        if (this.finished || this.detached || this.turn.isDetaching) return;
-        // Every frame the runner sent arrives before `close`, so an exit it
-        // recorded but whose frame never came is still read from disk.
-        const exit = readJson<RunnerExit>(join(this.turn.dir, RUNNER_EXIT));
+  connect(): void {
+    this.turn.link.connect({
+      isSettled: () => this.finished,
+      frame: (f) => {
+        if (f.t === 'out' && typeof f.line === 'string' && typeof f.end === 'number') {
+          this.onOutput(f.line, f.end);
+        } else if (f.t === 'exit') {
+          this.finish(f.code ?? null, f.signal ?? null);
+        }
+      },
+      closed: (exit) => {
         if (exit) this.finish(exit.code, exit.signal);
         else this.fail(new Error('lost the connection to the turn runner before claude exited'));
-      });
-      sock.on('error', () => undefined);
-      sock.write(`${JSON.stringify({ t: 'attach', from: 0 })}\n`);
-      for (const f of this.queue) sock.write(f);
-      this.queue = [];
-    });
-    sock.once('error', (err: NodeJS.ErrnoException) => {
-      if (this.sock === sock) return;
-      // A turn directory that is gone was retired on purpose (retireTurn
-      // deletes it), so there is no socket to wait for: a kill, not a runner
-      // that could not be reached.
-      if (!this.finished && !this.detached && !existsSync(this.turn.dir)) {
-        this.finish(null, 'SIGTERM');
-        return;
-      }
-      // The runner creates its socket a moment after it starts.
-      if (
-        (err.code === 'ENOENT' || err.code === 'ECONNREFUSED') &&
-        attempt < 400 &&
-        !this.finished
-      ) {
-        setTimeout(() => this.connect(attempt + 1), 25);
-        return;
-      }
-      this.fail(new Error(`could not reach the turn runner: ${err.message}`));
+      },
+      // A turn directory that is gone was retired on purpose: a kill, not a
+      // runner that could not be reached.
+      retired: () => this.finish(null, 'SIGTERM'),
+      unreachable: (message) => this.fail(new Error(message)),
     });
   }
 
   private frame(f: unknown): void {
-    if (this.finished || this.detached) return;
-    const text = `${JSON.stringify(f)}\n`;
-    if (this.sock) this.sock.write(text);
-    else this.queue.push(text);
-  }
-
-  private onSocketData(chunk: string): void {
-    this.outBuf += chunk;
-    let nl = this.outBuf.indexOf('\n');
-    while (nl !== -1) {
-      const raw = this.outBuf.slice(0, nl);
-      this.outBuf = this.outBuf.slice(nl + 1);
-      nl = this.outBuf.indexOf('\n');
-      if (this.detached) return;
-      const f = parseLine(raw) as { t?: string; line?: string; end?: number } & Partial<RunnerExit>;
-      if (!f) continue;
-      if (f.t === 'out' && typeof f.line === 'string' && typeof f.end === 'number') {
-        this.onOutput(f.line, f.end);
-      } else if (f.t === 'exit') {
-        this.finish(f.code ?? null, f.signal ?? null);
-      }
-    }
+    if (this.finished) return;
+    this.turn.link.send(f);
   }
 
   // ---- stdin: what the SDK says to claude ----
@@ -831,7 +996,7 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
         return;
       }
       this.issued.add(r.request_id);
-    } else if (m?.['type'] === 'user' && !this.promptDropped) {
+    } else if (m?.['type'] === 'user' && !this.promptDropped && this.attach?.promptSent === true) {
       // claude has had this prompt since the first host sent it.
       this.promptDropped = true;
       return;
@@ -847,7 +1012,11 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
       this.connect();
       return;
     }
-    // claude finished while no host was attached: everything is on disk.
+    this.finishFromDisk();
+  }
+
+  /** claude finished while no host was attached: everything it said is on disk. */
+  finishFromDisk(): void {
     const outPath = join(this.turn.dir, RUNNER_OUT);
     const text = existsSync(outPath) ? readFileSync(outPath) : Buffer.alloc(0);
     let start = 0;
@@ -857,14 +1026,6 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
       start = i + 1;
     }
     const exit = readJson<RunnerExit>(join(this.turn.dir, RUNNER_EXIT));
-    // The SDK writes the prompt right after `initialize`, and its transport
-    // throws "Cannot write to terminated process" for any write to a process
-    // with an exit code unless stdin is already ended (then it drops the write
-    // quietly). Everything is replayed already, so close stdin before exiting.
-    // (The SDK itself drops writes to an ended stdin; an error listener makes
-    // any other late writer do the same instead of raising 'write after end'.)
-    this.stdin.on('error', () => undefined);
-    this.stdin.end();
     this.finish(exit?.code ?? null, exit?.signal ?? null);
   }
 
@@ -923,7 +1084,7 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
 
   kill(signal: NodeJS.Signals = 'SIGTERM'): boolean {
     // Going down with the host is exactly what a runner exists not to do.
-    if (this.turn.isDetaching || this.detached || this.finished) return false;
+    if (this.turn.isDetaching || this.turn.link.detached || this.finished) return false;
     this.killed = true;
     this.frame({ t: 'kill', signal });
     return true;
@@ -935,15 +1096,14 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
     this.superseded = true;
   }
 
-  detach(): void {
-    this.detached = true;
-    this.sock?.destroy();
-  }
-
   finish(code: number | null, signal: string | null): void {
     if (this.finished) return;
     this.finished = true;
     this.exited = true;
+    // Ended before `exitCode` is set: the SDK drops a late write to an ended
+    // stdin quietly, and throws "Cannot write to terminated process" otherwise.
+    this.stdin.on('error', () => undefined);
+    this.stdin.end();
     this.exitCode = code;
     this.exitSignal = signal;
     this.stdout.push(null);
@@ -955,6 +1115,8 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
   fail(err: Error): void {
     if (this.finished) return;
     this.finished = true;
+    this.stdin.on('error', () => undefined);
+    this.stdin.end();
     this.failure = err.message;
     this.turn.logger.error({ chatId: this.turn.chatId, err: err.message }, 'durable turn failed');
     // The SDK listens for this from the moment it spawns; after it has let go

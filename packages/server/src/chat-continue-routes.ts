@@ -166,6 +166,7 @@ export function registerChatContinueRoutes(
         .code((e as Error & { statusCode?: number }).statusCode ?? 401)
         .send({ error: (e as Error).message });
     }
+    await deps.chatLogStore.warm(req.params.id);
     const res = draftFor(req.params.id, req.body ?? {}, { requireTarget });
     if ('draft' in res) return reply.code(201).send({ draft: res.draft });
     return reply.code(res.status).send(res.body);

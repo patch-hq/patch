@@ -287,22 +287,6 @@ export interface ChatState {
    * pending turns it re-sends.
    */
   turnOrigin: TurnOrigin;
-  /**
-   * The turn the chat is on — or, once it settles, the turn it just ran — was
-   * stopped by the user rather than allowed to finish (spec/09 § A turn the
-   * user stopped). Set when a stop aborts the turn, cleared as the next turn
-   * goes `running`, so it belongs to one turn only.
-   *
-   * In-memory only, like `activity` and `turnOrigin`. A restart has no turn in
-   * flight to have stopped.
-   */
-  turnStopped: boolean;
-  /**
-   * spec/09 § A turn that failed — true while an errored turn has a retry-ladder
-   * rung armed, so its failure is not final yet. Cleared as the next turn goes
-   * `running`. In-memory only: a restart re-fires owed turns itself.
-   */
-  turnRetrying: boolean;
   lastMessages: ChatMessageSnapshot[];
   lastUpdated: number;
   sessionId: string | undefined;
@@ -478,9 +462,6 @@ export function chatStateFromMeta(meta: ChatMeta): ChatState {
     // `user` is the value that leaves a hydrated chat behaving as it did before
     // origins existed; the first real turn overwrites it either way.
     turnOrigin: 'user',
-    // A rehydrated chat has no in-flight turn, so nothing has been stopped.
-    turnStopped: false,
-    turnRetrying: false,
     lastMessages: [],
     lastUpdated: meta.updatedAt,
     sessionId: meta.sessionId,

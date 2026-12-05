@@ -51,7 +51,6 @@ describe('VoiceOverlayRoute', () => {
           disabled: false,
           lastUpdated: Date.now(),
           lastUserActivity: Date.now(),
-          awaitingPermission: false,
           lastReadSeq: -1,
           preview: null,
           goal: null,
@@ -66,8 +65,6 @@ describe('VoiceOverlayRoute', () => {
           jobId: null,
           model: null,
           effort: null,
-          rateLimitResumingAt: null,
-          resumeKind: null,
         },
       },
     });
@@ -188,7 +185,6 @@ describe('VoiceOverlayRoute', () => {
           disabled: false,
           lastUpdated: Date.now(),
           lastUserActivity: Date.now(),
-          awaitingPermission: false,
           lastReadSeq: -1,
           preview: null,
           goal: null,
@@ -203,8 +199,6 @@ describe('VoiceOverlayRoute', () => {
           jobId: null,
           model: null,
           effort: null,
-          rateLimitResumingAt: null,
-          resumeKind: null,
         },
       },
     });

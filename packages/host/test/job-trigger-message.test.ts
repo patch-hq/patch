@@ -15,7 +15,7 @@ import type { ChatMessageEvent, WireEvent } from '@patch/wire';
 import { Daemon, chatInputToSendOptions } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
-import { asServerSees } from './serverView.js';
+import { lastFacts } from './serverView.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -123,13 +123,14 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
       message: 'a later job tick',
       localId: 'j1',
       jobTrigger: true,
+      source: { kind: 'job', jobId: 'job-1' },
     });
     await tick();
     gates.shift()?.();
-    await tick();
+    await tick(60);
     gates.shift()?.();
     await Promise.all([first, second]);
-    await tick();
+    await tick(60);
 
     const msgs = userMessages(events, chatId);
     expect(msgs.map((m) => m.content)).toEqual(['from Tom', 'a later job tick']);
@@ -172,7 +173,7 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
     await tick(80);
 
     // On disk as owed, tagged jobTrigger — exactly like `origin`.
-    expect(metaStore.read(chatId)?.pendingTurns?.[0]?.jobTrigger).toBe(true);
+    expect(metaStore.read(chatId)?.pendingTurn?.jobTrigger).toBe(true);
 
     const reborn = new Daemon({
       hostId: 'd1',
@@ -190,10 +191,7 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
     // Nothing is re-sent, with a hidden reminder or otherwise (spec/12 §
     // Continue): the cut-off tick is reported as a fact and waits for Continue.
     expect(userMessages(events, chatId)).toHaveLength(0);
-    const states = asServerSees(events).filter(
-      (e) => e.type === 'chat.state' && e.chatId === chatId,
-    );
-    expect(states.at(-1)).toMatchObject({ interrupted: true });
+    expect(lastFacts(events, chatId)).toMatchObject({ interrupted: true });
   });
 });
 

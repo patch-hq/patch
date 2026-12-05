@@ -6,6 +6,7 @@ import pino from 'pino';
 import type { BrowserHandoffInput, WireEvent } from '@patch/wire';
 import type { BrowserManager } from '../src/browser.js';
 import { BrowserHandoff } from '../src/browserHandoff.js';
+import { TurnControl } from '../src/turnControl.js';
 
 it('runs inputs in order, one at a time, and drops moves a newer move replaced', async () => {
   const done: BrowserHandoffInput[] = [];
@@ -31,6 +32,7 @@ it('runs inputs in order, one at a time, and drops moves a newer move replaced',
   } as unknown as BrowserManager;
   const events: WireEvent[] = [];
   const handoff = new BrowserHandoff({
+    blockers: new TurnControl(),
     browser: fake,
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
@@ -75,6 +77,7 @@ it('takes the tab over on a press or a key, not on a move or a scroll, and drive
   } as unknown as BrowserManager;
   const events: WireEvent[] = [];
   const handoff = new BrowserHandoff({
+    blockers: new TurnControl(),
     browser: fake,
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
@@ -121,6 +124,7 @@ it('opens a tab for the chat at the typed address and the person drives it from 
     setDriver: (tab: string, d: 'agent' | 'user') => calls.push(`driver:${tab}:${d}`),
   } as unknown as BrowserManager;
   const handoff = new BrowserHandoff({
+    blockers: new TurnControl(),
     browser: fake,
     emit: () => undefined,
     logger: pino({ level: 'silent' }),

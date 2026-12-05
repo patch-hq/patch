@@ -14,6 +14,7 @@ import {
   VoiceAgentProvider,
   soundValues,
   voiceCatalogView,
+  elevenLabsModelChoices,
   backendSetupLine,
   toneFor,
   setupVoice,
@@ -651,6 +652,9 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
           onSelect={(backend) => write({ ...local, tts: { backend } })}
         />
       </Row>
+      {local.tts.backend === 'elevenlabs' ? (
+        <ElevenLabsModelRow preferences={preferences} use="call" />
+      ) : null}
       <Row title={CALL_ROW.voice} testID="voice-local-voice-row" stack>
         <CatalogPicker
           items={voices}
@@ -752,7 +756,10 @@ export function CallSection(): React.ReactElement {
                 />
               </>
             ) : (
-              <DirectCallRows devices={data.devices} preferences={data.preferences} />
+              <>
+                <DirectCallRows devices={data.devices} preferences={data.preferences} />
+                <TextPromptLink layer="voice-direct-call-reply" preferences={data.preferences} />
+              </>
             )}
             <Row title="Pause when quiet for" testID="pause-when-quiet-row" stack>
               <Chips
@@ -926,5 +933,47 @@ function CostRows({ preferences }: { preferences: AccountPreferences }): React.R
         />
       ) : null}
     </>
+  );
+}
+
+/**
+ * An ElevenLabs speech model (spec/07 § Speech engines for everything outside a call). Two
+ * account settings: `call`, a Local call's voice, offers only the models the live speech
+ * stream accepted; `speech`, alerts and read-aloud, offers every model ElevenLabs lists.
+ * Until one is chosen it is Automatic: the lowest-latency model in a call, the full one
+ * outside.
+ */
+export function ElevenLabsModelRow({
+  preferences,
+  use,
+}: {
+  preferences: AccountPreferences;
+  use: 'call' | 'speech';
+}): React.ReactElement {
+  const setting = use === 'call' ? 'elevenLabsModel' : 'elevenLabsSpeechModel';
+  const catalog = useVoiceCatalog('elevenlabs');
+  const models = catalog.state === 'ready' ? elevenLabsModelChoices(catalog.entry, use) : [];
+  const current = preferences[setting];
+  return (
+    <Row
+      title="Model"
+      testID={use === 'call' ? 'elevenlabs-model-row' : 'elevenlabs-speech-model-row'}
+      subtitle={catalog.state === 'failed' ? catalog.message : undefined}
+      right={
+        <OptionPicker
+          testID={use === 'call' ? 'elevenlabs-model' : 'elevenlabs-speech-model'}
+          selectedId={current ?? ''}
+          selectedLabel={
+            current === undefined
+              ? 'Automatic'
+              : (models.find((m) => m.id === current)?.label ?? current)
+          }
+          options={models.map((m) => ({ id: m.id, label: m.label }))}
+          disabled={models.length === 0}
+          onSelect={(id) => void patchShared('Model', { [setting]: id })}
+          emptyText="No models"
+        />
+      }
+    />
   );
 }

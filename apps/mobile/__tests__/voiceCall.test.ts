@@ -475,21 +475,13 @@ describe('startVoiceCall — setup failures (NO FALLBACK, overlay stays up with 
     expect(FakeCallTransport.instances.length).toBe(0);
   });
 
-  it('a call ended during the audio-mode setup bails before opening the session', async () => {
-    let resolveMode!: () => void;
+  it('never sets an expo-av audio mode, which would take the call off the headset', async () => {
     const { Audio } = await import('expo-av');
-    vi.spyOn(Audio, 'setAudioModeAsync').mockReturnValueOnce(
-      new Promise<void>((r) => {
-        resolveMode = r;
-      }),
-    );
-    const { startVoiceCall, endVoiceCall } = await import('../src/lib/voiceCall');
+    const spy = vi.spyOn(Audio, 'setAudioModeAsync');
+    const { startVoiceCall } = await import('../src/lib/voiceCall');
     startVoiceCall('c1');
-    await vi.waitFor(() => expect(Audio.setAudioModeAsync).toHaveBeenCalled());
-    await endVoiceCall();
-    resolveMode();
-    await flush();
-    expect(FakeCallTransport.instances.length).toBe(0);
+    await vi.waitFor(() => expect(FakeCallTransport.instances.length).toBe(1));
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it('a setup failure from an already-superseded call is silently dropped (outer catch gen-check)', async () => {

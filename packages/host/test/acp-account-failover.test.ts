@@ -6,6 +6,7 @@
 // refusal, a turn completed) is reported to the server as this host's
 // `host.account` for the ACP backend, and survives a host restart.
 
+import { lastOwed } from './serverView.js';
 import { describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -243,7 +244,7 @@ function setup(
   const settle = async (done: () => boolean): Promise<void> => {
     for (let i = 0; i < 400 && !done(); i++) await sleep(25);
   };
-  return { daemon, accounts, reports, ranOn, spawn, replies, errors, prompts, settle };
+  return { daemon, events, accounts, reports, ranOn, spawn, replies, errors, prompts, settle };
 }
 
 describe('a chat on an ACP agent with two accounts', () => {
@@ -278,6 +279,11 @@ describe('a chat on an ACP agent with two accounts', () => {
     // Locked, and the user did not choose another account: no move to `first`.
     expect(t.ranOn).toEqual(['second']);
     expect(t.replies(chatId)).toEqual([]);
+    // The refused turn is owed as a limit, which the one limit path reports; the
+    // agent states no reset, and none is made up.
+    const owed = lastOwed(t.events, chatId);
+    expect(owed).toMatchObject({ accountId: 'second' });
+    expect(owed?.resetsAt).toBeUndefined();
     t.daemon.shutdown();
   }, 60_000);
 

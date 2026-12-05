@@ -59,7 +59,6 @@ export interface ChatRow {
    */
   continuedFrom?: string;
   continuedIn?: string;
-  awaitingPermission: boolean;
   /**
    * Highest `lastSeq` this phone has seen on a visit (the read watermark). A chat
    * is unread when `lastSeq > lastReadSeq`; -1 until first opened.
@@ -76,18 +75,6 @@ export interface ChatRow {
    * wasn't forgotten.
    */
   pendingWake: PendingWake | null;
-  /**
-   * Out-of-credit pause (`chat.state`, spec/04 § Message queueing): when a limit
-   * parked the turn, the resume instant, the pause kind and the block's own reset.
-   * Optional so the row fixtures that say nothing about it need not declare them.
-   */
-  rateLimitResumingAt?: number | null;
-  resumeKind?: 'rate_limit' | 'overloaded' | null;
-  limitBlock?: { resetsAt?: number } | null;
-  /** What releases the pause (`chat.state.limitNext`); null when nothing is paused. */
-  limitNext?: 'resume_at_reset' | 'other_account' | 'switch_provider' | 'ask' | null;
-  /** Credit is back for a chat that stopped for it; the limit bar offers Continue. */
-  creditReturned?: boolean;
   /**
    * The chat's wake time (spec/04 § Snooze), ms epoch, or `null` when it is not
    * snoozed. Never read as a boolean — snoozed is `snoozedUntil > now`, derived
@@ -205,8 +192,7 @@ export interface ChatRow {
  * about a chat WITHOUT its transcript. This is exactly what the roster fetch
  * returns per chat, what `chatStore.hydrate()` takes, and what the on-device
  * read cache persists (spec/15 § Instant open (read cache)). The derived/local
- * fields (`preview`, `lastReadSeq`, `pendingPermissions`, `lastSeq`,
- * `awaitingPermission`) are deliberately not part of it.
+ * fields (`preview`, `lastReadSeq`, `pendingPermissions`, `lastSeq`) are deliberately not part of it.
  *
  * A field is optional-with-default only if it is BOTH named in the `Omit<...>`
  * AND re-added below as `field?: T | null` — see `pendingWake`. Miss either half
@@ -214,7 +200,6 @@ export interface ChatRow {
  */
 export type ChatListRow = Omit<
   ChatRow,
-  | 'awaitingPermission'
   | 'lastReadSeq'
   | 'preview'
   | 'pendingPermissions'

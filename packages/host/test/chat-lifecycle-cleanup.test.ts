@@ -80,7 +80,7 @@ describe('a goal verdict that arrives after archiving', () => {
 });
 
 describe('soft-deleting a chat', () => {
-  it('stops the running turn and drops the queue, as archiving does', async () => {
+  it('stops the running turn, and what waited behind it never runs, as archiving does', async () => {
     const prompts: string[] = [];
     const backend: SdkBackend = {
       run: async function* (opts) {

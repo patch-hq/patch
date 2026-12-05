@@ -41,6 +41,7 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs';
+import { open, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import type { Logger } from 'pino';
@@ -249,6 +250,11 @@ export class ChatLogStore {
     string,
     Map<string, { request: WireEvent; response?: WireEvent; branchId?: string }>
   >();
+
+  /** Reads of chat files in progress (`warm`), so two callers share one. */
+  private readonly warming = new Map<string, Promise<void>>();
+  /** Lines appended to each chat's file by this process, so a read that raced an append is done again. */
+  private readonly appends = new Map<string, number>();
 
   /** Chat files appended to since the last `makeDurable`, not yet fsynced. */
   private readonly unsynced = new Map<string, string>();
@@ -606,7 +612,12 @@ export class ChatLogStore {
   page(
     chatId: string,
     at: { after?: number; before?: number; limit: number; track?: TrackAsk },
-  ): { entries: WireEvent[]; more: boolean; through: number } {
+  ): {
+    entries: WireEvent[];
+    more: boolean;
+    through: number;
+    turnEnds: Array<{ turnId: string; cause: 'stopped' | 'interrupted'; seq: number }>;
+  } {
     const all = this.entries(chatId, -1, at.track);
     const through = this.highWater(chatId);
     const seqOf = (e: WireEvent, i: number): number => {
@@ -621,9 +632,14 @@ export class ChatLogStore {
     };
     if (at.after !== undefined) {
       const from = all.findIndex((e, i) => seqOf(e, i) > at.after!);
-      if (from === -1) return { entries: [], more: false, through };
+      if (from === -1) return { entries: [], more: false, through, turnEnds: [] };
       const entries = all.slice(from, from + at.limit);
-      return { entries, more: from + at.limit < all.length, through };
+      return {
+        entries,
+        more: from + at.limit < all.length,
+        through,
+        turnEnds: this.turnEndsIn(chatId, entries, at.track),
+      };
     }
     let end = all.length;
     if (at.before !== undefined) {
@@ -633,7 +649,43 @@ export class ChatLogStore {
     let start = Math.max(0, end - at.limit);
     // Never split a question from its answer.
     while (start > 0 && (all[start] as { seq?: unknown }).seq === undefined) start -= 1;
-    return { entries: all.slice(start, end), more: start > 0, through };
+    const entries = all.slice(start, end);
+    return {
+      entries,
+      more: start > 0,
+      through,
+      turnEnds: this.turnEndsIn(chatId, entries, at.track),
+    };
+  }
+
+  /**
+   * The turns a person ended (stopped, or cut off by their next message) whose
+   * end falls inside the seq span of `entries`, so a surface draws each at the
+   * entry it followed. Turns ending outside the span come with the page that
+   * holds that entry.
+   */
+  private turnEndsIn(
+    chatId: string,
+    entries: WireEvent[],
+    track?: TrackAsk,
+  ): Array<{ turnId: string; cause: 'stopped' | 'interrupted'; seq: number }> {
+    const seqs = entries
+      .map((e) => (e as { seq?: unknown }).seq)
+      .filter((n): n is number => typeof n === 'number');
+    if (seqs.length === 0) return [];
+    const lo = Math.min(...seqs);
+    const hi = Math.max(...seqs);
+    const inTrack = this.trackTest(track);
+    const out: Array<{ turnId: string; cause: 'stopped' | 'interrupted'; seq: number }> = [];
+    for (const t of this.turns(chatId)) {
+      const end = t.ended;
+      if (end === undefined) continue;
+      if (end.outcome !== 'stopped' && end.outcome !== 'interrupted') continue;
+      if (end.seq < lo || end.seq > hi) continue;
+      if (!inTrack(end.seq, this.entryBranches.get(chatId)?.get(end.seq))) continue;
+      out.push({ turnId: t.turnId, cause: end.outcome, seq: end.seq });
+    }
+    return out;
   }
 
   /** Every request on the chat still waiting for an answer. */
@@ -841,7 +893,8 @@ export class ChatLogStore {
    * cannot be synced, so nothing that depends on it (an outbox
    * acknowledgement) goes out.
    */
-  makeDurable(): void {
+  async makeDurable(): Promise<void> {
+    // What is owed is taken at the call: appends after it are the next call's.
     const failed = this.writeFailed;
     this.writeFailed = null;
     const pending = [...this.unsynced];
@@ -849,21 +902,24 @@ export class ChatLogStore {
     let firstFailure: Error | null = failed;
     // Every file is tried: one that cannot be synced must not leave the rest
     // unsynced yet forgotten, or the next acknowledgement would cover them.
-    for (const [path, chatId] of pending) {
-      try {
-        const fd = openSync(path, 'r');
+    // Synced off the event loop, together.
+    await Promise.all(
+      pending.map(async ([path, chatId]) => {
         try {
-          fsyncSync(fd);
-        } finally {
-          closeSync(fd);
+          const fh = await open(path, 'r');
+          try {
+            await fh.sync();
+          } finally {
+            await fh.close();
+          }
+        } catch (err) {
+          this.logger.warn({ err, chatId }, 'chat-log-store: could not sync the chat log');
+          // Memory holds what the disk may not: the host's resend must be taken as new.
+          this.forget(chatId);
+          firstFailure ??= err instanceof Error ? err : new Error(String(err));
         }
-      } catch (err) {
-        this.logger.warn({ err, chatId }, 'chat-log-store: could not sync the chat log');
-        // Memory holds what the disk may not: the host's resend must be taken as new.
-        this.forget(chatId);
-        firstFailure ??= err instanceof Error ? err : new Error(String(err));
-      }
-    }
+      }),
+    );
     if (firstFailure) throw firstFailure;
   }
 
@@ -883,6 +939,7 @@ export class ChatLogStore {
 
   private append(chatId: string, line: string, durable: boolean): void {
     if (this.dir === null) return;
+    this.appends.set(chatId, (this.appends.get(chatId) ?? 0) + 1);
     const path = join(this.dir, `${fileName(chatId)}.jsonl`);
     try {
       if (!durable) {
@@ -904,20 +961,60 @@ export class ChatLogStore {
     }
   }
 
-  private load(chatId: string): Map<number, WireEvent> {
+  /**
+   * Read a chat's record from disk off the event loop, so the reads that follow
+   * find it held. A busy chat's file is tens of megabytes; read synchronously on
+   * a cold disk it froze the whole server for seconds after every restart, when
+   * surfaces open their chats again. Entry points that can wait (a surface
+   * following a chat, a history request, a cross-chat read) call this first.
+   * Never rejects: a file that cannot be read is reported by the read that needs it.
+   */
+  warm(chatId: string): Promise<void> {
+    if (this.dir === null || this.chats.has(chatId)) return Promise.resolve();
+    let reading = this.warming.get(chatId);
+    if (!reading) {
+      reading = this.readAhead(chatId).finally(() => this.warming.delete(chatId));
+      this.warming.set(chatId, reading);
+    }
+    return reading;
+  }
+
+  private async readAhead(chatId: string): Promise<void> {
+    const path = join(this.dir as string, `${fileName(chatId)}.jsonl`);
+    for (;;) {
+      const appendsBefore = this.appends.get(chatId) ?? 0;
+      let text: string;
+      try {
+        text = await readFile(path, 'utf8');
+      } catch {
+        return;
+      }
+      if (this.chats.has(chatId)) return;
+      // Written to while it was read: what was read may lack the newest line.
+      if ((this.appends.get(chatId) ?? 0) !== appendsBefore) continue;
+      this.load(chatId, text);
+      return;
+    }
+  }
+
+  private load(chatId: string, read?: string): Map<number, WireEvent> {
     const held = this.chats.get(chatId);
     if (held) return held;
     const log = new Map<number, WireEvent>();
     this.chats.set(chatId, log);
     if (this.dir === null) return log;
     const path = join(this.dir, `${fileName(chatId)}.jsonl`);
-    if (!existsSync(path)) return log;
     let text: string;
-    try {
-      text = readFileSync(path, 'utf8');
-    } catch (err) {
-      this.logger.warn({ err, chatId }, 'chat-log-store: could not read the chat log');
-      return log;
+    if (read !== undefined) {
+      text = read;
+    } else {
+      if (!existsSync(path)) return log;
+      try {
+        text = readFileSync(path, 'utf8');
+      } catch (err) {
+        this.logger.warn({ err, chatId }, 'chat-log-store: could not read the chat log');
+        return log;
+      }
     }
     // A crash can leave a last line with no newline. End it, or the next append
     // would share its line and be skipped on every later load along with it.

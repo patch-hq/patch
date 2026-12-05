@@ -10,6 +10,7 @@ import {
   heardPart,
   startContextText,
   voiceAgentInstructions,
+  SPOKEN_REPLY_RULE,
   voiceAgentTools,
   PASS_TO_AGENT_TOOL_NAME,
   SEND_TO_CHAT_TOOL_NAME,
@@ -20,7 +21,7 @@ import {
   VoiceAgentCall,
   type VoiceAgentEngine,
 } from '../src/audio/voiceAgentCall.js';
-import { SpokenReply } from '../src/audio/spokenReply.js';
+import { SpokenReply, unspokenAfter } from '../src/audio/spokenReply.js';
 import { emptyToolbox, fakeVoiceAgentLink } from './helpers/fakeVoiceAgentLink.js';
 
 const logger = pino({ level: 'silent' });
@@ -32,7 +33,7 @@ describe('voice instructions', () => {
     expect(DEFAULT_VOICE_INSTRUCTIONS).not.toMatch(/warm|concise|friendly|cheerful|tone/i);
   });
 
-  test('instructions, then extra user text, then tone, then start context — nothing else', () => {
+  test('instructions, then extra user text, then tone, then start context — then the spoken-reply rule', () => {
     expect(
       voiceAgentInstructions({
         instructions: 'Mine.',
@@ -40,8 +41,11 @@ describe('voice instructions', () => {
         tone: 'Calm.',
         startContext: 'CHAT',
       }),
-    ).toBe('Mine.\n\nSpoken aloud.\n\nCalm.\n\nCHAT');
-    expect(voiceAgentInstructions({ instructions: 'Mine.', tone: '  ' })).toBe('Mine.');
+    ).toBe(`Mine.\n\nSpoken aloud.\n\nCalm.\n\nCHAT\n\n${SPOKEN_REPLY_RULE}`);
+    expect(voiceAgentInstructions({ instructions: 'Mine.', tone: '  ' })).toBe(
+      `Mine.\n\n${SPOKEN_REPLY_RULE}`,
+    );
+    expect(SPOKEN_REPLY_RULE).toMatch(/no emoji.*markdown/);
   });
 
   test('everything about a tool is in its description', () => {
@@ -114,7 +118,8 @@ describe('SpokenReply', () => {
       begin: () => {
         begun += 1;
         return {
-          set: (t: string) => log.push(t),
+          // What the message shows: what was said, then `⟨…⟩` for what was not said yet.
+          set: (t: string, unspoken = '') => log.push(unspoken === '' ? t : `${t}⟨${unspoken}⟩`),
           finish: () => {},
         };
       },
@@ -128,7 +133,53 @@ describe('SpokenReply', () => {
     reply.append(' there\n\nsecond paragraph');
     reply.end();
     expect(w.begins()).toBe(1);
-    expect(w.log).toEqual(['hello', 'hello there\n\nsecond paragraph']);
+    // No audio is coming for it: the words are said as soon as they are all in.
+    expect(w.log).toEqual([
+      '⟨hello⟩',
+      '⟨hello there\n\nsecond paragraph⟩',
+      'hello there\n\nsecond paragraph',
+    ]);
+  });
+
+  test('words not yet spoken are unspoken; they are said as the audio plays', () => {
+    vi.useFakeTimers();
+    try {
+      const w = writer();
+      const reply = new SpokenReply(w.begin);
+      reply.append('one two three four');
+      expect(w.log.at(-1)).toBe('⟨one two three four⟩');
+      reply.audio(48_000); // two seconds
+      reply.end();
+      vi.advanceTimersByTime(1_000);
+      expect(w.log.at(-1)).toBe('one two⟨ three four⟩');
+      vi.advanceTimersByTime(1_500);
+      expect(w.log.at(-1)).toBe('one two three four');
+      expect(reply.playing()).toBe(false);
+      const n = w.log.length;
+      vi.advanceTimersByTime(5_000);
+      expect(w.log).toHaveLength(n);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('what was said never un-says itself while it plays', () => {
+    vi.useFakeTimers();
+    try {
+      const w = writer();
+      const reply = new SpokenReply(w.begin);
+      reply.append('one two three four');
+      reply.audio(24_000);
+      vi.advanceTimersByTime(750);
+      expect(w.log.at(-1)).toBe('one two⟨ three four⟩');
+      // More audio arrives for the same words: the share heard drops, the words said stay said.
+      reply.audio(48_000);
+      vi.advanceTimersByTime(250);
+      expect(w.log.at(-1)).toBe('one two⟨ three four⟩');
+      reply.end();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('a cut while it plays cuts the same message to what was heard, even after the provider finished it', () => {
@@ -143,9 +194,10 @@ describe('SpokenReply', () => {
       expect(reply.playing()).toBe(true);
       expect(reply.cut()).toBe(500);
       expect(w.begins()).toBe(1);
-      expect(w.log.at(-1)).toBe('one two…');
+      expect(w.log.at(-1)).toBe('one two…⟨ three four⟩');
+      const n = w.log.length;
       vi.advanceTimersByTime(1_000);
-      expect(w.log.at(-1)).toBe('one two…');
+      expect(w.log).toHaveLength(n);
     } finally {
       vi.useRealTimers();
     }
@@ -158,9 +210,9 @@ describe('SpokenReply', () => {
     reply.audio(24_000);
     expect(reply.stop()).not.toBeNull();
     reply.cutAs('one two three');
-    expect(w.log.at(-1)).toBe('one two three…');
+    expect(w.log.at(-1)).toBe('one two three…⟨ four⟩');
     reply.append(' more');
-    expect(w.log.at(-1)).toBe('one two three…');
+    expect(w.log.at(-1)).toBe('one two three…⟨ four⟩');
   });
 
   test('cut before its words arrived: cut as far as heard when they come', () => {
@@ -173,10 +225,22 @@ describe('SpokenReply', () => {
       reply.cut();
       expect(w.log).toEqual([]);
       reply.append('one two three four');
-      expect(w.log).toEqual(['one two…']);
+      expect(w.log).toEqual(['one two…⟨ three four⟩']);
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('unspokenAfter', () => {
+  test('is what follows the heard words, spacing apart', () => {
+    expect(unspokenAfter('one two\n\nthree four', 'one two…')).toBe('\n\nthree four');
+    expect(unspokenAfter('one two three', 'one   two three')).toBe('');
+    expect(unspokenAfter('one two three', '')).toBe('one two three');
+  });
+
+  test('is nothing when the heard words are not a start of the reply', () => {
+    expect(unspokenAfter('one two three', 'one deux')).toBe('');
   });
 });
 

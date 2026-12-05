@@ -112,6 +112,36 @@ describe('message bubbles', () => {
     expect(findHost(r.root, byTestId('msg-voice'))).toBeTruthy();
   });
 
+  it("a voice reply's words not yet said are muted after what was heard, and drop out once said", () => {
+    const say = (content: string, unspoken?: string) =>
+      useChatStore.getState().applyEvent({
+        type: 'chat.message',
+        chatId: 'c1',
+        seq: 1,
+        role: 'assistant',
+        content: `[voice • mobile] ${content}`,
+        ...(unspoken !== undefined ? { unspoken } : {}),
+      });
+    say('A cloud', ' of gas.');
+    const r = renderRN(<ChatDetailScreen />);
+    const block = () => findHost(r.root, byTestId('message-unspoken'));
+    const spans = findAllHost(r.root, (i) => i.type === 'Text' && textOf(i) === ' of gas.');
+    expect(spans.length).toBeGreaterThan(0);
+    const style = spans[0]!.props['style'] as { color: string };
+    const ink = (block()!.props['style'] as { color: string }).color;
+    expect(style.color).not.toBe(ink);
+    expect(textOf(block()!)).toBe('A cloud of gas.');
+
+    // Cut off: the heard part marked, the rest still muted.
+    actSync(() => say('A cloud…', ' of gas.'));
+    expect(textOf(block()!)).toBe('A cloud… of gas.');
+
+    // Said in full: an ordinary reply, nothing muted.
+    actSync(() => say('A cloud of gas.'));
+    expect(findAllHost(r.root, byTestId('message-unspoken'))).toHaveLength(0);
+    expect(hasText(r.root, 'A cloud of gas.')).toBe(true);
+  });
+
   it('a message with empty content renders no markdown block (hasText branch)', () => {
     useChatStore.getState().applyEvent({
       type: 'chat.message',
@@ -1541,6 +1571,23 @@ describe('voice call lines', () => {
     expect(findAllHost(r.root, byTestId('call-summary'))).toHaveLength(1);
     expect(hasText(r.root, 'Call 0:52 · Gemini Flash · $0.017')).toBe(true);
     expect(findAllHost(r.root, byTestId('message-assistant'))).toHaveLength(0);
+  });
+});
+
+describe("another chat's answer to a call", () => {
+  it('is a "From" card, not a raw line', () => {
+    useChatStore.getState().applyEvent({
+      type: 'chat.message',
+      chatId: 'c1',
+      seq: 2,
+      role: 'system',
+      content: '[call] [reply from Angle grinder; chat c-grinder] Wear goggles.',
+    });
+    const r = renderRN(<ChatDetailScreen />);
+    const card = findHost(r.root, byTestId('call-reply'));
+    expect(hasText(card, 'Angle grinder')).toBe(true);
+    expect(hasText(card, 'Wear goggles.')).toBe(true);
+    expect(findAllHost(r.root, byTestId('call-summary'))).toHaveLength(0);
   });
 });
 

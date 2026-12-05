@@ -16,7 +16,7 @@ import { SNOOZE_UNTIL_COMPLETE, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError, type SdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
-import { asServerSees } from './serverView.js';
+import { asServerSees, lastFacts, lastOwed } from './serverView.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = 1_700_000_000_000;
@@ -72,13 +72,7 @@ function makeHost(backend: SdkBackend, tag: string) {
 }
 
 function resumingAt(events: WireEvent[], chatId: string): number | null {
-  const paused = events.find(
-    (e) =>
-      e.type === 'chat.state' &&
-      (e as { chatId: string }).chatId === chatId &&
-      (e as { rateLimitResumingAt?: number | null }).rateLimitResumingAt != null,
-  ) as { rateLimitResumingAt: number } | undefined;
-  return paused?.rateLimitResumingAt ?? null;
+  return lastOwed(events, chatId)?.resumeAt ?? null;
 }
 
 // The exact string the SDK threw on 2026-08-26, copied from the host log.
@@ -174,7 +168,8 @@ describe('a transient SDK error is retried, not dropped', () => {
     let prev: string | undefined;
     for (const e of asServerSees(events)) {
       if (e.type !== 'chat.state' || e.chatId !== chatId) continue;
-      if (e.activity === 'errored' && prev !== 'errored') edges.push(e.turnRetrying);
+      if (e.activity === 'errored' && prev !== 'errored')
+        edges.push((e as { turnRetrying?: boolean }).turnRetrying);
       prev = e.activity;
     }
     expect(edges).toEqual([true, true, true, false]);
@@ -251,7 +246,7 @@ describe('a restart mid-wait does not lose the turn', () => {
     await new Promise((r) => setTimeout(r, 40));
 
     const meta = metaStore.read(chatId);
-    expect(meta?.pendingTurns?.map((t) => t.message)).toContain('owed work');
+    expect(meta?.pendingTurn?.message).toBe('owed work');
     daemon.shutdown();
   });
 
@@ -261,7 +256,7 @@ describe('a restart mid-wait does not lose the turn', () => {
     await new Promise((r) => setTimeout(r, 40));
 
     const meta = metaStore.read(chatId);
-    expect(meta?.pendingTurns?.map((t) => t.message)).toContain('retry me');
+    expect(meta?.pendingTurn?.message).toBe('retry me');
     daemon.shutdown();
   });
 
@@ -275,78 +270,36 @@ describe('a restart mid-wait does not lose the turn', () => {
     );
     const chatId = await daemon.spawnChat({ folder, prompt: 'transient' });
     await new Promise((r) => setTimeout(r, 40));
-    expect(metaStore.read(chatId)?.pendingTurns?.length).toBe(1);
+    expect(metaStore.read(chatId)?.pendingTurn).toBeDefined();
 
     // Let the 10s first rung fire for real.
     await new Promise((r) => setTimeout(r, 10_500));
-    expect(metaStore.read(chatId)?.pendingTurns ?? []).toHaveLength(0);
+    expect(metaStore.read(chatId)?.pendingTurn).toBeUndefined();
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
     daemon.shutdown();
   }, 20_000);
 });
 
-describe('a session the SDK aborted unasked is re-sent, not laddered', () => {
+describe('a session the SDK aborted unasked is never re-sent', () => {
   function abortErr(): Error {
     const e = new Error('Request was aborted');
     e.name = 'AbortError';
     return e;
   }
 
-  it('re-sends at once and the chat recovers', async () => {
-    let calls = 0;
+  it('the original prompt is not sent again, and there is no backoff ladder', async () => {
+    const prompts: string[] = [];
     const backend: SdkBackend = {
-      async *run() {
-        calls++;
-        if (calls === 1) throw abortErr();
-        yield { type: 'assistant', content: 'back' } as SdkEnvelope;
-        yield { type: 'result', sessionId: 's-abort' } as SdkEnvelope;
-      },
-    };
-    const { daemon, folder } = makeHost(backend, 'abort1');
-    const chatId = await daemon.spawnChat({ folder, prompt: 'hung scan' });
-    await new Promise((r) => setTimeout(r, 100));
-    expect(calls).toBe(2);
-    expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-    daemon.shutdown();
-  });
-
-  it('gives up after a resume and a fresh restart, with no backoff ladder', async () => {
-    let calls = 0;
-    const backend: SdkBackend = {
-      async *run() {
-        calls++;
+      async *run(opts: { prompt: unknown }) {
+        prompts.push(typeof opts.prompt === 'string' ? opts.prompt : JSON.stringify(opts.prompt));
         throw abortErr();
       },
     };
-    const { daemon, folder } = makeHost(backend, 'abort2');
+    const { daemon, folder, events } = makeHost(backend, 'abort1');
     const chatId = await daemon.spawnChat({ folder, prompt: 'hung scan' });
     await new Promise((r) => setTimeout(r, 150));
-    expect(calls).toBe(3);
-    expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
-    expect(daemon.chatState.get(chatId)?.turnRetrying).toBe(false);
-    daemon.shutdown();
-  });
-
-  it('the fresh restart is given the message itself, the memory boundary said in the record', async () => {
-    const prompts: string[] = [];
-    let calls = 0;
-    const backend: SdkBackend = {
-      async *run(opts: { prompt: unknown }) {
-        calls++;
-        prompts.push(typeof opts.prompt === 'string' ? opts.prompt : JSON.stringify(opts.prompt));
-        if (calls <= 2) throw abortErr();
-        yield { type: 'assistant', content: 'carrying on' } as SdkEnvelope;
-        yield { type: 'result', sessionId: 's-fresh' } as SdkEnvelope;
-      },
-    } as SdkBackend;
-    const { daemon, folder } = makeHost(backend, 'abort3');
-    await daemon.spawnChat({ folder, prompt: 'latest question' });
-    await new Promise((r) => setTimeout(r, 150));
-    expect(calls).toBe(3);
-    // Neither attempt got as far as the provider taking the turn, so each is
-    // given the message itself; the record's own divider says the fresh
-    // session has no memory of the chat (nothing is rebuilt).
-    expect(prompts).toEqual(['latest question', 'latest question', 'latest question']);
+    expect(prompts.filter((p) => p === 'hung scan')).toHaveLength(1);
+    expect(lastFacts(events, chatId)?.retrying).toBeNull();
     daemon.shutdown();
   });
 });

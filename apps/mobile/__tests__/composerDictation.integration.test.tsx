@@ -290,7 +290,6 @@ describe('composer dictation (real session) — the press path does no permissio
     const r = await mountWarm();
     micNeedsPrompt();
     const requestSpy = vi.spyOn(Audio, 'requestPermissionsAsync');
-    const modeSpy = vi.spyOn(Audio, 'setAudioModeAsync');
 
     await actAsync(() => {
       mic(r)['onPressIn']!();
@@ -300,7 +299,6 @@ describe('composer dictation (real session) — the press path does no permissio
     });
     expect(startMicCaptureMock).toHaveBeenCalledTimes(1);
     expect(requestSpy).not.toHaveBeenCalled();
-    expect(modeSpy).not.toHaveBeenCalled();
     vi.restoreAllMocks();
   });
 

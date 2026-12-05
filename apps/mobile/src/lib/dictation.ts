@@ -88,7 +88,13 @@ export type DictationOutcome =
    * did. Kept so the message isn't lost: the composer puts them in the draft
    * (editable, retry by dictating again) and says why it failed.
    */
-  | { kind: 'partial'; text: string; reason: string };
+  | { kind: 'partial'; text: string; reason: string }
+  /**
+   * Uploaded, but transcription failed or timed out. The recorded clip is
+   * kept at `uri` so the user can retry it (`retryTranscription`) — the
+   * spoken message is never thrown away with the error.
+   */
+  | { kind: 'failed'; uri: string; reason: string };
 
 /**
  * Shortest clip worth uploading. Native frames are 40ms, so a stab at the mic
@@ -123,13 +129,6 @@ function withTimeout<T>(work: Promise<T>, ms: number, what: string): Promise<T> 
 }
 
 const SAMPLE_RATE = 16000;
-const AUDIO_MODE = {
-  allowsRecordingIOS: true,
-  playsInSilentModeIOS: true,
-  staysActiveInBackground: false,
-  shouldDuckAndroid: true,
-  playThroughEarpieceAndroid: false,
-} as const;
 
 export interface DictationHandle {
   /**
@@ -157,13 +156,12 @@ export function __resetDictationAudio(): void {
   warmInFlight = null;
 }
 
-/** Prompt for mic permission if needed, then switch to the recording audio mode. */
+/** Prompt for mic permission if needed. */
 function prepareAudio(): Promise<void> {
   if (audioReady) return Promise.resolve();
   if (audioReadyInFlight) return audioReadyInFlight;
   const run = (async (): Promise<void> => {
     if (!(await ensurePermission('microphone'))) throw new Error('mic permission denied');
-    await Audio.setAudioModeAsync(AUDIO_MODE);
     audioReady = true;
   })();
   audioReadyInFlight = run;
@@ -187,7 +185,6 @@ export async function warmDictation(): Promise<void> {
   const run = (async (): Promise<void> => {
     const perm = await Audio.getPermissionsAsync();
     if (!perm.granted) return;
-    await Audio.setAudioModeAsync(AUDIO_MODE);
     audioReady = true;
   })();
   warmInFlight = run;
@@ -445,15 +442,24 @@ function startWhisperDictation(
       await FileSystem.writeAsStringAsync(uri, base64, {
         encoding: FileSystem.EncodingType.Base64,
       });
-      const { transcript } = await withTimeout(
-        api.voiceTranscribe(uri),
-        TRANSCRIBE_TIMEOUT_MS,
-        'transcription',
-      );
-      const text = transcript.trim();
-      return text.length > 0 ? { kind: 'text', text } : { kind: 'no-speech' };
+      try {
+        const text = await transcribeClip(uri);
+        return text.length > 0 ? { kind: 'text', text } : { kind: 'no-speech' };
+      } catch (e) {
+        return { kind: 'failed', uri, reason: (e as Error).message };
+      }
     },
   };
+}
+
+/** Upload a recorded clip for transcription, bounded by TRANSCRIBE_TIMEOUT_MS. */
+export async function transcribeClip(uri: string): Promise<string> {
+  const { transcript } = await withTimeout(
+    api.voiceTranscribe(uri),
+    TRANSCRIBE_TIMEOUT_MS,
+    'transcription',
+  );
+  return transcript.trim();
 }
 
 /** Begin mic capture now when warm, else after permission + audio mode. */
@@ -499,6 +505,7 @@ function startStreamDictation(
   const pcmAll: Int16Array[] = [];
   const pending: Int16Array[] = [];
   let sessionId: string | null = null;
+  let lastHeard = '';
   let resolveFinal: ((text: string) => void) | null = null;
   let rejectFinal: ((e: Error) => void) | null = null;
 
@@ -592,8 +599,10 @@ function startStreamDictation(
           return;
         }
         answerHeartbeat(socket, frame);
-        if (frame.type === 'audio.transcript_partial' && !failed) onPartial(frame.text);
-        else if (frame.type === 'audio.transcript_final') resolveFinal?.(frame.text);
+        if (frame.type === 'audio.transcript_partial' && !failed) {
+          lastHeard = frame.text;
+          onPartial(frame.text);
+        } else if (frame.type === 'audio.transcript_final') resolveFinal?.(frame.text);
         else if (frame.type === 'audio.error') {
           if (frame.code === 'whisper_unavailable') onPreviewError(frame.message);
           else void fail(frame.message);
@@ -675,18 +684,28 @@ function startStreamDictation(
         end();
         return { kind: 'no-audio' };
       }
-      const text = await withTimeout(
-        new Promise<string>((resolve, reject) => {
-          resolveFinal = resolve;
-          rejectFinal = reject;
-          if (wsOpen && sessionId !== null) {
-            ws!.send(JSON.stringify({ type: 'audio.dictation_finish', sessionId }));
-          }
-          // Not open yet: onopen flushes the audio, then sends the finish.
-        }),
-        LIVE_FINISH_TIMEOUT_MS,
-        'the live transcript',
-      ).finally(end);
+      let text: string;
+      try {
+        text = await withTimeout(
+          new Promise<string>((resolve, reject) => {
+            resolveFinal = resolve;
+            rejectFinal = reject;
+            if (wsOpen && sessionId !== null) {
+              ws!.send(JSON.stringify({ type: 'audio.dictation_finish', sessionId }));
+            }
+            // Not open yet: onopen flushes the audio, then sends the finish.
+          }),
+          LIVE_FINISH_TIMEOUT_MS,
+          'the live transcript',
+        );
+      } catch (e) {
+        // Words already shown are never discarded because the end failed.
+        const heard = lastHeard.trim();
+        if (heard.length > 0) return { kind: 'partial', text: heard, reason: (e as Error).message };
+        throw e;
+      } finally {
+        end();
+      }
       return outcomeOf(text, pcmAll);
     },
   };

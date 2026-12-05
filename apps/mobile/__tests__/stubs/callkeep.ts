@@ -5,6 +5,7 @@ const RNCallKeep = {
   setAvailable(): void {},
   displayIncomingCall(): void {},
   endCall(): void {},
+  reportEndCallWithUUID(_uuid: string, _reason: number): void {},
   endAllCalls(): void {},
   answerIncomingCall(): void {},
   rejectCall(): void {},

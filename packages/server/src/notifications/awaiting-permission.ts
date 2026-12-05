@@ -23,6 +23,7 @@ import type { NotifyActions, WireEvent } from '@patch/wire';
 import { isReservedSpecialThread } from '@patch/wire';
 import type { ChatRegistry } from '../chat-registry.js';
 import type { NotificationRouter } from './router.js';
+import { turnPhase, type TurnPhase } from '../chat-status.js';
 
 /** The agent's built-in question tool, which arrives as a permission request. */
 const ASK_USER_QUESTION = 'AskUserQuestion';
@@ -93,7 +94,7 @@ export class AwaitingPermissionNotifier {
   private readonly deps: AwaitingPermissionNotifierDeps;
   private readonly now: () => number;
   /** Last observed activity per chat, so a transition can be told from a repeat. */
-  private readonly lastActivity = new Map<string, string>();
+  private readonly lastActivity = new Map<string, TurnPhase>();
   /**
    * The `chat.permission_request` seen since this chat was last running, so the
    * notification can say WHAT is being asked.
@@ -139,13 +140,14 @@ export class AwaitingPermissionNotifier {
       else this.pendingHandoff.delete(event.chatId);
       return;
     }
-    // `activity` is the server's own reading, put on by the registry's gate.
-    if (event.type !== 'chat.state' || event.activity === undefined) return;
+    // The status is the server's own, put on by the registry's gate.
+    const phase = event.type === 'chat.state' ? turnPhase(event.chatStatus) : undefined;
+    if (event.type !== 'chat.state' || phase === undefined) return;
     const chatId = event.chatId;
     const previous = this.lastActivity.get(chatId);
-    this.lastActivity.set(chatId, event.activity);
+    this.lastActivity.set(chatId, phase);
 
-    if (event.activity !== 'awaiting-permission') {
+    if (phase !== 'permission') {
       // A request is forgotten when it is answered (`chat.permission_response`,
       // above), not when the chat goes quiet: a question can stay open across
       // the end of a turn, and the server still counts it as open, so the next
