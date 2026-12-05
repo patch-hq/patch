@@ -20,7 +20,7 @@ import {
 } from '@patch/auth';
 import { buildAll, type BuildOptions } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 /**
  * Bootstrap the singleton account with a deterministic keypair (test seam) so

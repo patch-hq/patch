@@ -11,7 +11,7 @@ import type { NotifyEvent, PatchCallEvent, WireEvent } from '@patch/wire';
 import { generateUserKeypair } from '@patch/auth';
 import { Registry } from '../src/registry.js';
 import type { PushBackend } from '../src/notifications/router.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { buildAll } from '../src/app.js';
 import { deliverVoiceResult } from '../src/notifications/voice-result.js';
 

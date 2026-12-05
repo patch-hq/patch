@@ -33,7 +33,7 @@ import type { WireEvent } from '@patch/wire';
 import { turnStarted } from './support/turn-facts.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import pino from 'pino';
 import { WsHub } from '../src/ws-hub.js';
 import { PresenceTracker } from '../src/presence.js';
@@ -56,7 +56,7 @@ async function startServer(opts: {
     logger: false,
     registry: opts.registry,
     hostLink,
-    hostOfflineGraceMs: opts.hostOfflineGraceMs ?? 0,
+    hostAway: { graceMs: opts.hostOfflineGraceMs ?? 0 },
   });
   await built.app.listen({ port: 0, host: '127.0.0.1' });
   const addr = built.app.server.address() as AddressInfo;

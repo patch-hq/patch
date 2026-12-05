@@ -14,7 +14,7 @@ import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { WireTestClient } from '@patch/wire/test-client';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 const CALL = {
   sessionId: 'sess-1',
@@ -40,7 +40,7 @@ describe('WS hub — live voice calls', () => {
     registry.bootstrapAccount({ keypair: user });
     registry.setDaemonKey({ hostId: 'd1', publicKey: user.publicKey, issuedAt: 1 });
     hostLink = new InProcessHostLink();
-    built = await buildAll({ logger: false, registry, hostLink, hostOfflineGraceMs: 0 });
+    built = await buildAll({ logger: false, registry, hostLink, hostAway: { graceMs: 0 } });
     await built.app.listen({ port: 0, host: '127.0.0.1' });
     url = `ws://127.0.0.1:${(built.app.server.address() as AddressInfo).port}/ws`;
   });

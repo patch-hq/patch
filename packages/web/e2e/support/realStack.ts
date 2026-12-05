@@ -116,14 +116,14 @@ export async function startRealStack(): Promise<RealStack> {
         for (;;) {
           // A request made before the server has taken the chat in can go
           // unanswered: ask again until the deadline, which still fails loudly.
-          const page = await probe
-            .waitFor('chat.history', undefined, 5000)
-            .catch((e: unknown) => {
-              if (Date.now() > deadline) {
-                throw new Error(`seedChat: no history for ${chatId} (last seq ${last}): ${String(e)}`);
-              }
-              return null;
-            });
+          const page = await probe.waitFor('chat.history', undefined, 5000).catch((e: unknown) => {
+            if (Date.now() > deadline) {
+              throw new Error(
+                `seedChat: no history for ${chatId} (last seq ${last}): ${String(e)}`,
+              );
+            }
+            return null;
+          });
           if (page !== null) {
             last = (page.entries.at(-1) as { seq?: number } | undefined)?.seq;
             if (last === count - 1) break;

@@ -20,7 +20,7 @@ import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
 import { useToolsStore } from '../stores/toolsStore.js';
 import { setActiveWs } from '../api/ws.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
-import type { WireEvent } from '@patch/wire';
+import type { ChatStatusInfo, WireEvent } from '@patch/wire';
 import { toastText } from './helpers/errorTitle.js';
 
 // G3-1/G3-4: opening the diff for a tool-call line fetches the FULL current
@@ -69,16 +69,7 @@ function seedChat(
   timeline: ChatEventEntry[],
   opts: {
     jobId?: string;
-    chatStatus?: {
-      state: string;
-      since: number;
-      lastEnd?: {
-        turnId: string;
-        cause: 'completed' | 'stopped' | 'interrupted' | 'failed' | 'cut-off';
-        stoppedBy?: 'user' | 'other';
-      };
-      waitingOn?: 'permission' | 'question' | 'handoff';
-    };
+    chatStatus?: ChatStatusInfo;
     permissionMode?: 'bypassPermissions' | 'default';
   } = {},
 ): void {
@@ -2452,7 +2443,15 @@ describe('ChatRoute regression', () => {
           at: 0,
         },
       ],
-      { chatStatus: { state: 'queued_offline', since: 0 } },
+      {
+        chatStatus: {
+          state: 'queued_offline',
+          away: 'offline',
+          awaySince: 1,
+          hostName: 'Mac',
+          since: 0,
+        },
+      },
     );
     renderChat('c-queue-vs-offline');
     expect(screen.getByTestId('queued-tools')).toHaveAttribute(
@@ -2814,7 +2813,15 @@ describe('ChatRoute regression', () => {
     seedChat(
       'c-pending-offline',
       [{ seq: 1, kind: 'message', role: 'user', content: 'x', deliveryPending: true, at: 0 }],
-      { chatStatus: { state: 'queued_offline', since: 0 } },
+      {
+        chatStatus: {
+          state: 'queued_offline',
+          away: 'offline',
+          awaySince: 1,
+          hostName: 'Mac',
+          since: 0,
+        },
+      },
     );
     renderChat('c-pending-offline');
     expect(screen.getByTestId('delivery-pending')).toHaveTextContent(/^Waiting$/);
@@ -2837,7 +2844,15 @@ describe('ChatRoute regression', () => {
   });
 
   it('a chat the server says is offline shows the one host banner', () => {
-    seedChat('c-host-banner', [], { chatStatus: { state: 'host_offline', since: 0 } });
+    seedChat('c-host-banner', [], {
+      chatStatus: {
+        state: 'host_offline',
+        away: 'offline',
+        awaySince: 1,
+        hostName: 'Mac',
+        since: 0,
+      },
+    });
     renderChat('c-host-banner');
     expect(screen.getAllByTestId('host-banner')).toHaveLength(1);
   });

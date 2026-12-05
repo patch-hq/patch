@@ -173,9 +173,15 @@ describe('a chat the server has not given a status yet', () => {
 describe('deriveBadge — a host state beats the unread dot', () => {
   const unread = { lastSeq: 5, lastReadSeq: 1 };
   it.each(['host_offline', 'host_restarting', 'queued_offline'])('%s outranks unread', (state) => {
-    expect(deriveBadge(row({ chatId: 'c1', ...unread, chatStatus: { state, since: 0 } }))).toBe(
-      'away',
-    );
+    expect(
+      deriveBadge(
+        row({
+          chatId: 'c1',
+          ...unread,
+          chatStatus: { state, since: 0, away: 'offline', awaySince: 1, hostName: 'Mac' },
+        }),
+      ),
+    ).toBe('away');
   });
   it('an idle chat with unread output is still done', () => {
     expect(deriveBadge(row({ chatId: 'c1', ...unread }))).toBe('done');

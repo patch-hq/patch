@@ -28,7 +28,7 @@ import type {
   TurnEndCause,
   WireEvent,
 } from '@patch/wire';
-import { headCodePoints, isHostGoneState, isTransientChatError, turnEndLine } from '@patch/wire';
+import { headCodePoints, isHostAway, isTransientChatError, turnEndLine } from '@patch/wire';
 import {
   deriveBadge,
   statusOf,
@@ -776,6 +776,8 @@ export interface ChatEventEntry {
    * is the evaluator's reason verbatim.
    */
   goalTrigger?: { reason: string };
+  /** The quiet "host was offline" line (wire `ChatMessageEvent.hostOffline`). */
+  hostOffline?: { hostName: string; from: number; to: number };
   /**
    * spec/02 § Per-turn process / warm sessions — this system line is a reply
    * Claude Code wrote itself (`model: "<synthetic>"`), such as `No response
@@ -2012,7 +2014,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           // (a host returning says nothing about whether THIS chat's turn did).
           // If the host never comes back there is no such event and the notice
           // stays, which is the truth.
-          if (!isHostGoneState(state)) {
+          if (!isHostAway(event.chatStatus ?? row.chatStatus)) {
             clearTransientErrors(event.chatId, retryingChats.has(event.chatId));
           }
           if (event.turnRetrying === true) retryingChats.add(event.chatId);
@@ -2454,6 +2456,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             ...(event.hookTrigger ? { hookTrigger: event.hookTrigger } : {}),
             ...(event.goalTrigger ? { goalTrigger: event.goalTrigger } : {}),
             ...(event.synthetic ? { synthetic: true } : {}),
+            ...(event.hostOffline ? { hostOffline: event.hostOffline } : {}),
             ...(event.accountSwitch ? { accountSwitch: true } : {}),
             ...(event.branchSendBack ? { branchSendBack: event.branchSendBack } : {}),
             ...(event.role === 'user' && isVoiceHandoff(event.content)

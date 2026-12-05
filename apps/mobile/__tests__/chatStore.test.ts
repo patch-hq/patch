@@ -1414,7 +1414,13 @@ describe('a resolved daemon_unavailable notice clears itself', () => {
       chatId: 'c-blip',
       permissionMode: 'auto',
       // What a server says while the host is gone: never a failure.
-      chatStatus: { state: 'host_offline', since: 0 },
+      chatStatus: {
+        state: 'host_offline',
+        away: 'offline',
+        awaySince: 1,
+        hostName: 'Mac',
+        since: 0,
+      },
       lastUpdated: 1,
     } as never);
   }

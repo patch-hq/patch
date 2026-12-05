@@ -7,8 +7,17 @@ import { ChatHostBanner } from '../components/ChatHostBanner.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import type { ChatRow } from '../stores/types.js';
 
+const AWAY: Record<string, string> = { host_offline: 'offline', host_restarting: 'restarting' };
 const row = (state: string, since = new Date(2026, 10, 30, 16, 41).getTime()): ChatRow =>
-  ({ chatId: 'c1', hostId: 'h1', chatStatus: { state, since } }) as unknown as ChatRow;
+  ({
+    chatId: 'c1',
+    hostId: 'h1',
+    chatStatus: {
+      state,
+      since,
+      ...(AWAY[state] ? { away: AWAY[state], awaySince: since, hostName: 'Mac' } : {}),
+    },
+  }) as unknown as ChatRow;
 
 describe('ChatHostBanner', () => {
   beforeEach(() => {
@@ -57,6 +66,7 @@ describe('ChatHostBanner behind a held message', () => {
         since: 9,
         away: 'offline',
         awaySince: new Date(2026, 10, 30, 16, 41).getTime(),
+        hostName: 'Mac',
       },
     } as unknown as ChatRow;
     usePresenceStore.setState({

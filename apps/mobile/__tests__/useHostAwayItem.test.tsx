@@ -19,6 +19,7 @@ function renderHook<T>(use: () => T): T {
 }
 
 const since = new Date(2026, 10, 30, 16, 41).getTime();
+const away = { away: 'offline', awaySince: since, hostName: 'Mac' };
 const row = (state: string, extra: Record<string, unknown> = {}): ChatRow =>
   ({ chatId: 'c1', hostId: 'h1', chatStatus: { state, since, ...extra } }) as unknown as ChatRow;
 const host = (online: boolean): void =>
@@ -31,16 +32,17 @@ afterEach(() => usePresenceStore.setState({ hosts: {} }));
 describe('useHostAwayItem', () => {
   it('names the host and when it was last seen on host_offline, whatever presence says', () => {
     host(true);
-    const item = renderHook(() => useHostAwayItem(row('host_offline')));
+    const item = renderHook(() => useHostAwayItem(row('host_offline', away)));
     expect(item?.summary).toBe('Mac is offline · Last seen 16:41');
     expect(item?.testID).toBe('host-banner');
   });
 
   it('says updating for host_restarting', () => {
     host(false);
-    expect(renderHook(() => useHostAwayItem(row('host_restarting')))?.summary).toBe(
-      'Mac is updating · Back in about a minute',
-    );
+    expect(
+      renderHook(() => useHostAwayItem(row('host_restarting', { ...away, away: 'restarting' })))
+        ?.summary,
+    ).toBe('Mac is updating · Back in about a minute');
   });
 
   it('is null for any other status, whatever presence says', () => {
@@ -50,7 +52,7 @@ describe('useHostAwayItem', () => {
 
   it('stays while a message waits and the host is still away', () => {
     host(false);
-    const held = row('queued_offline', { away: 'offline', awaySince: since });
+    const held = row('queued_offline', away);
     expect(renderHook(() => useHostAwayItem(held))?.summary).toBe(
       'Mac is offline · Last seen 16:41',
     );

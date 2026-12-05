@@ -10,7 +10,7 @@ import { generateUserKeypair } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 const cells = (tag: string) =>
   Array.from({ length: 12 }, (_, i) => `<${tag} style="min-width:140px">Col ${i}</${tag}>`).join(

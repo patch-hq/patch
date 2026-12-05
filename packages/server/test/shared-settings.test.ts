@@ -39,7 +39,7 @@ import {
 } from '../src/shared-settings.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 const TOKEN_A = 'sk-ant-oat01-fake-token-aaaaaaaaaaaa';
 const TOKEN_B = 'sk-ant-oat01-fake-token-bbbbbbbbbbbb';
@@ -74,6 +74,7 @@ describe('SharedSettingsService', () => {
   let online: string[];
   const make = (extra: Partial<SharedSettingsOptions> = {}) =>
     new SharedSettingsService({
+      hostName: (id) => id,
       dataDir: dir,
       sendToHost: (hostId, event) => {
         sent.push({ hostId, event });
@@ -92,7 +93,7 @@ describe('SharedSettingsService', () => {
       },
       onlineHostIds: () => online,
       broadcast: (e) => broadcasts.push(e),
-      hostName: (id) => ({ d1: 'hetzner', d2: 'mac' })[id],
+      hostName: (id) => ({ d1: 'hetzner', d2: 'mac' })[id] ?? id,
       validateClaude,
       validateOpenAIKey: async (k) =>
         k.startsWith('sk-')
@@ -869,6 +870,7 @@ describe('SharedSettingsService', () => {
     online = ['d1'];
     const sent: string[] = [];
     const svc: SharedSettingsService = new SharedSettingsService({
+      hostName: (id) => id,
       dataDir: dir,
       sendToHost: (_hostId, event) => void sent.push(event.type),
       onlineHostIds: () => online,
@@ -881,6 +883,7 @@ describe('SharedSettingsService', () => {
       JSON.stringify({ version: 1, importedHosts: ['d1'] }),
     );
     const reloaded: SharedSettingsService = new SharedSettingsService({
+      hostName: (id) => id,
       dataDir: dir,
       sendToHost: (_hostId, event) => void sent.push(event.type),
       onlineHostIds: () => online,
@@ -893,6 +896,7 @@ describe('SharedSettingsService', () => {
   it('every key the account holds, Anthropic and Groq included, goes to a host in its snapshot', () => {
     online = ['d1'];
     const first: SharedSettingsService = new SharedSettingsService({
+      hostName: (id) => id,
       dataDir: dir,
       sendToHost: () => undefined,
       onlineHostIds: () => online,
@@ -907,6 +911,7 @@ describe('SharedSettingsService', () => {
     );
     const snapshots: Array<{ providerKeys: Record<string, string> }> = [];
     const svc: SharedSettingsService = new SharedSettingsService({
+      hostName: (id) => id,
       dataDir: dir,
       sendToHost: (_hostId, event) => {
         if (event.type === 'settings.snapshot') snapshots.push(event.secrets);
@@ -927,6 +932,7 @@ describe('SharedSettingsService', () => {
     });
     online = ['d9'];
     const silent = new SharedSettingsService({
+      hostName: (id) => id,
       dataDir: dir,
       sendToHost: () => undefined,
       onlineHostIds: () => online,
@@ -1406,6 +1412,7 @@ describe('provider key rechecks', () => {
       let down = false;
       const broadcasts: string[] = [];
       const svc = new SharedSettingsService({
+        hostName: (id) => id,
         dataDir: dir,
         sendToHost: () => undefined,
         onlineHostIds: () => [],

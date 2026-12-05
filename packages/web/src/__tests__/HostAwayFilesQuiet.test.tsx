@@ -13,7 +13,7 @@ describe('FilesPage while the host is away', () => {
     useUiStore.setState({ errors: [] } as never);
   });
   it.each([
-    ['away', { state: 'host_offline' }, 0],
+    ['away', { state: 'host_offline', away: 'offline', awaySince: 1, hostName: 'Mac' }, 0],
     ['online', { state: 'idle' }, 1],
   ])('host %s -> %i error toasts', async (_n, chatStatus, toasts) => {
     vi.spyOn(api, 'listFilesRecursive').mockRejectedValue(new Error('daemon_timeout'));

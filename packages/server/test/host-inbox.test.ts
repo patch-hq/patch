@@ -84,6 +84,7 @@ describe('the host inbox', () => {
     const inbox = new HostInbox({ dataDir: dir, logger });
     inbox.append('d1', 'srf-1', input('L1'));
     rmSync(join(dir, 'host-inbox'), { recursive: true, force: true });
+    writeFileSync(join(dir, 'host-inbox'), 'in the way');
     expect(() => inbox.append('d1', 'srf-1', input('L2'))).toThrow();
     // Nothing was half-recorded: the failed message holds no position.
     expect(inbox.pending('d1').map((e) => idOf(e.event))).toEqual(['L1']);

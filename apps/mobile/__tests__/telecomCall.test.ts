@@ -32,7 +32,9 @@ describe('the call is a Telecom call', () => {
   });
 
   it('only asks Telecom to setActive when the call is on hold', () => {
-    expect(telecom).toMatch(/if \(!onHold\) return\s+onHold = false\s+scope\.launch \{ apply\("setActive"\) \}/);
+    expect(telecom).toMatch(
+      /if \(!onHold\) return\s+onHold = false\s+scope\.launch \{ apply\("setActive"\) \}/,
+    );
   });
 
   it('passes what the system does to the call back to JS', () => {

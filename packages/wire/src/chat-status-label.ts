@@ -2,7 +2,7 @@
 // did not go (spec/12 § Chat status, spec/05 § Chat status). Web, phone and CLI
 // read the server's status through this one helper; none of them derives it.
 
-import { HELD_INPUT_MAX_AGE_MS, type ChatStatusInfo } from './events.js';
+import type { ChatMessageEvent, ChatStatusInfo } from './events.js';
 
 export type ChatStatusLabelKind =
   | 'offline'
@@ -19,17 +19,13 @@ export interface ChatStatusLabel {
 }
 
 /** The label for a status that needs one, or null for a status that reads as itself (idle, running). */
-export function chatStatusLabel(
-  status: Pick<ChatStatusInfo, 'state' | 'reason'> | null | undefined,
-  hostName: string,
-): ChatStatusLabel | null {
+export function chatStatusLabel(status: ChatStatusInfo | null | undefined): ChatStatusLabel | null {
+  if (status?.state === 'queued_offline') return { kind: 'waiting', text: 'Waiting' };
+  if (status?.away === 'offline') return { kind: 'offline', text: `${status.hostName} is offline` };
+  if (status?.away === 'restarting') {
+    return { kind: 'updating', text: `${status.hostName} is updating` };
+  }
   switch (status?.state) {
-    case 'host_offline':
-      return { kind: 'offline', text: `${hostName} is offline` };
-    case 'host_restarting':
-      return { kind: 'updating', text: `${hostName} is updating` };
-    case 'queued_offline':
-      return { kind: 'waiting', text: 'Waiting' };
     case 'interrupted':
       return { kind: 'interrupted', text: 'Interrupted' };
     case 'running':
@@ -43,27 +39,9 @@ export function chatStatusLabel(
   }
 }
 
-/** Whether the server says this chat's host is away (offline, updating) or holding a message for it. */
-export function isHostAwayStatus(
-  status: Pick<ChatStatusInfo, 'state'> | null | undefined,
-): boolean {
-  return (
-    status?.state === 'host_offline' ||
-    status?.state === 'host_restarting' ||
-    status?.state === 'queued_offline'
-  );
-}
-
-/** Whether the host is gone (offline or restarting), as opposed to holding a message for it. */
-export function isHostGoneState(state: string | undefined): boolean {
-  return state === 'host_offline' || state === 'host_restarting';
-}
-
-/** Whether the chat's host is away right now, even behind a held message (`queued_offline`). */
-export function isHostAway(
-  status: Pick<ChatStatusInfo, 'state' | 'away'> | null | undefined,
-): boolean {
-  return isHostGoneState(status?.state) || (status?.state === 'queued_offline' && !!status.away);
+/** Whether the server says this chat's host is away, even behind a held message (`queued_offline`). */
+export function isHostAway(status: ChatStatusInfo | null | undefined): boolean {
+  return status?.away !== undefined;
 }
 
 export interface HostBanner {
@@ -74,30 +52,22 @@ export interface HostBanner {
 
 /** The chat banner for an away host, or null when the chat's host is not away. */
 export function hostBanner(
-  status: Pick<ChatStatusInfo, 'state' | 'since' | 'away' | 'awaySince'> | null | undefined,
-  hostName: string,
+  status: ChatStatusInfo | null | undefined,
   formatClock: (ms: number) => string,
 ): HostBanner | null {
   // A message held for the away host says so on the row; the banner stays while the host is gone.
-  const away =
-    status?.state === 'queued_offline'
-      ? status.away
-      : status?.state === 'host_offline'
-        ? 'offline'
-        : status?.state === 'host_restarting'
-          ? 'restarting'
-          : undefined;
-  if (away === 'offline') {
+  if (!status) return null;
+  if (status.away === 'offline') {
     return {
       kind: 'offline',
-      title: `${hostName} is offline`,
-      detail: `Last seen ${formatClock(status?.awaySince ?? status!.since)}`,
+      title: `${status.hostName} is offline`,
+      detail: `Last seen ${formatClock(status.awaySince)}`,
     };
   }
-  if (away === 'restarting') {
+  if (status.away === 'restarting') {
     return {
       kind: 'updating',
-      title: `${hostName} is updating`,
+      title: `${status.hostName} is updating`,
       detail: 'Back in about a minute',
     };
   }
@@ -106,27 +76,25 @@ export function hostBanner(
 
 /** What the waiting bubble says: only that it is waiting. */
 export const WAITING_BUBBLE_TEXT = 'Waiting';
+/** What a queued message's chip says while its host is away. */
+export const WAITING_FOR_HOST_TEXT = 'Waiting for the host to come back online';
 
-/** The line under a held message that expired undelivered, with the hold limit as days. */
-export function notSentLine(hostName: string): string {
-  const days = Math.round(HELD_INPUT_MAX_AGE_MS / 86_400_000);
-  return `Not sent: ${hostName} offline ${days} days`;
-}
+/** The text form older records hold for the line a host writes when it comes back from an outage. */
+const WAS_OFFLINE_TEXT = /^(.+) was offline (\d{2}:\d{2}) to (\d{2}:\d{2})$/;
 
-/** The record line's parts, or null when `content` is not one. */
-export function parseHostWasOfflineLine(
-  content: string | undefined,
-): { hostName: string; span: string } | null {
-  const m = /^(.+) was offline (\d{2}:\d{2} to \d{2}:\d{2})$/.exec(content ?? '');
-  return m ? { hostName: m[1]!, span: m[2]! } : null;
-}
-
-/** The quiet line the server writes into a chat's record when its host comes back. */
-export function hostWasOfflineLine(
-  hostName: string,
-  fromMs: number,
-  toMs: number,
+/**
+ * The "<host> was offline" line a record entry holds, or null when it is not
+ * one: typed on entries written now, and the one text form older records hold.
+ * The one place either is read.
+ */
+export function hostOfflineSpan(
+  entry: { content?: string | undefined; hostOffline?: ChatMessageEvent['hostOffline'] },
   formatClock: (ms: number) => string,
-): string {
-  return `${hostName} was offline ${formatClock(fromMs)} to ${formatClock(toMs)}`;
+): { hostName: string; from: string; to: string } | null {
+  if (entry.hostOffline) {
+    const { hostName, from, to } = entry.hostOffline;
+    return { hostName, from: formatClock(from), to: formatClock(to) };
+  }
+  const m = WAS_OFFLINE_TEXT.exec(entry.content ?? '');
+  return m ? { hostName: m[1]!, from: m[2]!, to: m[3]! } : null;
 }

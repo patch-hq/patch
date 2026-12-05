@@ -19,7 +19,7 @@ const SERVER_SURFACE = '_server';
 export interface ManagerHomeDeps {
   registry: Pick<
     Registry,
-    'managerHostId' | 'isRegisteredHost' | 'hostName' | 'changeManagerHome' | 'managerHandover'
+    'managerHostId' | 'isRegisteredHost' | 'hostLabel' | 'changeManagerHome' | 'managerHandover'
   >;
   log: Pick<ChatLogStore, 'read' | 'highWater'>;
   /** How many messages of the conversation the draft carries. */
@@ -73,8 +73,8 @@ export class ManagerHome {
     const folder = this.deps.currentFolder?.() ?? '';
     this.deps.registry.changeManagerHome(toHostId, {
       nextSeqs,
-      fromHostName: this.deps.registry.hostName(from) ?? from,
-      toHostName: this.deps.registry.hostName(toHostId) ?? toHostId,
+      fromHostName: this.deps.registry.hostLabel(from),
+      toHostName: this.deps.registry.hostLabel(toHostId),
       message,
       ...(folder !== '' ? { folderReset: folder } : {}),
     });

@@ -71,7 +71,7 @@ interface Persisted {
 }
 
 export interface ServerQueueDeps {
-  chats: Pick<ChatRegistry, 'get' | 'factsOf' | 'markChatAway'>;
+  chats: Pick<ChatRegistry, 'get' | 'factsOf' | 'isHostAway'>;
   /** Send a frame to one host (buffered by the link while it is offline). */
   sendTo: (hostId: string, surfaceId: string, event: WireEvent) => void;
   isOnline: (hostId: string) => boolean;
@@ -133,13 +133,6 @@ export class ServerQueue {
     for (const chatId of new Set([...this.queues.keys(), ...this.requests.keys()])) {
       const hostId = this.deps.chats.get(chatId)?.hostId;
       if (hostId === undefined || !this.deps.isOnline(hostId)) this.expireAway(chatId);
-    }
-    // What is still held for a host that has not reattached: the chat says so now.
-    for (const chatId of new Set([...this.queues.keys(), ...this.requests.keys()])) {
-      const hostId = this.deps.chats.get(chatId)?.hostId;
-      if (hostId !== undefined && !this.deps.isOnline(hostId)) {
-        this.deps.chats.markChatAway(chatId, 'restarting');
-      }
     }
     for (const [chatId, items] of this.queues) {
       for (const item of items) {
@@ -504,7 +497,7 @@ export class ServerQueue {
       let when: QueueDelivery['when'];
       let reason: QueueDelivery['reason'];
       let free = false;
-      if (!online || facts?.away) {
+      if (!online || (chat !== undefined && this.deps.chats.isHostAway(chat.hostId))) {
         when = 'held';
         reason = 'host_away';
       } else if (host?.requests.some((r) => !takesMessage(r))) {

@@ -1526,19 +1526,34 @@ test('chats list: statuses read in the shared human words, never raw', async () 
                   chatId: 'C1',
                   status: 'active',
                   hostId: 'h1',
-                  chatStatus: { state: 'host_offline' },
+                  chatStatus: {
+                    state: 'host_offline',
+                    away: 'offline',
+                    awaySince: 1,
+                    hostName: 'Mac',
+                  },
                 },
                 {
                   chatId: 'C2',
                   status: 'active',
                   hostId: 'h1',
-                  chatStatus: { state: 'host_restarting' },
+                  chatStatus: {
+                    state: 'host_restarting',
+                    away: 'restarting',
+                    awaySince: 1,
+                    hostName: 'Mac',
+                  },
                 },
                 {
                   chatId: 'C3',
                   status: 'active',
                   hostId: 'h1',
-                  chatStatus: { state: 'queued_offline' },
+                  chatStatus: {
+                    state: 'queued_offline',
+                    away: 'offline',
+                    awaySince: 1,
+                    hostName: 'Mac',
+                  },
                 },
                 {
                   chatId: 'C4',

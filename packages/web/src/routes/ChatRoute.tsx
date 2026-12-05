@@ -3,7 +3,7 @@
 // Renders header + event stream + composer. Real diff viewer + file browser
 // land in group 19 (the Monaco editor right-rail).
 
-import { formatWhen } from '../lib/formatDateTime.js';
+import { formatClock, formatWhen } from '../lib/formatDateTime.js';
 import { isDictatedSend, markDictatedSend } from '../lib/dictatedSends.js';
 import { useViewPositionStore } from '../stores/viewPositionStore.js';
 import type { JSX } from 'react';
@@ -78,12 +78,7 @@ import { AgentMessageCard, useChatName } from '../components/AgentMessageCard.js
 import { SnoozeDivider } from '../components/SnoozeDivider.js';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
-import {
-  isHostAwayStatus,
-  parseHostWasOfflineLine,
-  WAITING_BUBBLE_TEXT,
-  type WireEvent,
-} from '@patch/wire';
+import { hostOfflineSpan, isHostAway, WAITING_BUBBLE_TEXT, type WireEvent } from '@patch/wire';
 import type { Job, JobTrigger } from '@patch/wire/jobs';
 import { describeTrigger } from '../lib/jobDescribe.js';
 import { isLocalIdSettled, useChatStore, type TurnEndMark } from '../stores/chatStore.js';
@@ -588,7 +583,7 @@ export function ChatRoute({
   }, [timeline, readAll, callLive, chatId, pushError]);
   // A message waiting on an away host reads "Waiting"; otherwise "Sending…". The
   // server's status for this chat says which (spec/05 § Chat status), never presence.
-  const hostOnline = !useChatStore((st) => isHostAwayStatus(st.chats[chatId]?.chatStatus));
+  const hostOnline = !useChatStore((st) => isHostAway(st.chats[chatId]?.chatStatus));
 
   // spec/06 § Disabled — a turned-off special thread also loses its composer,
   // Manager included: there is nothing to type into a thread whose ingress
@@ -2530,7 +2525,9 @@ export function ChatRoute({
             i++;
             continue;
           }
-          shown = { ...entry, content: run.content };
+          // Drawn through the same reader as any other line: the one text form.
+          const { hostOffline: _typed, ...rest } = entry;
+          shown = { ...rest, content: `${run.hostName} was offline ${run.span}` };
         }
       }
       // An answer to a voice hand-off is drawn on the hand-off's own row.
@@ -2964,9 +2961,9 @@ const EMPTY_HANDOFFS: Record<number, VoiceHandoffView> = {};
 function hostOfflineRun(
   timeline: readonly ChatEventEntry[],
   i: number,
-): { isLast: boolean; content: string } | null {
+): { isLast: boolean; hostName: string; span: string } | null {
   const parse = (e: ChatEventEntry | undefined) =>
-    e && e.kind === 'message' && e.role === 'system' ? parseHostWasOfflineLine(e.content) : null;
+    e && e.kind === 'message' && e.role === 'system' ? hostOfflineSpan(e, formatClock) : null;
   const here = parse(timeline[i]);
   if (!here) return null;
   let start = i;
@@ -2974,9 +2971,11 @@ function hostOfflineRun(
   let end = i;
   while (parse(timeline[end + 1])?.hostName === here.hostName) end++;
   if (start === end) return null;
-  const from = parse(timeline[start])!.span.slice(0, 5);
-  const to = parse(timeline[end])!.span.slice(-5);
-  return { isLast: i === end, content: `${here.hostName} was offline ${from} to ${to}` };
+  return {
+    isLast: i === end,
+    hostName: here.hostName,
+    span: `${parse(timeline[start])!.from} to ${parse(timeline[end])!.to}`,
+  };
 }
 
 const TimelineEntry = memo(function TimelineEntry({
@@ -3080,12 +3079,12 @@ const TimelineEntry = memo(function TimelineEntry({
     // itself, not the agent. A muted line that says whose words they are.
     if (entry.synthetic) return <SyntheticNoticeLine entry={entry} />;
     // spec/12 § Chat status — the quiet line the record keeps of a host's absence.
-    const away = parseHostWasOfflineLine(entry.content);
+    const away = hostOfflineSpan(entry, formatClock);
     if (away) {
       return (
         <div className="host-line" data-testid="host-line">
           <span>{away.hostName} was offline</span>
-          <span className="mono">{away.span}</span>
+          <span className="mono">{`${away.from} to ${away.to}`}</span>
         </div>
       );
     }

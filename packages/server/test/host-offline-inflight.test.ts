@@ -98,7 +98,7 @@ describe('a host gone silent mid-turn makes its chats Host offline', () => {
       registry,
       presence: new PresenceTracker(),
       logger: false,
-      hostOfflineGraceMs: 0,
+      hostAway: { graceMs: 0 },
     });
     await app.listen({ port: 0, host: '127.0.0.1' });
     const addr = app.server.address() as AddressInfo;

@@ -6,12 +6,10 @@ import type { JSX } from 'react';
 import { RefreshCw, Unplug } from 'lucide-react';
 import { hostBanner } from '@patch/wire';
 import { formatClock } from '../lib/formatDateTime.js';
-import { useHostName } from '../lib/hostLabel.js';
 import type { ChatRow } from '../stores/types.js';
 
 export function ChatHostBanner({ row }: { row: ChatRow }): JSX.Element | null {
-  const hostName = useHostName(row.hostId);
-  const banner = hostBanner(row.chatStatus, hostName, formatClock);
+  const banner = hostBanner(row.chatStatus, formatClock);
   if (!banner) return null;
   const updating = banner.kind === 'updating';
   return (

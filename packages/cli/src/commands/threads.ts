@@ -3,7 +3,8 @@
 // Filters the chats list to those whose chatId matches `thread_*` per
 // spec/06. send-to is identical to `chats send-to`, but resolved by name.
 
-import { loadHostNames, statusText } from './status-text.js';
+import type { ChatStatusInfo } from '@patch/wire';
+import { statusText } from './status-text.js';
 import { Command } from 'commander';
 import { finishedStatusLine, type ManagerFinishedStatus } from '@patch/wire';
 import type { CommonOpts } from './_common.js';
@@ -13,7 +14,7 @@ interface ChatSummary {
   chatId: string;
   name?: string;
   /** The server's status for the chat (spec/12 § Chat status). */
-  chatStatus?: { state: string; reason?: string };
+  chatStatus?: ChatStatusInfo;
   hostId?: string;
 }
 
@@ -35,11 +36,8 @@ export function registerThreadsCommands(program: Command): void {
         const threads = res.chats.filter((c) => c.chatId.startsWith('thread_'));
         if (opts.json) emitJson({ threads });
         else {
-          const hostName = await loadHostNames(t, threads);
           for (const c of threads)
-            emitText(
-              `${c.chatId}  ${statusText(c.chatStatus, hostName(c.hostId))}  ${c.name ?? ''}`,
-            );
+            emitText(`${c.chatId}  ${statusText(c.chatStatus)}  ${c.name ?? ''}`);
         }
       });
     });

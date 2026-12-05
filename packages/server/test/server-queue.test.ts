@@ -2,6 +2,7 @@
 // arrive behind a running turn wait on the server, which decides when each one
 // reaches the agent.
 
+import { markAway } from './helpers/hostAway.js';
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -161,7 +162,7 @@ describe('ServerQueue', () => {
       expect(ids()).toEqual([]);
       expect(q.hasWaiting('c1')).toBe(true);
       expect(injected.map((e) => e.type)).toEqual(['chat.input_ack', 'chat.queued']);
-      chats.markHostAway('d1', 'offline');
+      markAway(chats, 'd1', 'offline');
       expect(chats.get('c1')?.chatStatus).toMatchObject({ state: 'queued_offline' });
     });
 
@@ -232,7 +233,7 @@ describe('ServerQueue', () => {
       } as never;
       expect(q.enqueue('srf-1', fork)).toBe(true);
       expect(q.owes('c1')).toBe(true);
-      chats.markHostAway('d1', 'offline');
+      markAway(chats, 'd1', 'offline');
       expect(chats.get('c1')?.chatStatus).toMatchObject({ state: 'queued_offline' });
       online = true;
       chats.observe(hostSnapshot('c1', {}, 'd1'));
@@ -567,16 +568,6 @@ describe('ServerQueue', () => {
     expect(second.owes('c1')).toBe(true);
   });
 
-  test('a restored message for a host that has not reattached reads queued for it from the restore', () => {
-    const first = make();
-    hostFrame(first, state('running'));
-    first.enqueue('srf-1', input('L1'));
-    online = false;
-    const second = make();
-    second.restore();
-    expect(chats.get('c1')?.chatStatus).toMatchObject({ state: 'queued_offline' });
-  });
-
   test('numbers messages from the same count across a restart', () => {
     const first = make();
     hostFrame(first, state('running'));
@@ -719,8 +710,8 @@ describe('ServerQueue', () => {
       const q = make();
       facts(q, {});
       online = false;
+      chats.setHostAway(() => ({ kind: 'offline', since: 1, hostName: 'Mac' }));
       q.enqueue('srf-1', input('L1'));
-      chats.markHostAway('d1', 'offline');
       q.gate({ type: 'host.offline', hostId: 'd1' } as WireEvent);
       expect(lastQueued('L1')?.delivery).toMatchObject({ when: 'held', reason: 'host_away' });
     });

@@ -17,7 +17,7 @@ import type {
   TurnEndCause,
   WireEvent,
 } from '@patch/wire';
-import { headCodePoints, isHostGoneState, isTransientChatError, turnEndLine } from '@patch/wire';
+import { headCodePoints, isHostAway, isTransientChatError, turnEndLine } from '@patch/wire';
 import {
   deriveBadge,
   type ChatListRow,
@@ -99,6 +99,8 @@ export interface ChatEventEntry {
    * Not the agent speaking. Mirrors the wire `ChatMessageEvent.synthetic`.
    */
   synthetic?: boolean;
+  /** The quiet "host was offline" line (wire `ChatMessageEvent.hostOffline`). */
+  hostOffline?: { hostName: string; from: number; to: number };
   /** A `system` line marking a turn that moved to another account — a status note, not a message. */
   accountSwitch?: boolean;
   tool?: string;
@@ -1146,7 +1148,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           if (event.chatStatus?.lastEnd) {
             noteTurnEnd(event.chatId, event.chatStatus.lastEnd.turnId, event.chatStatus.lastEnd);
           }
-          if (!isHostGoneState(state)) {
+          if (!isHostAway(event.chatStatus ?? row.chatStatus)) {
             clearTransientErrors(event.chatId);
           }
           // A chat that is not running cannot be holding anything behind a turn
@@ -1264,6 +1266,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
           // wrote itself. Shown as a muted line, never as the chat's preview
           // (it is not what anyone said), and (seq) is its identity so a
           // repeated replay draws it once.
+          // The quiet line a returned host writes: drawn from its typed field, and
+          // never the chat's preview (it is not what anyone said).
+          if (event.hostOffline) {
+            chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
+            if (timelines[event.chatId]?.some((e) => e.hostOffline && e.seq === event.seq)) break;
+            pushTimeline(event.chatId, {
+              seq: event.seq,
+              kind: 'message',
+              role: 'system',
+              content: '',
+              hostOffline: event.hostOffline,
+              at: Date.now(),
+            });
+            break;
+          }
           if (event.synthetic) {
             chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
             const held = timelines[event.chatId];

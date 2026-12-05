@@ -15,7 +15,7 @@ import { generateUserKeypair } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { BLOB_TIMEOUT_MS } from '../src/blob-routes.js';
 
 type Req = Extract<WireEvent, { type: 'patch.blob.request' }>;

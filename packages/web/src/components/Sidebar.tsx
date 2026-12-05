@@ -86,7 +86,7 @@ import { deriveChatTitle } from '../lib/chatTitle.js';
 import { applySnooze } from '../lib/snoozeApply.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { distinctPresets, snoozePresets } from '../lib/snoozePresets.js';
-import { useAmbiguousHostLabel, useHostName } from '../lib/hostLabel.js';
+import { useAmbiguousHostLabel } from '../lib/hostLabel.js';
 import { stripMarkdown } from '../lib/stripMarkdown.js';
 import {
   chatsInProject,
@@ -2078,8 +2078,7 @@ const ChatRowView = memo(function ChatRowView({
   const goalMet = row.goal === null && row.lastGoal?.outcome === 'met';
   const hostLabel = useAmbiguousHostLabel(row);
   // The server's status in words (spec/05 § Chat status), shared with the phone and the CLI.
-  const hostName = useHostName(row.hostId);
-  const statusLabel = chatStatusLabel(row.chatStatus, hostName);
+  const statusLabel = chatStatusLabel(row.chatStatus);
   // Stable and context-free: a row must not re-render just because the location changed.
   const navigate = useStableNavigate();
   const menu = useContextMenu();

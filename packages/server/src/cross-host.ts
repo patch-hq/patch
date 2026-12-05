@@ -508,7 +508,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
         // A message to a chat whose host is offline is accepted and held on
         // disk, delivered in order when the host reconnects, exactly as a
         // surface's is (spec/12 § Host-offline UX). It never refuses.
-        const hostName = registry.hostName(owner.hostId) ?? owner.hostId;
+        const hostName = registry.hostLabel(owner.hostId);
         logger.info(
           { from: fromHostId, target: owner.hostId, targetChatId: event.targetChatId },
           'holding patch.send_to for an offline host',

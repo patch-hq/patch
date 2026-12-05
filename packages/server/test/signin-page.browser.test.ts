@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 describe('artifact sign-in page (browser)', () => {
   it('shows a way in when signed out, and opens the artifact when signed in', async () => {

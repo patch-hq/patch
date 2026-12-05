@@ -25,7 +25,7 @@ import {
   QUEUE_REMOVE_LABEL,
   WAITING_BUBBLE_TEXT,
   creditPause,
-  isHostAwayStatus,
+  isHostAway,
   modelHasCapability,
   queueChip,
 } from '@patch/wire';
@@ -62,7 +62,7 @@ export function MessageBubble({
 }): React.ReactElement {
   const colors = useTheme();
   // Waiting, not sending, when the server says this chat's host is away (spec/05 § Chat status).
-  const hostOnline = !useChatStore((s) => isHostAwayStatus(s.chats[chatId]?.chatStatus));
+  const hostOnline = !useChatStore((s) => isHostAway(s.chats[chatId]?.chatStatus));
   // Sources the `/` skill menu in an open queued-message editor.
   const chatModel = useChatStore((s) => s.chats[chatId]?.model);
   const chatFolder = useChatStore((s) => s.chats[chatId]?.folder);

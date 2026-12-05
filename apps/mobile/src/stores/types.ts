@@ -3,7 +3,7 @@
 // @patch/web to keep the dependency direction sane (mobile -> wire, but
 // not mobile -> web).
 
-import { isHostAwayStatus } from '@patch/wire';
+import { isHostAway } from '@patch/wire';
 import type {
   ChatContextUsage,
   ChatStatus,
@@ -312,7 +312,7 @@ export function deriveBadge(row: ChatRow): DisplayBadge {
   if (server === 'waiting_for_sign_in') return 'signin';
   if (server === 'running') return 'working';
   // A state the user must act on or wait out outranks an unread mark.
-  if (isHostAwayStatus(row.chatStatus)) return 'away';
+  if (isHostAway(row.chatStatus)) return 'away';
   if (row.lastSeq > row.lastReadSeq) return 'done';
   if (server === 'paused') return 'paused';
   if (typeof row.runningAgents === 'number' && row.runningAgents > 0) return 'agents';

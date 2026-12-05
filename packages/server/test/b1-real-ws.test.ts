@@ -139,7 +139,7 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
 
     presence = new PresenceTracker();
 
-    const { app } = await buildAll({ registry, presence, logger: false, hostOfflineGraceMs: 0 });
+    const { app } = await buildAll({ registry, presence, logger: false, hostAway: { graceMs: 0 } });
     await app.listen({ port: 0, host: '127.0.0.1' });
     const addr = app.server.address() as AddressInfo;
     const port = addr.port;

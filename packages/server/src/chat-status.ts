@@ -12,7 +12,15 @@
 
 import type { AccountState, ChatStatusInfo, ChatStatusState, HostChatFacts } from '@patch/wire';
 
-export type StatusTarget = Omit<ChatStatusInfo, 'since'> & { state: ChatStatusState };
+/** A host that is away, as the status names it: how, since when, and what to call it. */
+export interface AwayHost {
+  kind: 'restarting' | 'offline';
+  since: number;
+  hostName: string;
+}
+
+type WithoutSince<T> = T extends unknown ? Omit<T, 'since'> : never;
+export type StatusTarget = WithoutSince<ChatStatusInfo> & { state: ChatStatusState };
 
 /** Turn failures that are a missing sign-in, for a chat whose account the server cannot name. */
 const SIGNED_OUT_CODES = new Set(['claude_oauth_missing', 'chatgpt_login_required']);
@@ -41,18 +49,10 @@ export interface ChatStatusFacts {
   host: HostFacts;
   /** A held message expired undelivered: the words of the failure. */
   heldExpired: string | null;
-  /**
-   * The chat's host is away: announced (`restarting`) or not (`offline`). The
-   * host's facts are kept beneath it and decide the status again once the host
-   * speaks for the chat.
-   */
-  away: 'restarting' | 'offline' | null;
-  /** When the host was first read as away (ms-epoch); null while it is not. */
-  awaySince: number | null;
 }
 
 export function emptyFacts(): ChatStatusFacts {
-  return { host: AT_REST, heldExpired: null, away: null, awaySince: null };
+  return { host: AT_REST, heldExpired: null };
 }
 
 /** The state of an account by id, as the server holds it; undefined for one it does not know. */
@@ -158,8 +158,9 @@ export function deriveStatus(
   facts: ChatStatusFacts,
   owed = false,
   accounts: AccountStateLookup = noAccounts,
+  hostAway: AwayHost | null = null,
 ): StatusTarget {
-  const target = stateOf(facts, owed, accounts);
+  const target = stateOf(facts, owed, accounts, hostAway);
   const end = facts.host.lastEnd;
   const on = target.state === 'waiting_for_user' ? waitingOn(facts.host) : null;
   return {
@@ -200,8 +201,10 @@ function stateOf(
   facts: ChatStatusFacts,
   owed: boolean,
   accounts: AccountStateLookup,
+  hostAway: AwayHost | null,
 ): StatusTarget {
-  if (facts.away !== null) {
+  if (hostAway !== null) {
+    const away = { away: hostAway.kind, awaySince: hostAway.since, hostName: hostAway.hostName };
     // A message held for the away host is what the user is waiting on: it says
     // so, and so does one that expired undelivered.
     if (facts.heldExpired !== null) {
@@ -209,13 +212,9 @@ function stateOf(
     }
     // The host is still away behind the message the queue holds: the chat says so too.
     if (owed) {
-      return {
-        state: 'queued_offline',
-        away: facts.away,
-        ...(facts.awaySince !== null ? { awaySince: facts.awaySince } : {}),
-      };
+      return { state: 'queued_offline', ...away };
     }
-    return { state: facts.away === 'restarting' ? 'host_restarting' : 'host_offline' };
+    return { state: hostAway.kind === 'restarting' ? 'host_restarting' : 'host_offline', ...away };
   }
   const host = facts.host;
   // A permission asked inside a turn, or still open after it, is `permission`; a
@@ -296,8 +295,6 @@ export function factsOnHostSnapshot(prev: ChatStatusFacts, host: HostFacts): Cha
     ...prev,
     host,
     ...(started ? { heldExpired: null } : {}),
-    away: null,
-    awaySince: null,
   };
 }
 
@@ -306,8 +303,7 @@ export function factsOnHostSnapshot(prev: ChatStatusFacts, host: HostFacts): Cha
  * states them whole when it attaches.
  */
 export function restoredFacts(saved: Partial<ChatStatusFacts>): ChatStatusFacts {
-  const { heldExpired, away, awaySince } = { ...emptyFacts(), ...saved };
-  return { host: AT_REST, heldExpired, away, awaySince };
+  return { host: AT_REST, heldExpired: saved.heldExpired ?? null };
 }
 
 /** The changes spec/12 § Allowed transitions names. A status may always stay what it is. */

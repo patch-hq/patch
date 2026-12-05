@@ -233,7 +233,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
   const built = await buildAll({
     registry,
     logger: false,
-    hostOfflineGraceMs: 0,
+    hostAway: { graceMs: 0 },
     ...(opts.serverQueueStuck ? { serverQueueStuck: opts.serverQueueStuck } : {}),
   });
   await built.app.listen({ port: 0, host: '127.0.0.1' });

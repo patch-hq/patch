@@ -12,7 +12,7 @@ import { CLOSE_SERVER_RESTARTING, restartingVersion } from '@patch/wire';
 import { turnStarted } from './support/turn-facts.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/in-process-host-link.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import type { Job } from '../src/jobs/types.js';
 
 interface Harness {
@@ -38,7 +38,7 @@ async function startServer(opts: {
     logger: (opts.logger ?? false) as never,
     registry: opts.registry,
     hostLink,
-    hostOfflineGraceMs: opts.hostOfflineGraceMs ?? 0,
+    hostAway: { graceMs: opts.hostOfflineGraceMs ?? 0 },
     ...(opts.helloTimeoutMs !== undefined ? { helloTimeoutMs: opts.helloTimeoutMs } : {}),
     ...(opts.webDistDir !== undefined ? { webDistDir: opts.webDistDir } : {}),
   });
@@ -1566,7 +1566,7 @@ interface RealHarness {
 }
 
 async function startRealServer(registry: Registry): Promise<RealHarness> {
-  const built = await buildAll({ logger: false, hostOfflineGraceMs: 0, registry }); // no hostLink → InboundHostLink
+  const built = await buildAll({ logger: false, hostAway: { graceMs: 0 }, registry }); // no hostLink → InboundHostLink
   await built.app.listen({ port: 0, host: '127.0.0.1' });
   const addr = built.app.server.address() as AddressInfo;
   return {
@@ -2020,7 +2020,7 @@ describe('going-away notice carries the version (spec/12)', () => {
         logger: false as never,
         registry,
         hostLink,
-        hostOfflineGraceMs: 0,
+        hostAway: { graceMs: 0 },
         restartTarget: () => '9.9.9',
       });
       await built.app.listen({ port: 0, host: '127.0.0.1' });

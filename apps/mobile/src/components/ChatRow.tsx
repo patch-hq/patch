@@ -35,7 +35,7 @@ import { isHidden, isSnoozed } from '../stores/types';
 import { StatusBadge } from './StatusBadge';
 import { previewLine } from '../lib/badge';
 import { deriveChatTitle } from '../lib/labels';
-import { useAmbiguousHostLabel, useHostName } from '../lib/hostLabel';
+import { useAmbiguousHostLabel } from '../lib/hostLabel';
 import { formatWakeTime, formatWakeTimeCompact } from '../lib/snooze';
 import { chatStatusLabel, rowBack } from '@patch/wire';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
@@ -129,7 +129,7 @@ export function ChatRowItem({ row, to, matchLine, onOpened }: Props): React.Reac
   const preview = useSettledPreview(row);
   const hostLabel = useAmbiguousHostLabel(row);
   // The server's status in words (spec/05 § Chat status), shared with the web and the CLI.
-  const statusLabel = chatStatusLabel(row.chatStatus, useHostName(row.hostId));
+  const statusLabel = chatStatusLabel(row.chatStatus);
 
   // Swipe-to-reveal (spec/15 § Row tools — re-added alongside the ⋯/long-press
   // sheet, not instead of it). `translateX` slides the row itself; the tray
