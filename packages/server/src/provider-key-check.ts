@@ -60,6 +60,27 @@ export const PROBES: Record<ProviderKeyId, Probe[]> = {
       headers: (key) => ({ Authorization: `Token ${key}` }),
     },
   ],
+  deepinfra: [
+    {
+      feature: 'DeepInfra speech',
+      url: 'https://api.deepinfra.com/v1/voices',
+      headers: bearer,
+    },
+  ],
+  cartesia: [
+    {
+      feature: 'Cartesia speech',
+      url: 'https://api.cartesia.ai/voices?limit=1',
+      headers: (key) => ({ ...bearer(key), 'Cartesia-Version': '2026-08-14' }),
+    },
+  ],
+  googlecloud: [
+    {
+      feature: 'Google Cloud speech',
+      url: 'https://texttospeech.googleapis.com/v1/voices?languageCode=en-GB',
+      headers: (key) => ({ 'x-goog-api-key': key }),
+    },
+  ],
   assemblyai: [
     {
       feature: 'Meeting transcription',

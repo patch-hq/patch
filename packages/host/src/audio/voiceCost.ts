@@ -181,8 +181,8 @@ export interface CascadeSpeech {
 
 /**
  * The dollars of a Local call's text to speech: Kokoro runs on the host and costs
- * nothing; OpenAI and Gemini by the audio they made; ElevenLabs and Deepgram by
- * character.
+ * nothing; OpenAI and Gemini by the audio they made; ElevenLabs, Deepgram,
+ * DeepInfra, Cartesia and Google Cloud by character.
  */
 export function cascadeSpeechUsd(speech: CascadeSpeech): number | null {
   switch (speech.backend) {
@@ -193,7 +193,7 @@ export function cascadeSpeechUsd(speech: CascadeSpeech): number | null {
       return ttsAudioUsd(speech.backend, speech.audioSeconds);
     case 'elevenlabs':
       return speech.model === undefined ? null : speechCostUsd(speech.model, speech.characters);
-    case 'deepgram':
+    default:
       return ttsCharacterUsd(speech.backend, speech.characters);
   }
 }
@@ -595,10 +595,26 @@ export function ttsAudioUsd(
 
 /**
  * Speech billed by the characters of text it reads, USD per character, read
- * 2026-12-02: Deepgram Aura-2 $0.030 per 1,000 (https://deepgram.com/pricing).
+ * 2026-12-05: Deepgram Aura-2 $0.030 per 1,000 (https://deepgram.com/pricing);
+ * DeepInfra per million characters from each model's page on deepinfra.com
+ * (hexgrad/Kokoro-82M $0.99, ResembleAI/chatterbox-turbo $1.00,
+ * canopylabs/orpheus-3b-0.1-ft $7.00, inworld-ai/realtime-tts-1.5-mini $25.00);
+ * Cartesia Sonic is sold as credits, one a character, and the Pro plan's $5 buys
+ * 100,000 ($0.05 per 1,000; the Startup and Scale plans' included credits work
+ * out lower, $0.039 and $0.037; https://cartesia.ai/pricing); Google Cloud
+ * Text-to-Speech Neural2 $16 and Chirp 3 HD $30 per million
+ * (https://cloud.google.com/text-to-speech/pricing; the free monthly allowance
+ * is not deducted, so these are the rate beyond it).
  */
 export const TTS_USD_PER_CHARACTER = {
   deepgram: 0.03 / 1_000,
+  'deepinfra-kokoro': 0.99 / 1_000_000,
+  'deepinfra-chatterbox': 1.0 / 1_000_000,
+  'deepinfra-orpheus': 7.0 / 1_000_000,
+  'deepinfra-inworld': 25.0 / 1_000_000,
+  cartesia: 0.05 / 1_000,
+  'google-neural2': 16 / 1_000_000,
+  'google-chirp3': 30 / 1_000_000,
 } as const;
 
 export function ttsCharacterUsd(

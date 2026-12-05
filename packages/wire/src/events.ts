@@ -3097,6 +3097,13 @@ export const SharedSettings = z
     geminiVoice: z.string().min(1).optional(),
     /** The Deepgram Aura-2 voice (its model id, e.g. `aura-2-thalia-en`), from Deepgram's own list. */
     deepgramVoice: z.string().min(1).optional(),
+    deepinfraKokoroVoice: z.string().min(1).optional(),
+    deepinfraChatterboxVoice: z.string().min(1).optional(),
+    deepinfraOrpheusVoice: z.string().min(1).optional(),
+    deepinfraInworldVoice: z.string().min(1).optional(),
+    cartesiaVoice: z.string().min(1).optional(),
+    googleNeural2Voice: z.string().min(1).optional(),
+    googleChirp3Voice: z.string().min(1).optional(),
     /** The ElevenLabs model calls speak with, one the live speech stream accepts. Absent: the low-latency model. */
     elevenLabsModel: z.string().min(1).optional(),
     /** The ElevenLabs model for speech outside a call (alerts, read-aloud): any model ElevenLabs lists. Absent: the full model. */
@@ -3499,6 +3506,9 @@ export const SharedSecrets = z
         elevenlabs: z.string().min(1).optional(),
         groq: z.string().min(1).optional(),
         deepgram: z.string().min(1).optional(),
+        deepinfra: z.string().min(1).optional(),
+        cartesia: z.string().min(1).optional(),
+        googlecloud: z.string().min(1).optional(),
         assemblyai: z.string().min(1).optional(),
         anthropic: z.string().min(1).optional(),
       })
@@ -4148,6 +4158,13 @@ export const HostInfoEvent = z
     geminiVoice: z.string().min(1).optional(),
     /** The Deepgram Aura-2 voice (its model id, e.g. `aura-2-thalia-en`), from Deepgram's own list. */
     deepgramVoice: z.string().min(1).optional(),
+    deepinfraKokoroVoice: z.string().min(1).optional(),
+    deepinfraChatterboxVoice: z.string().min(1).optional(),
+    deepinfraOrpheusVoice: z.string().min(1).optional(),
+    deepinfraInworldVoice: z.string().min(1).optional(),
+    cartesiaVoice: z.string().min(1).optional(),
+    googleNeural2Voice: z.string().min(1).optional(),
+    googleChirp3Voice: z.string().min(1).optional(),
     elevenLabsModel: z.string().min(1).optional(),
     elevenLabsSpeechModel: z.string().min(1).optional(),
     /**

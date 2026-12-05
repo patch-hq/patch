@@ -18,6 +18,9 @@ export const ProviderKeyId = z.enum([
   'elevenlabs',
   'groq',
   'deepgram',
+  'deepinfra',
+  'cartesia',
+  'googlecloud',
   'assemblyai',
   'anthropic',
 ]);
@@ -59,6 +62,22 @@ export const PROVIDER_KEYS: readonly ProviderKeyInfo[] = [
     id: 'deepgram',
     label: 'Deepgram',
     usedFor: 'Live dictation and meetings on the deepgram engine, and Aura-2 speech',
+  },
+  {
+    id: 'deepinfra',
+    label: 'DeepInfra',
+    usedFor: 'Speech out on the DeepInfra engines (Kokoro, Chatterbox Turbo, Orpheus, Inworld)',
+  },
+  {
+    id: 'cartesia',
+    label: 'Cartesia',
+    usedFor: 'Speech out on the Cartesia Sonic engine',
+  },
+  {
+    id: 'googlecloud',
+    label: 'Google Cloud Speech',
+    usedFor:
+      'Speech out on the Google Cloud engines (Neural2, Chirp 3 HD); an API key whose project has the Text-to-Speech API enabled',
   },
   {
     id: 'assemblyai',
