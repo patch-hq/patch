@@ -808,6 +808,23 @@ describe('SharedSettingsService', () => {
     expect(() => reloaded.update({ claudeSettings: {} } as never)).toThrow();
   });
 
+  it('drops a saved goal judge prompt (an old full copy of the default) and starts with no guidance', () => {
+    writeFileSync(
+      join(dir, 'settings.json'),
+      JSON.stringify({
+        sweepEnabled: false,
+        goalEvalPrompt: 'You are judging... (old 4-verdict copy)',
+      }),
+    );
+    const reloaded = make();
+    expect(reloaded.current()).not.toHaveProperty('goalEvalPrompt');
+    expect(reloaded.current().goalGuidance).toBe('');
+    reloaded.update({ sweepEnabled: true });
+    expect(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))).not.toHaveProperty(
+      'goalEvalPrompt',
+    );
+  });
+
   it('an already-imported host is sent the snapshot and asked for nothing: it holds no provider key', async () => {
     online = ['d1'];
     const sent: string[] = [];
@@ -1229,26 +1246,27 @@ describe('shared settings routes', () => {
     }
   });
 
-  it('PATCH /api/settings sets the goal judge prompt, model and refusal limit, and refuses bad values', async () => {
+  it('PATCH /api/settings sets the goal judge guidance, model and refusal limit, and refuses bad values', async () => {
     const { built, auth } = await boot();
     try {
       const patch = (payload: object) =>
         built.app.inject({ method: 'PATCH', url: '/api/settings', headers: auth, payload });
       const res = await patch({
-        goalEvalPrompt: 'Judge harshly.',
+        goalGuidance: 'Judge harshly.',
         goalModel: 'claude-sonnet-5',
         goalRefusalLimit: 5,
         goalStringency: 3,
       });
       expect(res.statusCode).toBe(200);
       expect(res.json().preferences).toMatchObject({
-        goalEvalPrompt: 'Judge harshly.',
+        goalGuidance: 'Judge harshly.',
         goalModel: 'claude-sonnet-5',
         goalRefusalLimit: 5,
         goalStringency: 3,
       });
       expect((await patch({ goalStringency: 4 })).statusCode).toBe(400);
-      expect((await patch({ goalEvalPrompt: '' })).statusCode).toBe(400);
+      expect((await patch({ goalGuidance: '' })).statusCode).toBe(200);
+      expect((await patch({ goalEvalPrompt: 'old' })).statusCode).toBe(400);
       expect((await patch({ goalRefusalLimit: 0 })).statusCode).toBe(400);
       expect((await patch({ goalModel: '' })).statusCode).toBe(400);
       const after = await built.app.inject({ method: 'GET', url: '/api/settings', headers: auth });

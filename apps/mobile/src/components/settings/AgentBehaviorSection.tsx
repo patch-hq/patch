@@ -13,7 +13,6 @@
 import React from 'react';
 import { Alert, View } from 'react-native';
 import {
-  DEFAULT_GOAL_EVAL_PROMPT,
   DEFAULT_LINK_SUMMARY_PROMPT,
   DEFAULT_MEETING_ACTIONS_PROMPT,
   DEFAULT_MANAGER_VOICE_PROMPT,
@@ -108,7 +107,7 @@ export type Layer =
 export const LAYER_TITLE: Record<Layer, string> = {
   tools: 'Patch tools guidance',
   system: 'System prompt',
-  'goal-judge': 'Judge prompt',
+  'goal-judge': 'Judge guidance',
   'link-summary': 'Summarise prompt',
   'watch-check-in': 'Check-in message',
   manager: 'Prompt',
@@ -131,7 +130,7 @@ export const LAYER_TITLE: Record<Layer, string> = {
 const EDITOR_TITLE: Record<Layer, string> = {
   tools: 'Tools prompt',
   system: 'System prompt',
-  'goal-judge': 'Judge prompt',
+  'goal-judge': 'Judge guidance',
   'link-summary': 'Summarise prompt',
   'watch-check-in': 'Check-in prompt',
   manager: 'Manager prompt',
@@ -152,7 +151,7 @@ const EDITOR_TITLE: Record<Layer, string> = {
 
 /** The prompts whose shared setting is plain text with a built-in default. */
 export const TEXT_PROMPTS = {
-  'goal-judge': { key: 'goalEvalPrompt', fallback: DEFAULT_GOAL_EVAL_PROMPT },
+  'goal-judge': { key: 'goalGuidance', fallback: '' },
   'link-summary': { key: 'linkSummaryPrompt', fallback: DEFAULT_LINK_SUMMARY_PROMPT },
   'watch-check-in': { key: 'watchCheckInPrompt', fallback: DEFAULT_WATCH_CHECK_IN_PROMPT },
   manager: { key: 'managerPrompt', fallback: DEFAULT_MANAGER_PROMPT },

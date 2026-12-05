@@ -1249,7 +1249,7 @@ The meeting's transcription engine, then its models and timing: the analysis mod
 
 #### Goals
 
-Its own page, between Manager and Voice in the Agents group (`04-chats-and-folders.md` § Goals). Three rows, account-wide, each applied by every host on its next judgement: the judge model (the one model that judges every chat's goal, whichever provider the chat runs on, default Sonnet 5.5), how many refusals in a row end a goal's pushing (default 3), and the judge prompt. The prompt is the judge's instructions only: the host adds the goal, the conversation and the reply format around it, so an edit cannot break how the answer is read. It opens in the same editor as the other prompts, showing the full default, with a Reset to default.
+Its own page, between Manager and Voice in the Agents group (`04-chats-and-folders.md` § Goals). Three rows, account-wide, each applied by every host on its next judgement: the judge model (the one model that judges every chat's goal, whichever provider the chat runs on, default Sonnet 5.5), how many refusals in a row end a goal's pushing (default 3), and optional extra guidance for the judge. The judge's own instructions and verdicts live in code and always apply; the guidance is added after them and is empty by default (shown as None). It opens in the same editor as the other prompts, with Default clearing it.
 
 #### Voice
 

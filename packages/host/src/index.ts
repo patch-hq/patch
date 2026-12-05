@@ -124,7 +124,6 @@ import {
   providerForBackendId,
   type SharedSettings,
   type SharedSettingsPatch,
-  DEFAULT_GOAL_EVAL_PROMPT,
   DEFAULT_MEETING_ACTIONS_PROMPT,
   DEFAULT_MEETING_NOTES_PROMPT,
   DEFAULT_MEETING_MODEL,
@@ -1160,7 +1159,7 @@ async function startHost(
   let meetingResearchSeconds = DEFAULT_MEETING_RESEARCH_SECONDS;
   let meetingTranscriptionModel = '';
   let goalStringency: GoalStringency = persistedHostState.goalStringency ?? DEFAULT_GOAL_STRINGENCY;
-  let goalEvalPrompt: string = persistedHostState.goalEvalPrompt ?? DEFAULT_GOAL_EVAL_PROMPT;
+  let goalGuidance: string = persistedHostState.goalGuidance ?? '';
   // Settings → Agent: the check-in a running background task sends its agent.
   let watchCheckInPrompt: string =
     persistedHostState.watchCheckInPrompt ?? DEFAULT_WATCH_CHECK_IN_PROMPT;
@@ -2752,17 +2751,17 @@ async function startHost(
       logger.info({ managerContextWindow }, 'manager context window changed');
     }
     if (
-      shared.goalEvalPrompt !== goalEvalPrompt ||
+      shared.goalGuidance !== goalGuidance ||
       shared.goalModel !== goalModel ||
       shared.goalRefusalLimit !== goalRefusalLimit ||
       shared.goalStringency !== goalStringency
     ) {
-      goalEvalPrompt = shared.goalEvalPrompt;
+      goalGuidance = shared.goalGuidance;
       goalModel = shared.goalModel;
       goalRefusalLimit = shared.goalRefusalLimit;
       goalStringency = shared.goalStringency;
       daemon.setGoalRefusalLimit(goalRefusalLimit);
-      hostStateStore.update({ goalEvalPrompt, goalModel, goalRefusalLimit, goalStringency });
+      hostStateStore.update({ goalGuidance, goalModel, goalRefusalLimit, goalStringency });
       logger.info({ goalModel, goalRefusalLimit, goalStringency }, 'goal settings changed');
     }
     meetingPrompts = {
@@ -5976,7 +5975,7 @@ async function startHost(
     evaluateGoal: makeGoalEvaluator({
       sdkBackend: meteredBackend(routedBackend, 'goalCheck', autoJobLog),
       resolveOAuth: resolveModelOAuth,
-      settings: () => ({ prompt: goalEvalPrompt, model: goalModel, stringency: goalStringency }),
+      settings: () => ({ guidance: goalGuidance, model: goalModel, stringency: goalStringency }),
       logger,
     }),
     // spec/04 § Snooze — until done: a chat snoozed without a goal gets one

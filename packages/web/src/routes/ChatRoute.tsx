@@ -41,6 +41,7 @@ import {
   todoCardItems,
   type TodoCardItem,
   parseBackgroundTaskNotice,
+  parseGoalAppeal,
   parseGoalOutcome,
   taskNotificationSummary,
   labelForRun,
@@ -48,6 +49,7 @@ import {
   type AttachmentRef,
   type BackgroundTaskNotice,
   type ChatBranch,
+  type GoalAppealNotice,
   type GoalOutcomeNotice,
   type SystemContextItem,
 } from '@patch/wire';
@@ -3088,6 +3090,8 @@ const TimelineEntry = memo(function TimelineEntry({
     // none to tag — see `goalTrigger` below for the `not_met` case, which IS one).
     const goalOutcome = parseGoalOutcome(entry.content ?? '');
     if (goalOutcome) return <GoalOutcomeLine outcome={goalOutcome} />;
+    const goalAppeal = parseGoalAppeal(entry.content ?? '');
+    if (goalAppeal) return <GoalAppealLine appeal={goalAppeal} />;
   }
   // spec/14 § Background task completions — the same completion, but arriving
   // still wrapped in its raw block because the host only lifts it on the live
@@ -6880,6 +6884,25 @@ function GoalOutcomeLine({ outcome }: { outcome: GoalOutcomeNotice }): JSX.Eleme
       variant="trigger"
       summary={label}
       detail={<code>{outcome.reason}</code>}
+    />
+  );
+}
+
+// The agent disputing a goal ruling, and the judge's answer: quiet rows that
+// expand to the argument or the judge's reason.
+function GoalAppealLine({ appeal }: { appeal: GoalAppealNotice }): JSX.Element {
+  const label =
+    appeal.result === 'appealed'
+      ? 'Goal ruling appealed'
+      : appeal.result === 'accepted'
+        ? 'Appeal accepted'
+        : 'Appeal rejected';
+  return (
+    <ToolDisclosure
+      testid="goal-appeal"
+      variant="trigger"
+      summary={label}
+      detail={<code>{appeal.reason}</code>}
     />
   );
 }
