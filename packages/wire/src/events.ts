@@ -945,6 +945,16 @@ export const ChatMessageEvent = z
      */
     localId: z.string().min(1).optional(),
     /**
+     * Present ONLY on a voice agent's reply that is still being spoken or was
+     * cut off (spec/07 § Barge-in): the words of the reply that were never
+     * said. `content` is exactly what was heard; this is what follows it, for a
+     * surface to show greyed. It is for display only and is never part of the
+     * record the agent, search or the voice's own history read. Absent once a
+     * reply has been spoken in full. Additive/optional: a surface that does not
+     * know it shows `content` alone.
+     */
+    unspoken: z.string().min(1).optional(),
+    /**
      * Present ONLY on the `system` message marking a context compression
      * (spec/02 § Context compression). Additive/optional for the same reason as
      * `attachments`: a host older than the server never sends it, and the

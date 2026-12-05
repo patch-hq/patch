@@ -20754,3 +20754,15 @@ a.drop-target,
 .dictation-popup .dp-btn:hover {
   background: rgba(255, 255, 255, 0.26);
 }
+/* A voice reply's words not yet said (spec/14 § Messages): grey, after the
+   words that were heard, running on in the same line. */
+.msg-unspoken {
+  color: var(--ink-faint);
+  white-space: pre-wrap;
+}
+.content.has-unspoken > :not(.msg-unspoken) {
+  display: inline;
+}
+.content.has-unspoken > :not(.msg-unspoken) > :last-child {
+  display: inline;
+}

@@ -188,6 +188,30 @@ describe('mobile chatStore', () => {
     expect(tl[0]?.voice).toBe(true);
   });
 
+  it("a voice reply's unspoken words are kept beside what was heard, changed in place, and dropped once said", () => {
+    const store = useChatStore.getState();
+    const say = (content: string, unspoken?: string) =>
+      store.applyEvent({
+        type: 'chat.message',
+        chatId: 'c1',
+        seq: 7,
+        role: 'assistant',
+        content: `[voice • mobile] ${content}`,
+        ...(unspoken !== undefined ? { unspoken } : {}),
+      });
+    const entries = () =>
+      (useChatStore.getState().timelines['c1'] ?? []).filter((e) => e.seq === 7);
+    say('', 'A cloud of gas.');
+    expect(entries()).toHaveLength(1);
+    expect(entries()[0]).toMatchObject({ content: '', unspoken: 'A cloud of gas.', voice: true });
+    say('A cloud…', ' of gas.');
+    expect(entries()).toHaveLength(1);
+    expect(entries()[0]).toMatchObject({ content: 'A cloud…', unspoken: ' of gas.' });
+    say('A cloud of gas.');
+    expect(entries()).toHaveLength(1);
+    expect(entries()[0]?.unspoken).toBeUndefined();
+  });
+
   it('reconciles a voice echo against the daemon-tagged persisted copy + marks it voice', () => {
     const store = useChatStore.getState();
     store.appendLocalUserMessage('c1', 'read me the news', 'L9');

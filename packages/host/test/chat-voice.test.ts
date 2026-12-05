@@ -219,6 +219,26 @@ describe('chat voice glue', () => {
     expect(said.at(-1)![2]).toBe('[voice • desktop] A cloud of gas.\n\nIt glows.');
   });
 
+  it('a reply carries the words not yet said beside what was said, and drops them once said', async () => {
+    const { daemon, events, folder, glue } = setup();
+    const chatId = await daemon.spawnChat({ folder });
+    events.length = 0;
+    const reply = glue.makeTimeline(init(chatId)).beginTurn(chatId, 'assistant');
+    // Nothing said yet: the whole reply waits, greyed.
+    reply.set('', ' A cloud of gas.');
+    reply.set('A cloud', ' of gas.');
+    await new Promise((r) => setTimeout(r, 400));
+    reply.set('A cloud of gas.');
+    reply.finish();
+    const mine = messages(events).filter((m) => m.role === 'assistant');
+    expect(mine.map((m) => [m.content, m.unspoken])).toEqual([
+      ['[voice • desktop] ', 'A cloud of gas.'],
+      ['[voice • desktop] A cloud', ' of gas.'],
+      ['[voice • desktop] A cloud of gas.', undefined],
+    ]);
+    expect(new Set(mine.map((m) => m.seq)).size).toBe(1);
+  });
+
   it('answer permission: a plain yes or no answers the permission the chat waits on, and nothing else does', async () => {
     const { daemon, folder, glue } = setup();
     const chatId = await daemon.spawnChat({ folder });

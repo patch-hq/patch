@@ -8874,6 +8874,8 @@ export class Daemon {
     chatId: string;
     role: 'user' | 'assistant';
     content: string;
+    /** The words of a reply that follow `content` and were never said; display only. */
+    unspoken?: string;
     /** When it was said; now when absent. A later update keeps this time. */
     createdAt?: number;
     /** False for a line the agent is about to be given itself (a hand-off), so it is not also owed as a note. */
@@ -8886,6 +8888,7 @@ export class Daemon {
       chatId: req.chatId,
       role: req.role,
       content: req.content,
+      ...(req.unspoken ? { unspoken: req.unspoken } : {}),
       seq,
       createdAt: req.createdAt ?? this.opts.now(),
     });
@@ -8909,6 +8912,7 @@ export class Daemon {
     role: 'user' | 'assistant';
     seq: number;
     content: string;
+    unspoken?: string;
     createdAt: number;
   }): void {
     if (!this.chatState.has(req.chatId)) throw new ChatNotFoundError(req.chatId);
@@ -8917,6 +8921,7 @@ export class Daemon {
       chatId: req.chatId,
       role: req.role,
       content: req.content,
+      ...(req.unspoken ? { unspoken: req.unspoken } : {}),
       seq: req.seq,
       createdAt: req.createdAt,
     });
@@ -9197,7 +9202,11 @@ export class Daemon {
     }
     this.pendingVoiceExchanges.delete(chatId);
     this.voiceNoteSeqs.set(chatId, new Set(owed.map((m) => m.seq)));
-    const lines = owed.map((m) => `${m.role === 'user' ? 'User' : 'Voice'}: ${m.text}`);
+    // A reply still waiting to be spoken has said nothing yet.
+    const lines = owed
+      .filter((m) => m.text.trim() !== '')
+      .map((m) => `${m.role === 'user' ? 'User' : 'Voice'}: ${m.text}`);
+    if (lines.length === 0) return '';
     return noteBlock(
       'Voice conversation',
       'The user talked to this chat by voice since your last turn. A fast voice model answered ' +
