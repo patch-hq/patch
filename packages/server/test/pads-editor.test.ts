@@ -564,6 +564,100 @@ describe('pad editor in a browser', () => {
     await ctx.close();
   });
 
+  it('a note ended while its dictation is still in flight waits for the words, then saves them', async () => {
+    const frameUrl = await newPad();
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await ctx.newPage();
+    await page.goto(frameUrl);
+    const design = page.frameLocator('#frame');
+    await design.locator('#p').waitFor();
+    await page.evaluate(() => {
+      const got: string[] = [];
+      window.addEventListener('message', (e) => {
+        if (e.data?.type === 'pad:dictate') got.push(e.data.action);
+      });
+      (window as unknown as { __got: string[] }).__got = got;
+    });
+    await page.keyboard.press('n');
+    const pbox = (await design.locator('#p').boundingBox())!;
+    await page.mouse.click(pbox.x + 40, pbox.y + 5);
+    await page.keyboard.type('Bigger');
+    await page.locator('.note.draft .mic').click();
+    await expect.poll(() => page.locator('.note.draft .mic.rec').count()).toBe(1);
+    // Enter while still recording: the old code cancelled the recording and
+    // saved "Bigger", and the words dictated were gone.
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.locator('.note.draft .mic.busy').count()).toBe(1);
+    expect(await page.locator('.note.draft textarea').count()).toBe(1);
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __got: string[] }).__got))
+      .toEqual(['start', 'stop']);
+    expect(await pending(frameUrl)).toEqual([]);
+    await page.evaluate(() =>
+      window.postMessage({ type: 'pad:dictation', status: 'done', text: 'and bolder' }, '*'),
+    );
+    await expect.poll(async () => (await pending(frameUrl)).map((c) => c.kind)).toEqual(['note']);
+    expect(((await pending(frameUrl))[0] as { text?: string }).text).toBe('Bigger and bolder');
+    await ctx.close();
+  });
+
+  it('a failed dictation still saves what was typed, and says it failed', async () => {
+    const frameUrl = await newPad();
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await ctx.newPage();
+    await page.goto(frameUrl);
+    const design = page.frameLocator('#frame');
+    await design.locator('#p').waitFor();
+    await page.keyboard.press('n');
+    const pbox = (await design.locator('#p').boundingBox())!;
+    await page.mouse.click(pbox.x + 40, pbox.y + 5);
+    await page.keyboard.type('Bigger');
+    await page.locator('.note.draft .mic').click();
+    await page.keyboard.press('Enter');
+    await page.evaluate(() =>
+      window.postMessage({ type: 'pad:dictation', status: 'error', message: 'quota' }, '*'),
+    );
+    await expect.poll(async () => (await pending(frameUrl)).map((c) => c.kind)).toEqual(['note']);
+    await expect.poll(() => page.locator('#toast').innerText()).toContain('quota');
+    await ctx.close();
+  });
+
+  it('words that arrive with no box waiting for them open as a note instead of vanishing', async () => {
+    const frameUrl = await newPad();
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await ctx.newPage();
+    await page.goto(frameUrl);
+    await page.frameLocator('#frame').locator('#p').waitFor();
+    await page.evaluate(() =>
+      window.postMessage({ type: 'pad:dictation', status: 'done', text: 'move the logo' }, '*'),
+    );
+    await expect
+      .poll(() => page.locator('.note.draft textarea').inputValue())
+      .toBe('move the logo');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await pending(frameUrl)).map((c) => c.kind)).toEqual(['note']);
+    await ctx.close();
+  });
+
+  it('the app’s dictate chord never reaches the frame’s own shortcuts (⌘D duplicates here)', async () => {
+    const frameUrl = await newPad();
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await ctx.newPage();
+    await page.goto(frameUrl);
+    const design = page.frameLocator('#frame');
+    await design.locator('#b').waitFor();
+    const bbox = (await design.locator('#b').boundingBox())!;
+    await page.mouse.click(bbox.x + 10, bbox.y + 10);
+    // The app has the dictate chord on ⌘D (a rebinding): the frame must leave it alone.
+    await page.evaluate(() =>
+      window.postMessage({ type: 'pad:chord', alt: false, shift: false, code: 'KeyD' }, '*'),
+    );
+    await page.keyboard.press('Meta+d');
+    await page.waitForTimeout(400);
+    expect(await pending(frameUrl)).toEqual([]);
+    await ctx.close();
+  });
+
   it('View mode: a note over the design does not block clicks on what is underneath', async () => {
     const frameUrl = await newPad();
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });

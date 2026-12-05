@@ -131,7 +131,9 @@ import {
   type DictationPreview,
   type DictationPreviewCallbacks,
 } from '../lib/dictationPreview.js';
-import { registerComposerMic } from '../lib/composerMic.js';
+import { landLateWords, registerComposerMic, registerLateWords } from '../lib/composerMic.js';
+import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
+import { deriveChatTitle } from '../lib/chatTitle.js';
 import {
   listMics,
   loadMicDeviceId,
@@ -1301,6 +1303,40 @@ export const Composer = forwardRef(function Composer(
   // The last interim words heard, kept so a dictation whose final transcript
   // fails still leaves them in the box.
   const lastPartialRef = useRef('');
+  // The dictation session this composer's recording is published as
+  // (stores/dictationSessionStore): the pop-up shows it, and its controls reach
+  // this recording after the composer has gone — the dictation outlives the
+  // page the user left (spec/07 § Dictation into the composer).
+  const sessionTokenRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+  function publishBegin(): void {
+    const name = useChatStore.getState().chats[chatId]?.name;
+    sessionTokenRef.current = useDictationSessionStore.getState().begin(
+      {
+        kind: 'composer',
+        id: chatId,
+        label: name === undefined ? 'New chat' : deriveChatTitle(name),
+      },
+      {
+        stop: () => {
+          toggledOpen.current = false;
+          void commitRecording();
+        },
+        cancel: cancelRecording,
+      },
+    );
+  }
+  function publishEnd(): void {
+    const token = sessionTokenRef.current;
+    sessionTokenRef.current = null;
+    if (token !== null) useDictationSessionStore.getState().end(token);
+  }
+  /** Words that landed after this composer was gone: into the draft they started in. */
+  function landWithoutComposer(words: string): void {
+    const cur = valueRef.current;
+    const merged = cur.trim().length > 0 ? `${cur.trimEnd()} ${words}` : words;
+    landLateWords(chatId, words, () => onValueChangeRef.current?.(merged));
+  }
   // The mic marker (and any words heard so far) stays drawn through
   // 'transcribing' until the authoritative transcript replaces it, rather than
   // vanishing mid-wait. It replaces the old status line above the input.
@@ -1566,6 +1602,8 @@ export const Composer = forwardRef(function Composer(
           if (gen !== recGenRef.current) return;
           lastPartialRef.current = text;
           setLivePartial(text);
+          if (sessionTokenRef.current !== null)
+            useDictationSessionStore.getState().setPartial(sessionTokenRef.current, text);
         },
         onPreviewError: (message: string) => {
           pushError(`voice: live transcript unavailable (still recording): ${message}`);
@@ -1583,6 +1621,7 @@ export const Composer = forwardRef(function Composer(
     setMicState('recording');
     setLivePartial('');
     lastPartialRef.current = '';
+    publishBegin();
     const factory = recorderFactory ?? startRecording;
     recPrepareRef.current = (async () => {
       try {
@@ -1602,6 +1641,7 @@ export const Composer = forwardRef(function Composer(
           // Chat creation failed and has already said why.
           rec.cancel();
           setMicState('idle');
+          publishEnd();
           return;
         }
         recordingRef.current = rec;
@@ -1612,6 +1652,7 @@ export const Composer = forwardRef(function Composer(
         recordingRef.current = null;
         endPreview();
         setMicState('idle');
+        publishEnd();
         pushError(`voice: could not start recording: ${(e as Error).message}`);
       }
     })();
@@ -1643,10 +1684,13 @@ export const Composer = forwardRef(function Composer(
       livePreview?.stop();
       setLivePartial('');
       setMicState('idle');
+      publishEnd();
       pushError('voice: nothing recorded (released too quickly?). Hold a beat longer.');
       return;
     }
     setMicState('transcribing');
+    if (sessionTokenRef.current !== null)
+      useDictationSessionStore.getState().setPhase(sessionTokenRef.current, 'transcribing');
     try {
       const clip = await rec.stop();
       let transcript: string;
@@ -1664,6 +1708,14 @@ export const Composer = forwardRef(function Composer(
         ({ transcript } = await doTranscribe(clip));
       }
       const t = transcript.trim();
+      if (!mountedRef.current) {
+        // The user left the chat while it was being read: the words go into the
+        // draft they were dictated into, not nowhere.
+        sendAfterDictationRef.current = false;
+        if (t) landWithoutComposer(t);
+        else pushError('voice: nothing heard');
+        return;
+      }
       const cur = valueRef.current;
       const el = inputRef.current;
       const landed = insertDictation(
@@ -1695,7 +1747,8 @@ export const Composer = forwardRef(function Composer(
       // them in the box (editable, never sent) so a failed finish costs the
       // user nothing. The error is still shown; this is not a second engine.
       const heard = lastPartialRef.current.trim();
-      if (heard) {
+      if (heard && !mountedRef.current) landWithoutComposer(heard);
+      else if (heard) {
         const cur = valueRef.current;
         setValue(cur.trim().length > 0 ? `${cur.trimEnd()} ${heard}` : heard);
         inputRef.current?.focus();
@@ -1705,6 +1758,7 @@ export const Composer = forwardRef(function Composer(
       lastPartialRef.current = '';
       setLivePartial('');
       setMicState('idle');
+      publishEnd();
     }
   }
 
@@ -1718,6 +1772,7 @@ export const Composer = forwardRef(function Composer(
     recordingRef.current = null;
     endPreview();
     setMicState('idle');
+    publishEnd();
   }
 
   // Dictation mode (spec/07 § Dictation mode): right-click the mic → Keep
@@ -1828,6 +1883,14 @@ export const Composer = forwardRef(function Composer(
       void commitRecording();
       return;
     }
+    // A dictation already running somewhere else (a chat the user has left, a
+    // Pad's note) is ended by this press, never shadowed by a second recording.
+    const other = useDictationSessionStore.getState().session;
+    if (other && other.token !== sessionTokenRef.current) {
+      if (other.phase === 'listening') other.controls.stop();
+      else pushError('voice: the last dictation is still being read');
+      return;
+    }
     pressAt.current = at;
     if (noteMode) beginNote('ptt');
     else void beginRecording();
@@ -1902,10 +1965,28 @@ export const Composer = forwardRef(function Composer(
   // Unmount (switching chats, closing the window) must not leave the preview's
   // audio session open on the host — the recording is already gone with the
   // component, and a session with nothing feeding it just holds a slot.
+  // Words from a dictation that began in an earlier visit to this chat land in
+  // the box on screen (see landWithoutComposer).
   useEffect(() => {
+    if (edit) return;
+    return registerLateWords(chatId, (words) => {
+      setValue((cur) => (cur.trim().length > 0 ? `${cur.trimEnd()} ${words}` : words));
+    });
+  }, [chatId, !!edit]);
+  // A dictation still recording is NOT dropped by leaving the chat: it carries
+  // on (the pop-up shows it) and its words land in this chat's draft.
+  useEffect(() => {
+    mountedRef.current = true;
+    if (sessionTokenRef.current !== null)
+      useDictationSessionStore.getState().setVisible(sessionTokenRef.current, true);
     return () => {
-      previewRef.current?.stop();
-      previewRef.current = null;
+      mountedRef.current = false;
+      if (sessionTokenRef.current !== null)
+        useDictationSessionStore.getState().setVisible(sessionTokenRef.current, false);
+      if (recordingRef.current === null) {
+        previewRef.current?.stop();
+        previewRef.current = null;
+      }
     };
   }, []);
 
