@@ -5,9 +5,11 @@
 export function notificationClickPath(
   kind: string | undefined,
   chatId: string | undefined,
+  hostId?: string,
 ): string | null {
   if (kind === 'batch') return '/batch';
-  if (kind === 'host-health') return '/settings/hosts';
+  if (kind === 'host-health')
+    return hostId ? `/settings/hosts?host=${encodeURIComponent(hostId)}` : '/settings/hosts';
   if (kind === 'signin-request') return null;
   if (kind === 'sign-in') return '/settings/usage';
   if (chatId) return `/chats/${chatId}`;

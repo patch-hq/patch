@@ -77,6 +77,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps): React.React
 /** Every in-app destination this layout can be asked to open. */
 type NavTarget =
   | `/chats/${string}`
+  | `/hosts/${string}`
   | '/new-chat'
   | '/share'
   | '/(tabs)/chats'
@@ -270,6 +271,8 @@ export default function RootLayout(): React.ReactElement | null {
       // download starts at once when the push named the file.
       navigateWhenReady('/settings/updates');
       if (action.url) void installApk(action.url, action.version ?? 'update');
+    } else if (action.type === 'host') {
+      navigateWhenReady(`/hosts/${encodeURIComponent(action.hostId)}`);
     } else if (action.type === 'settings') {
       // Account sign-in expired — the accounts live in Settings.
       navigateWhenReady('/(tabs)/settings');

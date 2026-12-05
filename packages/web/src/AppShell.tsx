@@ -29,6 +29,7 @@ import { CardsBar } from './components/CardsBar.js';
 import { initDesktopTimers } from './lib/desktopTimers.js';
 import { HostOfflineBanner } from './components/HostOfflineBanner.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
+import { HostUpdateStuckBanner } from './components/HostUpdateStuckBanner.js';
 import { MeetingDetectionBanner } from './components/MeetingDetectionBanner.js';
 import { ConnectionDiagnosticsGate } from './components/ConnectionDiagnostics.js';
 import { IncomingCallBanner } from './components/IncomingCallBanner.js';
@@ -727,6 +728,7 @@ export function AppShell(): JSX.Element {
       {/* The one update prompt: a newer shell build or page is ready and
           waiting to be asked. Renders nothing until one is. */}
       <UpdateBanner />
+      <HostUpdateStuckBanner />
       <MeetingDetectionBanner />
       {/* A sustained voice session takes a strip IN FLOW at the top of the
           shell — it pushes the app down rather than floating over it, and says

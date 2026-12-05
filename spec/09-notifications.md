@@ -363,6 +363,10 @@ A running batch's check-in (`14-design-web.md` § Batch mode) fires exactly one 
 
 When a host pauses an AI account because its sign-in expired, the server notifies once (`kind: 'sign-in'`, normal, desktop and push). It has no chat: a tap opens Settings → Usage on desktop and the Settings tab on the phone, never a chat lookup.
 
+## A host's update is stuck
+
+When a host reports `updateStuck` (`02-host.md` § A stuck update is said out loud) the server notifies once (`kind: 'host-health'`, normal, routed by presence like any notification: a desktop toast at a computer, a push away from one). The text names the host, the version it is stuck on against the newest, and why: `Mac can’t update to 1.0.9: still on 1.0.1, held by a call that has not ended`, or `…install failed: <error>`. It has no chat but carries `hostId`: a tap opens that host in Settings → Hosts on web and desktop (`/settings/hosts?host=<id>`) and its page on the phone. The same text is an entry in the bell, which opens the same place. It is told once per cause: a repeated report says nothing more, a changed cause or a newer published build is told again, and so is a recurrence after the host has reported it clear. A server that restarts and hears the same stuck host again does not repeat it, because the bell already holds the entry. Nothing is sent when it clears; the banner simply goes (`14-design-web.md` § Hosts & devices).
+
 ## Presence heuristic
 
 Implemented in the server (see `01-server.md`). The question is whether the user is at a computer, and only evidence from that computer answers it: a Patch window can be open on a desk nobody is sitting at.

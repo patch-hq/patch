@@ -139,6 +139,7 @@ import { HookRunner } from './hooks/runner.js';
 import { registerHookRoutes } from './hooks/routes.js';
 import type { HooksInterface } from './hooks/types.js';
 import { HostHealthTracker } from './host-health.js';
+import { HostUpdateStuckNotifier } from './host-update-stuck.js';
 import { NotificationRouter, type PushBackend } from './notifications/router.js';
 import { CallOrchestrator } from './notifications/call-orchestrator.js';
 import { deliverVoiceResult } from './notifications/voice-result.js';
@@ -1425,6 +1426,16 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
         log.warn({ err: (err as Error).message }, 'notify route failed');
       });
   };
+  // spec/09 § A host's update is stuck: told once, in the bell and as a notification.
+  const hostUpdateStuck = new HostUpdateStuckNotifier({
+    log: notificationLog,
+    notify: (event) =>
+      void notificationRouter.route(event, { suppressOn: 'none' }).catch((err: unknown) => {
+        log.warn({ err: (err as Error).message }, 'host update notify route failed');
+      }),
+    hostName: (hostId) => registry.hostName(hostId),
+  });
+  hostLink.onEvent((event) => hostUpdateStuck.observe(event));
   hostLink.onEvent((event) => {
     if (event.type === 'notify') {
       const agentSent =

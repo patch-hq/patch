@@ -8,8 +8,9 @@
 // name or an assumed platform: unknown must never render as known.
 
 import type { JSX } from 'react';
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { describeUpdateStuck } from '@patch/wire';
+import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, type SharedState } from '../../api/rest.js';
 import {
@@ -73,6 +74,12 @@ export function HostsPage(): JSX.Element {
   const { hostId: selected, select } = useSettingsHost();
   const [adding, setAdding] = useState(false);
   const host = selected === null ? null : (hosts[selected] ?? null);
+  // A notification or banner opens a specific host: `?host=<id>`.
+  const [params] = useSearchParams();
+  const wanted = params.get('host');
+  useEffect(() => {
+    if (wanted !== null && hosts[wanted] !== undefined) select(wanted);
+  }, [wanted, hosts[wanted ?? ''] !== undefined]);
 
   return (
     <SettingsPage
@@ -157,11 +164,19 @@ function HostListRow({
         </>
       }
       sub={
-        <span data-testid={`host-${host.hostId}-status`}>
-          {report
-            ? `${PLATFORM_LABEL[report.platform] ?? report.platform} · ${seen}`
-            : 'awaiting first report'}
-        </span>
+        <>
+          <span data-testid={`host-${host.hostId}-status`}>
+            {report
+              ? `${PLATFORM_LABEL[report.platform] ?? report.platform} · ${seen}`
+              : 'awaiting first report'}
+          </span>
+          {report?.updateStuck ? (
+            <span className="host-stuck-chip" data-testid={`host-${host.hostId}-update-stuck`}>
+              {' · '}
+              {describeUpdateStuck(report.hostName, report.hostVersion, report.updateStuck)}
+            </span>
+          ) : null}
+        </>
       }
     >
       {report?.updateAvailable ? (

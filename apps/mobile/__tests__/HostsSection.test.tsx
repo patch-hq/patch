@@ -173,6 +173,19 @@ describe('mobile Settings → Hosts → the list', () => {
     expect(hostSubtitle(unreported('q'))).toBe('awaiting first report');
   });
 
+  it('says on the host row which version a stuck update is stuck on, and why', () => {
+    reportHost('mac', {
+      hostName: 'Mac',
+      hostVersion: '1.0.1',
+      updateAvailable: true,
+      updateStuck: { reason: 'call', latestVersion: '1.0.9', since: 1 },
+    });
+    const r = render(<HostsSection />);
+    expect(textOf(findHost(r.root, byTestId('host-mac-status')))).toContain(
+      'Mac can’t update to 1.0.9: still on 1.0.1, held by a call that has not ended',
+    );
+  });
+
   it('offers Update only where a host has one, and it sends host.update', async () => {
     reportHost('host-a', { hostName: 'laptop', updateAvailable: false });
     reportHost('host-b', { hostName: 'beta', updateAvailable: true });

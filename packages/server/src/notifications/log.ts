@@ -22,6 +22,8 @@ const Entry = z
     /** A job-failure entry: the job, and the `ts` of the failed run. */
     jobId: z.string().min(1).optional(),
     runTs: z.number().optional(),
+    /** A host-update entry: the host it is about; opening it goes to that host in Settings → Hosts. */
+    hostId: z.string().min(1).optional(),
     message: z.string(),
     importance: z.enum(['silent', 'normal', 'urgent']),
     deepLink: z.string().optional(),
@@ -99,6 +101,11 @@ export class NotificationLog {
     }
     this.changed();
     return full;
+  }
+
+  /** Whether this host already has an entry saying exactly this. */
+  hasHostMessage(hostId: string, message: string): boolean {
+    return this.items.some((i) => i.hostId === hostId && i.message === message);
   }
 
   markRead(target: { ids: string[] } | { all: true }): void {

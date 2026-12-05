@@ -42,6 +42,8 @@ interface NotifyPayload {
   title: string;
   body: string;
   chatId?: string;
+  /** `kind: 'host-health'`: the host the click opens in Settings → Hosts. */
+  hostId?: string;
   priority?: 'silent' | 'normal' | 'urgent';
   /** spec/09 § Batch check-in — `'batch'` means the click lands on the batch
    *  view, not a chat (`chatId` is a reserved non-chat sentinel on that one). */
