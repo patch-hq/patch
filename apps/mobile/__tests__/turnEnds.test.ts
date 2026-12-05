@@ -95,7 +95,7 @@ describe('insertTurnEnds', () => {
       placed.map((r) =>
         r.kind === 'turnEnd' ? r.text : r.kind === 'entry' ? r.entry.seq : r.kind,
       ),
-    ).toEqual([1, 2, 'You stopped this.', 3]);
+    ).toEqual([1, 2, 'Stopped', 3]);
   });
 
   it('draws nothing for an interruption', () => {

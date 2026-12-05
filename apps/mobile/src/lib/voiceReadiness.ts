@@ -43,10 +43,11 @@ export function inviteSetup(gap: VoiceGap): void {
   useUiStore
     .getState()
     .pushInvitation(
-      gap.message,
+      'Voice needs setup',
       fix === null
         ? undefined
         : { label: 'Set up', run: () => router.push(`/settings/${fix.page}` as Href) },
+      gap.message,
     );
 }
 

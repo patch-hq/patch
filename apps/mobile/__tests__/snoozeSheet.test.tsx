@@ -311,14 +311,14 @@ describe('the Snooze sheet', () => {
     }
     expect(useSnoozeSheetStore.getState().target).toBeNull();
 
-    const toast = useUiStore.getState().errors.find((e) => e.snooze);
+    const toast = useUiStore.getState().errors.find((e) => e.action?.label === 'Undo');
     expect(toast?.message).toBe('work snoozed until Fri 16:05');
-    expect(toast?.snooze?.subline).toBe('2 chats running in background');
+    expect(toast?.detail).toBe('2 chats running in background');
 
     // Undo puts each chat's previous wake time back.
     const t = renderRN(<ErrorToasts />);
     snoozeChatSpy.mockClear();
-    press(t, 'snooze-toast-undo');
+    press(t, 'toast-action');
     for (const id of ['a', 'b', 'c']) {
       expect(useChatStore.getState().chats[id]?.snoozedUntil).toBeNull();
     }
@@ -331,7 +331,7 @@ describe('the Snooze sheet', () => {
     actSync(() => showSnoozeSheet({ kind: 'chat', chatId: 'a' }));
     press(r, 'snooze-sheet-preset-30-minutes');
     press(r, 'snooze-sheet-confirm');
-    expect(useUiStore.getState().errors.find((e) => e.snooze)?.snooze?.subline).toBe(
+    expect(useUiStore.getState().errors.find((e) => e.action?.label === 'Undo')?.detail).toBe(
       'Running in background',
     );
 
@@ -339,7 +339,9 @@ describe('the Snooze sheet', () => {
     actSync(() => showSnoozeSheet({ kind: 'chat', chatId: 'c' }));
     press(r, 'snooze-sheet-preset-30-minutes');
     press(r, 'snooze-sheet-confirm');
-    expect(useUiStore.getState().errors.find((e) => e.snooze)?.snooze?.subline).toBeNull();
+    expect(
+      useUiStore.getState().errors.find((e) => e.action?.label === 'Undo')?.detail,
+    ).toBeUndefined();
   });
 
   it('a failed snooze reverts and says so', async () => {

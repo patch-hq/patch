@@ -58,8 +58,8 @@ const handoff = {
 describe('Composer — sending over a hand-off', () => {
   it('says a typed message ends the hand-off', () => {
     const btn = mount(handoff, 'I signed in');
-    expect(btn).toHaveAttribute('aria-label', 'Send and end hand-off');
-    expect(btn.title).toMatch(/^Send and end hand-off/);
+    expect(btn).toHaveAttribute('aria-label', 'Send and end sign-in');
+    expect(btn.title).toMatch(/^Send and end sign-in/);
   });
 
   it('keeps the plain label with nothing typed', () => {

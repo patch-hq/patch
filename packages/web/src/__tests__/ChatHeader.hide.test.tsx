@@ -124,9 +124,7 @@ describe('ChatHeader — hide', () => {
     fireEvent.click(screen.getByTestId('action-hide'));
     await waitFor(() => expect(useChatStore.getState().chats['c1']?.hidden).toBeFalsy());
     expect(
-      useUiStore
-        .getState()
-        .errors.some((t) => /Hide failed. Try again. boom/.test(`${t.message} ${t.detail}`)),
+      useUiStore.getState().errors.some((t) => /Hide failed boom/.test(`${t.message} ${t.detail}`)),
     ).toBe(true);
   });
 

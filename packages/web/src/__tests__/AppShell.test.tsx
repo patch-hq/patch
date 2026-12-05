@@ -393,13 +393,15 @@ describe('AppShell', () => {
     expect(getActiveWs()).toBeNull();
   });
 
-  it('clears toasts on route change', async () => {
-    useUiStore.getState().pushError('stale error');
+  it('clears info and ok toasts on route change, and keeps errors until dismissed', async () => {
+    useUiStore.getState().pushNotice('stale notice');
+    useUiStore.getState().pushOk('stale ok');
+    useUiStore.getState().pushError('kept error');
     await renderShell('/chats/c-toast', [makeRow('c-toast')]);
     // The mount itself is a route change from nothing → /chats/c-toast, so the
-    // stale error (pushed before render) is cleared by the effect.
+    // transient toasts (pushed before render) are cleared by the effect.
     await waitFor(() => {
-      expect(useUiStore.getState().errors.some((e) => /stale error/i.test(e.message))).toBe(false);
+      expect(useUiStore.getState().errors.map((e) => e.message)).toEqual(['kept error']);
     });
   });
 
@@ -1266,7 +1268,7 @@ describe('AppShell', () => {
     expect(
       useUiStore
         .getState()
-        .errors.some((e) => /archive failed. try again. nope/i.test(`${e.message} ${e.detail}`)),
+        .errors.some((e) => /archive failed nope/i.test(`${e.message} ${e.detail}`)),
     ).toBe(true);
   });
 
@@ -1494,7 +1496,9 @@ describe('AppShell', () => {
       expect.objectContaining({ type: 'file.write', chatId: 'c-save', path: 'a.ts' }),
     );
     await waitFor(() => {
-      expect(useUiStore.getState().errors.some((e) => /^Saved a\.ts$/i.test(e.message))).toBe(true);
+      expect(
+        useUiStore.getState().errors.some((e) => e.message === 'Saved' && e.detail === 'a.ts'),
+      ).toBe(true);
     });
   });
 

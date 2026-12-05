@@ -3818,7 +3818,7 @@ describe('JobEditorRoute (single-page form)', () => {
         useUiStore
           .getState()
           .errors.some((e) =>
-            /^create failed. try again. prompt is too long$/i.test(`${e.message} ${e.detail}`),
+            /^create failed prompt is too long$/i.test(`${e.message} ${e.detail}`),
           ),
       ).toBe(true);
     });

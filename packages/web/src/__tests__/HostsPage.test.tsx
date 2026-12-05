@@ -1093,7 +1093,7 @@ describe('Settings → Hosts → Replace with…', () => {
     await waitFor(() =>
       expect(useUiStore.getState().errors).toContainEqual(
         expect.objectContaining({
-          message: 'Replacing the host failed. Try again.',
+          message: 'Replacing the host failed',
           detail: 'beta could not take 1 of 3 chats',
         }),
       ),

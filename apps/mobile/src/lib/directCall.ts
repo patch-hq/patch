@@ -283,13 +283,17 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
     // Nothing starts, and the reason is said where the user is, with the way
     // to the setting as an action (spec/07 § Direct calls).
     if (resolved.settings) {
-      useUiStore.getState().pushInvitation(`Cannot call direct: ${resolved.reason}`, {
-        label: 'Voice settings',
-        run: deps.openSetup ?? (() => router.push('/settings/voice' as Href)),
-      });
+      useUiStore.getState().pushInvitation(
+        'Can’t call direct',
+        {
+          label: 'Voice settings',
+          run: deps.openSetup ?? (() => router.push('/settings/voice' as Href)),
+        },
+        resolved.reason,
+      );
       return;
     }
-    useUiStore.getState().pushError(`Cannot call direct: ${resolved.reason}`);
+    useUiStore.getState().pushError('Can’t call direct', resolved.reason);
     return;
   }
   const store = useVoiceStore.getState();

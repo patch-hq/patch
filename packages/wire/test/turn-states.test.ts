@@ -96,7 +96,7 @@ describe('creditPause', () => {
 
 describe('turnEndLine', () => {
   it('speaks only for the Stop button; an interrupted turn has no label', () => {
-    expect(turnEndLine('stopped')).toBe('You stopped this.');
+    expect(turnEndLine('stopped')).toBe('Stopped');
     for (const c of ['interrupted', 'completed', 'failed', 'cut-off', undefined] as const) {
       expect(turnEndLine(c)).toBeNull();
     }
@@ -150,7 +150,7 @@ describe('sendLabel', () => {
       waitingOn: 'handoff',
       messageEffect: 'cancels',
     } as const;
-    expect(sendLabel(s, true)).toBe('Send and end hand-off');
+    expect(sendLabel(s, true)).toBe('Send and end sign-in');
     expect(sendLabel(s, false)).toBeNull();
     expect(
       sendLabel(

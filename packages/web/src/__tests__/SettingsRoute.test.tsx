@@ -613,7 +613,7 @@ describe('Settings → Devices', () => {
       );
       expect(called).toBe(true);
     });
-    await waitFor(() => expect(errors()).toContain('Device removed.'));
+    await waitFor(() => expect(errors()).toContain('Device removed'));
   });
 
   it('a failed device revoke surfaces "revoke failed: …"', async () => {

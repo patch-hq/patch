@@ -542,7 +542,7 @@ describe('integration: stopping a turn with nothing queued marks it stopped and 
     });
 
     const stopped = await screen.findByTestId('turn-stopped');
-    expect(stopped).toHaveTextContent('You stopped this.');
+    expect(stopped).toHaveTextContent('Stopped');
     // The partial reply is settled — no caret still promising more text.
     expect(document.querySelector('.stream-caret')).toBeNull();
 
@@ -593,7 +593,7 @@ describe('integration: send-while-running queues then drains', () => {
       } as WireEvent);
     });
     // Turn two renders with the Queued chip.
-    await waitFor(() => expect(screen.getByTestId('queued-badge')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('queued-tools')).toBeInTheDocument());
 
     // Turn one's reply arrives; then turn two dequeues (runs) and replies.
     act(() => {
@@ -628,7 +628,7 @@ describe('integration: send-while-running queues then drains', () => {
       expect(bubbleTexts()).toEqual(['turn one', 'answer one', 'turn two', 'answer two']),
     );
     // The queue chip is gone once it dequeued.
-    expect(screen.queryByTestId('queued-badge')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('queued-tools')).not.toBeInTheDocument();
   });
 });
 

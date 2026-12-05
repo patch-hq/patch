@@ -118,7 +118,7 @@ function AddTv({ onClose }: { onClose: () => void }): JSX.Element {
 export function TvGroup(): JSX.Element {
   const qc = useQueryClient();
   const pushError = useUiStore((s) => s.pushError);
-  const pushNotice = useUiStore((s) => s.pushNotice);
+  const pushOk = useUiStore((s) => s.pushOk);
   const { revoke } = useDevices();
   const [adding, setAdding] = useState(false);
   const [pin, setPin] = useState('');
@@ -136,7 +136,7 @@ export function TvGroup(): JSX.Element {
     mutationFn: (p: string) => api.setTvPin(p),
     onSuccess: () => {
       setPin('');
-      pushNotice('PIN saved.');
+      pushOk('PIN saved');
       void qc.invalidateQueries({ queryKey: ['tv'] });
     },
     onError: (e) => pushError(failed('save'), undefined, (e as Error).message),

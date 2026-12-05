@@ -2211,6 +2211,64 @@ describe('chatStore message queueing (spec/04)', () => {
     expect(tl.filter((e) => e.kind === 'message')).toHaveLength(1);
   });
 
+  // spec/14 § Running-turn controls — a queued message is drawn below the live
+  // turn until it is delivered, and then sits where it was delivered: between the
+  // tool steps it came between, above any message still queued.
+  it('a delivered queued message lands between the tool steps it was delivered between', () => {
+    const s = useChatStore.getState();
+    const kinds = (): string[] =>
+      (useChatStore.getState().timelines['c1'] ?? []).map((e) =>
+        e.kind === 'tool_call' ? `tool:${e.callId}` : `${e.role}:${e.content}`,
+      );
+    s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
+    s.applyEvent({ type: 'chat.message', chatId: 'c1', role: 'user', content: 'go', seq: 1 });
+    s.applyEvent({
+      type: 'chat.tool_call',
+      chatId: 'c1',
+      seq: 2,
+      tool: 'Read',
+      args: {},
+      callId: 'a',
+    });
+    // Two messages typed while the turn runs.
+    for (const [lid, text, q] of [
+      ['l1', 'first', 1],
+      ['l2', 'second', 2],
+    ] as const) {
+      s.addLocalMessage('c1', text, lid);
+      s.applyEvent({ type: 'chat.queued', chatId: 'c1', localId: lid, message: text, queueSeq: q });
+    }
+    // Still queued: below the live transcript, in send order.
+    expect(kinds()).toEqual(['user:go', 'tool:a', 'user:first', 'user:second']);
+    // The turn takes the first one in between two steps.
+    s.applyEvent({ type: 'chat.dequeued', chatId: 'c1', localId: 'l1', reason: 'running' });
+    s.applyEvent({
+      type: 'chat.message',
+      chatId: 'c1',
+      role: 'user',
+      content: 'first',
+      seq: 3,
+      localId: 'l1',
+    });
+    // The next step arrives after it, even though the second is still queued.
+    s.applyEvent({
+      type: 'chat.tool_call',
+      chatId: 'c1',
+      seq: 4,
+      tool: 'Edit',
+      args: {},
+      callId: 'b',
+    });
+    expect(kinds()).toEqual(['user:go', 'tool:a', 'user:first', 'tool:b', 'user:second']);
+    expect((useChatStore.getState().timelines['c1'] ?? []).map((e) => e.queued === true)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      true,
+    ]);
+  });
+
   it('chat.queued records whether the turn needs a run of its own', () => {
     const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });

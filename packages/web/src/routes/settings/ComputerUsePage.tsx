@@ -89,7 +89,6 @@ function HostCard({
 export function ComputerUsePage(): JSX.Element {
   const qc = useQueryClient();
   const pushError = useUiStore((s) => s.pushError);
-  const pushNotice = useUiStore((s) => s.pushNotice);
   const { data, error } = useQuery({
     queryKey: ['computer-use'],
     queryFn: () => api.computerUse(),
@@ -98,11 +97,9 @@ export function ComputerUsePage(): JSX.Element {
   const stop = useMutation({
     mutationFn: (hostId: string) => api.stopComputerUse(hostId),
     onSuccess: (r) => {
-      pushNotice(
-        r.closed
-          ? `Stopped. Patch closed ${windows(r.closed)}.`
-          : 'Stopped. Nothing was left open.',
-      );
+      useUiStore
+        .getState()
+        .pushOk('Stopped', r.closed ? `Closed ${windows(r.closed)}` : 'Nothing was left open');
       qc.invalidateQueries({ queryKey: ['computer-use'] });
     },
     onError: (e) => pushError(failed('stop'), undefined, (e as Error).message),

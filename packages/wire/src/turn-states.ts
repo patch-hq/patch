@@ -185,7 +185,7 @@ export function queueRefusedText(
  * the CLI or an archive ending it) stays where it stopped with no label.
  */
 export function turnEndLine(cause: TurnEndCause | undefined): string | null {
-  if (cause === 'stopped') return 'You stopped this.';
+  if (cause === 'stopped') return 'Stopped';
   return null;
 }
 
@@ -233,7 +233,7 @@ export function sendLabel(
 ): string | null {
   if (!hasText) return null;
   if (status?.state === 'waiting_for_user' && status.messageEffect === 'cancels') {
-    return 'Send and end hand-off';
+    return 'Send and end sign-in';
   }
   return null;
 }

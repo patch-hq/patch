@@ -79,7 +79,9 @@ describe('queued messages on the chat screen', () => {
     queue('A', 'first queued', { when: 'tool', since: 0 });
     queue('B', 'second queued', { when: 'turn', since: 0 });
     const r = renderRN(<ChatDetailScreen />);
-    const badges = findAllHost(r.root, byTestId('queued-badge')).map((b) => b.props.children);
+    const badges = findAllHost(r.root, byTestId('queued-tools')).map(
+      (b) => b.props.accessibilityLabel,
+    );
     expect(badges).toEqual(['Goes in after this step', '2nd · after this turn']);
   });
 
@@ -87,7 +89,9 @@ describe('queued messages on the chat screen', () => {
     queue('A', 'first queued');
     queue('B', 'second queued');
     const r = renderRN(<ChatDetailScreen />);
-    const badges = findAllHost(r.root, byTestId('queued-badge')).map((b) => b.props.children);
+    const badges = findAllHost(r.root, byTestId('queued-tools')).map(
+      (b) => b.props.accessibilityLabel,
+    );
     expect(badges).toEqual(['Queued', '2nd in queue']);
   });
 
@@ -95,10 +99,9 @@ describe('queued messages on the chat screen', () => {
     queue('A', 'held', { when: 'held', reason: 'approval', since: 0 });
     queue('B', 'stuck', { when: 'stuck', since: Date.now() - 3 * 60_000 });
     const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('queued-badge')).map((b) => b.props.children)).toEqual([
-      'Waiting for your approval',
-      '2nd in queue',
-    ]);
+    expect(
+      findAllHost(r.root, byTestId('queued-tools')).map((b) => b.props.accessibilityLabel),
+    ).toEqual(['Waiting for your approval', '2nd in queue']);
     expect(
       findAllHost(r.root, byTestId('queued-edit')).map((b) => b.props.accessibilityLabel),
     ).toEqual(['Edit', 'Edit']);
@@ -113,9 +116,9 @@ describe('queued messages on the chat screen', () => {
   it('reads as waiting for the host when the server holds the message for it', () => {
     queue('A', 'first queued', { when: 'held', reason: 'host_away', since: 1 });
     const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('queued-badge')).map((b) => b.props.children)).toEqual([
-      'Waiting for the host to come back',
-    ]);
+    expect(
+      findAllHost(r.root, byTestId('queued-tools')).map((b) => b.props.accessibilityLabel),
+    ).toEqual(['Waiting for the host to come back']);
   });
 
   it('reads "Paused · out of credit" on the chip only when the server says the account is out', () => {
@@ -128,9 +131,9 @@ describe('queued messages on the chat screen', () => {
     } as never);
     queue('A', 'first queued');
     const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('queued-badge')).map((b) => b.props.children)).toEqual([
-      'Paused · out of credit',
-    ]);
+    expect(
+      findAllHost(r.root, byTestId('queued-tools')).map((b) => b.props.accessibilityLabel),
+    ).toEqual(['Paused · out of credit']);
   });
 
   it('asks the server to remove, and renumbers only when it dequeues', () => {
@@ -139,11 +142,11 @@ describe('queued messages on the chat screen', () => {
     const r = renderRN(<ChatDetailScreen />);
     actSync(() => findAllHost(r.root, byTestId('queued-remove'))[0]!.props.onPress());
     // Nothing is removed locally.
-    expect(findAllHost(r.root, byTestId('queued-badge'))).toHaveLength(2);
+    expect(findAllHost(r.root, byTestId('queued-tools'))).toHaveLength(2);
     apply({ type: 'chat.dequeued', chatId: 'c1', localId: 'A', reason: 'cancelled' });
-    expect(findAllHost(r.root, byTestId('queued-badge')).map((b) => b.props.children)).toEqual([
-      'Queued',
-    ]);
+    expect(
+      findAllHost(r.root, byTestId('queued-tools')).map((b) => b.props.accessibilityLabel),
+    ).toEqual(['Queued']);
     expect(sendMock).toHaveBeenCalledWith({
       type: 'chat.unqueue_request',
       chatId: 'c1',
@@ -161,7 +164,7 @@ describe('queued messages on the chat screen', () => {
       chatId: 'c1',
       localId: 'B',
     });
-    expect(findAllHost(r.root, byTestId('queued-badge'))).toHaveLength(2);
+    expect(findAllHost(r.root, byTestId('queued-tools'))).toHaveLength(2);
   });
 
   it('keeps the live turn out of the queued block', () => {

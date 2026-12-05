@@ -63,7 +63,7 @@ const lines = (r: ReturnType<typeof renderRN>): unknown[] =>
   findAllHost(r.root, byTestId('turn-end')).map((l) => l.props.children);
 
 describe('turn-end lines on the chat screen', () => {
-  it('says "You stopped this." after a stop, from the server cause', () => {
+  it('says "Stopped" after a stop, from the server cause', () => {
     apply({ type: 'chat.message', chatId: 'c1', seq: 2, role: 'assistant', content: 'partial' });
     apply({
       type: 'chat.stopped',
@@ -74,7 +74,9 @@ describe('turn-end lines on the chat screen', () => {
     });
     status('idle', { lastEnd: { turnId: 't1', cause: 'stopped' } });
     const r = renderRN(<ChatDetailScreen />);
-    expect(lines(r)).toEqual(['You stopped this.']);
+    expect(lines(r)).toEqual(['Stopped']);
+    // One divider: the label, a rule, and Continue on the right.
+    expect(findAllHost(r.root, byTestId('turn-end-divider'))).toHaveLength(1);
   });
 
   it('draws nothing for an interruption', () => {
@@ -91,9 +93,9 @@ describe('turn-end lines on the chat screen', () => {
 
   it('draws a stop the status states on a reloaded chat; a later completed turn adds no line', () => {
     status('idle', { lastEnd: { turnId: 't9', cause: 'stopped' } });
-    expect(lines(renderRN(<ChatDetailScreen />))).toEqual(['You stopped this.']);
+    expect(lines(renderRN(<ChatDetailScreen />))).toEqual(['Stopped']);
     status('idle', { lastEnd: { turnId: 't10', cause: 'completed' } });
-    expect(lines(renderRN(<ChatDetailScreen />))).toEqual(['You stopped this.']);
+    expect(lines(renderRN(<ChatDetailScreen />))).toEqual(['Stopped']);
   });
 
   it('offers Continue on the newest stop, and it sends "Continue" as a message', () => {

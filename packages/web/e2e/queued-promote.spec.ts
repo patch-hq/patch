@@ -13,14 +13,25 @@ import { test, expect } from '@playwright/test';
 const QUEUED = '/app/dev-harness.html?chat=chat_queued';
 
 test.describe('queued message promote (↑)', () => {
-  test('the ↑ is always visible at rest, and sits left of the ×', async ({ page }) => {
+  test('the ↑ is always there but quiet at rest, full on hover, and sits left of the ×', async ({
+    page,
+  }) => {
     await page.goto(QUEUED);
     const second = page.locator('[data-queued="true"]').nth(1);
     await expect(second).toBeVisible();
 
     const promote = second.getByTestId('queued-promote');
-    // Visible without hover or focus.
+    // There without hover or focus, but subdued.
+    await expect(promote).toBeVisible();
+    await expect(promote).toHaveCSS('opacity', '0.55');
+    await promote.hover();
     await expect(promote).toHaveCSS('opacity', '1');
+    // The controls sit on the bubble's line, to its left, with no status text.
+    const bubble = await second.getByTestId('msg-content').boundingBox();
+    const box = await promote.boundingBox();
+    if (!bubble || !box) throw new Error('missing queued boxes');
+    expect(box.x + box.width).toBeLessThanOrEqual(bubble.x + 1);
+    await expect(second.getByTestId('queued-tools')).toHaveText('');
 
     // Constructive control before the destructive one.
     const up = await promote.boundingBox();
@@ -44,8 +55,14 @@ test.describe('queued message promote (↑)', () => {
   test('the queue numbers itself, and removing the head renumbers the rest', async ({ page }) => {
     await page.goto(QUEUED);
     const queued = page.locator('[data-queued="true"]');
-    await expect(queued.nth(0).getByTestId('queued-badge')).toHaveText('Goes in after this step');
-    await expect(queued.nth(1).getByTestId('queued-badge')).toHaveText('2nd · after this step');
+    await expect(queued.nth(0).getByTestId('queued-tools')).toHaveAttribute(
+      'aria-label',
+      'Goes in after this step',
+    );
+    await expect(queued.nth(1).getByTestId('queued-tools')).toHaveAttribute(
+      'aria-label',
+      '2nd · after this step',
+    );
 
     // The turn box spans the whole row; only the bubble itself takes the pointer.
     await queued.nth(0).getByTestId('msg-content').hover();
@@ -69,7 +86,10 @@ test.describe('queued message promote (↑)', () => {
     const after = page.locator('[data-queued="true"]');
     await expect(after).toHaveCount(1);
     await expect(after.nth(0)).toContainText('second queued turn');
-    await expect(after.nth(0).getByTestId('queued-badge')).toHaveText('Goes in after this step');
+    await expect(after.nth(0).getByTestId('queued-tools')).toHaveAttribute(
+      'aria-label',
+      'Goes in after this step',
+    );
   });
 
   test('clicking ↑ never reorders the queued block — the turn queued above stays above', async ({
@@ -124,11 +144,29 @@ test.describe('queued message promote (↑)', () => {
     await expect(removes.nth(0)).toHaveAttribute('aria-label', 'Remove');
   });
 
-  test('↑ stays visible on keyboard focus too (visibility never regresses)', async ({ page }) => {
+  test('↑ goes to full strength on keyboard focus too', async ({ page }) => {
     await page.goto(QUEUED);
     const promote = page.locator('[data-queued="true"]').nth(0).getByTestId('queued-promote');
     await promote.focus();
     await expect(promote).toHaveCSS('opacity', '1');
+  });
+
+  // Hovering or focusing ↑ shows what would send: it and the ones above are
+  // outlined, the ones below fade.
+  test('hovering ↑ on the 2nd of two outlines both; on the 1st it fades the 2nd', async ({
+    page,
+  }) => {
+    await page.goto(QUEUED);
+    const queued = page.locator('[data-queued="true"]');
+    await queued.nth(0).getByTestId('queued-promote').hover();
+    await expect(queued.nth(0)).toHaveAttribute('data-queue-scope', 'send');
+    await expect(queued.nth(1)).toHaveAttribute('data-queue-scope', 'stay');
+    await expect(queued.nth(1)).toHaveCSS('opacity', '0.45');
+    await queued.nth(1).getByTestId('queued-promote').hover();
+    await expect(queued.nth(0)).toHaveAttribute('data-queue-scope', 'send');
+    await expect(queued.nth(1)).toHaveAttribute('data-queue-scope', 'send');
+    await page.mouse.move(5, 5);
+    await expect(queued.nth(0)).not.toHaveAttribute('data-queue-scope', /.+/);
   });
 });
 

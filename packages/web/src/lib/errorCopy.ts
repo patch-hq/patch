@@ -105,10 +105,10 @@ export function humaniseError(
 }
 
 /**
- * The sentence for a failed action that has no code table entry — "Archive
- * failed. Try again." — so a toast reads as English and the thrown message
- * travels in the Details disclosure beside it (`pushError`'s third argument).
+ * The title for a failed action that has no code table entry — "Archive
+ * failed" — so a toast reads as English and the thrown message travels as its
+ * detail line (`pushError`'s third argument).
  */
 export function failed(what: string): string {
-  return `${what.charAt(0).toUpperCase()}${what.slice(1)} failed. Try again.`;
+  return `${what.charAt(0).toUpperCase()}${what.slice(1)} failed`;
 }

@@ -1977,7 +1977,7 @@ describe('ChatRoute regression', () => {
     expect(
       useUiStore
         .getState()
-        .errors.some((e) => /stop failed. try again. closed/i.test(`${e.message} ${e.detail}`)),
+        .errors.some((e) => /stop failed closed/i.test(`${e.message} ${e.detail}`)),
     ).toBe(true);
   });
 
@@ -1997,7 +1997,7 @@ describe('ChatRoute regression', () => {
     renderChat('c-unqueue', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
-    expect(screen.getByTestId('queued-badge')).toBeInTheDocument();
+    expect(screen.getByTestId('queued-tools')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('queued-remove'));
     expect(send).toHaveBeenCalledWith({
       type: 'chat.unqueue_request',
@@ -2025,7 +2025,7 @@ describe('ChatRoute regression', () => {
       });
     });
     expect(useUiStore.getState().errors.some((e) => /can't be removed/.test(e.message))).toBe(true);
-    expect(screen.getByTestId('queued-badge')).toBeInTheDocument();
+    expect(screen.getByTestId('queued-tools')).toBeInTheDocument();
   });
 
   it('a refused edit says why and puts the edited text in the composer', () => {
@@ -2072,7 +2072,7 @@ describe('ChatRoute regression', () => {
     expect(
       useUiStore
         .getState()
-        .errors.some((e) => /unqueue failed. try again. down/i.test(`${e.message} ${e.detail}`)),
+        .errors.some((e) => /unqueue failed down/i.test(`${e.message} ${e.detail}`)),
     ).toBe(true);
   });
 
@@ -2116,6 +2116,46 @@ describe('ChatRoute regression', () => {
     expect(ids).toEqual([undefined, 'Q1', 'Q2']);
   });
 
+  // spec/14 § Running-turn controls — hovering or focusing ↑ shows its scope: the
+  // message and every one above it are outlined (they would go), the ones below
+  // fade (they would stay queued). Leaving clears it.
+  it('hovering ↑ on the 2nd of three outlines the first two and fades the third', () => {
+    seedChat('c-scope', [
+      { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'S1', at: 0 },
+      { seq: 2, kind: 'message', role: 'user', content: 'b', queued: true, localId: 'S2', at: 0 },
+      { seq: 3, kind: 'message', role: 'user', content: 'c', queued: true, localId: 'S3', at: 0 },
+    ]);
+    renderChat('c-scope');
+    const scopes = (): (string | null)[] =>
+      screen.getAllByTestId('msg').map((m) => m.getAttribute('data-queue-scope'));
+    expect(scopes()).toEqual([null, null, null]);
+    const up = screen.getAllByTestId('queued-promote');
+    fireEvent.mouseEnter(up[1]!);
+    expect(scopes()).toEqual(['send', 'send', 'stay']);
+    expect(screen.getAllByTestId('msg')[2]).toHaveClass('scope-stay');
+    expect(screen.getAllByTestId('msg')[0]).toHaveClass('scope-send');
+    fireEvent.mouseLeave(up[1]!);
+    expect(scopes()).toEqual([null, null, null]);
+    fireEvent.focus(up[0]!);
+    expect(scopes()).toEqual(['send', 'stay', 'stay']);
+    fireEvent.blur(up[0]!);
+    expect(scopes()).toEqual([null, null, null]);
+  });
+
+  it('a queued message has ↑ ✎ × in that order, labelled, and no status text', () => {
+    seedChat('c-controls', [
+      { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'K1', at: 0 },
+    ]);
+    renderChat('c-controls');
+    const tools = screen.getByTestId('queued-tools');
+    expect(tools.textContent).toBe('');
+    expect([...tools.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Send now',
+      'Edit',
+      'Remove',
+    ]);
+  });
+
   it('promote with no ws does not throw, and does not reorder the queue', () => {
     seedChat('c-promote-nows', [
       { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'P1', at: 0 },
@@ -2144,7 +2184,7 @@ describe('ChatRoute regression', () => {
     expect(
       useUiStore
         .getState()
-        .errors.some((e) => /promote failed. try again. down/i.test(`${e.message} ${e.detail}`)),
+        .errors.some((e) => /promote failed down/i.test(`${e.message} ${e.detail}`)),
     ).toBe(true);
   });
 
@@ -2257,7 +2297,7 @@ describe('ChatRoute regression', () => {
       { seq: 1, kind: 'message', role: 'user', content: 'x', queued: true, at: 0 },
     ]);
     renderChat('c-queued-nolocal');
-    expect(screen.getByTestId('queued-badge')).toBeInTheDocument();
+    expect(screen.getByTestId('queued-tools')).toBeInTheDocument();
     expect(screen.queryByTestId('queued-remove')).not.toBeInTheDocument();
   });
 
@@ -2302,11 +2342,9 @@ describe('ChatRoute regression', () => {
     renderChat('c-queue-pos');
     // Counted over the queued block only — the settled turns above it do not
     // push the first queued message to "3rd".
-    expect(screen.getAllByTestId('queued-badge').map((el) => el.textContent)).toEqual([
-      'Goes in after this step',
-      '2nd · after this step',
-      '3rd · after this turn',
-    ]);
+    expect(
+      screen.getAllByTestId('queued-tools').map((el) => el.getAttribute('aria-label')),
+    ).toEqual(['Goes in after this step', '2nd · after this step', '3rd · after this turn']);
   });
 
   it('carries only the place from a server that states no delivery', () => {
@@ -2315,10 +2353,9 @@ describe('ChatRoute regression', () => {
       { seq: 2, kind: 'message', role: 'user', content: 'b', queued: true, localId: 'O2', at: 0 },
     ]);
     renderChat('c-queue-old');
-    expect(screen.getAllByTestId('queued-badge').map((el) => el.textContent)).toEqual([
-      'Queued',
-      '2nd in queue',
-    ]);
+    expect(
+      screen.getAllByTestId('queued-tools').map((el) => el.getAttribute('aria-label')),
+    ).toEqual(['Queued', '2nd in queue']);
   });
 
   it('says what a held message waits on, and reads a stuck one like any waiting message (no Not sent)', () => {
@@ -2345,9 +2382,9 @@ describe('ChatRoute regression', () => {
       },
     ]);
     renderChat('c-queue-held', wsMock(vi.fn()));
-    const chips = screen.getAllByTestId('queued-badge');
-    expect(chips[0]).toHaveTextContent('Waiting for your approval');
-    expect(chips[1]).not.toHaveTextContent(/not sent/i);
+    const chips = screen.getAllByTestId('queued-tools');
+    expect(chips[0]).toHaveAttribute('aria-label', 'Waiting for your approval');
+    expect(chips[1]!.getAttribute('aria-label')).not.toMatch(/not sent/i);
     expect(chips[1]).toHaveAttribute('data-tone', 'normal');
     expect(screen.getAllByTestId('queued-remove')).toHaveLength(2);
   });
@@ -2373,7 +2410,8 @@ describe('ChatRoute regression', () => {
       { chatStatus: { state: 'queued_offline', since: 0 } },
     );
     renderChat('c-queue-vs-offline');
-    expect(screen.getByTestId('queued-badge')).toHaveTextContent(
+    expect(screen.getByTestId('queued-tools')).toHaveAttribute(
+      'aria-label',
       'Waiting for the host to come back',
     );
     expect(screen.getByTestId('delivery-pending')).toHaveTextContent('Waiting');
@@ -2596,7 +2634,7 @@ describe('ChatRoute regression', () => {
   // spec/14 § Running-turn controls — the server states how the last turn ended
   // (`chatStatus.lastEnd`); the line is drawn from that, with Continue on a stop,
   // never "retry", which would resubmit text the agent already has in context.
-  it('a stopped end shows "You stopped this." (muted, not the failed line) with Continue', () => {
+  it('a stopped end shows "Stopped" (muted, not the failed line) with Continue', () => {
     seedChat(
       'c-turn-stopped',
       [{ seq: 1, kind: 'message', role: 'user', content: 'refactor the scheduler', at: 0 }],
@@ -2604,7 +2642,7 @@ describe('ChatRoute regression', () => {
     );
     renderChat('c-turn-stopped');
     const line = screen.getByTestId('turn-stopped');
-    expect(line).toHaveTextContent('You stopped this.');
+    expect(line).toHaveTextContent('Stopped');
     expect(screen.getByTestId('turn-stopped-continue')).toHaveTextContent('Continue');
     expect(screen.queryByTestId('turn-failed')).not.toBeInTheDocument();
     expect(screen.queryByTestId('delivery-failed')).not.toBeInTheDocument();
@@ -2749,7 +2787,7 @@ describe('ChatRoute regression', () => {
       },
     ]);
     renderChat('c-pending-and-queued');
-    expect(screen.getByTestId('queued-badge')).toBeInTheDocument();
+    expect(screen.getByTestId('queued-tools')).toBeInTheDocument();
     expect(screen.queryByTestId('delivery-pending')).not.toBeInTheDocument();
   });
 
@@ -4801,7 +4839,7 @@ describe('ChatRoute regression', () => {
     }));
     renderChat('c-queued-streaming');
     expect(screen.queryByTestId('thinking-indicator')).not.toBeInTheDocument();
-    expect(screen.getByTestId('queued-badge')).toBeInTheDocument();
+    expect(screen.getByTestId('queued-tools')).toBeInTheDocument();
   });
 
   // spec/12 — `deliveryPending` is NOT `queued`: a message being sent has left
