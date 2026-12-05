@@ -457,11 +457,11 @@ describe('the call’s end line (spec/07 § Call lines)', () => {
 
   it('says what is still running, singular and plural, and nothing when nothing is', () => {
     expect(stillRunning(0)).toBeNull();
-    expect(stillRunning(1)).toBe('1 job still running');
-    expect(stillRunning(3)).toBe('3 hand-offs still running');
+    expect(stillRunning(1)).toBe('1 answer to come');
+    expect(stillRunning(3)).toBe('3 answers to come');
     expect(callSummaryLine(c)).toBe('Call ended · 0:52 · Local · $0');
-    expect(callSummaryLine(c, 1)).toBe('Call ended · 0:52 · Local · $0 · 1 job still running');
-    expect(callSummaryLine(c, 2).endsWith(' · 2 hand-offs still running')).toBe(true);
+    expect(callSummaryLine(c, 1)).toBe('Call ended · 0:52 · Local · $0 · 1 answer to come');
+    expect(callSummaryLine(c, 2).endsWith(' · 2 answers to come')).toBe(true);
   });
 });
 
