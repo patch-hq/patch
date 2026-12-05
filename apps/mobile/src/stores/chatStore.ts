@@ -133,6 +133,12 @@ export interface ChatEventEntry {
    * to the bubble instead of the raw bracket text (spec/15 § Chat detail).
    */
   voice?: boolean;
+  /**
+   * A voice reply's words not yet said: still to be spoken as the call plays
+   * it, or never spoken after the user cut in. `content` is what was heard;
+   * this follows it, in muted ink (spec/15 § Chat detail). Display only.
+   */
+  unspoken?: string;
   /** An assistant message still arriving, built from live `chat.message_delta` chunks ahead of its final `chat.message`. */
   streaming?: boolean;
   /**
@@ -1380,7 +1386,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
                 // A typed message keeps what was typed; a reply, and words spoken
                 // in a call, are as last written.
                 ...(event.role === 'assistant' || (voice && !handoff) ? { content: text } : {}),
-                ...(voice ? { voice: true } : {}),
+                ...(voice ? { voice: true, unspoken: event.unspoken } : {}),
                 ...(event.createdAt !== undefined ? { messageAt: event.createdAt } : {}),
               };
               break;
@@ -1454,6 +1460,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ? { attachments: event.attachments }
               : {}),
             ...(voice ? { voice: true } : {}),
+            ...(voice && event.unspoken ? { unspoken: event.unspoken } : {}),
             ...(handoff ? { voiceHandoff: true } : {}),
             ...(event.accountSwitch ? { accountSwitch: true } : {}),
             ...(event.branchSendBack ? { branchSendBack: event.branchSendBack } : {}),

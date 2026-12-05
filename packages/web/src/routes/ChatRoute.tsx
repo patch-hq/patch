@@ -3520,6 +3520,8 @@ function MessageEntry({
   // for as long as an agent was talking). Called here, above every conditional
   // return below, because it is a hook.
   const renderedText = useStreamingMarkdownText(text, entry.streaming === true);
+  // A voice reply's words not yet said (still to be spoken, or never, after a cut).
+  const unspoken = entry.voice && entry.unspoken ? entry.unspoken : undefined;
   // G2-d2: a message whose ENTIRE content was a control marker (e.g. the
   // user typed exactly `[[permission]]`) strips to empty. Rendering it would
   // produce a confusing blank labelled bubble with a role header and no body.
@@ -3566,7 +3568,14 @@ function MessageEntry({
   // A voice note appears LIVE (the user, patch/todo.md): its bubble renders the
   // instant the user finishes speaking, before any transcript exists — so an
   // empty-content `transcribing` entry must NOT be dropped by the empty guard.
-  if (text.length === 0 && !entry.streaming && !hasAttachments && !entry.transcribing) return <></>;
+  if (
+    text.length === 0 &&
+    !entry.streaming &&
+    !hasAttachments &&
+    !entry.transcribing &&
+    unspoken === undefined
+  )
+    return <></>;
   // spec/04 § Branching — only a SETTLED user turn is editable. A turn still
   // carrying a `localId` is the optimistic echo of something in flight: it has
   // no place in the transcript yet, so the host has no fork point for it and
@@ -3662,12 +3671,12 @@ function MessageEntry({
             allowEmpty: isQueuedEdit,
           }}
         />
-      ) : text.length > 0 || entry.streaming ? (
+      ) : text.length > 0 || entry.streaming || unspoken !== undefined ? (
         <>
           <div className={entry.voice ? 'msg-voice-row' : 'msg-content-row'}>
             {entry.voice ? <CallMark /> : null}
             <div
-              className={`content md${collapsed ? ' clamped' : ''}${isQueuedEdit ? ' queued-editable' : ''}`}
+              className={`content md${collapsed ? ' clamped' : ''}${isQueuedEdit ? ' queued-editable' : ''}${unspoken !== undefined ? ' has-unspoken' : ''}`}
               data-testid="msg-content"
               // spec/04 ## Message queueing § Edit — clicking a queued message's
               // text opens it for editing in place.
@@ -3685,12 +3694,19 @@ function MessageEntry({
                   }
                 : {})}
             >
-              <MessageMarkdown
-                role={entry.role}
-                chatId={chatId}
-                content={renderedText}
-                streaming={entry.streaming === true}
-              />
+              {text.length > 0 ? (
+                <MessageMarkdown
+                  role={entry.role}
+                  chatId={chatId}
+                  content={renderedText}
+                  streaming={entry.streaming === true}
+                />
+              ) : null}
+              {unspoken !== undefined ? (
+                <span className="msg-unspoken" data-testid="msg-unspoken">
+                  {unspoken}
+                </span>
+              ) : null}
               {entry.streaming ? <span className="stream-caret" aria-hidden="true" /> : null}
             </div>
           </div>

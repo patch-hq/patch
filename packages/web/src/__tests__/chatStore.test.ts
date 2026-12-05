@@ -139,6 +139,31 @@ describe('chatStore reducer', () => {
     expect(by(4)?.voiceHandoff).toBe(true);
   });
 
+  it("keeps a voice reply's unspoken words beside what was heard, changes them in place, and drops them once said", () => {
+    const s = useChatStore.getState();
+    const reply = (content: string, unspoken?: string) =>
+      s.applyEvent({
+        type: 'chat.message',
+        chatId: 'c1',
+        role: 'assistant',
+        content: `[voice • web] ${content}`,
+        ...(unspoken !== undefined ? { unspoken } : {}),
+        seq: 2,
+      });
+    const entries = () =>
+      (useChatStore.getState().timelines['c1'] ?? []).filter((e) => e.seq === 2);
+    reply('', 'A cloud of gas.');
+    expect(entries()).toHaveLength(1);
+    expect(entries()[0]).toMatchObject({ content: '', unspoken: 'A cloud of gas.', voice: true });
+    reply('A cloud', ' of gas.');
+    expect(entries()).toHaveLength(1);
+    expect(entries()[0]).toMatchObject({ content: 'A cloud', unspoken: ' of gas.' });
+    reply('A cloud of gas.');
+    expect(entries()).toHaveLength(1);
+    expect(entries()[0]).toMatchObject({ content: 'A cloud of gas.' });
+    expect(entries()[0]?.unspoken).toBeUndefined();
+  });
+
   it("keeps each hand-off's latest state on its own row, and the agent's answer is not spoken words", () => {
     const s = useChatStore.getState();
     s.applyEvent({

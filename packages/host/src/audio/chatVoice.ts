@@ -80,6 +80,8 @@ export interface ChatVoiceHost {
     chatId: string;
     role: 'user' | 'assistant';
     content: string;
+    /** The words of a reply that follow `content` and were never said (spec/07 § Barge-in). */
+    unspoken?: string;
     createdAt?: number;
     /** False for a line the agent is about to be given itself (a hand-off). */
     owed?: boolean;
@@ -99,6 +101,7 @@ export interface ChatVoiceHost {
     role: 'user' | 'assistant';
     seq: number;
     content: string;
+    unspoken?: string;
     createdAt: number;
   }): void;
   recordCallSummary(chatId: string, line: string): void;
@@ -789,31 +792,48 @@ export function createChatVoice(deps: {
           let seq: number | undefined;
           let at = 0;
           let latest = '';
+          let latestUnspoken = '';
           let written = '';
+          let writtenUnspoken = '';
           let timer: ReturnType<typeof setTimeout> | undefined;
           const write = (): void => {
             timer = undefined;
             const said = latest.trim();
-            if (said === '' || said === written) return;
+            // The unspoken words carry their own leading space: they follow the said ones.
+            const unspoken = latestUnspoken.trimEnd();
+            if (said === '' && unspoken.trim() === '') return;
+            if (said === written && unspoken === writtenUnspoken) return;
             // Silence and noise transcribe as '' or '…': not something said.
-            if (seq === undefined && !/[\p{L}\p{N}]/u.test(said)) return;
+            if (seq === undefined && !/[\p{L}\p{N}]/u.test(said + unspoken)) return;
             written = said;
+            writtenUnspoken = unspoken;
             // Tagged, so every surface can mark it as spoken.
             const content = `${tag}${said}`;
+            const rest =
+              unspoken.trim() === ''
+                ? {}
+                : { unspoken: said === '' ? unspoken.trimStart() : unspoken };
             guard('the spoken words', chatId, () =>
               asVoice(() => {
                 if (seq === undefined) {
                   at = now();
-                  seq = daemon.recordVoiceMessage({ chatId, role, content, createdAt: at });
+                  seq = daemon.recordVoiceMessage({
+                    chatId,
+                    role,
+                    content,
+                    ...rest,
+                    createdAt: at,
+                  });
                 } else {
-                  daemon.updateVoiceMessage({ chatId, role, seq, content, createdAt: at });
+                  daemon.updateVoiceMessage({ chatId, role, seq, content, ...rest, createdAt: at });
                 }
               }),
             );
           };
           return {
-            set(text) {
+            set(text, unspoken = '') {
               latest = text;
+              latestUnspoken = unspoken;
               if (seq === undefined) write();
               else timer ??= setTimeout(write, VOICE_TURN_WRITE_MS);
             },

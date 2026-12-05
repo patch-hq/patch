@@ -33,8 +33,12 @@ export interface VoiceTurnWriter {
    * The turn's whole text as it stands. The first call with words puts the turn
    * into the chat as one message; every later call (more words, a cut, a
    * provider's correction) changes that same message in place.
+   *
+   * `unspoken`: for a voice's reply, the words that follow `text` and have not
+   * been said (still to be spoken, or never, after a cut). It is carried beside
+   * the message for a surface to grey and is never part of what was said.
    */
-  set(text: string): void;
+  set(text: string, unspoken?: string): void;
   /** Nothing more will change: write the last text now. */
   finish(): void;
 }

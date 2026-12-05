@@ -793,6 +793,12 @@ export interface ChatEventEntry {
    */
   voice?: boolean;
   /**
+   * A voice reply's words not yet said: still to be spoken as the call plays
+   * it, or never spoken after the user cut in. `content` is what was heard;
+   * this follows it, greyed (spec/14 § Messages). Display only.
+   */
+  unspoken?: string;
+  /**
    * spec/20-hooks.md § On the user's message — the `advise` outcome(s) a
    * `POST /api/hooks/check` returned for this SENT message, attached via
    * `patchLocalMessage` right after send. Client-local, this surface's own
@@ -2231,6 +2237,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
                 seq: event.seq,
                 streaming: false,
                 ...(spoken ? { voice: true } : {}),
+                ...(spoken && event.unspoken ? { unspoken: event.unspoken } : {}),
                 ...(event.createdAt !== undefined ? { messageAt: event.createdAt } : {}),
               };
               timelines[event.chatId] = updated;
@@ -2314,6 +2321,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
                 // in a call, are as last written.
                 ...(event.role === 'assistant' || spoken ? { content } : {}),
                 ...(spoken ? { voice: true } : {}),
+                ...(spoken ? { unspoken: event.unspoken } : {}),
                 ...(event.createdAt !== undefined ? { messageAt: event.createdAt } : {}),
                 ...(event.attachments && event.attachments.length > 0
                   ? { attachments: event.attachments }
@@ -2443,6 +2451,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ? { voiceHandoff: true }
               : {}),
             ...(spoken ? { voice: true } : {}),
+            ...(spoken && event.unspoken ? { unspoken: event.unspoken } : {}),
             at: Date.now(),
           });
           break;

@@ -3,17 +3,23 @@
 //
 // The reply is one message in the chat from its first word: it is written then
 // and changed in place as more words arrive. A provider streams a reply's audio
-// far faster than it plays, so when the user cuts in the chat's message is cut
-// back to what they heard, in the same message at the same place. Where the
-// provider says what was heard (`cutAs`) that is the text; otherwise it is
-// taken from how much of the audio had played, which runs in real time from
-// the reply's first audio chunk (`cut`).
+// far faster than it plays, so the message's text is only what has been heard
+// so far, taken from how much of the audio has played (real time from the
+// reply's first audio chunk); the words not yet said ride beside it as the
+// writer's `unspoken` part, for a surface to show greyed. When the user cuts in
+// the message is cut back to what they heard, in the same message at the same
+// place, and the part never said stays as `unspoken`. Where the provider says
+// what was heard (`cutAs`) that is the text; otherwise it is taken from the
+// audio played (`cut`).
 
 import type { VoiceTurnWriter } from './voice-session-like.js';
-import { heardPart } from './voiceAgent.js';
+import { splitHeard } from './voiceAgent.js';
 
 /** Audio from every voice agent provider reaches the surface as 24 kHz PCM. */
 const SAMPLES_PER_MS = 24;
+
+/** How often the heard part of a reply still playing is brought up to date. */
+const PROGRESS_MS = 250;
 
 /** What a reply ends in when the user cut it off. */
 const CUT_MARK = '…';
@@ -25,6 +31,23 @@ export function cutText(heard: string): string {
     .replace(/(…|\.\.\.)$/, '')
     .trimEnd();
   return `${kept}${CUT_MARK}`;
+}
+
+/**
+ * What follows `heard` in `words`: the part of a reply a provider's account of
+ * what was heard does not reach. Empty when `heard` is not a start of `words`
+ * (spacing apart), so nothing is claimed about words that cannot be matched.
+ */
+export function unspokenAfter(words: string, heard: string): string {
+  const h = heard.replace(/(…|\.\.\.)$/, '').trimEnd();
+  let i = 0;
+  for (let j = 0; j < h.length; j++) {
+    if (/\s/.test(h[j]!)) continue;
+    while (i < words.length && /\s/.test(words[i]!)) i++;
+    if (i >= words.length || words[i] !== h[j]) return '';
+    i++;
+  }
+  return words.slice(i);
 }
 
 export class SpokenReply {
@@ -42,6 +65,11 @@ export class SpokenReply {
   private closed = false;
   /** Cut off before any of its text arrived: how much of its audio was heard. */
   private cutAt?: number;
+  /** How long had been heard when the user cut in; fixed from then on. */
+  private heardAt?: number;
+  /** How much of the words was last shown as heard: it only grows while playing. */
+  private shown = 0;
+  private timer?: ReturnType<typeof setInterval>;
 
   constructor(begin: () => VoiceTurnWriter, now: () => number = Date.now) {
     this.begin = begin;
@@ -54,11 +82,12 @@ export class SpokenReply {
     this.words += more;
     // The words of a reply already cut off, arriving late: keep what was heard.
     if (this.cutAt !== undefined) {
-      this.cutAs(heardPart(this.words, this.cutAt, this.audioMs()));
+      const { heard, rest } = splitHeard(this.words, this.cutAt, this.audioMs());
+      this.settle(heard, rest);
       return;
     }
-    this.writer ??= this.begin();
-    this.writer.set(this.words);
+    this.show();
+    this.startProgress();
   }
 
   /** The reply's words so far. */
@@ -83,6 +112,7 @@ export class SpokenReply {
 
   /** How long the reply has been playing, up to its whole length. */
   heardMs(): number {
+    if (this.heardAt !== undefined) return this.heardAt;
     if (this.firstAudioAt === 0) return 0;
     return Math.min(this.audioMs(), this.now() - this.firstAudioAt);
   }
@@ -101,7 +131,9 @@ export class SpokenReply {
   end(): void {
     if (this.ended || this.closed) return;
     this.ended = true;
-    this.writer?.finish();
+    // Its audio may still be playing: the words not yet said stay greyed until
+    // they are, and the message is final once the last of them has been.
+    this.progress();
   }
 
   /**
@@ -114,7 +146,10 @@ export class SpokenReply {
     if (heard === null) return null;
     // Its words have not arrived yet: cut them, as far as heard, when they do.
     if (this.words === '' && this.firstAudioAt !== 0) this.cutAt = heard;
-    else this.cutAs(heardPart(this.words, heard, this.audioMs()));
+    else {
+      const { heard: said, rest } = splitHeard(this.words, heard, this.audioMs());
+      this.settle(said, rest);
+    }
     return heard;
   }
 
@@ -127,31 +162,84 @@ export class SpokenReply {
     if (this.closed) return null;
     const heard = this.heardMs();
     if (this.firstAudioAt !== 0 && heard >= this.audioMs() && this.ended) {
-      this.close();
+      this.settle(this.words, '', false);
       return null;
     }
     this.stopped = true;
+    this.heardAt = heard;
+    this.stopProgress();
     return heard;
   }
 
-  /** The message becomes what the user heard of it, marked as cut. */
+  /**
+   * The message becomes what the user heard of it, marked as cut; the rest of
+   * the words stay beside it, unspoken.
+   */
   cutAs(heard: string): void {
     if (this.closed) return;
     this.stopped = true;
-    this.words = cutText(heard);
-    this.writer ??= this.begin();
-    this.writer.set(this.words);
-    this.close();
+    this.settle(heard, unspokenAfter(this.words, heard));
   }
 
   /** Nothing more will change it (the call is closing, or a new turn has begun). */
   flush(): void {
-    this.close();
+    if (this.closed) return;
+    const { heard, rest } = this.split();
+    this.settle(heard, rest, rest !== '');
   }
 
-  private close(): void {
+  /** The words heard so far and the words still to be said. */
+  private split(): { heard: string; rest: string } {
+    // No audio yet: the words wait to be said, unless no audio is coming.
+    if (this.firstAudioAt === 0 && !this.stopped) {
+      return this.ended ? { heard: this.words, rest: '' } : { heard: '', rest: this.words };
+    }
+    const { heard, rest } = splitHeard(this.words, this.heardMs(), this.audioMs());
+    // What was shown as heard stays heard while it plays on.
+    if (!this.stopped && heard.length < this.shown) {
+      return { heard: this.words.slice(0, this.shown), rest: this.words.slice(this.shown) };
+    }
+    return { heard, rest };
+  }
+
+  /** Write the message as it stands: heard part in the text, the rest unspoken. */
+  private show(): void {
+    const { heard, rest } = this.split();
+    this.shown = heard.length;
+    this.writer ??= this.begin();
+    this.writer.set(heard, rest);
+  }
+
+  /** The words are in and the audio may still be playing: close once it has played out. */
+  private progress(): void {
     if (this.closed) return;
+    if (this.ended && !this.stopped && !this.playing()) {
+      this.settle(this.words, '', false);
+      return;
+    }
+    if (this.writer) this.show();
+  }
+
+  private startProgress(): void {
+    if (this.timer || this.closed || this.stopped) return;
+    this.timer = setInterval(() => this.progress(), PROGRESS_MS);
+    this.timer.unref?.();
+  }
+
+  private stopProgress(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = undefined;
+  }
+
+  /** The message is final: `heard` is what was said (marked as cut when words remain), `rest` what was not. */
+  private settle(heard: string, rest: string, marked = true): void {
     this.closed = true;
-    this.writer?.finish();
+    this.stopProgress();
+    this.words = marked ? cutText(heard) : heard;
+    // Audio alone writes nothing into the chat.
+    if (!this.writer && this.words === '') return;
+    this.writer ??= this.begin();
+    this.writer.set(this.words, rest);
+    this.writer.finish();
   }
 }

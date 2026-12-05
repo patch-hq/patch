@@ -436,10 +436,25 @@ export function isNoiseTranscript(text: string): boolean {
  * audio chunk, which is when the surface starts playing it.
  */
 export function heardPart(text: string, heardMs: number, audioMs: number): string {
-  if (audioMs <= 0 || heardMs >= audioMs) return text;
+  const { heard, rest } = splitHeard(text, heardMs, audioMs);
+  return rest === '' ? text : heard === '' ? '' : `${heard}…`;
+}
+
+/**
+ * The same cut as `heardPart`, with both sides kept: `heard` ends at a word
+ * boundary (no mark) and `rest` is everything after it, beginning with the
+ * space it was cut at, so `heard + rest` is always `text`.
+ */
+export function splitHeard(
+  text: string,
+  heardMs: number,
+  audioMs: number,
+): { heard: string; rest: string } {
+  if (audioMs <= 0 || heardMs >= audioMs) return { heard: text, rest: '' };
   const keep = Math.floor((text.length * Math.max(0, heardMs)) / audioMs);
-  if (keep <= 0) return '';
+  if (keep <= 0) return { heard: '', rest: text };
   const cut = text.slice(0, keep);
   const space = cut.lastIndexOf(' ');
-  return `${(space > 0 ? cut.slice(0, space) : cut).trimEnd()}…`;
+  const heard = (space > 0 ? cut.slice(0, space) : cut).trimEnd();
+  return { heard, rest: text.slice(heard.length) };
 }
