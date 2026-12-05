@@ -163,6 +163,26 @@ describe('pad editor in a browser', () => {
     await ctx.close();
   });
 
+  it('desktop: clicking text in a tinted main pane beside a sidebar picks the text, not the pane', async () => {
+    const html = `<!doctype html><html><body style="margin:0;font:20px system-ui;display:flex;height:100vh">
+<nav style="width:260px;background:#eee"></nav><main id="m" style="flex:1;background:#fafafa;padding:40px"><p id="mp" style="margin:0">Agent reply</p></main></body></html>`;
+    const manifest = { screens: [{ id: 'pane', name: 'Pane', path: 'pane.html', width: 1280 }] };
+    const frameUrl = await newPad([
+      { path: 'pane.html', base64: Buffer.from(html).toString('base64') },
+      { path: 'pad.json', base64: Buffer.from(JSON.stringify(manifest)).toString('base64') },
+    ]);
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await ctx.newPage();
+    await page.goto(frameUrl);
+    const design = page.frameLocator('#frame');
+    await design.locator('#mp').waitFor();
+    const p = (await design.locator('#mp').boundingBox())!;
+    await page.mouse.click(p.x + 10, p.y + p.height / 2);
+    await expect.poll(() => page.locator('.sel-label').textContent()).toContain('p');
+    expect(await page.locator('.sel-label').textContent()).not.toContain('main');
+    await ctx.close();
+  });
+
   it('desktop: a long screen name wraps and leaves the dot and count in place', async () => {
     const frameUrl = await newPad();
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
