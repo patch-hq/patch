@@ -216,6 +216,8 @@ describe('a Local call on a Claude subscription', () => {
     const line = callSummaryLine(c);
     expect(line).toContain('Local Claude Haiku 5.5 (Claude subscription)');
     expect(line).toContain('1,500 subscription tokens in / 80 out');
+    // The dollars are the speech's, said so beside the subscription tokens.
+    expect(line).toContain(' · speech $0 · ');
     expect(liveCallCost(engine).usd).toBe(0);
   });
 

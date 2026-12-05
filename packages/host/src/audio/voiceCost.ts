@@ -482,7 +482,9 @@ export function callSummaryLine(c: CallCosting, owed = 0): string {
   if (c.backend === 'elevenlabs') {
     parts.push(...realChargeParts(c.real));
   } else {
-    parts.push(c.engineUsd !== null ? formatUsd(c.engineUsd) : 'cost unknown');
+    const usd = c.engineUsd !== null ? formatUsd(c.engineUsd) : 'cost unknown';
+    // On a subscription the model is not billed: the dollars are the speech alone.
+    parts.push(c.subscription ? `speech ${usd}` : usd);
   }
   if (c.tokens) {
     const tin = c.tokens.textIn + c.tokens.audioIn + c.tokens.imageIn + c.tokens.cachedIn;
