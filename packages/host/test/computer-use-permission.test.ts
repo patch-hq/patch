@@ -64,7 +64,7 @@ describe('computer use permission', () => {
     await tick();
     expect(lastRequest(events).request.tool).toBe(COMPUTER_USE_TOOL);
     expect(browser.pointer).not.toHaveBeenCalled();
-    daemon.submitPermissionResponse({
+    daemon.permissions.respond({
       requestId: lastRequest(events).requestId,
       decision: 'approve',
     });
@@ -79,7 +79,7 @@ describe('computer use permission', () => {
     const call = daemon.browser.key(chatId, 't1', ['Enter']);
     const assertion = expect(call).rejects.toThrow(/denied/i);
     await tick();
-    daemon.submitPermissionResponse({
+    daemon.permissions.respond({
       requestId: lastRequest(events).requestId,
       decision: 'deny',
     });
@@ -93,7 +93,7 @@ describe('computer use permission', () => {
     await tick();
     const first = daemon.browser.mouse(chatId, 't1', click);
     await tick();
-    daemon.submitPermissionResponse({
+    daemon.permissions.respond({
       requestId: lastRequest(events).requestId,
       decision: 'approve',
     });
@@ -110,7 +110,7 @@ describe('computer use permission', () => {
     await tick();
     const first = daemon.browser.mouse(chatId, 't1', click);
     await tick();
-    daemon.submitPermissionResponse({
+    daemon.permissions.respond({
       requestId: lastRequest(events).requestId,
       decision: 'approve_with_session_allow',
     });

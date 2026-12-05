@@ -16,7 +16,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { Daemon, APPROVAL_ANSWER_TIMEOUT_MS } from '../src/chatRunner.js';
+import { Daemon } from '../src/chatRunner.js';
+import { APPROVAL_ANSWER_TIMEOUT_MS } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
@@ -105,7 +106,7 @@ describe('a hidden chat un-hides when it blocks on the user', () => {
       prompt: '[[ask-user-question]]',
     });
     await tick();
-    daemon.submitPermissionResponse({
+    daemon.permissions.respond({
       requestId: pendingRequestId(events),
       decision: 'approve_with_edits',
       editedNewString: JSON.stringify({ 'Which date library should we use?': 'date-fns' }),
@@ -129,7 +130,7 @@ describe('a hidden chat un-hides when it blocks on the user', () => {
       prompt: '[[bash-permission]]',
     });
     await tick();
-    daemon.submitPermissionResponse({ requestId: pendingRequestId(events), decision: 'deny' });
+    daemon.permissions.respond({ requestId: pendingRequestId(events), decision: 'deny' });
     await tick();
 
     expect(daemon.chatState.get(chatId)?.hidden).toBe(true);

@@ -303,7 +303,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
         chatState: hostDaemon.chatState,
         now: () => Date.now(),
         logger: silent,
-        permissionModeDefault: hostDaemon.permissionModeDefault(),
+        permissionModeDefault: hostDaemon.permissionMode.default(),
       });
     }
 
@@ -618,7 +618,7 @@ async function handleServerEvent(
         daemon.setTodos(event.chatId, event.todos);
         return;
       case 'chat.permission_response':
-        daemon.submitPermissionResponse({
+        daemon.permissions.respond({
           requestId: event.requestId,
           ...(event.chatId !== undefined ? { chatId: event.chatId } : {}),
           decision: event.decision ?? (event.approve ? 'approve' : 'deny'),

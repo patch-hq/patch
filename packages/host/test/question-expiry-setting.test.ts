@@ -16,7 +16,11 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { QUESTION_EXPIRY_SECONDS_DEFAULT } from '@patch/wire';
-import { Daemon, questionExpiredMessage, APPROVAL_ANSWER_TIMEOUT_MS } from '../src/chatRunner.js';
+import { Daemon } from '../src/chatRunner.js';
+import {
+  questionExpiredMessage,
+  APPROVAL_ANSWER_TIMEOUT_MS,
+} from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { readBack } from './helpers/readBack.js';
@@ -98,7 +102,7 @@ describe('the question-expiry setting drives the timer', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      daemon.setQuestionExpiry({ enabled: true, seconds: 10 });
+      daemon.permissions.setQuestionExpiry({ enabled: true, seconds: 10 });
       await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
 
@@ -125,7 +129,7 @@ describe('the question-expiry setting drives the timer', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      daemon.setQuestionExpiry({
+      daemon.permissions.setQuestionExpiry({
         enabled: true,
         seconds: 10,
         expiredPrompt: 'Keep going, {seconds}s passed.',
@@ -149,7 +153,7 @@ describe('the question-expiry setting drives the timer', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      daemon.setQuestionExpiry({ enabled: false });
+      daemon.permissions.setQuestionExpiry({ enabled: false });
       await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
 
@@ -175,7 +179,7 @@ describe('the question-expiry setting drives the timer', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup({ permissionModeDefault: 'default' });
-      daemon.setQuestionExpiry({ enabled: false });
+      daemon.permissions.setQuestionExpiry({ enabled: false });
       await daemon.spawnChat({ folder, prompt: '[[bash-permission]]' });
       await vi.advanceTimersByTimeAsync(50);
 
@@ -220,10 +224,14 @@ describe('the question-expiry setting drives the timer', () => {
     const { daemon } = setup();
     // A clamp would leave the host running one number and Settings showing
     // another, with nothing reporting the difference.
-    expect(() => daemon.setQuestionExpiry({ seconds: 0 })).toThrow(/between 5 and 3600/);
-    expect(() => daemon.setQuestionExpiry({ seconds: 99_999 })).toThrow(/between 5 and 3600/);
-    expect(() => daemon.setQuestionExpiry({ seconds: 12.5 })).toThrow(/whole number/);
-    expect(daemon.questionExpirySetting()).toEqual({
+    expect(() => daemon.permissions.setQuestionExpiry({ seconds: 0 })).toThrow(
+      /between 5 and 3600/,
+    );
+    expect(() => daemon.permissions.setQuestionExpiry({ seconds: 99_999 })).toThrow(
+      /between 5 and 3600/,
+    );
+    expect(() => daemon.permissions.setQuestionExpiry({ seconds: 12.5 })).toThrow(/whole number/);
+    expect(daemon.permissions.questionExpirySetting()).toEqual({
       enabled: true,
       seconds: QUESTION_EXPIRY_SECONDS_DEFAULT,
     });
@@ -233,10 +241,10 @@ describe('the question-expiry setting drives the timer', () => {
     // Off is a switch, not an erase: turning it back on must not silently
     // revert a deliberately-chosen window to the default.
     const { daemon } = setup();
-    daemon.setQuestionExpiry({ enabled: true, seconds: 300 });
-    daemon.setQuestionExpiry({ enabled: false });
-    expect(daemon.questionExpirySetting()).toEqual({ enabled: false, seconds: 300 });
-    daemon.setQuestionExpiry({ enabled: true });
-    expect(daemon.questionExpirySetting()).toEqual({ enabled: true, seconds: 300 });
+    daemon.permissions.setQuestionExpiry({ enabled: true, seconds: 300 });
+    daemon.permissions.setQuestionExpiry({ enabled: false });
+    expect(daemon.permissions.questionExpirySetting()).toEqual({ enabled: false, seconds: 300 });
+    daemon.permissions.setQuestionExpiry({ enabled: true });
+    expect(daemon.permissions.questionExpirySetting()).toEqual({ enabled: true, seconds: 300 });
   });
 });

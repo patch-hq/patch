@@ -189,7 +189,7 @@ describe('spec/04 § Branching — parallel branches', () => {
 
     // Answer the side branch's question so its turn settles cleanly.
     const requestId = (req as { requestId: string }).requestId;
-    daemon.submitPermissionResponse({ requestId, decision: 'approve' });
+    daemon.permissions.respond({ requestId, decision: 'approve' });
     await sidePromise;
   });
 

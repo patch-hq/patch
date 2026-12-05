@@ -1702,7 +1702,7 @@ async function startHost(
       updateRefused,
       updateWaitingForCalls,
       updateStuck: updateStuck.current(latestVersion),
-      permissionModeDefault: daemon.permissionModeDefault(),
+      permissionModeDefault: daemon.permissionMode.default(),
       permissionOverrides: daemon.permissionOverrideCount(),
       ...(defaultModel !== undefined ? { defaultModel } : {}),
       runsManager,
@@ -2645,15 +2645,15 @@ async function startHost(
       daemon.browser.manager.setWebBotAuth(webBotAuthEnabled ? webBotAuth : undefined);
       logger.info({ enabled: webBotAuthEnabled }, 'Web Bot Auth browser signing changed');
     }
-    if (shared.permissionModeDefault !== daemon.permissionModeDefault()) {
-      daemon.setPermissionModeDefault(shared.permissionModeDefault);
+    if (shared.permissionModeDefault !== daemon.permissionMode.default()) {
+      daemon.permissionMode.setDefault(shared.permissionModeDefault);
       hostStateStore.update({ permissionModeDefault: shared.permissionModeDefault });
       logger.info(
         { permissionModeDefault: shared.permissionModeDefault },
         'default permission mode changed',
       );
     }
-    daemon.setProviderPermissionDefaults(shared.providerPermissionDefaults);
+    daemon.permissionMode.setProviderDefaults(shared.providerPermissionDefaults);
     endpointSettings = shared.modelEndpoints;
     modelEndpoints.apply(endpointSettings, endpointKeys);
     acpRegistry.setConfigured(shared.acpAgents);
@@ -2866,7 +2866,7 @@ async function startHost(
       questionExpiry = shared.questionExpiry;
       questionExpirySeconds = shared.questionExpirySeconds;
       questionExpiredPrompt = shared.questionExpiredPrompt;
-      daemon.setQuestionExpiry({
+      daemon.permissions.setQuestionExpiry({
         enabled: questionExpiry,
         seconds: questionExpirySeconds,
         expiredPrompt: questionExpiredPrompt,
@@ -4018,7 +4018,7 @@ async function startHost(
         // way. The hub stamps `forSurfaceId`.
         const forSurfaceId = (event as { forSurfaceId?: string }).forSurfaceId;
         if (forSurfaceId !== undefined) {
-          daemon.noteChatFocus(forSurfaceId, event.chatId);
+          daemon.permissions.noteFocus(forSurfaceId, event.chatId);
         }
         return;
       }
@@ -4026,7 +4026,7 @@ async function startHost(
         // DEV/TEST (spec/07 ## Permission prompts during voice): synthesise a
         // permission request so the mid-voice banner + spoken yes/no path is
         // exercisable on the dev stack (tools are auto-approved otherwise).
-        daemon.injectPermissionRequest(event.chatId, event.tool, event.description);
+        daemon.permissions.inject(event.chatId, event.tool, event.description);
         return;
       }
       if (event.type === 'voice.end_call_request') {
@@ -4672,7 +4672,7 @@ async function startHost(
           return;
         }
         try {
-          daemon.setChatPermissionMode(event.chatId, event.permissionMode);
+          daemon.permissionMode.set(event.chatId, event.permissionMode);
         } catch (err) {
           logger.warn(
             { chatId: event.chatId, err: (err as Error).message },
@@ -4904,8 +4904,9 @@ async function startHost(
         return daemon.stateEvent;
       },
       sendInput: (req) => daemon.sendInput(req),
-      getPendingPermissionForChat: (chatId) => daemon.getPendingPermissionForChat(chatId),
-      submitPermissionResponse: (r) => daemon.submitPermissionResponse(r),
+      get permissions() {
+        return daemon.permissions;
+      },
     },
     startMessages: () => voiceStartMessages,
     sessionsOnChat: (chatId) => audioServer?.sessionsOnChat(chatId) ?? [],
@@ -6310,7 +6311,7 @@ async function startHost(
   // restored from disk get the right setting immediately.
   daemon.setAutoJobs(autoJobs);
   daemon.setLimitBehaviour(limitBehaviour);
-  daemon.setQuestionExpiry({
+  daemon.permissions.setQuestionExpiry({
     enabled: questionExpiry,
     seconds: questionExpirySeconds,
     expiredPrompt: questionExpiredPrompt,
@@ -6366,7 +6367,7 @@ async function startHost(
       chatState: daemon.chatState,
       now: () => Date.now(),
       logger,
-      permissionModeDefault: daemon.permissionModeDefault(),
+      permissionModeDefault: daemon.permissionMode.default(),
     });
     applySpecialThreadModel();
     applyManagerSettings();
@@ -7479,9 +7480,9 @@ async function startHost(
     },
     // spec/07 ## Permission prompts during voice — a spoken yes/no mid-call
     // resolves the focused chat's outstanding permission via the STT path.
-    getPendingPermission: (chatId: string) => daemon.getPendingPermissionForChat(chatId),
+    getPendingPermission: (chatId: string) => daemon.permissions.pendingFor(chatId),
     resolvePermission: (requestId: string, approve: boolean) =>
-      daemon.submitPermissionResponse({ requestId, decision: approve ? 'approve' : 'deny' }),
+      daemon.permissions.respond({ requestId, decision: approve ? 'approve' : 'deny' }),
     // The voice for whichever engine is chosen, read per utterance so a settings
     // change takes effect on the next one without restarting an open session.
     getTtsVoice: () => accountVoice(ttsBackend),
@@ -8508,7 +8509,7 @@ export async function handleFilesRequest(
     // marker works at any depth in the tree, not only inside whichever
     // single directory used to be "current".
     const rawEntries = await listFilesRecursive(root, cap);
-    const dirtyPaths = daemon.dirtyFilePaths(event.chatId);
+    const dirtyPaths = daemon.permissions.dirtyFilePaths(event.chatId);
     const gitDirtyRel = await gitDirtyPaths(root);
     const flat: Array<{ name: string; type: 'file' | 'dir'; dirty?: boolean }> = rawEntries.map(
       (e) => {
@@ -8532,7 +8533,7 @@ export async function handleFilesRequest(
     const dirents = readdirSync(target, { withFileTypes: true });
     // Group 20 fix #5: mark files dirty if there's an in-flight permission_request
     // proposing to edit them.
-    const dirtyPaths = daemon.dirtyFilePaths(event.chatId);
+    const dirtyPaths = daemon.permissions.dirtyFilePaths(event.chatId);
     // G3-d3: the green ● must reflect an ACTUAL on-disk pending change, NOT
     // merely that the agent referenced/edited the file earlier in the chat. The
     // authoritative source is the git work-tree: a file whose working-tree
@@ -9237,7 +9238,7 @@ export async function handleServerEvent(
         return;
       }
       case 'chat.question_activity': {
-        daemon.noteQuestionActivity(event.chatId);
+        daemon.permissions.noteQuestionActivity(event.chatId);
         return;
       }
       case 'chat.pin_request': {
@@ -9379,7 +9380,7 @@ export async function handleServerEvent(
         // SDK tool args (or deny). KNOWN-GAP: SDK runs in
         // bypassPermissions mode, so the original tool call already
         // executed; this emits a paper-trail synthetic tool_call.
-        daemon.submitPermissionResponse({
+        daemon.permissions.respond({
           requestId: event.requestId,
           ...(event.chatId !== undefined ? { chatId: event.chatId } : {}),
           decision: event.decision ?? (event.approve ? 'approve' : 'deny'),

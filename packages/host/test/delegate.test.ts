@@ -14,11 +14,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import {
-  Daemon,
-  SUBAGENT_PERMISSION_DENIED_MESSAGE,
-  SUBAGENT_REPLY_INSTRUCTION,
-} from '../src/chatRunner.js';
+import { Daemon, SUBAGENT_REPLY_INSTRUCTION } from '../src/chatRunner.js';
+import { SUBAGENT_PERMISSION_DENIED_MESSAGE } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type SdkBackend } from '../src/sdkBackend.js';
 import { RecordImport } from '../src/recordImport.js';
@@ -1031,7 +1028,7 @@ describe('patch_delegate', () => {
     });
     const parentChatId = await daemon.spawnChat({ folder, permissionMode: 'bypassPermissions' });
     const { id } = await daemon.createDelegate({ parentChatId, prompt: 'pick an approach' });
-    expect(daemon.chatPermissionMode(id)).toBe('bypassPermissions');
+    expect(daemon.permissionMode.of(id)).toBe('bypassPermissions');
 
     await flushUntil(() => daemon.listDelegates(parentChatId)[0]?.status === 'done');
     expect(denyMessage).toBe(SUBAGENT_PERMISSION_DENIED_MESSAGE);

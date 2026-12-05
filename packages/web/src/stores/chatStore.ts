@@ -410,7 +410,7 @@ interface ChatState {
   /**
    * Discard whatever this row's `pendingPermissions` currently holds, right
    * before a history read is requested (`ws.ts`'s `requestHistory`). A host
-   * restart wipes its in-memory `pendingPermissionEvents`/`pendingPermissions`
+   * restart wipes its in-memory request map
    * Maps (chatRunner.ts) with no wire event to say so — there is no
    * `chat.permission_response` for a request the host has simply forgotten
    * — so a client that missed the real resolution is stuck showing `permission`
@@ -2933,7 +2933,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           //
           // `requestId` alone is the identity: the host mints it with
           // `randomUUID()` per request (`askPermission`) and keys its own
-          // `pendingPermissions` / `pendingPermissionEvents` / `permissionGates`
+          // the host request map
           // maps on it, so unlike a tool call it needs no seq+callId pair.
           //
           // Both halves must dedup. The duplicate timeline entry is the visible

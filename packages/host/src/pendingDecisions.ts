@@ -2,8 +2,8 @@
 // answer (spec/02-host.md § Host restart behaviour).
 //
 // A permission/question BLOCKS the turn inside the SDK's `canUseTool`
-// callback (chatRunner.ts's `requestPermission`) via an in-memory Promise
-// (`permissionGates`) — that suspended await lives only in this one process,
+// callback (chatRunner.ts `permissions.request`) via an in-memory Promise
+// (the request map) — that suspended await lives only in this one process,
 // exactly like a native `run_in_background` call did before `patch_watch`.
 // A host restart destroys it: `resumeInterruptedTurns` today just replays
 // the ORIGINAL message that preceded the tool call, so the resumed agent has
@@ -76,7 +76,7 @@ function writeAll(chatDir: string, records: PendingDecisionRecord[]): void {
 
 /**
  * Record a newly-opened permission/question. Persisted BEFORE the request is
- * announced to the surface, mirroring `requestPermission`'s own "register the
+ * announced to the surface, mirroring `permissions.request`'s own "register the
  * gate before announcing" ordering — a request that is public but not yet
  * durable could be answered and lost in the same narrow window it exists to
  * close.

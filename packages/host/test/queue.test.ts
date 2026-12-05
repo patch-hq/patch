@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { Daemon, PERMISSION_STOPPED_MESSAGE, type HostOptions } from '../src/chatRunner.js';
+import { Daemon, type HostOptions } from '../src/chatRunner.js';
+import { PERMISSION_STOPPED_MESSAGE } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
@@ -419,7 +420,7 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
     expect(responses(events).map((r) => r.decision)).toEqual(['deny']);
     await waitFor(() => assistantText(events).includes('[mock] echo: carry on then'));
     await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
-    expect(daemon.getPendingPermissionForChat(chatId)).toBeUndefined();
+    expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
   });
 
   it('stops a turn parked on a TOOL APPROVAL too — a stop is not selective', async () => {
@@ -438,7 +439,7 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
     expect(responses(events).map((r) => r.decision)).toEqual(['deny']);
     await waitFor(() => assistantText(events).includes('[mock] echo: never mind'));
     await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
-    expect(daemon.getPendingPermissionForChat(chatId)).toBeUndefined();
+    expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
   });
 
   it('tells the AGENT the turn was stopped, not that the call was refused', async () => {
@@ -462,7 +463,7 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
 
     expect(events.filter((e) => e.type === 'chat.stopped')).toHaveLength(1);
     await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
-    expect(daemon.getPendingPermissionForChat(chatId)).toBeUndefined();
+    expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
   });
 
   it('promoting a queued turn past a parked one works too — it is the same stop', async () => {
@@ -481,7 +482,7 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
 
     await waitFor(() => assistantText(events).includes('[mock] echo: do this instead'));
     await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
-    expect(daemon.getPendingPermissionForChat(chatId)).toBeUndefined();
+    expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
   });
 
   it('a stop on a chat with nothing pending resolves no permission at all', async () => {

@@ -138,16 +138,7 @@ async function twoHosts() {
   /** The agent on the remote host asks a question and blocks on it. */
   async function ask(): Promise<{ requestId: string; outcome: Promise<Outcome> }> {
     const asked = surface.waitFor('chat.permission_request', (e) => e.chatId === chatId);
-    const outcome = (
-      remote.daemon as unknown as {
-        requestPermission: (
-          chatId: string,
-          tool: string,
-          args: Record<string, unknown>,
-          description?: string,
-        ) => Promise<Outcome>;
-      }
-    ).requestPermission(
+    const outcome: Promise<Outcome> = remote.daemon.permissions.request(
       chatId,
       'AskUserQuestion',
       { questions: [{ question: 'Which?', options: [{ label: 'A' }, { label: 'B' }] }] },

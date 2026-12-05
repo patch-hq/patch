@@ -46,7 +46,7 @@ const echoes = (events: WireEvent[]): Echo[] =>
 describe('a permission response for a request the host no longer holds', () => {
   it('is answered with a deny echo for the chat, so the surface stops waiting', () => {
     const { daemon, events } = setup();
-    daemon.submitPermissionResponse({
+    daemon.permissions.respond({
       requestId: 'gone',
       chatId: 'chat-9',
       decision: 'approve_with_edits',
@@ -65,7 +65,7 @@ describe('a permission response for a request the host no longer holds', () => {
 
   it('with no chatId to address it, still logs and sends nothing', () => {
     const { daemon, events } = setup();
-    daemon.submitPermissionResponse({ requestId: 'gone', decision: 'approve' });
+    daemon.permissions.respond({ requestId: 'gone', decision: 'approve' });
     expect(echoes(events)).toHaveLength(0);
   });
 
@@ -82,9 +82,9 @@ describe('a permission response for a request the host no longer holds', () => {
       decision: 'approve_with_edits' as const,
       editedNewString: JSON.stringify({ 'Which?': 'A' }),
     };
-    daemon.submitPermissionResponse(answer);
+    daemon.permissions.respond(answer);
     await tick();
-    daemon.submitPermissionResponse(answer); // the surface's retry timer
+    daemon.permissions.respond(answer); // the surface's retry timer
     const all = echoes(events);
     expect(all).toHaveLength(2);
     expect(all[1]?.approve).toBe(true);
@@ -100,13 +100,13 @@ describe('a permission response for a request the host no longer holds', () => {
     const req = events.find((e) => e.type === 'chat.permission_request') as unknown as {
       requestId: string;
     };
-    daemon.submitPermissionResponse({
+    daemon.permissions.respond({
       requestId: req.requestId,
       chatId,
       decision: 'deny',
       by: 'cancelled',
     });
-    daemon.submitPermissionResponse({ requestId: req.requestId, chatId, decision: 'approve' });
+    daemon.permissions.respond({ requestId: req.requestId, chatId, decision: 'approve' });
     const answers = lines.filter((l) => l['msg'] === 'permission answer received');
     expect(answers.map((l) => [l['decision'], l['by'], l['held']])).toEqual([
       ['deny', 'cancelled', true],

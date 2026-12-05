@@ -9,8 +9,8 @@
 // indefinitely while he was away from the host and nothing told him.
 //
 // Both cases — a tool approval and a question — arrive as the same thing. The
-// host's `requestPermission` routes `AskUserQuestion` through the very same
-// `canUseTool` gate as any other tool (chatRunner.ts § `requestPermission`),
+// host's `permissions.request` routes `AskUserQuestion` through the very same
+// `canUseTool` gate as any other tool (chatRunner.ts § `permissions.request`),
 // so one activity edge covers both; dd6f113 treats them as one for the same
 // reason when it unarchives a hidden job's chat.
 //
@@ -100,9 +100,9 @@ export class AwaitingPermissionNotifier {
    * notification can say WHAT is being asked.
    *
    * Correlating the two events is safe rather than fragile because the host
-   * emits them adjacently and synchronously: `handlePermissionEnvelope` does
+   * emits them adjacently and synchronously: `ChatPermissions.raise` does
    * `emit(request)` → `setActivity('awaiting-permission')` → `emitState()` with
-   * nothing in between, and `injectPermissionRequest` (the dev seam) does the
+   * nothing in between, and `permissions.inject` (the dev seam) does the
    * same. So the request is always already here when the edge arrives.
    */
   private readonly pendingAsk = new Map<string, PendingAsk>();
@@ -159,7 +159,7 @@ export class AwaitingPermissionNotifier {
     //
     // Repeats are common and none of them is a new question: the run loop
     // re-asserts `awaiting-permission` when a mock turn's iterator returns with
-    // a request still outstanding (chatRunner.ts, the `hasPendingPermission`
+    // a request still outstanding (chatRunner.ts, the `hasPending`
     // hold), and a reconnecting host replays held state. Requiring the
     // previous activity to be `running` also means a server restart that finds
     // a chat already parked does not re-ring a doorbell that already rang.
@@ -174,7 +174,7 @@ export class AwaitingPermissionNotifier {
     const chat = this.deps.chats.get(chatId);
     // NOTE the ordering this depends on. dd6f113 makes a chat that reaches
     // `awaiting-permission` unarchive itself, and it does so BEFORE emitting
-    // the state frame (`unarchiveForPermission` then `emitState`, and
+    // the state frame (`surfaceForPrompt` then `emitState`, and
     // `setArchived` does no awaiting) — so the frame that carries this edge
     // already says `active`, and this filter cannot swallow the very
     // notification that commit exists to make visible. If those two calls are

@@ -20,7 +20,11 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { QUESTION_EXPIRY_SECONDS_DEFAULT } from '@patch/wire';
-import { Daemon, APPROVAL_ANSWER_TIMEOUT_MS, APPROVAL_EXPIRED_MESSAGE } from '../src/chatRunner.js';
+import { Daemon } from '../src/chatRunner.js';
+import {
+  APPROVAL_ANSWER_TIMEOUT_MS,
+  APPROVAL_EXPIRED_MESSAGE,
+} from '../src/chat/permissionPolicy.js';
 
 /** The default question window in ms — the setting's default, not a constant. */
 const QUESTION_ANSWER_TIMEOUT_MS = QUESTION_EXPIRY_SECONDS_DEFAULT * 1000;
@@ -103,7 +107,7 @@ describe('an unanswered tool approval expires', () => {
       await vi.advanceTimersByTimeAsync(50);
       const req = permissionRequest(events);
 
-      daemon.submitPermissionResponse({ requestId: req.requestId, decision: 'approve' });
+      daemon.permissions.respond({ requestId: req.requestId, decision: 'approve' });
       await vi.advanceTimersByTimeAsync(50);
 
       // Well past the deadline, the approved call's result stands — the expiry

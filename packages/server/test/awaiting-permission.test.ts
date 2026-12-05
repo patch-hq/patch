@@ -107,7 +107,7 @@ describe('AwaitingPermissionNotifier', () => {
 
   /**
    * The host's real emit order for a block (chatRunner.ts
-   * `handlePermissionEnvelope`): the request frame, then the state frame.
+   * `ChatPermissions.raise`): the request frame, then the state frame.
    */
   function blockOn(
     chatId: string,

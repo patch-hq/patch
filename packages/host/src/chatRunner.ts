@@ -3,7 +3,6 @@ import {
   harnessOfSessionId,
   HARNESS_TRAITS,
   harnessTraitsForModel,
-  harnessModesInclude,
   type CredentialRejection,
 } from './harnesses.js';
 import {
@@ -66,8 +65,6 @@ import type {
   ChatToolResultEvent,
   ChatProviderContextEvent,
   ChatNoteEvent,
-  ChatPermissionRequestEvent,
-  ChatPermissionResponseEvent,
   ChatDelegateUpdateEvent,
   LimitNext,
   ChatSpawnedEvent,
@@ -83,7 +80,6 @@ import type {
   LogRecord,
   NativeRef,
   AdoptedChat,
-  PermissionDecisionBy,
   StoppedBy,
   TurnOutcome,
   TurnLimit,
@@ -91,16 +87,6 @@ import type {
   EffortLevel,
 } from '@patch/wire';
 
-import {
-  ChatStateMap,
-  chatStateFromMeta,
-  type ChatState,
-  type ChatMessageSnapshot,
-  type HookAdviceNote,
-  type ChatSubagentInfo,
-  type ChatLastError,
-  type SdkPermissionMode,
-} from './chatState.js';
 import { type MetaStore, ChatMeta, type UnreadableChat } from './meta.js';
 import {
   PermissionModeDowngradedError,
@@ -114,7 +100,17 @@ import {
 import { persistedUserContent, type SessionProbe } from './history.js';
 import { extractNotes, noteBlock, type NoteItem } from './notes.js';
 import { randomUUID } from 'node:crypto';
+import {
+  ChatStateMap,
+  chatStateFromMeta,
+  type ChatState,
+  type ChatMessageSnapshot,
+  type HookAdviceNote,
+  type ChatLastError,
+  type SdkPermissionMode,
+} from './chatState.js';
 import { ChatEvents, nativeDedupeKey, stoppedByField } from './chat/events.js';
+import { ChatPermissions } from './chat/permissions.js';
 import { PendingWork } from './chat/pendingWork.js';
 import { KeyedTimers } from './chat/keyedTimers.js';
 import { WakeScheduler, parseDelayMs, type WakeRecord } from './wake.js';
@@ -142,7 +138,6 @@ import {
 } from './watch.js';
 import type { WebBotAuthConfig } from './webBotAuth.js';
 import { BrowserManager, type AppBrowserLink } from './browser.js';
-import { persistPendingDecision, clearPendingDecision } from './pendingDecisions.js';
 import {
   buildGoalNote,
   buildGoalReminder,
@@ -175,10 +170,6 @@ import {
   resolvePermissionModeForModel,
   closestPermissionModeForModel,
   DEFAULT_GOAL_REFUSAL_LIMIT,
-  QUESTION_EXPIRY_SECONDS_DEFAULT,
-  DEFAULT_QUESTION_EXPIRED_PROMPT,
-  QUESTION_EXPIRY_SECONDS_MIN,
-  QUESTION_EXPIRY_SECONDS_MAX,
   SPECIAL_THREAD_IDS,
   type ManagerFinishedChat,
   type ManagerFinishedResultEvent,
@@ -186,7 +177,7 @@ import {
   agentDisabledToolIds,
 } from '@patch/wire';
 import { modelHasCapability, patchToolsOmittedFor, type ProviderCapability } from '@patch/wire';
-import { permissionModeChangeLine } from './permissionMode.js';
+import { ChatPermissionMode } from './permissionMode.js';
 import { isAccountExhausted, parseLimitResetsAt } from './accountFailover.js';
 import { isModelOutput, setLiveRunPermissionMode, TurnFailedError } from './sdkBackend.js';
 import type { LimitFacts } from './sdkBackend.js';
@@ -204,7 +195,6 @@ import {
 } from './chatAttachments.js';
 import { ChatFiles } from './chatFiles.js';
 import { DocEditor } from './docEditor.js';
-import { unifiedDiff } from './unifiedDiff.js';
 import { voicePrefixForSource } from './specialThreads.js';
 import {
   sweepAgentWorktrees,
@@ -1093,12 +1083,7 @@ const anchorOf = (recorded: number | undefined, drawn: number | undefined): numb
   recorded ?? drawn;
 
 export { OUT_OF_BAND_SEQ } from '@patch/wire';
-import {
-  HARNESS_PERMISSION_MODES,
-  OUT_OF_BAND_SEQ,
-  formatAgentReturn,
-  isGroupableToolCall,
-} from '@patch/wire';
+import { OUT_OF_BAND_SEQ, formatAgentReturn, isGroupableToolCall } from '@patch/wire';
 import { ChatLog, HistoryWriteError } from './chatLog.js';
 import { readTrack, readTrackRecords } from './readTrack.js';
 import { recordEntries, turnBoundaryOf } from './recordEntries.js';
@@ -1111,7 +1096,6 @@ import {
   loggedStoppedBy,
   outcomeOfEnd,
   statedEndOf,
-  type ReleaseCause,
   type StopActor,
 } from './turnControl.js';
 import { withLimitStall } from './limitStall.js';
@@ -1139,110 +1123,9 @@ const DELEGATE_IDLE_NOTICE_MS = 30 * 60_000;
 /** How often a live subagent's last-activity time is restated to its parent's surfaces. */
 const DELEGATE_ACTIVITY_REFRESH_MS = 15_000;
 
-/** The agent's built-in question tool (spec/02 § Questions are not approvals). */
-const ASK_USER_QUESTION = 'AskUserQuestion';
-
-/**
- * What the agent is told when a question expires. NOT a refusal.
- *
- * A FUNCTION of the window, not a constant, because the window is a per-host
- * setting (spec/02 § Questions are not approvals) — a fixed "after 30 minutes"
- * in the text would be a lie the moment the setting moved off its default, and
- * it is a lie told to the AGENT, which is the one reader with no other way to
- * find out what actually happened.
- */
-export function questionExpiredMessage(
-  seconds: number,
-  template: string = DEFAULT_QUESTION_EXPIRED_PROMPT,
-): string {
-  return template.replaceAll('{seconds}', String(seconds));
-}
-
-/**
- * How long an unanswered TOOL APPROVAL holds the turn open before it expires
- * (`armAnswerExpiry`).
- *
- * This used to be "forever", on the reasoning that an approval left waiting is
- * a turn paused on purpose. That holds for a chat someone is sitting in front
- * of and fails for every job fire: `bypassPermissions` does NOT stop the SDK
- * escalating its own safety checks through `canUseTool` (sdkBackend.ts
- * § onPermissionRequest), so an unattended worker can be handed an approval
- * card nobody will ever see. One was — an `app-update` worker built its
- * feature, committed it, then parked on an `rm -rf` cleanup and never pushed,
- * and nothing downstream noticed, because a wedged chat frees its queue slot
- * and looks idle rather than failed.
- *
- * Longer than a question's window: someone who IS there is likelier to want to
- * approve a tool call than to answer a question, so the benefit of the doubt is
- * worth more minutes. Short enough that a wedged job heals inside the 4-hourly
- * catchup pass that would otherwise have to notice it.
- */
-export const APPROVAL_ANSWER_TIMEOUT_MS = 60 * 60 * 1000;
-
-/**
- * What the agent is told when `auto` mode's classifier gave up on a Bash call
- * and handed it to a human (spec/02 § Permission mode). A refusal, immediately,
- * rather than a card in a chat nobody is watching.
- */
-export const AUTO_BASH_DENIED_MESSAGE =
-  'Not run: auto mode could not approve this Bash command and nobody is available to decide. It was denied, not approved. Do not retry the same call blind. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.';
-
-/**
- * The auto-mode denial with the classifier's own reason appended when the SDK
- * gave one, so the transcript shows why the call was refused, not only that it was.
- */
-export function autoBashDeniedMessage(reason?: string): string {
-  const r = reason?.trim();
-  return r ? `${AUTO_BASH_DENIED_MESSAGE}\n\nClassifier response: ${r}` : AUTO_BASH_DENIED_MESSAGE;
-}
-
 /** Appended to a `patch_agent` child's system prompt: its final reply already reaches the parent. */
 export const SUBAGENT_REPLY_INSTRUCTION =
   'Your final reply is delivered to the chat that started you automatically.';
-
-/** What a `patch_agent` child is told when it needs a decision: its parent makes those, not the user. */
-export const SUBAGENT_PERMISSION_DENIED_MESSAGE =
-  'Not run: you are a subagent and nobody is available to approve or answer this. It was denied, not approved. Do not retry the same call blind. Carry on without it where the work does not depend on it, and say plainly in your final reply what you needed and why, so your parent can decide.';
-
-/** What the agent is told when a tool approval expires. NOT a refusal. */
-export const APPROVAL_EXPIRED_MESSAGE =
-  'Not approved: the approval request timed out after 60 minutes without an answer. The user did not refuse — nobody saw it, and this chat may be unattended. Do not retry the same call blind. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.';
-
-/**
- * What the agent is told when a question is superseded by the user typing a
- * message instead of answering it (spec/02 § Questions are not approvals).
- * NOT a refusal, and not a timeout: the answer IS there, in the turn that runs
- * next, so the agent is pointed at it rather than left to guess.
- */
-export const QUESTION_SUPERSEDED_MESSAGE =
-  'No answer through this tool: the user replied with a message instead of picking an option. That message is the next user turn in this conversation — read it and take it as the answer. Do not assume any of the options you offered, and do not ask the same question again.';
-
-/**
- * What the agent is told when the user stops the turn while a permission
- * request is still on screen (spec/04 § Message queueing). NOT a refusal of the
- * specific call: the whole turn is being ended, and the tool just happened to
- * be what it was paused on.
- */
-export const PERMISSION_STOPPED_MESSAGE =
-  'Not approved: the user stopped this turn while the request was still outstanding. They did not refuse the call itself — the turn is over. Stop work here; do not retry it or start anything else.';
-
-/**
- * What the agent is told when the user presses Cancel on an `AskUserQuestion`
- * card directly, rather than superseding it with a message (`QUESTION_SUPERSEDED_MESSAGE`),
- * letting it expire (`questionExpiredMessage`), or stopping the whole turn
- * (`PERMISSION_STOPPED_MESSAGE`). Left unset, this deny falls through to
- * `sdkBackend.ts`'s generic `'Permission denied by user'`, which reads to the
- * agent as the user refusing the plan behind the question — so it stops
- * entirely, on a card that only meant "I'm not answering that". Dismissing a
- * question is not the same act as stopping a turn: the turn is still live, and
- * the agent should keep going on whatever it can decide for itself. It should
- * only come back and ask again — or stop — for the cases a question exists
- * for in the first place: an ambiguity it genuinely cannot resolve alone, or a
- * next step that is destructive, irreversible, costs money, or otherwise
- * reaches outside the chat into the real world.
- */
-export const QUESTION_CANCELLED_MESSAGE =
-  'No answer: the user cancelled this question without picking an option. This is not a refusal of your plan — they are declining to answer, not telling you to stop. Continue the turn and use your own judgement on anything you can decide yourself. Only stop and come back to them if what is next is genuinely something only they can resolve: an ambiguity you cannot settle any other way, or a step that is destructive, irreversible, spends money, or otherwise affects the real world.';
 
 /**
  * What a `chat.input` frame asks the runner to do. One place, so a message that
@@ -1571,8 +1454,6 @@ function buildGoalOutcomeMessage(outcome: 'met' | 'impossible', reason: string):
   return `[goal: ${outcome}]\n${reason}`;
 }
 
-const SETTLED_ECHO_CAP = 200;
-
 /** spec/14 § Tool runs — a chat's open run of groupable calls, and its live narration state. */
 interface ToolRunState {
   calls: Array<{
@@ -1644,78 +1525,6 @@ export class Daemon {
    * `persistPendingTurn` writes to meta.json while it runs.
    */
   private readonly runningTurn = new Map<string, PendingTurn>();
-  /**
-   * Group 20: in-flight permission requests keyed by `${chatId}:${requestId}`.
-   * Tracks the absolute file path the agent wants to edit and the user's
-   * approved-with-edits payload (when present). dirtyFilePaths() reads
-   * this for the file browser's ● dirty marker; permission_response
-   * resolves it.
-   */
-  private readonly pendingPermissions = new Map<
-    string,
-    {
-      chatId: string;
-      requestId: string;
-      tool: string;
-      absPath: string;
-      originalArgs: Record<string, unknown>;
-      /** Set once the surface emits `chat.permission_response`. */
-      response?: {
-        decision: 'approve' | 'deny' | 'approve_with_edits' | 'approve_with_session_allow';
-        editedNewString?: string;
-      };
-    }
-  >();
-  /**
-   * G2-d1: the full, still-unresolved `chat.permission_request` wire event per
-   * chat (keyed by `${chatId}:${requestId}`). A permission is recorded in the
-   * SDK transcript as a plain assistant `tool_use` block (Claude Code's shape),
-   * so the request itself is kept here until it is resolved: it decides whether
-   * the chat is paused on a decision, and it is re-sent with its current
-   * deadline when one changes, so every surface still renders the permission
-   * card. Covers EVERY permission tool (not just file edits, unlike
-   * `pendingPermissions` which is edit-specific). Cleared on resolution.
-   */
-  private readonly pendingPermissionEvents = new Map<string, ChatPermissionRequestEvent>();
-  /**
-   * The echo each recently settled request went out with, by requestId, so a
-   * surface redelivering an answer that already landed is told the same
-   * outcome again. Bounded; oldest out.
-   */
-  private readonly settledPermissionEchoes = new Map<string, WireEvent>();
-  /**
-   * Resolves the SDK's `canUseTool` callback (sdkBackend.ts) once the matching
-   * `chat.permission_response` arrives, keyed identically to
-   * `pendingPermissionEvents` (`${chatId}:${requestId}`). `onPermissionRequest`
-   * is wired for every turn regardless of effective permission mode, so a gate
-   * can be created here for ANY mode — including `auto` and
-   * `bypassPermissions`, which the SDK normally resolves itself without
-   * reaching here but can still escalate through this same path for a rare
-   * safety-check case (spec/02 § Permission mode).
-   */
-  private readonly permissionGates = new Map<
-    string,
-    {
-      resolve: (result: {
-        approve: boolean;
-        updatedInput?: Record<string, unknown>;
-        denyMessage?: string;
-        /** "Yes, allow all `tool` during this session" was picked — see `requestPermission`. */
-        sessionAllow?: boolean;
-      }) => void;
-      /** Cleared when the surface answers, so an answered question never expires. */
-      expiry?: NodeJS.Timeout;
-    }
-  >();
-  /**
-   * Which chat each surface last said it has open (`chat.focus_change`,
-   * forwarded from the server with `forSurfaceId` stamped on). `null` is a
-   * real value — "nothing open" — same as the wire event itself. Used only to
-   * tell a focus TRANSITION from a repeat, so a pending question's expiry can
-   * be given a fresh window on the edge that touches it (`resetQuestionExpiry`)
-   * without resetting on every navigation elsewhere in the app.
-   */
-  private readonly surfaceFocusChat = new Map<string, string | null>();
   /** Seen (chatId, localId) tuples for dedup. */
   private readonly seenLocalIds = new Map<string, Set<string>>();
   /** Seen spawn-request localIds → returned chatId, for spawn idempotency. */
@@ -1810,12 +1619,6 @@ export class Daemon {
   private readonly awaitingRecovery = new Set<string>();
   private deferredStartupWork: ChatMeta[] | undefined;
   /**
-   * Chats already told that their permission mode was degraded to fit their
-   * model, keyed by (chat, model, from, to) so a later model change announces
-   * again rather than staying quiet about a new degrade.
-   */
-  private readonly announcedModeDegrades = new Set<string>();
-  /**
    * Chats a title generation has already been kicked off for. Guards the
    * once-per-chat guarantee (spec/04 § Name): after the first successful turn
    * fires the summariser, later turns never regenerate — even if that first
@@ -1831,6 +1634,8 @@ export class Daemon {
   readonly voice: VoiceBridge;
   readonly stateEvent: StateEventBuilder;
   readonly hostFacts: HostFacts;
+  readonly permissions: ChatPermissions;
+  readonly permissionMode: ChatPermissionMode;
   /** Usage the harness reported for the running turn, for its `turn.end`. */
   private readonly turnUsage = new Map<string, Record<string, unknown>>();
   /** The fork each running turn opened, so its new session is recorded as one. */
@@ -1933,7 +1738,7 @@ export class Daemon {
       turnRunning: (chatId) => this.turnControl.isRunning(chatId),
       failTurn: (chatId) => this.turnControl.end(chatId, { cause: 'failed' }),
       onSubagentActivity: (chatId) => this.delegateLastActivity.set(chatId, this.opts.now()),
-      beforeLog: (event) => this.recordPermissionEcho(event),
+      beforeLog: (event) => this.permissions.noteEcho(event),
       afterSend: (event, { skipHistory, subagent }) => {
         if (!skipHistory) this.trackToolRun(event);
         if (subagent) return;
@@ -1947,9 +1752,38 @@ export class Daemon {
       metaStore: options.metaStore,
       events: this.events,
       now: () => this.opts.now(),
-      permissionRequests: (chatId) =>
-        [...this.pendingPermissionEvents.values()].filter((ev) => ev.chatId === chatId),
+      permissionRequests: (chatId) => this.permissions.requestsFor(chatId),
     });
+    this.permissions = new ChatPermissions({
+      events: this.events,
+      chatState: this.chatState,
+      turnControl: this.turnControl,
+      metaStore: options.metaStore,
+      logger: options.logger,
+      now: () => this.opts.now(),
+      emitState: (chatId) => this.emitState(chatId),
+      mode: (chatId) => this.permissionMode.of(chatId),
+      attended: (chatId) => this.isAttended(chatId),
+      surfaceForPrompt: (chatId) => this.surfaceForPrompt(chatId),
+      promptEnded: (chatId) => this.promptEnded(chatId),
+    });
+    this.permissionMode = new ChatPermissionMode(
+      {
+        chatState: this.chatState,
+        metaStore: options.metaStore,
+        events: this.events,
+        logger: options.logger,
+        now: () => this.opts.now(),
+        emitState: (chatId) => this.emitState(chatId),
+        requireState: (chatId) => {
+          const state = this.chatState.get(chatId);
+          if (!state) throw new ChatNotFoundError(chatId);
+          return state;
+        },
+        applyToRunningTurn: (chatId, mode) => setLiveRunPermissionMode(chatId, mode),
+      },
+      options.permissionModeDefault,
+    );
     // spec/01 § Chat record — a turn's start and end reach the server's record
     // the moment the log writes them, including the end a restart writes for a
     // turn its process left open.
@@ -2005,7 +1839,7 @@ export class Daemon {
       now: () => this.opts.now(),
       aggregateActivity: (chatId) => this.aggregateActivity(chatId),
       accountLabel: options.accountLabel,
-      permissionMode: (chatId) => this.chatPermissionMode(chatId),
+      permissionMode: (chatId) => this.permissionMode.of(chatId),
       runningDelegates: (chatId) => this.countRunningDelegates(chatId),
       sessionMessages: (chatId, meta) => this.sessionMessages(chatId, meta),
       snippet: makePreviewSnippet,
@@ -2027,7 +1861,7 @@ export class Daemon {
         events: this.events,
         logger: options.logger,
         requestPermission: (chatId, tool, args, description) =>
-          this.requestPermission(chatId, tool, args, description),
+          this.permissions.request(chatId, tool, args, description),
         blockers: this.turnControl,
         onWaitingChange: (chatId) => {
           if (this.chatState.get(chatId)) this.emitState(chatId);
@@ -2150,47 +1984,6 @@ export class Daemon {
   private limitBehaviour: LimitBehaviour = DEFAULT_LIMIT_BEHAVIOUR;
   /** Settings → Chats: which automatic AI jobs run at all (spec/02 § Automatic AI jobs). */
   private autoJobs: AutoJobSettings = { ...DEFAULT_AUTO_JOBS };
-
-  /**
-   * This host's question-expiry setting (spec/02 § Questions are not
-   * approvals). Set by `setQuestionExpiry`, read when a question request is
-   * armed. `enabled: false` means a question waits indefinitely — an APPROVAL
-   * is unaffected either way: it has its own fixed window, and the setting the
-   * user is offered is about questions.
-   */
-  private questionExpiry: { enabled: boolean; seconds: number; expiredPrompt: string } = {
-    enabled: true,
-    seconds: QUESTION_EXPIRY_SECONDS_DEFAULT,
-    expiredPrompt: DEFAULT_QUESTION_EXPIRED_PROMPT,
-  };
-
-  /**
-   * Set the question-expiry window. THROWS on a window outside the wire's
-   * bounds rather than clamping it: a clamp would leave the host running one
-   * number while Settings showed another, which is the silent disagreement
-   * spec/12 forbids.
-   */
-  setQuestionExpiry(next: { enabled?: boolean; seconds?: number; expiredPrompt?: string }): void {
-    if (next.seconds !== undefined) {
-      if (
-        !Number.isInteger(next.seconds) ||
-        next.seconds < QUESTION_EXPIRY_SECONDS_MIN ||
-        next.seconds > QUESTION_EXPIRY_SECONDS_MAX
-      ) {
-        throw new Error(
-          `question expiry must be a whole number of seconds between ${QUESTION_EXPIRY_SECONDS_MIN} and ${QUESTION_EXPIRY_SECONDS_MAX}, got ${next.seconds}`,
-        );
-      }
-      this.questionExpiry.seconds = next.seconds;
-    }
-    if (next.enabled !== undefined) this.questionExpiry.enabled = next.enabled;
-    if (next.expiredPrompt !== undefined) this.questionExpiry.expiredPrompt = next.expiredPrompt;
-  }
-
-  /** What this host currently holds, for `host.host`. */
-  questionExpirySetting(): { enabled: boolean; seconds: number } {
-    return { enabled: this.questionExpiry.enabled, seconds: this.questionExpiry.seconds };
-  }
 
   /** Toggle auto-resume and emit updated `host.host` if available. */
   /**
@@ -2716,7 +2509,7 @@ export class Daemon {
   private stampMissingPermissionMode(chatId: string): void {
     const state = this.chatState.get(chatId);
     if (!state || state.permissionMode !== undefined) return;
-    const mode = this.permissionModeDefault();
+    const mode = this.permissionMode.default();
     state.permissionMode = mode;
     this.opts.metaStore.update(chatId, (m) => ({ ...m, permissionMode: mode }));
     this.opts.logger.info(
@@ -3595,7 +3388,7 @@ export class Daemon {
     // decides its own), otherwise the host default in force right now. It is not
     // re-derived later: a chat created today under `auto` stays on `auto` when
     // the host default is raised tomorrow.
-    const permissionMode = req.permissionMode ?? this.permissionModeDefaultFor(model);
+    const permissionMode = req.permissionMode ?? this.permissionMode.defaultFor(model);
     const meta: ChatMeta = {
       chatId,
       folder,
@@ -8097,7 +7890,7 @@ export class Daemon {
       ...(mcpServer ? { mcpServer } : {}),
       ...(state.model !== undefined ? { model: state.model } : {}),
       ...(state.effort !== undefined ? { effort: state.effort } : {}),
-      permissionMode: this.chatPermissionMode(chatId),
+      permissionMode: this.permissionMode.of(chatId),
       disabledTools: this.effectiveDisabledTools(state.disabledTools),
       onReapRefused: (message: string) => this.announceReapRefused(chatId, message),
       onPermissionRequest: (req: {
@@ -8106,7 +7899,7 @@ export class Daemon {
         description?: string;
         decisionReason?: string;
       }) =>
-        this.requestPermission(
+        this.permissions.request(
           chatId,
           req.tool,
           req.args,
@@ -8186,7 +7979,7 @@ export class Daemon {
    * ring). Permission envelopes (the mock backend's non-blocking trigger, the
    * only path that yields one here — a blocking `canUseTool` request arrives
    * via `onPermissionRequest` above instead) route through the same
-   * `handlePermissionEnvelope` the active branch uses, branch-tagged.
+   * `permissions.raise` the active branch uses, branch-tagged.
    */
   private handleBranchEnvelope(
     chatId: string,
@@ -8197,7 +7990,7 @@ export class Daemon {
     sessionId: string | undefined,
   ): { sessionId?: string } {
     if (env.permission) {
-      this.handlePermissionEnvelope(chatId, env, undefined, branchId);
+      this.permissions.raise(chatId, env.permission, branchId);
       return { sessionId: env.sessionId };
     }
     // The provider's id rides on each entry, as on the active branch, so a
@@ -9199,7 +8992,7 @@ export class Daemon {
     state.turnOrigin = origin ?? 'user';
     if (state.turnOrigin === 'user') this.drainHadUserTurn.add(chatId);
     // A job/hook-fired turn has no one at the other end even though its
-    // origin is `user`; requestPermission denies auto-mode Bash escalations on
+    // origin is `user`; permissions.request denies auto-mode Bash escalations on
     // it instead of parking the turn on a card. Cleared if a person's message
     // is delivered into the turn (see below). A goal-fired turn is NOT here: a
     // goal is set by a person in a chat they are usually watching, so it is
@@ -9474,7 +9267,7 @@ export class Daemon {
     // it here makes the degrade patch's own decision, announced once in the chat
     // rather than discovered from the outside. The `init` check in sdkBackend
     // stays as the backstop for anything this table gets wrong.
-    const configuredMode = this.chatPermissionMode(chatId);
+    const configuredMode = this.permissionMode.of(chatId);
     const resolved =
       state.model === undefined || !harnessTraitsForModel(state.model).resolvesPermissionModeByModel
         ? { mode: configuredMode }
@@ -9489,9 +9282,9 @@ export class Daemon {
       isAnthropicApiKey(oauth.accessToken);
     const permissionMode: SdkPermissionMode = apiKeyBlocksAuto ? 'default' : resolved.mode;
     if (apiKeyBlocksAuto) {
-      this.announcePermissionModeDegrade(chatId, 'auto', 'default', state.model, 'apiKey');
+      this.permissionMode.announceDegrade(chatId, 'auto', 'default', state.model, 'apiKey');
     } else if (resolved.degradedFrom !== undefined) {
-      this.announcePermissionModeDegrade(
+      this.permissionMode.announceDegrade(
         chatId,
         resolved.degradedFrom,
         permissionMode,
@@ -9575,7 +9368,7 @@ export class Daemon {
         description?: string;
         decisionReason?: string;
       }) =>
-        this.requestPermission(
+        this.permissions.request(
           chatId,
           req.tool,
           req.args,
@@ -9735,8 +9528,8 @@ export class Daemon {
         // iterator until the user responds, so the loop wouldn't complete with
         // a pending request; the dev mock yields the permission envelope then
         // returns, so we must hold the state here.) The chat settles back to
-        // idle once `submitPermissionResponse` resolves the request.
-        if (this.hasPendingPermission(chatId)) {
+        // idle once `permissions.respond` resolves the request.
+        if (this.permissions.hasPending(chatId)) {
           this.chatState.setActivity(chatId, 'awaiting-permission');
           this.emitState(chatId);
           return true;
@@ -10590,7 +10383,7 @@ export class Daemon {
     // Every deferral is logged at warn level once per episode (not per 15 s
     // poll) with its reason; the poll re-checks until the blocker clears.
     const { watches, delegates, oneShotWake: wakes } = this.pending.describe(chatId);
-    const pendingPermission = this.hasPendingPermission(chatId);
+    const pendingPermission = this.permissions.hasPending(chatId);
     // A time check-in that has come due is not held back by running watches or
     // delegates: a watcher that never ends must not stop the goal being checked
     // for ever. A pending permission still defers — the user is the blocker.
@@ -11467,7 +11260,7 @@ export class Daemon {
     // type and rely on the field alone). Route it explicitly, regardless of
     // `type`, so the permission path is never silently skipped.
     if (env.permission) {
-      this.handlePermissionEnvelope(chatId, env);
+      this.permissions.raise(chatId, env.permission);
       return;
     }
 
@@ -11495,7 +11288,7 @@ export class Daemon {
     // envelope for this same init message still falls through the switch
     // below and no-ops there (it carries no content).
     if (env.permissionModeAutoDowngrade) {
-      this.recordAutomaticPermissionModeChange(chatId, env.permissionModeAutoDowngrade.effective);
+      this.permissionMode.automatic(chatId, env.permissionModeAutoDowngrade.effective);
     }
 
     // Anything REAL this turn produced — genuine model output or a tool call.
@@ -11640,11 +11433,11 @@ export class Daemon {
           // resolver `runQuery` uses to stamp a turn's mode — it's the one
           // that's always defined, falling back to the host default when the
           // chat has none of its own.
-          const configured = this.chatPermissionMode(chatId);
+          const configured = this.permissionMode.of(chatId);
           if (configured !== 'plan' && !this.planModeRestore.has(chatId)) {
             this.planModeRestore.set(chatId, configured);
           }
-          this.recordAutomaticPermissionModeChange(chatId, 'plan');
+          this.permissionMode.automatic(chatId, 'plan');
         }
         this.files.noteEditToolUse(
           chatId,
@@ -11710,7 +11503,7 @@ export class Daemon {
           const restore = this.planModeRestore.get(chatId);
           if (restore !== undefined) {
             this.planModeRestore.delete(chatId);
-            this.recordAutomaticPermissionModeChange(chatId, restore);
+            this.permissionMode.automatic(chatId, restore);
           }
         }
         return;
@@ -11786,418 +11579,38 @@ export class Daemon {
     }
   }
 
-  /**
-   * Translate a `permission` SDK envelope into a `chat.permission_request`
-   * wire event and flip the chat to `awaiting-permission`. Split out of
-   * `handleEnvelope` so the routing is explicit (a `permission` envelope is
-   * a first-class case, not a post-switch afterthought).
-   */
-  private handlePermissionEnvelope(
-    chatId: string,
-    env: SdkEnvelope,
-    expiry?: { at: number; windowMs: number },
-    /**
-     * Which branch this request belongs to (spec/04 § Branching —
-     * "permission … address a branch, not only the chat"). Defaults to the
-     * chat's active branch, which is every call site before this existed —
-     * so the active branch's own activity bookkeeping (`chatState.activity`)
-     * is untouched for them.
-     */
-    branchId?: string,
-  ): void {
-    if (env.permission) {
-      const resolvedBranchId = branchId ?? this.events.branchIdFor(chatId);
-      const isActiveBranch =
-        resolvedBranchId === (this.opts.metaStore.read(chatId)?.activeBranchId ?? resolvedBranchId);
-      const seq = this.events.nextSeq(chatId);
-      // Group 20: when the tool is a file edit, compute proposedDiff +
-      // remember the absolute file path so the file browser can mark it
-      // dirty. NO FALLBACK: if args are malformed the request still
-      // emits without proposedDiff and the surface falls through to the
-      // raw permission card.
-      const args =
-        env.permission.args && typeof env.permission.args === 'object'
-          ? (env.permission.args as Record<string, unknown>)
-          : {};
-      const editInfo: { filePath: string; proposedDiff: string } | null = computeEditInfo(
-        env.permission.tool,
-        args,
-      );
-      let proposedDiff: string | undefined;
-      if (editInfo) {
-        const state = this.chatState.get(chatId);
-        /* v8 ignore next -- defensive only: `bumpSeq(chatId)` above (which reads the same chatState map) already throws if this chat's state is missing, so this line can never observe `state` as undefined through the public API. */
-        const root = state?.folder ?? '';
-        const absPath = resolveAbsForChat(root, (editInfo as { filePath: string }).filePath);
-        this.pendingPermissions.set(`${chatId}:${env.permission.requestId}`, {
-          chatId,
-          requestId: env.permission.requestId,
-          tool: env.permission.tool,
-          absPath,
-          originalArgs: args,
-        });
-        proposedDiff = (editInfo as { proposedDiff: string }).proposedDiff;
-      }
-      const ev: ChatPermissionRequestEvent = {
-        type: 'chat.permission_request',
-        chatId,
-        requestId: env.permission.requestId,
-        request: {
-          tool: env.permission.tool,
-          args: env.permission.args,
-          ...(env.permission.description !== undefined
-            ? { description: env.permission.description }
-            : {}),
-          ...(proposedDiff !== undefined ? { proposedDiff } : {}),
-        },
-        seq,
-        // The deadline the host will act on, when one was armed (spec/02
-        // § Questions are not approvals). Stored on the event, so the replay
-        // below hands a reconnecting surface the SAME absolute instant rather
-        // than a fresh window starting from when it happened to reconnect.
-        ...(expiry !== undefined ? { expiry } : {}),
-        // Absent when this is the active branch's own request — the common
-        // case, and every call site before branches could run in parallel —
-        // so an older surface reads it exactly as it always has.
-        ...(isActiveBranch ? {} : { branchId: resolvedBranchId }),
-      };
-      // G2-d1: remember the full request so a surface reconnecting AFTER this
-      // turn (the permission lands in the transcript as a bare `tool_use`, which
-      // records as a `chat.tool_call` with no approve/deny) still gets the
-      // permission card while it is pending. Keyed like
-      // `pendingPermissions` so resolution clears both.
-      this.holdPermission(ev);
-      this.events.emit(ev);
-      // spec/04 § Branching — a side branch's own question does not flip the
-      // ACTIVE branch's activity (it may still be running fine); it only
-      // raises the chat's AGGREGATE status (`aggregateActivity`, read by
-      // `buildStateEvent`). Only the active branch's request still drives
-      // `chatState.activity` directly, exactly as before branches existed.
-      if (isActiveBranch) this.chatState.setActivity(chatId, 'awaiting-permission');
-      this.unarchiveForPermission(chatId);
-      this.emitState(chatId);
-      // spec/02 § Native subagent dispatch — AskUserQuestion arrives through
-      // this SAME path (it is just another `tool`), so a subagent's question
-      // is routed to its parent for free, with no separate case for it: the
-      // mirror below carries whatever `ev.request.tool` is.
-      const subagent = this.chatState.get(chatId)?.subagent;
-      if (subagent) this.mirrorPermissionRequestToParent(subagent, ev);
-    }
-  }
-
-  /**
-   * Surface a subagent's permission request (or AskUserQuestion — same path)
-   * on the PARENT's own transcript, labelled with the subagent's name, so the
-   * user answers it from the one chat they can see (spec/02 § Native
-   * subagent dispatch — "the request appears in the PARENT chat's permission
-   * card"). The REAL gate stays keyed to the subagent's own chatId — nothing
-   * here changes it — `submitPermissionResponse` resolves by `requestId`
-   * alone, globally, so answering this mirrored copy resolves the real one.
-   *
-   * KNOWN LIMITATION: this leans on the existing `awaiting-permission`
-   * activity to get the card's prominence and badge for free, so it is
-   * stamped on the PARENT too. If the parent's own turn is still running when
-   * this fires and settles before the question is answered, that settle
-   * overwrites it — a narrow interleaving (most subagents are only started
-   * once the parent itself has gone idle).
-   */
-  private mirrorPermissionRequestToParent(
-    subagent: ChatSubagentInfo,
-    ev: ChatPermissionRequestEvent,
-  ): void {
-    const parentChatId = subagent.parentChatId;
-    if (!this.chatState.has(parentChatId)) {
-      const meta = this.opts.metaStore.read(parentChatId);
-      if (!meta) return;
-      this.chatState.hydrate([meta]);
-    }
-    const mirrored: ChatPermissionRequestEvent = {
-      ...ev,
-      chatId: parentChatId,
-      seq: this.events.nextSeq(parentChatId),
-      request: {
-        ...ev.request,
-        description: `(from subagent "${subagent.label}") ${ev.request.description ?? ev.request.tool}`,
-      },
-    };
-    this.events.emit(mirrored);
-    this.chatState.setActivity(parentChatId, 'awaiting-permission');
-    this.unarchiveForPermission(parentChatId);
-    this.emitState(parentChatId);
-    this.emitDelegateUpdate(parentChatId, ev.chatId, subagent.label, 'awaiting-permission');
-  }
-
-  /** The other half of the mirror above — echo the resolution + restore the
-   *  parent's activity. Called from both `submitPermissionResponse` branches. */
-  private mirrorPermissionResponseToParent(
-    realChatId: string,
-    requestId: string,
-    approve: boolean,
-    decision: 'approve' | 'deny' | 'approve_with_edits' | 'approve_with_session_allow',
-  ): void {
-    const subagent = this.chatState.get(realChatId)?.subagent;
-    if (!subagent) return;
-    const parentChatId = subagent.parentChatId;
-    if (!this.chatState.has(parentChatId)) return;
-    const ev: ChatPermissionResponseEvent = {
-      type: 'chat.permission_response',
-      chatId: parentChatId,
-      requestId,
-      approve,
-      decision,
-    };
-    this.events.emit(ev);
-    const parentRunning = this.turnControl.isRunning(parentChatId);
-    this.chatState.setActivity(parentChatId, parentRunning ? 'running' : 'idle');
-    this.emitState(parentChatId);
-    this.emitDelegateUpdate(parentChatId, realChatId, subagent.label, 'running');
-  }
-
-  /**
-   * A chat that has just blocked on the user comes out of Archived (spec/04
-   * § Lifecycle, spec/08 ## Action).
-   *
-   * The case this exists for is a `hidden` job fire: the action spawns it
-   * straight into Archived because its runs are ordinarily noise, and then one
-   * of them asks a question. Archived means off the active list, so the
-   * permission card would be posted somewhere nobody has a reason to look and
-   * the turn would wait until it expired.
-   *
-   * Lives here rather than at the two call sites because `requestPermission`
-   * (the blocking `canUseTool` gate, which is also how `AskUserQuestion`
-   * arrives) routes through this same method — so one rule covers a permission
-   * decision and a question both. Host-side rather than server-side because
-   * the un-archive has to persist to `meta.json` and reach surfaces as an
-   * ordinary `chat.state`, which is exactly what `setArchived` already does.
-   *
-   * One-way: nothing re-archives the chat when the request is answered. It
-   * surfaced because it needed the user, and from then on it stays where any
-   * other chat would until someone archives it by hand.
-   */
-  /** A chat that notified the user comes into the list, one-way (spec/04 § Current status). */
+  /** A chat that needs the user comes into the list, one-way (spec/04 § Lifecycle, § Current status). */
   unarchiveForNotify(chatId: string): void {
-    this.unarchiveForPermission(chatId, false, false);
+    if (this.chatState.get(chatId)?.status !== 'archived') return;
+    void this.setArchived(chatId, false).catch((err: unknown) =>
+      this.events.backgroundFailure(chatId, 'failed to unarchive a chat that needs the user', err),
+    );
   }
 
-  private unarchiveForPermission(chatId: string, expires = true, unhide = true): void {
-    const state = this.chatState.get(chatId);
-    if (!state) return;
-    // `setArchived(false)` and `setHidden` are declared async but do no
-    // awaiting on these paths, so the state and meta writes have both landed by
-    // the time this returns — the `chat.state` the caller emits next already
-    // carries them.
-    if (state.status === 'archived') {
-      void this.setArchived(chatId, false).catch((err: unknown) =>
-        this.events.backgroundFailure(
-          chatId,
-          'failed to unarchive a chat that is awaiting permission',
-          err,
-        ),
-      );
-    }
-    // A hidden run that blocks on the user comes into the list (spec/04 §
-    // Hidden) — the case `startHidden` jobs need, since nobody looks in Hidden
-    // for a question.
-    if (unhide && state.hidden) {
-      void this.setHidden(chatId, false).catch((err: unknown) =>
-        this.events.backgroundFailure(
-          chatId,
-          'failed to unhide a chat that is awaiting permission',
-          err,
-        ),
-      );
-      if (expires) this.rehideOnExpiry.add(chatId);
-    }
-  }
-
-  /** Chats whose running turn was fired by a job/hook/goal and has had no person's message since. */
-  private readonly unattendedTurns = new Set<string>();
-
-  /** Chats whose running turn is the host's goal follow-up (machine origin, but a person's chat). */
-  private readonly goalTurns = new Set<string>();
-
-  /**
-   * Bridges the SDK backend's `onPermissionRequest` (sdkBackend.ts
-   * `SdkRunOptions`) — which the real SDK's `canUseTool` and the mock's
-   * `[[bash-permission]]` trigger both await directly, blocking the tool call
-   * — to the existing `chat.permission_request`/`chat.permission_response`
-   * wire round-trip. Reuses `handlePermissionEnvelope` to emit the request and
-   * populate `pendingPermissionEvents` exactly as the envelope-stream path
-   * does, so replay-on-reconnect (G2-d1) covers this path too. The returned
-   * promise resolves in `submitPermissionResponse` once the surface answers.
-   */
-  private requestPermission(
-    chatId: string,
-    tool: string,
-    args: Record<string, unknown>,
-    description: string | undefined,
-    /** Which branch this turn is running on (spec/04 § Branching). Defaults to the active branch. */
-    branchId?: string,
-    /** The classifier's stated reason, when the SDK gave one (shown in the denial). */
-    decisionReason?: string,
-  ): Promise<{
-    approve: boolean;
-    updatedInput?: Record<string, unknown>;
-    denyMessage?: string;
-    sessionAllow?: boolean;
-  }> {
-    // A `patch_agent` child is managed by its parent, never by the user: a card
-    // for it would sit unseen on a chat nobody can open. Deny at once and tell
-    // the child to hand the need up in its reply, where the parent reads it.
-    if (this.chatState.get(chatId)?.subagent) {
-      this.opts.logger.warn({ chatId, tool }, 'subagent permission request denied, not raised');
-      return Promise.resolve({ approve: false, denyMessage: SUBAGENT_PERMISSION_DENIED_MESSAGE });
-    }
-    // spec/02 § Permission mode: under `auto` a call the classifier will not
-    // approve is DENIED, never put to a human. The SDK sometimes hands a Bash
-    // call to `canUseTool` anyway when its classifier gives up, and that card
-    // stalled unattended job chats ("Permission needed: Bash", waiting on you)
-    // for the full approval window. Other tools (sensitive-file safety checks,
-    // questions, plan exit) are deliberate human decisions and still ask.
-    // A turn the user started themselves (`turnOrigin` 'user') has someone at
-    // the other end who can answer, so the call goes to them as a card: refusing
-    // it is what made advance approvals ("yes, delete those") get ignored. Only
-    // machine-origin turns (jobs, triggers, self-wakes) are denied outright.
-    const modeAtRequest = this.chatPermissionMode(chatId);
+  /** Someone is at the other end of the chat who can answer a card: a person's turn, or a goal follow-up in a chat they can see. */
+  private isAttended(chatId: string): boolean {
     const cs = this.chatState.get(chatId);
     const goalWatched = this.goalTurns.has(chatId) && cs?.hidden !== true;
-    const attended =
-      (cs?.turnOrigin !== 'machine' || goalWatched) && !this.unattendedTurns.has(chatId);
-    if (tool === 'Bash' && modeAtRequest === 'auto' && !attended) {
-      this.opts.logger.warn({ chatId, tool }, 'auto mode escalated Bash; denied without asking');
-      return Promise.resolve({
-        approve: false,
-        denyMessage: autoBashDeniedMessage(decisionReason),
-      });
-    }
-    // Diagnostic only (no behaviour change): the guard above is meant to catch
-    // EVERY Bash escalation under `auto` before a human is ever asked — if
-    // this fires for `tool === 'Bash'`, the guard missed one, and `mode` here
-    // says why (a silent mode substitution the chat hasn't been told about,
-    // e.g. `permissionModeMismatch` below not catching a resumed session).
-    if (tool === 'Bash') {
-      this.opts.logger.warn(
-        {
-          chatId,
-          tool,
-          mode: modeAtRequest,
-          decisionReason,
-          description,
-          command: args['command'],
-        },
-        'Bash escalated to a human permission ask',
-      );
-    }
-    // The SDK's own reason for escalating (a safety check, not the mode) is the
-    // only explanation for a card nobody expected, e.g. under `bypassPermissions`;
-    // show it rather than a bare "Permission needed: Bash".
-    if (description === undefined && decisionReason) description = decisionReason;
-    const requestId = randomUUID();
-    // Register the gate BEFORE announcing the request, not after.
-    //
-    // `submitPermissionResponse` unblocks the SDK by looking this entry up, so
-    // emitting first leaves a window in which the request is public but
-    // unanswerable: a responder that replies synchronously finds no gate,
-    // resolves nothing, and `canUseTool` waits forever. A remote surface never
-    // loses that race — the round trip through the server guarantees it — which
-    // is why this held up in production while hanging instantly for anything
-    // in-process. The promise executor runs synchronously, so building it first
-    // closes the window entirely.
-    const gated = new Promise<{
-      sessionAllow?: boolean;
-      approve: boolean;
-      updatedInput?: Record<string, unknown>;
-      denyMessage?: string;
-    }>((resolve) => {
-      this.permissionGates.set(`${chatId}:${requestId}`, { resolve });
-    });
-    // Durable half of the fix (pendingDecisions.ts): the gate above cannot
-    // survive a restart, but the FACT that this chat asked something can. If
-    // the host dies while this is outstanding, resumeInterruptedTurns reads
-    // this back and tells the resumed agent what it had asked instead of
-    // nothing.
-    persistPendingDecision(dirname(this.opts.metaStore.pathFor(chatId)), {
-      requestId,
-      tool,
-      args,
-      ...(description !== undefined ? { description } : {}),
-      createdAt: this.opts.now(),
-    });
-    // Worked out BEFORE the request is announced, because the surfaces are
-    // told the deadline in the same frame that asks the question — arming
-    // first and emitting after would be two sources for one instant.
-    const plan = this.answerExpiryPlan(tool);
-    this.handlePermissionEnvelope(
-      chatId,
-      {
-        permission: {
-          requestId,
-          tool,
-          args,
-          ...(description !== undefined ? { description } : {}),
-        },
-      } as SdkEnvelope,
-      plan ? { at: this.opts.now() + plan.timeoutMs, windowMs: plan.timeoutMs } : undefined,
-      branchId,
+    return (cs?.turnOrigin !== 'machine' || goalWatched) && !this.unattendedTurns.has(chatId);
+  }
+
+  /** A request is about to wait on the user: out of Archived and Hidden, and back to Hidden if it runs out unseen. */
+  private surfaceForPrompt(chatId: string): void {
+    this.unarchiveForNotify(chatId);
+    if (!this.chatState.get(chatId)?.hidden) return;
+    void this.setHidden(chatId, false).catch((err: unknown) =>
+      this.events.backgroundFailure(
+        chatId,
+        'failed to unhide a chat that is awaiting permission',
+        err,
+      ),
     );
-    if (plan) this.armAnswerExpiry(chatId, requestId, tool, plan);
-    // Asked while the user is already in the chat: hold the clock at full.
-    if (plan && tool === ASK_USER_QUESTION && this.isChatFocused(chatId))
-      this.resetQuestionExpiry(chatId);
-    return gated;
+    this.rehideOnExpiry.add(chatId);
   }
 
-  /**
-   * Expire an unanswered permission request instead of holding the turn open
-   * forever (User: "ask user question should have a timeout instead of just
-   * waiting forever").
-   *
-   * Every request is armed, questions and tool approvals alike, because BOTH
-   * park the chat in `awaiting-permission` and neither state ever reaches
-   * `idle` on its own. A question is the one permission the user cannot simply
-   * leave — the turn cannot proceed without it — and an approval raised in a
-   * chat nobody is watching is no different in effect: see
-   * `APPROVAL_ANSWER_TIMEOUT_MS` for the job fire that proved it. They differ
-   * only in how many minutes of benefit of the doubt they get.
-   *
-   * It expires as a DENY on the wire, because deny is what the existing
-   * `chat.permission_response` frame can say and inventing an enum value would
-   * be dropped by every surface that has not caught up (spec/03 § Answering
-   * with content). The AGENT is told the truth via `denyMessage`, so it re-asks
-   * or reports the skip rather than acting on a decision the user never made.
-   */
-  private armAnswerExpiry(
-    chatId: string,
-    requestId: string,
-    tool: string,
-    plan: { timeoutMs: number; denyMessage: string },
-  ): void {
-    const gate = this.permissionGates.get(`${chatId}:${requestId}`);
-    if (!gate) return;
-    const { timeoutMs, denyMessage } = plan;
-    gate.expiry = setTimeout(() => {
-      // Still pending? `submitPermissionResponse` clears the timer when the
-      // surface answers, so reaching here means nobody did.
-      if (!this.permissionGates.has(`${chatId}:${requestId}`)) return;
-      this.opts.logger.warn({ chatId, requestId, tool }, 'permission request expired unanswered');
-      this.submitPermissionResponse({ requestId, decision: 'deny', denyMessage, by: 'expiry' });
-      this.rehideIfExpiredUnseen(chatId);
-    }, timeoutMs);
-    // A pending request must never hold the process open on its own.
-    gate.expiry.unref?.();
-  }
-
-  /**
-   * A permission prompt un-hid `chatId` and then ran out unanswered: nobody
-   * looked, so the chat returns to Hidden rather than sitting in the list
-   * with nothing to answer (spec/04 § Hidden). Not while another request on
-   * the chat is still waiting.
-   */
-  private rehideIfExpiredUnseen(chatId: string): void {
+  /** The prompt that took the chat out of Hidden was answered or ran out, and nothing else is waiting. */
+  private promptEnded(chatId: string): void {
     if (!this.rehideOnExpiry.has(chatId)) return;
-    for (const k of this.pendingPermissionEvents.keys()) {
-      if (k.startsWith(`${chatId}:`)) return;
-    }
     const state = this.chatState.get(chatId);
     if (!state || state.hidden || state.status !== 'active') {
       this.rehideOnExpiry.delete(chatId);
@@ -12208,589 +11621,11 @@ export class Daemon {
     );
   }
 
-  /**
-   * How long this request gets, and what the agent is told when it runs out —
-   * or `null` for a request that does not expire at all.
-   *
-   * The ONE place the two windows are chosen, so the deadline put on the wire
-   * and the timer actually armed can never disagree. `null` happens only for a
-   * question on a host with expiry turned off; an approval's window is fixed
-   * and not part of the setting, because turning off the thing that unwedges
-   * unattended jobs is not something the question control should quietly do.
-   */
-  private answerExpiryPlan(tool: string): { timeoutMs: number; denyMessage: string } | null {
-    if (tool !== ASK_USER_QUESTION) {
-      return { timeoutMs: APPROVAL_ANSWER_TIMEOUT_MS, denyMessage: APPROVAL_EXPIRED_MESSAGE };
-    }
-    if (!this.questionExpiry.enabled) return null;
-    const seconds = this.questionExpiry.seconds;
-    return {
-      timeoutMs: seconds * 1000,
-      denyMessage: questionExpiredMessage(seconds, this.questionExpiry.expiredPrompt),
-    };
-  }
+  /** Chats whose running turn was fired by a job/hook/goal and has had no person's message since. */
+  private readonly unattendedTurns = new Set<string>();
 
-  /**
-   * Give a still-outstanding QUESTION on `chatId` a fresh full window,
-   * because a `chat.focus_change` just touched it (`noteChatFocus`, spec/02
-   * § Questions are not approvals). The window re-armed is the one the
-   * question was originally ASKED with, not whatever `questionExpiry`
-   * currently reads — a setting change mid-flight must not retroactively
-   * shrink or stretch a question already in play. A no-op for an ordinary
-   * tool approval (only a question resets this way), for a request that
-   * carries no deadline at all (expiry off when it was asked), or when
-   * nothing is pending on this chat.
-   */
-  private resetQuestionExpiry(chatId: string): void {
-    let found: [string, ChatPermissionRequestEvent] | undefined;
-    for (const entry of this.pendingPermissionEvents) {
-      if (entry[1].chatId === chatId && entry[1].request.tool === ASK_USER_QUESTION) {
-        found = entry;
-        break;
-      }
-    }
-    if (!found) return;
-    const [key, ev] = found;
-    if (ev.expiry === undefined) return;
-    const gate = this.permissionGates.get(key);
-    if (!gate) return;
-    if (gate.expiry) clearTimeout(gate.expiry);
-    const windowMs = ev.expiry.windowMs;
-    // While any surface has this chat open the clock is held at a full window
-    // (no timer armed); it starts running again once the last one leaves.
-    const paused = this.isChatFocused(chatId);
-    const expiry = paused
-      ? { at: this.opts.now() + windowMs, windowMs, paused: true }
-      : { at: this.opts.now() + windowMs, windowMs };
-    const denyMessage = questionExpiredMessage(windowMs / 1000, this.questionExpiry.expiredPrompt);
-    // Kept as the pending request, so it must carry the SAME deadline the live
-    // update below announces, not the stale one from when the question was asked.
-    this.pendingPermissionEvents.set(key, { ...ev, expiry });
-    gate.expiry = undefined;
-    if (!paused)
-      gate.expiry = setTimeout(() => {
-        // Still pending? `submitPermissionResponse` clears the timer when the
-        // surface answers, so reaching here means nobody did.
-        if (!this.permissionGates.has(key)) return;
-        this.opts.logger.warn(
-          { chatId, requestId: ev.requestId, tool: ASK_USER_QUESTION },
-          'permission request expired unanswered',
-        );
-        this.submitPermissionResponse({
-          requestId: ev.requestId,
-          decision: 'deny',
-          denyMessage,
-          by: 'expiry',
-        });
-        this.rehideIfExpiredUnseen(chatId);
-      }, windowMs);
-    // A pending request must never hold the process open on its own.
-    gate.expiry?.unref?.();
-    this.events.emit({
-      type: 'chat.permission_expiry_update',
-      chatId,
-      requestId: ev.requestId,
-      expiry,
-      seq: this.events.nextSeq(chatId),
-    });
-  }
-
-  /**
-   * The user is typing into / picking from the open question card on `chatId`
-   * (`chat.question_activity`). Gives the pending question a fresh window so a
-   * long free-text answer cannot outlast the countdown mid-typing.
-   */
-  private isChatFocused(chatId: string): boolean {
-    for (const focused of this.surfaceFocusChat.values()) if (focused === chatId) return true;
-    return false;
-  }
-
-  noteQuestionActivity(chatId: string): void {
-    this.resetQuestionExpiry(chatId);
-  }
-
-  /**
-   * A surface named which chat it has open (`chat.focus_change`, forwarded by
-   * the server with `forSurfaceId` stamped on — spec/03). Resets a pending
-   * question's countdown on every edge that touches THIS chat, gained or
-   * lost, so the clock is never quietly running through the moment the user
-   * starts looking at the question or the moment right after he stops
-   * (`resetQuestionExpiry`, spec/02 § Questions are not approvals). A repeat
-   * of the same value — a heartbeat, a replayed frame — is not an edge and
-   * does nothing.
-   */
-  noteChatFocus(surfaceId: string, chatId: string | null): void {
-    const previous = this.surfaceFocusChat.get(surfaceId) ?? null;
-    this.surfaceFocusChat.set(surfaceId, chatId);
-    if (previous === chatId) return;
-    if (previous !== null) this.resetQuestionExpiry(previous);
-    if (chatId !== null) this.resetQuestionExpiry(chatId);
-  }
-
-  /**
-   * An outstanding approval or question is something the running turn is parked
-   * on: it is held here, and registered with the turn control, which releases it
-   * when the turn ends or a message answers it. Keyed `${chatId}:${requestId}`.
-   */
-  private holdPermission(ev: ChatPermissionRequestEvent): void {
-    const key = `${ev.chatId}:${ev.requestId}`;
-    this.pendingPermissionEvents.set(key, ev);
-    const question = ev.request.tool === ASK_USER_QUESTION;
-    this.turnControl.register(ev.chatId, {
-      id: ev.requestId,
-      kind: question ? 'question' : 'permission',
-      outlivesTurn: true,
-      // A message is the answer to a question (spec/02 § Questions are not
-      // approvals); an ordinary approval is a turn paused on purpose, which
-      // typing must never decide.
-      ...(question ? { message: 'answers' as const } : {}),
-      // Absent for the active branch's own request, like the event's.
-      ...(ev.branchId !== undefined ? { branchId: ev.branchId } : {}),
-      release: (cause) => this.releasePermission(ev.chatId, ev.requestId, cause),
-    });
-  }
-
-  private dropPermission(key: string): void {
-    const ev = this.pendingPermissionEvents.get(key);
-    this.pendingPermissionEvents.delete(key);
-    if (ev) this.turnControl.unregister(ev.chatId, ev.requestId);
-  }
-
-  /**
-   * Settle an outstanding request as a deny, as the turn control asks. Routed
-   * through `submitPermissionResponse` so the cancellation is a first-class
-   * outcome and not a silent one: it emits `chat.permission_response`, which
-   * flips the card on every surface to `Cancelled`, clears the replay record so a
-   * reconnect does not re-raise it, and settles the chat's activity.
-   * `denyMessage` tells the AGENT which of the happenings it was, since `deny`
-   * on the wire cannot: a message superseded a question, or the turn was stopped.
-   */
-  private releasePermission(chatId: string, requestId: string, cause: ReleaseCause): void {
-    this.opts.logger.info(
-      { chatId, requestId, cause },
-      cause === 'message'
-        ? 'cancelling a pending question: the user sent a message instead'
-        : 'cancelling an outstanding permission request: the turn ended',
-    );
-    this.submitPermissionResponse({
-      requestId,
-      decision: 'deny',
-      denyMessage: cause === 'message' ? QUESTION_SUPERSEDED_MESSAGE : PERMISSION_STOPPED_MESSAGE,
-      by: 'cancelled',
-    });
-  }
-
-  /**
-   * Group 20 fix #3: surfaces (web/desktop/mobile) emit
-   * `chat.permission_response` to either approve, deny, or approve with
-   * edits. Beyond echoing the resolution and settling chat activity, this
-   * resolves the matching `permissionGates` entry (if one exists — only
-   * blocking modes create one, see `requestPermission`), which is what
-   * actually unblocks the SDK's `canUseTool` callback (sdkBackend.ts) and
-   * lets the tool call proceed or fail with a deny message.
-   */
-  submitPermissionResponse(ev: {
-    requestId: string;
-    /**
-     * The chat the surface says the request belongs to. Only used to address
-     * the echo for a request this host no longer holds.
-     */
-    chatId?: string;
-    decision: 'approve' | 'deny' | 'approve_with_edits' | 'approve_with_session_allow';
-    editedNewString?: string;
-    /**
-     * Daemon-internal only — never off the wire. Set by `armQuestionExpiry` so
-     * the agent is told the question expired rather than that it was refused.
-     */
-    denyMessage?: string;
-    /** Off the wire (`reason`): the user's own words on a `deny`, told to the agent. */
-    userReason?: string;
-    /** Daemon-internal only: who decided, for the history log. Absent → the user. */
-    by?: PermissionDecisionBy;
-  }): void {
-    // One line per answer, in arrival order, so a card that shows an approval
-    // the tool never saw can be traced: approve (by user) → sweep (by
-    // cancelled/expiry) → redelivered approve, each with whether the request
-    // was still held when it landed.
-    this.opts.logger.info(
-      {
-        requestId: ev.requestId,
-        chatId: ev.chatId,
-        decision: ev.decision,
-        by: ev.by ?? 'user',
-        held: [...this.pendingPermissionEvents.keys()].some((k) => k.endsWith(`:${ev.requestId}`)),
-        settledAs: this.settledPermissionEchoes.get(ev.requestId)
-          ? (this.settledPermissionEchoes.get(ev.requestId) as { decision?: string }).decision
-          : undefined,
-      },
-      'permission answer received',
-    );
-    // A person answering completes the action that took the chat out of
-    // Hidden: once the request is settled (and no other is waiting) it goes
-    // back to Hidden (spec/04 § Hidden).
-    if (ev.by === undefined) {
-      for (const k of this.pendingPermissionEvents.keys()) {
-        if (k.endsWith(`:${ev.requestId}`)) {
-          const answeredChat = k.slice(0, -(ev.requestId.length + 1));
-          if (this.rehideOnExpiry.has(answeredChat)) {
-            setImmediate(() => this.rehideIfExpiredUnseen(answeredChat));
-          }
-        }
-      }
-    }
-    // Find the pending request — keyed by requestId across all chats.
-    let key: string | undefined;
-    for (const k of this.pendingPermissions.keys()) {
-      if (k.endsWith(`:${ev.requestId}`)) {
-        key = k;
-        break;
-      }
-    }
-    if (!key) {
-      // G2-d1: a non-edit permission is NOT tracked in `pendingPermissions`
-      // (that map is edit-specific for the dirty-file marker), but it IS in
-      // `pendingPermissionEvents`. Resolve from there so the chat settles and a
-      // later reconnect doesn't re-surface the card.
-      let evtKey: string | undefined;
-      for (const k of this.pendingPermissionEvents.keys()) {
-        if (k.endsWith(`:${ev.requestId}`)) {
-          evtKey = k;
-          break;
-        }
-      }
-      if (evtKey) {
-        const pendingEv = this.pendingPermissionEvents.get(evtKey)!;
-        const pendingChatId = pendingEv.chatId;
-        this.dropPermission(evtKey);
-        clearPendingDecision(dirname(this.opts.metaStore.pathFor(pendingChatId)), ev.requestId);
-        // A NON-edit tool's `approve_with_edits` payload has to reach
-        // `updatedInput` from HERE — this branch is the only one it takes, and
-        // resolving the gate with a bare `{approve}` is what silently dropped
-        // `AskUserQuestion`'s answers (spec/02 § Questions are not approvals).
-        // A payload the tool can't take denies the call and reports why; it is
-        // never downgraded to a plain approval.
-        let updatedInput: Record<string, unknown> | undefined;
-        let editError: PermissionEditInvalidError | undefined;
-        if (ev.decision === 'approve_with_edits' && typeof ev.editedNewString === 'string') {
-          const originalArgs =
-            pendingEv.request.args && typeof pendingEv.request.args === 'object'
-              ? (pendingEv.request.args as Record<string, unknown>)
-              : {};
-          try {
-            updatedInput = updatedInputForPermissionEdit(
-              pendingEv.request.tool,
-              originalArgs,
-              ev.editedNewString,
-            );
-          } catch (err) {
-            /* v8 ignore next -- defensive only: `updatedInputForPermissionEdit` throws nothing but PermissionEditInvalidError, so the rethrow arm is unreachable through the public API. */
-            if (!(err instanceof PermissionEditInvalidError)) throw err;
-            editError = err;
-          }
-        }
-        const approve =
-          editError === undefined &&
-          (ev.decision === 'approve' ||
-            ev.decision === 'approve_with_edits' ||
-            ev.decision === 'approve_with_session_allow');
-        // A bare Cancel click on a question card carries no `denyMessage` of
-        // its own (it isn't the superseded, expiry or stop path, each of which
-        // sets one) — default it here rather than let it fall through to
-        // sdkBackend.ts's generic 'Permission denied by user', which reads to
-        // the agent as a refusal of its whole plan rather than a decline to
-        // answer this one question. Gated on `decision === 'deny'` specifically
-        // (not just `!approve`), so an unusable `approve_with_edits` answer
-        // (editError above) keeps its own `invalid_frame` account instead of
-        // being relabelled a plain cancel.
-        const denyMessage =
-          ev.denyMessage ??
-          (ev.decision === 'deny' && ev.userReason !== undefined
-            ? `The user denied this and said: ${ev.userReason}`
-            : undefined) ??
-          (ev.decision === 'deny' && pendingEv.request.tool === ASK_USER_QUESTION
-            ? QUESTION_CANCELLED_MESSAGE
-            : undefined);
-        this.logPermissionDecision(
-          pendingChatId,
-          ev.requestId,
-          editError ? 'deny' : ev.decision,
-          ev.by,
-          updatedInput,
-        );
-        // Unblock the SDK's canUseTool callback, if this request came through
-        // the blocking gate (requestPermission) rather than the dev mock's
-        // non-blocking `[[permission]]` trigger, which never creates one.
-        const gate = this.permissionGates.get(`${pendingChatId}:${ev.requestId}`);
-        if (gate) {
-          this.permissionGates.delete(`${pendingChatId}:${ev.requestId}`);
-          if (gate.expiry) clearTimeout(gate.expiry);
-          gate.resolve({
-            // spec/15 § Chat detail, option 2 — "allow all <tool> during this
-            // session": tells buildCanUseTool (sdkBackend.ts) to hand the SDK
-            // an `updatedPermissions` rule so IT stops escalating this tool
-            // for the rest of the session, instead of a one-shot approval.
-            ...(ev.decision === 'approve_with_session_allow' ? { sessionAllow: true } : {}),
-            approve,
-            ...(updatedInput !== undefined ? { updatedInput } : {}),
-            ...(denyMessage !== undefined ? { denyMessage } : {}),
-          });
-        }
-        if (editError) {
-          this.opts.logger.error(
-            { chatId: pendingChatId, requestId: ev.requestId, tool: pendingEv.request.tool },
-            `permission_response rejected: ${editError.message}`,
-          );
-          this.events.emit({
-            type: 'chat.error',
-            chatId: pendingChatId,
-            error: { code: 'invalid_frame', message: editError.message },
-            seq: this.events.nextSeq(pendingChatId),
-          });
-        }
-        // spec/07 ## Permission prompts during voice: echo the resolution to
-        // surfaces. The spoken yes/no path resolves the request host-side
-        // (the surface never sent the response), so without this echo the
-        // surface's inline permission card never learns the outcome and stays
-        // pending. Carries the chatId so the surface can flip the matching card.
-        //
-        // `updatedInput.answers` only exists for an `AskUserQuestion` resolved
-        // with `approve_with_edits` (`updatedInputForPermissionEdit`) — carry
-        // it on the echo too, or a surface that didn't originate this
-        // resolution (a second tab, a reconnect, the voice path itself) has no
-        // way to show what was actually picked (spec/14 § Main chat panel —
-        // Question prompts).
-        this.events.emit({
-          type: 'chat.permission_response',
-          chatId: pendingChatId,
-          requestId: ev.requestId,
-          approve,
-          decision: editError ? 'deny' : ev.decision,
-          ...(updatedInput?.['answers'] !== undefined
-            ? { answers: updatedInput['answers'] as Record<string, string> }
-            : {}),
-
-          ...(ev.by === 'expiry' ? { by: 'expiry' as const } : {}),
-        });
-        const running = this.turnControl.isRunning(pendingChatId);
-        this.chatState.setActivity(pendingChatId, running ? 'running' : 'idle');
-        this.emitState(pendingChatId);
-        this.mirrorPermissionResponseToParent(
-          pendingChatId,
-          ev.requestId,
-          approve,
-          editError ? 'deny' : ev.decision,
-        );
-        return;
-      }
-      this.opts.logger.warn(
-        {
-          requestId: ev.requestId,
-          decision: ev.decision,
-          settledAs: (
-            this.settledPermissionEchoes.get(ev.requestId) as { decision?: string } | undefined
-          )?.decision,
-        },
-        'submitPermissionResponse: no pending request (answer arrived after the request was already settled)',
-      );
-      // The surface resolved its card the moment it was tapped and now waits
-      // for an echo, redelivering until one arrives. Say something rather than
-      // leave it greyed and retrying forever: repeat what was decided if this
-      // was a redelivery, otherwise report that nothing took the answer.
-      const settled = this.settledPermissionEchoes.get(ev.requestId);
-      if (settled) {
-        this.events.emit(settled);
-      } else if (ev.chatId) {
-        this.events.emit({
-          type: 'chat.permission_response',
-          chatId: ev.chatId,
-          requestId: ev.requestId,
-          approve: false,
-          decision: 'deny',
-        });
-      }
-      return;
-    }
-    const pending = this.pendingPermissions.get(key)!;
-    pending.response = {
-      decision: ev.decision,
-      ...(ev.editedNewString !== undefined ? { editedNewString: ev.editedNewString } : {}),
-    };
-
-    let updatedInput: Record<string, unknown> | undefined;
-    if (ev.decision === 'approve_with_edits' && typeof ev.editedNewString === 'string') {
-      updatedInput = updatedInputForPermissionEdit(
-        pending.tool,
-        pending.originalArgs,
-        ev.editedNewString,
-      );
-    }
-    this.logPermissionDecision(pending.chatId, ev.requestId, ev.decision, ev.by, updatedInput);
-    // Unblock the SDK's canUseTool callback, if this request came through the
-    // blocking gate (requestPermission) rather than the dev mock's
-    // non-blocking `[[permission]]` trigger, which never creates one.
-    const gate = this.permissionGates.get(`${pending.chatId}:${ev.requestId}`);
-    if (gate) {
-      this.permissionGates.delete(`${pending.chatId}:${ev.requestId}`);
-      if (gate.expiry) clearTimeout(gate.expiry);
-      gate.resolve({
-        approve:
-          ev.decision === 'approve' ||
-          ev.decision === 'approve_with_edits' ||
-          ev.decision === 'approve_with_session_allow',
-        ...(ev.decision === 'approve_with_session_allow' ? { sessionAllow: true } : {}),
-        ...(updatedInput !== undefined ? { updatedInput } : {}),
-        ...(ev.denyMessage !== undefined ? { denyMessage: ev.denyMessage } : {}),
-      });
-    } else if (updatedInput !== undefined) {
-      // No gate to unblock — this permission was recorded via the
-      // non-blocking envelope path (e.g. the mock's `[[permission]]` demo
-      // trigger, which emits the request with no real tool execution behind
-      // it), so nothing else will ever produce a transcript entry for the
-      // user's edit. Emit one as a paper-trail record of what was approved.
-      const seq = this.events.nextSeq(pending.chatId);
-      const callEv: ChatToolCallEvent = {
-        type: 'chat.tool_call',
-        chatId: pending.chatId,
-        tool: pending.tool,
-        args: updatedInput,
-        callId: `edited-${pending.requestId}`,
-        seq,
-      };
-      this.events.emit(callEv);
-    }
-    // Clear after handling — finished.
-    this.pendingPermissions.delete(key);
-    // G2-d1: drop the replay-affordance record too, so a later reconnect does
-    // not re-surface an already-resolved permission card.
-    this.dropPermission(`${pending.chatId}:${ev.requestId}`);
-    clearPendingDecision(dirname(this.opts.metaStore.pathFor(pending.chatId)), ev.requestId);
-    // Settle activity. With the real SDK the query iterator is still in flight
-    // (the `canUseTool` callback was blocking it) so the turn continues —
-    // `running`. With the dev mock the turn already completed (the run loop
-    // returned and parked the chat in `awaiting-permission`), so there is no
-    // in-flight run to resume: settle to `idle`. Distinguish by whether a run
-    // is still tracked for the chat.
-    const stillRunning = this.turnControl.isRunning(pending.chatId);
-    // spec/07: echo the resolution to surfaces (see the pendingPermissionEvents
-    // branch above) so a spoken yes/no — or any non-initiating surface — sees
-    // the inline card settle to approved/denied, not just the activity change.
-    this.events.emit({
-      type: 'chat.permission_response',
-      chatId: pending.chatId,
-      requestId: ev.requestId,
-      approve:
-        ev.decision === 'approve' ||
-        ev.decision === 'approve_with_edits' ||
-        ev.decision === 'approve_with_session_allow',
-      decision: ev.decision,
-      ...(ev.by === 'expiry' ? { by: 'expiry' as const } : {}),
-    });
-    this.chatState.setActivity(pending.chatId, stillRunning ? 'running' : 'idle');
-    this.emitState(pending.chatId);
-    this.mirrorPermissionResponseToParent(
-      pending.chatId,
-      ev.requestId,
-      ev.decision === 'approve' ||
-        ev.decision === 'approve_with_edits' ||
-        ev.decision === 'approve_with_session_allow',
-      ev.decision,
-    );
-  }
-
-  /** Record how a permission request was answered, before the answer takes effect. */
-  private logPermissionDecision(
-    chatId: string,
-    requestId: string,
-    decision: 'approve' | 'deny' | 'approve_with_edits' | 'approve_with_session_allow',
-    by: PermissionDecisionBy | undefined,
-    editedInput: Record<string, unknown> | undefined,
-  ): void {
-    this.events.record(
-      chatId,
-      {
-        k: 'permission.decision',
-        requestId,
-        decision,
-        by: by ?? 'user',
-        ...(editedInput !== undefined ? { editedInput } : {}),
-      },
-      { sync: true },
-    );
-  }
-
-  /**
-   * The requestId of the most-recent permission still outstanding for `chatId`,
-   * or undefined if none. Used by the voice session's spoken yes/no path
-   * (spec/07 ## Permission prompts during voice): when an utterance arrives
-   * while the focused chat is `awaiting-permission`, the host resolves THIS
-   * request from the parsed word rather than treating it as a new user-turn.
-   */
-  getPendingPermissionForChat(chatId: string): string | undefined {
-    // pendingPermissionEvents holds every outstanding request (edit + non-edit).
-    for (const v of this.pendingPermissionEvents.values()) {
-      if (v.chatId === chatId) return v.requestId;
-    }
-    return undefined;
-  }
-
-  /**
-   * DEV/TEST seam (G5-9): synthesise a `chat.permission_request` for `chatId`
-   * and flip it to `awaiting-permission`, exactly as a real SDK `permission`
-   * envelope would (`handlePermissionEnvelope`). The dev SDK runs with tools
-   * auto-approved, so a real prompt never surfaces in the mock stack — this
-   * lets the mid-voice permission banner (tap Approve/Deny AND spoken yes/no)
-   * be exercised. Resolution flows through the normal `submitPermissionResponse`
-   * path, so the request genuinely clears (not a no-op). Returns the requestId.
-   */
-  injectPermissionRequest(chatId: string, tool: string, description: string): string | undefined {
-    if (!this.chatState.has(chatId)) {
-      this.opts.logger.warn({ chatId }, 'injectPermissionRequest: unknown chatId');
-      return undefined;
-    }
-    const requestId = `diag-perm-${this.opts.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const seq = this.events.nextSeq(chatId);
-    const ev: ChatPermissionRequestEvent = {
-      type: 'chat.permission_request',
-      chatId,
-      requestId,
-      request: { tool, args: {}, description },
-      seq,
-    };
-    this.holdPermission(ev);
-    this.events.emit(ev);
-    this.chatState.setActivity(chatId, 'awaiting-permission');
-    this.emitState(chatId);
-    return requestId;
-  }
-
-  /**
-   * True when a permission request is outstanding for `chatId` — used by the
-   * run loop to keep a mock turn parked in `awaiting-permission` rather than
-   * settling it straight to `idle`.
-   */
-  private hasPendingPermission(chatId: string): boolean {
-    for (const v of this.pendingPermissions.values()) {
-      if (v.chatId === chatId) return true;
-    }
-    // G2-d1: non-edit permissions live only in pendingPermissionEvents.
-    for (const v of this.pendingPermissionEvents.values()) {
-      if (v.chatId === chatId) return true;
-    }
-    return false;
-  }
-
-  /**
-   * Group 20 fix #5: file paths the agent has proposed to edit but the
-   * user hasn't approved yet. `handleFilesRequest` reads this to mark
-   * tree rows ● dirty.
-   */
-  dirtyFilePaths(chatId: string): Set<string> {
-    const out = new Set<string>();
-    for (const v of this.pendingPermissions.values()) {
-      if (v.chatId === chatId && v.absPath.length > 0) out.add(v.absPath);
-    }
-    return out;
-  }
+  /** Chats whose running turn is the host's goal follow-up (machine origin, but a person's chat). */
+  private readonly goalTurns = new Set<string>();
 
   /**
    * Mark a chat `errored` before any SDK query is issued and surface a
@@ -12850,40 +11685,6 @@ export class Daemon {
 
   allocErrorSeq(chatId: string): number {
     return this.events.allocErrorSeq(chatId);
-  }
-
-  /**
-   * Say, in the chat, that the permission mode was degraded to fit the model.
-   *
-   * Announced exactly ONCE per chat. A degrade patch performs silently is the
-   * same bug as the one Claude Code was doing — but repeating it on every turn
-   * of a long chat would bury the transcript, and the fact does not change
-   * while the model and the configured mode do not.
-   */
-  private announcePermissionModeDegrade(
-    chatId: string,
-    from: SdkPermissionMode,
-    to: SdkPermissionMode,
-    model: string | undefined,
-    reason: 'model' | 'apiKey' = 'model',
-  ): void {
-    const key = `${chatId}:${model ?? ''}:${from}:${to}:${reason}`;
-    if (this.announcedModeDegrades.has(key)) return;
-    this.announcedModeDegrades.add(key);
-    this.opts.logger.warn(
-      { chatId, model: model ?? null, configured: from, running: to },
-      'permission mode degraded to one this model supports',
-    );
-    this.events.notice(
-      chatId,
-      reason === 'apiKey'
-        ? `Permission mode '${from}' is not run on an API-key account, because its ` +
-            `classifier is billed per call. This chat is running on '${to}'. Use a ` +
-            `subscription account to run '${from}'.`
-        : `Permission mode '${from}' is not available on ${model ?? 'this model'}, ` +
-            `so this chat is running on '${to}'. Move it to a model that supports ` +
-            `'${from}', or choose a mode deliberately.`,
-    );
   }
 
   /**
@@ -13149,15 +11950,6 @@ export class Daemon {
     }
   }
 
-  private recordPermissionEcho(event: WireEvent): void {
-    if (event.type !== 'chat.permission_response' || !event.chatId) return;
-    this.settledPermissionEchoes.delete(event.requestId);
-    this.settledPermissionEchoes.set(event.requestId, event);
-    if (this.settledPermissionEchoes.size > SETTLED_ECHO_CAP) {
-      this.settledPermissionEchoes.delete(this.settledPermissionEchoes.keys().next().value!);
-    }
-  }
-
   /**
    * spec/20-hooks.md § On the agent's response — always-on tool-call tally,
    * independent of `summarizeToolRun`. Counts by tool name; read and cleared
@@ -13394,66 +12186,9 @@ export class Daemon {
     );
   }
 
-  /**
-   * The mode this chat's next turn will run under (spec/02 § Permission mode).
-   *
-   * It is simply what the chat is carrying — there is no resolution chain to
-   * walk. Every chat is stamped at creation (`spawnChat`) and every chat
-   * restored from disk is stamped on the way in (`stampMissingPermissionMode`),
-   * so a chat in state with no mode is a bug rather than a case to paper over
-   * with the host default.
-   */
-  chatPermissionMode(chatId: string): SdkPermissionMode {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
-    if (state.permissionMode === undefined) {
-      throw new Error(`chat ${chatId} carries no permission mode`);
-    }
-    return state.permissionMode;
-  }
-
   /** This host's id, for callers that emit frames on the host's behalf. */
   get hostId(): string {
     return this.opts.hostId;
-  }
-
-  /**
-   * Set the host-wide default (spec/02 § Permission mode). It seeds the chats
-   * created AFTER it and reaches no existing chat: every chat already carries
-   * its own mode, and quietly re-pointing them here is the behaviour the stamp
-   * exists to prevent.
-   */
-  setPermissionModeDefault(mode: SdkPermissionMode): void {
-    this.opts.permissionModeDefault = mode;
-  }
-
-  /**
-   * Set the per-provider overrides of the host default (spec/02 § Permission
-   * mode). Refuses a mode the provider cannot run rather than swapping it.
-   */
-  setProviderPermissionDefaults(defaults: Record<string, SdkPermissionMode>): void {
-    for (const [id, mode] of Object.entries(defaults)) {
-      const modes = (HARNESS_PERMISSION_MODES as Record<string, readonly SdkPermissionMode[]>)[id];
-      if (!modes?.includes(mode)) {
-        throw new Error(`provider ${id} cannot run permission mode ${mode}`);
-      }
-    }
-    this.providerPermissionDefaults = { ...defaults };
-  }
-
-  private providerPermissionDefaults: Record<string, SdkPermissionMode> = {};
-
-  /** The mode a new chat on `model` is stamped with: its provider's default, else the host's. */
-  private permissionModeDefaultFor(model: string | null | undefined): SdkPermissionMode {
-    const own = this.providerPermissionDefaults[harnessOfModel(model)];
-    if (own !== undefined) return own;
-    const dflt = this.permissionModeDefault();
-    return harnessModesInclude(model, dflt) ? dflt : 'default';
-  }
-
-  /** The host-wide default currently in force. */
-  permissionModeDefault(): SdkPermissionMode {
-    return this.opts.permissionModeDefault ?? 'auto';
   }
 
   /** Settings → Goals: how many refusals in a row end a goal's pushing. */
@@ -13529,94 +12264,6 @@ export class Daemon {
   }
 
   /**
-   * Change this chat's permission mode (spec/02 § Permission mode). There is no
-   * clearing it: a chat always has a mode, so the only thing this can do is
-   * replace one with another.
-   *
-   * Written through to the chat's meta, so it outlives this host.
-   */
-  setChatPermissionMode(chatId: string, mode: SdkPermissionMode): void {
-    let previous: SdkPermissionMode | undefined;
-    this.changeChat(
-      chatId,
-      (s) => {
-        previous = s.permissionMode;
-        s.permissionMode = mode;
-        return { permissionMode: mode };
-      },
-      { touch: false },
-    );
-    // The running process keeps the mode its turn started with unless told.
-    void setLiveRunPermissionMode(chatId, mode).catch((err: unknown) =>
-      this.events.backgroundFailure(
-        chatId,
-        'could not move the running turn to the new permission mode',
-        err,
-      ),
-    );
-    // Re-picking the mode a chat is already on changes nothing, so it marks
-    // nothing — the line records where the conversation changed, not where the
-    // menu was opened.
-    if (previous !== mode) this.markPermissionModeChange(chatId, mode);
-  }
-
-  /**
-   * Claude Code itself landed this turn on `plan` — the mode it was given
-   * (e.g. `bypassPermissions`) is unavailable to this host's `claude` build or
-   * this chat's model, and Claude Code substituted `plan` rather than
-   * `default` (spec/02 § Permission mode's plan-mode exception). Unlike every
-   * OTHER substitution target, `plan` is not a dead end — it still means
-   * normal per-tool-call approval, the same thing a person choosing `plan`
-   * gets — so this stamps the chat onto `plan` exactly as `setChatPermissionMode`
-   * does for a person's own choice, marking the record `automatic` so the
-   * transcript says Claude Code made the change, not the person the chat
-   * belongs to.
-   */
-  private recordAutomaticPermissionModeChange(chatId: string, mode: SdkPermissionMode): void {
-    const s = this.chatState.get(chatId);
-    if (!s || s.permissionMode === mode) return;
-    s.permissionMode = mode;
-    this.opts.metaStore.update(chatId, (m) => ({ ...m, permissionMode: mode }));
-    this.emitState(chatId);
-    this.markPermissionModeChange(chatId, mode, { automatic: true });
-  }
-
-  /**
-   * Record, in the transcript, that the chat's permission mode changed here
-   * (spec/02 § Permission mode). It is a `system` `chat.message` carrying the
-   * new mode, the same arrangement a compaction boundary uses — so a surface
-   * that does not know the field still renders the one-line record.
-   *
-   * The marker is also written to the chat's meta, because Claude Code's own
-   * transcript has no idea this happened: nothing else would replay it once
-   * this host process is gone. `automatic` marks the plan-mode exception —
-   * Claude Code made the change, not the mode control.
-   */
-  private markPermissionModeChange(
-    chatId: string,
-    mode: SdkPermissionMode,
-    opts: { automatic?: boolean } = {},
-  ): void {
-    const automatic = opts.automatic === true;
-    this.events.record(chatId, {
-      k: 'permission.mode',
-      mode,
-      ...(automatic ? { automatic: true as const } : {}),
-    });
-    const seq = this.events.nextSeq(chatId);
-    const at = this.opts.now();
-    this.opts.metaStore.update(chatId, (m) => ({
-      ...m,
-      permissionModeMarks: [
-        ...(m.permissionModeMarks ?? []),
-        { seq, mode, at, ...(automatic ? { automatic: true as const } : {}) },
-      ],
-      updatedAt: at,
-    }));
-    this.events.emit(this.permissionModeMarkEvent(chatId, mode, seq, automatic));
-  }
-
-  /**
    * Say in the chat that this turn runs on a different account because the
    * last one ran out (spec/10 § Backend credentials). Emitted as a system line,
    * so it is logged and replayed like every other message.
@@ -13644,24 +12291,6 @@ export class Daemon {
       accountSwitch: { from, to, ...(reason.until !== undefined ? { until: reason.until } : {}) },
     });
     this.emitState(chatId);
-  }
-
-  /** The wire frame for one recorded mode change; one owner for live and replay. */
-  private permissionModeMarkEvent(
-    chatId: string,
-    mode: SdkPermissionMode,
-    seq: number,
-    automatic = false,
-  ): ChatMessageEvent {
-    return {
-      type: 'chat.message',
-      chatId,
-      role: 'system',
-      content: permissionModeChangeLine(mode, automatic),
-      seq,
-      permissionModeChange: mode,
-      ...(automatic ? { permissionModeChangeAutomatic: true as const } : {}),
-    };
   }
 
   /**
@@ -13730,9 +12359,9 @@ export class Daemon {
     // Approval mode follows the provider: a mode the new model cannot run moves
     // to its static closest (wire `closestPermissionModeForModel`), recorded as
     // an automatic change so the transcript says it was not the user's pick.
-    const current = this.chatPermissionMode(chatId);
+    const current = this.permissionMode.of(chatId);
     const closest = closestPermissionModeForModel(current, model);
-    if (closest !== current) this.recordAutomaticPermissionModeChange(chatId, closest);
+    if (closest !== current) this.permissionMode.automatic(chatId, closest);
     this.emitState(chatId);
     // After the state is out, so the re-sent turn starts on the new model.
     if (opts?.retry) this.resumeRateLimitedNow(chatId);
@@ -13814,7 +12443,7 @@ export class Daemon {
    * chat count.
    */
   permissionOverrideCount(): number {
-    const dflt = this.permissionModeDefault();
+    const dflt = this.permissionMode.default();
     let n = 0;
     for (const c of this.chatState.list()) {
       if (c.permissionMode !== undefined && c.permissionMode !== dflt) n++;
@@ -13904,126 +12533,6 @@ function toTurnSummary(raw: string): string | null {
   const lastSpace = cut.lastIndexOf(' ');
   const body = lastSpace >= TURN_SUMMARY_MAX / 2 ? cut.slice(0, lastSpace) : cut;
   return `${body.replace(/[\s,;:.!?—–-]+$/, '')}…`;
-}
-
-/**
- * Group 20 fix #3: compute a unified-diff-ish text for the surface to
- * render alongside the raw permission card. Conservative — we just join
- * old + new strings with `--- a/<path>` / `+++ b/<path>` so surfaces
- * that don't have Monaco can still show *something* meaningful. NO
- * FALLBACK: if the tool args don't match the expected shape this
- * returns null and the surface falls back to args-summary rendering.
- */
-function computeEditInfo(
-  tool: string,
-  args: Record<string, unknown>,
-): { filePath: string; proposedDiff: string } | null {
-  if (tool === 'Edit' && typeof args['file_path'] === 'string') {
-    const fp = args['file_path'] as string;
-    const oldStr = typeof args['old_string'] === 'string' ? (args['old_string'] as string) : '';
-    const newStr = typeof args['new_string'] === 'string' ? (args['new_string'] as string) : '';
-    return {
-      filePath: fp,
-      proposedDiff: unifiedDiff(fp, oldStr, newStr),
-    };
-  }
-  if (tool === 'Write' && typeof args['file_path'] === 'string') {
-    const fp = args['file_path'] as string;
-    const content = typeof args['content'] === 'string' ? (args['content'] as string) : '';
-    return {
-      filePath: fp,
-      proposedDiff: unifiedDiff(fp, '', content),
-    };
-  }
-  if (tool === 'NotebookEdit' && typeof args['notebook_path'] === 'string') {
-    const fp = args['notebook_path'] as string;
-    const oldStr = typeof args['old_source'] === 'string' ? (args['old_source'] as string) : '';
-    const newStr = typeof args['new_source'] === 'string' ? (args['new_source'] as string) : '';
-    return {
-      filePath: fp,
-      proposedDiff: unifiedDiff(fp, oldStr, newStr),
-    };
-  }
-  return null;
-}
-
-function resolveAbsForChat(root: string, fp: string): string {
-  /* v8 ignore next -- defensive only: the sole caller passes `state?.folder ?? ''`, and that `state` lookup is itself unreachable-as-undefined (see the ignore comment at its call site) — `root` is always a real folder path through the public API. */
-  if (root.length === 0) return fp;
-  if (fp.startsWith('/')) return fp;
-  // Lazy resolve via path.join semantics — node:path is not statically
-  // imported here, so we do a simple join. NO FALLBACK: if the host
-  // cwd doesn't match the chat folder, the dirty-marker comparison
-  // simply misses (acceptable graceful degrade for a non-critical UX).
-  return root.endsWith('/') ? `${root}${fp}` : `${root}/${fp}`;
-}
-
-/**
- * Raised when a surface answers `approve_with_edits` with a payload the named
- * tool cannot take. NO FALLBACK: the caller denies the tool call and reports
- * this, rather than approving a call whose answer was silently dropped —
- * which for `AskUserQuestion` means the agent proceeding on an answer the user
- * never gave (spec/02 § Questions are not approvals).
- */
-export class PermissionEditInvalidError extends Error {}
-
-/**
- * The `updatedInput` an `approve_with_edits` produces for `tool`
- * (spec/03 § Answering with content). `editedNewString` is ONE string, and
- * where it lands is per-tool: the three file-edit tools take it as the new file
- * content, and `AskUserQuestion` takes it as the JSON-encoded answers the user
- * picked. Anything else has no argument for it to land in, which is an error,
- * not a pass-through.
- */
-function updatedInputForPermissionEdit(
-  tool: string,
-  args: Record<string, unknown>,
-  edited: string,
-): Record<string, unknown> {
-  if (tool === 'Edit') return { ...args, new_string: edited };
-  if (tool === 'Write') return { ...args, content: edited };
-  if (tool === 'NotebookEdit') return { ...args, new_source: edited };
-  if (tool === 'AskUserQuestion') return { ...args, answers: parseQuestionAnswers(edited) };
-  throw new PermissionEditInvalidError(
-    `approve_with_edits: tool '${tool}' has no editable argument to substitute into`,
-  );
-}
-
-/**
- * The surface's JSON answers for an `AskUserQuestion`, validated to the shape
- * the tool's own `answers` argument declares: `{[questionText]: string}`, a
- * multi-select's labels already joined into that one string. Throws on anything
- * else — an unparseable or wrong-shaped answer must be visible, because the
- * failure it replaces (approving with `answers` absent) looks to the agent like
- * a question that was asked and answered with nothing.
- */
-function parseQuestionAnswers(edited: string): Record<string, string> {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(edited);
-  } catch (err) {
-    throw new PermissionEditInvalidError(
-      `AskUserQuestion answers are not valid JSON: ${(err as Error).message}`,
-    );
-  }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new PermissionEditInvalidError(
-      'AskUserQuestion answers must be a JSON object of question text -> answer',
-    );
-  }
-  const answers: Record<string, string> = {};
-  for (const [question, answer] of Object.entries(parsed as Record<string, unknown>)) {
-    if (typeof answer !== 'string' || answer.length === 0) {
-      throw new PermissionEditInvalidError(
-        `AskUserQuestion answer for ${JSON.stringify(question)} is not a non-empty string`,
-      );
-    }
-    answers[question] = answer;
-  }
-  if (Object.keys(answers).length === 0) {
-    throw new PermissionEditInvalidError('AskUserQuestion answers object is empty');
-  }
-  return answers;
 }
 
 /**

@@ -9,7 +9,7 @@
 // awaits `onPermissionRequest` and then runs the `updatedInput` it hands back.
 // The interesting part is the ROUTE: `AskUserQuestion` is not a file edit, so
 // it is never tracked in the edit-specific `pendingPermissions` map and is
-// resolved through the `pendingPermissionEvents` fallback branch instead —
+// resolved through the real settle path instead —
 // the branch that used to resolve the gate with a bare `{approve}` and drop
 // every answer on the floor.
 
@@ -20,12 +20,12 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { QUESTION_EXPIRY_SECONDS_DEFAULT } from '@patch/wire';
+import { Daemon } from '../src/chatRunner.js';
 import {
-  Daemon,
   APPROVAL_ANSWER_TIMEOUT_MS,
   questionExpiredMessage,
   QUESTION_CANCELLED_MESSAGE,
-} from '../src/chatRunner.js';
+} from '../src/chat/permissionPolicy.js';
 
 /** The default question window in ms — the setting's default, not a constant. */
 const QUESTION_ANSWER_TIMEOUT_MS = QUESTION_EXPIRY_SECONDS_DEFAULT * 1000;
@@ -105,7 +105,7 @@ describe('AskUserQuestion: the question reaches the surface', () => {
     expect(askToolCall(events)).toBeUndefined();
     // Not a file edit, so nothing is marked dirty and nothing sits in the
     // edit-specific pending map — this is the fallback-branch route.
-    expect(daemon.dirtyFilePaths(chatId).size).toBe(0);
+    expect(daemon.permissions.dirtyFilePaths(chatId).size).toBe(0);
   });
 });
 
@@ -115,7 +115,7 @@ describe('AskUserQuestion: an answered question survives a replay', () => {
     const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
     await tick();
     const req = permissionRequest(events);
-    daemon.submitPermissionResponse({
+    daemon.permissions.respond({
       requestId: req.requestId,
       decision: 'approve_with_edits',
       editedNewString: JSON.stringify({ [QUESTION]: 'Luxon' }),
@@ -144,7 +144,7 @@ describe('AskUserQuestion: answers reach updatedInput via the non-edit branch', 
     await tick();
     const req = permissionRequest(events);
 
-    daemon.submitPermissionResponse({
+    daemon.permissions.respond({
       requestId: req.requestId,
       decision: 'approve_with_edits',
       editedNewString: JSON.stringify({ [QUESTION]: 'date-fns' }),
@@ -170,7 +170,7 @@ describe('AskUserQuestion: answers reach updatedInput via the non-edit branch', 
     await tick();
     const req = permissionRequest(events);
 
-    daemon.submitPermissionResponse({
+    daemon.permissions.respond({
       requestId: req.requestId,
       decision: 'approve_with_edits',
       editedNewString: JSON.stringify({ [QUESTION]: 'date-fns, Luxon' }),
@@ -186,7 +186,7 @@ describe('AskUserQuestion: answers reach updatedInput via the non-edit branch', 
     await tick();
     const req = permissionRequest(events);
 
-    daemon.submitPermissionResponse({
+    daemon.permissions.respond({
       requestId: req.requestId,
       decision: 'approve_with_edits',
       editedNewString: JSON.stringify({ [QUESTION]: 'Temporal, once it ships' }),
@@ -202,7 +202,7 @@ describe('AskUserQuestion: answers reach updatedInput via the non-edit branch', 
     await tick();
     const req = permissionRequest(events);
 
-    daemon.submitPermissionResponse({
+    daemon.permissions.respond({
       requestId: req.requestId,
       decision: 'approve_with_edits',
       editedNewString: JSON.stringify({ [QUESTION]: 'Luxon' }),
@@ -214,7 +214,7 @@ describe('AskUserQuestion: answers reach updatedInput via the non-edit branch', 
     ) as { approve: boolean; decision?: string; chatId?: string; answers?: unknown } | undefined;
     expect(echo).toMatchObject({ approve: true, decision: 'approve_with_edits', chatId });
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-    expect(daemon.getPendingPermissionForChat(chatId)).toBeUndefined();
+    expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
   });
 
   // spec/14 § Main chat panel — Question prompts. The echo used to carry only
@@ -228,7 +228,7 @@ describe('AskUserQuestion: answers reach updatedInput via the non-edit branch', 
     await tick();
     const req = permissionRequest(events);
 
-    daemon.submitPermissionResponse({
+    daemon.permissions.respond({
       requestId: req.requestId,
       decision: 'approve_with_edits',
       editedNewString: JSON.stringify({ [QUESTION]: 'Luxon' }),
@@ -247,7 +247,7 @@ describe('AskUserQuestion: answers reach updatedInput via the non-edit branch', 
     await tick();
     const req = permissionRequest(events);
 
-    daemon.submitPermissionResponse({ requestId: req.requestId, decision: 'deny' });
+    daemon.permissions.respond({ requestId: req.requestId, decision: 'deny' });
     await tick();
 
     const echo = events.find(
@@ -264,7 +264,7 @@ describe('AskUserQuestion: cancelling is a real deny', () => {
     await tick();
     const req = permissionRequest(events);
 
-    daemon.submitPermissionResponse({ requestId: req.requestId, decision: 'deny' });
+    daemon.permissions.respond({ requestId: req.requestId, decision: 'deny' });
     await tick();
 
     expect(askToolCall(events)).toBeUndefined();
@@ -289,7 +289,7 @@ describe('AskUserQuestion: cancelling is a real deny', () => {
     await tick();
     const req = permissionRequest(events);
 
-    daemon.submitPermissionResponse({ requestId: req.requestId, decision: 'deny' });
+    daemon.permissions.respond({ requestId: req.requestId, decision: 'deny' });
     await tick();
 
     const result = events.find(
@@ -318,7 +318,7 @@ describe('AskUserQuestion: an unusable answer denies loudly, it never approves e
       await tick();
       const req = permissionRequest(events);
 
-      daemon.submitPermissionResponse({
+      daemon.permissions.respond({
         requestId: req.requestId,
         decision: 'approve_with_edits',
         editedNewString: payload,
@@ -356,7 +356,7 @@ describe('AskUserQuestion: an unusable answer denies loudly, it never approves e
     const req = permissionRequest(events);
     expect(req.request.tool).toBe('Bash');
 
-    daemon.submitPermissionResponse({
+    daemon.permissions.respond({
       requestId: req.requestId,
       decision: 'approve_with_edits',
       editedNewString: 'rm -rf /',
@@ -425,7 +425,7 @@ describe('AskUserQuestion: an unanswered question expires', () => {
       await vi.advanceTimersByTimeAsync(50);
       const req = permissionRequest(events);
 
-      daemon.submitPermissionResponse({
+      daemon.permissions.respond({
         requestId: req.requestId,
         decision: 'approve_with_edits',
         editedNewString: JSON.stringify({ [QUESTION]: 'date-fns' }),

@@ -711,7 +711,7 @@ describe('resuming turns a host restart interrupted', () => {
 });
 
 // pendingDecisions.ts: a permission/AskUserQuestion blocks the turn inside the
-// SDK's canUseTool callback via an in-memory Promise (permissionGates) that
+// SDK's canUseTool callback via an in-memory Promise (the request map) that
 // cannot survive a restart — unlike the `gatedBackend()` cases above, which
 // model an ordinary in-flight turn, this models the host dying while
 // blocked on a HUMAN decision specifically, which is a much longer and more
@@ -790,7 +790,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       | { requestId: string }
       | undefined;
     expect(req).toBeDefined();
-    first.submitPermissionResponse({ requestId: req!.requestId, decision: 'approve' });
+    first.permissions.respond({ requestId: req!.requestId, decision: 'approve' });
     await tick();
 
     // Answered and settled in the SAME process — the ordinary, overwhelmingly

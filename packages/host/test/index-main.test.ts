@@ -1733,23 +1733,17 @@ describe('src/index.ts main() — full host boot', () => {
       );
       await new Promise((r) => setTimeout(r, 300));
 
-      boot.ready.daemon.injectPermissionRequest(chatId, 'Bash', 'run a command');
+      boot.ready.daemon.permissions.inject(chatId, 'Bash', 'run a command');
       gemini.userSays('no');
-      await waitFor(
-        () => boot.ready.daemon.getPendingPermissionForChat(chatId) === undefined,
-        10_000,
-      );
-      boot.ready.daemon.injectPermissionRequest(chatId, 'Bash', 'run another command');
+      await waitFor(() => boot.ready.daemon.permissions.pendingFor(chatId) === undefined, 10_000);
+      boot.ready.daemon.permissions.inject(chatId, 'Bash', 'run another command');
       gemini.userSays('Yes.');
-      await waitFor(
-        () => boot.ready.daemon.getPendingPermissionForChat(chatId) === undefined,
-        10_000,
-      );
+      await waitFor(() => boot.ready.daemon.permissions.pendingFor(chatId) === undefined, 10_000);
       // Words that are not an answer leave a waiting permission alone.
-      const third = boot.ready.daemon.injectPermissionRequest(chatId, 'Bash', 'a third');
+      const third = boot.ready.daemon.permissions.inject(chatId, 'Bash', 'a third');
       gemini.userSays('what does that command do');
       await new Promise((r) => setTimeout(r, 300));
-      expect(boot.ready.daemon.getPendingPermissionForChat(chatId)).toBe(third);
+      expect(boot.ready.daemon.permissions.pendingFor(chatId)).toBe(third);
       ws.close();
       await new Promise((r) => setTimeout(r, 100));
     } finally {
@@ -1807,32 +1801,26 @@ describe('src/index.ts main() — full host boot', () => {
       // side. patch.diag.voice_inject bypasses STT entirely (injects
       // transcribed TEXT straight into the open session), so no mock
       // whisper needs to somehow transcribe real audio as these words.
-      const requestId2 = boot.ready.daemon.injectPermissionRequest(
+      const requestId2 = boot.ready.daemon.permissions.inject(
         chatId,
         'Bash',
         'run another command',
       );
-      expect(boot.ready.daemon.getPendingPermissionForChat(chatId)).toBe(requestId2);
+      expect(boot.ready.daemon.permissions.pendingFor(chatId)).toBe(requestId2);
       boot.fakeServer.send({
         type: 'patch.diag.voice_inject',
         surfaceId: 'surface-mobile-1',
         text: 'no',
       });
-      await waitFor(
-        () => boot.ready.daemon.getPendingPermissionForChat(chatId) === undefined,
-        10_000,
-      );
+      await waitFor(() => boot.ready.daemon.permissions.pendingFor(chatId) === undefined, 10_000);
 
-      boot.ready.daemon.injectPermissionRequest(chatId, 'Bash', 'run a third command');
+      boot.ready.daemon.permissions.inject(chatId, 'Bash', 'run a third command');
       boot.fakeServer.send({
         type: 'patch.diag.voice_inject',
         surfaceId: 'surface-mobile-1',
         text: 'yes',
       });
-      await waitFor(
-        () => boot.ready.daemon.getPendingPermissionForChat(chatId) === undefined,
-        10_000,
-      );
+      await waitFor(() => boot.ready.daemon.permissions.pendingFor(chatId) === undefined, 10_000);
 
       // An ordinary (non-yes/no) utterance, with no permission left waiting,
       // falls through to a real turn on the chat's agent.
@@ -1842,7 +1830,7 @@ describe('src/index.ts main() — full host boot', () => {
         text: 'what is the weather like today',
       });
       // NOT a `chat.state:activity!=='idle'` wire-frame wait — the earlier
-      // injectPermissionRequest already put an `awaiting-permission` (also
+      // permissions.inject already put an `awaiting-permission` (also
       // non-idle) chat.state frame in `received`, which would make that
       // predicate resolve instantly on the WRONG (stale) frame. Poll the
       // host's own turn-tracking directly instead.
@@ -5585,7 +5573,7 @@ describe('handleServerEvent', () => {
 
   it('chat.permission_response with no `decision` field falls back to approve/deny from `approve`', async () => {
     const { daemon } = makeHost();
-    const spy = vi.spyOn(daemon, 'submitPermissionResponse');
+    const spy = vi.spyOn(daemon.permissions, 'respond');
     const { sender } = captureSender();
     await handleServerEvent(
       { type: 'chat.permission_response', requestId: 'req-deny', approve: false },
@@ -5600,7 +5588,7 @@ describe('handleServerEvent', () => {
 
   it('chat.permission_response with editedNewString sets it on the submitted decision', async () => {
     const { daemon } = makeHost();
-    const spy = vi.spyOn(daemon, 'submitPermissionResponse');
+    const spy = vi.spyOn(daemon.permissions, 'respond');
     const { sender } = captureSender();
     await handleServerEvent(
       {
