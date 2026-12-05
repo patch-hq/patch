@@ -131,7 +131,12 @@ import {
   type DictationPreview,
   type DictationPreviewCallbacks,
 } from '../lib/dictationPreview.js';
-import { landLateWords, registerComposerMic, registerLateWords } from '../lib/composerMic.js';
+import {
+  landLateWords,
+  registerComposerMic,
+  registerComposerReveal,
+  registerLateWords,
+} from '../lib/composerMic.js';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import {
@@ -1309,13 +1314,19 @@ export const Composer = forwardRef(function Composer(
   // page the user left (spec/07 § Dictation into the composer).
   const sessionTokenRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
+  // Whether the composer is showing in the window (not scrolled out of sight).
+  const inViewRef = useRef(true);
+  // What words for this composer are filed under while it is away: the unsent
+  // new-chat draft it belongs to, else the chat.
+  const dictationKey = newChatDraftId ?? chatId;
   function publishBegin(): void {
     const name = useChatStore.getState().chats[chatId]?.name;
-    sessionTokenRef.current = useDictationSessionStore.getState().begin(
+    const token = useDictationSessionStore.getState().begin(
       {
         kind: 'composer',
         id: chatId,
         label: name === undefined ? 'New chat' : deriveChatTitle(name),
+        ...(newChatDraftId !== undefined ? { draftId: newChatDraftId } : {}),
       },
       {
         stop: () => {
@@ -1325,6 +1336,9 @@ export const Composer = forwardRef(function Composer(
         cancel: cancelRecording,
       },
     );
+    sessionTokenRef.current = token;
+    // Started with the composer already scrolled out of sight: the pop-up shows.
+    if (!inViewRef.current) useDictationSessionStore.getState().setVisible(token, false);
   }
   function publishEnd(): void {
     const token = sessionTokenRef.current;
@@ -1333,9 +1347,21 @@ export const Composer = forwardRef(function Composer(
   }
   /** Words that landed after this composer was gone: into the draft they started in. */
   function landWithoutComposer(words: string): void {
+    const target = useDictationSessionStore.getState().session?.target;
+    if (target && target.draftId === undefined && target.id !== chatId) {
+      // A chat was created from this new-chat screen while it was dictating
+      // (adoptNewChatDictation): the words go to that chat's input.
+      const created = target.id;
+      landLateWords(created, words, () => {
+        const drafts = useComposerDraftStore.getState();
+        const cur = drafts.get(created);
+        drafts.setDraft(created, cur.trim().length > 0 ? `${cur.trimEnd()} ${words}` : words);
+      });
+      return;
+    }
     const cur = valueRef.current;
     const merged = cur.trim().length > 0 ? `${cur.trimEnd()} ${words}` : words;
-    landLateWords(chatId, words, () => onValueChangeRef.current?.(merged));
+    landLateWords(dictationKey, words, () => onValueChangeRef.current?.(merged));
   }
   // The mic marker (and any words heard so far) stays drawn through
   // 'transcribing' until the authoritative transcript replaces it, rather than
@@ -1969,20 +1995,44 @@ export const Composer = forwardRef(function Composer(
   // the box on screen (see landWithoutComposer).
   useEffect(() => {
     if (edit) return;
-    return registerLateWords(chatId, (words) => {
+    return registerLateWords(dictationKey, (words) => {
       setValue((cur) => (cur.trim().length > 0 ? `${cur.trimEnd()} ${words}` : words));
     });
-  }, [chatId, !!edit]);
+  }, [dictationKey, !!edit]);
+  // The dictation pop-up stands in for this input whenever it is not showing:
+  // the composer left the page, or is on it but scrolled out of sight. Clicking
+  // the pop-up scrolls here and focuses (lib/dictationTarget).
+  useEffect(() => {
+    if (edit) return;
+    const form = formRef.current;
+    if (!form) return;
+    const key = dictationKey;
+    const report = (visible: boolean): void => {
+      inViewRef.current = visible;
+      useDictationSessionStore.getState().setTargetVisible('composer', key, visible);
+    };
+    const io = new IntersectionObserver((entries) => {
+      const last = entries[entries.length - 1];
+      if (last) report(last.isIntersecting);
+    });
+    io.observe(form);
+    const unreveal = registerComposerReveal(key, () => {
+      form.scrollIntoView({ block: 'nearest' });
+      inputRef.current?.focus();
+    });
+    return () => {
+      io.disconnect();
+      unreveal();
+      inViewRef.current = true;
+      useDictationSessionStore.getState().setTargetVisible('composer', key, false);
+    };
+  }, [dictationKey, !!edit]);
   // A dictation still recording is NOT dropped by leaving the chat: it carries
   // on (the pop-up shows it) and its words land in this chat's draft.
   useEffect(() => {
     mountedRef.current = true;
-    if (sessionTokenRef.current !== null)
-      useDictationSessionStore.getState().setVisible(sessionTokenRef.current, true);
     return () => {
       mountedRef.current = false;
-      if (sessionTokenRef.current !== null)
-        useDictationSessionStore.getState().setVisible(sessionTokenRef.current, false);
       if (recordingRef.current === null) {
         previewRef.current?.stop();
         previewRef.current = null;

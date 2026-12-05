@@ -1,0 +1,62 @@
+// Where a dictation's words go once the composer that heard them has gone
+// (spec/07 § Dictation into the composer — When the input is off screen).
+//
+// A composer on screen for the key takes late words itself, into the box in
+// front of the user after whatever they have typed since. With none on screen
+// they are appended to the draft the dictation started in — the chat's unsent
+// text, or the new-chat draft's — which the composer shows the next time it is
+// opened. Either way they end up in the input they were dictated into.
+
+import { getComposerDraft, setComposerDraft } from './composerDraft';
+import { useNewChatDraftStore } from '../stores/newChatDraftStore';
+
+const sinks = new Map<string, (words: string) => void>();
+
+/** Register the composer on screen for `key` to take late words; returns the unregister. */
+export function registerWordSink(key: string, take: (words: string) => void): () => void {
+  sinks.set(key, take);
+  return () => {
+    if (sinks.get(key) === take) sinks.delete(key);
+  };
+}
+
+/** `words` appended to `text`, one space between. */
+export function appendWords(text: string, words: string): string {
+  return text.trim().length > 0 ? `${text.trimEnd()} ${words}` : words;
+}
+
+/** Land `words` for the composer keyed `key`: on screen if one is up, else into its draft. */
+export function landDictatedWords(key: string, isDraft: boolean, words: string): void {
+  const sink = sinks.get(key);
+  if (sink) {
+    sink(words);
+    return;
+  }
+  if (isDraft) {
+    const drafts = useNewChatDraftStore.getState();
+    const cur = drafts.get(key);
+    if (!cur) throw new Error(`dictated words have no draft to land in: new-chat draft ${key}`);
+    drafts.update(key, { text: appendWords(cur.text, words) });
+  } else {
+    setComposerDraft(key, appendWords(getComposerDraft(key), words));
+  }
+}
+
+// A composer on screen can be brought to the user: the pill's tap uses it when
+// the input is mounted and focused (screen showing) but scrolled out of view.
+const reveals = new Map<string, () => void>();
+
+export function registerReveal(key: string, reveal: () => void): () => void {
+  reveals.set(key, reveal);
+  return () => {
+    if (reveals.get(key) === reveal) reveals.delete(key);
+  };
+}
+
+/** Bring the on-screen composer for `key` into view. False when none is showing. */
+export function revealComposer(key: string): boolean {
+  const reveal = reveals.get(key);
+  if (!reveal) return false;
+  reveal();
+  return true;
+}

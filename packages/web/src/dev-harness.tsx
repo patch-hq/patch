@@ -4580,6 +4580,8 @@ function Harness(): JSX.Element {
             (spec/12 § Principles), so e2e can see what a failure actually
             looks like instead of asserting against a stand-in. */}
         <ErrorToasts />
+        {/* Mirrors AppShell: inside the router, so a click can go back to the input. */}
+        <DictationPopup />
         <FeatureSetupModal />
         <SnoozeSheet />
         <TooltipHost />
@@ -4599,7 +4601,6 @@ function Harness(): JSX.Element {
       <UpdateBanner />
       {columns}
       <VoiceNoteOverlay />
-      <DictationPopup />
     </>
   );
   // Without `?voice` the harness is the columns alone, exactly as every layout

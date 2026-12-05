@@ -53,6 +53,7 @@ import {
 } from '../src/components/ViewPositionSync';
 import { HandoverChip } from '../src/components/HandoverChip';
 import { ErrorToasts } from '../src/components/ErrorToasts';
+import { DictationPill } from '../src/components/DictationPill';
 import { TimersBar } from '../src/components/TimersBar';
 import { CardsBar } from '../src/components/CardsBar';
 import { PermissionExplainerModal } from '../src/components/PermissionExplainerModal';
@@ -419,6 +420,8 @@ export default function RootLayout(): React.ReactElement | null {
           {/* Queued errors from every failing path (uploads, REST, WS). Without
             this the app pushes errors nowhere and a failure reads as a dead
             control (NO SILENT FAILURE). Mounted last so it draws on top. */}
+          {/* A dictation whose input is not on screen: the pill, spec/07. */}
+          <DictationPill />
           <ErrorToasts />
           <PermissionExplainerModal />
         </SafeAreaView>

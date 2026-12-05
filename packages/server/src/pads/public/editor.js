@@ -1581,15 +1581,31 @@
         return;
       }
       if (dict) return;
-      dict = { ta: ta, btn: b, state: 'recording' };
+      dict = { ta: ta, btn: b, state: 'recording', watch: watchInView(ta) };
       b.className = 'mic rec';
       window.parent.postMessage({ type: 'pad:dictate', action: 'start' }, '*');
       ta.focus();
     });
     return b;
   }
+  // Tell the app whether the note box being dictated into is inside this frame's
+  // viewport: scrolled out of sight, its dictation shows in the pop-up instead.
+  function watchInView(ta) {
+    if (typeof IntersectionObserver === 'undefined') return null;
+    var io = new IntersectionObserver(function (entries) {
+      var last = entries[entries.length - 1];
+      if (last)
+        window.parent.postMessage(
+          { type: 'pad:dictate-visible', visible: last.isIntersecting },
+          '*',
+        );
+    });
+    io.observe(ta);
+    return io;
+  }
   function micOff() {
     if (!dict) return;
+    if (dict.watch) dict.watch.disconnect();
     window.parent.postMessage({ type: 'pad:dictate', action: 'cancel' }, '*');
     dict.btn.className = 'mic';
     dict = null;
@@ -1640,6 +1656,7 @@
     if (d.type !== 'pad:dictation') return;
     var cur = dict;
     dict = null;
+    if (cur && cur.watch) cur.watch.disconnect();
     if (cur) cur.btn.className = 'mic';
     if (d.status === 'error') {
       if (cur) {

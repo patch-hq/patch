@@ -17,6 +17,7 @@ import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePadsStore } from '../stores/padsStore.js';
 import { composerHotkeyDown } from '../lib/composerMic.js';
+import { intersect } from './setup.js';
 
 const pad = (): PadView => ({
   id: 'care',
@@ -87,6 +88,28 @@ describe('a Pad dictation', () => {
       });
     return { sent, say };
   }
+
+  it('counts a note box scrolled out of the frame, or the frame scrolled out of the page, as off screen', async () => {
+    const ui = wrap();
+    const { say } = await frameOf(ui);
+    say({ type: 'pad:dictate', action: 'start' });
+    await waitFor(() => expect(session()?.phase).toBe('listening'));
+    await act(async () => {});
+    expect(session()?.targetVisible).toBe(true);
+
+    // The frame reports its note box leaving, then coming back.
+    say({ type: 'pad:dictate-visible', visible: false });
+    expect(session()?.targetVisible).toBe(false);
+    say({ type: 'pad:dictate-visible', visible: true });
+    expect(session()?.targetVisible).toBe(true);
+
+    // The pane's own frame scrolled out of the page.
+    const frame = screen.getByTestId('pad-frame');
+    act(() => intersect(frame, false));
+    expect(session()?.targetVisible).toBe(false);
+    act(() => intersect(frame, true));
+    expect(session()?.targetVisible).toBe(true);
+  });
 
   it('is not cancelled by leaving the Pad, and shows its live words as a session', async () => {
     const ui = wrap();

@@ -11,8 +11,10 @@
 
 import type { JSX, PointerEvent as ReactPointerEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { AudioLines, Check, RotateCcw, X } from 'lucide-react';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
+import { openDictationTarget } from '../lib/dictationTarget.js';
 
 const STORAGE_KEY = 'patch.dictationPopup.position';
 /** How many of the newest words are shown dimmer: they may still change. */
@@ -60,7 +62,10 @@ export function DictationPopup(): JSX.Element | null {
   const [anchor, setAnchor] = useState<Anchor | null>(() => loadAnchor());
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
   const textRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ dx: number; dy: number } | null>(null);
+  const drag = useRef<{ dx: number; dy: number; x0: number; y0: number } | null>(null);
+  // A press that moved is a drag, not a click through to the chat.
+  const moved = useRef(false);
+  const navigate = useNavigate();
 
   useEffect(() => {
     const onResize = (): void => setSize({ w: window.innerWidth, h: window.innerHeight });
@@ -84,12 +89,20 @@ export function DictationPopup(): JSX.Element | null {
   function onPointerDown(e: ReactPointerEvent<HTMLDivElement>): void {
     if ((e.target as HTMLElement).closest('button')) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    drag.current = { dx: e.clientX - (rect.left + rect.width / 2), dy: e.clientY - rect.top };
+    moved.current = false;
+    drag.current = {
+      dx: e.clientX - (rect.left + rect.width / 2),
+      dy: e.clientY - rect.top,
+      x0: e.clientX,
+      y0: e.clientY,
+    };
     e.currentTarget.setPointerCapture(e.pointerId);
   }
   function onPointerMove(e: ReactPointerEvent<HTMLDivElement>): void {
     const d = drag.current;
     if (!d) return;
+    if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) > 4) moved.current = true;
+    if (!moved.current) return;
     setAnchor({
       x: (e.clientX - d.dx) / window.innerWidth,
       y: (e.clientY - d.dy) / window.innerHeight,
@@ -98,6 +111,7 @@ export function DictationPopup(): JSX.Element | null {
   function onPointerUp(): void {
     if (!drag.current) return;
     drag.current = null;
+    if (!moved.current) return;
     if (anchor) localStorage.setItem(STORAGE_KEY, JSON.stringify(anchor));
   }
 
@@ -117,6 +131,10 @@ export function DictationPopup(): JSX.Element | null {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onClick={(e) => {
+        if (moved.current || (e.target as HTMLElement).closest('button')) return;
+        openDictationTarget(session.target, navigate);
+      }}
     >
       <AudioLines className="dp-icon" data-live={listening} size={20} aria-hidden />
       <div className="dp-body">

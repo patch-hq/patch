@@ -17,6 +17,17 @@ export interface DictationTarget {
   id: string;
   /** What the words are going into, for the pop-up: the chat's or Pad's name. */
   label: string;
+  /**
+   * Set while the words are going into an unsent new-chat draft (`id` is then
+   * 'new'). If a chat is created from the draft the target is moved to that
+   * chat (`adoptNewChatDictation`); otherwise the words stay in the draft.
+   */
+  draftId?: string;
+}
+
+/** The key a composer registers under for this target: the draft, else the chat. */
+export function composerTargetKey(t: { id: string; draftId?: string }): string {
+  return t.draftId ?? t.id;
 }
 
 export type DictationPhase = 'listening' | 'transcribing' | 'error';
@@ -50,6 +61,10 @@ interface DictationSessionStore {
   setPartial(token: number, text: string): void;
   setPhase(token: number, phase: DictationPhase, error?: string): void;
   setVisible(token: number, visible: boolean): void;
+  /** Move a running session's words to another input. */
+  retarget(token: number, target: DictationTarget): void;
+  /** The input of the session targeting (kind, key) came into view or left it. */
+  setTargetVisible(kind: DictationTarget['kind'], key: string, visible: boolean): void;
   setControls(token: number, controls: DictationControls): void;
   end(token: number): void;
   _reset(): void;
@@ -87,6 +102,15 @@ export const useDictationSessionStore = create<DictationSessionStore>((set) => (
   setPhase: (token, phase, error) =>
     set((s) => patch(s, token, { phase, error: phase === 'error' ? (error ?? null) : null })),
   setVisible: (token, targetVisible) => set((s) => patch(s, token, { targetVisible })),
+  retarget: (token, target) => set((s) => patch(s, token, { target })),
+  setTargetVisible: (kind, key, targetVisible) =>
+    set((s) =>
+      s.session !== null &&
+      s.session.target.kind === kind &&
+      composerTargetKey(s.session.target) === key
+        ? { session: { ...s.session, targetVisible } }
+        : {},
+    ),
   setControls: (token, controls) => set((s) => patch(s, token, { controls })),
   end: (token) => set((s) => (s.session?.token === token ? { session: null } : {})),
   _reset: () => set({ session: null }),
@@ -103,4 +127,18 @@ export function stopForeignDictation(): boolean {
   if (s.target.kind === 'composer' && s.targetVisible) return false;
   s.controls.stop();
   return true;
+}
+
+/**
+ * A chat was created from the new-chat draft `draftId` (a send, a call, an
+ * attachment): a dictation running into that draft now goes into the created
+ * chat's input. A dictation into a different input is left alone. The chat's
+ * own composer marks the target visible once it is on screen.
+ */
+export function adoptNewChatDictation(draftId: string, chatId: string, label: string): void {
+  const st = useDictationSessionStore.getState();
+  const s = st.session;
+  if (!s || s.target.kind !== 'composer' || s.target.draftId !== draftId) return;
+  st.retarget(s.token, { kind: 'composer', id: chatId, label });
+  st.setVisible(s.token, false);
 }

@@ -22,6 +22,8 @@ import {
   bindPadFrame,
   deliverWaitingPadWords,
   padDictation,
+  setPadFrameInView,
+  setPadNoteInView,
   type PadDictationAction,
 } from '../lib/padDictation.js';
 import { forwardFrameKey } from '../lib/padFrameKeys.js';
@@ -77,11 +79,16 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
         code?: string;
         key?: string;
         note?: boolean;
+        visible?: boolean;
         meta?: boolean;
         ctrl?: boolean;
         alt?: boolean;
         shift?: boolean;
       };
+      if (d?.type === 'pad:dictate-visible') {
+        setPadNoteInView(padId, d.visible === true);
+        return;
+      }
       if (d?.type === 'pad:state') {
         const chord = useUiStore.getState().dictateChord;
         post({ type: 'pad:chord', alt: chord.alt, shift: chord.shift, code: chord.code });
@@ -105,6 +112,23 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
       unbind();
     };
   }, [padId, padChatId, dictationLabel, pushError]);
+
+  // The frame scrolled out of sight is as good as gone for a dictation: the
+  // pop-up shows (spec/14 § Dictation pop-up).
+  const hasFrame = pad !== undefined && !pad.screensError;
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!hasFrame || !frame) return;
+    const io = new IntersectionObserver((entries) => {
+      const last = entries[entries.length - 1];
+      if (last) setPadFrameInView(padId, last.isIntersecting);
+    });
+    io.observe(frame);
+    return () => {
+      io.disconnect();
+      setPadFrameInView(padId, true);
+    };
+  }, [padId, hasFrame]);
 
   const [sharing, setSharing] = useState(false);
   const share = useMutation({

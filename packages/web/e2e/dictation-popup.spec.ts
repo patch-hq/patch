@@ -145,3 +145,78 @@ test('its buttons keep or discard, and it can be dragged where it is out of the 
   await page.getByRole('button', { name: 'Discard' }).click();
   await expect.poll(() => calls).toEqual(['stop', 'cancel']);
 });
+
+// A click on the pop-up goes back to where the dictation started, and a
+// composer that is still on the page but scrolled out of sight counts as off
+// screen (spec/07 § When the input is off screen). The composer is moved out of
+// the window with a transform: the real IntersectionObserver reports it.
+test('clicking the pop-up goes back to the chat the dictation started in', async ({ page }) => {
+  await page.goto('/app/dev-harness.html?chat=thread_manager');
+  const here = page.locator('[data-testid="composer"][data-chat-id="thread_manager"]');
+  await expect(here).toBeVisible();
+  const token = await page.evaluate(() => {
+    const st = (window as unknown as { __dictationStore: Store }).__dictationStore.getState();
+    return st.begin(
+      { kind: 'composer', id: 'chat_launched', label: 'Another chat' },
+      { stop() {}, cancel() {} },
+    );
+  });
+  await call(page, 'setVisible', token, false);
+  const pill = page.getByTestId('dictation-popup');
+  await expect(pill).toBeVisible();
+  await pill.getByText('Into Another chat').click();
+  await expect(
+    page.locator('[data-testid="composer"][data-chat-id="chat_launched"]'),
+  ).toBeVisible();
+  await expect(here).toHaveCount(0);
+});
+
+test('clicking the pop-up for a new-chat dictation returns to the new-chat screen', async ({
+  page,
+}) => {
+  await page.goto('/app/dev-harness.html?chat=thread_manager');
+  const token = await page.evaluate(() => {
+    const st = (window as unknown as { __dictationStore: Store }).__dictationStore.getState();
+    return st.begin(
+      { kind: 'composer', id: 'new', draftId: 'draft-e2e', label: 'New chat' },
+      { stop() {}, cancel() {} },
+    );
+  });
+  await call(page, 'setVisible', token, false);
+  await page.getByTestId('dictation-popup').getByText('Into New chat').click();
+  await expect(page.locator('[data-testid="composer"][data-chat-id="new"]')).toBeVisible();
+});
+
+test('a composer on the page but scrolled out of view shows the pop-up, and clicking it brings the composer back', async ({
+  page,
+}) => {
+  await page.goto('/app/dev-harness.html?chat=thread_manager');
+  const composer = page.locator('[data-testid="composer"][data-chat-id="thread_manager"]');
+  await expect(composer).toBeVisible();
+  await page.evaluate(() => {
+    const st = (window as unknown as { __dictationStore: Store }).__dictationStore.getState();
+    st.begin(
+      { kind: 'composer', id: 'thread_manager', label: 'Manager' },
+      { stop() {}, cancel() {} },
+    );
+  });
+  // On screen: its own box shows the words, no pop-up.
+  await expect(page.getByTestId('dictation-popup')).toHaveCount(0);
+
+  // Scrolled out of the window.
+  await composer.evaluate((el) => {
+    (el as HTMLElement).style.transform = 'translateY(4000px)';
+  });
+  const pill = page.getByTestId('dictation-popup');
+  await expect(pill).toBeVisible();
+
+  // Clicking it takes the user to the composer (focused, still the same chat —
+  // it does not navigate); once the composer is in view the pop-up goes.
+  await pill.getByText('Into Manager').click();
+  await expect(page.getByTestId('composer-input')).toBeFocused();
+  await expect(composer).toHaveCount(1);
+  await composer.evaluate((el) => {
+    (el as HTMLElement).style.transform = '';
+  });
+  await expect(pill).toHaveCount(0);
+});

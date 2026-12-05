@@ -564,6 +564,39 @@ describe('pad editor in a browser', () => {
     await ctx.close();
   });
 
+  it('a note box dictating reports whether it is inside the frame’s view, so the pop-up can stand in when it is not', async () => {
+    const frameUrl = await newPad();
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await ctx.newPage();
+    await page.goto(frameUrl);
+    const design = page.frameLocator('#frame');
+    await design.locator('#p').waitFor();
+    await page.evaluate(() => {
+      const got: boolean[] = [];
+      window.addEventListener('message', (e) => {
+        if (e.data?.type === 'pad:dictate-visible') got.push(e.data.visible);
+      });
+      (window as unknown as { __seen: boolean[] }).__seen = got;
+    });
+    await page.keyboard.press('n');
+    const pbox = (await design.locator('#p').boundingBox())!;
+    await page.mouse.click(pbox.x + 40, pbox.y + 5);
+    await page.keyboard.type('Bigger');
+    await page.locator('.note.draft .mic').click();
+    // It says it is on screen as soon as it starts.
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __seen: boolean[] }).__seen))
+      .toEqual([true]);
+    // Scrolled out of the frame's view, it says so.
+    await page.locator('.note.draft').evaluate((el) => {
+      (el as HTMLElement).style.transform = 'translateY(5000px)';
+    });
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __seen: boolean[] }).__seen))
+      .toEqual([true, false]);
+    await ctx.close();
+  }, 30_000);
+
   it('a note ended while its dictation is still in flight waits for the words, then saves them', async () => {
     const frameUrl = await newPad();
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
