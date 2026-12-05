@@ -4,7 +4,7 @@ import { CallStrip } from '../src/components/CallStrip';
 import { CallCamera } from '../src/components/CallCamera';
 import { RemoteCallPill } from '../src/components/RemoteCallPill';
 import React from 'react';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, useRootNavigationState, useRouter, type ErrorBoundaryProps } from 'expo-router';
 import { AppErrorScreen } from '../src/components/AppErrorScreen';
 import { StatusBar } from 'expo-status-bar';
@@ -20,6 +20,7 @@ import {
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter';
 import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono';
 import { startReadyChip } from '../src/lib/readyChip';
+import { useStatusBarTone } from '../src/lib/statusBarTone';
 import { installRelayTransport } from '../src/lib/relayTransport';
 import { bootstrap } from '../src/lib/bootstrap';
 import { getScreenToken } from '../src/lib/screenMode';
@@ -383,7 +384,7 @@ export default function RootLayout(): React.ReactElement | null {
             this component mounts; without this prop that native color (a
             fixed light-mode value) would stay wrong for the rest of a
             dark-mode session instead of just the first frame. */}
-          <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} backgroundColor={colors.paper} />
+          <StatusBarStrip scheme={scheme} />
           {/* Pinned above every screen while a call runs (spec/15 § Voice states). */}
           {/* A screen is a display, not a phone (spec/16 § Screens): it draws the
             timers itself and shows no call or handover UI. */}
@@ -432,5 +433,35 @@ export default function RootLayout(): React.ReactElement | null {
         </SafeAreaView>
       </View>
     </SafeAreaProvider>
+  );
+}
+
+/**
+ * The strip behind the status bar: `paper`, or white while a screen whose own top
+ * bar is white is focused (lib/statusBarTone.ts), so the two read as one block.
+ * Drawn over the root wrapper's top inset; the StatusBar's own colour follows for
+ * the case where Android does not draw the app under the bar.
+ */
+function StatusBarStrip({ scheme }: { scheme: string | null | undefined }): React.ReactElement {
+  const colors = useTheme();
+  const insets = useSafeAreaInsets();
+  const tone = useStatusBarTone((s) => s.tone);
+  const color = tone === 'raised' ? colors.paperRaised : colors.paper;
+  return (
+    <>
+      <View
+        testID="status-bar-strip"
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: insets.top,
+          backgroundColor: color,
+        }}
+      />
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} backgroundColor={color} />
+    </>
   );
 }
