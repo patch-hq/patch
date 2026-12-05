@@ -211,8 +211,8 @@ describe('audio server — a hosted call to the Manager', () => {
     const glue = createChatVoice({
       relayInstructions: () => relayFrom(DEFAULT_SHARED_SETTINGS),
       daemon: {
-        recordCallNote: (_chatId: string, line: string) => managerNotes.push(line),
-        chatActivity: () => 'idle',
+        voice: { recordCallNote: (_chatId: string, line: string) => managerNotes.push(line) },
+        stateEvent: { activity: () => 'idle' },
       } as unknown as ChatVoiceHost,
       sessionsOnChat: () => [],
       lookup,

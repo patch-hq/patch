@@ -180,18 +180,18 @@ describe('the Manager’s session in chat.state', () => {
     n = 0;
     const t = setup();
     const manager = await t.daemon.spawnChat({ folder: t.folder });
-    expect(t.daemon.currentStateEvent(manager)?.session).toBeNull();
+    expect(t.daemon.stateEvent.build(manager)?.session).toBeNull();
     await turn(t, manager);
     await turn(t, manager);
-    expect(t.daemon.currentStateEvent(manager)?.session).toEqual({
+    expect(t.daemon.stateEvent.build(manager)?.session).toEqual({
       messages: 4,
       startedAt: 1_700_000_000_000,
     });
     await t.daemon.rotateThread(manager, { carry: false });
-    expect(t.daemon.currentStateEvent(manager)?.session).toBeNull();
+    expect(t.daemon.stateEvent.build(manager)?.session).toBeNull();
     // An ordinary chat carries no session field.
     const other = await t.daemon.spawnChat({ folder: t.folder });
-    expect(t.daemon.currentStateEvent(other)).not.toHaveProperty('session');
+    expect(t.daemon.stateEvent.build(other)).not.toHaveProperty('session');
   });
 });
 

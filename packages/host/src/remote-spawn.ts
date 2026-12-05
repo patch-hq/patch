@@ -13,7 +13,8 @@
 
 import type { ChatErrorCode, WireEvent } from '@patch/wire';
 import { RemoteSpawnError } from './control.js';
-import { FolderNotFoundError, NoModelCatalogueError } from './chatRunner.js';
+import { FolderNotFoundError } from './chatRunner.js';
+import { NoModelCatalogueError } from './chat/errors.js';
 
 /**
  * The wire code for a spawn this host could not perform, as sent back to the

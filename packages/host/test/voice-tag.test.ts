@@ -1,7 +1,7 @@
 // chatRunner.stripVoiceTag — removes the host's own `[voice …]` tag from a spoken turn.
 
 import { describe, it, expect } from 'vitest';
-import { stripVoiceTag } from '../src/chatRunner.js';
+import { stripVoiceTag } from '../src/chat/voiceBridge.js';
 
 describe('stripVoiceTag', () => {
   it('removes the tags the host writes', () => {

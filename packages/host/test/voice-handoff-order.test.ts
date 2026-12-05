@@ -84,7 +84,7 @@ describe('a voice hand-off behind a running turn', () => {
     await tick();
 
     const prefix = '[voice hand-off • web] ';
-    const seq = daemon.recordVoiceMessage({
+    const seq = daemon.voice.recordMessage({
       chatId,
       role: 'user',
       content: `${prefix}check the build`,
@@ -100,7 +100,7 @@ describe('a voice hand-off behind a running turn', () => {
       deliverDrawn: seq,
     });
     // The voice keeps talking while the agent is busy: this lands after the hand-off line.
-    const later = daemon.recordVoiceMessage({
+    const later = daemon.voice.recordMessage({
       chatId,
       role: 'assistant',
       content: '[voice • web] Still on it.',
@@ -180,7 +180,7 @@ describe('a voice hand-off made while the agent is mid-step', () => {
       ) as { seq: number }
     ).seq;
     // The call carries on while the agent is still inside its step.
-    const said = daemon.recordVoiceMessage({
+    const said = daemon.voice.recordMessage({
       chatId,
       role: 'user',
       content: '[voice • web] and the tests?',

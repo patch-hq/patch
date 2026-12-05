@@ -4,7 +4,7 @@
 // host is found and read like one on this host, and hidden, snoozed and
 // archived chats are included, grouped after the active ones and labelled.
 
-import { stripVoiceTag } from '../chatRunner.js';
+import { stripVoiceTag } from '../chat/voiceBridge.js';
 import { folderName, spokenTime } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 

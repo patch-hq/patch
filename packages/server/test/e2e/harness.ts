@@ -33,9 +33,9 @@ import type { WireEvent, ChatErrorCode, ChatMessageEvent, ChatErrorEvent } from 
 import {
   Daemon,
   FolderNotFoundError,
-  ChatNotFoundError,
   AttachmentChatNotFoundError,
 } from '../../../host/src/chatRunner.js';
+import { ChatNotFoundError } from '../../../host/src/chat/errors.js';
 import { createMetaStore } from '../../../host/src/meta.js';
 import type { BrowserManager } from '../../../host/src/browser.js';
 import {
@@ -332,10 +332,10 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
           send({ type: 'chat.spawned', hostId: id, chatId: state.chatId, folder: state.folder });
           // The host's full frame, as index.ts's `announceChat` sends it: a
           // hand-picked subset forgets what it leaves out (a held turn's limit).
-          const stateEvent = hostDaemon.currentStateEvent(state.chatId);
+          const stateEvent = hostDaemon.stateEvent.build(state.chatId);
           if (stateEvent) send(stateEvent);
         }
-        send(hostDaemon.factsSnapshot());
+        send(hostDaemon.hostFacts.snapshot());
         // Mirror index.ts's self-description, for the capabilities the server
         // gates frames on (spec/03 § host.host).
         send(

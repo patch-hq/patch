@@ -22,7 +22,8 @@ vi.mock('@patch/wire', async (importOriginal) => {
   };
 });
 
-const { Daemon, CapabilityUnsupportedError } = await import('../src/chatRunner.js');
+const { Daemon } = await import('../src/chatRunner.js');
+const { CapabilityUnsupportedError } = await import('../src/chat/errors.js');
 const { createClaudeSessionProbe } = await import('../src/history.js');
 const { createMetaStore } = await import('../src/meta.js');
 const { createMockSdkBackend } = await import('../src/sdkBackend.js');

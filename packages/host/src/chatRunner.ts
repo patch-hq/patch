@@ -82,7 +82,6 @@ import type {
   ChatActivity,
   ChatErrorEvent,
   ChatMessageEvent,
-  ChatVoiceHandoffEvent,
   ChatMessageDeltaEvent,
   ChatToolCallEvent,
   ChatToolResultEvent,
@@ -91,13 +90,11 @@ import type {
   ChatPermissionRequestEvent,
   ChatPermissionResponseEvent,
   ChatDelegateUpdateEvent,
-  ChatStateEvent,
   LimitNext,
   ChatSpawnedEvent,
   ChatStoppedEvent,
   ChatBranchesEvent,
   HookAgentResponseOutcomeEvent,
-  PendingWake,
   AutoJobSettings,
   TodoItem,
   TurnOrigin,
@@ -111,8 +108,6 @@ import type {
   StoppedBy,
   TurnOutcome,
   TurnLimit,
-  HostChatFacts,
-  HostChatFactsEvent,
   McpServerConfig,
   EffortLevel,
 } from '@patch/wire';
@@ -147,6 +142,17 @@ import { WakeScheduler, parseDelayMs, type WakeRecord } from './wake.js';
 import { LiveChats, metaHasLiveWork } from './liveChats.js';
 import { resumeAfterRestart, type PendingTurn, type RestartResumeHost } from './restartResume.js';
 import { OwedTurns, type ProviderRecord } from './owedTurn.js';
+import {
+  ChatNotFoundError,
+  NoModelCatalogueError,
+  UnknownModelError,
+  ProviderSwitchNeedsNewChatError,
+  CapabilityUnsupportedError,
+  EffortNotSupportedError,
+} from './chat/errors.js';
+import { HostFacts } from './chat/hostFacts.js';
+import { StateEventBuilder } from './chat/stateEvent.js';
+import { VoiceBridge } from './chat/voiceBridge.js';
 import {
   DEFAULT_CHECK_IN_MS,
   DEFAULT_CHECK_IN_PROMPT,
@@ -941,13 +947,6 @@ export class FolderNotFoundError extends Error {
   }
 }
 
-export class ChatNotFoundError extends Error {
-  constructor(chatId: string) {
-    super(`chat not found: ${chatId}`);
-    this.name = 'ChatNotFoundError';
-  }
-}
-
 /** `storeAttachment` was asked to store a file for a chat that doesn't exist. */
 export class AttachmentChatNotFoundError extends Error {
   constructor(message: string) {
@@ -1145,11 +1144,6 @@ export const VOICE_HANDOFF_REMINDER = noteBlock(
     'say where it stands.',
 );
 
-/** A spoken message's `[voice • …]` / `[voice hand-off • …]` tag, removed. */
-export function stripVoiceTag(text: string): string {
-  return text.replace(/^\[voice(?: hand-off)?(?: •[^\]]*)?\]\s*/, '');
-}
-
 /** One appended attachment line: `- <kind>: <abs path> (<display name>)`. */
 /** What a Claude Code `result` message says the turn cost, for its `turn.end`. */
 function resultUsage(raw: unknown): Record<string, unknown> | undefined {
@@ -1311,7 +1305,6 @@ import {
 } from '@patch/wire';
 import { ChatLog, HistoryWriteError } from './chatLog.js';
 import { readTrack, readTrackRecords } from './readTrack.js';
-import type { StartFacts, StartMessage } from './audio/voiceAgent.js';
 import { recordEntries, turnBoundaryOf } from './recordEntries.js';
 import {
   ChatMoveError,
@@ -1722,115 +1715,9 @@ export interface StoredAttachment {
  */
 type PersistedBranch = NonNullable<ChatMeta['branches']>[number];
 
-/**
- * A turn the chat still owes the agent, as persisted to meta.json's
- * `pendingTurns`. `localId` is optional here because
- * a daemon-originated turn — a spawn's opening prompt, a self-wake — has none.
- */
-
-/**
- * A spawn named no model on a host that has never read a model catalogue
- * successfully (spec/04 § Spawn). NO FALLBACK: running it on a hard-coded model
- * id would silently pick a model nobody chose.
- */
-export class NoModelCatalogueError extends Error {
-  readonly code = 'no_model_catalogue' as const;
-  /**
-   * `reason` is supplied when the catalogue could not be READ just now (a model
-   * change has to check the id against it — spec/04 § Model), as against the
-   * spawn case, where the host has simply never read one. Both leave the
-   * caller with no list to pick from, so they share a code, but the provider's
-   * own complaint is worth carrying when there is one.
-   */
-  constructor(hostId: string, reason?: string) {
-    super(
-      reason === undefined
-        ? `host ${hostId} has never read a model catalogue, so it has no last-used model; ` +
-            `name a model on the spawn or connect the backend credential on that host`
-        : `host ${hostId} could not read its model catalogue, so the model could not be ` +
-            `checked: ${reason}`,
-    );
-    this.name = 'NoModelCatalogueError';
-  }
-}
-
-/**
- * A model change named a model this host's catalogue does not offer (spec/04 §
- * Model). NO FALLBACK: the chat stays on the model it was already running,
- * rather than being rounded to a near match or dropped onto the host's
- * last-used model, either of which would run the next turn on a model the user
- * did not pick while the surface showed the one they did.
- */
-export class UnknownModelError extends Error {
-  readonly code = 'unknown_model' as const;
-  constructor(hostId: string, model: string) {
-    super(`host ${hostId} offers no model with id: ${model}`);
-    this.name = 'UnknownModelError';
-  }
-}
-
-/**
- * A `chat.model_request` named a model of another provider (spec/04 § Model,
- * § Provider switches). A chat keeps one provider for its life: a switch
- * starts a new chat linked to this one, drafted by the server. The chat stays
- * on the model it was on. The Manager are the exception: they
- * change provider in place, on a fresh session (spec/06).
- */
-export class ProviderSwitchNeedsNewChatError extends Error {
-  readonly code = 'provider_switch_needs_new_chat' as const;
-  constructor(chatId: string, from: string, to: string) {
-    super(
-      `chat ${chatId} runs on ${from}; ${to} is another provider, so switching starts a new linked chat`,
-    );
-    this.name = 'ProviderSwitchNeedsNewChatError';
-  }
-}
-
-/**
- * A `chat.effort_request` landed on a chat whose current model is not on the
- * Claude backend (spec/04 § Effort). NO FALLBACK: Codex has no equivalent
- * option, so there is nothing to round the request to — the chat's effort is
- * left exactly as it was.
- */
 /** Whether a starting turn holds chat state that only it can release. */
 interface TurnStartGuard {
   held: boolean;
-}
-
-/**
- * A request for something the chat's provider does not declare (spec/02 §
- * Provider adapters). Features follow declared capability: the host refuses
- * rather than doing a lesser version of it.
- */
-export class CapabilityUnsupportedError extends Error {
-  readonly code = 'capability_unsupported' as const;
-  constructor(
-    readonly chatId: string,
-    readonly capability: ProviderCapability,
-  ) {
-    super(`${CAPABILITY_ACTION[capability]} is not supported by this chat's provider`);
-    this.name = 'CapabilityUnsupportedError';
-  }
-}
-
-/** How each capability is named when a request for it is refused. */
-const CAPABILITY_ACTION: Record<ProviderCapability, string> = {
-  resume: 'resuming the session',
-  editAtMessage: 'editing a message',
-  rewind: 'rewinding the chat',
-  branchAtTurn: 'a side thread',
-  disableNativeTools: "switching off the provider's native tools",
-  interrupt: 'interrupting a turn',
-  steer: 'adding input to a running turn',
-  systemPrompt: 'a system prompt',
-};
-
-export class EffortNotSupportedError extends Error {
-  readonly code = 'effort_not_supported' as const;
-  constructor(chatId: string, model: string | undefined) {
-    super(`chat ${chatId} is on model ${model ?? '(none)'}, which has no effort levels`);
-    this.name = 'EffortNotSupportedError';
-  }
 }
 
 /**
@@ -2222,8 +2109,6 @@ export class Daemon {
    * card. Covers EVERY permission tool (not just file edits, unlike
    * `pendingPermissions` which is edit-specific). Cleared on resolution.
    */
-  /** The facts last sent for each chat, so only a change is sent again. */
-  private readonly sentFacts = new Map<string, string>();
   private readonly pendingPermissionEvents = new Map<string, ChatPermissionRequestEvent>();
   /**
    * The echo each recently settled request went out with, by requestId, so a
@@ -2387,6 +2272,9 @@ export class Daemon {
   /** The chats' own history log and seq authority (spec/04 § History). */
   readonly chatLog: ChatLog;
   private readonly events: ChatEvents;
+  readonly voice: VoiceBridge;
+  readonly stateEvent: StateEventBuilder;
+  readonly hostFacts: HostFacts;
   /** Usage the harness reported for the running turn, for its `turn.end`. */
   private readonly turnUsage = new Map<string, Record<string, unknown>>();
   /** The fork each running turn opened, so its new session is recorded as one. */
@@ -2497,13 +2385,22 @@ export class Daemon {
         this.trackRunningBash(event);
       },
     });
+    this.voice = new VoiceBridge({
+      chatLog: this.chatLog,
+      chatState: this.chatState,
+      metaStore: options.metaStore,
+      events: this.events,
+      now: () => this.opts.now(),
+      permissionRequests: (chatId) =>
+        [...this.pendingPermissionEvents.values()].filter((ev) => ev.chatId === chatId),
+    });
     // spec/01 § Chat record — a turn's start and end reach the server's record
     // the moment the log writes them, including the end a restart writes for a
     // turn its process left open.
     this.chatLog.onRecord((chatId, record) => {
       this.sendTurnBoundary(chatId, record);
       if (record.rec.k === 'turn.start') this.owed.turnStarted(chatId);
-      if (record.rec.k === 'turn.start' || record.rec.k === 'turn.end') this.emitFacts(chatId);
+      if (record.rec.k === 'turn.start' || record.rec.k === 'turn.end') this.hostFacts.emit(chatId);
       this.sendSideBranchEntry(chatId, record);
     });
     this.sessionStoreRoot = options.sessionStoreRoot;
@@ -2537,6 +2434,37 @@ export class Daemon {
       now: () => this.opts.now(),
       logger: this.opts.logger,
       checkIn: () => this.watchCheckIn,
+    });
+    this.stateEvent = new StateEventBuilder({
+      hostId: options.hostId,
+      chatLog: this.chatLog,
+      chatState: this.chatState,
+      metaStore: options.metaStore,
+      turnControl: this.turnControl,
+      owed: this.owed,
+      wake: this.wake,
+      watch: this.watch,
+      runningOnAccount: this.runningOnAccount,
+      waitingForWakeSince: this.waitingForWakeSince,
+      now: () => this.opts.now(),
+      aggregateActivity: (chatId) => this.aggregateActivity(chatId),
+      accountLabel: options.accountLabel,
+      permissionMode: (chatId) => this.chatPermissionMode(chatId),
+      runningDelegates: (chatId) => this.countRunningDelegates(chatId),
+      sessionMessages: (chatId, meta) => this.sessionMessages(chatId, meta),
+      snippet: makePreviewSnippet,
+    });
+    this.hostFacts = new HostFacts({
+      hostId: options.hostId,
+      chatLog: this.chatLog,
+      chatState: this.chatState,
+      turnControl: this.turnControl,
+      owed: this.owed,
+      toolsInFlight: this.toolsInFlight,
+      refused: this.refused,
+      runningOnAccount: this.runningOnAccount,
+      limitBehaviour: () => this.limitBehaviour,
+      send: (event) => this.opts.emit(event),
     });
     // spec/02 § Browser: the agent browser, one real Chromium this host owns.
     // Rooted beside the meta store, same trick ChatLog's blobsDir above uses
@@ -2620,8 +2548,6 @@ export class Daemon {
   private readonly snoozeLastActivity = new Map<string, ChatActivity>();
   /** Snoozed chats that were already waiting on a person when the snooze began. */
   private readonly snoozeWaitingAtStart = new Set<string>();
-  /** When each chat's current run began, from the first state emit that showed it running. */
-  private readonly runningSince = new Map<string, number>();
   /** Subagent chatId → host epoch ms of the last event it produced. */
   private readonly delegateLastActivity = new Map<string, number>();
   /** Subagent chatId → the last-activity value most recently sent to surfaces. */
@@ -2781,7 +2707,7 @@ export class Daemon {
     else this.emitState(chatId);
     if (!pending) return true;
     const state = this.chatState.get(chatId);
-    this.recordNotice(chatId, 'Retrying now');
+    this.events.notice(chatId, 'Retrying now');
     this.refuseVisibly(
       chatId,
       this.owed.settle(chatId, {
@@ -2909,7 +2835,7 @@ export class Daemon {
     // duplicate-localId branch emits no state, so the bubble would survive the
     // thing it is describing.
     this.holdAsRetrying(chatId);
-    this.recordNotice(chatId, 'Usage limit lifted, retrying');
+    this.events.notice(chatId, 'Usage limit lifted, retrying');
     const state = this.chatState.get(chatId);
     return this.owed.settle(chatId, {
       refused: true,
@@ -3034,15 +2960,7 @@ export class Daemon {
   }
 
   /** Per-host harness config (Task 3). Updated via `setHarnessConfig`. */
-  private harnessConfig: {
-    systemPrompt?: string;
-    toolsPrompt?: string;
-    skills?: string[] | 'all';
-    memoryEnabled?: boolean;
-    mcpServers?: McpServerConfig[];
-    patchMcpEnabled?: boolean;
-    agentToolGroupsOff?: ToolGroup[];
-  } = {};
+  private harnessConfig: NonNullable<HostOptions['harnessConfig']> = {};
 
   /**
    * The tools a chat's agent loses this turn: what the user switched off for
@@ -3057,15 +2975,7 @@ export class Daemon {
   }
 
   /** Update the per-host harness config — applies to the next turn. */
-  setHarnessConfig(config: {
-    systemPrompt?: string;
-    toolsPrompt?: string;
-    skills?: string[] | 'all';
-    memoryEnabled?: boolean;
-    mcpServers?: McpServerConfig[];
-    patchMcpEnabled?: boolean;
-    agentToolGroupsOff?: ToolGroup[];
-  }): void {
+  setHarnessConfig(config: NonNullable<HostOptions['harnessConfig']>): void {
     this.harnessConfig = config;
   }
 
@@ -3504,17 +3414,12 @@ export class Daemon {
     }
     // Say so in the chat: a record was lost, and the reader should know.
     for (const r of repaired) {
-      this.events.emit({
-        type: 'chat.message',
-        chatId: r.chatId,
-        role: 'system',
-        content:
-          'The end of this chat’s history was cut short by an unclean shutdown; ' +
+      this.events.notice(
+        r.chatId,
+        'The end of this chat’s history was cut short by an unclean shutdown; ' +
           `an incomplete last record (${r.droppedBytes} bytes) was dropped.`,
-        error: true,
-        seq: this.events.nextSeq(r.chatId),
-        createdAt: this.opts.now(),
-      });
+        { error: true },
+      );
     }
     // G2-d4 backfill: chats persisted before `preview` existed (or any chat
     // whose first turn predates this field) have a null preview but a transcript
@@ -3576,7 +3481,7 @@ export class Daemon {
     this.resumeInterruptedTurns(owned, !onDemand);
     // What reached these chats meanwhile went back to the server's queue; telling it
     // the facts again is what hands it on.
-    for (const chatId of held) this.emitFacts(chatId, true);
+    for (const chatId of held) this.hostFacts.emit(chatId, true);
     const ownedIds = owned.map((m) => m.chatId);
     this.wake.loadAll(ownedIds);
     this.watch.loadAll(ownedIds);
@@ -3605,19 +3510,7 @@ export class Daemon {
 
   /** The chat's last turn was cut off with its machine: the inline line says where it stopped (spec/12 § Continue). */
   private recordInterruption(chatId: string): void {
-    this.recordNotice(chatId, RESTART_INTERRUPTION_MARKER);
-  }
-
-  /** One line in the chat's record, from Patch and not the agent. */
-  private recordNotice(chatId: string, content: string): void {
-    this.events.emit({
-      type: 'chat.message',
-      chatId,
-      role: 'system',
-      content,
-      seq: this.events.nextSeq(chatId),
-      createdAt: this.opts.now(),
-    });
+    this.events.notice(chatId, RESTART_INTERRUPTION_MARKER);
   }
 
   /**
@@ -3754,7 +3647,7 @@ export class Daemon {
           }),
         ),
       owedTurnNotReattached: (chatId, turn, localId, { cutOff }) => {
-        if (turn.waitingFor === 'retry') this.recordNotice(chatId, 'Host restarted, retrying');
+        if (turn.waitingFor === 'retry') this.events.notice(chatId, 'Host restarted, retrying');
         const anchorSeq = anchorOf(turn.retryOfSeq, this.chatLog.drawnSeqOf(chatId, localId));
         this.refuseVisibly(
           chatId,
@@ -5398,18 +5291,12 @@ export class Daemon {
     text: string,
     argued?: string,
   ): void {
-    const seq = this.events.nextSeq(chatId);
-    this.events.emit({
-      type: 'chat.message',
+    this.events.notice(
       chatId,
-      role: 'system',
-      content:
-        kind === 'appeal'
-          ? `[goal appeal: appealed]\nThe agent argues for "${argued}": ${text}`
-          : `[goal appeal: ${kind}]\n${text}`,
-      seq,
-      createdAt: this.opts.now(),
-    });
+      kind === 'appeal'
+        ? `[goal appeal: appealed]\nThe agent argues for "${argued}": ${text}`
+        : `[goal appeal: ${kind}]\n${text}`,
+    );
   }
 
   /**
@@ -5718,7 +5605,7 @@ export class Daemon {
         if (!s || s.goal === null || !s.goalProgress?.waitingOnUser) return;
         s.goalProgress = { ...s.goalProgress, waitingOnUser: false };
         this.emitState(chatId);
-        if (this.isTurnRunning(chatId)) return;
+        if (this.stateEvent.isRunning(chatId)) return;
         const reason = 'The time you were waiting for has passed. Carry on.';
         void this.sendInput({
           chatId,
@@ -5792,14 +5679,10 @@ export class Daemon {
   private announceArchiveStopped(chatId: string): void {
     const stopped = this.opts.metaStore.read(chatId)?.archiveStopped;
     if (!stopped || stopped.length === 0) return;
-    this.events.emit({
-      type: 'chat.message',
+    this.events.notice(
       chatId,
-      role: 'system',
-      content: `Chat was archived · stopped: ${stopped.join(', ')}. No results will arrive from these.`,
-      seq: this.events.nextSeq(chatId),
-      createdAt: this.opts.now(),
-    });
+      `Chat was archived · stopped: ${stopped.join(', ')}. No results will arrive from these.`,
+    );
   }
 
   /**
@@ -6062,15 +5945,11 @@ export class Daemon {
     // A chat restored from disk is otherwise held to resuming; with nothing to
     // resume its next turn is a first turn.
     this.hydratedFromDisk.delete(chatId);
-    this.events.emit({
-      type: 'chat.message',
+    this.events.notice(
       chatId,
-      role: 'system',
-      content: `The model's memory of this chat ends here: ${why}. The next message starts a new session.`,
-      sessionGone: true,
-      seq: this.events.nextSeq(chatId),
-      createdAt: this.opts.now(),
-    });
+      `The model's memory of this chat ends here: ${why}. The next message starts a new session.`,
+      { sessionGone: true },
+    );
   }
 
   /**
@@ -6090,14 +5969,10 @@ export class Daemon {
     if (this.sessionMessages(chatId, meta) < window) return '';
     const handoff = this.recordHandoff(chatId, carriedMessages(window));
     this.retireSession(chatId, handoff.carried);
-    this.events.emit({
-      type: 'chat.message',
+    this.events.notice(
       chatId,
-      role: 'system',
-      content: `New session · the last ${carriedWords(handoff.carried)} carried over`,
-      seq: this.events.nextSeq(chatId),
-      createdAt: this.opts.now(),
-    });
+      `New session · the last ${carriedWords(handoff.carried)} carried over`,
+    );
     this.opts.logger.info(
       { chatId, window, carried: handoff.carried },
       'manager: fresh session, recent conversation carried in a visible note',
@@ -6144,7 +6019,7 @@ export class Daemon {
   private recordHandoff(chatId: string, window: number): { note: string; carried: number } {
     const name = chatId === SPECIAL_THREAD_IDS.manager ? 'Manager' : 'Speakers';
     // What this turn's Voice conversation note already gives the agent is not quoted twice.
-    const inVoiceNote = this.voiceNoteSeqs.get(chatId);
+    const inVoiceNote = this.voice.noteSeqs(chatId);
     const recent = this.recordMessages(chatId)
       .filter((m) => !inVoiceNote?.has(m.seq))
       .slice(-window);
@@ -6217,14 +6092,7 @@ export class Daemon {
       return;
     }
     if (opts.carry === false) {
-      this.events.emit({
-        type: 'chat.message',
-        chatId,
-        role: 'system',
-        content: 'Cleared · new session',
-        seq: this.events.nextSeq(chatId),
-        createdAt: this.opts.now(),
-      });
+      this.events.notice(chatId, 'Cleared · new session');
       this.retireSession(chatId);
       this.emitState(chatId);
       this.opts.logger.info({ chatId }, 'rotateThread: session cleared, nothing carried');
@@ -6238,14 +6106,10 @@ export class Daemon {
     );
     // Boundary marker, same arrangement a compaction boundary uses — a system
     // chat.message, so it shows with the rest of the chat.
-    this.events.emit({
-      type: 'chat.message',
+    this.events.notice(
       chatId,
-      role: 'system',
-      content: `Session rotated · the last ${carriedWords(handoff.carried)} carried over`,
-      seq: this.events.nextSeq(chatId),
-      createdAt: this.opts.now(),
-    });
+      `Session rotated · the last ${carriedWords(handoff.carried)} carried over`,
+    );
     this.retireSession(chatId, handoff.carried);
     this.opts.logger.info(
       { chatId, carried: handoff.carried },
@@ -6362,14 +6226,7 @@ export class Daemon {
       const message = (err as Error).message;
       this.opts.logger.error({ runId: req.runId, err: message }, 'manager-finished: not delivered');
       // The server sends these chats again; the thread says why they are late.
-      this.events.emit({
-        type: 'chat.message',
-        chatId: SPECIAL_THREAD_IDS.manager,
-        role: 'system',
-        content: `Finished chats not delivered: ${message}`,
-        seq: this.events.nextSeq(SPECIAL_THREAD_IDS.manager),
-        createdAt: this.opts.now(),
-      });
+      this.events.notice(SPECIAL_THREAD_IDS.manager, `Finished chats not delivered: ${message}`);
       return { ...result(0, message), recorded: true };
     }
     return result(req.chats.length);
@@ -7325,7 +7182,7 @@ export class Daemon {
     // The facts first: from here the chat holds this turn, so the server never reads
     // it idle between the acknowledgement and the turn starting.
     if (!this.pumping.has(req.chatId)) this.owed.accept(req.chatId);
-    this.emitFacts(req.chatId);
+    this.hostFacts.emit(req.chatId);
     this.events.emit({ type: 'chat.input_ack', chatId: req.chatId, localId: req.localId });
     this.noteInputAccepted(req.chatId, req.localId);
 
@@ -7488,7 +7345,7 @@ export class Daemon {
     // agent last saw it, as a diff.
     // spec/07 § Keeping voice and text as one conversation — what the fast
     // voice said on this chat that the agent never saw.
-    const voiceReminder = this.consumeVoiceExchanges(req.chatId);
+    const voiceReminder = this.voice.consume(req.chatId);
     if (voiceReminder !== '') {
       if (head !== null) head = voiceReminder + head;
       else rewrittenWhole = voiceReminder + rewrittenWhole;
@@ -7751,7 +7608,7 @@ export class Daemon {
       releaseSleep?.();
       this.pumping.delete(chatId);
       this.owed.pumpEnded(chatId);
-      this.emitFacts(chatId, this.sentBack.delete(chatId));
+      this.hostFacts.emit(chatId, this.sentBack.delete(chatId));
       // spec/02 § Self-wake — "count the interval from the end of the turn":
       // the chat's pump is genuinely empty now, so this is what arms a loop
       // that was left `waiting` on it (its own just-finished delivery, or an
@@ -8121,7 +7978,7 @@ export class Daemon {
     if (parked?.waitingFor !== 'retry' || !this.chatState.get(chatId)) return;
     this.owed.unpark(chatId);
     // Each attempt is shown in the chat; the message itself is not recorded again.
-    this.recordNotice(chatId, notice);
+    this.events.notice(chatId, notice);
     // A FRESH localId per attempt, never the original turn's: (chatId,
     // localId) is the idempotency key, so re-sending under the failed turn's
     // id is silently deduped and the retry never happens.
@@ -8713,378 +8570,6 @@ export class Daemon {
     string,
     Array<{ fromBranchId: string; fromBranchName: string | null; summary: string; at: number }>
   >();
-
-  /**
-   * spec/07 § Keeping voice and text as one conversation — exchanges a fast
-   * voice (Gemini Live / OpenAI Realtime) had on this chat without the agent
-   * running, in order, owed to the agent's next turn. Consumed by
-   * `consumeVoiceExchanges` the moment that turn is accepted.
-   */
-  private readonly pendingVoiceExchanges = new Map<
-    string,
-    Array<{ role: 'user' | 'assistant'; text: string; seq: number }>
-  >();
-
-  /**
-   * The spoken messages the current turn's `Voice conversation` note carries, so a
-   * fresh Manager session's `Handoff` note on the same turn does not quote them again.
-   */
-  private readonly voiceNoteSeqs = new Map<string, Set<number>>();
-
-  /**
-   * Write one spoken message into a chat's timeline as an ordinary
-   * `chat.message`, with no agent turn: a fast-voice exchange the agent never
-   * ran for. Returns the seq it landed on; a reply that is still being spoken
-   * is changed later with `updateVoiceMessage` at that seq.
-   */
-  recordVoiceMessage(req: {
-    chatId: string;
-    role: 'user' | 'assistant';
-    content: string;
-    /** The words of a reply that follow `content` and were never said; display only. */
-    unspoken?: string;
-    /** When it was said; now when absent. A later update keeps this time. */
-    createdAt?: number;
-    /** False for a line the agent is about to be given itself (a hand-off), so it is not also owed as a note. */
-    owed?: boolean;
-  }): number {
-    if (!this.chatState.has(req.chatId)) throw new ChatNotFoundError(req.chatId);
-    const seq = this.events.nextSeq(req.chatId);
-    this.events.emit({
-      type: 'chat.message',
-      chatId: req.chatId,
-      role: req.role,
-      content: req.content,
-      ...(req.unspoken ? { unspoken: req.unspoken } : {}),
-      seq,
-      createdAt: req.createdAt ?? this.opts.now(),
-    });
-    if (req.owed === false) return seq;
-    let owed = this.pendingVoiceExchanges.get(req.chatId);
-    if (!owed) {
-      owed = [];
-      this.pendingVoiceExchanges.set(req.chatId, owed);
-    }
-    owed.push({ role: req.role, text: stripVoiceTag(req.content), seq });
-    return seq;
-  }
-
-  /**
-   * Change a spoken message already in the chat, in place at its own seq: more
-   * of a reply being spoken, its cut, a provider's correction. Never adds or
-   * moves a message. A line the agent has already been given stays as it was.
-   */
-  updateVoiceMessage(req: {
-    chatId: string;
-    role: 'user' | 'assistant';
-    seq: number;
-    content: string;
-    unspoken?: string;
-    createdAt: number;
-  }): void {
-    if (!this.chatState.has(req.chatId)) throw new ChatNotFoundError(req.chatId);
-    this.events.emit({
-      type: 'chat.message',
-      chatId: req.chatId,
-      role: req.role,
-      content: req.content,
-      ...(req.unspoken ? { unspoken: req.unspoken } : {}),
-      seq: req.seq,
-      createdAt: req.createdAt,
-    });
-    const owed = this.pendingVoiceExchanges.get(req.chatId)?.find((o) => o.seq === req.seq);
-    if (owed) owed.text = stripVoiceTag(req.content);
-  }
-
-  /** True while an agent turn is running on `chatId`. */
-  isTurnRunning(chatId: string): boolean {
-    return this.chatState.get(chatId)?.activity === 'running';
-  }
-
-  /** spec/07 § Call cost — the one quiet line a voice session leaves when it ends. */
-  recordCallSummary(chatId: string, line: string): void {
-    this.recordCallNote(chatId, line);
-  }
-
-  /** A quiet `[call]` line in the chat: the call summary, or a hand-off marker. */
-  recordCallNote(chatId: string, line: string): void {
-    if (!this.chatState.has(chatId)) throw new ChatNotFoundError(chatId);
-    this.events.emit({
-      type: 'chat.message',
-      chatId,
-      role: 'system',
-      content: `[call] ${line}`,
-      seq: this.events.nextSeq(chatId),
-      createdAt: this.opts.now(),
-    });
-  }
-
-  /**
-   * spec/07 § Answers after hang-up — an answer a call was owed lands once it
-   * has ended. The server reaches the user with it: spoken on the voice device
-   * the call was on, else spoken or notified by the account's reach setting.
-   */
-  deliverVoiceResult(result: { chatId: string; message: string; deviceId?: string }): void {
-    if (!this.chatState.has(result.chatId)) throw new ChatNotFoundError(result.chatId);
-    this.events.emit({ type: 'voice.result', ...result });
-  }
-
-  /**
-   * spec/07 § The voice agent and the chat's agent — where a hand-off stands,
-   * recorded so every surface draws it on the hand-off's own row, now and on
-   * reload.
-   */
-  recordVoiceHandoff(handoff: Omit<ChatVoiceHandoffEvent, 'type' | 'seq' | 'branchId'>): void {
-    if (!this.chatState.has(handoff.chatId)) throw new ChatNotFoundError(handoff.chatId);
-    this.events.emit({
-      type: 'chat.voice_handoff',
-      ...handoff,
-      seq: this.events.nextSeq(handoff.chatId),
-    });
-  }
-
-  /**
-   * A tool the voice ran through an MCP server, shown in the chat as any tool
-   * call is (`chat.tool_call` then `chat.tool_result`, the same `mcp__<server>__<tool>`
-   * name the agent's own calls carry).
-   */
-  recordVoiceToolCall(req: {
-    chatId: string;
-    callId: string;
-    tool: string;
-    args: unknown;
-    startedAt: number;
-  }): void {
-    if (!this.chatState.has(req.chatId)) throw new ChatNotFoundError(req.chatId);
-    this.events.emit({
-      type: 'chat.tool_call',
-      chatId: req.chatId,
-      tool: req.tool,
-      args: req.args,
-      callId: req.callId,
-      startedAt: req.startedAt,
-      seq: this.events.nextSeq(req.chatId),
-    });
-  }
-
-  recordVoiceToolResult(req: {
-    chatId: string;
-    callId: string;
-    tool: string;
-    result: string;
-    isError: boolean;
-  }): void {
-    if (!this.chatState.has(req.chatId)) throw new ChatNotFoundError(req.chatId);
-    this.events.emit({
-      type: 'chat.tool_result',
-      chatId: req.chatId,
-      tool: req.tool,
-      callId: req.callId,
-      result: req.result,
-      ...(req.isError ? { isError: true } : {}),
-      seq: this.events.nextSeq(req.chatId),
-    });
-  }
-
-  /**
-   * What a fast voice is seeded with at session start: the chat's name and its
-   * MOST RECENT user/agent messages, walking back from the end until
-   * `maxChars` of text is used, returned in chronological order. Tool calls,
-   * tool output and system notes are left out.
-   */
-  voiceContext(
-    chatId: string,
-    opts: { maxChars: number },
-  ): {
-    name: string | null;
-    /** The first thing the user said in the chat, so a call knows how it began. */
-    opening: string | null;
-    /** The one-line status the host last wrote for the chat, if it has one. */
-    status: string | null;
-    goal: string | null;
-    /** To-dos still to do, in order. */
-    openTodos: string[];
-    turns: Array<{ role: 'user' | 'model'; text: string }>;
-  } {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
-    const meta = this.opts.metaStore.read(chatId);
-    if (!meta) throw new ChatNotFoundError(chatId);
-    const branchId = meta.activeBranchId ?? this.events.branchIdFor(chatId);
-    const all = readTrack(this.chatLog, chatId, meta, branchId, -1).map(
-      (e) => e.event as WireEvent,
-    );
-    const turns: Array<{ role: 'user' | 'model'; text: string }> = [];
-    let used = 0;
-    for (let i = all.length - 1; i >= 0; i--) {
-      const e = all[i]!;
-      if (e.type !== 'chat.message' || (e.role !== 'user' && e.role !== 'assistant')) continue;
-      const text = stripVoiceTag(e.content).trim();
-      if (text.length === 0) continue;
-      if (used + text.length > opts.maxChars) break;
-      used += text.length;
-      turns.push({ role: e.role === 'assistant' ? 'model' : 'user', text });
-    }
-    turns.reverse();
-    let opening: string | null = null;
-    for (const e of all) {
-      if (e.type !== 'chat.message' || e.role !== 'user') continue;
-      const text = stripVoiceTag(e.content).trim();
-      if (text.length > 0) {
-        opening = text;
-        break;
-      }
-    }
-    return {
-      name: meta.name ?? null,
-      opening,
-      status: state.statusSummary,
-      goal: meta.goal ?? null,
-      openTodos: state.todos.filter((t) => t.status !== 'completed').map((t) => t.text),
-      turns,
-    };
-  }
-
-  /**
-   * spec/07 § Keeping voice and text as one conversation — what a call's start
-   * context is written from: the chat's name and goal, the questions to the
-   * user still open, and its last `recent` messages with their times. Only what the user and
-   * the agent said: tool calls, tool output and notes are left out, and so are
-   * the voice agent's own hand-off rows.
-   */
-  voiceStartFacts(chatId: string, recent: number): StartFacts {
-    const state = this.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
-    const meta = this.opts.metaStore.read(chatId);
-    if (!meta) throw new ChatNotFoundError(chatId);
-    const branchId = meta.activeBranchId ?? this.events.branchIdFor(chatId);
-    // Read only the tail of the log: a window of the latest seqs, widened until it
-    // holds `recent` messages or reaches the start of the chat.
-    const high = this.chatLog.recordedHighWater(chatId);
-    let window = Math.max(64, recent * 8);
-    let messages: StartMessage[] = [];
-    for (;;) {
-      const fromSeq = Math.max(-1, high - window);
-      messages = [];
-      for (const { record, event } of readTrack(this.chatLog, chatId, meta, branchId, fromSeq)) {
-        const e = event as WireEvent;
-        if (e.type !== 'chat.message' || (e.role !== 'user' && e.role !== 'assistant')) continue;
-        const text = stripVoiceTag(e.content).trim();
-        if (text.length === 0) continue;
-        messages.push({ role: e.role, text, at: record.at });
-      }
-      if (fromSeq <= -1 || messages.length >= recent) break;
-      window *= 4;
-    }
-    return {
-      name: meta.name ?? null,
-      goal: meta.goal ?? null,
-      openQuestions: this.openQuestions(chatId, state),
-      recent: messages.slice(Math.max(0, messages.length - recent)),
-    };
-  }
-
-  /** The questions a chat has put to the user and not had answered. */
-  private openQuestions(chatId: string, state: ChatState): string[] {
-    const out: string[] = [];
-    for (const ev of this.pendingPermissionEvents.values()) {
-      if (ev.chatId !== chatId) continue;
-      const args = ev.request.args as { questions?: Array<{ question?: unknown }> } | undefined;
-      const asked = (args?.questions ?? [])
-        .map((q) => (typeof q.question === 'string' ? q.question : ''))
-        .filter((q) => q !== '');
-      if (asked.length > 0) out.push(...asked);
-      else
-        out.push(
-          `May it run ${ev.request.tool}${ev.request.description ? `: ${ev.request.description}` : ''}?`,
-        );
-    }
-    if (state.declaredStatus?.kind === 'question') out.push(state.declaredStatus.text);
-    return out;
-  }
-
-  /** The chat agent's last message and when it was written, from the chat's own record. */
-  lastAgentMessage(chatId: string): { text: string; at: number } | null {
-    const meta = this.opts.metaStore.read(chatId);
-    if (!meta || !this.chatState.has(chatId)) throw new ChatNotFoundError(chatId);
-    const branchId = meta.activeBranchId ?? this.events.branchIdFor(chatId);
-    const all = readTrack(this.chatLog, chatId, meta, branchId, -1);
-    for (let i = all.length - 1; i >= 0; i--) {
-      const e = all[i]!.event as WireEvent;
-      if (e.type !== 'chat.message' || e.role !== 'assistant') continue;
-      // The voice agent's words are written as assistant messages too, tagged; they are not the agent's.
-      if (e.content.startsWith('[voice')) continue;
-      return { text: e.content, at: all[i]!.record.at };
-    }
-    return null;
-  }
-
-  /** What a chat is doing now; null for one this host does not have. */
-  chatActivity(chatId: string): ChatActivity | null {
-    return this.chatState.get(chatId)?.activity ?? null;
-  }
-
-  /**
-   * spec/07 § Keeping voice and text as one conversation — a call's `look_back`: the messages
-   * in this chat that best match a few words, for a fast voice to answer from. Plain keyword
-   * matching over what the user and the agent said (no model, no cost): the messages that
-   * contain the most of the query's words win, newest first among equals, and come back
-   * oldest first, each shortened.
-   */
-  searchChat(chatId: string, query: string, limit = 5): string {
-    const meta = this.opts.metaStore.read(chatId);
-    if (!meta || !this.chatState.has(chatId)) throw new ChatNotFoundError(chatId);
-    const terms = [
-      ...new Set(
-        query
-          .toLowerCase()
-          .split(/[^\p{L}\p{N}]+/u)
-          .filter((w) => w.length >= 3),
-      ),
-    ];
-    if (terms.length === 0) return 'Give a few key words to look for.';
-    const branchId = meta.activeBranchId ?? this.events.branchIdFor(chatId);
-    const hits: Array<{ seq: number; role: string; text: string; score: number }> = [];
-    for (const rec of readTrack(this.chatLog, chatId, meta, branchId, -1)) {
-      const e = rec.event as WireEvent;
-      if (e.type !== 'chat.message' || (e.role !== 'user' && e.role !== 'assistant')) continue;
-      const text = stripVoiceTag(e.content).trim();
-      const lower = text.toLowerCase();
-      const score = terms.filter((t) => lower.includes(t)).length;
-      if (score > 0) hits.push({ seq: e.seq, role: e.role, text, score });
-    }
-    if (hits.length === 0) return `Nothing in this chat matches "${query}".`;
-    hits.sort((a, b) => b.score - a.score || b.seq - a.seq);
-    return hits
-      .slice(0, limit)
-      .sort((a, b) => a.seq - b.seq)
-      .map((h) => {
-        const flat = h.text.replace(/\s+/g, ' ');
-        return `${h.role === 'user' ? 'User' : 'Agent'}: ${flat.length > 400 ? `${flat.slice(0, 399).trimEnd()}…` : flat}`;
-      })
-      .join('\n');
-  }
-
-  private consumeVoiceExchanges(chatId: string): string {
-    const owed = this.pendingVoiceExchanges.get(chatId);
-    if (!owed || owed.length === 0) {
-      this.voiceNoteSeqs.delete(chatId);
-      return '';
-    }
-    this.pendingVoiceExchanges.delete(chatId);
-    this.voiceNoteSeqs.set(chatId, new Set(owed.map((m) => m.seq)));
-    // A reply still waiting to be spoken has said nothing yet.
-    const lines = owed
-      .filter((m) => m.text.trim() !== '')
-      .map((m) => `${m.role === 'user' ? 'User' : 'Voice'}: ${m.text}`);
-    if (lines.length === 0) return '';
-    return noteBlock(
-      'Voice conversation',
-      'The user talked to this chat by voice since your last turn. A fast voice model answered ' +
-        'them without you. The conversation, in order:\n' +
-        lines.join('\n'),
-    );
-  }
 
   /**
    * Document editor (spec/14 § Document editor, step 1 of 3): a `.md` file a
@@ -12334,7 +11819,7 @@ export class Daemon {
       this.emitState(chatId);
       // A turn is already running, so the agent is not stopping; the goal is
       // re-evaluated when that turn settles. Nudging now would only queue noise.
-      if (this.isTurnRunning(chatId)) return;
+      if (this.stateEvent.isRunning(chatId)) return;
       void this.sendInput({
         chatId,
         message: buildGoalNotMetMessage(condition, result.reason),
@@ -12413,7 +11898,7 @@ export class Daemon {
     const [next, ...rest] = upcoming;
     if (next !== undefined) {
       this.armGoal(chatId, next, { then: rest, ...carried });
-      if (this.isTurnRunning(chatId)) return;
+      if (this.stateEvent.isRunning(chatId)) return;
       void this.sendInput({
         chatId,
         message: next,
@@ -12588,15 +12073,7 @@ export class Daemon {
       this.opts.logger.warn({ chatId }, 'host offline span for a chat this host does not have');
       return;
     }
-    this.events.emit({
-      type: 'chat.message',
-      chatId,
-      role: 'system',
-      content: '',
-      hostOffline: { hostName, from, to },
-      seq: this.events.nextSeq(chatId),
-      createdAt: this.opts.now(),
-    });
+    this.events.notice(chatId, '', { hostOffline: { hostName, from, to } });
   }
 
   /**
@@ -12773,15 +12250,7 @@ export class Daemon {
     );
     // Not pushed onto chat state: that list is the conversation as the agent
     // had it, and this line is not part of it.
-    this.events.emit({
-      type: 'chat.message',
-      chatId,
-      role: 'system',
-      content: text,
-      seq: this.events.nextSeq(chatId),
-      createdAt: this.opts.now(),
-      synthetic: true,
-    });
+    this.events.notice(chatId, text, { synthetic: true });
   }
 
   private handleEnvelopeInner(chatId: string, env: SdkEnvelope, userMessageSeq?: number): void {
@@ -12999,7 +12468,7 @@ export class Daemon {
         inFlight.set(env.tool.callId, this.opts.now());
         this.repeatFailures.onToolUse(chatId, env.tool.callId, env.tool.name, env.tool.args);
         this.toolsInFlight.set(chatId, inFlight);
-        this.emitFacts(chatId);
+        this.hostFacts.emit(chatId);
         // patch/todo.md § "todo list": mirror the agent's native TodoWrite list
         // onto chat state so surfaces can show it and the turn-settle
         // auto-advance can pick up the next pending item. Gated on the manager
@@ -13056,7 +12525,7 @@ export class Daemon {
         // behind. Broadcast only fires for a SUCCESSFUL result — a failed
         // Edit/Write/NotebookEdit never touched disk.
         this.toolsInFlight.get(chatId)?.delete(env.toolResult.callId);
-        this.emitFacts(chatId);
+        this.hostFacts.emit(chatId);
         this.recordGoalToolActivity(chatId, env.toolResult);
         const pendingKey = `${chatId}:${env.toolResult.callId}`;
         const changedPath = this.pendingEditToolCalls.get(pendingKey);
@@ -15143,22 +14612,16 @@ export class Daemon {
       { chatId, model: model ?? null, configured: from, running: to },
       'permission mode degraded to one this model supports',
     );
-    const ev: ChatMessageEvent = {
-      type: 'chat.message',
+    this.events.notice(
       chatId,
-      role: 'system',
-      content:
-        reason === 'apiKey'
-          ? `Permission mode '${from}' is not run on an API-key account, because its ` +
+      reason === 'apiKey'
+        ? `Permission mode '${from}' is not run on an API-key account, because its ` +
             `classifier is billed per call. This chat is running on '${to}'. Use a ` +
             `subscription account to run '${from}'.`
-          : `Permission mode '${from}' is not available on ${model ?? 'this model'}, ` +
+        : `Permission mode '${from}' is not available on ${model ?? 'this model'}, ` +
             `so this chat is running on '${to}'. Move it to a model that supports ` +
             `'${from}', or choose a mode deliberately.`,
-      seq: this.events.nextSeq(chatId),
-      createdAt: this.opts.now(),
-    };
-    this.events.emit(ev);
+    );
   }
 
   /**
@@ -15169,17 +14632,11 @@ export class Daemon {
   private announceReapRefused(chatId: string, message: string): void {
     this.opts.logger.error({ chatId }, message);
     if (!this.chatState.has(chatId)) return;
-    const ev: ChatMessageEvent = {
-      type: 'chat.message',
+    this.events.notice(
       chatId,
-      role: 'system',
-      content:
-        `The host could not stop the processes this chat's last turn started ` +
+      `The host could not stop the processes this chat's last turn started ` +
         `(${message}). They may still be running on this host.`,
-      seq: this.events.nextSeq(chatId),
-      createdAt: this.opts.now(),
-    };
-    this.events.emit(ev);
+    );
   }
 
   flushHistory(): void {
@@ -15780,16 +15237,7 @@ export class Daemon {
     const state = this.chatState.get(chatId);
     if (wanted === undefined || !state || state.folder === wanted) return;
     this.wantedManagerFolder = undefined;
-    const say = (content: string): void => {
-      this.events.emit({
-        type: 'chat.message',
-        chatId,
-        role: 'system',
-        content,
-        seq: this.events.nextSeq(chatId),
-        createdAt: this.opts.now(),
-      });
-    };
+    const say = (content: string): void => this.events.notice(chatId, content);
     let isFolder = false;
     try {
       isFolder = statSync(wanted).isDirectory();
@@ -16112,116 +15560,18 @@ export class Daemon {
     return n;
   }
 
-  /**
-   * The chat's full current `chat.state` frame, for a (re)connect replay: model,
-   * context and background-task count included, so a server registry rebuilt
-   * from the replay does not lose them.
-   */
-  currentStateEvent(chatId: string): ChatStateEvent | undefined {
-    return this.buildStateEvent(chatId);
-  }
-
   private emitState(chatId: string): void {
     if (!this.stopping) {
       this.trackSnoozeOutcome(chatId);
       this.wakeIfSnoozeComplete(chatId);
     }
-    if (this.aggregateActivity(chatId) === 'running') {
-      if (!this.runningSince.has(chatId)) this.runningSince.set(chatId, this.opts.now());
-    } else {
-      this.runningSince.delete(chatId);
-    }
-    const ev = this.buildStateEvent(chatId);
+    this.stateEvent.observe(chatId);
+    const ev = this.stateEvent.build(chatId);
     /* v8 ignore next -- defensive only: every caller fetches/mutates the same chat's state synchronously (no `await`) immediately before calling emitState, so chatState can never go missing out from under it via the public API. */
     if (!ev) return;
     // The facts first: whoever reads the chat's status on its state frame finds it current.
-    this.emitFacts(chatId);
+    this.hostFacts.emit(chatId);
     this.events.emit(ev);
-  }
-
-  /**
-   * What this host holds for a chat that decides its status (spec/12 § Chat
-   * status), stated whole from its own records: the log's open turns, the
-   * questions pending, the owed turn, a retry, an interruption and a failure.
-   */
-  private hostFacts(chatId: string): HostChatFacts | undefined {
-    const s = this.chatState.get(chatId);
-    if (!s || s.subagent) return undefined;
-    const requests = this.turnControl.blockers(chatId).map((b) => ({
-      id: b.id,
-      kind: b.kind,
-      question: b.kind === 'question',
-      ...(b.message !== undefined ? { message: b.message } : {}),
-      ...(b.label !== undefined ? { label: b.label } : {}),
-    }));
-    const lastEnd = this.turnControl.lastEnd(chatId);
-    const park = this.owed.parkedOnCredit(chatId) ? this.owed.parked(chatId) : undefined;
-    return {
-      chatId,
-      turns: this.chatLog.openTurns(chatId),
-      requests,
-      lastEnd:
-        lastEnd?.turnId !== undefined
-          ? {
-              turnId: lastEnd.turnId,
-              cause: lastEnd.cause,
-              ...(lastEnd.stoppedBy !== undefined ? { stoppedBy: lastEnd.stoppedBy } : {}),
-            }
-          : null,
-      pending: this.owed.isSending(chatId) ? 1 : 0,
-      owed: park
-        ? {
-            ...(park.limit ?? { scope: 'unknown', message: '' }),
-            next: park.limitNext ?? this.limitBehaviour,
-            ...this.owed.parkState(chatId),
-          }
-        : null,
-      retrying: this.owed.retrying(chatId)
-        ? {
-            ...(this.owed.retryAt(chatId) !== undefined
-              ? { retryAt: this.owed.retryAt(chatId)! }
-              : {}),
-          }
-        : null,
-      interrupted: this.owed.isInterrupted(chatId),
-      declaredQuestion: s.statusKind === 'question' && s.declaredStatus !== null,
-      toolSince: this.oldestToolInFlight(chatId),
-      failed:
-        this.refused.get(chatId) ??
-        (s.activity === 'errored' && s.lastError
-          ? { code: s.lastError.code, message: s.lastError.message }
-          : null),
-      accountId: this.runningOnAccount.get(chatId) ?? null,
-    };
-  }
-
-  /** When the oldest tool call still running began, for the queue's stall check; null when none. */
-  private oldestToolInFlight(chatId: string): number | null {
-    const started = [...(this.toolsInFlight.get(chatId)?.values() ?? [])];
-    return started.length > 0 ? Math.min(...started) : null;
-  }
-
-  /** Tell the server a chat's facts when they differ from what it was last told (or `again`). */
-  private emitFacts(chatId: string, again = false): void {
-    const facts = this.hostFacts(chatId);
-    if (!facts) return;
-    const json = JSON.stringify(facts);
-    if (!again && this.sentFacts.get(chatId) === json) return;
-    this.sentFacts.set(chatId, json);
-    this.opts.emit({ type: 'host.chat_facts', hostId: this.opts.hostId, chats: [facts] });
-  }
-
-  /** The facts of every chat this host holds work for, on attach: a chat not named is at rest. */
-  factsSnapshot(): HostChatFactsEvent {
-    this.sentFacts.clear();
-    const chats: HostChatFacts[] = [];
-    for (const { chatId } of this.chatState.list()) {
-      const facts = this.hostFacts(chatId);
-      if (!facts || isAtRest(facts)) continue;
-      this.sentFacts.set(chatId, JSON.stringify(facts));
-      chats.push(facts);
-    }
-    return { type: 'host.chat_facts', hostId: this.opts.hostId, chats, complete: true };
   }
 
   /**
@@ -16236,14 +15586,7 @@ export class Daemon {
     if (!meta || meta.managerPromptNoted === true) return;
     this.opts.metaStore.update(chatId, (m) => ({ ...m, managerPromptNoted: true }));
     const provider = providerDescriptor(providerForModel(model)).label;
-    this.events.emit({
-      type: 'chat.message',
-      chatId,
-      role: 'system',
-      content: `Manager prompt not applied · ${provider} takes no system prompt`,
-      seq: this.events.nextSeq(chatId),
-      createdAt: this.opts.now(),
-    });
+    this.events.notice(chatId, `Manager prompt not applied · ${provider} takes no system prompt`);
   }
 
   /**
@@ -16258,174 +15601,6 @@ export class Daemon {
     ].filter((p): p is string => p !== undefined && p.trim() !== '');
     return parts.length > 0 ? { toolsPrompt: parts.join('\n\n') } : {};
   }
-
-  /** {@link sessionInfo}'s last answer per chat, recomputed only when the record grows. */
-  private readonly sessionInfoCache = new Map<
-    string,
-    { lastSeq: number; sessionId: string; info: NonNullable<ChatStateEvent['session']> }
-  >();
-
-  /**
-   * A special thread's current provider session: the messages it has carried
-   * since it began and when that was; `null` with no session.
-   */
-  private sessionInfo(chatId: string, lastSeq: number): ChatStateEvent['session'] {
-    const sessionId = this.chatState.get(chatId)?.sessionId;
-    const meta = this.opts.metaStore.read(chatId);
-    if (sessionId === undefined || !meta) return null;
-    const cached = this.sessionInfoCache.get(chatId);
-    if (cached && cached.lastSeq === lastSeq && cached.sessionId === sessionId) return cached.info;
-    const info = {
-      messages: this.sessionMessages(chatId, meta),
-      startedAt: meta.sessionStartedAt ?? meta.updatedAt,
-    };
-    this.sessionInfoCache.set(chatId, { lastSeq, sessionId, info });
-    return info;
-  }
-
-  /** One-line snippet of the chat's latest user/assistant message, or null. */
-  private lastMessagePreview(chatId: string): string | null {
-    const head = this.chatLog.lastMessage(chatId);
-    return head === null ? null : makePreviewSnippet(head);
-  }
-
-  /**
-   * Build the current `chat.state` frame without emitting it — the pure half
-   * of `emitState`, so a caller that needs the frame (a status probe, a test)
-   * gets an authoritative activity even when it missed the live running ->
-   * idle edge while disconnected (patch/todo.md — "Patch showing stop after
-   * message has returned").
-   */
-  private buildStateEvent(chatId: string): ChatStateEvent | undefined {
-    const s = this.chatState.get(chatId);
-    if (!s) return undefined;
-    const runningOn = this.runningOnAccount.get(chatId);
-    const runningLabel =
-      runningOn !== undefined ? this.opts.accountLabel?.(s.model, runningOn) : undefined;
-    const lastSeq = this.chatLog.recordedHighWater(chatId);
-    const ev: ChatStateEvent = {
-      type: 'chat.state',
-      ...(runningOn !== undefined && runningLabel !== undefined
-        ? { account: { id: runningOn, label: runningLabel } }
-        : {}),
-      chatId,
-      hostId: this.opts.hostId,
-      preferredAccountId: s.preferredAccountId ?? null,
-      // How far this host's own log of the chat reaches; the server compares it
-      // with what it has committed (spec/01 § Message log).
-      ...(lastSeq >= 0 ? { lastSeq } : {}),
-      // What was said last (not the first prompt, which is `preview`), so a
-      // surface not subscribed to the chat can show it and mark it unread.
-      lastMessagePreview: this.lastMessagePreview(chatId),
-      // The seq of that message: the unread dot counts agent messages only, not
-      // every record the log gains (notes, call summaries, tool rows).
-      ...(this.chatLog.lastMessageSeq(chatId) >= 0
-        ? { lastMessageSeq: this.chatLog.lastMessageSeq(chatId) }
-        : {}),
-      // spec/06 § Bounded context — a special thread's current session.
-      ...(isReservedSpecialThread(chatId) ? { session: this.sessionInfo(chatId, lastSeq) } : {}),
-      // spec/09 § Whose turn it was — who started the turn this state belongs
-      // to. Carried on every emit, not just the settling one, so a surface (or
-      // the server) that joins mid-turn already knows what the idle frame will
-      // mean when it arrives.
-      turnOrigin: s.turnOrigin,
-      // spec/09 § A turn the user stopped — whether the turn this state belongs
-      // to was killed by the user instead of finishing. Carried on every emit
-      // for the same reason `turnOrigin` is: the frame the server acts on is
-      // the running → idle edge, and it has to speak for the turn that ended.
-      turnStopped: this.turnControl.wasUserEnded(chatId),
-      // spec/09 § A turn that failed — whether this errored turn is final. Read
-      // by the server on the edge into `errored` to decide whether to notify.
-      turnRetrying: this.owed.retrying(chatId),
-      permissionMode: this.chatPermissionMode(chatId),
-      lastUpdated: s.lastUpdated,
-      // spec/14 § Sidebar ordering — drives sidebar ordering instead of
-      // `lastUpdated`. Carried on every emit for the same reason `lastUpdated`
-      // is: a surface that joins mid-chat converges on the truth without
-      // asking.
-      lastUserActivity: s.lastUserActivity,
-      createdAt: s.createdAt,
-      pinned: s.pinned,
-      pinnedAt: s.pinnedAt,
-      disabled: s.disabled,
-      status: s.status,
-      snoozedUntil: s.snoozedUntil,
-      snoozeRecords: s.snoozeRecords,
-      runningSince: this.runningSince.get(chatId) ?? null,
-      // spec/04 § Hidden — only meaningful while active; an archived chat keeps
-      // the flag as where it returns to, but is drawn as archived.
-      hidden: s.hidden,
-      name: s.name,
-      preview: s.preview,
-      goal: s.goal,
-      goalQueue: s.goalQueue,
-      goalReminderEvery: s.goalReminderEvery,
-      goalCheckInEvery: s.goalCheckInEvery,
-      goalProgress: s.goalProgress,
-      lastGoal: s.lastGoal,
-      reminder: s.reminder,
-      reminderEvery: s.reminderEvery,
-      statusSummary: s.statusSummary,
-      statusKind: s.statusKind,
-      statusDeclared: s.declaredStatus !== null,
-      // spec/09 § What the message says — the closing text of the turn this
-      // state belongs to. Carried on EVERY emit like `turnOrigin`
-      // rather than only the settling one, so the frame the server acts on (the
-      // running → idle edge) speaks for the turn that ended without the reader
-      // having to stitch two frames together.
-      turnSummary: s.turnSummary,
-      todos: s.todos,
-      // spec/02 § Self-wake ("Visible, never invisible"): a scheduled future turn
-      // is never hidden state. Read straight from wake.json (the source of
-      // truth, so it's right after a restart or a catch-up fire) rather than
-      // mirroring it onto chat_state, where it could drift.
-      pendingWake: toPendingWake(this.wake.peek(chatId)),
-      folder: s.folder,
-      waitingForWakeSince: this.waitingForWakeSince.get(chatId) ?? null,
-      // spec/02 § Background task completions — how many of this chat's
-      // patch_watch tasks are still running after the turn that launched them
-      // ended. Read straight off the persisted watch records (watch.ts), not
-      // folded from the transcript: a watch's `running` status IS the count.
-      // Sent on EVERY state emit, `0` included: `0` is the positive claim that
-      // nothing is running, and a surface that never hears it is talking to a
-      // host that does not track them and must show no background state at
-      // all.
-      // Running `patch_delegate` subagents are background work too: the chat is
-      // idle but agents it launched are still going.
-      backgroundTasks: this.watch.count(chatId) + this.countRunningDelegates(chatId),
-      // The sub-agent share of the count above, so surfaces can tell agents from tasks.
-      runningAgents: this.countRunningDelegates(chatId),
-      // spec/14 § Composer — context ring. `null` is "not measured", never zero.
-      context: s.context ?? null,
-      // spec/04 § Model — the model the chat's NEXT turn will run on, carried on
-      // EVERY state emit rather than only the one that follows a change, so a
-      // surface that opened the chat late (or reconnected) converges on it too.
-      // It is also the acknowledgement of a `chat.model_request`. Omitted when
-      // the chat has no model of its own; the surface must not read that as a
-      // model, only as "unchanged, and don't guess".
-      ...(s.model !== undefined ? { model: s.model } : {}),
-      // spec/04 § Effort — the Claude thinking-effort level the chat's NEXT
-      // turn will run at, carried on every emit for the same reason `model`
-      // is. Omitted for a chat on the Codex backend — effort does not apply
-      // there, and the field must not be read as "overridable but unset".
-      ...(modelSupportsEffort(s.model) ? { effort: s.effort ?? null } : {}),
-    };
-    return ev;
-  }
-}
-
-/** A chat the host holds nothing for: the server reads one it is not told of the same way. */
-function isAtRest(f: HostChatFacts): boolean {
-  return (
-    f.turns.length === 0 &&
-    f.requests.length === 0 &&
-    f.pending === 0 &&
-    f.owed === null &&
-    !f.retrying &&
-    !f.interrupted &&
-    !f.declaredQuestion &&
-    f.failed === null
-  );
 }
 
 /**
@@ -16467,25 +15642,6 @@ function toTurnSummary(raw: string): string | null {
   const lastSpace = cut.lastIndexOf(' ');
   const body = lastSpace >= TURN_SUMMARY_MAX / 2 ? cut.slice(0, lastSpace) : cut;
   return `${body.replace(/[\s,;:.!?—–-]+$/, '')}…`;
-}
-
-/**
- * Project a persisted `WakeRecord` down to the wire's `PendingWake` — the
- * surface only needs what the bar renders (when it fires, what it will say, and
- * any validity cutoff), not the host's bookkeeping (`chatId`, `createdAt`).
- */
-function toPendingWake(rec: WakeRecord | null): PendingWake | null {
-  if (!rec) return null;
-  return {
-    message: rec.message,
-    fireAt: rec.fireAt,
-    ...(rec.notAfter !== undefined ? { notAfter: rec.notAfter } : {}),
-    ...(rec.every !== undefined ? { every: rec.every } : {}),
-    // A loop absorbing a tick because the chat is busy — `fireAt` is stale
-    // until `onTurnEnd` arms the next one, so surfaces read this instead of
-    // a countdown to a time that isn't real yet.
-    ...(rec.waiting === true ? { waiting: true } : {}),
-  };
 }
 
 /**

@@ -66,11 +66,10 @@ import {
   Daemon,
   chatInputToSendOptions,
   FolderNotFoundError,
-  NoModelCatalogueError,
-  ChatNotFoundError,
   AttachmentChatNotFoundError,
   type OAuthCheckResult,
 } from './chatRunner.js';
+import { NoModelCatalogueError, ChatNotFoundError } from './chat/errors.js';
 import { ChatMoveError } from './chatMove.js';
 import { expandHome } from './expandHome.js';
 import { gitDirtyPaths } from './git-dirty.js';
@@ -3421,7 +3420,7 @@ async function startHost(
       sender(acpAccounts.report(selfHostId, ACP_BACKEND_ID));
       for (const state of daemon.list()) announceChat(state);
       // The facts behind every chat's status, whole; a chat left out is at rest.
-      sender(daemon.factsSnapshot());
+      sender(daemon.hostFacts.snapshot());
       // spec/04 § Folders: publish the host-owned folder list so every
       // surface's new-chat / schedule-editor picker is populated from the same
       // source. `snapshot()` records the baseline so a later identical
@@ -4898,19 +4897,13 @@ async function startHost(
   const chatVoice = createChatVoice({
     relayInstructions: () => voiceRelay,
     daemon: {
-      recordVoiceMessage: (r) => daemon.recordVoiceMessage(r),
-      updateVoiceMessage: (r) => daemon.updateVoiceMessage(r),
-      recordCallSummary: (chatId, line) => daemon.recordCallSummary(chatId, line),
-      recordCallNote: (chatId, line) => daemon.recordCallNote(chatId, line),
-      deliverVoiceResult: (result) => daemon.deliverVoiceResult(result),
-      recordVoiceHandoff: (handoff) => daemon.recordVoiceHandoff(handoff),
-      recordVoiceToolCall: (r) => daemon.recordVoiceToolCall(r),
-      recordVoiceToolResult: (r) => daemon.recordVoiceToolResult(r),
+      get voice() {
+        return daemon.voice;
+      },
+      get stateEvent() {
+        return daemon.stateEvent;
+      },
       sendInput: (req) => daemon.sendInput(req),
-      voiceStartFacts: (chatId, recent) => daemon.voiceStartFacts(chatId, recent),
-      lastAgentMessage: (chatId) => daemon.lastAgentMessage(chatId),
-      chatActivity: (chatId) => daemon.chatActivity(chatId),
-      searchChat: (chatId, query) => daemon.searchChat(chatId, query),
       getPendingPermissionForChat: (chatId) => daemon.getPendingPermissionForChat(chatId),
       submitPermissionResponse: (r) => daemon.submitPermissionResponse(r),
     },
@@ -4991,7 +4984,7 @@ async function startHost(
     },
     recordNote: (line) => {
       try {
-        daemon.recordCallNote(MANAGER_CHAT_ID, line);
+        daemon.voice.recordCallNote(MANAGER_CHAT_ID, line);
       } catch (err) {
         logger.error(
           { err: (err as Error).message },
@@ -6413,7 +6406,7 @@ async function startHost(
     // The full frame, not a hand-picked subset: the server's registry is rebuilt
     // from this replay, and a field left out (model, context, background tasks)
     // is forgotten there until something next changes it.
-    const stateEvent = daemon.currentStateEvent(state.chatId);
+    const stateEvent = daemon.stateEvent.build(state.chatId);
     if (!stateEvent) throw new Error(`announceChat: no state for chat ${state.chatId}`);
     forward(stateEvent);
   }
@@ -7548,7 +7541,7 @@ async function startHost(
     onCallEnded: (info) => chatVoice.callEnded(info),
     providerLimits,
     onCallRefused: (info) => chatVoice.callRefused(info),
-    onCallSwitched: (chatId) => daemon.recordCallNote(chatId, CALL_SWITCHED_LINE),
+    onCallSwitched: (chatId) => daemon.voice.recordCallNote(chatId, CALL_SWITCHED_LINE),
   });
 
   if (config.sdkBackend === 'real') void codexAccounts.start();

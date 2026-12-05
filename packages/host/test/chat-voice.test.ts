@@ -569,7 +569,7 @@ describe('chat voice glue', () => {
       chat: 'delivery',
       message: 'first',
     });
-    await vi.waitFor(() => expect(daemon.chatActivity(target)).not.toBe('idle'));
+    await vi.waitFor(() => expect(daemon.stateEvent.activity(target)).not.toBe('idle'));
     const second = await glue.link.sendToChat({
       chatId: caller,
       chat: 'delivery',
@@ -590,7 +590,7 @@ describe('chat voice glue', () => {
         .filter((m) => m.chatId === target && m.role === 'user')
         .map((m) => m.content);
     await vi.waitFor(() => expect(receivedNow()).toHaveLength(3));
-    await vi.waitFor(() => expect(daemon.chatActivity(target)).toBe('idle'));
+    await vi.waitFor(() => expect(daemon.stateEvent.activity(target)).toBe('idle'));
     const received = receivedNow();
     expect(received).toHaveLength(3);
     expect(received[0]).toContain('first');
