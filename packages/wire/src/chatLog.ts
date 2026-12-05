@@ -112,6 +112,8 @@ export const LogRecordBody = z.discriminatedUnion('k', [
     .object({
       k: z.literal('turn.end'),
       outcome: TurnOutcome,
+      /** A `stopped` outcome that was not the user's Stop button (a newer message, an agent, the CLI): no surface says the user stopped it. */
+      by: z.literal('other').optional(),
       error: z.object({ code: ChatErrorCode, message: z.string() }).strict().optional(),
       usage: z.record(z.unknown()).optional(),
     })

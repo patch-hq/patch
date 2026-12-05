@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import type { Logger } from 'pino';
 import {
   HELD_INPUT_MAX_AGE_MS,
+  OUT_OF_BAND_SEQ,
   ownsTurn,
   providerCapabilities,
   type QueueDelivery,
@@ -47,6 +48,8 @@ interface QueueItem {
   delivery?: QueueDelivery;
   /** ms-epoch since which nothing has been in its way (no turn, nothing waited on) and it still sits here. */
   freeSince?: number;
+  /** A hand-over of it failed and was said so; it is tried again silently until it goes. */
+  handFailedSaid?: boolean;
 }
 
 /** How many recently delivered ids are kept per chat, to tell a late control from an unknown one. */
@@ -99,6 +102,13 @@ export class ServerQueue {
   private seqs = new Map<string, number>();
   /** Ids that left the queue because the host took them, per chat (memory only). */
   private delivered = new Map<string, string[]>();
+  /**
+   * Send-now watermark per chat: the `queueSeq` of the last message a person
+   * pressed ↑ on. Everything waiting at or before it goes in as soon as the
+   * chat can take it; what is after it stays queued (memory only: a restart
+   * drops the press, and the messages simply wait their turn).
+   */
+  private readonly sendNow = new Map<string, number>();
   private readonly path: string | null;
 
   private sweep: ReturnType<typeof setInterval> | null = null;
@@ -291,7 +301,7 @@ export class ServerQueue {
         else if (!this.busy(chatId) && !this.deps.hostCritical?.(hostId)) {
           this.release(chatId, hostId);
         }
-      }
+      } else this.sendNow.delete(chatId);
     }
     this.refresh(chatId);
   }
@@ -703,13 +713,16 @@ export class ServerQueue {
   }
 
   /**
-   * A surface pressed send now on a waiting message. True when it was ours.
-   * The running turn is stopped; when the chat goes idle the queue drains in
-   * order, so nothing is reordered.
+   * A surface pressed send now (↑) on a waiting message. True when it was ours.
+   * That message and every waiting message before it go in now, in their order;
+   * the ones after it stay queued. The running turn is stopped; when the chat
+   * goes idle those are handed over, and nothing is reordered.
    */
   promote(chatId: string, localId: string, surfaceId: string): boolean {
     const items = this.queues.get(chatId);
-    if (!items?.some((i) => i.localId === localId && !i.sent)) return false;
+    const target = items?.find((i) => i.localId === localId && !i.sent);
+    if (!target) return false;
+    this.sendNow.set(chatId, Math.max(this.sendNow.get(chatId) ?? 0, target.queueSeq));
     const host = this.deps.chats.get(chatId)?.hostId;
     if (host === undefined) return false;
     // Nothing running to stop: it goes in as the chat's next turn, now.
@@ -739,6 +752,18 @@ export class ServerQueue {
       this.deps.logger.warn({ chatId }, 'server-queue: host not reachable; message stays queued');
       return;
     }
+    // A send now (↑) hands over everything up to the one pressed, in order;
+    // otherwise the queue goes one message at a time.
+    const mark = this.sendNow.get(chatId);
+    if (mark !== undefined && item.queueSeq <= mark) {
+      for (const next of this.queues.get(chatId) ?? []) {
+        if (next.sent) continue;
+        if (next.queueSeq > mark || !this.hand(host, chatId, next)) break;
+      }
+      this.sendNow.delete(chatId);
+      this.save();
+      return;
+    }
     if (this.hand(host, chatId, item)) this.save();
   }
 
@@ -757,6 +782,19 @@ export class ServerQueue {
         { chatId, err },
         'server-queue: could not hand a message over; it stays queued',
       );
+      // The server keeps trying; a re-send that actually fails is the one thing said (once).
+      if (!item.handFailedSaid) {
+        item.handFailedSaid = true;
+        this.deps.inject({
+          type: 'chat.error',
+          chatId,
+          error: {
+            code: 'daemon_unavailable',
+            message: 'A queued message could not be sent to the host. It will be sent again.',
+          },
+          seq: OUT_OF_BAND_SEQ,
+        });
+      }
       return false;
     }
     if (item.shown) {

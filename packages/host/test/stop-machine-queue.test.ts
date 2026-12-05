@@ -54,11 +54,43 @@ describe('user stop with turns queued behind it', () => {
     await tick();
     void daemon.sendInput({ chatId, message: 'second', localId: 'u2' });
     await tick();
-    await daemon.stopAllBranches(chatId);
+    await daemon.stopAllBranches(chatId, 'user');
     await tick();
     // The user's own queued turn went on to run after the first was stopped.
     expect(prompts).toHaveLength(2);
-    await daemon.stopAllBranches(chatId);
+    await daemon.stopAllBranches(chatId, 'user');
     await running;
   });
+});
+
+describe('who stopped the turn', () => {
+  async function stoppedBy(by: 'user' | 'other' | 'message') {
+    const { daemon, folder, events } = setup();
+    const chatId = await daemon.spawnChat({ folder });
+    await tick();
+    const running = daemon.sendInput({ chatId, message: 'first', localId: 'u1' });
+    await tick();
+    await daemon.setGoal(chatId, 'finish the job');
+    await daemon.stopChat(chatId, by);
+    await running;
+    const stopped = events.find((e) => e.type === 'chat.stopped') as
+      | { cause?: string; reason: string }
+      | undefined;
+    return { stopped, goalHeld: daemon.chatState.get(chatId)?.goalProgress?.pausedByStop === true };
+  }
+
+  it("the surface user's Stop is a stopped turn and holds the goal", async () => {
+    const { stopped, goalHeld } = await stoppedBy('user');
+    expect(stopped).toMatchObject({ cause: 'stopped', reason: 'user-stop' });
+    expect(goalHeld).toBe(true);
+  });
+
+  it.each(['other', 'message'] as const)(
+    'a stop by %s still ends the turn but is not a Stopped line, and leaves the goal live',
+    async (by) => {
+      const { stopped, goalHeld } = await stoppedBy(by);
+      expect(stopped).toMatchObject({ cause: 'interrupted' });
+      expect(goalHeld).toBe(false);
+    },
+  );
 });

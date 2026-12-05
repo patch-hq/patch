@@ -358,7 +358,7 @@ describe('patch_delegate', () => {
       ),
     );
     expect(daemon.listDelegates(parentChatId)[0]).toMatchObject({ id: childId, status: 'done' });
-    await daemon.stopChat(childId);
+    await daemon.stopChat(childId, 'user');
   });
 
   it('isSubagent is true for a delegate chat (live or finished) and false for ordinary and unknown chats', async () => {
@@ -653,7 +653,7 @@ describe('patch_delegate', () => {
     );
     await flushUntil(() => updates().at(-1)!.lastActivityAt === clock);
     expect(updates().at(-1)).toMatchObject({ status: 'running', runStartedAt: first.runStartedAt });
-    await daemon.stopChat(parentChatId);
+    await daemon.stopChat(parentChatId, 'user');
   });
 
   it('patch_delegate_stop stops a running subagent and delivers nothing for it', async () => {
@@ -767,7 +767,7 @@ describe('patch_delegate', () => {
       events.filter((e) => e.type === 'chat.delegate_update' && e.delegateId === id).at(-1),
     ).toMatchObject({ status: 'stopped', spunOffChatId: id });
     // Spun off, it is no longer stopped with its parent.
-    await daemon.stopChat(id);
+    await daemon.stopChat(id, 'user');
   });
 
   it("counts a running subagent in the parent's chat.state backgroundTasks, and drops it once stopped", async () => {
@@ -887,7 +887,7 @@ describe('patch_delegate', () => {
     await new Promise((r) => setTimeout(r, 20));
 
     const t0 = Date.now();
-    const stopping = daemon.stopChat(parentChatId);
+    const stopping = daemon.stopChat(parentChatId, 'user');
     await new Promise((r) => setTimeout(r, 50));
     expect(aborted.has(parentChatId)).toBe(true);
     expect(aborted.get(parentChatId)! - t0).toBeLessThan(100);

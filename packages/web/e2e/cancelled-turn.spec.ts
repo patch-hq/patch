@@ -67,16 +67,11 @@ test.describe('stopped turn status', () => {
 });
 
 test.describe('interrupted turn status', () => {
-  test('the interrupted status sits at the cut-off point with no action', async ({ page }) => {
+  test('an interrupted turn draws no label: the reply stays where it stopped', async ({ page }) => {
     await page.goto(INTERRUPTED);
-    await expect(page.getByTestId('msg').first().getByTestId('turn-interrupted')).toHaveCount(0);
-
-    const status = page.getByTestId('turn-interrupted');
-    await expect(status).toHaveText('Interrupted by your next message.');
-    await expect(status).not.toContainText('cancelled');
-
-    // No retry, no Continue — the agent already saw it via the promoted turn.
+    await expect(page.getByTestId('msg').first()).toBeVisible();
+    await expect(page.getByTestId('turn-interrupted')).toHaveCount(0);
+    await expect(page.getByText(/interrupted/i)).toHaveCount(0);
     await expect(page.getByTestId('turn-stopped-continue')).toHaveCount(0);
-    await expect(status.locator('button')).toHaveCount(0);
   });
 });

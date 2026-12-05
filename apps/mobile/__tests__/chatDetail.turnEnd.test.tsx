@@ -77,7 +77,7 @@ describe('turn-end lines on the chat screen', () => {
     expect(lines(r)).toEqual(['You stopped this.']);
   });
 
-  it('says an interruption in its own words', () => {
+  it('draws nothing for an interruption', () => {
     apply({
       type: 'chat.stopped',
       chatId: 'c1',
@@ -86,7 +86,7 @@ describe('turn-end lines on the chat screen', () => {
       cause: 'interrupted',
     });
     const r = renderRN(<ChatDetailScreen />);
-    expect(lines(r)).toEqual(['Interrupted by your next message.']);
+    expect(lines(r)).toEqual([]);
   });
 
   it('draws a stop the status states on a reloaded chat; a later completed turn adds no line', () => {

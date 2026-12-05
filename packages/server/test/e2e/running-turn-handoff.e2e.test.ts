@@ -84,6 +84,7 @@ async function setup(opts: { goal?: string; noHandoff?: boolean } = {}): Promise
     'chat.queued',
     'chat.dequeued',
     'chat.stopped',
+    'chat.queue_refused',
     'chat.error',
     'patch.browser_handoff.state',
   ]);
@@ -192,6 +193,9 @@ const handoffOpen = (c: Ctx): boolean =>
 
 const SETTLE = 4000;
 
+const stoppedCauses = (c: Ctx): Array<string | undefined> =>
+  c.events.filter((e) => e.type === 'chat.stopped').map((e) => (e as { cause?: string }).cause);
+
 describe('e2e: a running turn blocked on patch_browser_handoff', () => {
   it('control: with no hand-off, promote runs the queued message (the harness is sound)', async () => {
     const c = await setup({ noHandoff: true });
@@ -229,6 +233,7 @@ describe('e2e: a running turn blocked on patch_browser_handoff', () => {
       c.h.daemon.chatState.get(c.chatId)?.goalProgress?.pausedByStop,
       'a promote does not pause the goal',
     ).toBeFalsy();
+    expect(stoppedCauses(c), 'a promote is not a Stopped line').toEqual(['interrupted']);
   });
 
   it('B: bare stop — the hand-off is settled, the chat goes idle, the log says stopped, the goal is paused', async () => {
@@ -239,6 +244,7 @@ describe('e2e: a running turn blocked on patch_browser_handoff', () => {
     await until(() => c.stateOf() === 'idle', SETTLE, 'the chat to go idle');
     expect(c.turnEnds()[0], 'log outcome').toMatch(/^(stopped|interrupted)$/);
     expect(c.h.daemon.chatState.get(c.chatId)?.goalProgress?.pausedByStop).toBe(true);
+    expect(stoppedCauses(c), "the user's Stop button is the one stopped turn").toEqual(['stopped']);
   });
 
   it('C: stop with a message queued — the hand-off is settled and the message runs afterwards', async () => {
@@ -282,5 +288,85 @@ describe('e2e: a running turn blocked on patch_browser_handoff', () => {
       'the hand-off to be settled when its tool call is gone',
     );
     await until(() => c.stateOf() !== 'waiting_for_user', SETTLE, 'chat leaves waiting_for_user');
+  });
+});
+
+describe('e2e: the queued messages behind a running turn', () => {
+  const dequeuedRunning = (c: Ctx, localId: string): boolean =>
+    c.events.some(
+      (e) =>
+        e.type === 'chat.dequeued' &&
+        (e as { localId?: string }).localId === localId &&
+        (e as { reason?: string }).reason === 'running',
+    );
+
+  it('send now on the 2nd of 3 queued messages sends the 1st and 2nd and leaves the 3rd queued', async () => {
+    const c = await setup({ noHandoff: true });
+    for (const [i, id] of ['L2', 'L3', 'L4'].entries()) {
+      c.client.sendInput({ chatId: c.chatId, message: `queued ${i + 1}`, localId: id });
+    }
+    await until(
+      () => c.events.filter((e) => e.type === 'chat.queued').length >= 3,
+      3000,
+      'three messages queued',
+    );
+    c.client.send({ type: 'chat.promote_request', chatId: c.chatId, localId: 'L3' } as WireEvent);
+    await until(() => dequeuedRunning(c, 'L2'), SETTLE, 'the 1st queued message to go in');
+    await until(() => dequeuedRunning(c, 'L3'), SETTLE, 'the 2nd queued message to go in');
+    expect(dequeuedRunning(c, 'L4'), 'the 3rd stays queued').toBe(false);
+  });
+
+  it('a queued message can be edited in place, and the edit is what runs', async () => {
+    const c = await setup({ noHandoff: true });
+    c.client.sendInput({ chatId: c.chatId, message: 'before', localId: 'L2' });
+    await until(() => c.events.some((e) => e.type === 'chat.queued'), 3000, 'message queued');
+    c.client.send({
+      type: 'chat.edit_queued_request',
+      chatId: c.chatId,
+      localId: 'L2',
+      message: 'after the edit',
+    } as WireEvent);
+    await until(
+      () =>
+        c.events.some(
+          (e) =>
+            e.type === 'chat.queued' && (e as { message?: string }).message === 'after the edit',
+        ),
+      3000,
+      'the queue to show the edited text',
+    );
+    c.client.send({ type: 'chat.promote_request', chatId: c.chatId, localId: 'L2' } as WireEvent);
+    await until(
+      () => c.h.sdk.lastOptions()?.prompt?.toString().includes('after the edit') === true,
+      SETTLE,
+      'the edited text to reach the provider',
+    );
+  });
+
+  it('editing a message that has already gone in is refused, not applied', async () => {
+    const c = await setup({ noHandoff: true });
+    c.client.sendInput({ chatId: c.chatId, message: SECOND, localId: 'L2' });
+    await until(() => c.events.some((e) => e.type === 'chat.queued'), 3000, 'message queued');
+    c.client.send({ type: 'chat.promote_request', chatId: c.chatId, localId: 'L2' } as WireEvent);
+    await until(
+      () => c.h.sdk.lastOptions()?.prompt?.toString().includes(SECOND) === true,
+      SETTLE,
+      'the message to go in',
+    );
+    c.client.send({
+      type: 'chat.edit_queued_request',
+      chatId: c.chatId,
+      localId: 'L2',
+      message: 'too late',
+    } as WireEvent);
+    await until(
+      () => c.events.some((e) => e.type === 'chat.queue_refused'),
+      3000,
+      'the edit to be refused',
+    );
+    expect(c.events.find((e) => e.type === 'chat.queue_refused')).toMatchObject({
+      action: 'edit',
+      reason: 'delivered',
+    });
   });
 });

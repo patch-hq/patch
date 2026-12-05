@@ -41,13 +41,13 @@ describe('queueChip', () => {
     expect(held('approval').tone).toBe('held');
   });
 
-  it('reports a stuck message with how long it has waited', () => {
+  it('a stuck message reads like any waiting one: the server re-sends it, nothing is said', () => {
     const c = queueChip({ position: 1, delivery: { when: 'stuck', since }, now: NOW });
-    expect(c.text).toBe('Not sent yet · waiting 5 min');
-    expect(c.tone).toBe('stuck');
+    expect(c.text).toBe('Queued');
+    expect(c.tone).toBe('normal');
     expect(
-      queueChip({ position: 1, delivery: { when: 'stuck', since: NOW - 1000 }, now: NOW }).text,
-    ).toBe('Not sent yet · waiting 1 min');
+      queueChip({ position: 2, delivery: { when: 'stuck', since: NOW - 1000 }, now: NOW }).text,
+    ).toBe('2nd in queue');
   });
 
   it('a hold outranks a pause, a pause outranks the delivery', () => {
@@ -95,10 +95,9 @@ describe('creditPause', () => {
 });
 
 describe('turnEndLine', () => {
-  it('speaks only for a turn a person ended', () => {
+  it('speaks only for the Stop button; an interrupted turn has no label', () => {
     expect(turnEndLine('stopped')).toBe('You stopped this.');
-    expect(turnEndLine('interrupted')).toBe('Interrupted by your next message.');
-    for (const c of ['completed', 'failed', 'cut-off', undefined] as const) {
+    for (const c of ['interrupted', 'completed', 'failed', 'cut-off', undefined] as const) {
       expect(turnEndLine(c)).toBeNull();
     }
   });

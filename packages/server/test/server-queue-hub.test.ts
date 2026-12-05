@@ -210,7 +210,7 @@ describe('server-run queue through the hub', () => {
     }
   });
 
-  it('send now stops the running turn through the host and leaves the queue as it is', async () => {
+  it('send now stops the running turn through the host and sends that message and the ones above it', async () => {
     const t = await start();
     try {
       t.state('running');
@@ -222,11 +222,11 @@ describe('server-run queue through the hub', () => {
       const promotes = t.hostLink.sent.filter((s) => s.event.type === 'chat.promote_request');
       expect(promotes).toHaveLength(1);
 
-      // The turn ends; the queue drains in order, so L1 still goes first.
+      // The turn ends; L2 was pressed, so L1 and L2 go, in order.
       t.state('idle');
       await wait();
       const released = t.hostLink.sent.filter((s) => s.event.type === 'chat.input');
-      expect(released.map((s) => (s.event as { localId: string }).localId)).toEqual(['L1']);
+      expect(released.map((s) => (s.event as { localId: string }).localId)).toEqual(['L1', 'L2']);
     } finally {
       await t.client.close();
       await t.built.app.close();

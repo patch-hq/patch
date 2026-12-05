@@ -116,7 +116,7 @@ describe('spec/04 § Branching — editing the first message', () => {
     const { daemon, events, folder } = setup({ turnDelayMs: 200 });
     const chatId = await daemon.spawnChat({ folder });
     const running = daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
     await running;
 
     // Nothing was persisted, so the surface still shows the message at seq 0.
@@ -134,7 +134,7 @@ describe('spec/04 § Branching — editing the first message', () => {
     const { daemon, events, folder } = setup({ turnDelayMs: 200 });
     const chatId = await daemon.spawnChat({ folder });
     const running = daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
     await running;
 
     events.length = 0;

@@ -171,6 +171,7 @@ import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { stripControlTokens } from '../lib/controlTokens.js';
 import {
+  QUEUE_EDIT_LABEL,
   QUEUE_PROMOTE_LABEL,
   QUEUE_REMOVE_LABEL,
   creditPause,
@@ -209,6 +210,7 @@ import {
   Mic,
   LoaderCircle,
   Pencil,
+  ArrowUp,
   SquarePen,
   Phone,
   Clock,
@@ -526,7 +528,6 @@ export function ChatRoute({
   const setActiveChat = useChatStore((s) => s.setActiveChat);
   const setGoal = useChatStore((s) => s.setGoal);
   const setReminder = useChatStore((s) => s.setReminder);
-  const patchLocalMessage = useChatStore((s) => s.patchLocalMessage);
   const clearTimeline = useChatStore((s) => s.clearTimeline);
   // spec/04 § Branching — the chat's track graph (undefined until the host
   // publishes one; a single-root graph shows no switcher).
@@ -1575,20 +1576,17 @@ export function ChatRoute({
   const handlePromote = useCallback(
     (localId: string): void => {
       // spec/04 ## Message queueing § Promote: interrupt the running turn so
-      // the queue starts draining now instead of waiting for it to finish
-      // naturally. This never reorders the queue — turns already queued above
-      // this one are already scheduled to run sooner and get pushed along
-      // with it, not shoved behind it.
+      // this message and every queued message above it go in now. Messages
+      // below it stay queued, in order; nothing is reordered.
       if (ws) {
         try {
           ws.send({ type: 'chat.promote_request', chatId, localId });
-          patchLocalMessage(chatId, localId, { sentNow: true });
         } catch (err) {
           pushError(failed('promote'), undefined, (err as Error).message);
         }
       }
     },
-    [ws, chatId, pushError, patchLocalMessage],
+    [ws, chatId, pushError],
   );
 
   // spec/04 ## Message queueing § Edit — the queued message whose editor is
@@ -3830,19 +3828,31 @@ function MessageEntry({
           {entry.localId && onPromote ? (
             <button
               type="button"
-              className="queued-promote"
+              className="queued-icon queued-promote"
               data-testid="queued-promote"
               aria-label={QUEUE_PROMOTE_LABEL}
               title={QUEUE_PROMOTE_LABEL}
               onClick={() => onPromote(entry.localId!)}
             >
-              {QUEUE_PROMOTE_LABEL}
+              <ArrowUp size={14} aria-hidden="true" />
+            </button>
+          ) : null}
+          {isQueuedEdit && draft === null ? (
+            <button
+              type="button"
+              className="queued-icon queued-edit"
+              data-testid="queued-edit"
+              aria-label={QUEUE_EDIT_LABEL}
+              title={QUEUE_EDIT_LABEL}
+              onClick={() => setDraft(entry.content ?? '')}
+            >
+              <Pencil size={14} aria-hidden="true" />
             </button>
           ) : null}
           {entry.localId && onUnqueue ? (
             <button
               type="button"
-              className="queued-remove"
+              className="queued-icon queued-remove"
               data-testid="queued-remove"
               aria-label={QUEUE_REMOVE_LABEL}
               title={QUEUE_REMOVE_LABEL}
@@ -3955,8 +3965,7 @@ function MessageEntry({
       canRetry ||
       entry.messageAt !== undefined ||
       attemptCount > 1 ||
-      entry.midTurn === true ||
-      entry.sentNow === true ? (
+      entry.midTurn === true ? (
         <div className="msg-meta" data-testid="msg-meta">
           {canSideThread || canCopy || canRead || canRetry ? (
             <span className="msg-tools" data-testid="msg-tools">
@@ -3990,9 +3999,6 @@ function MessageEntry({
           ) : null}
           {entry.messageAt !== undefined ? (
             <span data-testid="msg-time">{formatMessageTime(entry.messageAt)}</span>
-          ) : null}
-          {entry.sentNow === true ? (
-            <span data-testid="msg-meta-interrupted">interrupted</span>
           ) : null}
           {entry.midTurn === true ? (
             <span data-testid="msg-meta-position">{midTurnPositionLabel(entry.midTurnStep)}</span>
@@ -4141,14 +4147,6 @@ function TurnStopMarker({
   onContinueTurn: (() => void) | undefined;
 }): JSX.Element {
   const line = turnEndLine(mark.cause);
-  // Interrupted: the next message already carried on; nothing to continue.
-  if (mark.cause === 'interrupted') {
-    return (
-      <div className="delivery-status interrupted turn-stop-marker" data-testid="turn-interrupted">
-        <span>{line}</span>
-      </div>
-    );
-  }
   // Stopped: Continue nudges with a fresh turn rather than resubmitting text
   // the agent already has in context.
   return (
