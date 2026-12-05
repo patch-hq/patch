@@ -12,6 +12,7 @@ import {
   LIMIT_BEHAVIOUR_LABELS,
   LimitBehaviour,
   type LimitNext,
+  errorCopy,
 } from '@patch/wire';
 import type { ChatRow } from '../stores/types.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -108,12 +109,13 @@ function RateLimitCardBody({ row }: { row: ChatRow }): JSX.Element {
   const moveToProvider = (target: string): void => {
     const model = getModelCatalog().models.find((m) => harnessForModel(m.id) === target);
     if (!model) {
-      pushError(`No ${target} model is available on this host to switch to`);
+      pushError(errorCopy.title('noModelAvailable'), { detail: target });
       return;
     }
     draftLinkedChat(row.chatId, model.id).then(
       (path) => navigate(path),
-      (err: unknown) => pushError(`Could not start a linked chat: ${linkedChatError(err)}`),
+      (err: unknown) =>
+        pushError(errorCopy.title('linkedChatFailed'), { detail: linkedChatError(err) }),
     );
   };
   // The catalogue is how "Change provider" finds a model to move to; it is

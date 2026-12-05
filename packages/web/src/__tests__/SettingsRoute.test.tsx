@@ -28,6 +28,7 @@ import {
 } from './settingsHarness.js';
 import { loadShared } from './sharedHelpers.js';
 import { PERMISSION_MODES } from '../components/Composer.js';
+import { toastText } from './helpers/errorTitle.js';
 
 /** Each page's own testid, so a test can say which page is showing. */
 const PAGE_TESTID: Record<string, string> = {
@@ -56,7 +57,7 @@ const PAGE_TESTID: Record<string, string> = {
   bugs: 'settings-bugs',
 };
 
-const errors = (): string[] => useUiStore.getState().errors.map((e) => e.message);
+const errors = (): string[] => useUiStore.getState().errors.map(toastText);
 
 beforeEach(() => {
   resetSettingsState();
@@ -935,7 +936,7 @@ describe('Settings → Dictation and Voice', () => {
       );
       renderSettings('/settings/voice');
       fireEvent.click(await screen.findByTestId('voice-agent-provider-openai'));
-      await waitFor(() => expect(errors().some((e) => e.startsWith('voice agent:'))).toBe(true));
+      await waitFor(() => expect(errors().some((e) => e.includes('voice agent'))).toBe(true));
     });
 
     it('shows usage in tokens and credits, summed across hosts, with the plan', async () => {
@@ -1627,7 +1628,7 @@ describe('Settings → Agent', () => {
       const input = (await screen.findByTestId(SECONDS)) as HTMLInputElement;
       fireEvent.change(input, { target: { value: '4' } });
       fireEvent.blur(input);
-      await waitFor(() => expect(errors().some((e) => /between 5 and 3600/.test(e))).toBe(true));
+      await waitFor(() => expect(errors().some((e) => /5–3600/.test(e))).toBe(true));
       expect(server.writes).toEqual([]);
       fireEvent.change(screen.getByTestId(SECONDS), { target: { value: '120' } });
       fireEvent.keyDown(screen.getByTestId(SECONDS), { key: 'Enter' });

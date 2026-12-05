@@ -16,7 +16,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { openPadBesideChat } from '../lib/openPad.js';
 import { PATCH_SCREENS, PHONE_SIZE, DESKTOP_SIZE, captureRoute } from '../lib/padCapture.js';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, errorCopy } from '@patch/wire';
 import { NavHistoryControls } from './NavHistoryControls.js';
 import { usePadsStore } from '../stores/padsStore.js';
 
@@ -110,7 +110,7 @@ export function NewPadPage({ chatId }: { chatId?: string | undefined }): JSX.Ele
       if (me) layout.closeTab(me.pane.id, me.tab.id);
       openPadBesideChat(pad.id, pad.chatId);
     } catch (e) {
-      pushError('Could not create the pad.', undefined, (e as Error).message);
+      pushError(errorCopy.title('padNotCreated'), { detail: (e as Error).message });
     } finally {
       setBusy(null);
     }

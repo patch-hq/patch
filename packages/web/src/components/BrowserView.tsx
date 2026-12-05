@@ -63,6 +63,7 @@ import { closeBrowserLarge, dismissBrowser } from '../lib/browserLayout.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
+import { errorCopy } from '@patch/wire';
 
 /** A press that travels further than this on a touch screen scrolls instead of clicking. */
 const TOUCH_SLOP_PX = 8;
@@ -641,13 +642,9 @@ export function BrowserView({
         if (t) send(t);
       },
       (err: unknown) => {
-        useUiStore
-          .getState()
-          .pushError(
-            'Couldn’t paste into the browser',
-            undefined,
-            err instanceof Error ? err.message : String(err),
-          );
+        useUiStore.getState().pushError(errorCopy.failed('paste'), {
+          detail: err instanceof Error ? err.message : String(err),
+        });
       },
     );
   };

@@ -30,6 +30,7 @@ import { useUiStore } from '../stores/uiStore';
 import { deliveryTracker } from './deliveryTracker';
 import { downscaleImage } from './imageResize';
 import { apiUrl } from '../config';
+import { errorCopy } from '@patch/wire';
 
 /**
  * A file a turn is sent with, as the composer hands it over at Send. `uri` is
@@ -164,10 +165,12 @@ export function retrySource(
 export function retryTurn(chatId: string, entry: { role?: string; seq: number }): void {
   const src = retrySource(chatId, entry);
   if (!src) {
-    useUiStore.getState().pushError('nothing to retry: no earlier text-only message');
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('noEarlierMessage'), { detail: 'No earlier text-only message' });
     return;
   }
-  forkAt(chatId, src.seq, src.content, 'retry');
+  forkAt(chatId, src.seq, src.content, 'send');
 }
 
 /**
@@ -191,13 +194,15 @@ export function editSource(
  */
 export function editTurn(chatId: string, seq: number, message: string): void {
   if (message.trim().length === 0) {
-    useUiStore.getState().pushError('edit failed: a message cannot be empty');
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('textNeeded'), { detail: 'A message can’t be empty' });
     return;
   }
   forkAt(chatId, seq, message, 'edit');
 }
 
-function forkAt(chatId: string, seq: number, message: string, verb: 'retry' | 'edit'): void {
+function forkAt(chatId: string, seq: number, message: string, verb: 'send' | 'edit'): void {
   try {
     getWs().send({
       type: 'chat.fork_request',
@@ -207,7 +212,7 @@ function forkAt(chatId: string, seq: number, message: string, verb: 'retry' | 'e
       localId: `fork-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     });
   } catch (err) {
-    useUiStore.getState().pushError(`${verb} failed: ${(err as Error).message}`);
+    useUiStore.getState().pushError(errorCopy.failed(verb), { detail: (err as Error).message });
     return;
   }
   useChatStore.setState((s) => ({
@@ -249,11 +254,7 @@ export function retryUpload(chatId: string, localId: string): void {
   if (!item) {
     // The files went with the process that picked them (the app restarted).
     // Say so rather than leave a Retry that does nothing.
-    useUiStore
-      .getState()
-      .pushError(
-        'attachment upload failed: the files are no longer available — discard and resend',
-      );
+    useUiStore.getState().pushError(errorCopy.title('filesGone'), { detail: 'Discard and resend' });
     return;
   }
   failed.delete(key(chatId, localId));
@@ -362,7 +363,7 @@ async function upload(item: Outgoing): Promise<void> {
     useChatStore.getState().patchLocalMessage(chatId, localId, {
       upload: { done: 0, total, failed: true },
     });
-    useUiStore.getState().pushError(`attachment upload failed: ${(e as Error).message}`);
+    useUiStore.getState().pushError(errorCopy.failed('upload'), { detail: (e as Error).message });
   }
   drain(chatId);
 }

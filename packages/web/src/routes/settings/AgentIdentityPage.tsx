@@ -7,6 +7,7 @@ import { useUiStore } from '../../stores/uiStore.js';
 import { Group, Note, Row, SettingsPage } from './ui.js';
 import { patchShared } from './sharedWrite.js';
 import { Toggle } from '../../components/Toggle.js';
+import { errorCopy } from '@patch/wire';
 
 const CLOUDFLARE_BOTBASE = 'https://dash.cloudflare.com/?to=/:account/application-security/botbase';
 
@@ -94,7 +95,7 @@ export function AgentIdentityPage(): JSX.Element {
     try {
       await navigator.clipboard.writeText(value);
     } catch (err) {
-      pushError(`copy identity URL: ${(err as Error).message}`);
+      pushError(errorCopy.failed('copy'), { detail: (err as Error).message });
     }
   };
 

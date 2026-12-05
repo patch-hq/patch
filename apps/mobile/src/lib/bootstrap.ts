@@ -23,6 +23,7 @@ import { useVoiceStore } from '../stores/voiceStore';
 import { showIncomingCall, initCallKeep } from './callkeep';
 import { __resetPreferences, loadPreferences } from './preferences';
 import { useSettingsStore } from '../stores/settingsStore';
+import { errorCopy } from '@patch/wire';
 
 let _booted = false;
 /** Unsubscribes the incoming-call bridge, so a re-pair does not stack a second one. */
@@ -84,7 +85,7 @@ export async function bootstrap(): Promise<void> {
   // serialised a (potentially slow/failing) FCM round-trip in front of the
   // whole app — kick them off but don't gate the core surface on them.
   void initPush().catch((e: Error) => {
-    useUiStore.getState().pushError(`push init failed: ${e.message}`);
+    console.error('push init:', e.message);
   });
 
   // Initialise CallKeep at launch so the phone-call permission is requested UP
@@ -95,7 +96,7 @@ export async function bootstrap(): Promise<void> {
   // is surfaced as a banner (no silent fallback) but must not abort bootstrap —
   // the chat surface is independent of the Telecom path.
   void initCallKeep().catch((e: Error) => {
-    useUiStore.getState().pushError(`call setup failed: ${e.message}`);
+    useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: e.message });
   });
 
   // The account preferences a quiet call needs without a round-trip — the
@@ -103,7 +104,7 @@ export async function bootstrap(): Promise<void> {
   // failure but never aborts bootstrap: a call opened before they load simply
   // carries no address word, which the host reports rather than guessing.
   void loadPreferences().catch((e: Error) => {
-    useUiStore.getState().pushError(`settings load failed: ${e.message}`);
+    useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e.message });
   });
 
   // Roster catch-up. This is NOT what paints the Chats tab — the store is
@@ -116,7 +117,9 @@ export async function bootstrap(): Promise<void> {
     const list = await api.listChats();
     useChatStore.getState().hydrate(list.chats.map(toChatListRow));
   } catch (e) {
-    useUiStore.getState().pushError(`failed to fetch chats: ${(e as Error).message}`);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('loadChatsFailed'), { detail: (e as Error).message });
   }
 
   // The agent-notification log behind the Chats header bell (spec/09 § bell).
@@ -133,7 +136,9 @@ export async function bootstrap(): Promise<void> {
     const { hosts } = await api.folders();
     useFolderStore.getState().setAllFolders(hosts);
   } catch (e) {
-    useUiStore.getState().pushError(`failed to fetch folders: ${(e as Error).message}`);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('loadProjectsFailed'), { detail: (e as Error).message });
   }
 
   // Bridge incoming calls into the native UI. The WS dispatcher writes
@@ -144,7 +149,9 @@ export async function bootstrap(): Promise<void> {
       try {
         showIncomingCall(state.incomingCall);
       } catch (e) {
-        useUiStore.getState().pushError(`incoming call: ${(e as Error).message}`);
+        useUiStore
+          .getState()
+          .pushError(errorCopy.title('callFailed'), { detail: (e as Error).message });
       }
     }
   });

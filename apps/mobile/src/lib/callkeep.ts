@@ -19,6 +19,7 @@ import { getWs } from '../api/ws';
 import { useUiStore } from '../stores/uiStore';
 import { useVoiceStore, type IncomingCall } from '../stores/voiceStore';
 import { startVoiceCall } from './voiceCall';
+import { errorCopy } from '@patch/wire';
 
 let _initialised = false;
 /** callkeep's end reason for a ring that was answered and carries on as the call itself. */
@@ -73,7 +74,7 @@ export async function initCallKeep(): Promise<void> {
       // tells the user we couldn't ack.
       useUiStore
         .getState()
-        .pushError(`failed to send call response — retry: ${(e as Error).message}`);
+        .pushError(errorCopy.failed('call response'), { detail: (e as Error).message });
     }
     const auto = call.autoAnswer === true;
     // The ring's job is done: the call itself registers with Android as its own
@@ -102,7 +103,7 @@ export async function initCallKeep(): Promise<void> {
     } catch (e) {
       useUiStore
         .getState()
-        .pushError(`failed to send call response — retry: ${(e as Error).message}`);
+        .pushError(errorCopy.failed('call response'), { detail: (e as Error).message });
     }
     _activeCallUuid = null;
     _activeCall = null;

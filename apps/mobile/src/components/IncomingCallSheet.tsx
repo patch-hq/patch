@@ -12,6 +12,7 @@ import { useUiStore } from '../stores/uiStore';
 import { getWs } from '../api/ws';
 import { startVoiceCall } from '../lib/voiceCall';
 import { fixed, fonts, radii, space, useTheme } from '../lib/theme';
+import { errorCopy } from '@patch/wire';
 
 export function IncomingCallSheet(): React.ReactElement | null {
   const colors = useTheme();
@@ -31,7 +32,7 @@ export function IncomingCallSheet(): React.ReactElement | null {
     } catch (e) {
       useUiStore
         .getState()
-        .pushError(`failed to send call response — retry: ${(e as Error).message}`);
+        .pushError(errorCopy.failed('call response'), { detail: (e as Error).message });
       return;
     }
     startVoiceCall(
@@ -51,7 +52,7 @@ export function IncomingCallSheet(): React.ReactElement | null {
     } catch (e) {
       useUiStore
         .getState()
-        .pushError(`failed to send call response — retry: ${(e as Error).message}`);
+        .pushError(errorCopy.failed('call response'), { detail: (e as Error).message });
       return;
     }
     useVoiceStore.getState().setIncoming(null);

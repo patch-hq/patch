@@ -23,6 +23,7 @@ import { useUiStore } from '../src/stores/uiStore';
 import { routerMock } from './stubs/expo-router';
 import { openRow, openSheet } from './testUtils/status';
 import type { SettingsResponse } from '../src/api/rest';
+import { toastText } from './helpers/errorTitle';
 
 const apiMocks = vi.hoisted(() => ({
   setLoop: vi.fn(async (..._a: unknown[]): Promise<unknown> => undefined),
@@ -208,7 +209,7 @@ describe('snoozed', () => {
     await vi.waitFor(() => {
       expect(useChatStore.getState().chats['c1']?.snoozedUntil).toBe(wake);
     });
-    expect(useUiStore.getState().errors.some((e) => e.message.includes('unsnooze failed'))).toBe(
+    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('Unsnooze failed'))).toBe(
       true,
     );
   });

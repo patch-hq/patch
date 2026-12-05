@@ -28,6 +28,7 @@ import { MONACO_THEME } from '../lib/monacoTheme.js';
 import { shortcutTitle } from '../lib/shortcuts.js';
 import { api, ApiError, isHostOffline, type HostFileEntry } from '../api/rest.js';
 import type { PatchWs } from '../api/ws.js';
+import { errorCopy } from '@patch/wire';
 
 /** The two frames a ⌘⇧F search sends; results come back through `hostSearchStore`. */
 type HostSearchSend =
@@ -842,7 +843,7 @@ export function HostFilesPage({ ws }: { ws: PatchWs | null }): JSX.Element {
     <Suspense fallback={<div className="editor-loading">Loading editor…</div>}>
       <HostBrowsePanel
         visible
-        onError={(msg) => pushError(`files: ${msg}`)}
+        onError={(msg) => pushError(errorCopy.title('loadFilesFailed'), { detail: msg })}
         onNotice={(title, detail) => pushNotice(title, undefined, detail)}
         ws={ws}
       />

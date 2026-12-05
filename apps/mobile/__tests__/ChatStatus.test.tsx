@@ -21,6 +21,7 @@ import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock } from './stubs/expo-router';
 import { openRow, openSheet } from './testUtils/status';
+import { toastText } from './helpers/errorTitle';
 
 const wsSend = vi.hoisted(() => vi.fn());
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: wsSend, safeSend: vi.fn() }) }));
@@ -185,7 +186,7 @@ describe('Goal', () => {
     await flush();
     expect(apiMocks.setGoal).toHaveBeenCalledWith('c1', null);
     expect(useChatStore.getState().chats['c1']!.goal).toBe('keep me');
-    expect(useUiStore.getState().errors.at(-1)?.message).toBe('clearing goal failed: host offline');
+    expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe('Clear goal failed: host offline');
   });
 });
 
@@ -298,7 +299,7 @@ describe('Tasks', () => {
     actSync(() => findAllHost(r.root, byTestId('task-delete-btn'))[0]!.props.onPress());
     await flush();
     expect(useChatStore.getState().chats['c1']!.todos).toEqual(TODOS);
-    expect(useUiStore.getState().errors.at(-1)?.message).toBe('updating tasks failed: nope');
+    expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe('Update tasks failed: nope');
   });
 });
 
@@ -375,8 +376,8 @@ describe('Hidden', () => {
     await actAsync(async () => {});
     expect(useChatStore.getState().chats['c1']?.hidden).toBe(true);
     expect(queryHost(r.root, byTestId('status-icon-hidden'))).not.toBeNull();
-    expect(useUiStore.getState().errors.map((e) => e.message)).toContain(
-      'show failed: host offline',
+    expect(useUiStore.getState().errors.map((e) => toastText(e))).toContain(
+      'Show failed: host offline',
     );
   });
 

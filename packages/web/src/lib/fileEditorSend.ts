@@ -9,7 +9,7 @@ import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { permissionDeliveryTracker } from './permissionDeliveryTracker.js';
 import type { PatchWs } from '../api/ws.js';
-import { failed } from './errorCopy.js';
+import { errorCopy } from '@patch/wire';
 
 export type FileEditorEvent =
   | {
@@ -51,6 +51,6 @@ export function sendFileEditorEvent(ws: PatchWs | null, chatId: string, ev: File
       else pushNotice('Will save when the host is back', undefined, ev.path);
     }
   } catch (e) {
-    pushError(failed('send'), undefined, (e as Error).message);
+    pushError(errorCopy.failed('send'), { detail: (e as Error).message });
   }
 }

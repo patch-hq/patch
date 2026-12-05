@@ -6,6 +6,7 @@
 // server's own sentence.
 
 import type { AccountPreferences, SharedState } from '../../api/rest.js';
+import { errorCopy, isFailedVerb } from '@patch/wire';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 
@@ -21,6 +22,20 @@ export function problemText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/**
+ * A refused write: "Save failed"-style title from the copy module (a known verb
+ * names it; any other label is a setting, so "Couldn’t save settings") and the
+ * server's own sentence, led by the setting's name, as the detail.
+ */
+function reportShared(what: string, e: unknown): void {
+  const problem = problemText(e);
+  useUiStore
+    .getState()
+    .pushError(isFailedVerb(what) ? errorCopy.failed(what) : errorCopy.title('settingsNotSaved'), {
+      detail: isFailedVerb(what) ? problem : `${what}: ${problem}`,
+    });
+}
+
 /** Run one write; settle on the committed state, or say why it was refused. */
 export async function writeShared(
   what: string,
@@ -30,7 +45,7 @@ export async function writeShared(
     usePreferencesStore.getState().apply(await call());
     return true;
   } catch (e) {
-    useUiStore.getState().pushError(`${what}: ${problemText(e)}`);
+    reportShared(what, e);
     return false;
   }
 }
@@ -47,7 +62,7 @@ export async function patchShared(
     await usePreferencesStore.getState().update(patch);
     return true;
   } catch (e) {
-    useUiStore.getState().pushError(`${what}: ${problemText(e)}`);
+    reportShared(what, e);
     return false;
   }
 }

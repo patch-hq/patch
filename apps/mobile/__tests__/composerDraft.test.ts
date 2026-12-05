@@ -18,6 +18,7 @@ import { useUiStore } from '../src/stores/uiStore';
 import { getWs } from '../src/api/ws';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { store } from '../src/lib/credential';
+import { toastText } from './helpers/errorTitle';
 
 vi.mock('../src/api/ws', () => ({ getWs: vi.fn() }));
 
@@ -217,7 +218,9 @@ describe('sending to the server', () => {
     } as unknown as ReturnType<typeof getWs>);
     setComposerDraft('chat_a', 'hello');
     vi.advanceTimersByTime(DRAFT_SEND_DEBOUNCE_MS);
-    expect(useUiStore.getState().errors.some((e) => /unsent message/i.test(e.message))).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => /draft not saved/i.test(toastText(e)))).toBe(
+      true,
+    );
   });
 
   it('after a successful send, reconnecting resends nothing more for that chat', () => {
@@ -339,7 +342,9 @@ describe('storage failures (NO FALLBACK)', () => {
     } finally {
       spy.mockRestore();
     }
-    expect(useUiStore.getState().errors.some((e) => /unsent message/i.test(e.message))).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => /draft not saved/i.test(toastText(e)))).toBe(
+      true,
+    );
   });
 
   it('loadAll starts empty, not crashing, when getAllKeys() itself fails', async () => {

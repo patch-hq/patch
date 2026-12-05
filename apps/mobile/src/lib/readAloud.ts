@@ -16,6 +16,7 @@ import { create } from 'zustand';
 import { api } from '../api/rest';
 import { store } from './credential';
 import { useUiStore } from '../stores/uiStore';
+import { errorCopy } from '@patch/wire';
 
 const READ_ALL_KEY = 'patch.readAll';
 const RATE_KEY = 'patch.readRate';
@@ -83,7 +84,7 @@ function release(): void {
 }
 
 function toast(message: string): void {
-  useUiStore.getState().pushError(`read aloud failed: ${message}`);
+  useUiStore.getState().pushError(errorCopy.failed('read aloud'), { detail: message });
 }
 
 export const useReadAloud = create<ReadAloudState>((set, get) => ({

@@ -37,7 +37,7 @@ export interface ModelCatalog {
   status: ModelCatalogStatus;
   /**
    * Set when `status === 'error'` — the machine-readable code, which the
-   * picker turns into a sentence and keeps as its Details (`lib/errorCopy.ts`).
+   * picker turns into a sentence and keeps as its Details (`@patch/wire` error-copy).
    */
   error?: string;
   /**
@@ -125,7 +125,7 @@ export function loadModels(hostId: string | null, force = false): Promise<void> 
       models: [],
       status: 'error',
       // A code, like every other value that lands here — the picker is what
-      // turns it into a sentence (`lib/errorCopy.ts`).
+      // turns it into a sentence (`@patch/wire` error-copy).
       error: 'no_machine_chosen',
     });
     return Promise.resolve();

@@ -107,7 +107,9 @@ describe('direct call', () => {
     const pushError = vi.spyOn(useUiStore.getState(), 'pushError');
     await startDirectCall('c1');
     expect(useVoiceStore.getState().call).toBeNull();
-    expect(pushError).toHaveBeenCalledWith('Can’t call direct', undefined, 'No speech engine');
+    expect(pushError).toHaveBeenCalledWith(expect.objectContaining({ text: 'Can’t call direct' }), {
+      detail: 'No speech engine',
+    });
   });
 
   it('nothing picked yet says what to do with a Voice settings action, and starts nothing', async () => {

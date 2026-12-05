@@ -52,6 +52,7 @@ import {
   type GoalAppealNotice,
   type GoalOutcomeNotice,
   type SystemContextItem,
+  errorCopy,
 } from '@patch/wire';
 import { systemMessageSummary } from '../lib/systemMessageSummary';
 import {
@@ -181,7 +182,7 @@ import {
   QUEUE_REMOVE_LABEL,
   creditPause,
   queueChip,
-  queueRefusedText,
+  queueRefusedCopy,
   stopOffered,
   turnEndLine,
   turnEndOffersContinue,
@@ -240,7 +241,6 @@ import { McpAppCard } from '../components/McpAppCard.js';
 import { parseMcpToolName } from '../lib/mcpApps.js';
 import { ImageLightbox, imageDownloadName } from '../components/ImageLightbox.js';
 import { thumbUrl } from '../lib/thumbUrl.js';
-import { failed } from '../lib/errorCopy.js';
 import { useReadAloud } from '../lib/readAloud.js';
 import { isRunning } from '../stores/types.js';
 import { splitQuoteLines } from '../lib/quoteLines.js';
@@ -581,7 +581,9 @@ export function ChatRoute({
       useReadAloud.getState().speak(`${chatId}:${fresh.seq}`, fresh.content ?? '');
     } catch (err) {
       console.error('Read aloud failed', err);
-      pushError(failed('read aloud'), undefined, err instanceof Error ? err.message : String(err));
+      pushError(errorCopy.failed('read aloud'), {
+        detail: err instanceof Error ? err.message : String(err),
+      });
     }
   }, [timeline, readAll, callLive, chatId, pushError]);
   // A message waiting on an away host reads "Waiting"; otherwise "Sending…". The
@@ -626,7 +628,7 @@ export function ChatRoute({
   useEffect(() => {
     if (!focused || backSetId === null) return;
     api.clearSnoozeBack(chatId).catch((err: unknown) => {
-      pushError(failed('clear snooze'), undefined, (err as Error).message);
+      pushError(errorCopy.failed('clear snooze'), { detail: (err as Error).message });
     });
   }, [chatId, focused, backSetId, pushError]);
 
@@ -1435,7 +1437,7 @@ export function ChatRoute({
       reason?: string,
     ): void => {
       if (!ws) {
-        pushError('not connected');
+        pushError(errorCopy.title('notConnected'));
         return;
       }
       try {
@@ -1491,7 +1493,7 @@ export function ChatRoute({
         // error (d4). Clear the right-rail pending diff for this chat.
         useUiStore.getState().clearPendingDiffForChat(chatId, requestId);
       } catch (err) {
-        pushError(failed('permission'), undefined, (err as Error).message);
+        pushError(errorCopy.failed('permission'), { detail: (err as Error).message });
       }
     },
     [ws, chatId, pushError, resolvePermission],
@@ -1536,7 +1538,9 @@ export function ChatRoute({
       const current = useChatStore.getState().chats[chatId];
       const until = resnoozeTarget(current, Date.now());
       if (!current || until === null) {
-        useUiStore.getState().pushError(failed('snooze'), undefined, 'no snooze to repeat');
+        useUiStore
+          .getState()
+          .pushError(errorCopy.failed('snooze'), { detail: 'no snooze to repeat' });
         return;
       }
       handlePermission(requestId, true, answers);
@@ -1571,7 +1575,7 @@ export function ChatRoute({
         try {
           ws.send({ type: 'chat.unqueue_request', chatId, localId });
         } catch (err) {
-          pushError(failed('unqueue'), undefined, (err as Error).message);
+          pushError(errorCopy.failed('unqueue'), { detail: (err as Error).message });
         }
       }
     },
@@ -1591,7 +1595,7 @@ export function ChatRoute({
         try {
           ws.send({ type: 'chat.promote_request', chatId, localId });
         } catch (err) {
-          pushError(failed('promote'), undefined, (err as Error).message);
+          pushError(errorCopy.failed('promote'), { detail: (err as Error).message });
         }
       }
     },
@@ -1653,8 +1657,9 @@ export function ChatRoute({
     if (still?.queued) return;
     pushError(
       still || isLocalIdSettled(chatId, queuedEdit.localId)
-        ? 'That message had already been sent — your edit is in the composer.'
-        : 'That message was removed from the queue — your edit is in the composer.',
+        ? errorCopy.title('messageSent')
+        : errorCopy.title('messageGone'),
+      { detail: 'Your edit is in the composer' },
     );
     setComposerInsert({ text: queuedEdit.text, nonce: Date.now() });
     setQueuedEdit(null);
@@ -1669,7 +1674,8 @@ export function ChatRoute({
     if (!queueRefusal || queueRefusal.nonce === seenRefusal.current) return;
     seenRefusal.current = queueRefusal.nonce;
     if (queueRefusal.chatId !== chatId) return;
-    pushError(queueRefusedText(queueRefusal.action, queueRefusal.reason));
+    const refused = queueRefusedCopy(queueRefusal.action, queueRefusal.reason);
+    pushError(refused.title, { detail: refused.detail });
     if (queueRefusal.action === 'edit') {
       const text = sentEdits.current.get(queueRefusal.localId);
       if (text !== undefined) setComposerInsert({ text, nonce: Date.now() });
@@ -1687,14 +1693,14 @@ export function ChatRoute({
         return;
       }
       if (!ws) {
-        pushError('not connected');
+        pushError(errorCopy.title('notConnected'));
         return;
       }
       try {
         sentEdits.current.set(localId, text);
         ws.send({ type: 'chat.edit_queued_request', chatId, localId, message: text });
       } catch (err) {
-        pushError(failed('editing the queued message'), undefined, (err as Error).message);
+        pushError(errorCopy.failed('edit'), { detail: (err as Error).message });
       }
     },
     [ws, chatId, pushError, handleUnqueue],
@@ -1713,7 +1719,7 @@ export function ChatRoute({
   // has in context and would just see twice).
   const handleContinueTurn = useCallback((): void => {
     if (!ws) {
-      pushError('not connected');
+      pushError(errorCopy.title('notConnected'));
       return;
     }
     sendMessage(chatId, CONTINUE_TEXT, [], { send: (e) => ws.send(e) });
@@ -1723,7 +1729,7 @@ export function ChatRoute({
   // a typed message: the host decides how the turn carries on.
   const handleContinueInterrupted = useCallback((): void => {
     if (!ws) {
-      pushError('not connected');
+      pushError(errorCopy.title('notConnected'));
       return;
     }
     ws.send({ type: 'chat.continue_request', chatId });
@@ -1752,11 +1758,11 @@ export function ChatRoute({
   const handleFork = useCallback(
     async (seq: number, message: string, files: OutgoingFile[] = []): Promise<boolean> => {
       if (!ws) {
-        pushError('not connected');
+        pushError(errorCopy.title('notConnected'));
         return false;
       }
       if (message.length === 0 && files.length === 0) {
-        pushError('An edited message needs text or an attachment');
+        pushError(errorCopy.title('textNeeded'), { detail: 'Add text or an attachment' });
         return false;
       }
       // The replacement turn's files go up first (the fork carries refs, as a
@@ -1777,7 +1783,7 @@ export function ChatRoute({
           refs.push({ id: ref.id, name: ref.name, mimeType: ref.mimeType, kind: ref.kind });
         }
       } catch (err) {
-        pushError(failed('attachment upload'), undefined, (err as Error).message);
+        pushError(errorCopy.failed('upload'), { detail: (err as Error).message });
         return false;
       }
       // Everything from the edited turn down belongs to the track we're
@@ -1796,7 +1802,7 @@ export function ChatRoute({
           ...(disabledTools.length > 0 ? { disabledTools } : {}),
         });
       } catch (err) {
-        pushError(failed('edit'), undefined, (err as Error).message);
+        pushError(errorCopy.failed('edit'), { detail: (err as Error).message });
         return false;
       }
       // Only once the host acknowledges the fork (it announces the new active
@@ -1823,7 +1829,7 @@ export function ChatRoute({
       });
       const timer = setTimeout(() => {
         unsubscribe();
-        pushError(failed('edit'), undefined, 'the host did not confirm the new track');
+        pushError(errorCopy.failed('edit'), { detail: 'the host did not confirm the new track' });
       }, 15000);
       return true;
     },
@@ -1837,7 +1843,7 @@ export function ChatRoute({
   const handleRetryTurn = useCallback(
     (clicked: ChatEventEntry): void => {
       if (!ws) {
-        pushError('not connected');
+        pushError(errorCopy.title('notConnected'));
         return;
       }
       // Retrying an assistant reply re-runs the user turn it answered.
@@ -1859,7 +1865,7 @@ export function ChatRoute({
               (e.content ?? '').length > 0,
           );
         if (!prior) {
-          pushError('no earlier message to retry');
+          pushError(errorCopy.title('noEarlierMessage'));
           return;
         }
         entry = prior;
@@ -1921,7 +1927,7 @@ export function ChatRoute({
   const handleSwitchTrack = useCallback(
     (branchId: string): void => {
       if (!ws) {
-        pushError('not connected');
+        pushError(errorCopy.title('notConnected'));
         return;
       }
       // A different track is a different conversation: drop this one and let
@@ -1936,7 +1942,7 @@ export function ChatRoute({
         // (see api/ws.ts's requestHistory) and get silently dropped.
         ws.requestHistory(chatId, { force: true });
       } catch (err) {
-        pushError(failed('switching track'), undefined, (err as Error).message);
+        pushError(errorCopy.failed('switch track'), { detail: (err as Error).message });
       }
     },
     [ws, chatId, pushError, clearTimeline],
@@ -1984,7 +1990,7 @@ export function ChatRoute({
       setGoal(chatId, parsedGoal.goal);
       void api.setGoal(chatId, parsedGoal.goal).catch((err) => {
         setGoal(chatId, prev);
-        pushError(failed('setting goal'), undefined, (err as Error).message);
+        pushError(errorCopy.failed('set goal'), { detail: (err as Error).message });
       });
       if (parsedGoal.message === '') return;
       message = parsedGoal.message;
@@ -1994,7 +2000,7 @@ export function ChatRoute({
     const parsedJob = parseJobCommand(message);
     if (parsedJob.isJob) {
       if (parsedJob.query === null) {
-        pushError('usage: /job <name>');
+        pushError(errorCopy.title('invalidCommand'), { detail: 'Usage: /job <name>' });
         return;
       }
       const query = parsedJob.query;
@@ -2003,14 +2009,16 @@ export function ChatRoute({
           const { jobs } = (await api.listJobs()) as { jobs: { id: string; name: string }[] };
           const m = matchJob(jobs, query);
           if (m.kind === 'none') {
-            pushError(`no job matches "${query}"`);
+            pushError(errorCopy.title('notFoundMatch'), { detail: query });
           } else if (m.kind === 'many') {
-            pushError(`"${query}" matches several jobs: ${m.names.join(', ')}`);
+            pushError(errorCopy.title('severalMatches'), {
+              detail: `${query}: ${m.names.join(', ')}`,
+            });
           } else {
             await api.runJob(m.id);
           }
         } catch (err) {
-          pushError(failed('running job'), undefined, (err as Error).message);
+          pushError(errorCopy.title('jobNotRun'), { detail: (err as Error).message });
         }
       })();
       return;
@@ -2021,7 +2029,7 @@ export function ChatRoute({
     const parsedReminder = parseReminderCommand(message);
     if (parsedReminder.isReminder) {
       if (parsedReminder.error !== undefined) {
-        pushError(failed('setting reminder'), undefined, parsedReminder.error);
+        pushError(errorCopy.failed('set reminder'), { detail: parsedReminder.error });
         return;
       }
       const prev = row?.reminder ?? null;
@@ -2029,7 +2037,7 @@ export function ChatRoute({
       setReminder(chatId, parsedReminder.reminder, parsedReminder.every);
       void api.setReminder(chatId, parsedReminder.reminder, parsedReminder.every).catch((err) => {
         setReminder(chatId, prev, prevEvery);
-        pushError(failed('setting reminder'), undefined, (err as Error).message);
+        pushError(errorCopy.failed('set reminder'), { detail: (err as Error).message });
       });
       return;
     }
@@ -2044,18 +2052,24 @@ export function ChatRoute({
     if (parsedLoop.isLoop) {
       if (parsedLoop.every === null) {
         void api.setLoop(chatId, null).catch((err) => {
-          pushError(failed('stopping loop'), undefined, (err as Error).message);
+          pushError(errorCopy.failed('stop loop'), { detail: (err as Error).message });
         });
       } else if (parsedLoop.message === null) {
-        pushError('usage: /loop <interval> [--in <delay> | --at <HH:MM>] <message>');
+        pushError(errorCopy.title('invalidCommand'), {
+          detail: 'Usage: /loop <interval> [--in <delay> | --at <HH:MM>] <message>',
+        });
       } else if (parsedLoop.startIn !== undefined && parsedLoop.startAt !== undefined) {
-        pushError('/loop takes --in or --at, not both');
+        pushError(errorCopy.title('invalidCommand'), {
+          detail: '/loop takes --in or --at, not both',
+        });
       } else {
         let startAt: string | undefined;
         if (parsedLoop.startAt !== undefined) {
           const iso = resolveStartAt(parsedLoop.startAt);
           if (iso === null) {
-            pushError(`/loop: can't read --at ${parsedLoop.startAt} (use HH:MM or a date)`);
+            pushError(errorCopy.title('invalidCommand'), {
+              detail: `Can’t read --at ${parsedLoop.startAt}. Use HH:MM or a date.`,
+            });
             return;
           }
           startAt = iso;
@@ -2068,7 +2082,7 @@ export function ChatRoute({
             ...(startAt !== undefined ? { at: startAt } : {}),
           })
           .catch((err) => {
-            pushError(failed('starting loop'), undefined, (err as Error).message);
+            pushError(errorCopy.failed('start loop'), { detail: (err as Error).message });
           });
       }
       return;
@@ -2082,19 +2096,19 @@ export function ChatRoute({
     const parsedModel = parseModelCommand(message);
     if (parsedModel.isModel) {
       if (parsedModel.query === null) {
-        pushError('usage: /model <name>');
+        pushError(errorCopy.title('invalidCommand'), { detail: 'Usage: /model <name>' });
         return;
       }
       const catalog = getModelCatalog();
       const result = matchModel(parsedModel.query, catalog.models);
       if (result.status === 'not_found') {
-        pushError(`model not found: ${parsedModel.query}`);
+        pushError(errorCopy.title('modelNotFound'), { detail: parsedModel.query });
         return;
       }
       if (result.status === 'ambiguous') {
-        pushError(
-          `"${parsedModel.query}" matches more than one model: ${result.candidates.join(', ')}`,
-        );
+        pushError(errorCopy.title('severalMatches'), {
+          detail: `${parsedModel.query}: ${result.candidates.join(', ')}`,
+        });
         return;
       }
       if (result.modelId === row?.model) return;
@@ -2107,12 +2121,13 @@ export function ChatRoute({
       ) {
         draftLinkedChat(chatId, result.modelId).then(
           (path) => navigate(path),
-          (err: unknown) => pushError(`Could not start a linked chat: ${linkedChatError(err)}`),
+          (err: unknown) =>
+            pushError(errorCopy.title('linkedChatFailed'), { detail: linkedChatError(err) }),
         );
         return;
       }
       if (!ws) {
-        pushError('not connected');
+        pushError(errorCopy.title('notConnected'));
         return;
       }
       ws.send({ type: 'chat.model_request', chatId, model: result.modelId });
@@ -2126,23 +2141,23 @@ export function ChatRoute({
     const parsedEffort = parseEffortCommand(message);
     if (parsedEffort.isEffort) {
       if (parsedEffort.unknown !== null) {
-        pushError(`unknown effort level: ${parsedEffort.unknown}`);
+        pushError(errorCopy.title('unknownLevel'), { detail: parsedEffort.unknown });
         return;
       }
       if (row?.model !== undefined && row.model !== null && !modelSupportsEffort(row.model)) {
-        pushError('effort is not available on this chat’s model');
+        pushError(errorCopy.title('effortUnavailable'));
         return;
       }
       if (parsedEffort.effort === row?.effort) return;
       if (!ws) {
-        pushError('not connected');
+        pushError(errorCopy.title('notConnected'));
         return;
       }
       ws.send({ type: 'chat.effort_request', chatId, effort: parsedEffort.effort });
       return;
     }
     if (!ws) {
-      pushError('not connected');
+      pushError(errorCopy.title('notConnected'));
       return;
     }
     // spec/20-hooks.md § Checking a message — every ordinary send is checked
@@ -2225,7 +2240,7 @@ export function ChatRoute({
     interrupt = false,
   ): void {
     if (!ws) {
-      pushError('not connected');
+      pushError(errorCopy.title('notConnected'));
       return;
     }
     attachAdvise(echoTurn(message, files, afterTurn, interrupt, false), results);
@@ -2257,7 +2272,7 @@ export function ChatRoute({
       await addToTodoList(chatId, message, files);
       return true;
     } catch (err) {
-      pushError(failed('adding to the todo list'), undefined, (err as Error).message);
+      pushError(errorCopy.failed('add task'), { detail: (err as Error).message });
       return false;
     }
   }
@@ -2267,13 +2282,13 @@ export function ChatRoute({
     // closes the SDK query (interrupts tool calls + the model turn) and settles
     // the chat back to idle; queued turns then drain as normal.
     if (!ws) {
-      pushError('not connected');
+      pushError(errorCopy.title('notConnected'));
       return;
     }
     try {
       ws.send({ type: 'chat.stop_request', chatId });
     } catch (err) {
-      pushError(failed('stop'), undefined, (err as Error).message);
+      pushError(errorCopy.failed('stop'), { detail: (err as Error).message });
     }
   }
 
@@ -4172,11 +4187,9 @@ function MessageReadButton({ readKey, text }: { readKey: string; text: string })
           else useReadAloud.getState().speak(readKey, text);
         } catch (err) {
           console.error('Read aloud failed', err);
-          pushError(
-            failed('read aloud'),
-            undefined,
-            err instanceof Error ? err.message : String(err),
-          );
+          pushError(errorCopy.failed('read aloud'), {
+            detail: err instanceof Error ? err.message : String(err),
+          });
         }
       }}
     >
@@ -4241,7 +4254,8 @@ function CopyImageButton({ url, className }: { url: string; className: string })
         e.stopPropagation();
         copyImageToClipboard(url).then(
           () => useUiStore.getState().pushOk('Copied'),
-          (err: Error) => useUiStore.getState().pushError('copy failed', undefined, err.message),
+          (err: Error) =>
+            useUiStore.getState().pushError(errorCopy.failed('copy'), { detail: err.message }),
         );
       }}
     >
@@ -6446,7 +6460,9 @@ function EditToolCall({
             data-testid="tool-call-open-diff"
             onClick={() => {
               void openDiffForFile(chatId, filePath).catch((err) => {
-                useUiStore.getState().pushError(`editor: ${(err as Error).message}`);
+                useUiStore
+                  .getState()
+                  .pushError(errorCopy.title('editorFailed'), { detail: (err as Error).message });
               });
             }}
           >
@@ -6739,7 +6755,9 @@ function SessionGoneLine({
                   (path) => navigate(path),
                   (err: unknown) => {
                     setDrafting(false);
-                    pushError(`Could not start a linked chat: ${linkedChatError(err)}`);
+                    pushError(errorCopy.title('linkedChatFailed'), {
+                      detail: linkedChatError(err),
+                    });
                   },
                 );
               }}

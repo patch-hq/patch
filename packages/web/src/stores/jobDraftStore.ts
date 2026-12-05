@@ -11,10 +11,9 @@
 
 import { create } from 'zustand';
 import { useUiStore } from './uiStore.js';
+import { errorCopy } from '@patch/wire';
 
 const STORAGE_KEY = 'patch.job-drafts.v1';
-
-const SAVE_FAILED_MESSAGE = 'Couldn’t save your job draft — it will be lost if you reload.';
 
 /** A form snapshot: primitives and primitive arrays only, as `isDirty` requires. */
 export type JobDraftForm = Record<string, string | number | boolean | null | string[]>;
@@ -45,7 +44,9 @@ function persist(drafts: Record<string, JobDraftForm>): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(drafts));
   } catch (err) {
-    useUiStore.getState().pushError(SAVE_FAILED_MESSAGE, undefined, (err as Error).message);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
   }
 }
 

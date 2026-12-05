@@ -38,7 +38,7 @@ import {
   Video,
   Volume2,
 } from 'lucide-react-native';
-import { SPECIAL_THREAD_IDS, isReservedSpecialThread } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, isReservedSpecialThread, errorCopy } from '@patch/wire';
 import { useShallow } from 'zustand/react/shallow';
 import { AnchoredMenu, type AnchoredMenuEntry } from './AnchoredMenu';
 import {
@@ -169,7 +169,7 @@ export function ChatActionsMenu({
     // No fallback to the picker: a chat whose host is not known yet (not yet
     // spawned) has no "here" to start another in, and saying so is honest.
     if (!row || row.hostId === '' || row.folder === '') {
-      useUiStore.getState().pushError("new chat failed: this chat's host isn't known yet");
+      useUiStore.getState().pushError(errorCopy.title('hostNotFound'));
       return;
     }
     router.push({

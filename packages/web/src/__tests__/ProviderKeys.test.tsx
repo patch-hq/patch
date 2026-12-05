@@ -18,6 +18,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { api, ApiError } from '../api/rest.js';
 import { reportHost, clearHosts } from './presenceHelpers.js';
 import { loadShared, resetShared, sharedState } from './sharedHelpers.js';
+import { toastText } from './helpers/errorTitle.js';
 
 function renderSection(): void {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -299,7 +300,7 @@ describe('Settings → Providers → Provider keys', () => {
     fireEvent.click(screen.getByTestId('provider-key-openai-save'));
     await waitFor(() =>
       expect(
-        useUiStore.getState().errors.some((e) => e.message.includes('at least 16 characters')),
+        useUiStore.getState().errors.some((e) => toastText(e).includes('at least 16 characters')),
       ).toBe(true),
     );
     expect(screen.getByTestId('provider-key-openai-input')).toBeInTheDocument();

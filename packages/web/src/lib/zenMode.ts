@@ -7,6 +7,7 @@
 
 import { useEffect } from 'react';
 import { useUiStore } from '../stores/uiStore.js';
+import { errorCopy } from '@patch/wire';
 
 export function useZenMode(): boolean {
   const zen = useUiStore((s) => s.zenMode);
@@ -18,7 +19,7 @@ export function useZenMode(): boolean {
           useUiStore.getState().setZenMode(false);
           useUiStore
             .getState()
-            .pushError(`Zen mode could not go full screen: ${(err as Error).message}`);
+            .pushError(errorCopy.failed('full screen'), { detail: (err as Error).message });
         });
       }
     } else if (document.fullscreenElement) {

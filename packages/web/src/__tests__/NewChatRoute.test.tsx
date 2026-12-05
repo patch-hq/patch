@@ -2458,7 +2458,7 @@ describe('/chats/new', () => {
     fireEvent.change(composer, { target: { value: 'hi' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
 
-    const SENTENCE = 'That folder isn’t on that host. Pick another project.';
+    const SENTENCE = 'Folder not found';
     await waitFor(() => {
       expect(screen.getByTestId('error-toasts')).toHaveTextContent(SENTENCE);
     });
@@ -2675,9 +2675,7 @@ describe('/chats/new', () => {
     fireEvent.change(composer, { target: { value: 'hi' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
     await waitFor(() => {
-      expect(screen.getByTestId('error-toasts')).toHaveTextContent(
-        'That folder isn’t on that host. Pick another project.',
-      );
+      expect(screen.getByTestId('error-toasts')).toHaveTextContent('Folder not found');
     });
     // The code is not lost — it is the detail, and it is not in the sentence.
     expect(screen.getByTestId('toast-detail')).toHaveTextContent('folder_not_found');
@@ -2713,7 +2711,7 @@ describe('/chats/new', () => {
     );
     openFolderPicker();
     const err = await screen.findByTestId('folder-browser-error');
-    expect(err).toHaveTextContent('That host isn’t answering');
+    expect(err).toHaveTextContent('Host not answering');
     expect(err.querySelector('p')?.textContent).not.toContain('daemon_timeout');
     expect(screen.getByTestId('folder-browser-error-detail-text')).toHaveTextContent(
       'daemon_timeout',
@@ -2757,9 +2755,7 @@ describe('/chats/new', () => {
     fireEvent.change(composer, { target: { value: 'hi' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
     await waitFor(() => {
-      expect(document.querySelector('.toast .t-title')?.textContent).toBe(
-        'Couldn’t start the chat. Try again in a moment.',
-      );
+      expect(document.querySelector('.toast .t-title')?.textContent).toBe('Couldn’t start chat');
     });
     expect(document.querySelector('.toast .t-title')?.textContent).not.toContain('HTTP 400');
     expect(screen.getByTestId('toast-detail')).toHaveTextContent('HTTP 400');
@@ -3019,9 +3015,7 @@ describe('/chats/new', () => {
     // ONE plain sentence: the host's paragraph is replaced, not passed
     // through, and its code never reaches the sentence either.
     await waitFor(() => {
-      expect(document.querySelector('.toast .t-title')?.textContent).toBe(
-        'Pick a model before starting the chat.',
-      );
+      expect(document.querySelector('.toast .t-title')?.textContent).toBe('Choose a model');
     });
     const sentence = document.querySelector('.toast .t-title')?.textContent ?? '';
     expect(sentence).not.toContain(HOST_PARAGRAPH);
@@ -3324,9 +3318,7 @@ describe('/chats/new model picker treatment', () => {
     act(() => setModelCatalog({ status: 'error', models: [], error: 'upstream' }));
     fireEvent.click(screen.getByTestId('new-chat-model'));
     const box = screen.getByTestId('model-popup-error');
-    expect(box.querySelector('span')?.textContent).toBe(
-      'Couldn’t load the model list for that host. Try again in a moment.',
-    );
+    expect(box.querySelector('span')?.textContent).toBe('Couldn’t load models');
     expect(box.querySelector('span')?.textContent).not.toContain('upstream');
     // Kept — collapsed by default, so it is not in anyone's face.
     const details = screen.getByTestId('model-popup-error-detail') as HTMLDetailsElement;
@@ -3339,9 +3331,7 @@ describe('/chats/new model picker treatment', () => {
     act(() => setModelCatalog({ status: 'error', models: [], error: 'oauth_unavailable' }));
     fireEvent.click(screen.getByTestId('new-chat-model'));
     const box = screen.getByTestId('model-popup-error');
-    expect(box.querySelector('span')?.textContent).toBe(
-      'That host isn’t signed in to Claude. Sign in from Settings → Hosts.',
-    );
+    expect(box.querySelector('span')?.textContent).toBe('Not signed in');
     expect(screen.getByTestId('model-popup-error-detail-text')).toHaveTextContent(
       'oauth_unavailable',
     );

@@ -17,7 +17,7 @@ import {
   type DictationConfig,
   type DictationEngine,
 } from '@patch/wire/audio';
-import { DICTATION_PAUSE_CHOICES } from '@patch/wire';
+import { DICTATION_PAUSE_CHOICES, errorCopy } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useAccountKeys } from '../../lib/accountKeys.js';
@@ -30,7 +30,6 @@ import { pickerIds, pickerLabels, pickerProviders } from '@patch/wire/providerPi
 import { patchShared } from './sharedWrite.js';
 import { useDevices, type LinkedDevice } from './DevicesPage.js';
 import { Disclosure, Group, Note, Pills, Row, SettingsPage } from './ui.js';
-import { failed } from '../../lib/errorCopy.js';
 import { useAppTasksStore } from '../../stores/appTasksStore.js';
 import {
   LOCAL_DICTATION_TASK,
@@ -158,7 +157,7 @@ function DictateWithGroup(): JSX.Element {
                   ? { ...voiceConfig, dictation: { ...dictation, tidy: false } }
                   : { ...voiceConfig, speechToText: next, dictation: { ...dictation, tidy: true } };
               void update({ voiceConfig: config }).catch((e: Error) =>
-                pushError(failed('settings'), undefined, e.message),
+                pushError(errorCopy.title('settingsNotSaved'), { detail: e.message }),
               );
             }}
           />
@@ -188,7 +187,7 @@ function RemoveUnused({ unused }: { unused: LinkedDevice[] }): JSX.Element {
     try {
       await Promise.all(unused.map((d) => api.revoke(d.surfaceId)));
     } catch (e) {
-      pushError(failed('revoke'), undefined, (e as Error).message);
+      pushError(errorCopy.failed('revoke'), { detail: (e as Error).message });
     } finally {
       setBusy(false);
       await qc.invalidateQueries({ queryKey: ['settings'] });

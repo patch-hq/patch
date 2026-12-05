@@ -16,6 +16,7 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { api } from '../api/rest.js';
 import { setActiveWs } from '../api/ws.js';
+import { toastText } from './helpers/errorTitle.js';
 
 vi.mock('../lib/monaco-loader.js', () => ({
   ensureMonacoLoaded: async () => undefined,
@@ -110,7 +111,7 @@ describe('FilesPage — Word import (opening a .docx)', () => {
 
     await waitFor(() =>
       expect(
-        useUiStore.getState().errors.some((e) => e.message.includes('docx conversion failed')),
+        useUiStore.getState().errors.some((e) => toastText(e).includes('docx conversion failed')),
       ).toBe(true),
     );
     expect(
@@ -245,7 +246,7 @@ describe('FileEditorTab — export menu (Download .docx/.pdf/.md)', () => {
     fireEvent.click(await screen.findByTestId('document-editor-export-pdf'));
 
     await waitFor(() =>
-      expect(useUiStore.getState().errors.some((e) => e.message.includes('no chromium'))).toBe(
+      expect(useUiStore.getState().errors.some((e) => toastText(e).includes('no chromium'))).toBe(
         true,
       ),
     );

@@ -22,6 +22,7 @@ import { FileEditorTab } from '../components/FileEditorTab.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { api } from '../api/rest.js';
+import { toastText } from './helpers/errorTitle.js';
 
 vi.mock('../lib/monaco-loader.js', () => ({
   ensureMonacoLoaded: async () => undefined,
@@ -158,9 +159,9 @@ describe('FileEditorTab — binary/image/PDF preview', () => {
     });
     expect(err.textContent).toContain('raw fetch failed');
     await waitFor(() => {
-      expect(useUiStore.getState().errors.some((e) => e.message.includes('raw fetch failed'))).toBe(
-        true,
-      );
+      expect(
+        useUiStore.getState().errors.some((e) => toastText(e).includes('raw fetch failed')),
+      ).toBe(true);
     });
   });
 

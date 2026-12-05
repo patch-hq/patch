@@ -18,6 +18,7 @@ import * as Notifications from 'expo-notifications';
 import { create } from 'zustand';
 import { store } from './credential';
 import { useUiStore } from '../stores/uiStore';
+import { errorCopy } from '@patch/wire';
 
 /** `Intent.FLAG_GRANT_READ_URI_PERMISSION`: lets the installer read our file. */
 const FLAG_GRANT_READ_URI_PERMISSION = 1;
@@ -82,7 +83,7 @@ export async function installApk(url: string, version: string): Promise<void> {
   } catch (err) {
     const message = (err as Error).message;
     set({ phase: 'error', version, message });
-    useUiStore.getState().pushError(`Could not install Patch ${version}: ${message}`);
+    useUiStore.getState().pushError(errorCopy.failed('install'), { detail: message });
   }
 }
 
@@ -112,6 +113,6 @@ export async function stageApk(url: string, version: string): Promise<void> {
   } catch (err) {
     const message = (err as Error).message;
     set({ phase: 'error', version, message });
-    useUiStore.getState().pushError(`Could not download Patch ${version}: ${message}`);
+    useUiStore.getState().pushError(errorCopy.failed('download'), { detail: message });
   }
 }

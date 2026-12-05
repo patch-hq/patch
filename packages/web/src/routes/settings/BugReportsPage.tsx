@@ -13,6 +13,7 @@ import { useUiStore } from '../../stores/uiStore.js';
 import { problemText } from './sharedWrite.js';
 import { formatAgo } from '../../lib/usage.js';
 import { Group, Note, Row, SettingsPage } from './ui.js';
+import { errorCopy } from '@patch/wire';
 
 type Draft = ManualIssueReport;
 
@@ -74,7 +75,7 @@ export function BugReportsPage(): JSX.Element {
     try {
       qc.setQueryData(['issue-reporting'], await api.setIssueReporting(next));
     } catch (e) {
-      pushError(`bug reports: ${problemText(e)}`);
+      pushError(errorCopy.title('loadListFailed'), { detail: problemText(e) });
     }
   }
 

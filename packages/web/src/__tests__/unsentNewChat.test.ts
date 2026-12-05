@@ -116,16 +116,16 @@ describe('unsentNewChat', () => {
     expect(deleteChat).toHaveBeenCalledWith(ID);
   });
 
-  it('says so when the server refuses the delete', async () => {
+  it('logs it when the server refuses the delete', async () => {
     deleteChat.mockImplementation(async () => {
       throw new Error('server down');
     });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     created();
     discardUnsentNewChats('chat_md');
     await vi.waitFor(() =>
-      expect(useUiStore.getState().errors.map((e) => e.message)).toContain(
-        'could not remove the empty new chat: server down',
-      ),
+      expect(logged).toHaveBeenCalledWith('empty new chat removal:', 'server down'),
     );
+    logged.mockRestore();
   });
 });

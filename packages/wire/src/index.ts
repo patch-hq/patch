@@ -215,6 +215,7 @@ export * from './codec.js';
 export * from './host-health.js';
 export * from './chat-status-label.js';
 export * from './turn-states.js';
+export * from './error-copy.js';
 export * from './codepoints.js';
 export * from './cron-tz.js';
 // The account's time zone, the one every agent-facing time is told in (spec/07 § Times).

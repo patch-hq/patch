@@ -49,7 +49,7 @@ describe('the model list with no AI connected', () => {
     act(() => setModelCatalog({ models: [], status: 'error', error: 'upstream' }));
     expect(result.current.problem).toEqual({
       kind: 'error',
-      text: 'Couldn’t load the model list for that host. Try again in a moment.',
+      text: 'Couldn’t load models',
       detail: 'upstream',
     });
   });

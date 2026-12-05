@@ -49,16 +49,28 @@ async function asMacKeyboard(page: Page): Promise<void> {
   });
 }
 
+/** The chord this browser's own platform should show: ⌘↵ on a Mac, Ctrl+Enter elsewhere. */
+async function ownChord(page: Page): Promise<{ label: string; word: string; mac: boolean }> {
+  const mac = await page.evaluate(() => {
+    const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+    return /mac/i.test(nav.userAgentData?.platform ?? navigator.platform);
+  });
+  return mac
+    ? { label: '⌘↵', word: 'Command-Enter', mac }
+    : { label: 'Ctrl+Enter', word: 'Control-Enter', mac };
+}
+
 test.describe('the Send answer button names the chord that sends', () => {
-  test('this browser is not a Mac, so it reads Ctrl+Enter', async ({ page }) => {
-    // The suite's Chromium runs on Linux, so the un-doctored page is the
-    // non-Mac branch taken for real rather than from an injected probe.
+  test('it reads this browser’s own platform chord', async ({ page }) => {
+    // Un-doctored page: the branch taken is the real one for wherever the suite
+    // runs (Ctrl+Enter on Linux CI, ⌘↵ on a Mac).
     await page.goto(HARNESS);
     const submit = page.locator(SUBMIT);
     await expect(submit).toBeVisible();
     await expect(submit).toContainText('Send answer');
-    await expect(page.locator(CHORD)).toHaveText('Ctrl+Enter');
-    await expect(submit).not.toContainText('⌘');
+    const own = await ownChord(page);
+    await expect(page.locator(CHORD)).toHaveText(own.label);
+    await expect(submit).not.toContainText(own.mac ? 'Ctrl' : '⌘');
   });
 
   test('a Mac keyboard reads ⌘↵', async ({ page }) => {
@@ -129,7 +141,8 @@ test.describe('the Send answer button names the chord that sends', () => {
     await page.goto(HARNESS);
     // Findable as the control it is, with the keys said in words rather than
     // as a mouthful of symbols.
-    await expect(page.getByRole('button', { name: 'Send answer, Control-Enter' })).toBeVisible();
+    const own = await ownChord(page);
+    await expect(page.getByRole('button', { name: `Send answer, ${own.word}` })).toBeVisible();
     await expect(page.locator(CHORD)).toHaveAttribute('aria-hidden', 'true');
   });
 
@@ -142,9 +155,10 @@ test.describe('the Send answer button names the chord that sends', () => {
     await page.getByTestId('question-other').first().click();
     await page.locator('[data-testid="question-other-input"]').click();
     await page.keyboard.type('Temporal');
-    await expect(page.locator(CHORD)).toHaveText('Ctrl+Enter');
+    const own = await ownChord(page);
+    await expect(page.locator(CHORD)).toHaveText(own.label);
 
-    await page.keyboard.press('Control+Enter');
+    await page.keyboard.press(own.mac ? 'Meta+Enter' : 'Control+Enter');
     await expect
       .poll(() =>
         page.evaluate(() => {
@@ -153,7 +167,7 @@ test.describe('the Send answer button names the chord that sends', () => {
               __uiStore: { getState(): { errors: Array<{ message: string }> } };
             }
           ).__uiStore;
-          return ui.getState().errors.filter((e) => e.message === 'not connected').length;
+          return ui.getState().errors.filter((e) => e.message === 'Not connected').length;
         }),
       )
       .toBe(1);

@@ -39,6 +39,7 @@ import {
 } from '../lib/voiceController.js';
 import type { VoiceRecording } from '../lib/voiceRecorder.js';
 import type { startDictationPreview, DictationPreviewCallbacks } from '../lib/dictationPreview.js';
+import { toastText } from './helpers/errorTitle.js';
 
 /** The composer always sits inside the app's router (its model control can open a new chat). */
 const render = (ui: ComponentProps<typeof MemoryRouter>['children']) =>
@@ -184,7 +185,9 @@ describe('voice note — the typed message is appended to, never erased', () => 
     });
     await waitFor(() => expect(input().value).toBe('quick note'));
     expect(voiceNote).not.toHaveBeenCalled();
-    expect(useUiStore.getState().errors.some((t) => /nothing recorded/.test(t.message))).toBe(true);
+    expect(useUiStore.getState().errors.some((t) => /nothing recorded/i.test(toastText(t)))).toBe(
+      true,
+    );
   });
 
   it('text typed WHILE the note ran survives too, with the owed words leading', async () => {

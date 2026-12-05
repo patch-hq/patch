@@ -3,7 +3,6 @@
 // instead of "Loading…". JobList's fetch replaces it wholesale on every focus.
 
 import { store, JOBS_LIST_KEY } from './credential';
-import { useUiStore } from '../stores/uiStore';
 
 /** Cached raw job rows, or undefined when nothing usable is on disk. Never throws; bad content is reported and dropped. */
 export function loadCachedJobs(): unknown[] | undefined {
@@ -15,7 +14,7 @@ export function loadCachedJobs(): unknown[] | undefined {
     return parsed;
   } catch (e) {
     store().delete(JOBS_LIST_KEY);
-    useUiStore.getState().pushError(`jobs cache unreadable: ${(e as Error).message}`);
+    console.error('jobs cache:', (e as Error).message);
     return undefined;
   }
 }

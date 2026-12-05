@@ -19,6 +19,7 @@ import {
   type RecentVoice,
   type VoiceProfile,
   type VoiceProfileAccess,
+  errorCopy,
 } from '@patch/wire';
 import { VOICE_AGENT_PROVIDER_LABEL, speakersRecognised } from '@patch/wire/audio';
 import { api } from '../../api/rest.js';
@@ -292,7 +293,7 @@ function ProfileCard({
       const { voiceprint } = await api.voiceprint(pcm);
       await addSample(voiceprint);
     } catch (e) {
-      pushError(`Voice sample for ${profile.name}: ${problemText(e)}`);
+      pushError(errorCopy.failed('upload'), { detail: problemText(e) });
     } finally {
       setRecording(null);
       setBusy(false);

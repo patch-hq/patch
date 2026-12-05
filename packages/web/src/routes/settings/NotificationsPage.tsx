@@ -23,6 +23,7 @@ import { useDevices } from './DevicesPage.js';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { patchShared } from './sharedWrite.js';
 import { Group, Note, Pills, Row, SettingsPage } from './ui.js';
+import { errorCopy } from '@patch/wire';
 
 const OPTIONS = ['1m', '5m', 'lock'] as const satisfies readonly SendToPhoneAfter[];
 const LEVELS = ['all', 'urgent', 'off'] as const satisfies readonly NotificationLevel[];
@@ -78,7 +79,9 @@ export function NotificationsPage(): JSX.Element {
 
   useEffect(() => {
     idleDetectionState().then(setIdle, (err: unknown) =>
-      pushError(`idle detection: ${err instanceof Error ? err.message : String(err)}`),
+      pushError(errorCopy.title('idleDetectionFailed'), {
+        detail: err instanceof Error ? err.message : String(err),
+      }),
     );
   }, [pushError]);
 
@@ -86,7 +89,9 @@ export function NotificationsPage(): JSX.Element {
     try {
       setIdle(await requestIdleDetection());
     } catch (err) {
-      pushError(`idle detection: ${err instanceof Error ? err.message : String(err)}`);
+      pushError(errorCopy.title('idleDetectionFailed'), {
+        detail: err instanceof Error ? err.message : String(err),
+      });
     }
   }
 
@@ -94,7 +99,9 @@ export function NotificationsPage(): JSX.Element {
     try {
       setBrowserNotify(await requestBrowserNotifications());
     } catch (err) {
-      pushError(`browser notifications: ${err instanceof Error ? err.message : String(err)}`);
+      pushError(errorCopy.title('pushFailed'), {
+        detail: err instanceof Error ? err.message : String(err),
+      });
     }
   }
 

@@ -26,6 +26,7 @@ import type { WireEvent } from '@patch/wire';
 import { hasDraftText } from '../lib/draftText.js';
 import { useUiStore } from './uiStore.js';
 import { getActiveWs } from '../api/ws.js';
+import { errorCopy } from '@patch/wire';
 
 /** How long after the last keystroke we wait before telling the server. */
 export const DRAFT_SEND_DEBOUNCE_MS = 400;
@@ -35,7 +36,6 @@ const OLD_STORAGE_KEY = 'patch.composer-drafts.v1';
 /** Local write-through cache of the server-owned drafts (offline survival only). */
 const CACHE_STORAGE_KEY = 'patch.composer-drafts-cache.v1';
 
-const SAVE_FAILED_MESSAGE = 'Couldn’t save your unsent message — it will be lost if you reload.';
 /** The exact string `PatchWs.send` throws when there is no open socket — the
  * offline case, which is expected and must never raise this toast. Any OTHER
  * throw from a send attempt is a real failure and does. */
@@ -65,7 +65,9 @@ function persistCache(drafts: Record<string, string>): void {
     // must not be silent either — the send to the server may still be queued
     // (this is only the offline-survival cache), but say so anyway, since a
     // reload before the send lands would lose it.
-    useUiStore.getState().pushError(SAVE_FAILED_MESSAGE, undefined, (err as Error).message);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
   }
 }
 
@@ -208,7 +210,9 @@ function flushPending(chatId: string): void {
     pendingOp.delete(chatId);
   } catch (err) {
     if ((err as Error).message === NOT_CONNECTED_MESSAGE) return;
-    useUiStore.getState().pushError(SAVE_FAILED_MESSAGE, undefined, (err as Error).message);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
   }
 }
 

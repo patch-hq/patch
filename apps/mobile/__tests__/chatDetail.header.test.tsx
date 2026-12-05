@@ -28,6 +28,7 @@ import { usePresenceStore } from '../src/stores/presenceStore';
 import { __pressBack } from './stubs/react-native';
 import { openSheet } from './testUtils/status';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
+import { toastText } from './helpers/errorTitle';
 
 const apiMocks = vi.hoisted(() => ({
   getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
@@ -577,7 +578,7 @@ describe('chat-detail — kebab menu', () => {
     await Promise.resolve();
     expect(apiMocks.createChat).not.toHaveBeenCalled();
     const { useUiStore } = await import('../src/stores/uiStore');
-    expect(useUiStore.getState().errors.at(-1)?.message).toMatch(/host isn't known/);
+    expect(toastText(useUiStore.getState().errors.at(-1)!)).toMatch(/host not found/i);
   });
 
   it('Call in the menu starts the same voice call as the header button', () => {

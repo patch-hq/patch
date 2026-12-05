@@ -13,6 +13,7 @@ import {
 } from './desktopBridge.js';
 import { startMeeting } from './meetingControl.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { errorCopy } from '@patch/wire';
 
 const DECLINED_KEY = 'patch.meetingNamesDeclined';
 
@@ -77,7 +78,7 @@ export async function beginMeeting(chatId: string): Promise<void> {
   } catch (err) {
     useUiStore
       .getState()
-      .pushError(`Could not check meeting permissions: ${(err as Error).message}`);
+      .pushError(errorCopy.title('meetingPermissions'), { detail: (err as Error).message });
     return;
   }
   if (!p || missing(p).length === 0) {
@@ -104,7 +105,9 @@ export async function allowPermission(kind: MeetingPermissionKind): Promise<void
   try {
     await bridge.requestMeetingPermission(kind);
   } catch (err) {
-    useUiStore.getState().pushError(`Not allowed: ${(err as Error).message}`);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('notAllowed'), { detail: (err as Error).message });
   } finally {
     useMeetingSetup.setState({ asking: null });
     const p = await readPermissions();

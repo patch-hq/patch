@@ -18,6 +18,7 @@ import type { WireEvent } from '@patch/wire';
 import { store } from './credential';
 import { getWs } from '../api/ws';
 import { useUiStore } from '../stores/uiStore';
+import { errorCopy } from '@patch/wire';
 
 /** Where the new-chat screen's text lived before new-chat drafts were server-owned (`stores/newChatDraftStore.ts` migrates it). Not a chatId. */
 const LEGACY_NEW_CHAT_KEY = 'new';
@@ -31,7 +32,6 @@ const PENDING_KEY = 'patch.composerDraftPending';
 /** How long after the last keystroke we wait before telling the server. */
 export const DRAFT_SEND_DEBOUNCE_MS = 400;
 
-const SAVE_FAILED_MESSAGE = 'Couldn’t save your unsent message — it will be lost if you reload.';
 /** The exact string `PatchWs.send` throws when there is no open socket — the
  * offline case, which is expected and must never raise this toast. Any OTHER
  * throw from a send attempt is a real failure and does. */
@@ -89,7 +89,9 @@ function persistOne(chatId: string, text: string): void {
     if (hasDraftText(text)) store().set(mmkvKey(chatId), text);
     else store().delete(mmkvKey(chatId));
   } catch (err) {
-    useUiStore.getState().pushError(`${SAVE_FAILED_MESSAGE} (${(err as Error).message})`);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
   }
 }
 
@@ -161,7 +163,9 @@ function savePending(): void {
   try {
     store().set(PENDING_KEY, JSON.stringify([...pendingSet]));
   } catch (err) {
-    useUiStore.getState().pushError(`${SAVE_FAILED_MESSAGE} (${(err as Error).message})`);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
   }
 }
 
@@ -219,7 +223,9 @@ function flushPending(chatId: string): void {
     pendingOp.delete(chatId);
   } catch (err) {
     if ((err as Error).message === NOT_CONNECTED_MESSAGE) return;
-    useUiStore.getState().pushError(`${SAVE_FAILED_MESSAGE} (${(err as Error).message})`);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
   }
 }
 

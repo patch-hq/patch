@@ -22,8 +22,8 @@ import {
 import { applySnooze } from '../lib/snoozeApply.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { stripMarkdown } from '../lib/stripMarkdown.js';
-import { failed } from '../lib/errorCopy.js';
 import { isRunning } from '../stores/types.js';
+import { errorCopy } from '@patch/wire';
 
 export { formatWakeTime };
 
@@ -67,7 +67,7 @@ export function SnoozeMenu({
       await api.snoozeChat(row.chatId, null);
     } catch (err) {
       setSnoozed(row.chatId, previous);
-      pushError(failed('unsnooze'), undefined, (err as Error).message);
+      pushError(errorCopy.failed('unsnooze'), { detail: (err as Error).message });
     }
   }
 

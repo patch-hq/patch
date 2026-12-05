@@ -79,6 +79,7 @@ vi.mock('../src/api/rest', () => ({
 
 import { Composer } from '../src/components/Composer';
 import { useComposerDraftStore } from '../src/lib/composerDraft';
+import { toastText } from './helpers/errorTitle';
 
 let submitSpy: ReturnType<typeof vi.spyOn>;
 
@@ -271,9 +272,9 @@ describe('Composer — a dead live preview is surfaced, not swallowed', () => {
     expect(
       useUiStore
         .getState()
-        .errors.map((e) => e.message)
+        .errors.map((e) => toastText(e))
         .join(' '),
-    ).toContain('live preview unavailable — the audio connection failed');
+    ).toContain('Live transcript off: the audio connection failed');
     // Still recording: the clear control is still there and the session was not finished.
     expect(sessions[0]!.finish).not.toHaveBeenCalled();
     expect(findHost(r.root, byLabel('Clear dictation'))).toBeTruthy();
@@ -348,7 +349,7 @@ describe('Composer — send while dictating', () => {
     });
     await flush();
     expect(submitSpy).not.toHaveBeenCalled();
-    expect(useUiStore.getState().errors.at(-1)?.message).toBe('voice: no speech recognised');
+    expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe('Nothing heard');
   });
 
   it('a timed-out transcription keeps the recording and Retry lands the words', async () => {
@@ -367,7 +368,7 @@ describe('Composer — send while dictating', () => {
     });
     await flush();
     expect(submitSpy).not.toHaveBeenCalled();
-    expect(useUiStore.getState().errors.at(-1)?.message).toContain('recording kept');
+    expect(toastText(useUiStore.getState().errors.at(-1)!)).toContain('recording kept');
     vi.mocked(api.voiceTranscribe).mockResolvedValueOnce({ ok: true, transcript: 'my question' });
     await actAsync(() => {
       findHost(r.root, byLabel('Retry transcription')).props['onPress']();
@@ -391,9 +392,7 @@ describe('Composer — send while dictating', () => {
     await flush();
     expect(submitSpy).not.toHaveBeenCalled();
     expect(findHost(r.root, byType('TextInput')).props['value']).toBe('typed first');
-    expect(useUiStore.getState().errors.at(-1)?.message).toBe(
-      'voice transcription failed: groq 500',
-    );
+    expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe('Transcription failed: groq 500');
   });
 });
 
@@ -436,9 +435,8 @@ describe('Composer — dictation mode (long-press the mic)', () => {
     await flush();
     expect(load).toHaveBeenCalledOnce();
     expect(factory).not.toHaveBeenCalled();
-    expect(JSON.stringify(useUiStore.getState().errors)).toContain(
-      'could not load settings: offline',
-    );
+    expect(JSON.stringify(useUiStore.getState().errors)).toContain('Couldn’t load settings');
+    expect(JSON.stringify(useUiStore.getState().errors)).toContain('offline');
   });
 
   it('cuts utterances at the pause set in Settings', async () => {
@@ -613,8 +611,8 @@ describe('Composer — dictation mode (long-press the mic)', () => {
     await actAsync(() => {
       calls[0]!.onError('dictation setup failed: denied');
     });
-    expect(useUiStore.getState().errors.at(-1)?.message).toBe(
-      'voice: dictation setup failed: denied',
+    expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe(
+      'Microphone failed: dictation setup failed: denied',
     );
   });
 
@@ -796,7 +794,9 @@ describe('Composer — dictation error paths (NO silent drop)', () => {
       findHost(r.root, byLabel('Dictate into message')).props['onPress']();
     });
     await flush();
-    expect(useUiStore.getState().errors.at(-1)?.message).toBe('voice: mic permission denied');
+    expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe(
+      'Dictation failed: mic permission denied',
+    );
     // Idle again — pressable is enabled and labelled for a fresh dictation.
     expect(findHost(r.root, byLabel('Dictate into message')).props['disabled']).toBeFalsy();
   });
@@ -811,9 +811,7 @@ describe('Composer — dictation error paths (NO silent drop)', () => {
     await actAsync(() => {
       findHost(r.root, byLabel('Dictate into message')).props['onPress']();
     });
-    expect(useUiStore.getState().errors.at(-1)?.message).toBe(
-      'voice transcription failed: groq 500',
-    );
+    expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe('Transcription failed: groq 500');
     expect(findHost(r.root, byType('TextInput')).props['value']).toBe('');
   });
 
@@ -821,21 +819,9 @@ describe('Composer — dictation error paths (NO silent drop)', () => {
   // things happened. Swallowing any of them makes a broken microphone
   // indistinguishable from a working one the user mumbled into.
   const emptyOutcomes: [string, DictationOutcome, string][] = [
-    [
-      'nothing captured at all',
-      { kind: 'no-audio' },
-      'voice: nothing recorded — the mic never started',
-    ],
-    [
-      'audio too short to be an utterance',
-      { kind: 'too-short', ms: 180 },
-      'voice: too short to transcribe (0.2s)',
-    ],
-    [
-      'audio captured but no speech recognised',
-      { kind: 'no-speech' },
-      'voice: no speech recognised',
-    ],
+    ['nothing captured at all', { kind: 'no-audio' }, 'Nothing recorded: The mic never started'],
+    ['audio too short to be an utterance', { kind: 'too-short', ms: 180 }, 'Too short: 0.2s'],
+    ['audio captured but no speech recognised', { kind: 'no-speech' }, 'Nothing heard'],
   ];
 
   for (const [name, outcome, message] of emptyOutcomes) {
@@ -849,7 +835,7 @@ describe('Composer — dictation error paths (NO silent drop)', () => {
       await actAsync(() => {
         findHost(r.root, byLabel('Dictate into message')).props['onPress']();
       });
-      expect(useUiStore.getState().errors.at(-1)?.message).toBe(message);
+      expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe(message);
       expect(findHost(r.root, byType('TextInput')).props['value']).toBe('');
       // Back to idle so the next attempt can start immediately.
       expect(findHost(r.root, byLabel('Dictate into message')).props['disabled']).toBeFalsy();

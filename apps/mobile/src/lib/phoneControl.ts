@@ -12,6 +12,7 @@ import * as IntentLauncher from 'expo-intent-launcher';
 import { Linking, NativeModules, Platform } from 'react-native';
 import type { PhoneCommand } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore';
+import { errorCopy } from '@patch/wire';
 
 const FLAG_GRANT_READ_URI_PERMISSION = 1;
 const APK_MIME = 'application/vnd.android.package-archive';
@@ -58,6 +59,6 @@ export function handlePhoneControl(command: PhoneCommand): void {
   runPhoneCommand(command).catch((err: unknown) => {
     useUiStore
       .getState()
-      .pushError(`Phone control (${command.kind}) failed: ${(err as Error).message}`);
+      .pushError(errorCopy.title('phoneControlFailed'), { detail: (err as Error).message });
   });
 }

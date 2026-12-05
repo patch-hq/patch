@@ -7,7 +7,7 @@ import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Hook, HookCreateBody, HookKind } from '@patch/wire/hooks';
-import { isJunkFolder, isReservedSpecialThread } from '@patch/wire';
+import { isJunkFolder, isReservedSpecialThread, errorCopy } from '@patch/wire';
 import { api, ApiError } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
@@ -116,18 +116,18 @@ export function HooksPage(): JSX.Element {
       setEditing(null);
       void invalidate();
     },
-    onError: (e) => pushError(`hook: ${problemText(e)}`),
+    onError: (e) => pushError(errorCopy.failed('save'), { detail: problemText(e) }),
   });
   const deleteMut = useMutation({
     mutationFn: (id: string) => api.deleteHook(id),
     onSuccess: () => void invalidate(),
-    onError: (e) => pushError(`hook: ${problemText(e)}`),
+    onError: (e) => pushError(errorCopy.failed('save'), { detail: problemText(e) }),
   });
   const toggleMut = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       enabled ? api.enableHook(id) : api.disableHook(id),
     onSuccess: () => void invalidate(),
-    onError: (e) => pushError(`hook: ${problemText(e)}`),
+    onError: (e) => pushError(errorCopy.failed('save'), { detail: problemText(e) }),
   });
 
   async function remove(h: Hook): Promise<void> {

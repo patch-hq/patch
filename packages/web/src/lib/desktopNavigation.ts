@@ -17,7 +17,6 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getDesktopBridge } from './desktopBridge.js';
-import { useUiStore } from '../stores/uiStore.js';
 import { showBatch } from './batchNotifier.js';
 
 /** In-app routes are absolute SPA paths; the shell never sends anything else. */
@@ -43,11 +42,7 @@ export function useDesktopNavigation(): void {
         return;
       }
       if (!isInAppPath(path)) {
-        useUiStore
-          .getState()
-          .pushError(
-            `The desktop app asked for a page that does not exist: ${JSON.stringify(path)}`,
-          );
+        console.error('desktop navigation:', JSON.stringify(path));
         return;
       }
       navigate(path);

@@ -17,6 +17,7 @@ import {
 } from './testUtils/render';
 import { ErrorToasts, TOAST_TTL_MS } from '../src/components/ErrorToasts';
 import { useUiStore } from '../src/stores/uiStore';
+import { testTitle } from './helpers/errorTitle';
 
 // Every mounted toast list stays subscribed to the store, so a renderer left alive by one test would schedule its
 // own auto-dismiss timer during the next. Track and unmount them.
@@ -48,8 +49,8 @@ describe('ErrorToasts', () => {
   it('renders a title and a detail line for each toast', () => {
     const r = render();
     actSync(() => {
-      useUiStore.getState().pushError('Upload failed', 'EACCES');
-      useUiStore.getState().pushError('Skills unavailable');
+      useUiStore.getState().pushError(testTitle('Upload failed'), { detail: 'EACCES' });
+      useUiStore.getState().pushError(testTitle('Skills unavailable'));
     });
     expect(hasText(r.root, 'Upload failed')).toBe(true);
     expect(hasText(r.root, 'EACCES')).toBe(true);
@@ -60,7 +61,7 @@ describe('ErrorToasts', () => {
   it('draws the level icon', () => {
     const r = render();
     actSync(() => {
-      useUiStore.getState().pushError('a');
+      useUiStore.getState().pushError(testTitle('a'));
       useUiStore.getState().pushNotice('b');
       useUiStore.getState().pushOk('c');
     });
@@ -72,7 +73,7 @@ describe('ErrorToasts', () => {
   it('× dismisses just that toast; a success has none', () => {
     const r = render();
     actSync(() => {
-      useUiStore.getState().pushError('boom');
+      useUiStore.getState().pushError(testTitle('boom'));
       useUiStore.getState().pushOk('Copied');
     });
     expect(findAllHost(r.root, byTestId('toast-dismiss'))).toHaveLength(1);
@@ -96,7 +97,7 @@ describe('ErrorToasts', () => {
     vi.useFakeTimers();
     render();
     actSync(() => {
-      useUiStore.getState().pushError('Host offline');
+      useUiStore.getState().pushError(testTitle('Host offline'));
     });
     actSync(() => {
       vi.advanceTimersByTime(10 * 60_000);
@@ -151,7 +152,8 @@ describe('ErrorToasts', () => {
   it('shows at most three, the newest', () => {
     const r = render();
     actSync(() => {
-      for (const t of ['one', 'two', 'three', 'four']) useUiStore.getState().pushError(t);
+      for (const t of ['one', 'two', 'three', 'four'])
+        useUiStore.getState().pushError(testTitle(t));
     });
     expect(hasText(r.root, 'one')).toBe(false);
     expect(findAllHost(r.root, byTestId('toast-title')).map((n) => n.props.children)).toEqual([

@@ -11,10 +11,10 @@ import { useState } from 'react';
 import { api, type ReplaceHostPlan } from '../../api/rest.js';
 import { usePresenceStore, type HostPresence } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { failed } from '../../lib/errorCopy.js';
 import { hostLabel, sortHosts } from './hostScope.js';
 import { serverSays } from './ManagerHomeGroup.js';
 import { Group, Row } from './ui.js';
+import { errorCopy } from '@patch/wire';
 
 export function ReplaceHostGroup({ host }: { host: HostPresence }): JSX.Element {
   const pushError = useUiStore((s) => s.pushError);
@@ -29,7 +29,7 @@ export function ReplaceHostGroup({ host }: { host: HostPresence }): JSX.Element 
     try {
       setPlan(await api.replaceHostPlan(host.hostId, withHostId));
     } catch (e) {
-      pushError(failed('checking the new host'), undefined, serverSays(e));
+      pushError(errorCopy.failed('check host'), { detail: serverSays(e) });
     } finally {
       setBusy(false);
     }
@@ -52,7 +52,7 @@ export function ReplaceHostGroup({ host }: { host: HostPresence }): JSX.Element 
       usePresenceStore.getState().removeHost(host.hostId);
       setPlan(null);
     } catch (e) {
-      pushError(failed('replacing the host'), undefined, serverSays(e));
+      pushError(errorCopy.failed('replace host'), { detail: serverSays(e) });
     } finally {
       setBusy(false);
     }

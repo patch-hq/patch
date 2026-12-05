@@ -29,6 +29,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { api } from '../api/rest.js';
+import { toastText } from './helpers/errorTitle.js';
 
 vi.mock('../lib/monaco-loader.js', () => ({
   ensureMonacoLoaded: async () => undefined,
@@ -156,9 +157,9 @@ describe('file browser — loading states', () => {
     render(withQuery(<FilesPage chatId="c1" />));
 
     await waitFor(() => {
-      expect(useUiStore.getState().errors.some((e) => e.message.includes('listing failed'))).toBe(
-        true,
-      );
+      expect(
+        useUiStore.getState().errors.some((e) => toastText(e).includes('listing failed')),
+      ).toBe(true);
     });
     expect(screen.queryByTestId('browse-tree-loading')).toBeNull();
   });
@@ -194,7 +195,7 @@ describe('file browser — loading states', () => {
 
     await waitFor(() => {
       expect(
-        useUiStore.getState().errors.some((e) => e.message.includes('content fetch failed')),
+        useUiStore.getState().errors.some((e) => toastText(e).includes('content fetch failed')),
       ).toBe(true);
     });
     expect(screen.queryByTestId('browse-content-loading')).toBeNull();
@@ -243,7 +244,7 @@ describe('file browser — loading states', () => {
 
     await waitFor(() => {
       expect(
-        useUiStore.getState().errors.some((e) => e.message.includes('recursive index failed')),
+        useUiStore.getState().errors.some((e) => toastText(e).includes('recursive index failed')),
       ).toBe(true);
     });
     expect(screen.queryByTestId('file-search-loading')).toBeNull();

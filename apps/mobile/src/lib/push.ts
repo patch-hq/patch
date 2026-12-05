@@ -15,7 +15,6 @@ import Constants from 'expo-constants';
 import { AppState } from 'react-native';
 import { api } from '../api/rest';
 import { useChatStore } from '../stores/chatStore';
-import { useUiStore } from '../stores/uiStore';
 import { ensurePermission } from './permissionGate';
 import { notificationsOff, persistNotificationsOff } from './notificationsMaster';
 import { showIncomingCall } from './callkeep';
@@ -218,7 +217,7 @@ async function register(): Promise<void> {
       // notification with a copy drawn against the right buttons. A failure is
       // shown, not swallowed: the notification would otherwise be button-less.
       presentWithDynamicCategory(n).catch((e: Error) => {
-        useUiStore.getState().pushError(`notification buttons failed: ${e.message}`);
+        console.error('notification buttons:', e.message);
       });
       if (data['kind'] === 'call') {
         const callId = String(data['callId'] ?? '');
@@ -256,7 +255,7 @@ async function register(): Promise<void> {
           await api.pushRegister(t.data);
         })
         .catch((e: Error) => {
-          useUiStore.getState().pushError(`push token refresh failed: ${e.message}`);
+          console.error('push token refresh:', e.message);
         });
     }),
   );

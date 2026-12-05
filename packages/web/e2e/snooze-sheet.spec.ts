@@ -226,7 +226,7 @@ test.describe('snooze sheet', () => {
     await page.screenshot({ path: '/tmp/snooze-dial-minutes.png' });
     await input.fill('2020-01-01T09:00');
     await page.getByTestId('snooze-sheet-confirm').click();
-    await expect(page.getByText('snooze: pick a time in the future')).toBeVisible();
+    await expect(page.getByText('Time in the past')).toBeVisible();
     expect(calls).toEqual([]);
     await expect(page.getByTestId('snooze-sheet')).toBeVisible();
   });

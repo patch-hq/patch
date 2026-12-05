@@ -10,6 +10,7 @@ import {
 } from '../stores/composerDraftStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs, type PatchWs } from '../api/ws.js';
+import { toastText } from './helpers/errorTitle.js';
 
 const OLD_KEY = 'patch.composer-drafts.v1';
 const CACHE_KEY = 'patch.composer-drafts-cache.v1';
@@ -87,7 +88,9 @@ describe('composerDraftStore', () => {
     } finally {
       spy.mockRestore();
     }
-    expect(useUiStore.getState().errors.some((e) => /unsent message/i.test(e.message))).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => /draft not saved/i.test(toastText(e)))).toBe(
+      true,
+    );
   });
 
   // These need a fresh module graph — the migration + initial-cache-load logic
@@ -208,7 +211,7 @@ describe('composerDraftStore', () => {
       setActiveWs({ send } as unknown as PatchWs);
       useComposerDraftStore.getState().setDraft('c1', 'hello');
       vi.advanceTimersByTime(DRAFT_SEND_DEBOUNCE_MS);
-      expect(useUiStore.getState().errors.some((e) => /unsent message/i.test(e.message))).toBe(
+      expect(useUiStore.getState().errors.some((e) => /draft not saved/i.test(toastText(e)))).toBe(
         true,
       );
     });

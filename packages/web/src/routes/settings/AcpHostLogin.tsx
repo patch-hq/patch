@@ -17,6 +17,7 @@ import { useUiStore } from '../../stores/uiStore.js';
 import { hostLabel, sortHosts } from './hostScope.js';
 import { problemText } from './sharedWrite.js';
 import { Group } from './ui.js';
+import { errorCopy } from '@patch/wire';
 
 const TERMINAL = new Set(['complete', 'failed', 'cancelled']);
 const POLL_MS = 1500;
@@ -71,7 +72,7 @@ function HostLoginRow({ agent, host }: { agent: AcpAgentConfig; host: HostPresen
     try {
       setLogin(await api.startAcpLogin(agent.id, host.hostId, methodId));
     } catch (e) {
-      pushError(`${agent.label} sign-in on ${name}: ${problemText(e)}`);
+      pushError(errorCopy.failed('sign-in'), { detail: problemText(e) });
     }
   }
   async function sendAddress(): Promise<void> {
@@ -80,7 +81,7 @@ function HostLoginRow({ agent, host }: { agent: AcpAgentConfig; host: HostPresen
       setLogin(await api.acpLoginCallback(agent.id, login.loginId, pasted.trim()));
       setPasted('');
     } catch (e) {
-      pushError(`${agent.label} sign-in on ${name}: ${problemText(e)}`);
+      pushError(errorCopy.failed('sign-in'), { detail: problemText(e) });
     }
   }
   async function cancel(): Promise<void> {
@@ -88,7 +89,7 @@ function HostLoginRow({ agent, host }: { agent: AcpAgentConfig; host: HostPresen
     try {
       setLogin(await api.cancelAcpLogin(agent.id, login.loginId));
     } catch (e) {
-      pushError(`${agent.label} sign-in on ${name}: ${problemText(e)}`);
+      pushError(errorCopy.failed('sign-in'), { detail: problemText(e) });
     }
   }
 

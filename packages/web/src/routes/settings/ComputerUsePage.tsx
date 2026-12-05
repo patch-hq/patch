@@ -5,8 +5,8 @@ import type { JSX } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type ComputerUseHost } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { failed } from '../../lib/errorCopy.js';
 import { Group, Note, OnlineDot, Row, SettingsPage } from './ui.js';
+import { errorCopy } from '@patch/wire';
 
 /** Fast while something is moving, so the banner and Stop are never stale. */
 const POLL_MS = 2_000;
@@ -102,7 +102,7 @@ export function ComputerUsePage(): JSX.Element {
         .pushOk('Stopped', r.closed ? `Closed ${windows(r.closed)}` : 'Nothing was left open');
       qc.invalidateQueries({ queryKey: ['computer-use'] });
     },
-    onError: (e) => pushError(failed('stop'), undefined, (e as Error).message),
+    onError: (e) => pushError(errorCopy.failed('stop'), { detail: (e as Error).message }),
   });
 
   return (

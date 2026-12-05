@@ -27,6 +27,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
 import { setModelCatalog, resetModelCatalog } from '../lib/models.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
+import { toastText } from './helpers/errorTitle.js';
 
 vi.mock('../api/rest.js', () => ({
   api: {
@@ -216,8 +217,8 @@ describe('composer model selector', () => {
     act(() => {
       vi.advanceTimersByTime(9000);
     });
-    const toasts = useUiStore.getState().errors.map((t) => t.message);
-    expect(toasts.some((m) => m.includes('d1') && m.includes('did not switch'))).toBe(true);
+    const toasts = useUiStore.getState().errors.map((t) => toastText(t));
+    expect(toasts.some((m) => m.includes('d1') && /not switched/i.test(m))).toBe(true);
     // …and the pill goes back to the model the chat is actually running.
     expect(pillLabel()).toBe('Sonnet 4.6');
   });

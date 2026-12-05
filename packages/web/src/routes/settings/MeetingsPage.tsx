@@ -11,11 +11,11 @@ import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { reenableSpeakerNames, setNamesDeclined, useMeetingSetup } from '../../lib/meetingSetup.js';
 import { Toggle } from '../../components/Toggle.js';
 import { Group, Pills, Row, SettingsPage } from './ui.js';
-import { failed } from '../../lib/errorCopy.js';
 import {
   DEFAULT_MEETING_ACTIONS_PROMPT,
   DEFAULT_MEETING_NOTES_PROMPT,
   DEFAULT_MEETING_NOW_PROMPT,
+  errorCopy,
 } from '@patch/wire';
 import { MeetingModelRows, MeetingTimingRows } from './MeetingRows.js';
 import { PromptRow } from './PromptRow.js';
@@ -71,7 +71,7 @@ function MeetingEngineGroup(): JSX.Element {
           testid="meeting-engine-pills"
           onChange={(meeting) =>
             void update({ voiceConfig: { ...voiceConfig, meeting } }).catch((e: Error) =>
-              pushError(failed('settings'), undefined, e.message),
+              pushError(errorCopy.title('settingsNotSaved'), { detail: e.message }),
             )
           }
         />

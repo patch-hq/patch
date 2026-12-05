@@ -13,6 +13,7 @@ import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { reportHost } from './presenceHelpers.js';
+import { toastText } from './helpers/errorTitle.js';
 
 class FakeWS {
   static OPEN = 1;
@@ -128,8 +129,8 @@ describe('PatchWs dispatch — chat.error claude_settings_invalid', () => {
     vi.advanceTimersByTime(STORE_BATCH_MS * 2);
 
     const errors = useUiStore.getState().errors;
-    expect(errors.map((e) => e.message)).toEqual([
-      'settings.json is not valid JSON: Unexpected token } at position 14',
+    expect(errors.map((e) => toastText(e))).toEqual([
+      'Claude settings invalid: settings.json is not valid JSON: Unexpected token } at position 14',
     ]);
     expect(errors[0]?.level).toBe('error');
     const { chats, timelines } = useChatStore.getState();

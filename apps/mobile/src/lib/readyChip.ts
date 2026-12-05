@@ -10,6 +10,7 @@
 // which re-fetches the roster and redraws.
 
 import { NativeModules, Platform } from 'react-native';
+import { errorCopy } from '@patch/wire';
 import { deriveChatTitle } from './labels';
 import { needsAttention, sortAttentionQueue } from './attentionQueue';
 import { notificationsOff } from './notificationsMaster';
@@ -116,15 +117,15 @@ export function syncReadyChip(): Promise<void> {
       );
       if (!promoted && !warnedNotPromoted && Number(Platform.Version) >= 36) {
         warnedNotPromoted = true;
-        useUiStore
-          .getState()
-          .pushError(
-            'Ready chip: Android is not showing Patch as a Live Update — turn it on in Patch’s notification settings',
-          );
+        useUiStore.getState().pushError(errorCopy.title('readyChipOff'), {
+          detail: 'Turn on Live Updates in Patch’s notification settings',
+        });
       }
     } catch (e) {
       lastKey = null; // try again on the next change
-      useUiStore.getState().pushError(`ready chip failed: ${(e as Error).message}`);
+      useUiStore
+        .getState()
+        .pushError(errorCopy.title('readyChipFailed'), { detail: (e as Error).message });
     }
   });
   return chain;

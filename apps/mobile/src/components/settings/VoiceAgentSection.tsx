@@ -49,6 +49,7 @@ import {
   TTS_BACKEND_LABEL,
   VOICE_START_MESSAGES_MIN,
   VOICE_START_MESSAGES_MAX,
+  errorCopy,
 } from '@patch/wire';
 import type { AccountPreferences } from '../../api/rest';
 import { accountKeys, useAccountKeys } from '../../lib/accountKeys';
@@ -92,11 +93,9 @@ export function useVoiceCatalog(provider: CatalogProvider): VoiceCatalogView {
 /** Ask every online host to read the provider's lists again, with the account's key. */
 export function refreshVoiceCatalog(provider: CatalogProvider): void {
   if (accountKeys()?.[provider] !== true) {
-    useUiStore
-      .getState()
-      .pushError(
-        `The account has no ${CATALOG_PROVIDER_LABEL[provider]} key. Add it in Settings → Connected services.`,
-      );
+    useUiStore.getState().pushError(errorCopy.title('noAccountKey'), {
+      detail: `${CATALOG_PROVIDER_LABEL[provider]}: add it in Settings → Connected services`,
+    });
     return;
   }
   for (const h of Object.values(usePresenceStore.getState().hosts)) {
@@ -812,11 +811,9 @@ function CountField({
           next < VOICE_START_MESSAGES_MIN ||
           next > VOICE_START_MESSAGES_MAX
         ) {
-          useUiStore
-            .getState()
-            .pushError(
-              `${label} must be a whole number from ${VOICE_START_MESSAGES_MIN} to ${VOICE_START_MESSAGES_MAX}.`,
-            );
+          useUiStore.getState().pushError(errorCopy.title('invalidValue'), {
+            detail: `${label}: ${VOICE_START_MESSAGES_MIN}–${VOICE_START_MESSAGES_MAX}`,
+          });
           setDraft(String(value));
           return;
         }
@@ -852,7 +849,9 @@ function UsdField({
         const next = Number(draft.trim());
         if (next === value) return;
         if (!Number.isFinite(next) || next <= 0) {
-          useUiStore.getState().pushError(`${label} must be more than $0.`);
+          useUiStore.getState().pushError(errorCopy.title('invalidValue'), {
+            detail: `${label} must be more than $0`,
+          });
           setDraft(String(value));
           return;
         }

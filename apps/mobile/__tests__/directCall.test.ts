@@ -202,7 +202,9 @@ describe('direct call refusals and pause', () => {
     const { mod } = fakeModule({ deviceEngines: async () => ({ stt: false, voices: [] }) });
     await startDirectCall('c1', { mod, mic: fakeMic().mic });
     expect(useVoiceStore.getState().activeSession).toBeNull();
-    expect(pushError).toHaveBeenCalledWith('Can’t call direct', 'No speech engine');
+    expect(pushError).toHaveBeenCalledWith(expect.objectContaining({ text: 'Can’t call direct' }), {
+      detail: 'No speech engine',
+    });
   });
 
   it('nothing picked yet opens Settings → Voice calls rather than failing', async () => {

@@ -12,6 +12,7 @@ import { voiceGap } from './voiceReadiness.js';
 import { useAppTasksStore } from '../stores/appTasksStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { errorCopy } from '@patch/wire';
 
 export interface DictationReadiness {
   engine: ReturnType<typeof ownDictationEngine>;
@@ -33,7 +34,9 @@ export function useDictationReady(hostId?: string): DictationReadiness {
     void stt.status().then(
       (st) => live && setLocalModelsInstalled(st.installed),
       (e: Error) =>
-        useUiStore.getState().pushError(`Could not read the speech model: ${e.message}`),
+        useUiStore
+          .getState()
+          .pushError(errorCopy.title('speechModelFailed'), { detail: e.message }),
     );
     return () => {
       live = false;

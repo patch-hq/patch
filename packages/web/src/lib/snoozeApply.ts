@@ -7,9 +7,8 @@ import type { NavigateFunction } from 'react-router-dom';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
-import { failed } from './errorCopy.js';
 import { navigateAfterArchive } from './archiveNav.js';
-import { isSnoozeUntilComplete } from '@patch/wire';
+import { isSnoozeUntilComplete, errorCopy } from '@patch/wire';
 import { formatWakeAt } from './snoozePresets.js';
 import type { ChatRow } from '../stores/types.js';
 import { isRunning } from '../stores/types.js';
@@ -49,7 +48,7 @@ export function applySnooze(opts: {
   for (const c of targets) store.setSnoozed(c.chatId, until);
   const revert = (c: ChatRow, e: Error): void => {
     useChatStore.getState().setSnoozed(c.chatId, previous.get(c.chatId) ?? null);
-    useUiStore.getState().pushError(failed('snooze'), undefined, e.message);
+    useUiStore.getState().pushError(errorCopy.failed('snooze'), { detail: e.message });
   };
   if (isProject && isSnoozeUntilComplete(until)) {
     // A project snooze until complete waits for the whole project: chats with
@@ -81,7 +80,9 @@ export function applySnooze(opts: {
         useChatStore.getState().setSnoozed(c.chatId, restore);
         void api.snoozeChat(c.chatId, restore).catch((err) => {
           useChatStore.getState().setSnoozed(c.chatId, until);
-          useUiStore.getState().pushError(failed('undo snooze'), undefined, (err as Error).message);
+          useUiStore
+            .getState()
+            .pushError(errorCopy.failed('unsnooze'), { detail: (err as Error).message });
         });
       }
     },

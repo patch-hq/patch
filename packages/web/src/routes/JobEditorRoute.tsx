@@ -19,6 +19,7 @@ import {
   isReservedSpecialThread,
   permissionModesFor,
   lockableAccounts,
+  errorCopy,
 } from '@patch/wire';
 import { describeRecurrence, parseRecurrenceFields } from '@patch/wire';
 import { api, ApiError } from '../api/rest.js';
@@ -47,7 +48,6 @@ import { useJobDraftStore, type JobDraftForm } from '../stores/jobDraftStore.js'
 import { useGoBack } from '../lib/useGoBack.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { NavHistoryControls } from '../components/NavHistoryControls.js';
-import { failed } from '../lib/errorCopy.js';
 import { isPlainEnter } from '../lib/submitChord.js';
 
 /**
@@ -1160,7 +1160,7 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
       qc.invalidateQueries({ queryKey: ['jobs'] });
       leaveEditor();
     },
-    onError: (e) => pushError(failed('create'), undefined, describeApiError(e)),
+    onError: (e) => pushError(errorCopy.failed('create'), { detail: describeApiError(e) }),
   });
 
   const patchMut = useMutation({
@@ -1174,7 +1174,7 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
       qc.invalidateQueries({ queryKey: ['job', id] });
       leaveEditor();
     },
-    onError: (e) => pushError(failed('patch'), undefined, describeApiError(e)),
+    onError: (e) => pushError(errorCopy.failed('update'), { detail: describeApiError(e) }),
   });
 
   const deleteMut = useMutation({
@@ -1188,7 +1188,7 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
       qc.invalidateQueries({ queryKey: ['jobs'] });
       leaveEditor();
     },
-    onError: (e) => pushError(failed('delete'), undefined, (e as Error).message),
+    onError: (e) => pushError(errorCopy.failed('delete'), { detail: (e as Error).message }),
   });
 
   // Run now (spec/08 ## Manual run): fires the action once, immediately, for
@@ -1203,7 +1203,7 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['job-runs', id] });
     },
-    onError: (e) => pushError(failed('run now'), undefined, describeApiError(e)),
+    onError: (e) => pushError(errorCopy.failed('run'), { detail: describeApiError(e) }),
   });
 
   /** A create/patch is in flight — the Save button is dead for its duration. */
@@ -1281,11 +1281,13 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
     // Refuse the save rather than silently shipping that stale cron, which the
     // server would accept without complaint since it's valid cron.
     if (scheduleBlocksSave) {
-      pushError('Couldn’t read that schedule. Set the cron directly, or fix the phrase.');
+      pushError(errorCopy.title('scheduleUnreadable'), {
+        detail: 'Set the cron directly, or fix the phrase',
+      });
       return;
     }
     if (recurrenceBlocksSave) {
-      pushError('Set a schedule. The RRULE is empty.');
+      pushError(errorCopy.title('scheduleNeeded'));
       return;
     }
     // Name is server-required (min 1 char). On the wizard the Name field lives
@@ -1295,7 +1297,7 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
     // surface a clear message, and jump the user back to the step that holds
     // the field so they can fix it.
     if (!form.name.trim()) {
-      pushError('Name is required. Give this job a name.');
+      pushError(errorCopy.title('nameNeeded'), { detail: 'Give this job a name' });
       return;
     }
     // An action needs AT LEAST ONE of skill|prompt (server-enforced in
@@ -1314,27 +1316,29 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
       const skill = (usesSpawnFields ? form.spawnSkill : form.messageSkill).trim();
       const prompt = (usesSpawnFields ? form.spawnPrompt : form.messagePrompt).trim();
       if (!skill && !prompt) {
-        pushError('Add a Skill or a Prompt (or both). The action needs something to run.');
+        pushError(errorCopy.title('promptNeeded'), { detail: 'Add a Skill or a Prompt' });
         return;
       }
     }
     // A loop is an interval AND its own prompt; half of one would either arm
     // nothing silently or make the agent invent the other half.
     if (usesSpawnFields && !!form.spawnLoopEvery.trim() !== !!form.spawnLoopMessage.trim()) {
-      pushError('A loop needs both an interval and a loop prompt.');
+      pushError(errorCopy.title('loopIncomplete'), {
+        detail: 'A loop needs an interval and a loop prompt',
+      });
       return;
     }
     // spawn + ensure need a folder (the picker no longer carries a native
     // `required`, since it's a select with a Custom-path escape hatch).
     if (usesSpawnFields && !form.spawnFolder.trim()) {
-      pushError('Choose a folder for the chat.');
+      pushError(errorCopy.title('chooseFolder'), { detail: 'For the chat' });
       return;
     }
     // A job fires while nobody is watching, so a host it cannot name is a job
     // that would dispatch nowhere. Refuse at save time, where there is someone
     // to tell (spec/08 § Action).
     if (usesSpawnFields && !form.spawnHostId.trim()) {
-      pushError('Choose which host the chat runs on.');
+      pushError(errorCopy.title('chooseHost'), { detail: 'For the chat' });
       return;
     }
     // A gate with no host or folder would dispatch nowhere, and the server's own
@@ -1342,11 +1346,11 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
     // than as a 400 about a field name (spec/08 § Gate).
     if (form.gateOn && form.gateCommand.trim().length > 0) {
       if (!form.gateHostId.trim()) {
-        pushError('Choose which host the gate command runs on.');
+        pushError(errorCopy.title('chooseHost'), { detail: 'For the gate command' });
         return;
       }
       if (!form.gateFolder.trim()) {
-        pushError('Choose a folder for the gate command to run in.');
+        pushError(errorCopy.title('chooseFolder'), { detail: 'For the gate command' });
         return;
       }
     }

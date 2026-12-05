@@ -10,6 +10,7 @@ import { useUiStore } from '../stores/uiStore';
 import { ensurePermission } from './permissionGate';
 import { voiceAgentOrNull } from './preferences';
 import { sendVideoFrame, startVoiceCall } from './voiceCall';
+import { errorCopy } from '@patch/wire';
 
 const DIRECT_CALL_NO_VIDEO = 'A direct call has no voice agent to see.';
 
@@ -31,11 +32,15 @@ export async function startCallCamera(facing: 'front' | 'back' = 'front'): Promi
   if (st.activeSession === null) return;
   const support = callVideoSupport();
   if (!support.supported) {
-    useUiStore.getState().pushError(support.reason);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('videoUnavailable'), { detail: support.reason });
     return;
   }
   if (!(await ensurePermission('camera'))) {
-    useUiStore.getState().pushError('Camera permission was not given, so the camera stays off.');
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('cameraOff'), { detail: 'Camera permission wasn’t given' });
     return;
   }
   // The call may have ended while the permission was being asked.
@@ -70,12 +75,14 @@ AppState.addEventListener('change', (state) => {
 export async function startVideoCall(chatId: string): Promise<void> {
   const agent = voiceAgentOrNull();
   if (agent === null) {
-    useUiStore.getState().pushError('Cannot start a call: settings have not loaded yet');
+    useUiStore.getState().pushError(errorCopy.title('settingsNotLoadedYet'));
     return;
   }
   const support = videoSupport(agent);
   if (!support.supported) {
-    useUiStore.getState().pushError(support.reason);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('videoUnavailable'), { detail: support.reason });
     return;
   }
   startVoiceCall(chatId);

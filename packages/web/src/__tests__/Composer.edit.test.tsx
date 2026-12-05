@@ -168,7 +168,7 @@ describe('Composer — edit mode', () => {
       },
     });
     expect(screen.queryByTestId('composer-attachment')).toBeNull();
-    expect(useUiStore.getState().errors.at(-1)?.message).toMatch(/editing a message/);
+    expect(useUiStore.getState().errors.at(-1)?.detail).toMatch(/editing a message/i);
   });
 
   it('does not write into the chat draft', () => {

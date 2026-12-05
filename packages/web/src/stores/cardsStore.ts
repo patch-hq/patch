@@ -6,6 +6,7 @@ import { create } from 'zustand';
 import type { GlanceCard } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { useUiStore } from './uiStore.js';
+import { errorCopy } from '@patch/wire';
 
 interface CardsState {
   cards: GlanceCard[];
@@ -20,7 +21,9 @@ export const useCardsStore = create<CardsState>((set) => ({
     try {
       await api.dismissCard(id);
     } catch (e) {
-      useUiStore.getState().pushError((e as Error).message);
+      useUiStore
+        .getState()
+        .pushError(errorCopy.failed('dismiss'), { detail: (e as Error).message });
     }
   },
 }));

@@ -14,7 +14,6 @@
 
 import { store } from './credential';
 import { callEnds } from './callEnds';
-import { useUiStore } from '../stores/uiStore';
 
 const KEY = 'patch.callSessions.v1';
 
@@ -36,7 +35,6 @@ function read(): Sessions {
     // take calls down with it.
     const message = `The record of this phone's calls could not be read and was reset: ${(e as Error).message}`;
     console.log(`[patch-voice] ${message}`);
-    useUiStore.getState().pushError(message);
     store().delete(KEY);
     return {};
   }

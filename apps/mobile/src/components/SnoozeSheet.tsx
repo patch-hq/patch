@@ -13,7 +13,13 @@ import { AlarmClock, Settings } from 'lucide-react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { create } from 'zustand';
-import { formatElapsed, formatWakeAt, SNOOZE_SLIDER_HOURS, snoozeSliderLabel } from '@patch/wire';
+import {
+  formatElapsed,
+  formatWakeAt,
+  SNOOZE_SLIDER_HOURS,
+  snoozeSliderLabel,
+  errorCopy,
+} from '@patch/wire';
 import type { ChatRow } from '../stores/types';
 import { useChatStore } from '../stores/chatStore';
 import { useUiStore } from '../stores/uiStore';
@@ -143,7 +149,9 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
         at = parseCustomSnooze(customValue);
       } catch (e) {
         // NO FALLBACK — a past or malformed time is said, not corrected.
-        useUiStore.getState().pushError((e as Error).message);
+        useUiStore
+          .getState()
+          .pushError(errorCopy.title('chooseTime'), { detail: (e as Error).message });
         return;
       }
     } else {

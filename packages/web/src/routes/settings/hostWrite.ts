@@ -12,8 +12,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { HostSettingsEvent, WireEvent } from '@patch/wire';
 import { getActiveWs } from '../../api/ws.js';
 import { usePresenceStore, type HostPresence } from '../../stores/presenceStore.js';
-import { useUiStore } from '../../stores/uiStore.js';
+import { useUiStore, type PushErrorOptions } from '../../stores/uiStore.js';
 import { hostLabel } from './hostScope.js';
+import { errorCopy, type ErrorTitle } from '@patch/wire';
 
 /**
  * How long a confirmed connect/disconnect may wait for that host's
@@ -44,20 +45,20 @@ export function sendToHost(host: HostPresence, event: WireEvent): boolean {
   const { connection } = usePresenceStore.getState();
   const name = hostLabel(host);
   if (!ws || connection !== 'connected') {
-    pushError(
-      `this surface has no link to the server (${connection}), so nothing was sent to ${name}`,
-    );
+    pushError(errorCopy.title('notConnected'), {
+      detail: `No link to the server (${connection}); nothing was sent to ${name}`,
+    });
     return false;
   }
   if (!host.online) {
-    pushError(`${name} is offline. It cannot be changed until it reconnects.`);
+    pushError(errorCopy.title('hostOffline'), { detail: name });
     return false;
   }
   try {
     ws.send(event);
     return true;
   } catch (e) {
-    pushError(`sending to ${name} failed: ${(e as Error).message}`);
+    pushError(errorCopy.failed('send'), { detail: (e as Error).message });
     return false;
   }
 }
@@ -71,7 +72,9 @@ export function refreshUsageOnHosts(backendId: string): number {
   const { hosts } = usePresenceStore.getState();
   const targets = Object.values(hosts).filter((h) => h.online && h.accounts[backendId] != null);
   if (targets.length === 0) {
-    useUiStore.getState().pushError('Refresh usage: no online host has this account');
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('noHostOnline'), { detail: 'No online host has this account' });
     return 0;
   }
   let sent = 0;
@@ -138,16 +141,16 @@ export function readySocket(
   what: 'connect' | 'disconnect' | 'add' | 'refresh usage' | 'reorder',
   hostId: string,
   label: string,
-  pushError: (message: string) => void,
+  pushError: (title: ErrorTitle, opts?: PushErrorOptions) => void,
 ): ReturnType<typeof getActiveWs> {
   const ws = getActiveWs();
   const { connection, hosts } = usePresenceStore.getState();
   // Name WHICH link is down. "not connected to the server" read as a verdict
   // on the host, which is the one thing it says nothing about.
   if (!ws || connection !== 'connected') {
-    pushError(
-      `${what} failed: this surface has no link to the server (${connection}), so nothing was sent to ${label}`,
-    );
+    pushError(errorCopy.title('notConnected'), {
+      detail: `${what}: no link to the server (${connection}); nothing was sent to ${label}`,
+    });
     return null;
   }
   // The server BUFFERS surface→host frames while a host is down and
@@ -157,11 +160,11 @@ export function readySocket(
   // this is a blip or a box that has been down since yesterday.
   const hostPresence = hosts[hostId];
   if (!hostPresence?.online) {
-    pushError(
-      `${what} failed: ${label} is offline (last seen ${agoLabel(
+    pushError(errorCopy.title('hostOffline'), {
+      detail: `${label}, last seen ${agoLabel(
         hostPresence?.lastSeenAt ?? null,
-      )}), so its Claude credential can only be changed on the host itself`,
-    );
+      )}. Its Claude credential can only be changed on the host itself`,
+    });
     return null;
   }
   return ws;
@@ -187,7 +190,7 @@ export function useHostUpdate(host: HostPresence): { updating: boolean; apply: (
   const errors = useUiStore((s) => s.errors);
   const [updating, setUpdating] = useState(false);
   useEffect(() => {
-    if (updating && errors.some((e) => e.message.includes(host.hostId))) setUpdating(false);
+    if (updating && errors.some((e) => (e.detail ?? '').includes(host.hostId))) setUpdating(false);
   }, [errors, updating, host.hostId]);
   const wasOffline = useRef(!host.online);
   useEffect(() => {
@@ -196,7 +199,7 @@ export function useHostUpdate(host: HostPresence): { updating: boolean; apply: (
   }, [host.online]);
   function apply(): void {
     if (!host.online) {
-      pushError(`${hostLabel(host)} is offline. It cannot be updated until it reconnects.`);
+      pushError(errorCopy.title('hostOffline'), { detail: hostLabel(host) });
       return;
     }
     setUpdating(true);

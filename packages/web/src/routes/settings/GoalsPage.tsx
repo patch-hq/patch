@@ -4,10 +4,9 @@
 // these from the shared settings.
 
 import type { JSX } from 'react';
-import { GOAL_STRINGENCIES, GOAL_STRINGENCY_LABELS } from '@patch/wire';
+import { GOAL_STRINGENCIES, GOAL_STRINGENCY_LABELS, errorCopy } from '@patch/wire';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { failed } from '../../lib/errorCopy.js';
 import { useModelOptions } from './modelOptions.js';
 import { Group, Row, SettingsPage } from './ui.js';
 import { PromptRow } from './PromptRow.js';
@@ -22,7 +21,9 @@ export function GoalsPage(): JSX.Element {
   const judgeModel = useModelOptions(preferences.goalModel);
 
   const write = (patch: Parameters<typeof update>[0]): void => {
-    void update(patch).catch((e: Error) => pushError(failed('settings'), undefined, e.message));
+    void update(patch).catch((e: Error) =>
+      pushError(errorCopy.title('settingsNotSaved'), { detail: e.message }),
+    );
   };
 
   return (

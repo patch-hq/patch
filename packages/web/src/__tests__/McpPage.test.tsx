@@ -22,8 +22,9 @@ import {
 import { reportHost } from './presenceHelpers.js';
 import { setActiveWs } from '../api/ws.js';
 import { fakeWs, makeFetch, renderSettings, resetSettingsState } from './settingsHarness.js';
+import { toastText } from './helpers/errorTitle.js';
 
-const errors = (): string[] => useUiStore.getState().errors.map((e) => e.message);
+const errors = (): string[] => useUiStore.getState().errors.map(toastText);
 
 const PLAYWRIGHT: McpServerConfig = {
   name: 'playwright',
@@ -330,7 +331,7 @@ describe('Settings → MCP', () => {
     // The refusal is the toast; the form does not repeat it as its own error.
     expect(screen.queryByTestId('mcp-editor-error')).toBeNull();
     await waitFor(() =>
-      expect(errors().filter((e) => /mac is offline/.test(e)).length).toBeGreaterThanOrEqual(1),
+      expect(errors().filter((e) => /host offline: mac/i.test(e)).length).toBeGreaterThanOrEqual(1),
     );
   });
 });

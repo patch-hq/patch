@@ -126,6 +126,7 @@ import {
   modelHasCapability,
   sendLabel,
   stopOffered,
+  errorCopy,
 } from '@patch/wire';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { AnchoredMenu } from './AnchoredMenu';
@@ -556,7 +557,10 @@ export function Composer({
         setSkillPaths(r.paths ?? {});
       })
       .catch((e) => {
-        if (live) useUiStore.getState().pushError(`skills unavailable: ${(e as Error).message}`);
+        if (live)
+          useUiStore
+            .getState()
+            .pushError(errorCopy.title('loadSkillsFailed'), { detail: (e as Error).message });
       });
     return () => {
       live = false;
@@ -685,7 +689,10 @@ export function Composer({
           );
       })
       .catch((e) => {
-        if (live) useUiStore.getState().pushError(`jobs unavailable: ${(e as Error).message}`);
+        if (live)
+          useUiStore
+            .getState()
+            .pushError(errorCopy.title('loadJobsFailed'), { detail: (e as Error).message });
       });
     return () => {
       live = false;
@@ -700,7 +707,9 @@ export function Composer({
     updateDraft(joinQuotes(quotes, text));
     pendingCursorRef.current = cursor;
     void api.runJob(job.id).catch((err) => {
-      useUiStore.getState().pushError(`couldn’t run job “${job.name}”: ${(err as Error).message}`);
+      useUiStore
+        .getState()
+        .pushError(errorCopy.title('jobNotRun'), { detail: (err as Error).message });
     });
   };
   const completeSkill = (name: string): void => {
@@ -756,11 +765,7 @@ export function Composer({
     if (pendingModel === null) return;
     const t = setTimeout(() => {
       setPendingModel(null);
-      useUiStore
-        .getState()
-        .pushError(
-          `the host did not switch the model — this chat is still on ${chatModel ?? 'its previous model'}`,
-        );
+      useUiStore.getState().pushError(errorCopy.title('modelNotSwitched'));
     }, MODEL_CONFIRM_TIMEOUT_MS);
     return () => clearTimeout(t);
   }, [pendingModel, chatModel]);
@@ -773,7 +778,9 @@ export function Composer({
     draftLinkedChat(chatId, modelId).then(
       (route) => linkedRouter.push(route as Href),
       (err: unknown) =>
-        useUiStore.getState().pushError(`Could not start a linked chat: ${linkedChatError(err)}`),
+        useUiStore
+          .getState()
+          .pushError(errorCopy.title('linkedChatFailed'), { detail: linkedChatError(err) }),
     );
   };
 
@@ -813,11 +820,7 @@ export function Composer({
     if (pendingEffort === null) return;
     const t = setTimeout(() => {
       setPendingEffort(null);
-      useUiStore
-        .getState()
-        .pushError(
-          'the host did not switch the effort level — this chat is still on the value it had',
-        );
+      useUiStore.getState().pushError(errorCopy.title('effortNotSwitched'));
     }, MODEL_CONFIRM_TIMEOUT_MS);
     return () => clearTimeout(t);
   }, [pendingEffort]);
@@ -1156,7 +1159,7 @@ export function Composer({
         .then(() => {
           if (useSettingsStore.getState().data === null) {
             const why = useSettingsStore.getState().error ?? 'unknown error';
-            useUiStore.getState().pushError(`voice: could not load settings: ${why}`);
+            useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: why });
             return;
           }
           beginDictation();
@@ -1170,7 +1173,9 @@ export function Composer({
         deviceDictation: settings.preferences.deviceDictation,
       });
     } catch (e) {
-      useUiStore.getState().pushError(`voice: ${(e as Error).message}`);
+      useUiStore
+        .getState()
+        .pushError(errorCopy.title('micFailed'), { detail: (e as Error).message });
       return;
     }
     const { engine, tidy } = picked;
@@ -1215,20 +1220,18 @@ export function Composer({
         setMicState('idle');
         setLivePartial('');
         publishEnd();
-        useUiStore
-          .getState()
-          .pushError(`voice: ${message}${heard.length > 0 ? ' — kept what was heard' : ''}`);
+        useUiStore.getState().pushError(errorCopy.failed('dictation'), {
+          detail: `${message}${heard.length > 0 ? ' — kept what was heard' : ''}`,
+        });
       },
       (message: string): void => {
         // Preview or tidy-up only: the recording carries on and the words still land.
         if (discardedRef.current) return;
-        useUiStore
-          .getState()
-          .pushError(
-            engine === 'whisper'
-              ? `voice: live preview unavailable — ${message}`
-              : `voice: ${message}`,
-          );
+        const title =
+          engine === 'whisper'
+            ? errorCopy.title('liveTranscriptOff')
+            : errorCopy.failed('dictation');
+        useUiStore.getState().pushError(title, { detail: message });
       },
       { engine, tidy },
     );
@@ -1244,7 +1247,9 @@ export function Composer({
     try {
       const t = await transcribeClip(uri);
       if (t.length === 0) {
-        useUiStore.getState().pushError('voice: no speech recognised — recording kept');
+        useUiStore
+          .getState()
+          .pushError(errorCopy.title('nothingHeard'), { detail: 'Recording kept' });
         if (token !== null)
           useDictationSessionStore
             .getState()
@@ -1256,9 +1261,17 @@ export function Composer({
       landWords(t);
       publishEnd();
     } catch (e) {
-      const why = `voice transcription failed: ${(e as Error).message} — recording kept`;
-      useUiStore.getState().pushError(why);
-      if (token !== null) useDictationSessionStore.getState().setPhase(token, 'error', why);
+      useUiStore.getState().pushError(errorCopy.failed('transcription'), {
+        detail: `${(e as Error).message} — recording kept`,
+      });
+      if (token !== null)
+        useDictationSessionStore
+          .getState()
+          .setPhase(
+            token,
+            'error',
+            `transcription failed: ${(e as Error).message} — recording kept`,
+          );
     } finally {
       setMicState('idle');
     }
@@ -1299,15 +1312,17 @@ export function Composer({
           break;
         }
         case 'no-audio':
-          useUiStore.getState().pushError('voice: nothing recorded — the mic never started');
-          break;
-        case 'too-short':
           useUiStore
             .getState()
-            .pushError(`voice: too short to transcribe (${(outcome.ms / 1000).toFixed(1)}s)`);
+            .pushError(errorCopy.title('nothingRecorded'), { detail: 'The mic never started' });
+          break;
+        case 'too-short':
+          useUiStore.getState().pushError(errorCopy.title('tooShort'), {
+            detail: `${(outcome.ms / 1000).toFixed(1)}s`,
+          });
           break;
         case 'no-speech':
-          useUiStore.getState().pushError('voice: no speech recognised');
+          useUiStore.getState().pushError(errorCopy.title('nothingHeard'));
           break;
         case 'failed':
           // Keep the recording: the chip below the field retries it, and so
@@ -1315,9 +1330,9 @@ export function Composer({
           setFailedClip(outcome.uri);
           keepFailedClip(outcome.uri, outcome.reason);
           sendAfterDictationRef.current = false;
-          useUiStore
-            .getState()
-            .pushError(`voice transcription failed: ${outcome.reason} — recording kept, tap Retry`);
+          useUiStore.getState().pushError(errorCopy.failed('transcription'), {
+            detail: `${outcome.reason} — recording kept`,
+          });
           break;
         case 'partial': {
           // The recogniser died at the end: keep what it heard, editable, and
@@ -1326,7 +1341,7 @@ export function Composer({
           sendAfterDictationRef.current = false;
           useUiStore
             .getState()
-            .pushError(`voice: ${outcome.reason} — kept what was heard; edit it or dictate again`);
+            .pushError(errorCopy.failed('dictation'), { detail: outcome.reason });
           break;
         }
         // Only reachable if the session had already been finished elsewhere:
@@ -1346,7 +1361,9 @@ export function Composer({
       // business now — and must not reset the NEXT dictation's send-after flag.
       if (superseded()) return;
       sendAfterDictationRef.current = false;
-      useUiStore.getState().pushError(`voice transcription failed: ${(e as Error).message}`);
+      useUiStore
+        .getState()
+        .pushError(errorCopy.failed('transcription'), { detail: (e as Error).message });
     } finally {
       if (!superseded()) {
         setMicState('idle');
@@ -1405,7 +1422,7 @@ export function Composer({
         .then(() => {
           if (useSettingsStore.getState().data === null) {
             const why = useSettingsStore.getState().error ?? 'unknown error';
-            useUiStore.getState().pushError(`voice: could not load settings: ${why}`);
+            useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: why });
             return;
           }
           startDictMode();
@@ -1434,7 +1451,7 @@ export function Composer({
         onBusy: (n: number): void => setDictPending(n),
         onPartial: (t: string): void => setLivePartial(t),
         onError: (message: string): void => {
-          useUiStore.getState().pushError(`voice: ${message}`);
+          useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: message });
         },
       },
       {
@@ -1478,7 +1495,9 @@ export function Composer({
     try {
       useComposerAttachmentStore.getState().replace(chatId, attachmentTarget, original.key, next);
     } catch (e) {
-      useUiStore.getState().pushError(`annotate failed: ${(e as Error).message}`);
+      useUiStore
+        .getState()
+        .pushError(errorCopy.failed('annotate'), { detail: (e as Error).message });
     }
   };
 
@@ -1514,7 +1533,7 @@ export function Composer({
         })),
       );
     } catch (e) {
-      useUiStore.getState().pushError(`attach image failed: ${(e as Error).message}`);
+      useUiStore.getState().pushError(errorCopy.failed('attach'), { detail: (e as Error).message });
     }
   };
 
@@ -1541,7 +1560,7 @@ export function Composer({
         })),
       );
     } catch (e) {
-      useUiStore.getState().pushError(`take photo failed: ${(e as Error).message}`);
+      useUiStore.getState().pushError(errorCopy.failed('photo'), { detail: (e as Error).message });
     }
   };
 
@@ -1556,7 +1575,7 @@ export function Composer({
       });
       addAttachments([{ uri, name: pastedTextName(inserted), mimeType: 'text/markdown' }]);
     } catch (e) {
-      useUiStore.getState().pushError(`attach pasted text failed: ${(e as Error).message}`);
+      useUiStore.getState().pushError(errorCopy.failed('attach'), { detail: (e as Error).message });
     }
   };
 
@@ -1581,7 +1600,7 @@ export function Composer({
         })),
       );
     } catch (e) {
-      useUiStore.getState().pushError(`attach file failed: ${(e as Error).message}`);
+      useUiStore.getState().pushError(errorCopy.failed('attach'), { detail: (e as Error).message });
     }
   };
 
@@ -1593,7 +1612,8 @@ export function Composer({
     () =>
       receiveImagePaste(inputRef.current, {
         onImages: (files) => addAttachments(files),
-        onError: (message) => useUiStore.getState().pushError(message),
+        onError: (message) =>
+          useUiStore.getState().pushError(errorCopy.failed('paste'), { detail: message }),
       }),
     // addAttachments closes over chatId/attachmentTarget only.
     [chatId, isNewChatDraft],
@@ -1672,7 +1692,7 @@ export function Composer({
     // First message is when a reply you might not be watching for becomes
     // possible: explain + ask for notifications now (once per session).
     void enablePushNotifications().catch((e: Error) =>
-      useUiStore.getState().pushError(`push registration failed: ${e.message}`),
+      console.error('push registration:', e.message),
     );
     const now = draftRef.current;
     if (draftAtSend === undefined || now === draftAtSend) updateDraft('');
@@ -1698,9 +1718,7 @@ export function Composer({
         const ready = removed.filter((a) => a.status === 'uploaded').map((a) => a.key);
         if (sendTarget === undefined && ready.length > 0) {
           api.detachAttachments(target, ready).catch((err: Error) => {
-            useUiStore
-              .getState()
-              .pushError(`couldn’t release the draft’s attachments: ${err.message}`);
+            console.error('draft attachment release:', err.message);
           });
         }
         unhide();
@@ -1777,7 +1795,9 @@ export function Composer({
         try {
           target = await sendTarget();
         } catch (e) {
-          useUiStore.getState().pushError(`failed to create chat: ${(e as Error).message}`);
+          useUiStore
+            .getState()
+            .pushError(errorCopy.title('chatNotCreated'), { detail: (e as Error).message });
         } finally {
           setResolving(false);
         }
@@ -1788,7 +1808,9 @@ export function Composer({
           const { refs } = await api.promoteNewChatDraftAttachments(draftId, target);
           promotedById = new Map(refs.map((r) => [r.id, r]));
         } catch (e) {
-          useUiStore.getState().pushError(`attachment upload failed: ${(e as Error).message}`);
+          useUiStore
+            .getState()
+            .pushError(errorCopy.failed('upload'), { detail: (e as Error).message });
         }
         const files = pending.map((a) => {
           const promoted = promotedById.get(a.key);
@@ -1833,7 +1855,7 @@ export function Composer({
       setReminder: (r, every) => useChatStore.getState().setReminder(chatId, r, every),
       clearTimeline: () => useChatStore.getState().clearTimeline(chatId),
       chooseModel,
-      pushError: (m) => useUiStore.getState().pushError(m),
+      pushError: (t, o) => useUiStore.getState().pushError(t, o),
       api,
     });
     if (command.handled) {

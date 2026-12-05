@@ -13,6 +13,7 @@ import {
   SPECIAL_THREAD_IDS,
   finishedStatusLine,
   type ManagerWake,
+  errorCopy,
 } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
@@ -21,7 +22,6 @@ import { Toggle } from '../../components/Toggle.js';
 import { useModelOptions } from './modelOptions.js';
 import { Group, Pills, Row, SettingsPage } from './ui.js';
 import { patchShared } from './sharedWrite.js';
-import { failed } from '../../lib/errorCopy.js';
 import { PositiveNumberInput } from './PositiveNumberInput.js';
 import { BatchIntervalSlider } from './BatchIntervalSlider.js';
 import { ManagerHomeGroup, serverSays } from './ManagerHomeGroup.js';
@@ -101,7 +101,7 @@ function ManagerSessionRow(): JSX.Element {
       await api.rotateChat(SPECIAL_THREAD_IDS.manager, { carry: false });
       await queryClient.invalidateQueries({ queryKey: MANAGER_SESSION_QUERY });
     } catch (e) {
-      pushError(failed('clearing the Manager’s session'), undefined, serverSays(e));
+      pushError(errorCopy.failed('clear session'), { detail: serverSays(e) });
     } finally {
       setBusy(false);
     }
@@ -138,7 +138,9 @@ export function ManagerPage(): JSX.Element {
   }, [preferences.addressWord]);
 
   const write = (patch: Parameters<typeof update>[0]): void => {
-    void update(patch).catch((e: Error) => pushError(failed('settings'), undefined, e.message));
+    void update(patch).catch((e: Error) =>
+      pushError(errorCopy.title('settingsNotSaved'), { detail: e.message }),
+    );
   };
 
   return (

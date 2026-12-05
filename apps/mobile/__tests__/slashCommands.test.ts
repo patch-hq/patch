@@ -7,6 +7,9 @@ import {
   type SlashDeps,
 } from '../src/lib/slashCommands';
 
+/** A title as the copy module made it: matched by its text. */
+const title = (text: string): unknown => expect.objectContaining({ text });
+
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 function deps(over: Partial<SlashDeps> = {}) {
@@ -76,7 +79,7 @@ describe('slash commands', () => {
     runSlashCommand('/goal x', d);
     await tick();
     expect(d.setGoal).toHaveBeenLastCalledWith('old goal');
-    expect(d.pushError).toHaveBeenCalledWith('setting goal failed: nope');
+    expect(d.pushError).toHaveBeenCalledWith(title('Set goal failed'), { detail: 'nope' });
   });
 
   it('/remind sets, clears, and reverts on failure — never sent as a turn', async () => {
@@ -89,7 +92,7 @@ describe('slash commands', () => {
     runSlashCommand('/remind again', d);
     await tick();
     expect(d.setReminder).toHaveBeenLastCalledWith('old reminder', null);
-    expect(d.pushError).toHaveBeenCalledWith('setting reminder failed: bad');
+    expect(d.pushError).toHaveBeenCalledWith(title('Set reminder failed'), { detail: 'bad' });
   });
 
   it('/remind every <n> turns|min sets a cadence, and a cadence without text is refused', () => {
@@ -107,7 +110,10 @@ describe('slash commands', () => {
     const calls = d.api.setReminder.mock.calls.length;
     runSlashCommand('/remind every 5 turns', d);
     expect(d.api.setReminder.mock.calls.length).toBe(calls);
-    expect(d.pushError).toHaveBeenCalledWith(expect.stringContaining('needs text'));
+    expect(d.pushError).toHaveBeenCalledWith(
+      title('Set reminder failed'),
+      expect.objectContaining({ detail: expect.stringContaining('needs text') }),
+    );
   });
 
   it('/loop arms, cancels, rejects an incomplete arm, and reports failures', async () => {
@@ -117,14 +123,16 @@ describe('slash commands', () => {
     runSlashCommand('/loop', d);
     expect(d.api.setLoop).toHaveBeenLastCalledWith('c1', null);
     runSlashCommand('/loop 5m', d);
-    expect(d.pushError).toHaveBeenCalledWith('usage: /loop <interval> <message>');
+    expect(d.pushError).toHaveBeenCalledWith(title('Invalid command'), {
+      detail: 'Usage: /loop <interval> <message>',
+    });
     expect(d.api.setLoop).toHaveBeenCalledTimes(2);
     d.api.setLoop.mockRejectedValue(new Error('x'));
     runSlashCommand('/loop 1h hi', d);
     runSlashCommand('/loop', d);
     await tick();
-    expect(d.pushError).toHaveBeenCalledWith('starting loop failed: x');
-    expect(d.pushError).toHaveBeenCalledWith('stopping loop failed: x');
+    expect(d.pushError).toHaveBeenCalledWith(title('Start loop failed'), { detail: 'x' });
+    expect(d.pushError).toHaveBeenCalledWith(title('Stop loop failed'), { detail: 'x' });
   });
 
   it('/model picks from the chat host catalogue by label, id or unique substring', async () => {
@@ -138,26 +146,30 @@ describe('slash commands', () => {
   it('/model errors: bare, unknown, ambiguous, no host, catalogue failure', async () => {
     const d = deps();
     runSlashCommand('/model', d);
-    expect(d.pushError).toHaveBeenCalledWith('usage: /model <name>');
+    expect(d.pushError).toHaveBeenCalledWith(title('Invalid command'), {
+      detail: 'Usage: /model <name>',
+    });
     runSlashCommand('/model gpt', d);
     await tick();
-    expect(d.pushError).toHaveBeenCalledWith('model not found: gpt');
+    expect(d.pushError).toHaveBeenCalledWith(title('Model not found'), { detail: 'gpt' });
     runSlashCommand('/model 5.5', d);
     await tick();
-    expect(d.pushError).toHaveBeenCalledWith(
-      '"5.5" matches more than one model: Sonnet 5.5, Opus 5.5',
-    );
+    expect(d.pushError).toHaveBeenCalledWith(title('Several matches'), {
+      detail: '5.5: Sonnet 5.5, Opus 5.5',
+    });
     expect(d.chooseModel).not.toHaveBeenCalled();
     const none = deps({ hostId: null });
     runSlashCommand('/model opus', none);
-    expect(none.pushError).toHaveBeenCalledWith(
-      'model failed: this chat has no host to read models from',
-    );
+    expect(none.pushError).toHaveBeenCalledWith(title('Host not found'), {
+      detail: 'This chat has no host',
+    });
     const broken = deps();
     broken.api.models.mockRejectedValue(new Error('offline'));
     runSlashCommand('/model opus', broken);
     await tick();
-    expect(broken.pushError).toHaveBeenCalledWith('model failed: offline');
+    expect(broken.pushError).toHaveBeenCalledWith(title('Switch model failed'), {
+      detail: 'offline',
+    });
   });
 
   it('matchModel prefers an exact match over substrings', () => {

@@ -21,6 +21,7 @@ import { useToolsStore } from '../stores/toolsStore.js';
 import { setActiveWs } from '../api/ws.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 import type { WireEvent } from '@patch/wire';
+import { toastText } from './helpers/errorTitle.js';
 
 // G3-1/G3-4: opening the diff for a tool-call line fetches the FULL current
 // on-disk file content (modified side) from the host so Save commits a whole
@@ -1281,7 +1282,9 @@ describe('ChatRoute regression', () => {
     fireEvent.click(screen.getByTestId('tool-call-open-diff'));
     await waitFor(() => {
       expect(
-        useUiStore.getState().errors.some((e) => /editor: host unreachable/i.test(e.message)),
+        useUiStore
+          .getState()
+          .errors.some((e) => /editor failed: host unreachable/i.test(toastText(e))),
       ).toBe(true);
     });
     expect(useUiStore.getState().fileDiff).toBeNull();
@@ -2062,7 +2065,9 @@ describe('ChatRoute regression', () => {
         reason: 'delivered',
       });
     });
-    expect(useUiStore.getState().errors.some((e) => /can't be removed/.test(e.message))).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => /can't be removed/.test(toastText(e)))).toBe(
+      true,
+    );
     expect(screen.getByTestId('queued-tools')).toBeInTheDocument();
   });
 
@@ -2092,7 +2097,9 @@ describe('ChatRoute regression', () => {
         reason: 'delivered',
       });
     });
-    expect(useUiStore.getState().errors.some((e) => /can't be edited/.test(e.message))).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => /can't be edited/.test(toastText(e)))).toBe(
+      true,
+    );
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).value).toBe('new text');
   });
 

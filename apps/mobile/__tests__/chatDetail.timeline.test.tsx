@@ -56,6 +56,7 @@ vi.mock('../src/lib/hookCheck', async (orig) => ({
 }));
 
 import { __setLocalSearchParams } from './stubs/expo-router';
+import { toastText } from './helpers/errorTitle';
 
 let ChatDetailScreen: React.ComponentType;
 
@@ -540,7 +541,9 @@ describe('copying message text (spec/15 § Chat detail — Copying message text)
       findHost(r.root, byTestId('message-action-copy')).props.onPress();
       await flush();
     });
-    expect(useUiStore.getState().errors.some((e) => e.message.includes('copy failed'))).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('Copy failed'))).toBe(
+      true,
+    );
   });
 
   it('a tool call long-presses to its summary, arguments and result', () => {

@@ -16,6 +16,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { setActiveWs } from '../api/ws.js';
 import { setModelCatalog, resetModelCatalog } from '../lib/models.js';
+import { toastText } from './helpers/errorTitle.js';
 
 const continueChat = vi.fn();
 
@@ -165,9 +166,9 @@ describe('model control — provider switch starts a linked chat', () => {
       expect(
         useUiStore
           .getState()
-          .errors.map((t) => t.message)
+          .errors.map((t) => toastText(t))
           .join(' '),
-      ).toContain('Could not start a linked chat: server down'),
+      ).toContain('Linked chat failed: server down'),
     );
     expect(screen.getByTestId('where').textContent).toBe('/chats/c1');
     expect(sent).toEqual([]);

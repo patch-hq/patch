@@ -50,6 +50,7 @@ vi.mock('../src/api/rest', () => ({
 }));
 
 import { Composer } from '../src/components/Composer';
+import { toastText } from './helpers/errorTitle';
 
 type Cb = (ev: unknown) => void;
 const listeners: { event: string; cb: Cb }[] = [];
@@ -104,7 +105,7 @@ afterEach(() => {
 });
 
 const attachments = () => useComposerAttachmentStore.getState().byKey['c1'] ?? [];
-const errors = () => useUiStore.getState().errors.map((e) => e.message);
+const errors = () => useUiStore.getState().errors.map((e) => toastText(e));
 const tag = () => attach.mock.calls[0]![0] as number;
 async function paste(payload: unknown): Promise<void> {
   await actAsync(async () => {
@@ -176,7 +177,7 @@ describe('Composer — image paste', () => {
       errors: ['d.png: no data behind the image'],
     });
     expect(attachments()).toHaveLength(1);
-    expect(errors()).toEqual(['paste image failed: d.png: no data behind the image']);
+    expect(errors()).toEqual(['Paste failed: paste image failed: d.png: no data behind the image']);
   });
 
   it('a failed attach is an error toast', async () => {
@@ -186,7 +187,7 @@ describe('Composer — image paste', () => {
     renderRN(<Composer chatId="c1" folder="work" />);
     await actAsync(flush);
     expect(errors()).toEqual([
-      'image paste unavailable: view 9 is a ReactViewGroup, not an EditText',
+      'Paste failed: image paste unavailable: view 9 is a ReactViewGroup, not an EditText',
     ]);
   });
 

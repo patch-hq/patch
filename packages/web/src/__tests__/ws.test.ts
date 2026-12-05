@@ -975,7 +975,10 @@ describe('PatchWs dispatch — auth events', () => {
   it('auth.expired pushes a non-destructive notice toast', async () => {
     const { fake } = await connectAndOpen();
     fake.receive({ type: 'auth.expired', reason: 'ttl' });
-    expect(useUiStore.getState().errors[0]?.message).toBe('session expired: ttl');
+    expect(useUiStore.getState().errors[0]).toMatchObject({
+      message: 'Session expired',
+      detail: 'ttl',
+    });
   });
 });
 
@@ -993,9 +996,9 @@ describe('PatchWs dispatch — host refusals addressed to no chat (pending-spawn
       error: { code: 'invalid_frame', message: 'host.update: host d1 did not update — reason' },
       seq: -1,
     });
-    expect(useUiStore.getState().errors.some((e) => e.message.includes('did not update'))).toBe(
-      true,
-    );
+    expect(
+      useUiStore.getState().errors.some((e) => (e.detail ?? '').includes('did not update')),
+    ).toBe(true);
   });
 });
 

@@ -73,17 +73,12 @@ describe('call sessions left by an earlier run', () => {
     expect(run.recordedCallSessions()).toEqual({ 'sess-1': 'c2' });
   });
 
-  it('a record that cannot be read is reset and said, not thrown', async () => {
+  it('a record that cannot be read is reset and logged, not thrown', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const { store } = await import('../src/lib/credential');
     store().set('patch.callSessions.v1', '{not json');
     const run = await reload();
-    const { useUiStore } = await import('../src/stores/uiStore');
     expect(run.endLeftoverCalls()).toBe(0);
-    expect(
-      useUiStore
-        .getState()
-        .errors.map((e) => e.message)
-        .join(),
-    ).toContain('could not be read');
+    expect(log.mock.calls.flat().join()).toContain('could not be read');
   });
 });

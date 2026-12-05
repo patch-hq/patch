@@ -46,6 +46,7 @@ vi.mock('../src/lib/dictationPreview', () => ({
 vi.mock('../src/lib/voiceMic', () => ({ startMicCapture: micStart, stopMicCapture: micStop }));
 
 import { startVoiceNote, endVoiceNote } from '../src/lib/voiceNote';
+import { toastText } from './helpers/errorTitle';
 
 beforeEach(async () => {
   useVoiceStore.setState({
@@ -91,8 +92,8 @@ describe('voice note — upload path', () => {
     startVoiceNote('c1', 'hold');
     await endVoiceNote(true);
 
-    const errors = useUiStore.getState().errors.map((e) => e.message);
-    expect(errors).toContain('voice note: no speech recognised');
+    const errors = useUiStore.getState().errors.map((e) => toastText(e));
+    expect(errors).toContain('Nothing heard');
     expect(useVoiceStore.getState().voiceNoteChatId).toBeNull();
     expect(useVoiceStore.getState().voiceNoteState).toBe('idle');
   });
@@ -163,8 +164,8 @@ describe('voice note — upload path', () => {
     await endVoiceNote(true);
 
     expect(voiceNoteSpy).toHaveBeenCalledTimes(1);
-    const errors = useUiStore.getState().errors.map((e) => e.message);
-    expect(errors.some((m) => /voice note failed: server 500/.test(m))).toBe(true);
+    const errors = useUiStore.getState().errors.map((e) => toastText(e));
+    expect(errors.some((m) => /voice note failed: server 500/i.test(m))).toBe(true);
     expect(useVoiceStore.getState().voiceNoteChatId).toBeNull();
   });
 
@@ -175,8 +176,8 @@ describe('voice note — upload path', () => {
     startVoiceNote('c1', 'hold');
     await endVoiceNote(true);
     expect(voiceNoteSpy).not.toHaveBeenCalled();
-    const errors = useUiStore.getState().errors.map((e) => e.message);
-    expect(errors.some((m) => /recording stop failed: hardware went away/.test(m))).toBe(true);
+    const errors = useUiStore.getState().errors.map((e) => toastText(e));
+    expect(errors.some((m) => /recording failed: hardware went away/i.test(m))).toBe(true);
     expect(useVoiceStore.getState().voiceNoteChatId).toBeNull();
   });
 
@@ -185,8 +186,8 @@ describe('voice note — upload path', () => {
     startVoiceNote('c1', 'hold');
     await endVoiceNote(true);
     expect(voiceNoteSpy).not.toHaveBeenCalled();
-    const errors = useUiStore.getState().errors.map((e) => e.message);
-    expect(errors.some((m) => /no audio captured/.test(m))).toBe(true);
+    const errors = useUiStore.getState().errors.map((e) => toastText(e));
+    expect(errors.some((m) => /nothing recorded/i.test(m))).toBe(true);
     expect(useVoiceStore.getState().voiceNoteChatId).toBeNull();
   });
 });
@@ -268,7 +269,7 @@ describe('startVoiceNote — background prepare chain', () => {
       expect(
         useUiStore
           .getState()
-          .errors.some((e) => /could not start recording: mic permission denied/.test(e.message)),
+          .errors.some((e) => /recording failed: mic permission denied/i.test(toastText(e))),
       ).toBe(true),
     );
     expect(useVoiceStore.getState().voiceNoteChatId).toBeNull();

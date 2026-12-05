@@ -8,12 +8,15 @@ import { api } from '../api/rest';
 import { useChatStore } from '../stores/chatStore';
 import { useUiStore } from '../stores/uiStore';
 import { toChatListRow } from './chatListRow';
+import { errorCopy } from '@patch/wire';
 
 export async function refreshRoster(): Promise<void> {
   try {
     const list = await api.listChats();
     useChatStore.getState().hydrate(list.chats.map(toChatListRow));
   } catch (e) {
-    useUiStore.getState().pushError(`failed to refresh chats: ${(e as Error).message}`);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('loadChatsFailed'), { detail: (e as Error).message });
   }
 }

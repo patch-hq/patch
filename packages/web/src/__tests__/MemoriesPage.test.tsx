@@ -23,8 +23,9 @@ import {
   resetSettingsState,
 } from './settingsHarness.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
+import { toastText } from './helpers/errorTitle.js';
 
-const errors = (): string[] => useUiStore.getState().errors.map((e) => e.message);
+const errors = (): string[] => useUiStore.getState().errors.map(toastText);
 
 const ROLE: ClaudeMemoryEntry = {
   project: '-home-tom-patch',
@@ -289,7 +290,7 @@ describe('Settings → Memories — the entries', () => {
     fireEvent.change(body, { target: { value: 'x' } });
     fireEvent.blur(body);
     expect(sent).toEqual([]);
-    await waitFor(() => expect(errors().some((e) => /mac is offline/.test(e))).toBe(true));
+    await waitFor(() => expect(errors().some((e) => /host offline: mac/i.test(e))).toBe(true));
   });
 
   it('shows the host chosen in the switcher, and only its memories', async () => {

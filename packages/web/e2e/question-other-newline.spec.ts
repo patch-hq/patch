@@ -27,7 +27,7 @@ async function sendAttempts(page: Page): Promise<number> {
         __uiStore: { getState(): { errors: Array<{ message: string }> } };
       }
     ).__uiStore;
-    return ui.getState().errors.filter((e) => e.message === 'not connected').length;
+    return ui.getState().errors.filter((e) => e.message === 'Not connected').length;
   });
 }
 

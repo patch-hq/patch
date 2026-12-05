@@ -10,10 +10,9 @@
 
 import { create } from 'zustand';
 import { useUiStore } from './uiStore.js';
+import { errorCopy } from '@patch/wire';
 
 const STORAGE_KEY = 'patch.task-drafts.v1';
-
-const SAVE_FAILED_MESSAGE = 'Couldn’t save your queued tasks — they will be lost if you reload.';
 
 export interface TaskDraft {
   /** Tasks queued with Enter, waiting for Done. */
@@ -56,7 +55,9 @@ function persist(drafts: Record<string, TaskDraft>): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(drafts));
   } catch (err) {
-    useUiStore.getState().pushError(SAVE_FAILED_MESSAGE, undefined, (err as Error).message);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
   }
 }
 

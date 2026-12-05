@@ -28,8 +28,9 @@ import {
   setCrashContext,
 } from '../src/lib/crashReport';
 import { NativeModules, Platform } from 'react-native';
-import { useUiStore } from '../src/stores/uiStore';
 import { clearExitLog, readExitLog, setTelemetryEnabled } from '../src/lib/exitLog';
+
+const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
 const pending = (): unknown[] => JSON.parse(store().getString('patch.crash.pending') ?? '[]');
 
@@ -64,7 +65,7 @@ describe('recordCrash', () => {
     reportCrash.mockRejectedValueOnce(new Error('offline'));
     await recordCrash({ source: 'boundary', message: 'boom', chatId: 'c' });
     expect(pending()).toHaveLength(1);
-    expect(JSON.stringify(useUiStore.getState().errors)).toContain('crash report not delivered');
+    expect(logged).toHaveBeenCalledWith('crash report:', expect.any(String));
     reportCrash.mockResolvedValue({ ok: true });
     await flushPendingCrashes();
     expect(reportCrash).toHaveBeenCalledTimes(2);
@@ -93,7 +94,7 @@ describe('server size caps', () => {
   it('surfaces a server 4xx once and drops the report instead of retrying forever', async () => {
     reportCrash.mockRejectedValue(new ApiError(400, 'invalid crash report', null));
     await recordCrash({ source: 'global', message: 'bad' });
-    expect(JSON.stringify(useUiStore.getState().errors)).toContain('crash report not delivered');
+    expect(logged).toHaveBeenCalledWith('crash report:', expect.any(String));
     expect(pending()).toEqual([]);
     await flushPendingCrashes();
     expect(reportCrash).toHaveBeenCalledTimes(1);

@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { useUiStore } from '../stores/uiStore.js';
 
 const CHAT_COUNTS_QUERY_KEY = ['chat-counts'];
 
@@ -51,7 +50,7 @@ export function useSectionCounts(): void {
     // NO FALLBACK — counts that failed to load leave the badges absent, which
     // reads as "not loaded yet" rather than "empty"; the toast is what names it.
     if (error) {
-      useUiStore.getState().pushError(`failed to load section counts: ${(error as Error).message}`);
+      console.error('section counts:', (error as Error).message);
     }
   }, [error]);
 

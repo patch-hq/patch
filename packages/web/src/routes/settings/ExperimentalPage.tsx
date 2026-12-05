@@ -6,8 +6,8 @@ import type { JSX } from 'react';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
-import { failed } from '../../lib/errorCopy.js';
 import { Group, Row, SettingsPage } from './ui.js';
+import { errorCopy } from '@patch/wire';
 
 export function ExperimentalPage(): JSX.Element {
   const preferences = usePreferencesStore((s) => s.preferences);
@@ -31,7 +31,7 @@ export function ExperimentalPage(): JSX.Element {
             disabled={!loaded}
             onChange={(next) => {
               void update({ experimentalFeatures: next }).catch((e: Error) =>
-                pushError(failed('settings'), undefined, e.message),
+                pushError(errorCopy.title('settingsNotSaved'), { detail: e.message }),
               );
             }}
             testid="experimental-features"
@@ -43,7 +43,7 @@ export function ExperimentalPage(): JSX.Element {
             disabled={!loaded}
             onChange={(next) => {
               void update({ experimentalInbox: next }).catch((e: Error) =>
-                pushError(failed('settings'), undefined, e.message),
+                pushError(errorCopy.title('settingsNotSaved'), { detail: e.message }),
               );
             }}
             testid="experimental-inbox"
