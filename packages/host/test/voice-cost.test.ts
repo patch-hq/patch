@@ -210,14 +210,33 @@ describe('a Local call on a Claude subscription', () => {
     tts: { backend: 'kokoro', characters: 100, audioSeconds: 5 },
   };
 
+  it('breaks a paid call down by part', () => {
+    const c = costCall({
+      ...base,
+      engine: {
+        ...engine,
+        subscription: undefined,
+        tts: {
+          backend: 'elevenlabs',
+          model: 'eleven_turbo_v2',
+          characters: 1000,
+          audioSeconds: 60,
+        },
+      },
+      handoffs: 0,
+    });
+    expect(c.parts?.voiceOut).toBeCloseTo(0.04);
+    expect(callSummaryLine(c)).toMatch(/ \(voice in \$0, model \$[\d.]+, voice out \$0\.04\) /);
+  });
+
   it('costs no dollars for its tokens, and says they are subscription usage', () => {
     const c = costCall({ ...base, engine, handoffs: 0 });
     expect(c.engineUsd).toBe(0);
     const line = callSummaryLine(c);
     expect(line).toContain('Local Claude Haiku 5.5 (Claude subscription)');
     expect(line).toContain('1,500 subscription tokens in / 80 out');
-    // The dollars are the speech's, said so beside the subscription tokens.
-    expect(line).toContain(' · speech $0 · ');
+    // The dollars broken down by part; the model is on the subscription.
+    expect(line).toContain(' · $0 (voice in $0, model on subscription, voice out $0) · ');
     expect(liveCallCost(engine).usd).toBe(0);
   });
 
