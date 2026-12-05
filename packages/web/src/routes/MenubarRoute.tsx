@@ -17,13 +17,12 @@
 import type { JSX } from 'react';
 import { useState, useMemo, useEffect } from 'react';
 import { Phone, Mic, Send } from 'lucide-react';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, errorCopy } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { startVoiceNote } from '../lib/voiceController.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { getActiveWs } from '../api/ws.js';
-import { failed } from '../lib/errorCopy.js';
 import { isPlainEnter } from '../lib/submitChord.js';
 
 /** Electron preload bridge (window.patch), present only in the desktop shell. */
@@ -123,7 +122,7 @@ export function MenubarRoute(): JSX.Element {
     if (!message) return;
     const ws = getActiveWs();
     if (!ws) {
-      pushError('not connected to the server');
+      pushError(errorCopy.title('notConnected'));
       return;
     }
     const localId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -132,7 +131,7 @@ export function MenubarRoute(): JSX.Element {
       addLocalMessage(managerId, message, localId);
       setText('');
     } catch (e) {
-      pushError(failed('send'), undefined, (e as Error).message);
+      pushError(errorCopy.failed('send'), { detail: (e as Error).message });
     }
   }
 

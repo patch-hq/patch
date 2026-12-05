@@ -50,6 +50,8 @@ export interface PatchDesktopBridge {
     title: string;
     body: string;
     chatId?: string;
+    /** `kind: 'host-health'`: the host the click opens in Settings → Hosts. */
+    hostId?: string;
     priority?: 'silent' | 'normal' | 'urgent';
     /** spec/09 § Batch check-in — `'batch'` lands the click on the batch view. */
     kind?: NotifyKind;

@@ -159,7 +159,9 @@ describe('syncReadyChip', () => {
     native.show.mockRejectedValueOnce(new Error('boom'));
     chatState.chats = byId(row({ chatId: 'a', lastSeq: 9 }));
     await syncReadyChip();
-    expect(pushError).toHaveBeenCalledWith('ready chip failed: boom');
+    expect(pushError).toHaveBeenCalledWith(expect.objectContaining({ text: 'Ready chip failed' }), {
+      detail: 'boom',
+    });
     await syncReadyChip();
     expect(native.show).toHaveBeenCalledTimes(2);
   });

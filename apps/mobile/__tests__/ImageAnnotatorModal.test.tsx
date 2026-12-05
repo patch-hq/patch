@@ -28,6 +28,7 @@ vi.mock('expo-file-system', () => ({
 
 import { ImageAnnotatorModal } from '../src/components/ImageAnnotatorModal';
 import type { PendingAttachment } from '../src/stores/composerAttachmentStore';
+import { toastText } from './helpers/errorTitle';
 
 const att: PendingAttachment = {
   key: 'k1',
@@ -139,7 +140,7 @@ describe('ImageAnnotatorModal', () => {
     expect(onDone).not.toHaveBeenCalled();
     const err = findHost(r.root, byTestId('annotator-error'));
     expect(String(err.props['children'])).toMatch(re);
-    expect(useUiStore.getState().errors.some((e) => re.test(e.message))).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => re.test(toastText(e)))).toBe(true);
   });
 
   it('surfaces an error the page itself reports', async () => {

@@ -15,7 +15,7 @@ import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
 import type { ChatRow } from '../stores/types.js';
-import { failed } from '../lib/errorCopy.js';
+import { errorCopy } from '@patch/wire';
 
 export function ArchivedBanner({ row }: { row: ChatRow }): JSX.Element | null {
   const setArchived = useChatStore((s) => s.setArchived);
@@ -29,7 +29,7 @@ export function ArchivedBanner({ row }: { row: ChatRow }): JSX.Element | null {
       await api.archiveChat(row.chatId, false);
     } catch (err) {
       setArchived(row.chatId, true);
-      pushError(failed('unarchive'), undefined, (err as Error).message);
+      pushError(errorCopy.failed('unarchive'), { detail: (err as Error).message });
     }
   }
 

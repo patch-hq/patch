@@ -459,7 +459,7 @@ describe('JobsRoute', () => {
     await waitFor(() => expect(screen.getByTestId('job-bus')).toBeInTheDocument());
     fireEvent.click(screen.getByTestId('job-run-now-bus'));
     await waitFor(() => {
-      expect(useUiStore.getState().errors[0]?.message).toContain('Run now failed');
+      expect(useUiStore.getState().errors[0]?.message).toContain('Run failed');
     });
   });
 
@@ -520,7 +520,7 @@ describe('JobsRoute', () => {
     await waitFor(() => expect(screen.getByTestId('job-bus')).toBeInTheDocument());
     fireEvent.click(screen.getByTestId('job-toggle-bus'));
     await waitFor(() => {
-      expect(useUiStore.getState().errors[0]?.message).toContain('Toggle failed');
+      expect(useUiStore.getState().errors[0]?.message).toContain('Update failed');
     });
   });
 

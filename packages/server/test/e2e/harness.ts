@@ -596,7 +596,7 @@ async function handleServerEvent(
         });
         return;
       case 'chat.stop_request':
-        await daemon.stopChat(event.chatId);
+        await daemon.stopChat(event.chatId, 'user');
         return;
       case 'chat.promote_request':
         // As the real host does (host/src/index.ts): interrupt so the server's queue hands over now.

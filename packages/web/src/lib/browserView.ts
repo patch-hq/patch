@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { BrowserViewInput, WireEvent } from '@patch/wire';
 import { getActiveWs } from '../api/ws.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { errorCopy } from '@patch/wire';
 
 const WATCH_RENEW_MS = 5_000;
 
@@ -25,13 +26,9 @@ export function sendBrowser(event: WireEvent): void {
     if (!ws) throw new Error('not connected');
     ws.send(event);
   } catch (err) {
-    useUiStore
-      .getState()
-      .pushError(
-        'Not connected — that didn’t reach the browser',
-        undefined,
-        err instanceof Error ? err.message : String(err),
-      );
+    useUiStore.getState().pushError(errorCopy.title('notConnected'), {
+      detail: err instanceof Error ? err.message : String(err),
+    });
   }
 }
 

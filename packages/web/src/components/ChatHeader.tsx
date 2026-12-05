@@ -25,7 +25,7 @@ import { api } from '../api/rest.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import type { ChatRow } from '../stores/types.js';
-import { SPECIAL_THREAD_IDS, compactModelLabel, headerPill } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, compactModelLabel, headerPill, errorCopy } from '@patch/wire';
 import { isHidden } from '../stores/types.js';
 import {
   Edit3,
@@ -76,7 +76,6 @@ import { GoalEditor, planOf, type GoalDraft } from './GoalEditor.js';
 import { WakeEditModal } from './WakeEditModal.js';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
-import { failed } from '../lib/errorCopy.js';
 import { useReadAloud } from '../lib/readAloud.js';
 import { isPlainEnter } from '../lib/submitChord.js';
 
@@ -249,7 +248,7 @@ export function ChatHeader({
   function copyChatId(): void {
     setMenuOpen(false);
     navigator.clipboard.writeText(row.chatId).catch((err: unknown) => {
-      pushError(failed('copying chat ID'), undefined, (err as Error).message);
+      pushError(errorCopy.failed('copy'), { detail: (err as Error).message });
     });
   }
 
@@ -289,7 +288,7 @@ export function ChatHeader({
     setName(row.chatId, next);
     void api.renameChat(row.chatId, next).catch((err: Error) => {
       setName(row.chatId, previous);
-      pushError(failed('rename'), undefined, err.message);
+      pushError(errorCopy.failed('rename'), { detail: err.message });
     });
   }
 
@@ -332,7 +331,7 @@ export function ChatHeader({
       })
       .catch((err) => {
         setGoal(row.chatId, previous, previousPlan);
-        pushError(failed('setting goal'), undefined, (err as Error).message);
+        pushError(errorCopy.failed('set goal'), { detail: (err as Error).message });
       });
   }
 
@@ -349,7 +348,7 @@ export function ChatHeader({
       await api.archiveChat(row.chatId, next);
     } catch (err) {
       setArchived(row.chatId, !next);
-      pushError(failed('archive'), undefined, (err as Error).message);
+      pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
     }
   }
 
@@ -364,7 +363,7 @@ export function ChatHeader({
       await api.hideChat(row.chatId, true);
     } catch (err) {
       setHidden(row.chatId, false);
-      pushError(failed('hide'), undefined, (err as Error).message);
+      pushError(errorCopy.failed('hide'), { detail: (err as Error).message });
     }
   }
   const canHide = !isSpecial && row.status === 'active' && !isHidden(row);
@@ -380,7 +379,7 @@ export function ChatHeader({
       await api.disableChat(row.chatId, next);
     } catch (err) {
       setDisabled(row.chatId, !next);
-      pushError(`${next ? 'disable' : 'enable'} failed: ${(err as Error).message}`);
+      pushError(errorCopy.failed('update'), { detail: (err as Error).message });
     }
   }
 
@@ -397,7 +396,7 @@ export function ChatHeader({
     try {
       await api.rotateChat(row.chatId);
     } catch (err) {
-      pushError(failed('clear context'), undefined, (err as Error).message);
+      pushError(errorCopy.failed('clear context'), { detail: (err as Error).message });
     }
   }
 
@@ -421,7 +420,7 @@ export function ChatHeader({
       clearComposerDraft(row.chatId);
     } catch (err) {
       setDeleted(row.chatId, false);
-      pushError(failed('delete'), undefined, (err as Error).message);
+      pushError(errorCopy.failed('delete'), { detail: (err as Error).message });
     }
   }
 

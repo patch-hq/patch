@@ -51,6 +51,7 @@ import { useUiStore } from '../stores/uiStore';
 import { useVoiceStore } from '../stores/voiceStore';
 import { playCallSound } from './callSounds';
 import { startMicCapture, stopMicCapture } from './voiceMic';
+import { errorCopy } from '@patch/wire';
 
 export interface PatchDirectCallModule {
   deviceEngines(): Promise<{ stt: boolean; voices: string[] }>;
@@ -268,14 +269,16 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
   if (useVoiceStore.getState().activeSession !== null) return;
   const prefs = useSettingsStore.getState().data?.preferences;
   if (!prefs) {
-    useUiStore.getState().pushError('Cannot call direct: settings have not loaded yet');
+    useUiStore.getState().pushError(errorCopy.title('settingsNotLoadedYet'));
     return;
   }
   let report: SpeechEngineReport;
   try {
     report = await currentSpeechEngines(deps.mod ?? directCallModule());
   } catch (e) {
-    useUiStore.getState().pushError(`Cannot call direct: ${(e as Error).message}`);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('callNotStarted'), { detail: (e as Error).message });
     return;
   }
   const resolved = resolveDirectCall(report, prefs.directCall, prefs.voiceTones);
@@ -283,13 +286,17 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
     // Nothing starts, and the reason is said where the user is, with the way
     // to the setting as an action (spec/07 § Direct calls).
     if (resolved.settings) {
-      useUiStore.getState().pushInvitation(`Cannot call direct: ${resolved.reason}`, {
-        label: 'Voice settings',
-        run: deps.openSetup ?? (() => router.push('/settings/voice' as Href)),
-      });
+      useUiStore.getState().pushInvitation(
+        'Can’t call direct',
+        {
+          label: 'Voice settings',
+          run: deps.openSetup ?? (() => router.push('/settings/voice' as Href)),
+        },
+        resolved.reason,
+      );
       return;
     }
-    useUiStore.getState().pushError(`Cannot call direct: ${resolved.reason}`);
+    useUiStore.getState().pushError(errorCopy.title('cantCallDirect'), { detail: resolved.reason });
     return;
   }
   const store = useVoiceStore.getState();
@@ -308,7 +315,7 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
     meter: newDirectCallMeter((cost) => useVoiceStore.getState().setCallCost(cost)),
   };
   reportDirectCallStart({ post: deps.post ?? api.voiceDirect, chatId }).catch((e: Error) =>
-    useUiStore.getState().pushError(`The call's start was not recorded: ${e.message}`),
+    console.error('call record:', e.message),
   );
   await openLine(call);
 }
@@ -337,7 +344,9 @@ async function openLine(spec: Spec): Promise<void> {
       (status) => useVoiceStore.getState().setDirectStatus(status),
     );
   } catch (e) {
-    useUiStore.getState().pushError(`Cannot call direct: ${(e as Error).message}`);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('callNotStarted'), { detail: (e as Error).message });
     await (deps.hangUp ?? endDirectCall)();
     return;
   }
@@ -351,7 +360,7 @@ async function openLine(spec: Spec): Promise<void> {
       (pcm) => mine.runtime.pushPcm(pcm),
       (message) => {
         if (line !== mine) return;
-        useUiStore.getState().pushError(`direct call: the microphone failed: ${message}`);
+        useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: message });
         void (deps.hangUp ?? endDirectCall)();
       },
     );
@@ -359,9 +368,7 @@ async function openLine(spec: Spec): Promise<void> {
     useVoiceStore.getState().setCallPhase('listening');
     void playCallSound('connected');
   } catch (e) {
-    useUiStore
-      .getState()
-      .pushError(`Cannot call direct: the microphone would not open (${(e as Error).message})`);
+    useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: (e as Error).message });
     await (deps.hangUp ?? endDirectCall)();
   }
 }
@@ -413,6 +420,6 @@ export async function endDirectCall(): Promise<void> {
       meter: ended.meter,
     });
   } catch (e) {
-    useUiStore.getState().pushError(`The call's cost was not recorded: ${(e as Error).message}`);
+    console.error('call record:', (e as Error).message);
   }
 }

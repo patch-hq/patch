@@ -7,6 +7,7 @@
 //   failed REST calls surface in the banner queue rather than vanishing.
 
 import { create } from 'zustand';
+import { errorCopy, errorDetailLine, type ErrorTitle } from '@patch/wire';
 import {
   CHAT_SORTS,
   CHAT_STATE_FILTERS,
@@ -694,44 +695,45 @@ export interface ToastAction {
   run: () => void;
 }
 
+/** What can ride with an error title: the raw message, a Retry, or a named next step. */
+export interface PushErrorOptions {
+  /** The original code or message. Collapsed to one line; the full text is the hover title. */
+  detail?: string | undefined;
+  /** Re-run the failed thing: drawn as the toast's action, labelled Retry. */
+  retry?: (() => void) | undefined;
+  /** A named next step (e.g. Settings). Wins over `retry`. */
+  action?: ToastAction | undefined;
+}
+
 export interface ErrorToast {
   id: string;
+  /** The toast's bold title: a few words. */
   message: string;
-  /** Severity — `error` (red) vs `info` (neutral success/notice). */
-  level: 'error' | 'info';
+  /**
+   * `error` persists until dismissed; `info` and `ok` leave on their own after
+   * `TOAST_TTL_MS`, paused while hovered (spec/14 § Toasts). `ok` has no ×.
+   */
+  level: 'error' | 'info' | 'ok';
+  /** Re-run the failed thing: drawn as the toast's action, labelled Retry. */
   retry: (() => void) | null;
   /**
-   * An optional "take me there" control, rendered as a named button beside
-   * Dismiss. A notice that reports something happening SOMEWHERE ELSE (the
-   * batch landing while you sit in a chat) is otherwise a dead end — you are
-   * told, and then left to find it yourself. Distinct from `retry`, which
-   * re-runs the failed thing rather than navigating to it.
+   * An optional named action. A notice that reports something happening
+   * SOMEWHERE ELSE (the batch landing while you sit in a chat) is otherwise a
+   * dead end: it takes the person there. Distinct from `retry`, which re-runs
+   * the failed thing rather than navigating to it. A toast shows one action;
+   * this wins over `retry`.
    */
   action: ToastAction | null;
-  /**
-   * A snooze confirmation (spec/14 § Snooze sheet): drawn dark with a clock, the
-   * message in bold and this second line beneath. Absent on every other toast.
-   */
-  snooze?: { subline: string | null };
-  /**
-   * The original machine-readable code + message behind `message`, shown in a
-   * collapsed disclosure (`lib/errorCopy.ts`). Null when the sentence is all
-   * there is.
-   */
+  /** One line under the title: what went wrong, or the original code/message. */
   detail: string | null;
-  /**
-   * Set while the user has that disclosure open — auto-dismiss must not pull
-   * the toast out from under something being read.
-   */
-  held: boolean;
   /** ms timestamp. */
   at: number;
 }
 
-// Toasts are transient: they auto-dismiss after this many ms so a stale error
-// does not linger across route navigations until manually dismissed
-// (spec/12 — errors are surfaced, not pinned forever).
-const TOAST_TTL_MS = 6000;
+/** How long an info or ok toast stays up. Errors stay until dismissed. */
+export const TOAST_TTL_MS = 4000;
+/** Toasts shown at once; older ones wait behind them. */
+export const TOAST_STACK_MAX = 3;
 
 /** What the Snooze sheet is open for (spec/14 § Snooze sheet). */
 export type SnoozeSheetTarget =
@@ -744,7 +746,7 @@ interface UiState {
   snoozeSheet: SnoozeSheetTarget | null;
   openSnoozeSheet(target: SnoozeSheetTarget): void;
   closeSnoozeSheet(): void;
-  /** The toast after a snooze: bold title, an optional second line, and Undo. */
+  /** The toast after a snooze: a title, an optional second line, and Undo. */
   pushSnoozeToast(title: string, subline: string | null, undo: () => void): void;
   codexSignInHost: string | null;
   setCodexSignInHost(hostId: string | null): void;
@@ -1075,19 +1077,21 @@ interface UiState {
   prompt(opts: PromptOptions): Promise<string | null>;
   resolvePrompt(value: string | null): void;
   /**
-   * `message` is what the user reads — one plain sentence. `detail` is the
-   * machine-readable original (code + message) kept behind the toast's
-   * collapsed Details disclosure.
+   * `title` comes from the one copy module (`errorCopy` in @patch/wire); a call
+   * site cannot build one. `detail` is one line under it — the original code or
+   * message. Stays until dismissed.
    */
-  pushError(message: string, retry?: (() => void) | undefined, detail?: string): void;
-  /** Surface a neutral, auto-dismissing success/notice toast. `action` adds a
-   *  single named button that takes the user to whatever the notice is about. */
-  pushNotice(message: string, action?: ToastAction | undefined): void;
-  /** Stop a toast auto-dismissing (its Details disclosure is open). */
-  holdError(id: string): void;
+  pushError(title: ErrorTitle, opts?: PushErrorOptions): void;
+  /** A neutral, auto-dismissing toast. `action` adds a single named button that
+   *  takes the user to whatever the notice is about. */
+  pushNotice(message: string, action?: ToastAction | undefined, detail?: string): void;
+  /** A done-and-fine toast: auto-dismissing, no ×. */
+  pushOk(message: string, detail?: string): void;
   dismissError(id: string): void;
-  /** Clear every toast — called on route navigation so errors don't persist. */
+  /** Clear every toast. */
   clearToasts(): void;
+  /** Clear the info and ok toasts; an error stays until it is dismissed. */
+  clearTransientToasts(): void;
 }
 
 // The pending `confirm()` promise resolver, held at module scope (a function
@@ -1409,7 +1413,9 @@ export const useUiStore = create<UiState>((set, get) => ({
             .openTab({ kind: 'file', chatId: r.chatId, path: c.mdPath }, opts),
         )
         .catch((err: unknown) => {
-          if (!isHostOffline(err)) get().pushError((err as Error).message);
+          if (!isHostOffline(err)) {
+            get().pushError(errorCopy.failed('convert'), { detail: (err as Error).message });
+          }
         });
       return;
     }
@@ -1519,56 +1525,64 @@ export const useUiStore = create<UiState>((set, get) => ({
     if (get().confirmDialog !== null) set({ confirmDialog: null });
     if (resolve) resolve(result);
   },
-  pushError(message, retry, detail) {
+  pushError(errorTitle, opts) {
+    const message = errorTitle.text;
+    const detail = errorDetailLine(opts?.detail);
     // Dedupe identical errors: a flapping WS reconnect (e.g. an expired
-    // credential) fires the same message repeatedly — without this they pile
-    // up as a stack of identical toasts. Refresh the existing toast's
-    // auto-dismiss timer instead of adding a duplicate. Two failures that
-    // humanise to the same sentence but carry DIFFERENT details are two
-    // failures, so the detail is part of the identity.
+    // credential) fires the same title repeatedly — without this they pile
+    // up as a stack of identical toasts. Two failures that share a title but
+    // carry DIFFERENT details are two failures, so the detail is part of the
+    // identity.
     const existing = get().errors.find(
       (e) => e.level === 'error' && e.message === message && (e.detail ?? '') === (detail ?? ''),
     );
-    if (existing) {
-      scheduleAutoDismiss(existing.id, get, set);
-      return;
-    }
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    if (existing) return;
     set({
       errors: [
         ...get().errors,
         {
-          id,
+          id: toastId(),
           message,
           level: 'error',
-          retry: retry ?? null,
-          action: null,
-          detail: detail !== undefined && detail !== '' ? detail : null,
-          held: false,
+          retry: opts?.retry ?? null,
+          action: opts?.action ?? null,
+          detail,
           at: Date.now(),
         },
       ],
     });
-    scheduleAutoDismiss(id, get, set);
   },
-  pushNotice(message, action) {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  pushNotice(message, action, detail) {
     set({
       errors: [
         ...get().errors,
         {
-          id,
+          id: toastId(),
           message,
           level: 'info',
           retry: null,
           action: action ?? null,
-          detail: null,
-          held: false,
+          detail: detail ?? null,
           at: Date.now(),
         },
       ],
     });
-    scheduleAutoDismiss(id, get, set);
+  },
+  pushOk(message, detail) {
+    set({
+      errors: [
+        ...get().errors,
+        {
+          id: toastId(),
+          message,
+          level: 'ok',
+          retry: null,
+          action: null,
+          detail: detail ?? null,
+          at: Date.now(),
+        },
+      ],
+    });
   },
   snoozeSheet: null,
   openSnoozeSheet(target) {
@@ -1578,27 +1592,20 @@ export const useUiStore = create<UiState>((set, get) => ({
     set({ snoozeSheet: null });
   },
   pushSnoozeToast(title, subline, undo) {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     set({
       errors: [
         ...get().errors,
         {
-          id,
+          id: toastId(),
           message: title,
           level: 'info',
           retry: null,
           action: { label: 'Undo', run: undo },
-          snooze: { subline },
-          detail: null,
-          held: false,
+          detail: subline,
           at: Date.now(),
         },
       ],
     });
-    scheduleAutoDismiss(id, get, set);
-  },
-  holdError(id) {
-    set({ errors: get().errors.map((e) => (e.id === id ? { ...e, held: true } : e)) });
   },
   dismissError(id) {
     set({ errors: get().errors.filter((e) => e.id !== id) });
@@ -1606,29 +1613,12 @@ export const useUiStore = create<UiState>((set, get) => ({
   clearToasts() {
     set({ errors: [] });
   },
+  clearTransientToasts() {
+    const kept = get().errors.filter((e) => e.level === 'error');
+    if (kept.length !== get().errors.length) set({ errors: kept });
+  },
 }));
 
-// Auto-dismiss a toast after the TTL so it can't linger across navigations.
-// `setTimeout` is a no-op-safe in jsdom/tests; the dismiss is idempotent.
-const dismissTimers = new Map<string, ReturnType<typeof setTimeout>>();
-
-function scheduleAutoDismiss(
-  id: string,
-  get: () => UiState,
-  set: (partial: Partial<UiState>) => void,
-): void {
-  /* v8 ignore next -- jsdom (the test environment) always defines `setTimeout`; this guard cannot be exercised under vitest+jsdom. */
-  if (typeof setTimeout === 'undefined') return;
-  // A repeat of the same toast restarts its clock: drop the pending dismissal.
-  const pending = dismissTimers.get(id);
-  if (pending !== undefined) clearTimeout(pending);
-  dismissTimers.set(
-    id,
-    setTimeout(() => {
-      dismissTimers.delete(id);
-      // Held = its Details disclosure is open. Keep it until dismissed by hand.
-      if (get().errors.find((e) => e.id === id)?.held === true) return;
-      set({ errors: get().errors.filter((e) => e.id !== id) });
-    }, TOAST_TTL_MS),
-  );
+function toastId(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }

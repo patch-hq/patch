@@ -87,6 +87,7 @@ import {
   SPECIAL_THREAD_IDS,
   accountServesModel,
   sendLabel,
+  errorCopy,
 } from '@patch/wire';
 import { useDictationReady } from '../lib/useDictationReady.js';
 import { hostOutage } from '../lib/usage.js';
@@ -171,7 +172,6 @@ import { shortcutLabel, shortcutTitle } from '../lib/shortcuts.js';
 import { chordGlyphs } from '../lib/dictateChord.js';
 import { computeTooltipPosition, type TooltipPosition } from '../lib/tooltipPosition.js';
 import { api } from '../api/rest.js';
-import { failed } from '../lib/errorCopy.js';
 
 /** One glyph size across the action buttons so they read as a matched set and
  *  the mic/send are optically centred against their siblings (spec/14 § Composer). */
@@ -871,7 +871,7 @@ export const Composer = forwardRef(function Composer(
     api.detachAttachments(chatId, ready).catch((err: Error) => {
       // The send itself went through; the server still lists the files as
       // pending on the draft, so say so rather than leave it unexplained.
-      pushError(`couldn’t release the draft’s attachments: ${err.message}`);
+      console.error('draft attachment release:', err.message);
     });
   }
 
@@ -1110,7 +1110,7 @@ export const Composer = forwardRef(function Composer(
     setBangDismissed(true);
     inputRef.current?.focus();
     void api.runJob(job.id).catch((err) => {
-      pushError(`couldn’t run job “${job.name}”: ${(err as Error).message}`);
+      pushError(errorCopy.title('jobNotRun'), { detail: (err as Error).message });
     });
   }
 
@@ -1145,7 +1145,9 @@ export const Composer = forwardRef(function Composer(
     if (edit) {
       // An edit replaces the text only; the host has no way to add a file to a
       // message already sent. Say so rather than dropping it (spec/12).
-      useUiStore.getState().pushError('Files can’t be added while editing a message');
+      useUiStore
+        .getState()
+        .pushError(errorCopy.title('cantAttach'), { detail: 'Editing a message' });
       return;
     }
     attachAction(attachmentDraftKey, attachmentTarget, list);
@@ -1357,7 +1359,7 @@ export const Composer = forwardRef(function Composer(
     const append = (cur: string): string =>
       cur.trim().length > 0 ? `${cur.trimEnd()} ${words}` : words;
     const lost = (why: string): void =>
-      pushError(`voice: dictated words could not be kept (${why}): "${words}"`);
+      pushError(errorCopy.title('wordsNotKept'), { detail: `${why}: "${words}"` });
     if (edit) {
       lost('the message editor was closed');
       return;
@@ -1658,13 +1660,13 @@ export const Composer = forwardRef(function Composer(
             useDictationSessionStore.getState().setPartial(sessionTokenRef.current, text);
         },
         onPreviewError: (message: string) => {
-          pushError(`voice: live transcript unavailable (still recording): ${message}`);
+          pushError(errorCopy.title('liveTranscriptOff'), { detail: message });
         },
       });
       rec.onPcm((pcm) => previewRef.current?.push(pcm));
     } catch (e) {
       previewRef.current = null;
-      pushError(`voice: live transcript unavailable (still recording): ${(e as Error).message}`);
+      pushError(errorCopy.title('liveTranscriptOff'), { detail: (e as Error).message });
     }
   }
 
@@ -1705,7 +1707,7 @@ export const Composer = forwardRef(function Composer(
         endPreview();
         setMicState('idle');
         publishEnd();
-        pushError(`voice: could not start recording: ${(e as Error).message}`);
+        pushError(errorCopy.title('recordingFailed'), { detail: (e as Error).message });
       }
     })();
     await recPrepareRef.current;
@@ -1737,7 +1739,7 @@ export const Composer = forwardRef(function Composer(
       setLivePartial('');
       setMicState('idle');
       publishEnd();
-      pushError('voice: nothing recorded (released too quickly?). Hold a beat longer.');
+      pushError(errorCopy.title('nothingRecorded'), { detail: 'Hold a beat longer' });
       return;
     }
     setMicState('transcribing');
@@ -1765,7 +1767,7 @@ export const Composer = forwardRef(function Composer(
         // draft they were dictated into, not nowhere.
         sendAfterDictationRef.current = false;
         if (t) landWithoutComposer(t);
-        else pushError('voice: nothing heard');
+        else pushError(errorCopy.title('nothingHeard'));
         return;
       }
       const cur = valueRef.current;
@@ -1783,7 +1785,7 @@ export const Composer = forwardRef(function Composer(
         // the box rather than vanish, and the user is told.
         if (!submitRef.current(next)) {
           setValue(next);
-          pushError(t ? 'voice: message not sent' : 'voice: nothing heard, nothing sent');
+          pushError(t ? errorCopy.title('notSent') : errorCopy.title('nothingHeard'));
         }
       } else {
         // Mic tapped again: append into the composer, editable before send.
@@ -1805,7 +1807,7 @@ export const Composer = forwardRef(function Composer(
         setValue(cur.trim().length > 0 ? `${cur.trimEnd()} ${heard}` : heard);
         inputRef.current?.focus();
       }
-      pushError(failed('voice transcription'), undefined, (e as Error).message);
+      pushError(errorCopy.failed('transcription'), { detail: (e as Error).message });
     } finally {
       lastPartialRef.current = '';
       setLivePartial('');
@@ -1865,9 +1867,9 @@ export const Composer = forwardRef(function Composer(
     if (computerDictationEngine === 'local') {
       // Keep dictating reads each spoken stretch as its own clip on the host,
       // which does not run this engine. Said, not quietly read by another one.
-      pushError(
-        'voice: Keep dictating is not available with Parakeet on this computer. Switch Dictation to another engine in Settings → Dictation.',
-      );
+      pushError(errorCopy.title('keepDictatingOff'), {
+        detail: 'Not available with Parakeet. Pick another engine in Settings → Dictation.',
+      });
       return;
     }
     const factory = dictationModeFactory ?? startDictationMode;
@@ -1887,12 +1889,12 @@ export const Composer = forwardRef(function Composer(
           const text = cur.trim().length > 0 ? `${cur.trimEnd()} ${t}` : t;
           if (!submitRef.current(text, false, false, true)) {
             setValue(text);
-            pushError('voice: message not sent');
+            pushError(errorCopy.title('notSent'));
           }
         },
         onBusy: (n: number) => setDictPending(n),
         onLevel: feedMicLevel,
-        onError: (message: string) => pushError(message),
+        onError: (message: string) => pushError(errorCopy.failed('dictation'), { detail: message }),
       },
     );
     dictModeRef.current = mode;
@@ -1901,7 +1903,7 @@ export const Composer = forwardRef(function Composer(
       if (dictModeRef.current !== mode) return;
       dictModeRef.current = null;
       setDictModeOn(false);
-      pushError(`voice: could not start recording: ${e.message}`);
+      pushError(errorCopy.title('recordingFailed'), { detail: e.message });
     });
   }
   // Leaving the chat (or unmounting) must release the microphone.
@@ -1940,7 +1942,10 @@ export const Composer = forwardRef(function Composer(
     const other = useDictationSessionStore.getState().session;
     if (other && other.token !== sessionTokenRef.current) {
       if (other.phase === 'listening') other.controls.stop();
-      else pushError('voice: the last dictation is still being read');
+      else
+        pushError(errorCopy.title('dictationBusy'), {
+          detail: 'The last dictation is still being read',
+        });
       return;
     }
     pressAt.current = at;
@@ -2124,7 +2129,7 @@ export const Composer = forwardRef(function Composer(
     if (!micMenu.anchor) return;
     setMicId(loadMicDeviceId());
     const onErr = (err: Error): void =>
-      useUiStore.getState().pushError(failed('list microphones'), undefined, err.message);
+      useUiStore.getState().pushError(errorCopy.title('micListFailed'), { detail: err.message });
     listMics().then(setMics, onErr);
     systemDefaultMicName().then(setDefaultMicName, onErr);
   }, [micMenu.anchor]);
@@ -2442,7 +2447,7 @@ export const Composer = forwardRef(function Composer(
           const { refs } = await api.promoteNewChatDraftAttachments(attachmentDraftKey, realChatId);
           promotedById = new Map(refs.map((r) => [r.id, r]));
         } catch (err) {
-          pushError(`attachment upload failed: ${(err as Error).message}`);
+          pushError(errorCopy.failed('upload'), { detail: (err as Error).message });
         }
         const files = pending.map((a) => {
           const promoted = promotedById.get(a.key);

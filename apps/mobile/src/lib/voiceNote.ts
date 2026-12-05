@@ -35,6 +35,7 @@ import { ensurePermission } from './permissionGate';
 import { ensureDictationReady } from './voiceReadiness';
 import { startMicCapture, stopMicCapture } from './voiceMic';
 import { startDictationPreview, type DictationPreview } from './dictationPreview';
+import { errorCopy } from '@patch/wire';
 
 let _recording: Audio.Recording | null = null;
 // Live-words leg (spec/07 § Live transcript): an audio session opened alongside
@@ -51,16 +52,16 @@ function startNotePreview(chatId: string, gen: number): void {
         useVoiceStore.getState().setVoiceNotePartial(text);
       }
     },
-    (m) => useUiStore.getState().pushError(`live transcript unavailable (still recording): ${m}`),
+    (m) => useUiStore.getState().pushError(errorCopy.title('liveTranscriptOff'), { detail: m }),
   );
   _preview = preview;
   startMicCapture(
     (pcm) => preview.push(pcm),
-    (m) => useUiStore.getState().pushError(`live transcript mic failed (still recording): ${m}`),
+    (m) => useUiStore.getState().pushError(errorCopy.title('liveTranscriptOff'), { detail: m }),
   ).catch((e: unknown) => {
     useUiStore
       .getState()
-      .pushError(`live transcript unavailable (still recording): ${(e as Error).message}`);
+      .pushError(errorCopy.title('liveTranscriptOff'), { detail: (e as Error).message });
   });
 }
 
@@ -123,7 +124,7 @@ export function startVoiceNote(chatId: string, mode: VoiceNoteMode = 'tap'): voi
     useVoiceStore.getState().endVoiceNote();
     useUiStore
       .getState()
-      .pushError(`voice note: could not start recording: ${(e as Error).message}`);
+      .pushError(errorCopy.title('recordingFailed'), { detail: (e as Error).message });
   });
 }
 
@@ -192,7 +193,7 @@ export async function endVoiceNote(send: boolean): Promise<void> {
     if (send) {
       useUiStore
         .getState()
-        .pushError('voice note: nothing recorded (released too quickly?). Hold a beat longer.');
+        .pushError(errorCopy.title('nothingRecorded'), { detail: 'Hold a beat longer' });
       console.log('[patch-voice] note commit had NO recording (released before mic ready)');
     }
     useVoiceStore.getState().endVoiceNote();
@@ -212,12 +213,14 @@ export async function endVoiceNote(send: boolean): Promise<void> {
     await rec.stopAndUnloadAsync();
     uri = rec.getURI();
   } catch (e) {
-    useUiStore.getState().pushError(`voice note: recording stop failed: ${(e as Error).message}`);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('recordingFailed'), { detail: (e as Error).message });
     useVoiceStore.getState().endVoiceNote();
     return;
   }
   if (!uri || !chatId) {
-    useUiStore.getState().pushError('voice note: no audio captured');
+    useUiStore.getState().pushError(errorCopy.title('nothingRecorded'));
     useVoiceStore.getState().endVoiceNote();
     return;
   }
@@ -253,14 +256,16 @@ export async function endVoiceNote(send: boolean): Promise<void> {
     if (st.voiceNoteChatId !== chatId || st.voiceNoteState !== 'sending') return;
     if (!text) {
       // Never a silent close: a note that heard nothing says so.
-      useUiStore.getState().pushError('voice note: no speech recognised');
+      useUiStore.getState().pushError(errorCopy.title('nothingHeard'));
       st.endVoiceNote();
       return;
     }
     st.setVoiceNoteTranscript(text);
     st.setVoiceNoteState('done');
   } catch (e) {
-    useUiStore.getState().pushError(`voice note failed: ${(e as Error).message}`);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.failed('voice note'), { detail: (e as Error).message });
     console.log(`[patch-voice] note upload FAILED: ${(e as Error).message}`);
     useVoiceStore.getState().endVoiceNote();
   }

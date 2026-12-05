@@ -49,6 +49,15 @@ describe('resolveNotificationAction — chat routing', () => {
     ).toEqual({ action: { type: 'settings' } });
   });
 
+  it('opens the named host for a host-health notification that carries one', () => {
+    expect(
+      resolveNotificationAction(
+        { kind: 'host-health', chatId: 'host-health', hostId: 'mac' },
+        NO_TEXT,
+      ),
+    ).toEqual({ action: { type: 'host', hostId: 'mac' } });
+  });
+
   it('resolves a sign-in notification to settings, never the placeholder chat', () => {
     expect(
       resolveNotificationAction({ kind: 'sign-in', chatId: 'account-sign-in' }, NO_TEXT),

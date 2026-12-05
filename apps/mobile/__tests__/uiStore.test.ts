@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { useUiStore } from '../src/stores/uiStore';
 import { __clearAllMmkv } from './stubs/mmkv';
+import { testTitle } from './helpers/errorTitle';
 
 beforeEach(() => {
   __clearAllMmkv();
@@ -27,7 +28,7 @@ describe('uiStore', () => {
   });
 
   it('pushError appends a new error with an id + timestamp', () => {
-    useUiStore.getState().pushError('boom');
+    useUiStore.getState().pushError(testTitle('boom'));
     const errors = useUiStore.getState().errors;
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatchObject({ message: 'boom' });
@@ -36,28 +37,41 @@ describe('uiStore', () => {
   });
 
   it('pushError appends (does not replace) across multiple calls, with unique ids', () => {
-    useUiStore.getState().pushError('first');
-    useUiStore.getState().pushError('second');
+    useUiStore.getState().pushError(testTitle('first'));
+    useUiStore.getState().pushError(testTitle('second'));
     const errors = useUiStore.getState().errors;
     expect(errors.map((e) => e.message)).toEqual(['first', 'second']);
     expect(errors[0]!.id).not.toBe(errors[1]!.id);
   });
 
-  it('pushError with a message already showing keeps one toast and restarts its timer (as web)', () => {
-    useUiStore.getState().pushError('socket dropped');
+  it('pushError with a message already showing keeps one toast', () => {
+    useUiStore.getState().pushError(testTitle('socket dropped'));
     const before = useUiStore.getState().errors;
-    useUiStore.getState().pushError('socket dropped');
-    useUiStore.getState().pushError('socket dropped');
+    useUiStore.getState().pushError(testTitle('socket dropped'));
+    useUiStore.getState().pushError(testTitle('socket dropped'));
     const after = useUiStore.getState().errors;
     expect(after.map((e) => e.message)).toEqual(['socket dropped']);
     expect(after[0]!.id).toBe(before[0]!.id);
-    // A new array identity is what ErrorToasts' effect keys its timers on.
-    expect(after).not.toBe(before);
+  });
+
+  it('pushError keeps two toasts whose detail differs', () => {
+    useUiStore.getState().pushError(testTitle('Couldn’t save'), { detail: 'disk full' });
+    useUiStore.getState().pushError(testTitle('Couldn’t save'), { detail: 'read-only' });
+    expect(useUiStore.getState().errors).toHaveLength(2);
+  });
+
+  it('pushNotice and pushOk add info and ok toasts', () => {
+    useUiStore.getState().pushNotice('Already sent');
+    useUiStore.getState().pushOk('Copied', 'work.txt');
+    expect(useUiStore.getState().errors.map((e) => [e.level, e.message, e.detail])).toEqual([
+      ['info', 'Already sent', undefined],
+      ['ok', 'Copied', 'work.txt'],
+    ]);
   });
 
   it('dismissError removes only the matching error by id', () => {
-    useUiStore.getState().pushError('first');
-    useUiStore.getState().pushError('second');
+    useUiStore.getState().pushError(testTitle('first'));
+    useUiStore.getState().pushError(testTitle('second'));
     const [first, second] = useUiStore.getState().errors;
     useUiStore.getState().dismissError(first!.id);
     const remaining = useUiStore.getState().errors;
@@ -66,7 +80,7 @@ describe('uiStore', () => {
   });
 
   it('dismissError with an unknown id is a no-op', () => {
-    useUiStore.getState().pushError('first');
+    useUiStore.getState().pushError(testTitle('first'));
     useUiStore.getState().dismissError(999999);
     expect(useUiStore.getState().errors).toHaveLength(1);
   });

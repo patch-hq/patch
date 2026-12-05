@@ -1,12 +1,18 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, cleanup, screen, fireEvent } from '@testing-library/react';
+import { render, cleanup, screen, fireEvent, act } from '@testing-library/react';
 import { ErrorToasts } from '../components/ErrorToasts.js';
-import { useUiStore } from '../stores/uiStore.js';
+import { TOAST_TTL_MS, useUiStore } from '../stores/uiStore.js';
+import { testTitle } from './helpers/errorTitle.js';
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   useUiStore.getState().clearToasts();
 });
+
+const push = (fn: () => void): void => {
+  act(fn);
+};
 
 describe('ErrorToasts', () => {
   it('renders nothing when there are no toasts', () => {
@@ -14,28 +20,46 @@ describe('ErrorToasts', () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it('renders an error toast with role=alert and a Dismiss button, no Retry when retry is absent', () => {
-    useUiStore.getState().pushError('something broke');
+  it('an error is an alert with a bold title, a detail line and a × — no Retry without a retry', () => {
     render(<ErrorToasts />);
+    push(() =>
+      useUiStore.getState().pushError(testTitle('Host offline'), { detail: 'dev-host stopped' }),
+    );
     const toast = screen.getByRole('alert');
-    expect(toast.textContent).toContain('something broke');
+    expect(toast.querySelector('b.t-title')?.textContent).toBe('Host offline');
+    expect(screen.getByTestId('toast-detail').textContent).toBe('dev-host stopped');
     expect(screen.queryByText('Retry')).toBeNull();
-    expect(screen.getByText('Dismiss')).toBeTruthy();
+    expect(screen.getByLabelText('Dismiss')).toBeTruthy();
   });
 
-  it('renders an info toast with role=status', () => {
-    useUiStore.getState().pushNotice('all good');
+  it('renders an info toast as a status and an ok toast as a status', () => {
     render(<ErrorToasts />);
-    expect(screen.getByRole('status').textContent).toContain('all good');
+    push(() => {
+      useUiStore.getState().pushNotice('Already sent');
+      useUiStore.getState().pushOk('Copied');
+    });
+    const levels = screen.getAllByRole('status').map((e) => e.getAttribute('data-level'));
+    expect(levels).toEqual(['info', 'ok']);
   });
 
-  // A notice about something on ANOTHER view needs a way through to it — the
-  // batch notification's "Review" is the case this exists for. It dismisses on
-  // the way so the toast doesn't hang over the view it just opened.
-  it('shows a named action button that runs the action and dismisses the toast', () => {
+  it('a success has no ×; info and error do', () => {
+    render(<ErrorToasts />);
+    push(() => {
+      useUiStore.getState().pushOk('Copied');
+      useUiStore.getState().pushNotice('Already sent');
+      useUiStore.getState().pushError(testTitle('Couldn’t save'));
+    });
+    const [ok, info, error] = screen.getAllByTestId('toast');
+    expect(ok!.querySelector('.t-x')).toBeNull();
+    expect(info!.querySelector('.t-x')).not.toBeNull();
+    expect(error!.querySelector('.t-x')).not.toBeNull();
+  });
+
+  // A notice about something on ANOTHER view needs a way through to it.
+  it('shows a named action that runs it and dismisses the toast', () => {
     const run = vi.fn();
-    useUiStore.getState().pushNotice('Batch ready for review: 2 chats', { label: 'Review', run });
     render(<ErrorToasts />);
+    push(() => useUiStore.getState().pushNotice('Batch ready', { label: 'Review', run }));
     const action = screen.getByTestId('error-toast-action');
     expect(action.textContent).toBe('Review');
     fireEvent.click(action);
@@ -43,87 +67,87 @@ describe('ErrorToasts', () => {
     expect(useUiStore.getState().errors).toHaveLength(0);
   });
 
-  it('renders no action button on a notice that has no action', () => {
-    useUiStore.getState().pushNotice('all good');
-    render(<ErrorToasts />);
-    expect(screen.queryByTestId('error-toast-action')).toBeNull();
-  });
-
-  it('shows a Retry button that invokes the callback when provided', () => {
+  it('a retry is drawn as the action, labelled Retry', () => {
     const retry = vi.fn();
-    useUiStore.getState().pushError('failed', retry);
     render(<ErrorToasts />);
+    push(() => useUiStore.getState().pushError(testTitle('Host offline'), { retry: retry }));
     fireEvent.click(screen.getByText('Retry'));
     expect(retry).toHaveBeenCalledTimes(1);
+    expect(useUiStore.getState().errors).toHaveLength(0);
   });
 
-  // The toast reads as one plain sentence; the code/message that produced it is
-  // kept behind a collapsed disclosure rather than shown in front of the user.
-  it('keeps the raw detail in a collapsed disclosure under the sentence', () => {
-    useUiStore
-      .getState()
-      .pushError('Pick a model before starting the chat.', undefined, 'no_model_catalogue: blah');
+  it('× removes just that toast', () => {
     render(<ErrorToasts />);
-    expect(screen.getByRole('alert').querySelector('.msg')?.textContent).toBe(
-      'Pick a model before starting the chat.',
-    );
-    const details = screen.getByTestId('error-toast-detail') as HTMLDetailsElement;
-    expect(details.open).toBe(false);
-    expect(screen.getByTestId('error-toast-detail-text').textContent).toBe(
-      'no_model_catalogue: blah',
-    );
+    push(() => {
+      useUiStore.getState().pushError(testTitle('a'));
+      useUiStore.getState().pushError(testTitle('b'));
+    });
+    fireEvent.click(screen.getAllByLabelText('Dismiss')[0]!);
+    expect(useUiStore.getState().errors.map((e) => e.message)).toEqual(['b']);
   });
 
-  it('renders no disclosure when there is no detail to keep', () => {
-    useUiStore.getState().pushError('something broke');
-    render(<ErrorToasts />);
-    expect(screen.queryByTestId('error-toast-detail')).toBeNull();
-  });
-
-  // A 6s auto-dismiss that yanks the details away mid-read makes the kept code
-  // useless, so opening the disclosure holds the toast open.
-  it('holds the toast against auto-dismiss once its detail is opened', () => {
-    vi.useFakeTimers();
-    try {
-      useUiStore.getState().pushError('Couldn’t start the chat.', undefined, 'HTTP 500');
-      render(<ErrorToasts />);
-      const details = screen.getByTestId('error-toast-detail') as HTMLDetailsElement;
-      details.open = true;
-      fireEvent(details, new Event('toggle', { bubbles: false }));
-      expect(useUiStore.getState().errors[0]?.held).toBe(true);
-      vi.advanceTimersByTime(60_000);
-      expect(useUiStore.getState().errors).toHaveLength(1);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('auto-dismisses a toast whose detail was never opened', () => {
-    vi.useFakeTimers();
-    try {
-      useUiStore.getState().pushError('Couldn’t start the chat.', undefined, 'HTTP 500');
-      render(<ErrorToasts />);
-      vi.advanceTimersByTime(60_000);
-      expect(useUiStore.getState().errors).toHaveLength(0);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  // Two failures that humanise to the SAME sentence but carry different codes
-  // are two failures — collapsing them would lose one of the two details.
-  it('does not dedupe two toasts that differ only in their detail', () => {
-    useUiStore.getState().pushError('Couldn’t start the chat.', undefined, 'HTTP 500');
-    useUiStore.getState().pushError('Couldn’t start the chat.', undefined, 'HTTP 502');
+  it('does not dedupe two errors that differ only in their detail', () => {
+    useUiStore.getState().pushError(testTitle('Couldn’t start the chat'), { detail: 'HTTP 500' });
+    useUiStore.getState().pushError(testTitle('Couldn’t start the chat'), { detail: 'HTTP 502' });
     expect(useUiStore.getState().errors).toHaveLength(2);
   });
 
-  it('Dismiss removes just that toast', () => {
-    useUiStore.getState().pushError('a');
-    useUiStore.getState().pushError('b');
+  it('an error persists until dismissed', () => {
+    vi.useFakeTimers();
     render(<ErrorToasts />);
-    const dismissButtons = screen.getAllByText('Dismiss');
-    fireEvent.click(dismissButtons[0]!);
+    push(() => useUiStore.getState().pushError(testTitle('Host offline')));
+    act(() => vi.advanceTimersByTime(10 * 60_000));
     expect(useUiStore.getState().errors).toHaveLength(1);
+  });
+
+  it('info and ok toasts leave by themselves after about 4 seconds', () => {
+    vi.useFakeTimers();
+    render(<ErrorToasts />);
+    push(() => {
+      useUiStore.getState().pushNotice('Already sent');
+      useUiStore.getState().pushOk('Copied');
+    });
+    act(() => vi.advanceTimersByTime(TOAST_TTL_MS - 1));
+    expect(useUiStore.getState().errors).toHaveLength(2);
+    act(() => vi.advanceTimersByTime(1));
+    expect(useUiStore.getState().errors).toHaveLength(0);
+  });
+
+  it('hovering holds an auto-dismissing toast; leaving resumes what was left of its clock', () => {
+    vi.useFakeTimers();
+    render(<ErrorToasts />);
+    push(() => useUiStore.getState().pushNotice('Already sent'));
+    const toast = screen.getByTestId('toast');
+    act(() => vi.advanceTimersByTime(3000));
+    fireEvent.mouseEnter(toast);
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(useUiStore.getState().errors).toHaveLength(1);
+    fireEvent.mouseLeave(toast);
+    act(() => vi.advanceTimersByTime(999));
+    expect(useUiStore.getState().errors).toHaveLength(1);
+    act(() => vi.advanceTimersByTime(1));
+    expect(useUiStore.getState().errors).toHaveLength(0);
+  });
+
+  it('shows at most three, the newest; older ones wait behind', () => {
+    render(<ErrorToasts />);
+    push(() => {
+      for (const t of ['one', 'two', 'three', 'four'])
+        useUiStore.getState().pushError(testTitle(t));
+    });
+    expect(
+      screen.getAllByTestId('toast').map((e) => e.querySelector('.t-title')?.textContent),
+    ).toEqual(['two', 'three', 'four']);
+    fireEvent.click(screen.getAllByLabelText('Dismiss')[2]!);
+    expect(screen.getAllByTestId('toast')).toHaveLength(3);
+    expect(screen.getAllByTestId('toast')[0]!.textContent).toContain('one');
+  });
+
+  it('a route change clears info and ok toasts but keeps errors', () => {
+    useUiStore.getState().pushError(testTitle('Host offline'));
+    useUiStore.getState().pushNotice('Already sent');
+    useUiStore.getState().pushOk('Copied');
+    useUiStore.getState().clearTransientToasts();
+    expect(useUiStore.getState().errors.map((e) => e.message)).toEqual(['Host offline']);
   });
 });

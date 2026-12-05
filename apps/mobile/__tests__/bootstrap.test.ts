@@ -10,6 +10,9 @@
 // the mocked api) so assertions land on the same instances bootstrap.ts used.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { toastText } from './helpers/errorTitle';
+
+const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
 const apiMocks = {
   me: vi.fn(),
@@ -151,13 +154,8 @@ describe('bootstrap()', () => {
       }),
     }));
     const { bootstrap } = await import('../src/lib/bootstrap');
-    const { useUiStore } = await import('../src/stores/uiStore');
     await bootstrap();
-    await vi.waitFor(() =>
-      expect(useUiStore.getState().errors.some((e) => e.message.includes('push init failed'))).toBe(
-        true,
-      ),
-    );
+    await vi.waitFor(() => expect(logged).toHaveBeenCalledWith('push init:', 'push boom'));
   });
 
   it('surfaces a callkeep-init failure as a banner but still boots', async () => {
@@ -173,9 +171,9 @@ describe('bootstrap()', () => {
     const { useUiStore } = await import('../src/stores/uiStore');
     await bootstrap();
     await vi.waitFor(() =>
-      expect(
-        useUiStore.getState().errors.some((e) => e.message.includes('call setup failed')),
-      ).toBe(true),
+      expect(useUiStore.getState().errors.some((e) => toastText(e).includes('Call failed'))).toBe(
+        true,
+      ),
     );
   });
 
@@ -188,7 +186,7 @@ describe('bootstrap()', () => {
     const { useFolderStore } = await import('../src/stores/folderStore');
     await bootstrap();
     expect(
-      useUiStore.getState().errors.some((e) => e.message.includes('failed to fetch chats')),
+      useUiStore.getState().errors.some((e) => toastText(e).includes('Couldn’t load chats')),
     ).toBe(true);
     expect(useFolderStore.getState().byHost).toEqual({});
   });
@@ -201,7 +199,7 @@ describe('bootstrap()', () => {
     const { useUiStore } = await import('../src/stores/uiStore');
     await bootstrap();
     expect(
-      useUiStore.getState().errors.some((e) => e.message.includes('failed to fetch folders')),
+      useUiStore.getState().errors.some((e) => toastText(e).includes('Couldn’t load projects')),
     ).toBe(true);
   });
 
@@ -268,7 +266,7 @@ describe('bootstrap()', () => {
       message: undefined,
       receivedAt: Date.now(),
     });
-    expect(useUiStore.getState().errors.some((e) => e.message.includes('incoming call:'))).toBe(
+    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('Call failed'))).toBe(
       true,
     );
   });

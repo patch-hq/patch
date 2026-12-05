@@ -35,6 +35,7 @@ import { buildSpeechToText, buildTextToSpeech, currentSpeechEngines } from './en
 import { createPcmPlayer, type PcmPlayer } from './pcmPlayer.js';
 import { loadSmartTurn, SMART_TURN_LABEL } from './smartTurn.js';
 import { playCallSound } from '../callSound.js';
+import { errorCopy } from '@patch/wire';
 
 export interface DirectCallDeps {
   recorder?: () => Promise<VoiceRecording>;
@@ -99,16 +100,20 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
     // away would clear the toast with the route change, leaving a Settings page
     // and no explanation, so a choice to make in Settings is an action on it.
     if (resolved.settings) {
-      useUiStore.getState().pushNotice(`Cannot call direct: ${resolved.reason}`, {
-        label: 'Voice settings',
-        run: () => {
-          useUiStore.getState().requestSettingsPage('voice');
-          useLayoutStore.getState().openTab({ kind: 'page', page: 'settings' });
+      useUiStore.getState().pushNotice(
+        'Can’t call direct',
+        {
+          label: 'Voice settings',
+          run: () => {
+            useUiStore.getState().requestSettingsPage('voice');
+            useLayoutStore.getState().openTab({ kind: 'page', page: 'settings' });
+          },
         },
-      });
+        resolved.reason,
+      );
       return;
     }
-    useUiStore.getState().pushError(`Cannot call direct: ${resolved.reason}`);
+    useUiStore.getState().pushError(errorCopy.title('cantCallDirect'), { detail: resolved.reason });
     return;
   }
   voice.endNote();
@@ -121,7 +126,7 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
     meter: newDirectCallMeter((cost) => useVoiceStore.getState().setCallCost(cost)),
   };
   reportDirectCallStart({ post: deps.post ?? api.voiceDirect, chatId }).catch((e: Error) =>
-    useUiStore.getState().pushError(`The call's start was not recorded: ${e.message}`),
+    console.error('call record:', e.message),
   );
   await openLine(call);
 }
@@ -175,7 +180,9 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
   } catch (e) {
     player.close();
     endDirectCall();
-    useUiStore.getState().pushError(`Cannot call direct: ${(e as Error).message}`);
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('callNotStarted'), { detail: (e as Error).message });
     return;
   }
   runtime.setMuted(useVoiceStore.getState().call?.muted === true);
@@ -200,9 +207,7 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
     playCallSound('connected');
   } catch (e) {
     endDirectCall();
-    useUiStore
-      .getState()
-      .pushError(`Cannot call direct: the microphone would not open (${(e as Error).message})`);
+    useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: (e as Error).message });
   }
 }
 
@@ -253,9 +258,7 @@ export function endDirectCall(): void {
     startedAt: ended.startedAt,
     call: ended.resolved,
     meter: ended.meter,
-  }).catch((e: Error) =>
-    useUiStore.getState().pushError(`The call's cost was not recorded: ${e.message}`),
-  );
+  }).catch((e: Error) => console.error('call record:', e.message));
 }
 
 /** The bar's status line on a direct call. */

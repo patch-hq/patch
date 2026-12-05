@@ -5,8 +5,8 @@ import type { JSX } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type ComputerUseHost } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { failed } from '../../lib/errorCopy.js';
 import { Group, Note, OnlineDot, Row, SettingsPage } from './ui.js';
+import { errorCopy } from '@patch/wire';
 
 /** Fast while something is moving, so the banner and Stop are never stale. */
 const POLL_MS = 2_000;
@@ -89,7 +89,6 @@ function HostCard({
 export function ComputerUsePage(): JSX.Element {
   const qc = useQueryClient();
   const pushError = useUiStore((s) => s.pushError);
-  const pushNotice = useUiStore((s) => s.pushNotice);
   const { data, error } = useQuery({
     queryKey: ['computer-use'],
     queryFn: () => api.computerUse(),
@@ -98,14 +97,12 @@ export function ComputerUsePage(): JSX.Element {
   const stop = useMutation({
     mutationFn: (hostId: string) => api.stopComputerUse(hostId),
     onSuccess: (r) => {
-      pushNotice(
-        r.closed
-          ? `Stopped. Patch closed ${windows(r.closed)}.`
-          : 'Stopped. Nothing was left open.',
-      );
+      useUiStore
+        .getState()
+        .pushOk('Stopped', r.closed ? `Closed ${windows(r.closed)}` : 'Nothing was left open');
       qc.invalidateQueries({ queryKey: ['computer-use'] });
     },
-    onError: (e) => pushError(failed('stop'), undefined, (e as Error).message),
+    onError: (e) => pushError(errorCopy.failed('stop'), { detail: (e as Error).message }),
   });
 
   return (

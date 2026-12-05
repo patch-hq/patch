@@ -62,6 +62,7 @@ vi.mock('../src/lib/voiceMic', () => ({
 import { Composer } from '../src/components/Composer';
 import { __resetDictationAudio } from '../src/lib/dictation';
 import { useComposerDraftStore } from '../src/lib/composerDraft';
+import { toastText } from './helpers/errorTitle';
 
 /** One native PatchVoiceMic frame: 640 samples of PCM16 @ 16 kHz = 40ms. */
 const FRAME_SAMPLES = 640;
@@ -235,9 +236,7 @@ describe('composer dictation (real session) — an empty result is never silent'
     await flush();
 
     expect(voiceTranscribeMock).not.toHaveBeenCalled();
-    expect(useUiStore.getState().errors.at(-1)?.message).toBe(
-      'voice: too short to transcribe (0.1s)',
-    );
+    expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe('Too short: 0.1s');
     expect(draft(r)).toBe('');
   });
 
@@ -258,8 +257,8 @@ describe('composer dictation (real session) — an empty result is never silent'
     await flush();
 
     expect(voiceTranscribeMock).not.toHaveBeenCalled();
-    expect(useUiStore.getState().errors.at(-1)?.message).toBe(
-      'voice: nothing recorded — the mic never started',
+    expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe(
+      'Nothing recorded: The mic never started',
     );
   });
 
@@ -279,7 +278,7 @@ describe('composer dictation (real session) — an empty result is never silent'
     await flush();
 
     expect(voiceTranscribeMock).toHaveBeenCalledTimes(1);
-    expect(useUiStore.getState().errors.at(-1)?.message).toBe('voice: no speech recognised');
+    expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe('Nothing heard');
     expect(draft(r)).toBe('');
   });
 });
@@ -317,8 +316,8 @@ describe('composer dictation (real session) — the press path does no permissio
     await flush();
 
     expect(startMicCaptureMock).not.toHaveBeenCalled();
-    expect(useUiStore.getState().errors.at(-1)?.message).toBe(
-      'voice: dictation setup failed: mic permission denied',
+    expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe(
+      'Dictation failed: dictation setup failed: mic permission denied',
     );
     vi.restoreAllMocks();
   });

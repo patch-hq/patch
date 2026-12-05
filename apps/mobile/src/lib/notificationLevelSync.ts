@@ -3,7 +3,6 @@
 // Runs on every settings change, so a level set from another device lands here.
 
 import { useSettingsStore } from '../stores/settingsStore';
-import { useUiStore } from '../stores/uiStore';
 import { notificationsOff } from './notificationsMaster';
 import { setNotificationsOff } from './push';
 
@@ -20,7 +19,7 @@ export function startNotificationLevelSync(): void {
     if (wantOff === notificationsOff()) return;
     applying = true;
     setNotificationsOff(wantOff)
-      .catch((e: Error) => useUiStore.getState().pushError(`notifications: ${e.message}`))
+      .catch((e: Error) => console.error('notification level sync:', e.message))
       .finally(() => {
         applying = false;
       });

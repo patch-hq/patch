@@ -13,6 +13,7 @@ import type {
   ReminderEvery,
   SystemContextItem,
   TodoItem,
+  StoppedBy,
   TurnEndCause,
   WireEvent,
 } from '@patch/wire';
@@ -482,7 +483,12 @@ interface ChatState {
   /** Turn ends a history page states, each drawn after the entry at its `seq`; ones already held are kept. */
   noteHistoryTurnEnds(
     chatId: string,
-    ends: ReadonlyArray<{ turnId: string; cause: TurnEndCause; seq: number }>,
+    ends: ReadonlyArray<{
+      turnId: string;
+      cause: TurnEndCause;
+      stoppedBy?: StoppedBy;
+      seq: number;
+    }>,
   ): void;
   /** The reader loaded `by` older entries: keep them (see lib/chatWindow). */
   growWindow(chatId: string, by: number): void;
@@ -792,6 +798,7 @@ export function isLocalIdSettled(chatId: string, localId: string): boolean {
 export interface TurnEndMark {
   turnId: string;
   cause: TurnEndCause;
+  stoppedBy?: StoppedBy;
   anchor: { seq: number; localId?: string } | null;
 }
 
@@ -878,8 +885,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const copied = new Set<string>();
 
     /** Note how a turn ended, once per `turnId`, anchored to the transcript as it stands. */
-    function noteTurnEnd(chatId: string, turnId: string, cause: TurnEndCause): void {
-      if (turnEndLine(cause) === null) return;
+    function noteTurnEnd(
+      chatId: string,
+      turnId: string,
+      end: { cause: TurnEndCause; stoppedBy?: StoppedBy },
+    ): void {
+      if (turnEndLine(end) === null) return;
       if (turnEnds[chatId]?.some((m) => m.turnId === turnId)) return;
       const tl = timelines[chatId] ?? [];
       let anchor: TurnEndMark['anchor'] = null;
@@ -891,7 +902,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
       turnEnds = {
         ...turnEnds,
-        [chatId]: [...(turnEnds[chatId] ?? []), { turnId, cause, anchor }],
+        [chatId]: [
+          ...(turnEnds[chatId] ?? []),
+          {
+            turnId,
+            cause: end.cause,
+            ...(end.stoppedBy !== undefined ? { stoppedBy: end.stoppedBy } : {}),
+            anchor,
+          },
+        ],
       };
     }
 
@@ -1127,11 +1146,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           // the turn carried on or was re-sent, as its message promised. Only
           // this clears it: no timer, and not `host.online` on its own.
           if (event.chatStatus?.lastEnd) {
-            noteTurnEnd(
-              event.chatId,
-              event.chatStatus.lastEnd.turnId,
-              event.chatStatus.lastEnd.cause,
-            );
+            noteTurnEnd(event.chatId, event.chatStatus.lastEnd.turnId, event.chatStatus.lastEnd);
           }
           if (!isHostAway(event.chatStatus ?? row.chatStatus)) {
             clearTransientErrors(event.chatId);
@@ -1564,7 +1579,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
             }
           }
           if (event.turnId !== undefined && event.cause !== undefined) {
-            noteTurnEnd(event.chatId, event.turnId, event.cause);
+            noteTurnEnd(event.chatId, event.turnId, {
+              cause: event.cause,
+              ...(event.stoppedBy !== undefined ? { stoppedBy: event.stoppedBy } : {}),
+            });
           }
           break;
         }
@@ -2338,7 +2356,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   noteHistoryTurnEnds(chatId, ends) {
     const held = get().turnEnds[chatId] ?? [];
     const fresh = ends.filter(
-      (e) => turnEndLine(e.cause) !== null && !held.some((m) => m.turnId === e.turnId),
+      (e) => turnEndLine(e) !== null && !held.some((m) => m.turnId === e.turnId),
     );
     if (fresh.length === 0) return;
     set((st) => ({
@@ -2346,7 +2364,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
         ...st.turnEnds,
         [chatId]: [
           ...held,
-          ...fresh.map((e) => ({ turnId: e.turnId, cause: e.cause, anchor: { seq: e.seq } })),
+          ...fresh.map((e) => ({
+            turnId: e.turnId,
+            cause: e.cause,
+            ...(e.stoppedBy !== undefined ? { stoppedBy: e.stoppedBy } : {}),
+            anchor: { seq: e.seq },
+          })),
         ],
       },
     }));

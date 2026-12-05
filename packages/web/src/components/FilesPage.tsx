@@ -32,7 +32,7 @@ import {
 } from './EditorRail.js';
 import { ColumnDivider } from './ColumnDivider.js';
 import { Breadcrumb, PlacesMenu } from './HostFilesPage.js';
-import { isHostAway } from '@patch/wire';
+import { isHostAway, errorCopy } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore, EMPTY_BROWSE_STATE } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -43,7 +43,7 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
   const browse = useUiStore((s) => s.browseByChat[chatId] ?? EMPTY_BROWSE_STATE);
   const { filter, expandedDirs, lastActiveDir, renamingPath, renameValue } = browse;
   const pushError = useUiStore((s) => s.pushError);
-  const pushNotice = useUiStore((s) => s.pushNotice);
+  const pushOk = useUiStore((s) => s.pushOk);
   const openTab = useLayoutStore((s) => s.openTab);
   const patchBrowse = (
     next: Partial<Omit<typeof browse, 'touch' | 'openFile' | 'draft' | 'draftBaseline'>>,
@@ -77,7 +77,8 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
   // A host that is away already says so once; its timeouts add no second message.
   const hostAway = useChatStore((s) => isHostAway(s.chats[chatId]?.chatStatus));
   useEffect(() => {
-    if (recursiveError && !hostAway) pushError(`files: ${(recursiveError as Error).message}`);
+    if (recursiveError && !hostAway)
+      pushError(errorCopy.title('loadFilesFailed'), { detail: (recursiveError as Error).message });
   }, [recursiveError, hostAway, pushError]);
 
   // spec/14 § File browser — live updates: a `patch.file_changed` push for
@@ -116,7 +117,8 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
     try {
       converted = await api.convertDocx(chatId, next.path);
     } catch (err) {
-      if (!isHostOffline(err)) pushError((err as Error).message);
+      if (!isHostOffline(err))
+        pushError(errorCopy.failed('convert'), { detail: (err as Error).message });
       return;
     }
     openTab({ kind: 'file', chatId, path: converted.mdPath });
@@ -165,9 +167,9 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
     } catch (err) {
       if (isHostOffline(err)) return;
       const body2 = err instanceof ApiError ? (err.body as { message?: unknown } | null) : null;
-      pushError(
-        `files: ${typeof body2?.message === 'string' ? body2.message : (err as Error).message}`,
-      );
+      pushError(errorCopy.title('loadFilesFailed'), {
+        detail: typeof body2?.message === 'string' ? body2.message : (err as Error).message,
+      });
     }
   }
 
@@ -182,7 +184,7 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
     for (let n = 2; siblingNames.has(name); n++) name = `untitled-${n}`;
     const full = joinPath(dir, name);
     await runFileOp({ op: kind === 'file' ? 'create' : 'create_dir', path: full }, (landed) => {
-      pushNotice(`Created ${landed}`);
+      pushOk('Created', landed);
       const expanded = dir !== '' && !expandedSet.has(dir) ? [...expandedDirs, dir] : expandedDirs;
       patchBrowse({ expandedDirs: expanded, renamingPath: landed, renameValue: name });
       if (kind === 'file') {
@@ -210,7 +212,7 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
     // typed into lives there, and a real click/fill refocuses it).
     const open = useLayoutStore.getState().findTab({ kind: 'file', chatId, path: target });
     await runFileOp({ op: 'rename', path: target, to }, (landed) => {
-      pushNotice(`Renamed ${target} → ${landed}`);
+      pushOk('Renamed', `${target} → ${landed}`);
       if (open) {
         openTab({ kind: 'file', chatId, path: landed }, { paneId: open.pane.id });
       } else {
@@ -238,7 +240,7 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
     const to = entered.trim();
     if (to === '' || to === entry.path) return;
     await runFileOp({ op: 'rename', path: entry.path, to }, (landed) => {
-      pushNotice(`Renamed ${entry.path} → ${landed}`);
+      pushOk('Renamed', `${entry.path} → ${landed}`);
       // Follow an open tab on the moved file (or anything under a moved
       // folder) to its new path rather than leaving it pointed at a path
       // that no longer reads.
@@ -269,7 +271,7 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
     });
     if (!ok) return;
     await runFileOp({ op: 'delete', path: entry.path }, (landed) => {
-      pushNotice(`Deleted ${landed}`);
+      pushOk('Deleted', landed);
       useLayoutStore.getState().closeMatching((d) => {
         if (d.kind !== 'file' || d.chatId !== chatId) return false;
         return d.path === entry.path || d.path.startsWith(`${entry.path}/`);

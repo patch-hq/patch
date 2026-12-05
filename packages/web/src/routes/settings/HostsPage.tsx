@@ -8,8 +8,9 @@
 // name or an assumed platform: unknown must never render as known.
 
 import type { JSX } from 'react';
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { describeUpdateStuck } from '@patch/wire';
+import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, type SharedState } from '../../api/rest.js';
 import {
@@ -18,6 +19,7 @@ import {
   isAcpBackendRow,
   providerDescriptor,
   providerForBackendId,
+  errorCopy,
 } from '@patch/wire';
 import { usePresenceStore, type HostPresence } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -38,7 +40,6 @@ import { Toggle } from '../../components/Toggle.js';
 import { KeepRunningGroup } from './KeepRunningGroup.js';
 import { ReplaceHostGroup } from './ReplaceHostGroup.js';
 import { serverSays } from './ManagerHomeGroup.js';
-import { failed } from '../../lib/errorCopy.js';
 
 /** This backend's accounts in the shared settings; null until they have loaded. */
 function sharedRows(
@@ -73,6 +74,12 @@ export function HostsPage(): JSX.Element {
   const { hostId: selected, select } = useSettingsHost();
   const [adding, setAdding] = useState(false);
   const host = selected === null ? null : (hosts[selected] ?? null);
+  // A notification or banner opens a specific host: `?host=<id>`.
+  const [params] = useSearchParams();
+  const wanted = params.get('host');
+  useEffect(() => {
+    if (wanted !== null && hosts[wanted] !== undefined) select(wanted);
+  }, [wanted, hosts[wanted ?? ''] !== undefined]);
 
   return (
     <SettingsPage
@@ -157,11 +164,19 @@ function HostListRow({
         </>
       }
       sub={
-        <span data-testid={`host-${host.hostId}-status`}>
-          {report
-            ? `${PLATFORM_LABEL[report.platform] ?? report.platform} · ${seen}`
-            : 'awaiting first report'}
-        </span>
+        <>
+          <span data-testid={`host-${host.hostId}-status`}>
+            {report
+              ? `${PLATFORM_LABEL[report.platform] ?? report.platform} · ${seen}`
+              : 'awaiting first report'}
+          </span>
+          {report?.updateStuck ? (
+            <span className="host-stuck-chip" data-testid={`host-${host.hostId}-update-stuck`}>
+              {' · '}
+              {describeUpdateStuck(report.hostName, report.hostVersion, report.updateStuck)}
+            </span>
+          ) : null}
+        </>
       }
     >
       {report?.updateAvailable ? (
@@ -209,7 +224,7 @@ function HostDetail({ host }: { host: HostPresence }): JSX.Element {
     if (next.length === 0) {
       // spec/02: a host must always have a name; an empty rename is refused
       // rather than leaving a nameless row.
-      pushError('a host name cannot be empty');
+      pushError(errorCopy.title('nameNeeded'));
       return;
     }
     if (next === report?.hostName) return;
@@ -223,7 +238,7 @@ function HostDetail({ host }: { host: HostPresence }): JSX.Element {
    */
   async function connectBackend(backendId: string, backendLabel: string): Promise<void> {
     if (!host.online) {
-      pushError(`${name} is offline. Sign in once it reconnects.`);
+      pushError(errorCopy.title('hostOffline'), { detail: name });
       return;
     }
     if (providerDescriptor(providerForBackendId(backendId)).hostSignIn === 'accountFlow') {
@@ -261,7 +276,7 @@ function HostDetail({ host }: { host: HostPresence }): JSX.Element {
       try {
         home = (await api.managerHome()).hostId;
       } catch (e) {
-        pushError(failed('remove'), undefined, serverSays(e));
+        pushError(errorCopy.failed('remove'), { detail: serverSays(e) });
         return;
       }
       if (home === host.hostId) {
@@ -288,11 +303,9 @@ function HostDetail({ host }: { host: HostPresence }): JSX.Element {
       usePresenceStore.getState().removeHost(host.hostId);
     } catch (e) {
       const unknown = e instanceof ApiError && e.status === 404;
-      pushError(
-        unknown
-          ? `remove failed: the server has no host ${host.hostId}`
-          : `remove failed: ${serverSays(e)}`,
-      );
+      pushError(unknown ? errorCopy.title('hostNotFound') : errorCopy.failed('remove'), {
+        detail: unknown ? host.hostId : serverSays(e),
+      });
     }
   }
 

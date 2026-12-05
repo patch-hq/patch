@@ -16,7 +16,7 @@ import { api } from '../api/rest.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
-import { failed } from './errorCopy.js';
+import { errorCopy } from '@patch/wire';
 import { ownDictationEngine } from './ownDictation.js';
 import { startDictationPreview, type DictationPreview } from './dictationPreview.js';
 import { startLocalDictationPreview } from './localDictationPreview.js';
@@ -109,7 +109,7 @@ function finishSession(a: Active): void {
 }
 
 function problem(a: Active, message: string, clip: boolean): void {
-  useUiStore.getState().pushError(failed('dictate'), undefined, message);
+  useUiStore.getState().pushError(errorCopy.failed('dictation'), { detail: message });
   frames.get(a.padId)?.({ type: 'pad:dictation', status: 'error', message });
   if (clip) {
     // The recording is kept: Retry reads it again. The pop-up stays up.
@@ -224,16 +224,14 @@ async function start(padId: string, chatId: string, label: string): Promise<void
           sessions().setPartial(a.token, text);
         },
         onPreviewError: (m) =>
-          useUiStore
-            .getState()
-            .pushError(`voice: live transcript unavailable (still recording): ${m}`),
+          useUiStore.getState().pushError(errorCopy.title('liveTranscriptOff'), { detail: m }),
       });
       rec.onPcm((pcm) => a.preview?.push(pcm));
     } catch (e) {
       a.preview = null;
       useUiStore
         .getState()
-        .pushError(`voice: live transcript unavailable (still recording): ${(e as Error).message}`);
+        .pushError(errorCopy.title('liveTranscriptOff'), { detail: (e as Error).message });
     }
     if (a.stopAsked) await stop(a);
   } catch (e) {

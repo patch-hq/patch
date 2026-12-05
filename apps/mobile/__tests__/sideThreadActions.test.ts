@@ -8,6 +8,7 @@ vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
 import { offQuoteLabel, startSideThread } from '../src/lib/sideThreadActions';
 import { useSideThreadsStore } from '../src/stores/sideThreadsStore';
 import { useUiStore } from '../src/stores/uiStore';
+import { toastText } from './helpers/errorTitle';
 
 beforeEach(() => {
   send.mockReset();
@@ -27,7 +28,7 @@ describe('startSideThread', () => {
       throw new Error('PatchWs: not connected');
     });
     startSideThread('c1', 3, 'why?');
-    expect(useUiStore.getState().errors.at(-1)?.message).toContain('not connected');
+    expect(toastText(useUiStore.getState().errors.at(-1)!)).toContain('not connected');
     expect(useSideThreadsStore.getState().pendingNewTab['c1']).toBeFalsy();
   });
 

@@ -76,6 +76,9 @@ import {
   startVoiceCall,
 } from '../src/lib/voiceCall';
 import { onVoiceServiceAction, startVoiceAudioService } from '../src/lib/voiceAudioService';
+import { toastText } from './helpers/errorTitle';
+
+const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
 async function flush(n = 16): Promise<void> {
   for (let i = 0; i < n; i++) await Promise.resolve();
@@ -129,8 +132,8 @@ describe('connecting → failed after the timeout', () => {
     expect(st.activeSession).not.toBeNull();
     expect(FakeCallTransport.last().close).toHaveBeenCalled();
     expect(stopVoiceAudioServiceMock).toHaveBeenCalled();
-    expect(useUiStore.getState().errors.map((e) => e.message)).toContain(
-      'voice call: no answer from the host after 15s',
+    expect(useUiStore.getState().errors.map((e) => toastText(e))).toContain(
+      'Call failed: no answer from the host after 15s',
     );
   });
 
@@ -626,9 +629,7 @@ describe('ending a call whose audio service will not stop', () => {
     await endVoiceCall();
 
     expect(useVoiceStore.getState().activeSession).toBeNull();
-    expect(useUiStore.getState().errors.map((e) => e.message)).toContain(
-      'voice call: audio service did not stop: service not running',
-    );
+    expect(logged).toHaveBeenCalledWith('call audio service:', 'service not running');
   });
 });
 

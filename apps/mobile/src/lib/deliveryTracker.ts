@@ -12,7 +12,6 @@
 import { isTransientChatError, type AttachmentRef, type WireEvent } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore';
 import { usePresenceStore } from '../stores/presenceStore';
-import { useUiStore } from '../stores/uiStore';
 import { getWs } from '../api/ws';
 
 export const DELIVERY_TIMEOUT_MS = 8_000;
@@ -119,7 +118,7 @@ export class DeliveryTracker {
       try {
         (this.deps.reconnect ?? (() => getWs().reconnectNow()))();
       } catch (e) {
-        useUiStore.getState().pushError(`reconnect failed: ${(e as Error).message}`);
+        console.error('delivery reconnect:', (e as Error).message);
       }
     }
   }

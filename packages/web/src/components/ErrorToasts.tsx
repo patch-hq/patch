@@ -1,88 +1,94 @@
-// ErrorToasts — surfaces queued errors from the uiStore. NO FALLBACK: any
-// failed REST/WS path pushes here, so the user sees what went wrong. What it
-// shows is one plain sentence; the raw code/message that produced it sits in a
-// collapsed Details disclosure beneath (`lib/errorCopy.ts`) — kept, not shouted.
+// ErrorToasts — the toast stack (spec/14 § Toasts). NO FALLBACK: any failed
+// REST/WS path pushes here, so the user sees what went wrong. Each toast is a
+// level icon, a bold title, an optional one-line detail, an optional action and
+// a × to dismiss. An error stays until it is dismissed; an info or ok toast
+// leaves by itself after a few seconds, and waits while it is hovered or has
+// focus. A success has no ×. Up to three show at once; older ones wait behind.
 
-import type { JSX } from 'react';
-import { Clock } from 'lucide-react';
-import { useUiStore } from '../stores/uiStore.js';
-import { ErrorDetail } from './ErrorDetail.js';
+import { useEffect, useRef, useState, type JSX } from 'react';
+import { CircleAlert, CircleCheck, Info } from 'lucide-react';
+import { TOAST_STACK_MAX, TOAST_TTL_MS, useUiStore, type ErrorToast } from '../stores/uiStore.js';
+import { CloseIcon } from './icons.js';
+
+const ICON = { error: CircleAlert, info: Info, ok: CircleCheck } as const;
 
 export function ErrorToasts(): JSX.Element | null {
   const errors = useUiStore((s) => s.errors);
-  const dismiss = useUiStore((s) => s.dismissError);
-  const hold = useUiStore((s) => s.holdError);
   if (errors.length === 0) return null;
   return (
-    <div className="error-toasts" data-testid="error-toasts">
-      {errors.map((e) =>
-        e.snooze ? (
-          <div
-            key={e.id}
-            className="error-toast toast-snooze"
-            data-testid="snooze-toast"
-            data-level={e.level}
-            role="status"
-          >
-            <Clock size={16} aria-hidden />
-            <div className="toast-body">
-              <b className="toast-title">{e.message}</b>
-              {e.snooze.subline === null ? null : <span>{e.snooze.subline}</span>}
-            </div>
-            <button
-              type="button"
-              data-testid="snooze-toast-undo"
-              onClick={() => {
-                e.action?.run();
-                dismiss(e.id);
-              }}
-            >
-              Undo
-            </button>
-          </div>
-        ) : (
-          <div
-            key={e.id}
-            className={`error-toast toast-${e.level}`}
-            data-level={e.level}
-            role={e.level === 'error' ? 'alert' : 'status'}
-          >
-            <div className="toast-body">
-              <span className="msg">{e.message}</span>
-              {e.detail === null ? null : (
-                <ErrorDetail
-                  detail={e.detail}
-                  testId="error-toast-detail"
-                  onOpen={() => hold(e.id)}
-                />
-              )}
-            </div>
-            {e.retry ? (
-              <button type="button" onClick={() => e.retry?.()}>
-                Retry
-              </button>
-            ) : null}
-            {/* "Take me there" — a notice about something happening on another
-              view (the batch landing while you sit in a chat) is a dead end
-              without it. Dismisses on the way, so acting on the toast clears
-              it rather than leaving it hanging over the view it just opened. */}
-            {e.action ? (
-              <button
-                type="button"
-                data-testid="error-toast-action"
-                onClick={() => {
-                  e.action?.run();
-                  dismiss(e.id);
-                }}
-              >
-                {e.action.label}
-              </button>
-            ) : null}
-            <button type="button" onClick={() => dismiss(e.id)}>
-              Dismiss
-            </button>
-          </div>
-        ),
+    <div className="toasts" data-testid="error-toasts">
+      {errors.slice(-TOAST_STACK_MAX).map((e) => (
+        <Toast key={e.id} toast={e} />
+      ))}
+    </div>
+  );
+}
+
+function Toast({ toast: e }: { toast: ErrorToast }): JSX.Element {
+  const dismiss = useUiStore((s) => s.dismissError);
+  const [paused, setPaused] = useState(false);
+  const left = useRef(TOAST_TTL_MS);
+  const startedAt = useRef(0);
+  // An error persists. The others run a clock that stops while hovered or
+  // focused and resumes with what is left of it.
+  const transient = e.level !== 'error';
+  useEffect(() => {
+    if (!transient || paused) return;
+    startedAt.current = Date.now();
+    const t = setTimeout(() => dismiss(e.id), left.current);
+    return () => {
+      clearTimeout(t);
+      left.current = Math.max(0, left.current - (Date.now() - startedAt.current));
+    };
+  }, [transient, paused, dismiss, e.id]);
+
+  const Icon = ICON[e.level];
+  const act = e.action ?? (e.retry ? { label: 'Retry', run: e.retry } : null);
+  return (
+    <div
+      className={`toast toast-${e.level}`}
+      data-testid="toast"
+      data-level={e.level}
+      role={e.level === 'error' ? 'alert' : 'status'}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+    >
+      <span className="t-icon">
+        <Icon size={18} aria-hidden="true" />
+      </span>
+      <div className="t-body">
+        <b className="t-title">{e.message}</b>
+        {e.detail === null ? null : (
+          <span className="t-detail" data-testid="toast-detail" title={e.detail}>
+            {e.detail}
+          </span>
+        )}
+      </div>
+      {act ? (
+        <button
+          type="button"
+          className="t-act"
+          data-testid="error-toast-action"
+          onClick={() => {
+            act.run();
+            dismiss(e.id);
+          }}
+        >
+          {act.label}
+        </button>
+      ) : null}
+      {e.level === 'ok' ? null : (
+        <button
+          type="button"
+          className="t-x"
+          aria-label="Dismiss"
+          title="Dismiss"
+          onClick={() => dismiss(e.id)}
+        >
+          <CloseIcon />
+        </button>
       )}
     </div>
   );

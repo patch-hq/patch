@@ -27,6 +27,8 @@ import { usePresenceStore } from '../stores/presenceStore.js';
 import { AUTO_CALL_KEY } from '../routes/MenubarRoute.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import type { ChatRow } from '../stores/types.js';
+import { testTitle } from './helpers/errorTitle.js';
+import { toastText } from './helpers/errorTitle.js';
 
 // A minimal fake DiffEditor so the file.write save flow (EditorRail's
 // FileDiffPanel) can be driven: a real Monaco can't mount under jsdom. The
@@ -379,7 +381,7 @@ describe('AppShell', () => {
     await renderShell('/', [], fetchMock);
     await waitFor(() => {
       expect(
-        useUiStore.getState().errors.some((e) => /failed to load chats/i.test(e.message)),
+        useUiStore.getState().errors.some((e) => /couldn’t load chats/i.test(toastText(e))),
       ).toBe(true);
     });
   });
@@ -393,13 +395,15 @@ describe('AppShell', () => {
     expect(getActiveWs()).toBeNull();
   });
 
-  it('clears toasts on route change', async () => {
-    useUiStore.getState().pushError('stale error');
+  it('clears info and ok toasts on route change, and keeps errors until dismissed', async () => {
+    useUiStore.getState().pushNotice('stale notice');
+    useUiStore.getState().pushOk('stale ok');
+    useUiStore.getState().pushError(testTitle('kept error'));
     await renderShell('/chats/c-toast', [makeRow('c-toast')]);
     // The mount itself is a route change from nothing → /chats/c-toast, so the
-    // stale error (pushed before render) is cleared by the effect.
+    // transient toasts (pushed before render) are cleared by the effect.
     await waitFor(() => {
-      expect(useUiStore.getState().errors.some((e) => /stale error/i.test(e.message))).toBe(false);
+      expect(useUiStore.getState().errors.map((e) => e.message)).toEqual(['kept error']);
     });
   });
 
@@ -637,7 +641,8 @@ describe('AppShell', () => {
   });
 
   // NO FALLBACK: a destination the SPA cannot route is reported, not dropped.
-  it('desktop bridge: a path that is not an in-app route raises an error and does not navigate', async () => {
+  it('desktop bridge: a path that is not an in-app route is logged and does not navigate', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     let navCb: ((e: { path: string }) => void) | undefined;
     (window as unknown as { patch?: unknown }).patch = {
       onNavigate: (cb: (e: { path: string }) => void) => {
@@ -649,9 +654,10 @@ describe('AppShell', () => {
     await waitFor(() => expect(screen.getByTestId('chat-title')).toHaveTextContent('chat-a'));
     act(() => navCb!({ path: 'https://example.com/chats/chat-b' }));
     await waitFor(() =>
-      expect(
-        useUiStore.getState().errors.some((e) => /page that does not exist/i.test(e.message)),
-      ).toBe(true),
+      expect(logged).toHaveBeenCalledWith(
+        'desktop navigation:',
+        expect.stringContaining('example.com'),
+      ),
     );
     expect(screen.getByTestId('chat-title')).toHaveTextContent('chat-a');
   });
@@ -1266,7 +1272,7 @@ describe('AppShell', () => {
     expect(
       useUiStore
         .getState()
-        .errors.some((e) => /archive failed. try again. nope/i.test(`${e.message} ${e.detail}`)),
+        .errors.some((e) => /archive failed nope/i.test(`${e.message} ${e.detail}`)),
     ).toBe(true);
   });
 
@@ -1316,9 +1322,9 @@ describe('AppShell', () => {
     await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-diff3'));
     fireEvent.keyDown(window, { key: "'", code: 'Quote', metaKey: true });
     await waitFor(() => {
-      expect(
-        useUiStore.getState().errors.some((e) => /no recent diff to open/i.test(e.message)),
-      ).toBe(true);
+      expect(useUiStore.getState().errors.some((e) => /no recent diff/i.test(toastText(e)))).toBe(
+        true,
+      );
     });
   });
 
@@ -1328,9 +1334,9 @@ describe('AppShell', () => {
     await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-diff4'));
     fireEvent.keyDown(window, { key: "'", code: 'Quote', metaKey: true });
     await waitFor(() => {
-      expect(useUiStore.getState().errors.some((e) => /editor: disk error/i.test(e.message))).toBe(
-        true,
-      );
+      expect(
+        useUiStore.getState().errors.some((e) => /editor failed: disk error/i.test(toastText(e))),
+      ).toBe(true);
     });
   });
 
@@ -1494,7 +1500,9 @@ describe('AppShell', () => {
       expect.objectContaining({ type: 'file.write', chatId: 'c-save', path: 'a.ts' }),
     );
     await waitFor(() => {
-      expect(useUiStore.getState().errors.some((e) => /^Saved a\.ts$/i.test(e.message))).toBe(true);
+      expect(
+        useUiStore.getState().errors.some((e) => e.message === 'Saved' && e.detail === 'a.ts'),
+      ).toBe(true);
     });
   });
 

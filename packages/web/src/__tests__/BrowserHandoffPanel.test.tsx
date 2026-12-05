@@ -162,9 +162,10 @@ describe('the bar', () => {
       handoffId: 'h1',
       action: 'done',
     });
-    // Closing the preview leaves the bar, saying so.
+    // Closing the preview leaves no bar: the sign-in card in the transcript is the prompt.
     fireEvent.click(screen.getByTestId('browser-watch-close'));
-    expect(screen.getByTestId('browser-status').textContent).toBe('Needs you · Sign in to pay');
+    expect(screen.queryByTestId('browser-watch-bar')).toBeNull();
+    expect(screen.queryByTestId('browser-status')).toBeNull();
   });
 
   it('goes away when the host reports nothing is open any more', () => {

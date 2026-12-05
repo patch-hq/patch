@@ -24,7 +24,6 @@ import { CLIENT_CRASH_LIMITS } from '@patch/wire';
 import { api, ApiError, type CrashReport } from '../api/rest';
 import { store } from './credential';
 import { mobileBuildInfo } from './buildInfo';
-import { useUiStore } from '../stores/uiStore';
 import { startStallWatchdog } from './stallWatchdog';
 import { beginSession, logExit, noteCrashed, telemetryEnabled, trackSession } from './exitLog';
 
@@ -46,7 +45,7 @@ function readPending(): CrashReport[] {
     return JSON.parse(raw) as CrashReport[];
   } catch (err) {
     // Our own queue is corrupt: say so, and start a clean one.
-    useUiStore.getState().pushError(`crash queue unreadable, discarded: ${String(err)}`);
+    console.error('crash queue:', String(err));
     return [];
   }
 }
@@ -78,7 +77,7 @@ async function send(report: CrashReport): Promise<void> {
   try {
     await api.reportCrash(fitToServerLimits(report));
   } catch (err) {
-    useUiStore.getState().pushError(`crash report not delivered: ${String(err)}`);
+    console.error('crash report:', String(err));
     // A 4xx will never succeed on retry; keep it queued only for 5xx/network.
     if (!(err instanceof ApiError && err.status >= 400 && err.status < 500)) return;
   }
@@ -189,7 +188,7 @@ export function startCrashCapture(): void {
     try {
       crash = await takeNativeCrash();
     } catch (err) {
-      useUiStore.getState().pushError(`native crash check failed: ${String(err)}`);
+      console.error('native crash check:', String(err));
     }
     const launch = beginSession(Date.now(), crash !== null);
     trackSession();

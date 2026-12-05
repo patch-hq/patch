@@ -22,7 +22,7 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { useLocalSearchParams } from 'expo-router';
 import { getRandomBytes } from 'expo-crypto';
 import { RotateCcw } from 'lucide-react-native';
-import { folderName } from '@patch/wire';
+import { folderName, errorCopy } from '@patch/wire';
 import { api } from '../../../src/api/rest';
 import { getWs } from '../../../src/api/ws';
 import { HostToolHeader } from '../../../src/components/HostToolHeader';
@@ -227,7 +227,7 @@ function TerminalSession({
     try {
       getWs().send({ type: 'patch.terminal.input', sessionId, data });
     } catch (e) {
-      useUiStore.getState().pushError(`terminal: ${(e as Error).message}`);
+      useUiStore.getState().pushError(errorCopy.failed('send'), { detail: (e as Error).message });
     }
   };
 
@@ -244,7 +244,9 @@ function TerminalSession({
     try {
       msg = parsePageMessage(event.nativeEvent.data);
     } catch (e) {
-      useUiStore.getState().pushError((e as Error).message);
+      useUiStore.getState().pushError(errorCopy.title('terminalFailed'), {
+        detail: (e as Error).message,
+      });
       return;
     }
     switch (msg.type) {
@@ -278,7 +280,7 @@ function TerminalSession({
         appCursor.current = msg.appCursor;
         return;
       case 'error':
-        useUiStore.getState().pushError(`terminal page: ${msg.message}`);
+        useUiStore.getState().pushError(errorCopy.title('terminalFailed'), { detail: msg.message });
         return;
     }
   };

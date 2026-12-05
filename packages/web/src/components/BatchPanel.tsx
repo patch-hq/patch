@@ -17,7 +17,7 @@ import { useBatchStore } from '../stores/batchStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import type { BatchCheckInChoice } from '../api/rest.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
-import { failed } from '../lib/errorCopy.js';
+import { errorCopy } from '@patch/wire';
 
 const CHECK_IN_CHOICES: { label: string; choice: BatchCheckInChoice }[] = [
   { label: '15 min', choice: { type: 'time', minutes: 15 } },
@@ -66,7 +66,7 @@ export function BatchPanel(): JSX.Element {
               data-testid={`batch-start-${choice.type === 'time' ? choice.minutes : 'all-done'}`}
               onClick={() =>
                 void start(choice).catch((err: unknown) =>
-                  pushError(failed('starting batch'), undefined, (err as Error).message),
+                  pushError(errorCopy.failed('start batch'), { detail: (err as Error).message }),
                 )
               }
             >
@@ -95,7 +95,7 @@ export function BatchPanel(): JSX.Element {
           data-testid="batch-checkin-now"
           onClick={() =>
             void checkInNow().catch((err: unknown) =>
-              pushError(failed('check-in'), undefined, (err as Error).message),
+              pushError(errorCopy.failed('check-in'), { detail: (err as Error).message }),
             )
           }
         >
@@ -125,7 +125,7 @@ export function BatchPanel(): JSX.Element {
             title="Remove from batch"
             onClick={() =>
               void removeMember(chatId).catch((err: unknown) =>
-                pushError(failed('removing from batch'), undefined, (err as Error).message),
+                pushError(errorCopy.failed('drop from batch'), { detail: (err as Error).message }),
               )
             }
           >

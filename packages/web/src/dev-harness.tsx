@@ -55,6 +55,7 @@ import { VoiceNoteOverlay } from './components/VoiceNoteOverlay.js';
 import { startVoiceNote, cancelVoiceNote } from './lib/voiceController.js';
 import { warmCallSounds } from './lib/callSound.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
+import { HostUpdateStuckBanner } from './components/HostUpdateStuckBanner.js';
 import { OfflineBanner } from './components/OfflineBanner.js';
 import { HostOfflineBanner } from './components/HostOfflineBanner.js';
 import { useChatStore } from './stores/chatStore.js';
@@ -4549,6 +4550,8 @@ function Harness(): JSX.Element {
             testId="sidebar-divider"
           />
         )}
+        {/* Mirrors AppShell; it links, so it sits inside the router. Null until a host's update is stuck. */}
+        <HostUpdateStuckBanner />
         <Routes>
           {/* Mirrors AppShell: `/` is where anything "take me back" points, and
               it resolves to the Manager thread. */}

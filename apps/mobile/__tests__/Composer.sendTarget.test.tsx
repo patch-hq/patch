@@ -21,6 +21,7 @@ vi.mock('../src/api/rest', () => ({
 
 import { Composer } from '../src/components/Composer';
 import { useComposerDraftStore } from '../src/lib/composerDraft';
+import { toastText } from './helpers/errorTitle';
 
 let submitSpy: ReturnType<typeof vi.spyOn>;
 
@@ -96,7 +97,7 @@ describe('Composer — sendTarget', () => {
       findHost(r.root, byLabel('Send message')).props['onPress']();
       await Promise.resolve();
     });
-    expect(useUiStore.getState().errors[0]?.message).toBe('failed to create chat: boom');
+    expect(toastText(useUiStore.getState().errors[0]!)).toBe('Couldn’t create chat: boom');
     expect(submitSpy).not.toHaveBeenCalled();
   });
 });

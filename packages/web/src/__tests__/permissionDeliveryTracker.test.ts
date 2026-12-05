@@ -10,12 +10,10 @@
 // actually given.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { WireEvent } from '@patch/wire';
-import {
-  PermissionDeliveryTracker,
-  UNDELIVERED_MESSAGE,
-  DELIVERED_MESSAGE,
-} from '../lib/permissionDeliveryTracker.js';
+import { errorCopy, type WireEvent } from '@patch/wire';
+
+const UNDELIVERED = errorCopy.title('notDelivered').text;
+import { PermissionDeliveryTracker, DELIVERED_MESSAGE } from '../lib/permissionDeliveryTracker.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 
@@ -149,7 +147,7 @@ describe('PermissionDeliveryTracker', () => {
       t.send({ type: 'chat.permission_response', requestId: 'req-1', approve: true });
 
       vi.advanceTimersByTime(15_000);
-      expect(messages()).not.toContain(UNDELIVERED_MESSAGE);
+      expect(messages()).not.toContain(UNDELIVERED);
     });
 
     it('warns once the response has gone unacked past the threshold', () => {
@@ -157,7 +155,7 @@ describe('PermissionDeliveryTracker', () => {
       t.send({ type: 'chat.permission_response', requestId: 'req-1', approve: true });
 
       vi.advanceTimersByTime(25_000);
-      expect(messages()).toContain(UNDELIVERED_MESSAGE);
+      expect(messages()).toContain(UNDELIVERED);
     });
 
     it('warns only once, however long it stays stuck', () => {
@@ -168,7 +166,7 @@ describe('PermissionDeliveryTracker', () => {
       t.send({ type: 'chat.permission_response', requestId: 'req-1', approve: true });
 
       vi.advanceTimersByTime(5 * 60_000);
-      expect(pushError.mock.calls.filter(([m]) => m === UNDELIVERED_MESSAGE)).toHaveLength(1);
+      expect(pushError.mock.calls.filter(([t]) => t.text === UNDELIVERED)).toHaveLength(1);
       pushError.mockRestore();
     });
 
@@ -178,7 +176,7 @@ describe('PermissionDeliveryTracker', () => {
       usePresenceStore.getState().setConnection('reconnecting');
 
       vi.advanceTimersByTime(25_000);
-      expect(messages()).toContain(UNDELIVERED_MESSAGE);
+      expect(messages()).toContain(UNDELIVERED);
     });
 
     it('the warning offers a retry that re-sends the same response', () => {
@@ -187,7 +185,7 @@ describe('PermissionDeliveryTracker', () => {
       t.send({ type: 'chat.permission_response', requestId: 'req-1', approve: true });
       vi.advanceTimersByTime(25_000);
 
-      const warning = toasts().find((e) => e.message === UNDELIVERED_MESSAGE);
+      const warning = toasts().find((e) => e.message === UNDELIVERED);
       expect(warning?.retry).toBeTypeOf('function');
       const before = send.mock.calls.length;
       warning?.retry?.();
@@ -199,7 +197,7 @@ describe('PermissionDeliveryTracker', () => {
       const t = new PermissionDeliveryTracker({ send: vi.fn(), retryMs: 5_000 });
       t.send({ type: 'chat.permission_response', requestId: 'req-1', approve: true });
       vi.advanceTimersByTime(25_000);
-      expect(messages()).toContain(UNDELIVERED_MESSAGE);
+      expect(messages()).toContain(UNDELIVERED);
 
       t.ack('req-1');
       expect(messages()).toContain(DELIVERED_MESSAGE);
@@ -211,7 +209,7 @@ describe('PermissionDeliveryTracker', () => {
       t.ack('req-1');
 
       expect(messages()).not.toContain(DELIVERED_MESSAGE);
-      expect(messages()).not.toContain(UNDELIVERED_MESSAGE);
+      expect(messages()).not.toContain(UNDELIVERED);
     });
   });
 
@@ -300,7 +298,7 @@ describe('PermissionDeliveryTracker', () => {
       revived.restore();
       vi.advanceTimersByTime(25_000);
 
-      expect(useUiStore.getState().errors.map((e) => e.message)).toContain(UNDELIVERED_MESSAGE);
+      expect(useUiStore.getState().errors.map((e) => e.message)).toContain(UNDELIVERED);
     });
 
     it('drops a stale entry rather than replaying an answer from an hour ago', () => {

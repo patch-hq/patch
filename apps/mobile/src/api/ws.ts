@@ -28,6 +28,7 @@ import {
   hostOfflineSpan,
   restartingVersion,
   type WireEvent,
+  errorCopy,
 } from '@patch/wire';
 import { clearCredential, loadCredential, store as feedStore } from '../lib/credential';
 import { lastCommitTiming, useChatStore } from '../stores/chatStore';
@@ -610,7 +611,7 @@ export class PatchWs {
         // still gets a banner.
         result = decodeCompat(data);
       } catch (err) {
-        useUiStore.getState().pushError(`malformed wire event: ${(err as Error).message}`);
+        console.error('wire decode:', (err as Error).message);
         return;
       }
       if (!result.ok) {
@@ -672,7 +673,7 @@ export class PatchWs {
         this.clearOutage();
         usePresenceStore.getState().setConnection('offline');
         void updateTooOldClient().catch((err: unknown) =>
-          useUiStore.getState().pushError(`update failed: ${(err as Error).message}`),
+          console.error('ws update:', (err as Error).message),
         );
         return;
       }
@@ -692,7 +693,7 @@ export class PatchWs {
         try {
           this.openOnce();
         } catch (err) {
-          useUiStore.getState().pushError(`ws reopen failed: ${(err as Error).message}`);
+          console.error('ws reopen:', (err as Error).message);
         }
         return;
       }
@@ -728,7 +729,7 @@ export class PatchWs {
       this.openOnce();
     } catch (err) {
       // NO FALLBACK: a retry that cannot even open (no credential) says so.
-      useUiStore.getState().pushError(`ws reopen failed: ${(err as Error).message}`);
+      console.error('ws reopen:', (err as Error).message);
     }
   }
 
@@ -766,9 +767,9 @@ export class PatchWs {
     usePresenceStore.getState().setHost('unknown');
     useUiStore
       .getState()
-      .pushError(
-        clear ? `Signed out: ${reason}. Link this device again.` : `Not connected: ${reason}.`,
-      );
+      .pushError(clear ? errorCopy.title('signedOut') : errorCopy.title('notConnected'), {
+        detail: reason,
+      });
   }
 
   /**
@@ -824,7 +825,7 @@ export class PatchWs {
       try {
         this.openOnce();
       } catch (err) {
-        useUiStore.getState().pushError(`ws reopen failed: ${(err as Error).message}`);
+        console.error('ws reopen:', (err as Error).message);
       }
     }, delay);
   }
@@ -886,7 +887,7 @@ export class PatchWs {
     if (event.type === 'auth.expired') {
       // Transient — the credential simply aged out. Surface a non-destructive
       // notice; do NOT wipe the credential or force re-pairing.
-      useUiStore.getState().pushError(`session expired: ${event.reason}`);
+      useUiStore.getState().pushError(errorCopy.title('sessionExpired'), { detail: event.reason });
       return;
     }
     if (event.type === 'host.online') {
@@ -924,7 +925,7 @@ export class PatchWs {
         connected: false,
         accountEmail: null,
       });
-      useUiStore.getState().pushError(`host unauthenticated: ${event.reason}`);
+      useUiStore.getState().pushError(errorCopy.title('notSignedIn'), { detail: event.reason });
       return;
     }
     if (event.type === 'host.account') {
@@ -967,7 +968,7 @@ export class PatchWs {
     if (event.type === 'timers.changed') {
       useTimersStore.getState().apply(event.timers);
       void dismissStoppedTimerNotifications(event.timers).catch((e: Error) =>
-        useUiStore.getState().pushError(`clearing timer notification failed: ${e.message}`),
+        console.error('timer notification:', e.message),
       );
       return;
     }

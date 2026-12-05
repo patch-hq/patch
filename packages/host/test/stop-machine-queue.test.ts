@@ -54,11 +54,60 @@ describe('user stop with turns queued behind it', () => {
     await tick();
     void daemon.sendInput({ chatId, message: 'second', localId: 'u2' });
     await tick();
-    await daemon.stopAllBranches(chatId);
+    await daemon.stopAllBranches(chatId, 'user');
     await tick();
     // The user's own queued turn went on to run after the first was stopped.
     expect(prompts).toHaveLength(2);
-    await daemon.stopAllBranches(chatId);
+    await daemon.stopAllBranches(chatId, 'user');
     await running;
+  });
+});
+
+describe('who stopped the turn', () => {
+  async function stoppedBy(by: 'user' | 'other' | 'message') {
+    const { daemon, folder, events } = setup();
+    const chatId = await daemon.spawnChat({ folder });
+    await tick();
+    const running = daemon.sendInput({ chatId, message: 'first', localId: 'u1' });
+    await tick();
+    await daemon.setGoal(chatId, 'finish the job');
+    await daemon.stopChat(chatId, by);
+    await running;
+    const stopped = events.find((e) => e.type === 'chat.stopped') as
+      | { cause?: string; stoppedBy?: string; reason: string }
+      | undefined;
+    const facts = events
+      .filter((e) => e.type === 'host.chat_facts')
+      .flatMap((e) => (e as { chats: Array<{ chatId: string; lastEnd?: unknown }> }).chats)
+      .filter((c) => c.chatId === chatId)
+      .at(-1);
+    return {
+      stopped,
+      lastEnd: facts?.lastEnd as Record<string, unknown> | null | undefined,
+      goalHeld: daemon.chatState.get(chatId)?.goalProgress?.pausedByStop === true,
+    };
+  }
+
+  it("the surface user's Stop is stopped by the user and holds the goal", async () => {
+    const { stopped, lastEnd, goalHeld } = await stoppedBy('user');
+    expect(stopped).toMatchObject({ cause: 'stopped', stoppedBy: 'user', reason: 'user-stop' });
+    expect(lastEnd).toMatchObject({ cause: 'stopped', stoppedBy: 'user' });
+    expect(goalHeld).toBe(true);
+  });
+
+  it('a stop by something else is stopped by other and leaves the goal live', async () => {
+    const { stopped, lastEnd, goalHeld } = await stoppedBy('other');
+    expect(stopped).toMatchObject({ cause: 'stopped', stoppedBy: 'other' });
+    expect(lastEnd).toMatchObject({ cause: 'stopped', stoppedBy: 'other' });
+    expect(goalHeld).toBe(false);
+  });
+
+  it('a newer message is interrupted, with no stoppedBy, and leaves the goal live', async () => {
+    const { stopped, lastEnd, goalHeld } = await stoppedBy('message');
+    expect(stopped).toMatchObject({ cause: 'interrupted', reason: 'interrupted' });
+    expect(stopped).not.toHaveProperty('stoppedBy');
+    expect(lastEnd).toMatchObject({ cause: 'interrupted' });
+    expect(lastEnd).not.toHaveProperty('stoppedBy');
+    expect(goalHeld).toBe(false);
   });
 });

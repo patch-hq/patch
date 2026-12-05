@@ -84,6 +84,7 @@ vi.mock('../src/lib/voiceNote', () => ({ startVoiceNote: startVoiceNoteSpy }));
 vi.mock('../src/lib/nativeShare', () => ({ initShareIntent: initShareIntentSpy }));
 
 import RootLayout, { PENDING_NAVIGATION_TIMEOUT_MS } from '../app/_layout';
+import { toastText } from './helpers/errorTitle';
 
 beforeEach(() => {
   __resetRouterMock();
@@ -205,7 +206,7 @@ describe('RootLayout — fonts never block first paint', () => {
   it('raises a visible error when the font set fails to load', () => {
     __setFontsError(new Error('network unreachable'));
     renderRN(<RootLayout />);
-    const messages = useUiStore.getState().errors.map((e) => e.message);
+    const messages = useUiStore.getState().errors.map((e) => toastText(e));
     expect(messages).toHaveLength(1);
     expect(messages[0]).toContain('network unreachable');
   });
@@ -327,7 +328,7 @@ describe('RootLayout — cold start (no navigator yet)', () => {
       actSync(() => {
         vi.advanceTimersByTime(PENDING_NAVIGATION_TIMEOUT_MS);
       });
-      const messages = useUiStore.getState().errors.map((e) => e.message);
+      const messages = useUiStore.getState().errors.map((e) => toastText(e));
       expect(messages).toHaveLength(1);
       expect(messages[0]).toContain('/chats/c-lost');
     } finally {

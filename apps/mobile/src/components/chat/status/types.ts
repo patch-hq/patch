@@ -68,7 +68,6 @@ export const ABOUT_ORDER = [
 /** Order of the full-width lines, most urgent first. */
 export const AWARE_ORDER = [
   'permission',
-  'browser-needs',
   'offline',
   'host-offline',
   'signed-out',

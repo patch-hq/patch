@@ -20,6 +20,7 @@ import { useRouter } from 'expo-router';
 import {
   acpBackendStatus,
   backendStatus,
+  describeUpdateStuck,
   isAcpBackendRow,
   endpointIdFor,
   providerDescriptor,
@@ -60,7 +61,10 @@ export function platformLabel(platform: string): string {
 export function hostSubtitle(h: HostPresence, now: number = Date.now()): string {
   if (!h.host) return 'awaiting first report';
   const where = platformLabel(h.host.platform);
-  return `${where} · ${h.online ? 'online' : `seen ${agoLabel(h.lastSeenAt, now)}`}`;
+  const seen = `${where} · ${h.online ? 'online' : `seen ${agoLabel(h.lastSeenAt, now)}`}`;
+  return h.host.updateStuck
+    ? `${seen}\n${describeUpdateStuck(h.host.hostName, h.host.hostVersion, h.host.updateStuck)}`
+    : seen;
 }
 
 // ── Hosts ────────────────────────────────────────────────────────────────────
@@ -265,7 +269,11 @@ function HostIdentity({ host }: { host: HostPresence }): React.ReactElement | nu
       <Row
         title={`${platformLabel(report.platform)} ${report.arch}`}
         titleTestID={`host-${hostId}-platform`}
-        subtitle={`Host ${report.hostVersion}`}
+        subtitle={
+          report.updateStuck
+            ? `Host ${report.hostVersion}\n${describeUpdateStuck(report.hostName, report.hostVersion, report.updateStuck)}`
+            : `Host ${report.hostVersion}`
+        }
         right={
           report.updateAvailable ? (
             <SettingsButton

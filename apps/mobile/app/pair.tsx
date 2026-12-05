@@ -29,7 +29,7 @@ import { bootstrap, teardown } from '../src/lib/bootstrap';
 import { useUiStore } from '../src/stores/uiStore';
 import { saveCredential } from '../src/lib/credential';
 import { getOrCreateDeviceKeypair } from '../src/lib/deviceKey';
-import { parsePairingUri } from '@patch/wire';
+import { parsePairingUri, errorCopy } from '@patch/wire';
 import { clearRoute, getRoute, setRoute } from '../src/config';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../src/lib/theme';
@@ -156,7 +156,9 @@ export default function Pair(): React.ReactElement {
       useUiStore.getState().setDiagnosticsOpen(false);
       useUiStore.getState().closeDiagnosticsBlocking();
       void bootstrap().catch((e: Error) =>
-        useUiStore.getState().pushError(`Connection setup failed: ${e.message}`),
+        useUiStore
+          .getState()
+          .pushError(errorCopy.title('connectionSetupFailed'), { detail: e.message }),
       );
       router.replace('/(tabs)/chats');
     } catch (e) {

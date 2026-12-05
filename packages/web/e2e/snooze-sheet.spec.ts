@@ -226,7 +226,7 @@ test.describe('snooze sheet', () => {
     await page.screenshot({ path: '/tmp/snooze-dial-minutes.png' });
     await input.fill('2020-01-01T09:00');
     await page.getByTestId('snooze-sheet-confirm').click();
-    await expect(page.getByText('snooze: pick a time in the future')).toBeVisible();
+    await expect(page.getByText('Time in the past')).toBeVisible();
     expect(calls).toEqual([]);
     await expect(page.getByTestId('snooze-sheet')).toBeVisible();
   });
@@ -310,11 +310,11 @@ test.describe('snooze sheet', () => {
     await expect(page.getByTestId('chat-row-w2')).toHaveCount(0);
     await expect(page.getByTestId('snoozed-pip')).toHaveCount(0);
 
-    const toast = page.getByTestId('snooze-toast');
+    const toast = page.getByTestId('toast');
     await expect(toast).toContainText('work snoozed until');
     await expect(toast).toContainText('2 chats running in background');
 
-    await page.getByTestId('snooze-toast-undo').click();
+    await page.getByTestId('error-toast-action').click();
     await expect(page.getByTestId('chat-row-w2')).toBeVisible();
     await expect.poll(() => calls.length).toBe(6);
     expect(calls.slice(3).every((c) => c.body['snoozedUntil'] === null)).toBe(true);
@@ -329,7 +329,7 @@ test.describe('snooze sheet', () => {
     await page.getByTestId('action-snooze').click();
     await page.getByTestId('snooze-sheet-preset-30-minutes').click();
     await page.getByTestId('snooze-sheet-confirm').click();
-    const toast = page.getByTestId('snooze-toast');
+    const toast = page.getByTestId('toast');
     await expect(toast).toContainText('Migrate billing snoozed until');
     await expect(toast).toContainText('Running in background');
   });

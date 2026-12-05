@@ -5,12 +5,13 @@
 import type { ChatEventEntry } from '../stores/chatStore';
 import { useUiStore } from '../stores/uiStore';
 import { getWs } from '../api/ws';
+import { type FailedVerb, errorCopy } from '@patch/wire';
 
-function send(what: string, event: Parameters<ReturnType<typeof getWs>['send']>[0]): void {
+function send(what: FailedVerb, event: Parameters<ReturnType<typeof getWs>['send']>[0]): void {
   try {
     getWs().send(event);
   } catch (err) {
-    useUiStore.getState().pushError(`${what} failed: ${(err as Error).message}`);
+    useUiStore.getState().pushError(errorCopy.failed(what), { detail: (err as Error).message });
   }
 }
 
@@ -48,7 +49,7 @@ export function editQueuedMessage(chatId: string, entry: ChatEventEntry, text: s
     return;
   }
   sentEdits.set(localId, text);
-  send('editing the queued message', {
+  send('edit', {
     type: 'chat.edit_queued_request',
     chatId,
     localId,

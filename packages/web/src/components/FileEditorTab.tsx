@@ -33,7 +33,7 @@ import {
   inferLanguage,
 } from './EditorRail.js';
 import { isNoHeadBaseline, relativeToChatFolder } from '../lib/openDiff.js';
-import { isHostAway } from '@patch/wire';
+import { isHostAway, errorCopy } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { DocumentEditor } from './DocumentEditor.js';
 import { DocModeSelect, SuggestionsPanel, CommentsPanel, HistoryPanel } from './DocToolsPanel.js';
@@ -144,9 +144,9 @@ export function FileEditorTab({
       onError={(msg) =>
         msg === 'host_offline' || isHostAway(useChatStore.getState().chats[chatId]?.chatStatus)
           ? undefined
-          : pushError(`files: ${msg}`)
+          : pushError(errorCopy.title('loadFilesFailed'), { detail: msg })
       }
-      onNotice={(msg) => pushNotice(msg)}
+      onNotice={(title, detail) => pushNotice(title, undefined, detail)}
       onSave={(p, content) => onSendEvent({ type: 'file.write', chatId, path: p, content })}
     />
   );
@@ -174,7 +174,7 @@ function PlainFileEditor({
   tabId: string;
   focused: boolean;
   onError: (msg: string) => void;
-  onNotice: (msg: string) => void;
+  onNotice: (title: string, detail?: string) => void;
   onSave: (path: string, content: string) => void;
 }): JSX.Element {
   const previewKind = isPreviewableBinary(name);
@@ -253,7 +253,7 @@ function PlainFileEditor({
     if (!docView.importWarnings || docView.importWarnings.length === 0) return;
     if (notifiedImportWarningsFor.current === path) return;
     notifiedImportWarningsFor.current = path;
-    onNotice(`Converted from Word — could not carry over: ${docView.importWarnings.join(' ')}`);
+    onNotice('Converted from Word', `Not carried over: ${docView.importWarnings.join(' ')}`);
   }, [docView, path, onNotice]);
 
   // Document editor (spec/14 § Document editor, step 3 of 3): Download/Save
@@ -274,7 +274,7 @@ function PlainFileEditor({
       a.click();
       URL.revokeObjectURL(url);
       if (warnings.length > 0) {
-        onNotice(`Exported with warnings: ${warnings.join(' ')}`);
+        onNotice('Exported with warnings', warnings.join(' '));
       }
     } catch (err) {
       onError((err as Error).message);

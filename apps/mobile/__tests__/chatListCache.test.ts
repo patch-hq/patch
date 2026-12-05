@@ -13,6 +13,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { ChatListRow } from '../src/stores/types';
 
+const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
 function row(chatId: string, over: Partial<ChatListRow> = {}): ChatListRow {
   return {
     chatId,
@@ -62,9 +64,7 @@ describe('chatListCache', () => {
     useUiStore.setState({ errors: [] });
 
     expect(loadCachedChatList()).toEqual([]);
-    expect(useUiStore.getState().errors.map((e) => e.message)[0]).toContain(
-      'chat list cache unreadable',
-    );
+    expect(logged).toHaveBeenCalledWith('chat list cache:', expect.any(String));
     // Dropped, so a later read is a clean miss rather than a repeat error.
     expect(store().getString(CHAT_LIST_KEY)).toBeUndefined();
   });
@@ -77,7 +77,10 @@ describe('chatListCache', () => {
     useUiStore.setState({ errors: [] });
 
     expect(loadCachedChatList()).toEqual([]);
-    expect(useUiStore.getState().errors.map((e) => e.message)[0]).toContain('not an array');
+    expect(logged).toHaveBeenCalledWith(
+      'chat list cache:',
+      expect.stringContaining('not an array'),
+    );
   });
 
   // Deactivating a surface must not leave the previous account's chat titles on

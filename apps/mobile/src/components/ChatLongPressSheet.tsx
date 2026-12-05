@@ -34,7 +34,7 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import { create } from 'zustand';
-import { isReservedSpecialThread } from '@patch/wire';
+import { isReservedSpecialThread, errorCopy } from '@patch/wire';
 import type { ChatRow as ChatRowT } from '../stores/types';
 import { isHidden, isSnoozed } from '../stores/types';
 import { useChatStore } from '../stores/chatStore';
@@ -93,7 +93,7 @@ export function renameChatRow(chatId: string, raw: string): void {
   useChatStore.getState().setName(chatId, next);
   void api.renameChat(chatId, next).catch((e: Error) => {
     useChatStore.getState().setName(chatId, previous);
-    useUiStore.getState().pushError(`rename failed: ${e.message}`);
+    useUiStore.getState().pushError(errorCopy.failed('rename'), { detail: e.message });
   });
 }
 
@@ -169,7 +169,11 @@ export function toggleArchive(row: ChatRowT): void {
   useChatStore.getState().setArchived(row.chatId, archived);
   void api.archiveChat(row.chatId, archived).catch((e: Error) => {
     useChatStore.getState().setArchived(row.chatId, !archived);
-    useUiStore.getState().pushError(`${archived ? 'archive' : 'unarchive'} failed: ${e.message}`);
+    useUiStore
+      .getState()
+      .pushError(archived ? errorCopy.failed('archive') : errorCopy.failed('unarchive'), {
+        detail: e.message,
+      });
   });
 }
 
@@ -181,7 +185,9 @@ export function togglePin(row: ChatRowT): void {
     // Back to what it was, pin time included: a refused unpin must not turn
     // into a fresh pin that jumps to the top of Pinned.
     useChatStore.getState().setPinned(row.chatId, row.pinned, row.pinnedAt);
-    useUiStore.getState().pushError(`${pinned ? 'pin' : 'unpin'} failed: ${e.message}`);
+    useUiStore.getState().pushError(pinned ? errorCopy.failed('pin') : errorCopy.failed('unpin'), {
+      detail: e.message,
+    });
   });
 }
 
@@ -194,7 +200,7 @@ export function deleteChatRow(row: ChatRowT): void {
   const held = useChatStore.getState().removeChat(row.chatId);
   void api.deleteChat(row.chatId).catch((e: Error) => {
     if (held) useChatStore.getState().restoreChat(held);
-    useUiStore.getState().pushError(`delete failed: ${e.message}`);
+    useUiStore.getState().pushError(errorCopy.failed('delete'), { detail: e.message });
   });
 }
 
@@ -208,7 +214,7 @@ export function unsnoozeChat(chatId: string): void {
   useChatStore.getState().setSnoozed(chatId, null);
   void api.snoozeChat(chatId, null).catch((e: Error) => {
     useChatStore.getState().setSnoozed(chatId, previous);
-    useUiStore.getState().pushError(`unsnooze failed: ${e.message}`);
+    useUiStore.getState().pushError(errorCopy.failed('unsnooze'), { detail: e.message });
   });
 }
 
@@ -222,7 +228,7 @@ export function showHiddenChat(chatId: string): void {
   useChatStore.getState().setHidden(chatId, false);
   void api.hideChat(chatId, false).catch((e: Error) => {
     useChatStore.getState().setHidden(chatId, true);
-    useUiStore.getState().pushError(`show failed: ${e.message}`);
+    useUiStore.getState().pushError(errorCopy.failed('show'), { detail: e.message });
   });
 }
 
@@ -235,7 +241,7 @@ export function hideChat(chatId: string): void {
   useChatStore.getState().setHidden(chatId, true);
   void api.hideChat(chatId, true).catch((e: Error) => {
     useChatStore.getState().setHidden(chatId, false);
-    useUiStore.getState().pushError(`hide failed: ${e.message}`);
+    useUiStore.getState().pushError(errorCopy.failed('hide'), { detail: e.message });
   });
 }
 

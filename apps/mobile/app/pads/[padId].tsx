@@ -32,6 +32,7 @@ import { useGoBack } from '../../src/lib/goBack';
 import { QuickMessageBox } from '../../src/components/QuickMessageBox';
 import { padBadge, padLinkTarget } from '../../src/lib/pads';
 import { space, textMin, typography, useTheme } from '../../src/lib/theme';
+import { errorCopy } from '@patch/wire';
 
 export const PAD_POLL_MS = 5000;
 
@@ -75,7 +76,7 @@ export default function PadScreen(): React.ReactElement {
     try {
       setPad(await api.patchPad(padId, { name: trimmed }));
     } catch (e) {
-      useUiStore.getState().pushError(`rename failed: ${(e as Error).message}`);
+      useUiStore.getState().pushError(errorCopy.failed('rename'), { detail: (e as Error).message });
     }
   };
 
@@ -89,7 +90,7 @@ export default function PadScreen(): React.ReactElement {
           api
             .deletePad(padId)
             .then(goBack, (e: Error) =>
-              useUiStore.getState().pushError(`delete failed: ${e.message}`),
+              useUiStore.getState().pushError(errorCopy.failed('delete'), { detail: e.message }),
             );
         },
       },
@@ -215,10 +216,12 @@ export default function PadScreen(): React.ReactElement {
           onOpenWindow={(e) => {
             try {
               void Linking.openURL(padLinkTarget(e.nativeEvent.targetUrl)).catch((err: Error) =>
-                useUiStore.getState().pushError(`link failed: ${err.message}`),
+                useUiStore.getState().pushError(errorCopy.failed('share'), { detail: err.message }),
               );
             } catch (err) {
-              useUiStore.getState().pushError(`link failed: ${(err as Error).message}`);
+              useUiStore
+                .getState()
+                .pushError(errorCopy.failed('share'), { detail: (err as Error).message });
             }
           }}
           onError={(e) => setFrameError(e.nativeEvent.description)}

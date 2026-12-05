@@ -31,7 +31,11 @@ describe('sendFileEditorEvent', () => {
   describe('file.write', () => {
     const save = { type: 'file.write', chatId: 'c-off', path: 'a.md', content: 'x' } as const;
     const noticeText = (): string[] =>
-      useUiStore.getState().errors.map((n: { message: string }) => n.message);
+      useUiStore
+        .getState()
+        .errors.map((n: { message: string; detail: string | null }) =>
+          [n.message, n.detail].filter(Boolean).join(' · '),
+        );
 
     beforeEach(() => {
       useUiStore.setState({ errors: [] });
@@ -47,7 +51,7 @@ describe('sendFileEditorEvent', () => {
       const send = vi.fn();
       sendFileEditorEvent({ send } as unknown as PatchWs, 'c-off', save);
       expect(send).toHaveBeenCalledWith(save);
-      expect(noticeText()).toEqual(['Saved a.md']);
+      expect(noticeText()).toEqual(['Saved · a.md']);
     });
 
     it('sends it and says it will save on reconnect when the chat host is offline', () => {
@@ -57,7 +61,7 @@ describe('sendFileEditorEvent', () => {
       const send = vi.fn();
       sendFileEditorEvent({ send } as unknown as PatchWs, 'c-off', save);
       expect(send).toHaveBeenCalledWith(save);
-      expect(noticeText()).toEqual(['Host offline — a.md will save when it reconnects']);
+      expect(noticeText()).toEqual(['Will save when the host is back · a.md']);
     });
   });
 });

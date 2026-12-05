@@ -2,6 +2,7 @@
 // schema errors here so the user sees something rather than a silent skip.
 
 import { create } from 'zustand';
+import { errorDetailLine, type ErrorTitle } from '@patch/wire';
 import { store } from '../lib/credential';
 import type { ChatStateFilter } from '../lib/stateFilter';
 import {
@@ -39,21 +40,34 @@ function loadStateFilter(): ChatStateFilter {
   return STATE_FILTERS.includes(raw as ChatStateFilter) ? (raw as ChatStateFilter) : 'all';
 }
 
+/** What can ride with an error title: the raw message, or a named next step. */
+export interface PushErrorOptions {
+  /** The original code or message, one line; the full text is the hover/long-press title. */
+  detail?: string | undefined;
+  /** A named next step (e.g. Settings). */
+  action?: { label: string; run: () => void } | undefined;
+}
+
 export interface UiError {
   id: number;
+  /** The toast's bold title: a few words. */
   message: string;
   at: number;
   /**
-   * A snooze confirmation (spec/15 § Snooze sheet): drawn dark with a clock, the
-   * message in bold, an optional second line and Undo. Absent on every error.
+   * `error` stays until dismissed; `info` and `ok` leave by themselves after
+   * `TOAST_TTL_MS`. `ok` has no × (spec/15 § Toasts).
    */
-  snooze?: { subline: string | null; undo: () => void };
-  /**
-   * A calm invitation to set something up (spec/07 § Readiness): the message
-   * and a named control that opens the fix. Drawn neutral, not as an error.
-   */
-  invitation?: { action: { label: string; run: () => void } | null };
+  level: 'error' | 'info' | 'ok';
+  /** One line under the title. */
+  detail?: string;
+  /** A single named action: Undo after a snooze, the fix for a missing setup. */
+  action?: { label: string; run: () => void };
 }
+
+/** How long an info or ok toast stays up. Errors stay until dismissed. */
+export const TOAST_TTL_MS = 4000;
+/** Toasts shown at once; older ones wait behind. */
+export const TOAST_STACK_MAX = 3;
 
 interface UiState {
   errors: UiError[];
@@ -94,10 +108,15 @@ interface UiState {
   taskAddChatId: string | null;
   setTaskAddChatId(chatId: string | null): void;
   setCodexSignInHost(hostId: string | null): void;
-  pushError(msg: string): void;
-  /** A missing-setup invitation with its one-step fix. */
-  pushInvitation(msg: string, action?: { label: string; run: () => void }): void;
-  /** The toast after a snooze: bold title, an optional second line, and Undo. */
+  /** An error toast: a title and an optional detail line. Stays until dismissed. */
+  pushError(title: ErrorTitle, opts?: PushErrorOptions): void;
+  /** A neutral, auto-dismissing toast. */
+  pushNotice(msg: string, detail?: string): void;
+  /** A done-and-fine toast: auto-dismissing, no ×. */
+  pushOk(msg: string, detail?: string): void;
+  /** A missing-setup notice with its one-step fix. */
+  pushInvitation(msg: string, action?: { label: string; run: () => void }, detail?: string): void;
+  /** The toast after a snooze: a title, an optional second line, and Undo. */
   pushSnoozeToast(title: string, subline: string | null, undo: () => void): void;
   dismissError(id: number): void;
   setDiagnosticsOpen(v: boolean): void;
@@ -138,30 +157,76 @@ export const useUiStore = create<UiState>((set, get) => ({
     store().set(GROUPING_KEY, v);
     set({ grouping: v });
   },
-  pushError(msg) {
-    // The same message again (a flapping reconnect) is one toast, not a stack
-    // of them; a fresh `at` restarts that toast's dismiss timer. Mirrors web.
-    if (get().errors.some((e) => e.message === msg)) {
-      set({ errors: get().errors.map((e) => (e.message === msg ? { ...e, at: Date.now() } : e)) });
+  pushError(errorTitle, opts) {
+    const msg = errorTitle.text;
+    const detail = errorDetailLine(opts?.detail);
+    // The same error again (a flapping reconnect) is one toast, not a stack of them.
+    if (
+      get().errors.some(
+        (e) => e.level === 'error' && e.message === msg && (e.detail ?? null) === detail,
+      )
+    ) {
       return;
     }
-    const id = ++_id;
-    set({ errors: [...get().errors, { id, message: msg, at: Date.now() }] });
-  },
-  pushInvitation(msg, action) {
-    if (get().errors.some((e) => e.message === msg)) return;
-    const id = ++_id;
     set({
       errors: [
         ...get().errors,
-        { id, message: msg, at: Date.now(), invitation: { action: action ?? null } },
+        {
+          id: ++_id,
+          message: msg,
+          at: Date.now(),
+          level: 'error',
+          ...(detail ? { detail } : {}),
+          ...(opts?.action ? { action: opts.action } : {}),
+        },
+      ],
+    });
+  },
+  pushNotice(msg, detail) {
+    set({
+      errors: [
+        ...get().errors,
+        { id: ++_id, message: msg, at: Date.now(), level: 'info', ...(detail ? { detail } : {}) },
+      ],
+    });
+  },
+  pushOk(msg, detail) {
+    set({
+      errors: [
+        ...get().errors,
+        { id: ++_id, message: msg, at: Date.now(), level: 'ok', ...(detail ? { detail } : {}) },
+      ],
+    });
+  },
+  pushInvitation(msg, action, detail) {
+    if (get().errors.some((e) => e.level === 'info' && e.message === msg)) return;
+    set({
+      errors: [
+        ...get().errors,
+        {
+          id: ++_id,
+          message: msg,
+          at: Date.now(),
+          level: 'info',
+          ...(detail ? { detail } : {}),
+          ...(action ? { action } : {}),
+        },
       ],
     });
   },
   pushSnoozeToast(title, subline, undo) {
-    const id = ++_id;
     set({
-      errors: [...get().errors, { id, message: title, at: Date.now(), snooze: { subline, undo } }],
+      errors: [
+        ...get().errors,
+        {
+          id: ++_id,
+          message: title,
+          at: Date.now(),
+          level: 'info',
+          ...(subline ? { detail: subline } : {}),
+          action: { label: 'Undo', run: undo },
+        },
+      ],
     });
   },
   dismissError(id) {

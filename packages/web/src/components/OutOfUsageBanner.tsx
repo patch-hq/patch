@@ -27,6 +27,7 @@ import {
   harnessForModel,
   accountServesModel,
   providerLabelForModel,
+  errorCopy,
 } from '@patch/wire';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
@@ -85,12 +86,13 @@ export function OutOfUsageBanner({
     if (chatId === undefined) return;
     const target = getModelCatalog().models.find((m) => harnessForModel(m.id) === providerId);
     if (!target) {
-      pushError(`No ${providerId} model is available on this host to switch to`);
+      pushError(errorCopy.title('noModelAvailable'), { detail: providerId });
       return;
     }
     draftLinkedChat(chatId, target.id).then(
       (path) => navigate(path),
-      (err: unknown) => pushError(`Could not start a linked chat: ${linkedChatError(err)}`),
+      (err: unknown) =>
+        pushError(errorCopy.title('linkedChatFailed'), { detail: linkedChatError(err) }),
     );
   };
   const soonestAt = outage?.soonest?.resetsAt;

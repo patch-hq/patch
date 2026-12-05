@@ -28,9 +28,10 @@ import type { JSX } from 'react';
 import { useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import { PaneArea } from '../components/PaneArea.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { BACK_FORWARD_BLOCKED } from '../lib/navigationOpen.js';
+import { BACK_FORWARD_BLOCKED_DETAIL } from '../lib/navigationOpen.js';
 import { useUiStore } from '../stores/uiStore.js';
 import type { PatchWs } from '../api/ws.js';
+import { errorCopy } from '@patch/wire';
 
 export function ChatPaneRoute({ ws }: { ws: PatchWs | null }): JSX.Element {
   const { chatId = '' } = useParams<{ chatId: string }>();
@@ -54,7 +55,10 @@ export function ChatPaneRoute({ ws }: { ws: PatchWs | null }): JSX.Element {
       ...(seq !== undefined ? { seq } : {}),
       ...(isPop ? { replaceOnly: true } : {}),
     });
-    if (!shown) useUiStore.getState().pushError(BACK_FORWARD_BLOCKED);
+    if (!shown)
+      useUiStore
+        .getState()
+        .pushError(errorCopy.title('backForwardBlocked'), { detail: BACK_FORWARD_BLOCKED_DETAIL });
     if (seqParam !== null) {
       setSearchParams(
         (prev) => {

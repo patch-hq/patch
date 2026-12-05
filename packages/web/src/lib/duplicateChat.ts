@@ -6,6 +6,7 @@ import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import type { ChatRow } from '../stores/types.js';
+import { errorCopy } from '@patch/wire';
 
 export async function duplicateChat(row: ChatRow): Promise<void> {
   try {
@@ -23,6 +24,6 @@ export async function duplicateChat(row: ChatRow): Promise<void> {
     useLayoutStore.getState().showChat(res.chatId, { newGroup: true });
   } catch (err) {
     const detail = err instanceof ApiError ? err.message : (err as Error).message;
-    useUiStore.getState().pushError('Could not duplicate the chat', undefined, detail);
+    useUiStore.getState().pushError(errorCopy.title('chatNotDuplicated'), { detail: detail });
   }
 }

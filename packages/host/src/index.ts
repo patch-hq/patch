@@ -245,6 +245,7 @@ import {
   runWatchdog,
   takeUpdateFailure,
 } from './updateProbation.js';
+import { UpdateStuckTracker, installErrorText } from './updateStuck.js';
 import { countUpdateAttempt, recordShutdown, recordStart, signalContext } from './runDiag.js';
 import {
   waitForCallsToEnd,
@@ -1323,6 +1324,10 @@ async function startHost(
   let updateRefused: string | undefined;
   // An update is ready and waiting for the last open call to end.
   let updateWaitingForCalls = false;
+  // The build the server has published for this host, once a check has seen one.
+  let latestVersion: string | undefined;
+  // A hold or a failing install that has gone on long enough to tell the user.
+  const updateStuck = new UpdateStuckTracker({ onChange: () => emit(describeHost()) });
 
   // See `createUpdateGate` — joins every caller (the `host.update` wire event
   // and `patch hosts update`'s local control command) onto one in-flight
@@ -1361,6 +1366,8 @@ async function startHost(
       logger,
       onWaiting: (waiting) => {
         updateWaitingForCalls = waiting;
+        if (waiting) updateStuck.begin('call');
+        else updateStuck.end('call');
         emit(describeHost());
       },
     }).finally(() => {
@@ -1463,6 +1470,13 @@ async function startHost(
     const result = await applyUpdateOnceRaw();
     const refused =
       !result.applied && !result.deferred ? describeUpdateRefusal(result.message) : undefined;
+    // A failed install is a stuck update once it has gone on a while; a refusal with
+    // nothing newer to install (or a build not yet published) is not.
+    if (refused !== undefined && updateAvailable) {
+      updateStuck.begin('install', installErrorText(result.message));
+    } else {
+      updateStuck.end('install');
+    }
     if (refused !== updateRefused) {
       updateRefused = refused;
       emit(describeHost());
@@ -1688,6 +1702,7 @@ async function startHost(
       updatePending,
       updateRefused,
       updateWaitingForCalls,
+      updateStuck: updateStuck.current(latestVersion),
       permissionModeDefault: daemon.permissionModeDefault(),
       permissionOverrides: daemon.permissionOverrideCount(),
       ...(defaultModel !== undefined ? { defaultModel } : {}),
@@ -4599,7 +4614,7 @@ async function startHost(
           return;
         }
         daemon
-          .stopChat(event.targetChatId)
+          .stopChat(event.targetChatId, 'other')
           .then(() => answer())
           .catch((err: unknown) =>
             answer({
@@ -6535,6 +6550,12 @@ async function startHost(
       currentVersion: VERSION,
       target: BUILD_TARGET,
     });
+    const publishedBefore = latestVersion;
+    latestVersion = check.available ? (check.version ?? undefined) : undefined;
+    // A newer build published while the update is stuck changes what the report says.
+    if (publishedBefore !== latestVersion && updateStuck.current(latestVersion)) {
+      emit(describeHost());
+    }
     if (check.available !== updateAvailable) {
       updateAvailable = check.available;
       logger.info(
@@ -9037,8 +9058,8 @@ export async function handleServerEvent(
         // which ends every branch's turn. Only where the provider declares
         // interrupt (spec/02 § Provider adapters).
         if (daemon.refuseUnlessCapable(event.chatId, 'interrupt')) return;
-        if (event.branchId !== undefined) daemon.stopBranch(event.chatId, event.branchId);
-        else await daemon.stopAllBranches(event.chatId);
+        if (event.branchId !== undefined) daemon.stopBranch(event.chatId, event.branchId, 'user');
+        else await daemon.stopAllBranches(event.chatId, 'user');
         return;
       }
       case 'chat.continue_request': {

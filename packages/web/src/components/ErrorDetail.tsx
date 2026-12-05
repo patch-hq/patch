@@ -1,5 +1,5 @@
 // The disclosure that keeps a humanised failure's original code + message
-// (`lib/errorCopy.ts`). Collapsed by default so the sentence above it is what
+// (`@patch/wire` error-copy). Collapsed by default so the sentence above it is what
 // is read; open, it shows exactly what the server or host said.
 
 import type { JSX } from 'react';

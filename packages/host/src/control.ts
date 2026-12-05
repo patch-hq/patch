@@ -1409,7 +1409,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     if (opts.daemon.refuseUnlessCapable(state.chatId, 'interrupt')) {
       return reply.code(409).send(INTERRUPT_UNSUPPORTED);
     }
-    await opts.daemon.stopChat(state.chatId);
+    await opts.daemon.stopChat(state.chatId, 'other');
     return { ok: true };
   });
 
@@ -1647,7 +1647,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       if (opts.daemon.refuseUnlessCapable(parsed.data.chatId, 'interrupt')) {
         return reply.code(409).send(INTERRUPT_UNSUPPORTED);
       }
-      await opts.daemon.stopChat(parsed.data.chatId);
+      await opts.daemon.stopChat(parsed.data.chatId, 'other');
       return { ok: true };
     } catch (err) {
       if (err instanceof ChatNotFoundError) {
@@ -3741,7 +3741,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       if (opts.daemon!.refuseUnlessCapable(params.data.id, 'interrupt')) {
         return reply.code(409).send(INTERRUPT_UNSUPPORTED);
       }
-      await opts.daemon!.stopChat(params.data.id);
+      await opts.daemon!.stopChat(params.data.id, 'other');
       if (opts.emitWire && callerChatId) {
         opts.emitWire({
           type: 'patch.stop',

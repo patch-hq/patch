@@ -14,6 +14,7 @@ import { patchShared } from './sharedWrite';
 import { writePreferences } from './PreferenceSections';
 import { useUiStore } from '../../stores/uiStore';
 import type { SettingsResponse } from '../../api/rest';
+import { errorCopy } from '@patch/wire';
 
 const LEVELS = ['all', 'urgent', 'off'] as const satisfies readonly NotificationLevel[];
 const LEVEL_LABELS: Record<NotificationLevel, string> = {
@@ -41,7 +42,7 @@ export function NotificationsPage(): React.ReactElement {
   const readPermission = useCallback(() => {
     Notifications.getPermissionsAsync().then(
       (p) => setGranted(p.granted),
-      (e: Error) => pushError(`notification permission: ${e.message}`),
+      (e: Error) => pushError(errorCopy.title('pushFailed'), { detail: e.message }),
     );
   }, [pushError]);
 

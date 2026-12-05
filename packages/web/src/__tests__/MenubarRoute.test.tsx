@@ -471,7 +471,7 @@ describe('MenubarRoute', () => {
     renderMenubar();
     fireEvent.change(screen.getByTestId('menubar-input'), { target: { value: 'hello' } });
     fireEvent.click(screen.getByTestId('menubar-send'));
-    expect(useUiStore.getState().errors[0]?.message).toBe('not connected to the server');
+    expect(useUiStore.getState().errors[0]?.message).toBe('Not connected');
   });
 
   it('pushes an error toast when ws.send throws', () => {

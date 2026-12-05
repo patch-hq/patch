@@ -67,6 +67,7 @@ vi.mock('../src/api/ws', () => ({
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn() }));
 
 import { __setLocalSearchParams } from './stubs/expo-router';
+import { toastText } from './helpers/errorTitle';
 
 let ChatDetailScreen: React.ComponentType;
 let submitSpy: ReturnType<typeof vi.spyOn>;
@@ -249,9 +250,7 @@ describe('a failed upload', () => {
     expect(userBubbles(r)).toHaveLength(1);
     expect(statusText(r)).toBe('Not uploaded');
     expect(
-      useUiStore
-        .getState()
-        .errors.some((e) => e.message === 'attachment upload failed: server 500'),
+      useUiStore.getState().errors.some((e) => toastText(e) === 'Upload failed: server 500'),
     ).toBe(true);
     expect(submitSpy).not.toHaveBeenCalled();
 

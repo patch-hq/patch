@@ -18,8 +18,7 @@ import { AlarmClock, Pencil, X } from 'lucide-react';
 import { api } from '../api/rest.js';
 import { useUiStore } from '../stores/uiStore.js';
 import type { ChatRow } from '../stores/types.js';
-import { failed } from '../lib/errorCopy.js';
-import { creditPause, creditPauseText } from '@patch/wire';
+import { creditPause, creditPauseText, errorCopy } from '@patch/wire';
 import { WakeEditModal } from './WakeEditModal.js';
 
 /**
@@ -86,11 +85,9 @@ export function WakeBar({ row }: { row: ChatRow }): JSX.Element | null {
 
   function dismiss(): void {
     void api.setLoop(row.chatId, null).catch((err) => {
-      pushError(
-        failed(isLoop ? 'stopping loop' : 'dismissing wake'),
-        undefined,
-        (err as Error).message,
-      );
+      pushError(errorCopy.failed(isLoop ? 'stop loop' : 'dismiss wake'), {
+        detail: (err as Error).message,
+      });
     });
   }
 

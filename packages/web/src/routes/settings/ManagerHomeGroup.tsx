@@ -12,9 +12,9 @@ import { api, ApiError } from '../../api/rest.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { failed } from '../../lib/errorCopy.js';
 import { hostLabel, sortHosts } from './hostScope.js';
 import { Group, Row } from './ui.js';
+import { errorCopy } from '@patch/wire';
 
 export const MANAGER_HOME_QUERY = ['manager-home'] as const;
 
@@ -54,7 +54,7 @@ export function ManagerHomeGroup(): JSX.Element {
       const { message } = await api.managerHomeDraft(hostId);
       setPending({ hostId, message });
     } catch (e) {
-      pushError(failed('preparing the move'), undefined, serverSays(e));
+      pushError(errorCopy.failed('move'), { detail: serverSays(e) });
     } finally {
       setBusy(false);
     }
@@ -68,7 +68,7 @@ export function ManagerHomeGroup(): JSX.Element {
       setPending(null);
       await queryClient.invalidateQueries({ queryKey: MANAGER_HOME_QUERY });
     } catch (e) {
-      pushError(failed('moving the Manager'), undefined, serverSays(e));
+      pushError(errorCopy.failed('move Manager'), { detail: serverSays(e) });
     } finally {
       setBusy(false);
     }

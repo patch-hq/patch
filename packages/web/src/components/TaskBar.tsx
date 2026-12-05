@@ -21,7 +21,7 @@ import { useTaskDraftStore } from '../stores/taskDraftStore.js';
 import { api } from '../api/rest.js';
 import { InlineEditText } from './InlineEditText.js';
 import type { ChatRow } from '../stores/types.js';
-import { failed } from '../lib/errorCopy.js';
+import { errorCopy } from '@patch/wire';
 
 /** pending → in progress → done → pending, so one control covers the lifecycle. */
 const NEXT_STATUS: Record<TodoItem['status'], TodoItem['status']> = {
@@ -67,7 +67,7 @@ export function TaskBar({ row }: { row: ChatRow }): JSX.Element | null {
       await api.setTodos(row.chatId, next);
     } catch (err) {
       setTodos(row.chatId, prev);
-      pushError(failed('updating tasks'), undefined, (err as Error).message);
+      pushError(errorCopy.failed('update tasks'), { detail: (err as Error).message });
     }
   }
 

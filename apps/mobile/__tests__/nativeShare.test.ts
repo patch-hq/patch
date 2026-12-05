@@ -8,6 +8,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Platform, NativeModules } from 'react-native';
 import { useShareStore } from '../src/stores/shareStore';
 import { useUiStore } from '../src/stores/uiStore';
+import { toastText } from './helpers/errorTitle';
 
 beforeEach(() => {
   Platform.OS = 'test';
@@ -133,8 +134,8 @@ describe('nativeShare — Android, module present', () => {
         ],
       });
     });
-    expect(useUiStore.getState().errors.map((e) => e.message)).toContain(
-      'share: c.mov: permission denied',
+    expect(useUiStore.getState().errors.map((e) => toastText(e))).toContain(
+      'Share failed: c.mov: permission denied',
     );
   });
 
@@ -146,8 +147,8 @@ describe('nativeShare — Android, module present', () => {
     const { initShareIntent } = await import('../src/lib/nativeShare');
     initShareIntent();
     await vi.waitFor(() => {
-      expect(useUiStore.getState().errors.map((e) => e.message)).toContain(
-        'share: share_read_failed',
+      expect(useUiStore.getState().errors.map((e) => toastText(e))).toContain(
+        'Share failed: share_read_failed',
       );
     });
     expect(useShareStore.getState().pending).toBeNull();

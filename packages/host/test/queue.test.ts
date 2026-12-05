@@ -139,7 +139,7 @@ describe('message queueing (spec/04)', () => {
     void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
     const mark = events.length;
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
     await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
 
     const settled = asServerSees(events, mark).filter(
@@ -171,7 +171,7 @@ describe('message queueing (spec/04)', () => {
 
       void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
       await tick();
-      const stopping = daemon.stopChat(chatId);
+      const stopping = daemon.stopChat(chatId, 'user');
       if (awaitStop) await stopping;
       void daemon.sendInput({ chatId, message: 'two', localId: 'L2' });
       void daemon.sendInput({ chatId, message: 'three', localId: 'L3' });
@@ -198,7 +198,7 @@ describe('message queueing (spec/04)', () => {
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
 
     const mark = events.length;
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
 
     const idle = asServerSees(events, mark).filter(
       (e) => e.type === 'chat.state' && (e as { activity: string }).activity === 'idle',
@@ -214,7 +214,7 @@ describe('message queueing (spec/04)', () => {
 
     void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
     await tick();
 
     expect(events.filter((e) => e.type === 'chat.stopped')).toHaveLength(1);
@@ -231,7 +231,7 @@ describe('message queueing (spec/04)', () => {
 
     void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
     await tick();
 
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
@@ -302,7 +302,7 @@ describe('a stop keeps the queue (spec/04 ## Message queueing)', () => {
     await waitFor(() => events.filter((e) => e.type === 'host.queue_input').length === 2);
     expect(g.prompts).toEqual(['one']);
 
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
 
     // The stop did not take the queue with it: 'two' starts on its own.
     await waitFor(() => g.prompts.length === 2);
@@ -328,7 +328,7 @@ describe('a stop keeps the queue (spec/04 ## Message queueing)', () => {
     void daemon.sendInput({ chatId, message: 'two', localId: 'L2' }); // queued
     await waitFor(() => events.some((e) => e.type === 'host.queue_input'));
 
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
     // 'two' is now the running turn; queue a third behind it.
     await waitFor(() => g.prompts.length === 2);
     void daemon.sendInput({ chatId, message: 'three', localId: 'L3' });
@@ -354,9 +354,9 @@ describe('a stop keeps the queue (spec/04 ## Message queueing)', () => {
     void daemon.sendInput({ chatId, message: 'three', localId: 'L3' });
     await waitFor(() => events.filter((e) => e.type === 'host.queue_input').length === 2);
 
-    await daemon.stopChat(chatId); // kills 'one'
+    await daemon.stopChat(chatId, 'user'); // kills 'one'
     await waitFor(() => g.prompts.length === 2);
-    await daemon.stopChat(chatId); // kills 'two' — mid-drain
+    await daemon.stopChat(chatId, 'user'); // kills 'two' — mid-drain
     await waitFor(() => g.prompts.length === 3); // 'three' still ran
 
     g.releaseNext(); // aborted 'one' gate
@@ -413,7 +413,7 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
     await waitFor(() => events.some((e) => e.type === 'host.queue_input'));
 
     // Must RESOLVE — it hung here, which is why Stop read as doing nothing.
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
 
     expect(events.filter((e) => e.type === 'chat.stopped')).toHaveLength(1);
     expect(responses(events).map((r) => r.decision)).toEqual(['deny']);
@@ -433,7 +433,7 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
     void daemon.sendInput({ chatId, message: 'never mind', localId: 'L2' });
     await waitFor(() => events.some((e) => e.type === 'host.queue_input'));
 
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
 
     expect(responses(events).map((r) => r.decision)).toEqual(['deny']);
     await waitFor(() => assistantText(events).includes('[mock] echo: never mind'));
@@ -446,7 +446,7 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
     const chatId = await daemon.spawnChat({ folder, prompt: '[[bash-permission]]' });
     await waitFor(() => events.some((e) => e.type === 'chat.permission_request'));
 
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
     await waitFor(() => events.some((e) => e.type === 'chat.tool_result'));
 
     const result = events.find((e) => e.type === 'chat.tool_result') as { result: unknown };
@@ -458,7 +458,7 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
     const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
     await waitFor(() => events.some((e) => e.type === 'chat.permission_request'));
 
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
 
     expect(events.filter((e) => e.type === 'chat.stopped')).toHaveLength(1);
     await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
@@ -489,7 +489,7 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
     const chatId = await daemon.spawnChat({ folder });
     await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
 
-    await daemon.stopChat(chatId); // idle: a complete no-op
+    await daemon.stopChat(chatId, 'user'); // idle: a complete no-op
     expect(responses(events)).toHaveLength(0);
     expect(events.filter((e) => e.type === 'chat.stopped')).toHaveLength(0);
   });

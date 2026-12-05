@@ -56,6 +56,7 @@ import { useUiStore } from '../stores/uiStore';
 import { openSideThreadDraft } from '../lib/sideThreadActions';
 import { speakOrToast, useReadAloud } from '../lib/readAloud';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
+import { errorCopy } from '@patch/wire';
 
 /** How long the "Copied" confirmation stays up. */
 export const COPIED_TOAST_MS = 1500;
@@ -185,7 +186,7 @@ export async function copyMessageText(text: string): Promise<void> {
     await Clipboard.setStringAsync(text);
     useMessageActionStore.getState().setToast('Copied');
   } catch (e) {
-    useUiStore.getState().pushError(`copy failed: ${(e as Error).message}`);
+    useUiStore.getState().pushError(errorCopy.failed('copy'), { detail: (e as Error).message });
   }
 }
 
@@ -201,7 +202,7 @@ export async function copyImageToClipboard(url: string): Promise<void> {
     await Clipboard.setImageAsync(standardBase64(new Uint8Array(await res.arrayBuffer())));
     useMessageActionStore.getState().setToast('Image copied');
   } catch (e) {
-    useUiStore.getState().pushError(`copy failed: ${(e as Error).message}`);
+    useUiStore.getState().pushError(errorCopy.failed('copy'), { detail: (e as Error).message });
   }
 }
 

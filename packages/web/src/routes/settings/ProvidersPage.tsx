@@ -16,6 +16,7 @@ import {
   type ProviderKeyId,
   type ProviderDescriptor,
   type ProviderSettingDescriptor,
+  errorCopy,
 } from '@patch/wire';
 import { isSubmitChord } from '../../lib/submitChord.js';
 import { shortcutLabel } from '../../lib/shortcuts.js';
@@ -575,7 +576,7 @@ function Secrets(): JSX.Element {
       setEditing(null);
       void qc.invalidateQueries({ queryKey: ['secrets'] });
     },
-    onError: (e, v) => pushError(`secret ${v.key}: ${problemText(e)}`),
+    onError: (e) => pushError(errorCopy.failed('save'), { detail: problemText(e) }),
   });
   const deleteMut = useMutation({
     mutationFn: (key: string) => api.deleteSecret(key),
@@ -583,7 +584,7 @@ function Secrets(): JSX.Element {
       setEditing(null);
       void qc.invalidateQueries({ queryKey: ['secrets'] });
     },
-    onError: (e, key) => pushError(`secret ${key}: ${problemText(e)}`),
+    onError: (e) => pushError(errorCopy.failed('delete'), { detail: problemText(e) }),
   });
 
   async function remove(key: string): Promise<void> {

@@ -14,7 +14,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
 import { isHidden } from '../stores/types.js';
 import type { ChatRow } from '../stores/types.js';
-import { failed } from '../lib/errorCopy.js';
+import { errorCopy } from '@patch/wire';
 
 export function HiddenBanner({ row }: { row: ChatRow }): JSX.Element | null {
   const setHidden = useChatStore((s) => s.setHidden);
@@ -28,7 +28,7 @@ export function HiddenBanner({ row }: { row: ChatRow }): JSX.Element | null {
       await api.hideChat(row.chatId, false);
     } catch (err) {
       setHidden(row.chatId, true);
-      pushError(failed('show'), undefined, (err as Error).message);
+      pushError(errorCopy.failed('show'), { detail: (err as Error).message });
     }
   }
 

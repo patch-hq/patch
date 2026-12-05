@@ -22,6 +22,7 @@ import {
   stopVoiceAudioService,
   updateVoiceAudioService,
 } from '../src/lib/voiceAudioService';
+import { errorCopy } from '@patch/wire';
 
 export default function ScreenRoute(): React.ReactElement {
   useKeepAwake();
@@ -43,7 +44,8 @@ export default function ScreenRoute(): React.ReactElement {
         remember: rememberCallSession,
         forget: forgetCallSession,
         onAction: onVoiceServiceAction,
-        fail: (message) => useUiStore.getState().pushError(message),
+        fail: (message) =>
+          useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: message }),
       }),
   );
   React.useEffect(() => () => calls.close(), [calls]);
@@ -52,7 +54,7 @@ export default function ScreenRoute(): React.ReactElement {
   // the app is portrait (app.config.ts), so leaving puts that back.
   React.useEffect(() => {
     const fail = (e: unknown): void =>
-      useUiStore.getState().pushError(`Could not change the screen's orientation: ${String(e)}`);
+      useUiStore.getState().pushError(errorCopy.failed('update'), { detail: String(e) });
     ScreenOrientation.unlockAsync().catch(fail);
     return () => {
       ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(fail);

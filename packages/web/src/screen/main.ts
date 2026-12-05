@@ -50,6 +50,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 import { titleFor } from '../lib/featureSetup.js';
 import { startCall, endVoiceCall, toggleCallMute } from '../lib/voiceController.js';
+import { type ErrorTitle, errorCopy } from '@patch/wire';
 
 const TOKEN_KEY = 'patch.screen.token.v1';
 const SUBPROTOCOL = 'patch.device';
@@ -206,12 +207,12 @@ function go(nav: Nav): void {
   render();
 }
 
-function fail(what: string, e: unknown): void {
-  useUiStore.getState().pushError(`${what}: ${(e as Error).message}`);
+function fail(title: ErrorTitle, e: unknown): void {
+  useUiStore.getState().pushError(title, { detail: (e as Error).message });
 }
 
 function call(chatId: string): void {
-  void startCall(chatId).catch((e: unknown) => fail('Could not start the call', e));
+  void startCall(chatId).catch((e: unknown) => fail(errorCopy.title('callNotStarted'), e));
 }
 
 function beginDictation(chatId: string): void {
@@ -231,7 +232,7 @@ function beginDictation(chatId: string): void {
       d.words = words;
       render();
     },
-    onError: (m) => fail('Dictation', new Error(m)),
+    onError: (m) => fail(errorCopy.failed('dictation'), new Error(m)),
   }).then(
     (handle) => {
       if (dictating !== d) {
@@ -245,7 +246,7 @@ function beginDictation(chatId: string): void {
     },
     (e: unknown) => {
       if (dictating === d) dictating = null;
-      fail('Could not start dictating', e);
+      fail(errorCopy.failed('dictation'), e);
       render();
     },
   );
@@ -270,14 +271,14 @@ function sendDictated(): void {
       try {
         sendDictation(d.chatId, text);
       } catch (e) {
-        fail('Dictation', e);
+        fail(errorCopy.failed('dictation'), e);
       }
       render();
     },
     (e: unknown) => {
       if (dictating !== d) return;
       dictating = null;
-      fail('Dictation failed', e);
+      fail(errorCopy.failed('dictation'), e);
       render();
     },
   );

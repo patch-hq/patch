@@ -1832,6 +1832,8 @@ export interface NotificationEntry {
   /** A job-failure entry: the job and the `ts` of the failed run. */
   jobId?: string;
   runTs?: number;
+  /** A host-update entry: the host it is about. */
+  hostId?: string;
   message: string;
   importance: 'silent' | 'normal' | 'urgent';
   deepLink?: string;

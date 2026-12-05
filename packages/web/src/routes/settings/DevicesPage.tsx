@@ -8,8 +8,8 @@ import { useUiStore } from '../../stores/uiStore.js';
 import { AddDevice } from '../../components/AddDevice.js';
 import { LinkDeviceQr } from '../../components/LinkDeviceQr.js';
 import { Group, Note, OnlineDot, Row, SettingsPage } from './ui.js';
-import { failed } from '../../lib/errorCopy.js';
 import { TvGroup } from './TvGroup.js';
+import { errorCopy } from '@patch/wire';
 
 export type LinkedDevice = Awaited<ReturnType<typeof api.settings>>['devices'][number];
 
@@ -21,7 +21,7 @@ export function useDevices(): {
 } {
   const qc = useQueryClient();
   const pushError = useUiStore((s) => s.pushError);
-  const pushNotice = useUiStore((s) => s.pushNotice);
+  const pushOk = useUiStore((s) => s.pushOk);
   const { data: settings } = useQuery({
     queryKey: ['settings'],
     queryFn: () => api.settings(),
@@ -30,10 +30,10 @@ export function useDevices(): {
   const revokeMut = useMutation({
     mutationFn: (id: string) => api.revoke(id),
     onSuccess: () => {
-      pushNotice('Device removed.');
+      pushOk('Device removed');
       qc.invalidateQueries({ queryKey: ['settings'] });
     },
-    onError: (e) => pushError(failed('revoke'), undefined, (e as Error).message),
+    onError: (e) => pushError(errorCopy.failed('revoke'), { detail: (e as Error).message }),
   });
   return {
     devices: settings?.devices ?? null,

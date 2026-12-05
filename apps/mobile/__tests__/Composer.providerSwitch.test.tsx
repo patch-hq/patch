@@ -36,6 +36,7 @@ vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
 
 import { Composer } from '../src/components/Composer';
 import { useComposerDraftStore } from '../src/lib/composerDraft';
+import { toastText } from './helpers/errorTitle';
 
 const BASE_PREFERENCES = {
   sweepEnabled: true,
@@ -166,9 +167,9 @@ describe('Composer — a provider switch starts a linked chat', () => {
     expect(
       useUiStore
         .getState()
-        .errors.map((e) => e.message)
+        .errors.map((e) => toastText(e))
         .join(' '),
-    ).toContain('Could not start a linked chat: server down');
+    ).toContain('Linked chat failed: server down');
     expect(routerMock.push).not.toHaveBeenCalled();
   });
 

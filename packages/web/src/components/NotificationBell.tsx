@@ -9,6 +9,7 @@ import { Bell, X } from 'lucide-react';
 import { useNotificationsStore } from '../stores/notificationsStore.js';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 import { relativeTime } from '../lib/relativeTime.js';
+import { hostSettingsPath } from '../lib/hostPath.js';
 import { useAppTasksStore, useAnyTaskRunning } from '../stores/appTasksStore.js';
 import { dismissAppTask } from '../lib/appTasks.js';
 
@@ -174,6 +175,8 @@ export function NotificationBell(): JSX.Element {
                                 ? `/jobs/${n.jobId}?run=${n.runTs}`
                                 : `/jobs/${n.jobId}`,
                             );
+                          } else if (n.hostId !== undefined) {
+                            navigate(hostSettingsPath(n.hostId));
                           } else {
                             navigate(`/chats/${n.chatId}`);
                           }

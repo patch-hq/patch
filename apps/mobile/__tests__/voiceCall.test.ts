@@ -27,6 +27,9 @@ const voiceTokenMock = vi.fn(async () => ({
   expiresAt: 0,
 }));
 import { callEnds } from '../src/lib/callEnds';
+import { toastText } from './helpers/errorTitle';
+
+const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 const { wsSend } = vi.hoisted(() => ({ wsSend: vi.fn() }));
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: wsSend }) }));
 vi.mock('../src/api/rest', () => ({ api: { me: meMock, voiceToken: voiceTokenMock } }));
@@ -359,7 +362,9 @@ describe('startVoiceCall — happy path', () => {
     sock.emitMicError('AudioRecord.read returned -3');
     expect(useVoiceStore.getState().callError).toMatch(/mic failed: AudioRecord.read returned -3/);
     expect(
-      useUiStore.getState().errors.some((e) => e.message.includes('AudioRecord.read returned -3')),
+      useUiStore
+        .getState()
+        .errors.some((e) => toastText(e).includes('AudioRecord.read returned -3')),
     ).toBe(true);
   });
 
@@ -408,7 +413,7 @@ describe('startVoiceCall — setup failures (NO FALLBACK, overlay stays up with 
     startVoiceCall('c1');
     // More microtask hops than a fixed flush() count reliably covers, so poll.
     await vi.waitFor(() => expect(useVoiceStore.getState().callError).toMatch(/empty audioUrl/));
-    expect(useUiStore.getState().errors.some((e) => e.message.includes('voice call:'))).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => /call failed/i.test(toastText(e)))).toBe(true);
   });
 
   it('a denied mic permission surfaces an error and tears down the audio service', async () => {
@@ -654,7 +659,7 @@ describe('audio WS message dispatch', () => {
       }),
     );
     expect(useVoiceStore.getState().callError).toBe('sdk_error: boom');
-    expect(useUiStore.getState().errors.some((e) => e.message.includes('sdk_error: boom'))).toBe(
+    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('sdk_error: boom'))).toBe(
       true,
     );
   });
@@ -671,7 +676,7 @@ describe('audio WS message dispatch', () => {
     );
     expect(useVoiceStore.getState().callError).toBeNull();
     expect(
-      useUiStore.getState().errors.some((e) => e.message.includes('the tool could not run')),
+      useUiStore.getState().errors.some((e) => toastText(e).includes('the tool could not run')),
     ).toBe(true);
   });
 
@@ -734,9 +739,7 @@ describe('audio WS message dispatch', () => {
   it('a malformed JSON frame surfaces a UI error, does not throw', async () => {
     const sock = await openCall();
     expect(() => sock.emitMessage('not json{{')).not.toThrow();
-    expect(
-      useUiStore.getState().errors.some((e) => e.message.includes('malformed audio frame')),
-    ).toBe(true);
+    expect(logged).toHaveBeenCalledWith('call audio frame:', expect.any(String));
   });
 
   it('a session_start echo frame (default branch) is a no-op', async () => {

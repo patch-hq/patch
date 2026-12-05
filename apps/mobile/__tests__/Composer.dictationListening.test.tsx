@@ -36,6 +36,7 @@ vi.mock('../src/api/rest', () => ({
 
 import { Composer } from '../src/components/Composer';
 import { useComposerDraftStore } from '../src/lib/composerDraft';
+import { toastText } from './helpers/errorTitle';
 
 const T0 = new Date('2026-09-24T10:00:00Z').getTime();
 
@@ -121,8 +122,8 @@ describe('Composer — the dictation engine follows the account setting', () => 
     await actAsync(() => press());
     expect(load).toHaveBeenCalled();
     expect(factory).not.toHaveBeenCalled();
-    expect(useUiStore.getState().errors.at(-1)?.message).toContain(
-      'could not load settings: offline',
+    expect(toastText(useUiStore.getState().errors.at(-1)!)).toContain(
+      'Couldn’t load settings: offline',
     );
 
     load.mockImplementationOnce(async () => {

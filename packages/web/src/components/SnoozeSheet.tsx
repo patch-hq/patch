@@ -36,6 +36,7 @@ import {
 import { applySnooze } from '../lib/snoozeApply.js';
 import type { ChatRow } from '../stores/types.js';
 import { isRunning } from '../stores/types.js';
+import { errorCopy } from '@patch/wire';
 
 const CUSTOM = 'custom';
 const SLIDER = 'slider';
@@ -123,12 +124,12 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): JSX.Element {
     let at: number;
     if (selected === CUSTOM) {
       if (wake === null) {
-        pushError('snooze: pick a date and time');
+        pushError(errorCopy.title('chooseTime'));
         return;
       }
       if (wake <= Date.now()) {
         // NO FALLBACK — a past time is not quietly rounded up to "now".
-        pushError('snooze: pick a time in the future');
+        pushError(errorCopy.title('timeInPast'));
         return;
       }
       at = wake;

@@ -36,6 +36,7 @@ import {
   type EffortLevel,
   type PermissionMode,
   lockableAccounts,
+  errorCopy,
 } from '@patch/wire';
 import { useModelCatalog } from '../src/lib/models';
 import { api, ApiError } from '../src/api/rest';
@@ -209,7 +210,7 @@ export default function NewChat(): React.ReactElement {
     if (h && !h.online) {
       useUiStore
         .getState()
-        .pushError(`${h.host?.hostName ?? id} is offline — start the chat on another host`);
+        .pushError(errorCopy.title('hostOffline'), { detail: h.host?.hostName ?? id });
       return;
     }
     if (id !== hostId) {
@@ -230,11 +231,11 @@ export default function NewChat(): React.ReactElement {
   const createChat = async (): Promise<string | null> => {
     const pushError = useUiStore.getState().pushError;
     if (hostId === null) {
-      pushError('Choose which host to start the chat on.');
+      pushError(errorCopy.title('chooseHost'));
       return null;
     }
     if (folder === null) {
-      pushError('Choose a folder before sending.');
+      pushError(errorCopy.title('chooseFolder'));
       return null;
     }
     try {
@@ -261,7 +262,7 @@ export default function NewChat(): React.ReactElement {
       // a row for a chat that does not exist — retract it (web does the same).
       const body = e instanceof ApiError ? (e.body as { retractChatId?: string } | null) : null;
       if (body?.retractChatId) useChatStore.getState().removeChat(body.retractChatId);
-      pushError(`Failed to create chat: ${(e as Error).message}`);
+      pushError(errorCopy.title('chatNotCreated'), { detail: (e as Error).message });
       throw e;
     }
   };
@@ -275,7 +276,7 @@ export default function NewChat(): React.ReactElement {
       drafts.markFailed(
         draftId,
         drafts.get(draftId)?.text ?? '',
-        `Failed to create chat: ${(e as Error).message}`,
+        `${errorCopy.title('chatNotCreated').text}: ${(e as Error).message}`,
       );
       return null;
     }

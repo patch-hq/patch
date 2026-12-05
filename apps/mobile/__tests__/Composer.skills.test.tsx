@@ -37,6 +37,7 @@ vi.mock('../src/api/rest', () => ({
 
 import { Composer } from '../src/components/Composer';
 import { useComposerDraftStore } from '../src/lib/composerDraft';
+import { toastText } from './helpers/errorTitle';
 
 let submitSpy: ReturnType<typeof vi.spyOn>;
 
@@ -270,8 +271,8 @@ describe('Composer — skill menu triggering', () => {
       findHost(r.root, byType('TextInput')).props['onChangeText']('/');
       await flush();
     });
-    const errors = useUiStore.getState().errors.map((e) => e.message);
-    expect(errors.some((m) => /skills unavailable: folder not found/.test(m))).toBe(true);
+    const errors = useUiStore.getState().errors.map((e) => toastText(e));
+    expect(errors.some((m) => /couldn’t load skills: folder not found/i.test(m))).toBe(true);
   });
 
   it('tapping a skill row completes it (`/name `) and the menu closes (trailing space commits)', async () => {

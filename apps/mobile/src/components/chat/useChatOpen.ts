@@ -2,7 +2,7 @@ import React from 'react';
 import type { ChatRow } from '../../stores/types';
 import { AppState } from 'react-native';
 import { api } from '../../api/rest';
-import { backRecord } from '@patch/wire';
+import { backRecord, errorCopy } from '@patch/wire';
 import { dismissChatNotifications } from '../../lib/chatNotifications';
 import { dropTranscript, loadTranscript, setBranch } from '../../lib/transcriptCache';
 import { getWs } from '../../api/ws';
@@ -20,7 +20,7 @@ export function useChatOpen(chatId: string, row: ChatRow | undefined): void {
   React.useEffect(() => {
     if (backSetId === null) return;
     api.clearSnoozeBack(chatId).catch((e: Error) => {
-      useUiStore.getState().pushError(`clear snooze failed: ${e.message}`);
+      useUiStore.getState().pushError(errorCopy.failed('clear snooze'), { detail: e.message });
     });
   }, [chatId, backSetId]);
 

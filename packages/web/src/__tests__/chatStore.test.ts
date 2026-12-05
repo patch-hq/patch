@@ -2236,6 +2236,64 @@ describe('chatStore message queueing (spec/04)', () => {
     expect(tl.filter((e) => e.kind === 'message')).toHaveLength(1);
   });
 
+  // spec/14 § Running-turn controls — a queued message is drawn below the live
+  // turn until it is delivered, and then sits where it was delivered: between the
+  // tool steps it came between, above any message still queued.
+  it('a delivered queued message lands between the tool steps it was delivered between', () => {
+    const s = useChatStore.getState();
+    const kinds = (): string[] =>
+      (useChatStore.getState().timelines['c1'] ?? []).map((e) =>
+        e.kind === 'tool_call' ? `tool:${e.callId}` : `${e.role}:${e.content}`,
+      );
+    s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
+    s.applyEvent({ type: 'chat.message', chatId: 'c1', role: 'user', content: 'go', seq: 1 });
+    s.applyEvent({
+      type: 'chat.tool_call',
+      chatId: 'c1',
+      seq: 2,
+      tool: 'Read',
+      args: {},
+      callId: 'a',
+    });
+    // Two messages typed while the turn runs.
+    for (const [lid, text, q] of [
+      ['l1', 'first', 1],
+      ['l2', 'second', 2],
+    ] as const) {
+      s.addLocalMessage('c1', text, lid);
+      s.applyEvent({ type: 'chat.queued', chatId: 'c1', localId: lid, message: text, queueSeq: q });
+    }
+    // Still queued: below the live transcript, in send order.
+    expect(kinds()).toEqual(['user:go', 'tool:a', 'user:first', 'user:second']);
+    // The turn takes the first one in between two steps.
+    s.applyEvent({ type: 'chat.dequeued', chatId: 'c1', localId: 'l1', reason: 'running' });
+    s.applyEvent({
+      type: 'chat.message',
+      chatId: 'c1',
+      role: 'user',
+      content: 'first',
+      seq: 3,
+      localId: 'l1',
+    });
+    // The next step arrives after it, even though the second is still queued.
+    s.applyEvent({
+      type: 'chat.tool_call',
+      chatId: 'c1',
+      seq: 4,
+      tool: 'Edit',
+      args: {},
+      callId: 'b',
+    });
+    expect(kinds()).toEqual(['user:go', 'tool:a', 'user:first', 'tool:b', 'user:second']);
+    expect((useChatStore.getState().timelines['c1'] ?? []).map((e) => e.queued === true)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      true,
+    ]);
+  });
+
   it('chat.queued records whether the turn needs a run of its own', () => {
     const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
@@ -2369,33 +2427,6 @@ describe('chatStore message queueing (spec/04)', () => {
     expect(m?.midTurn).toBe(true);
     expect(m?.midTurnStep).toBe(2);
     expect(tl.filter((e) => e.kind === 'message' && e.role === 'user')).toHaveLength(2);
-  });
-
-  it('a send-now flag set on a queued message survives its persisted copy arriving', () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    s.addLocalMessage('c1', 'stop that', 'lid-9');
-    s.applyEvent({
-      type: 'chat.queued',
-      chatId: 'c1',
-      localId: 'lid-9',
-      message: 'stop that',
-      queueSeq: 1,
-    });
-    s.patchLocalMessage('c1', 'lid-9', { sentNow: true });
-    s.applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      role: 'user',
-      content: 'stop that',
-      seq: 5,
-      localId: 'lid-9',
-    });
-    const m = (useChatStore.getState().timelines['c1'] ?? []).find(
-      (e) => e.content === 'stop that',
-    );
-    expect(m?.sentNow).toBe(true);
-    expect(m?.queued).toBe(false);
   });
 
   it('a queued message stays below the running turn output that arrives after it (position = process time, not send time)', () => {
@@ -2573,7 +2604,7 @@ describe('chatStore message queueing (spec/04)', () => {
 // turn and settles what was in flight. It works out nothing from the status it
 // happens to see.
 describe('chatStore — noteHistoryTurnEnds (a reloaded chat)', () => {
-  it('draws every earlier stop at its own entry, once, and skips turns with no line', () => {
+  it('draws every earlier user stop at its own entry, once, and skips turns with no line', () => {
     useChatStore.getState()._reset?.();
     const s = useChatStore.getState();
     s.noteHistoryTurnEnds('hc1', [
@@ -2584,7 +2615,28 @@ describe('chatStore — noteHistoryTurnEnds (a reloaded chat)', () => {
     s.noteHistoryTurnEnds('hc1', [{ turnId: 't1', cause: 'stopped', seq: 1 }]);
     expect(useChatStore.getState().turnEnds['hc1']).toEqual([
       { turnId: 't1', cause: 'stopped', anchor: { seq: 1 } },
-      { turnId: 't2', cause: 'interrupted', anchor: { seq: 2 } },
+    ]);
+  });
+});
+
+describe('chatStore — a stop by something other than the user', () => {
+  it('is noted for neither a reloaded page nor a live chat.stopped, and a user stop keeps its stoppedBy', () => {
+    useChatStore.getState()._reset?.();
+    const s = useChatStore.getState();
+    s.noteHistoryTurnEnds('oc1', [
+      { turnId: 't1', cause: 'stopped', stoppedBy: 'other', seq: 1 },
+      { turnId: 't2', cause: 'stopped', stoppedBy: 'user', seq: 2 },
+    ]);
+    s.applyEvent({
+      type: 'chat.stopped',
+      chatId: 'oc1',
+      reason: 'user-stop',
+      turnId: 't3',
+      cause: 'stopped',
+      stoppedBy: 'other',
+    });
+    expect(useChatStore.getState().turnEnds['oc1']).toEqual([
+      { turnId: 't2', cause: 'stopped', stoppedBy: 'user', anchor: { seq: 2 } },
     ]);
   });
 });
@@ -2645,7 +2697,8 @@ describe('chatStore — chat.stopped (a stopped or interrupted turn)', () => {
       turnId: 't2',
       cause: 'interrupted',
     });
-    expect(ends('c1')[1]?.cause).toBe('interrupted');
+    // An interruption (a newer message, an agent's stop) draws no line.
+    expect(ends('c1')).toHaveLength(1);
   });
 
   it('notes nothing from a host that states no turn or cause', () => {

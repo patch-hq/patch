@@ -26,6 +26,7 @@ import {
   retryUpload,
   sendMessage,
 } from '../src/lib/sendQueue';
+import { toastText } from './helpers/errorTitle';
 
 let submitSpy: ReturnType<typeof vi.spyOn>;
 
@@ -123,9 +124,7 @@ describe('retryUpload / discardUpload', () => {
       localAttachments: [{ uri: 'file:///x', name: 'x', mimeType: 'text/plain', kind: 'file' }],
     });
     retryUpload('c1', 'L1');
-    expect(useUiStore.getState().errors[0]?.message).toBe(
-      'attachment upload failed: the files are no longer available — discard and resend',
-    );
+    expect(toastText(useUiStore.getState().errors[0]!)).toBe('Files gone: Discard and resend');
     expect(uploadAttachmentSpy).not.toHaveBeenCalled();
   });
 

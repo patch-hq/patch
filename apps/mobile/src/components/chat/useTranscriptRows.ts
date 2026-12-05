@@ -11,7 +11,7 @@ import { answerSeqsOf } from '../../lib/voiceHandoff';
 import { branchPointsOf } from '../../lib/branchPoints';
 import { deriveBadge } from '../../stores/types';
 import { editQueuedMessage, takeSentEdit } from '../../lib/queuedActions';
-import { queueRefusedText } from '@patch/wire';
+import { queueRefusedCopy, errorCopy } from '@patch/wire';
 import { getComposerDraft, setComposerDraft } from '../../lib/composerDraft';
 import { groupToolRuns, insertSnoozeDividers, insertTurnEnds } from '../../lib/toolSummary';
 import { isQuestionRowCoveredByCard } from '../../lib/askUserQuestion';
@@ -49,8 +49,9 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
       .getState()
       .pushError(
         still || isLocalIdSettled(chatId, queuedEdit.localId)
-          ? 'That message had already been sent — your edit is in the composer.'
-          : 'That message was removed from the queue — your edit is in the composer.',
+          ? errorCopy.title('messageSent')
+          : errorCopy.title('messageGone'),
+        { detail: 'Your edit is in the composer' },
       );
     const held = getComposerDraft(chatId);
     setComposerDraft(chatId, held.length > 0 ? `${held}\n${queuedEdit.text}` : queuedEdit.text);
@@ -74,7 +75,8 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
     if (!queueRefusal || queueRefusal.nonce === seenRefusal.current) return;
     seenRefusal.current = queueRefusal.nonce;
     if (queueRefusal.chatId !== chatId) return;
-    useUiStore.getState().pushError(queueRefusedText(queueRefusal.action, queueRefusal.reason));
+    const refused = queueRefusedCopy(queueRefusal.action, queueRefusal.reason);
+    useUiStore.getState().pushError(refused.title, { detail: refused.detail });
     if (queueRefusal.action !== 'edit') return;
     const text = takeSentEdit(queueRefusal.localId);
     if (text === undefined) return;
@@ -88,7 +90,12 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
   const endMarks = React.useMemo(() => {
     const marks = [...(turnEnds ?? [])];
     if (lastEnd && !marks.some((m) => m.turnId === lastEnd.turnId)) {
-      marks.push({ turnId: lastEnd.turnId, cause: lastEnd.cause, anchor: null });
+      marks.push({
+        turnId: lastEnd.turnId,
+        cause: lastEnd.cause,
+        ...(lastEnd.stoppedBy !== undefined ? { stoppedBy: lastEnd.stoppedBy } : {}),
+        anchor: null,
+      });
     }
     return marks;
   }, [turnEnds, lastEnd]);

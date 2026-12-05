@@ -63,6 +63,7 @@ import { fonts, useTheme } from '../src/lib/theme';
 import { useUiStore } from '../src/stores/uiStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useBatchStore } from '../src/stores/batchStore';
+import { errorCopy } from '@patch/wire';
 
 // Before anything makes a request: a device paired through a relay reaches its
 // server by a placeholder address this teaches `fetch` and `WebSocket` to carry.
@@ -76,6 +77,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps): React.React
 /** Every in-app destination this layout can be asked to open. */
 type NavTarget =
   | `/chats/${string}`
+  | `/hosts/${string}`
   | '/new-chat'
   | '/share'
   | '/(tabs)/chats'
@@ -115,7 +117,7 @@ export default function RootLayout(): React.ReactElement | null {
   // anywhere reporting why.
   React.useEffect(() => {
     if (!fontError) return;
-    useUiStore.getState().pushError(`fonts failed to load: ${fontError.message}`);
+    useUiStore.getState().pushError(errorCopy.title('fontsFailed'), { detail: fontError.message });
   }, [fontError]);
 
   React.useEffect(() => {
@@ -129,7 +131,7 @@ export default function RootLayout(): React.ReactElement | null {
     void bootstrap();
     // Warm the native call-sound player so the first press has no delay.
     preloadCallSounds().catch((e: unknown) =>
-      useUiStore.getState().pushError(`call sounds failed to load: ${(e as Error).message}`),
+      console.error('call sounds warm-up:', (e as Error).message),
     );
     // Android share-sheet entry point (spec/15 ## Mobile equivalent of the
     // menu bar): reads a share that launched the app and subscribes to ones
@@ -190,9 +192,7 @@ export default function RootLayout(): React.ReactElement | null {
         // NO FALLBACK: the destination is lost, so say which one rather than
         // leaving the user on whatever screen the app happened to open.
         for (const lost of heldRoutes.current.splice(0)) {
-          useUiStore
-            .getState()
-            .pushError(`Could not open ${lost} — the app never finished starting up.`);
+          useUiStore.getState().pushError(errorCopy.title('couldntOpen'), { detail: lost });
         }
       }, PENDING_NAVIGATION_TIMEOUT_MS);
     },
@@ -271,6 +271,8 @@ export default function RootLayout(): React.ReactElement | null {
       // download starts at once when the push named the file.
       navigateWhenReady('/settings/updates');
       if (action.url) void installApk(action.url, action.version ?? 'update');
+    } else if (action.type === 'host') {
+      navigateWhenReady(`/hosts/${encodeURIComponent(action.hostId)}`);
     } else if (action.type === 'settings') {
       // Account sign-in expired — the accounts live in Settings.
       navigateWhenReady('/(tabs)/settings');

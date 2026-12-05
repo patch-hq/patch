@@ -5,6 +5,7 @@ import { CloseIcon } from './icons.js';
 import { copyImageToClipboard } from '../lib/copyImage.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { errorCopy } from '@patch/wire';
 
 // Full-screen, zoomable image viewer rendered INSIDE the app (spec/14 §
 // Composer — "in-app zoomable viewer, never navigate away"). Click/scroll to
@@ -85,8 +86,9 @@ export function ImageLightbox({
 
   const copy = (): void => {
     copyImageToClipboard(url).then(
-      () => useUiStore.getState().pushNotice('Image copied'),
-      (err: Error) => useUiStore.getState().pushError('copy failed', undefined, err.message),
+      () => useUiStore.getState().pushOk('Copied'),
+      (err: Error) =>
+        useUiStore.getState().pushError(errorCopy.failed('copy'), { detail: err.message }),
     );
   };
   const menuItems: ContextMenuItem[] = [

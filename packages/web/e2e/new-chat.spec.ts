@@ -140,9 +140,7 @@ test.describe('new chat header', () => {
     await page.goto(NEW);
     await page.getByTestId('new-chat-model').click();
     const box = page.getByTestId('model-popup-error');
-    await expect(box.locator('span').first()).toHaveText(
-      'Couldn’t load the model list for that host. Try again in a moment.',
-    );
+    await expect(box.locator('span').first()).toHaveText('Couldn’t load models');
     // The code is nowhere on screen until asked for: collapsed by default.
     const detail = page.getByTestId('model-popup-error-detail');
     await expect(detail).toBeVisible();
@@ -476,10 +474,10 @@ test.describe('new chat header', () => {
     await composer.fill('my first message');
     await composer.press('Enter');
 
-    const SENTENCE = 'That folder isn’t on that host. Pick another project.';
-    const toast = page.locator('.error-toast');
+    const SENTENCE = 'Folder not found';
+    const toast = page.locator('.toast');
     await expect(toast).toHaveCount(1);
-    await expect(toast.locator('.msg')).toHaveText(SENTENCE);
+    await expect(toast.locator('.t-title')).toHaveText(SENTENCE);
     // The toast announces it; the failed chat kept for the message holds the
     // only other copy (spec/14 § New chat drafts).
     await expect(page.getByText(SENTENCE, { exact: true })).toHaveCount(2);
@@ -510,7 +508,7 @@ test.describe('new chat header', () => {
   // hands the host's own paragraph straight through. That paragraph is
   // written for whoever wrote the host, so the toast must replace it — not
   // repeat it — while keeping it (spec/12 § Principles).
-  test('a dispatch failure replaces the host paragraph with one sentence, code in Details', async ({
+  test('a dispatch failure replaces the host paragraph with one sentence, code as the detail', async ({
     page,
   }) => {
     const PARAGRAPH =
@@ -528,21 +526,20 @@ test.describe('new chat header', () => {
     await composer.fill('my first message');
     await composer.press('Enter');
 
-    const toast = page.locator('.error-toast');
-    await expect(toast.locator('.msg')).toHaveText('Pick a model before starting the chat.');
-    // The toast itself shows neither the paragraph nor the code; the failed
-    // chat kept for the message holds the reason (spec/14 § New chat drafts).
-    await expect(toast.getByText(PARAGRAPH)).toBeHidden();
-    await expect(page.getByTestId('error-toast-detail-text')).toBeHidden();
-
-    // Kept: opening Details shows the code AND the host's own words, and the
-    // toast stops auto-dismissing so it can actually be read (or copied).
-    await toast.getByText('Details').click();
-    const detail = page.getByTestId('error-toast-detail-text');
+    // The harness has no backend, so unrelated background errors also stay up: pick ours.
+    const toast = page.locator('.toast', { hasText: 'Choose a model' });
+    await expect(toast.locator('.t-title')).toHaveText('Choose a model');
+    // The title is the one sentence; the code and the host's own words are the
+    // single detail line beneath it (full text on hover), not part of the title.
+    const detail = page.getByTestId('toast-detail');
     await expect(detail).toContainText('no_model_catalogue');
-    await expect(detail).toContainText(PARAGRAPH);
-    await page.waitForTimeout(7000); // past the 6s auto-dismiss
-    await expect(detail).toBeVisible();
+    await expect(detail).toHaveAttribute('title', new RegExp(PARAGRAPH.slice(0, 30)));
+    await expect(toast.locator('.t-title')).not.toContainText(PARAGRAPH);
+    // An error stays until it is dismissed.
+    await page.waitForTimeout(5000);
+    await expect(toast).toBeVisible();
+    await toast.getByLabel('Dismiss').click();
+    await expect(toast).toHaveCount(0);
   });
 
   // Todoist: "the new message should immediately appear in chat for a new

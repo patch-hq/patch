@@ -15,6 +15,7 @@ import { useGettingStarted } from '../lib/useGettingStarted.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { CloseIcon } from './icons.js';
+import { errorCopy } from '@patch/wire';
 
 export function GettingStartedCard(): JSX.Element | null {
   // The live readings behind the steps are only taken while the card can show.
@@ -56,11 +57,7 @@ function GettingStartedBody(): JSX.Element | null {
     state
       .hideForGood()
       .catch((e: unknown) =>
-        pushError(
-          'Could not hide Getting started.',
-          undefined,
-          e instanceof Error ? e.message : String(e),
-        ),
+        pushError(errorCopy.failed('hide'), { detail: e instanceof Error ? e.message : String(e) }),
       );
   };
   return (
@@ -143,15 +140,11 @@ function GettingStartedBody(): JSX.Element | null {
                       to={r.step.to}
                       done={r.done}
                       onDrop={() =>
-                        void state
-                          .dismissStep(r.step.id)
-                          .catch((e: unknown) =>
-                            pushError(
-                              'Could not drop that step.',
-                              undefined,
-                              e instanceof Error ? e.message : String(e),
-                            ),
-                          )
+                        void state.dismissStep(r.step.id).catch((e: unknown) =>
+                          pushError(errorCopy.failed('remove'), {
+                            detail: e instanceof Error ? e.message : String(e),
+                          }),
+                        )
                       }
                       onClose={() => setOpen(false)}
                     />

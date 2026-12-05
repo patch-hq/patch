@@ -8,9 +8,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { tvSetupCommands } from '@patch/wire/device-control';
 import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { failed } from '../../lib/errorCopy.js';
 import { Group, Note, OnlineDot, Row } from './ui.js';
 import { useDevices } from './DevicesPage.js';
+import { errorCopy } from '@patch/wire';
 
 function AddTv({ onClose }: { onClose: () => void }): JSX.Element {
   const [label, setLabel] = useState('');
@@ -118,7 +118,7 @@ function AddTv({ onClose }: { onClose: () => void }): JSX.Element {
 export function TvGroup(): JSX.Element {
   const qc = useQueryClient();
   const pushError = useUiStore((s) => s.pushError);
-  const pushNotice = useUiStore((s) => s.pushNotice);
+  const pushOk = useUiStore((s) => s.pushOk);
   const { revoke } = useDevices();
   const [adding, setAdding] = useState(false);
   const [pin, setPin] = useState('');
@@ -130,16 +130,16 @@ export function TvGroup(): JSX.Element {
   const bedtime = useMutation({
     mutationFn: (v: { start: string; end: string | null }) => api.setTvBedtime(v.start, v.end),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['tv'] }),
-    onError: (e) => pushError(failed('save'), undefined, (e as Error).message),
+    onError: (e) => pushError(errorCopy.failed('save'), { detail: (e as Error).message }),
   });
   const pinMut = useMutation({
     mutationFn: (p: string) => api.setTvPin(p),
     onSuccess: () => {
       setPin('');
-      pushNotice('PIN saved.');
+      pushOk('PIN saved');
       void qc.invalidateQueries({ queryKey: ['tv'] });
     },
-    onError: (e) => pushError(failed('save'), undefined, (e as Error).message),
+    onError: (e) => pushError(errorCopy.failed('save'), { detail: (e as Error).message }),
   });
 
   return (

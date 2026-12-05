@@ -9,6 +9,7 @@ import type { ChatRow, GoalPlan } from '../stores/types';
 import { api } from '../api/rest';
 import { useChatStore } from '../stores/chatStore';
 import { useUiStore } from '../stores/uiStore';
+import { type FailedVerb, errorCopy } from '@patch/wire';
 
 function row(chatId: string) {
   const r = useChatStore.getState().chats[chatId];
@@ -34,8 +35,8 @@ export function planOf(r: ChatRow): Required<GoalPlan> {
   };
 }
 
-function fail(what: string, e: unknown): void {
-  useUiStore.getState().pushError(`${what} failed: ${(e as Error).message}`);
+function fail(what: FailedVerb, e: unknown): void {
+  useUiStore.getState().pushError(errorCopy.failed(what), { detail: (e as Error).message });
 }
 
 /** Set (text) or clear (`null`) the chat's goal. */
@@ -54,7 +55,7 @@ export async function writeGoal(
   } catch (e) {
     if (stillOurs(useChatStore.getState().chats[chatId]?.goal, next))
       useChatStore.getState().setGoal(chatId, prev, prevPlan);
-    fail(next === null ? 'clearing goal' : 'updating goal', e);
+    fail(next === null ? 'clear goal' : 'set goal', e);
   }
 }
 
@@ -68,7 +69,7 @@ export async function writeReminder(chatId: string, next: string | null): Promis
   } catch (e) {
     if (stillOurs(useChatStore.getState().chats[chatId]?.reminder, next))
       useChatStore.getState().setReminder(chatId, prev, prevEvery);
-    fail(next === null ? 'clearing reminder' : 'updating reminder', e);
+    fail(next === null ? 'clear reminder' : 'set reminder', e);
   }
 }
 
@@ -86,7 +87,7 @@ export async function writeLoopMessage(
     await api.setLoop(chatId, { message, every: Math.round(everyMs / 1000) });
     return true;
   } catch (e) {
-    fail('updating wake', e);
+    fail('save wake', e);
     return false;
   }
 }
@@ -102,7 +103,7 @@ export async function cancelWake(chatId: string): Promise<boolean> {
     await api.setLoop(chatId, null);
     return true;
   } catch (e) {
-    fail('cancelling wake', e);
+    fail('dismiss wake', e);
     return false;
   }
 }
@@ -116,7 +117,7 @@ export async function writeTodos(chatId: string, next: TodoItem[]): Promise<void
   } catch (e) {
     if (stillOurs(useChatStore.getState().chats[chatId]?.todos, next))
       useChatStore.getState().setTodos(chatId, prev);
-    fail('updating tasks', e);
+    fail('update tasks', e);
   }
 }
 
@@ -129,7 +130,7 @@ export async function toggleDisabled(chatId: string): Promise<void> {
   } catch (e) {
     if (stillOurs(useChatStore.getState().chats[chatId]?.disabled, next))
       useChatStore.getState().setDisabled(chatId, !next);
-    fail(next ? 'disable' : 'enable', e);
+    fail('update', e);
   }
 }
 

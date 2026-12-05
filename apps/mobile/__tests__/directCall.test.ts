@@ -202,7 +202,9 @@ describe('direct call refusals and pause', () => {
     const { mod } = fakeModule({ deviceEngines: async () => ({ stt: false, voices: [] }) });
     await startDirectCall('c1', { mod, mic: fakeMic().mic });
     expect(useVoiceStore.getState().activeSession).toBeNull();
-    expect(pushError).toHaveBeenCalledWith('Cannot call direct: No speech engine');
+    expect(pushError).toHaveBeenCalledWith(expect.objectContaining({ text: 'Can’t call direct' }), {
+      detail: 'No speech engine',
+    });
   });
 
   it('nothing picked yet opens Settings → Voice calls rather than failing', async () => {
@@ -217,8 +219,9 @@ describe('direct call refusals and pause', () => {
     expect(pushError).not.toHaveBeenCalled();
     // The reason is said, with the way to the setting as an action; nothing opens by itself.
     expect(pushInvitation).toHaveBeenCalledWith(
-      expect.stringMatching(/^Cannot call direct: /),
+      'Can’t call direct',
       expect.objectContaining({ label: 'Voice settings' }),
+      expect.any(String),
     );
     expect(openSetup).not.toHaveBeenCalled();
     pushInvitation.mock.calls[0]![1]!.run();

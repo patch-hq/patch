@@ -17,7 +17,6 @@ import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
-import { failed } from '../lib/errorCopy.js';
 import {
   bindPadFrame,
   deliverWaitingPadWords,
@@ -30,6 +29,7 @@ import { forwardFrameKey } from '../lib/padFrameKeys.js';
 import { InlineEditText } from './InlineEditText.js';
 import { PadBadge } from './PadsPage.js';
 import { usePadsStore } from '../stores/padsStore.js';
+import { errorCopy } from '@patch/wire';
 
 export function PadPane({ padId }: { padId: string }): JSX.Element {
   const qc = useQueryClient();
@@ -97,7 +97,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
       }
       if (d?.type === 'pad:dictate' && d.action) {
         if (padChatId === undefined) {
-          pushError(failed('dictate'), undefined, 'the Pad has not loaded yet');
+          pushError(errorCopy.failed('dictation'), { detail: 'the Pad has not loaded yet' });
           post({ type: 'pad:dictation', status: 'error', message: 'the Pad has not loaded yet' });
           return;
         }
@@ -135,14 +135,14 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
     mutationFn: (body: { share: 'private' | 'link' | 'public'; rotate?: boolean }) =>
       api.patchPad(padId, body),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['pad', padId] }),
-    onError: (e) => pushError(failed('share'), undefined, (e as Error).message),
+    onError: (e) => pushError(errorCopy.failed('share'), { detail: (e as Error).message }),
   });
 
   async function copyLink(path: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(new URL(path, window.location.origin).href);
     } catch (e) {
-      pushError(failed('copy'), undefined, (e as Error).message);
+      pushError(errorCopy.failed('copy'), { detail: (e as Error).message });
     }
   }
 
@@ -152,7 +152,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
       void qc.invalidateQueries({ queryKey: ['pad', padId] });
       void usePadsStore.getState().refresh();
     },
-    onError: (e) => pushError(failed('rename'), undefined, (e as Error).message),
+    onError: (e) => pushError(errorCopy.failed('rename'), { detail: (e as Error).message }),
   });
 
   async function remove(): Promise<void> {
@@ -166,7 +166,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
     try {
       await api.deletePad(padId);
     } catch (e) {
-      pushError(failed('delete'), undefined, (e as Error).message);
+      pushError(errorCopy.failed('delete'), { detail: (e as Error).message });
       return;
     }
     const layout = useLayoutStore.getState();

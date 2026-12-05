@@ -15,6 +15,13 @@ test('a host-health toast opens the hosts settings, not a chat', () => {
   assert.equal(notificationClickPath('host-health', 'host-health'), '/settings/hosts');
 });
 
+test('a host-health toast for a host opens that host', () => {
+  assert.equal(
+    notificationClickPath('host-health', 'host-health', 'mac mini'),
+    '/settings/hosts?host=mac%20mini',
+  );
+});
+
 test('an ordinary toast opens its chat, and one with no chat opens nothing', () => {
   assert.equal(notificationClickPath('message', 'c1'), '/chats/c1');
   assert.equal(notificationClickPath(undefined, 'c1'), '/chats/c1');

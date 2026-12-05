@@ -7,6 +7,7 @@ import { Accelerometer } from 'expo-sensors';
 import { ToastAndroid } from 'react-native';
 import { captureScreenForAgents } from './captureScreen';
 import { useUiStore } from '../stores/uiStore';
+import { errorCopy } from '@patch/wire';
 
 const INTERVAL_MS = 100;
 /** Acceleration (g) beyond which one sample is a jolt. */
@@ -45,7 +46,7 @@ export function useShakeToCapture(route: string): void {
         .catch((err: unknown) =>
           useUiStore
             .getState()
-            .pushError(`Could not capture this screen: ${(err as Error).message}`),
+            .pushError(errorCopy.failed('screenshot'), { detail: (err as Error).message }),
         );
     });
     return () => sub.remove();

@@ -2458,7 +2458,7 @@ describe('/chats/new', () => {
     fireEvent.change(composer, { target: { value: 'hi' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
 
-    const SENTENCE = 'That folder isn’t on that host. Pick another project.';
+    const SENTENCE = 'Folder not found';
     await waitFor(() => {
       expect(screen.getByTestId('error-toasts')).toHaveTextContent(SENTENCE);
     });
@@ -2475,15 +2475,14 @@ describe('/chats/new', () => {
     // (spec/04 § Spawn). The old unstyled panel paragraph stays gone.
     expect(carriers).toHaveLength(2);
     expect(carriers.map((c) => c.getAttribute('data-testid'))).toContain('new-chat-failed-error');
-    const toast = carriers.find((c) => c.closest('.error-toast'))!;
-    expect(toast).toHaveClass('msg');
+    const toast = carriers.find((c) => c.closest('.toast'))!;
+    expect(toast).toHaveClass('t-title');
     // And that one place is the STYLED toast, not a bare paragraph.
-    expect(toast.closest('.error-toast')).not.toBeNull();
+    expect(toast.closest('.toast')).not.toBeNull();
     expect(screen.queryByTestId('new-chat-error')).not.toBeInTheDocument();
-    // The host's own wording is kept, but only inside the Details disclosure —
-    // it is not a second copy of the failure sitting in the open.
+    // The host's own wording is kept as the toast's one-line detail, not in the title.
     expect(toast.textContent).not.toContain(MESSAGE);
-    expect(screen.getByTestId('error-toast-detail-text')).toHaveTextContent(MESSAGE);
+    expect(screen.getByTestId('toast-detail')).toHaveTextContent(MESSAGE);
   });
 
   it('picks the most-recently-updated folder among existing chats, skipping folderless rows', () => {
@@ -2676,13 +2675,11 @@ describe('/chats/new', () => {
     fireEvent.change(composer, { target: { value: 'hi' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
     await waitFor(() => {
-      expect(screen.getByTestId('error-toasts')).toHaveTextContent(
-        'That folder isn’t on that host. Pick another project.',
-      );
+      expect(screen.getByTestId('error-toasts')).toHaveTextContent('Folder not found');
     });
     // The code is not lost — it is the detail, and it is not in the sentence.
-    expect(screen.getByTestId('error-toast-detail-text')).toHaveTextContent('folder_not_found');
-    expect(document.querySelector('.error-toast .msg')?.textContent).not.toContain(
+    expect(screen.getByTestId('toast-detail')).toHaveTextContent('folder_not_found');
+    expect(document.querySelector('.toast .t-title')?.textContent).not.toContain(
       'folder_not_found',
     );
   });
@@ -2714,7 +2711,7 @@ describe('/chats/new', () => {
     );
     openFolderPicker();
     const err = await screen.findByTestId('folder-browser-error');
-    expect(err).toHaveTextContent('That host isn’t answering');
+    expect(err).toHaveTextContent('Host not answering');
     expect(err.querySelector('p')?.textContent).not.toContain('daemon_timeout');
     expect(screen.getByTestId('folder-browser-error-detail-text')).toHaveTextContent(
       'daemon_timeout',
@@ -2758,12 +2755,10 @@ describe('/chats/new', () => {
     fireEvent.change(composer, { target: { value: 'hi' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
     await waitFor(() => {
-      expect(document.querySelector('.error-toast .msg')?.textContent).toBe(
-        'Couldn’t start the chat. Try again in a moment.',
-      );
+      expect(document.querySelector('.toast .t-title')?.textContent).toBe('Couldn’t start chat');
     });
-    expect(document.querySelector('.error-toast .msg')?.textContent).not.toContain('HTTP 400');
-    expect(screen.getByTestId('error-toast-detail-text')).toHaveTextContent('HTTP 400');
+    expect(document.querySelector('.toast .t-title')?.textContent).not.toContain('HTTP 400');
+    expect(screen.getByTestId('toast-detail')).toHaveTextContent('HTTP 400');
   });
 
   // spec/14 § Attachments, spec/15 § Composer → Attachments — a first message
@@ -3020,15 +3015,13 @@ describe('/chats/new', () => {
     // ONE plain sentence: the host's paragraph is replaced, not passed
     // through, and its code never reaches the sentence either.
     await waitFor(() => {
-      expect(document.querySelector('.error-toast .msg')?.textContent).toBe(
-        'Pick a model before starting the chat.',
-      );
+      expect(document.querySelector('.toast .t-title')?.textContent).toBe('Choose a model');
     });
-    const sentence = document.querySelector('.error-toast .msg')?.textContent ?? '';
+    const sentence = document.querySelector('.toast .t-title')?.textContent ?? '';
     expect(sentence).not.toContain(HOST_PARAGRAPH);
     expect(sentence).not.toContain('no_model_catalogue');
-    // Kept, not lost: code and the host's own wording live in the disclosure.
-    const detail = screen.getByTestId('error-toast-detail-text');
+    // Kept, not lost: code and the host's own wording are the detail line.
+    const detail = screen.getByTestId('toast-detail');
     expect(detail).toHaveTextContent('no_model_catalogue');
     expect(detail).toHaveTextContent(HOST_PARAGRAPH);
     expect(screen.queryByTestId('new-chat-error')).not.toBeInTheDocument();
@@ -3325,9 +3318,7 @@ describe('/chats/new model picker treatment', () => {
     act(() => setModelCatalog({ status: 'error', models: [], error: 'upstream' }));
     fireEvent.click(screen.getByTestId('new-chat-model'));
     const box = screen.getByTestId('model-popup-error');
-    expect(box.querySelector('span')?.textContent).toBe(
-      'Couldn’t load the model list for that host. Try again in a moment.',
-    );
+    expect(box.querySelector('span')?.textContent).toBe('Couldn’t load models');
     expect(box.querySelector('span')?.textContent).not.toContain('upstream');
     // Kept — collapsed by default, so it is not in anyone's face.
     const details = screen.getByTestId('model-popup-error-detail') as HTMLDetailsElement;
@@ -3340,9 +3331,7 @@ describe('/chats/new model picker treatment', () => {
     act(() => setModelCatalog({ status: 'error', models: [], error: 'oauth_unavailable' }));
     fireEvent.click(screen.getByTestId('new-chat-model'));
     const box = screen.getByTestId('model-popup-error');
-    expect(box.querySelector('span')?.textContent).toBe(
-      'That host isn’t signed in to Claude. Sign in from Settings → Hosts.',
-    );
+    expect(box.querySelector('span')?.textContent).toBe('Not signed in');
     expect(screen.getByTestId('model-popup-error-detail-text')).toHaveTextContent(
       'oauth_unavailable',
     );

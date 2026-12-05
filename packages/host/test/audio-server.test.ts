@@ -69,6 +69,7 @@ async function startServer(opts?: {
   reply?: string;
   onDeviceSession?: (deviceId: string, active: boolean) => void;
   chatExists?: (chatId: string) => boolean;
+  silentSessionMs?: number;
 }): Promise<AudioServerHandle & { port: number }> {
   const handle = await startAudioServer({
     ...fakeVoiceAgent(),
@@ -85,6 +86,9 @@ async function startServer(opts?: {
     // Default: every chat exists. Tests for E1-d3 override this.
     chatExists: opts?.chatExists ?? ((): boolean => true),
     ...(opts?.cap !== undefined ? { maxConcurrentSessions: opts.cap } : {}),
+    ...(opts?.silentSessionMs !== undefined
+      ? { silentSessionMs: opts.silentSessionMs, silentSweepMs: 20 }
+      : {}),
     ...(opts?.onDeviceSession !== undefined ? { onDeviceSession: opts.onDeviceSession } : {}),
   });
   const addr = handle.address();
@@ -850,6 +854,44 @@ describe('audio WSS server', () => {
     const note = await open('sess-draft-note', 'voice-note');
     await vi.waitFor(() => expect(server.activeCount()).toBe(1));
     note.close();
+  });
+
+  // A phone dictation whose connection died without closing held every update for 20 hours.
+  test('a session whose surface goes silent with its connection open is ended; a talking one is kept', async () => {
+    await server.close();
+    server = await startServer({ silentSessionMs: 300 });
+    const open = async (sid: string): Promise<WebSocket> => {
+      const ws = await openSocket(server.port, sid);
+      ws.send(
+        encodeAudio({
+          type: 'audio.session_start',
+          sessionId: sid,
+          accountId: 'a',
+          surfaceId: sid,
+          surfaceKind: 'mobile',
+          chatId: 'c',
+          role: 'voice-note',
+          token: mintToken({ accountId: 'a', surfaceId: sid, sessionId: sid, chatId: 'c' }),
+        }),
+      );
+      return ws;
+    };
+    const quiet = await open('sess-quiet');
+    const talking = await open('sess-talking');
+    await vi.waitFor(() => expect(server.activeCount()).toBe(2));
+    const frames = setInterval(() => talking.send(Buffer.alloc(960), { binary: true }), 50);
+    try {
+      const closed = new Promise<string>((r) =>
+        quiet.once('close', (_c, why) => r(why.toString())),
+      );
+      expect(await closed).toBe('silent');
+      expect(server.activeCount()).toBe(1);
+      await new Promise((r) => setTimeout(r, 400));
+      expect(server.activeCount()).toBe(1);
+    } finally {
+      clearInterval(frames);
+      talking.close();
+    }
   });
 
   // E1-d4: rejected connections close with an explicit WS close code + reason

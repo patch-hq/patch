@@ -225,7 +225,7 @@ describe('Stop while a turn waits on its retry', () => {
     ]);
     expect(lastFacts(events, 'chat-1')?.retrying).toEqual({ retryAt: expect.any(Number) });
 
-    await daemon.stopChat('chat-1');
+    await daemon.stopChat('chat-1', 'user');
     await vi.advanceTimersByTimeAsync(120_000);
 
     expect(sentToModel(runs)).toEqual(['hi', PROMPT]);
@@ -245,7 +245,7 @@ describe('Stop while a turn waits on its retry', () => {
       owed: null,
     });
 
-    await daemon.stopChat('chat-1');
+    await daemon.stopChat('chat-1', 'user');
     await vi.advanceTimersByTimeAsync(120_000);
 
     expect(sentToModel(runs)).toEqual(['hi', PROMPT]);
@@ -257,7 +257,7 @@ describe('Stop while a turn waits on its retry', () => {
     const { daemon, events, home } = await cutTurn([FIRST, { out: [], end: 'error' }]);
     expect(createMetaStore(home).read('chat-1')?.pendingTurn).toBeDefined();
 
-    await daemon.stopChat('chat-1');
+    await daemon.stopChat('chat-1', 'user');
 
     expect(lastFacts(events, 'chat-1')).toMatchObject({
       retrying: null,

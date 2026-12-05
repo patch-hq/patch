@@ -4,7 +4,7 @@
 // with the message about to be sent rather than in the header.
 
 import { useEffect, useRef, useState, type JSX } from 'react';
-import { harnessForModel, isReservedSpecialThread, lockableAccounts } from '@patch/wire';
+import { harnessForModel, isReservedSpecialThread, lockableAccounts, errorCopy } from '@patch/wire';
 import { Cpu, UserRound } from 'lucide-react';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -80,7 +80,7 @@ export function AccountControl({
     if (pending === undefined) return;
     const t = setTimeout(() => {
       setPending(undefined);
-      pushError(`${hostLabel} did not switch the account — this chat is unchanged`);
+      pushError(errorCopy.title('accountNotSwitched'), { detail: hostLabel });
     }, MODEL_CONFIRM_TIMEOUT_MS);
     return () => clearTimeout(t);
   }, [pending, hostLabel, pushError]);
@@ -203,9 +203,7 @@ export function ModelControl({
     const t = setTimeout(() => {
       setPendingModel(null);
       useModelSwitchStore.getState().clear(row.chatId);
-      pushError(
-        `${hostLabel} did not switch the model — this chat is still on ${row.model ?? 'its previous model'}`,
-      );
+      pushError(errorCopy.title('modelNotSwitched'), { detail: hostLabel });
     }, MODEL_CONFIRM_TIMEOUT_MS);
     return () => clearTimeout(t);
   }, [pendingModel, hostLabel, row.model, row.chatId, pushError]);
@@ -226,7 +224,7 @@ export function ModelControl({
       },
       (err: unknown) => {
         setDrafting(false);
-        pushError(`Could not start a linked chat: ${linkedChatError(err)}`);
+        pushError(errorCopy.title('linkedChatFailed'), { detail: linkedChatError(err) });
       },
     );
   }

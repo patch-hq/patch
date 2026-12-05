@@ -32,6 +32,7 @@ import { deliveryTracker } from '../src/lib/deliveryTracker';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 import { api } from '../src/api/rest';
 import * as buildInfoModule from '../src/lib/buildInfo';
+import { toastText } from './helpers/errorTitle';
 
 beforeEach(() => {
   installFakeWebSocket();
@@ -532,20 +533,18 @@ describe('message dispatch', () => {
     return FakeWebSocket.last();
   }
 
-  it('a malformed frame surfaces a UI error and does not throw', () => {
+  it('a malformed frame is logged and does not throw', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const sock = open();
     expect(() => sock.emitMessage('not json{{')).not.toThrow();
-    expect(
-      useUiStore.getState().errors.some((e) => e.message.includes('malformed wire event')),
-    ).toBe(true);
+    expect(logged).toHaveBeenCalledWith('wire decode:', expect.any(String));
   });
 
   it('a non-string message payload is treated as empty (also malformed)', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const sock = open();
     sock.emitMessage(new ArrayBuffer(4));
-    expect(
-      useUiStore.getState().errors.some((e) => e.message.includes('malformed wire event')),
-    ).toBe(true);
+    expect(logged).toHaveBeenCalledWith('wire decode:', expect.any(String));
   });
 
   // spec/03 § Forward compatibility. The phone is the surface most likely to be
@@ -576,7 +575,8 @@ describe('message dispatch', () => {
     expect(useUiStore.getState().errors).toHaveLength(0);
   });
 
-  it('a frame that is genuinely wrong — not merely newer — still banners', () => {
+  it('a frame that is genuinely wrong — not merely newer — is still logged', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const sock = open();
     sock.emitMessage(
       JSON.stringify({
@@ -586,9 +586,7 @@ describe('message dispatch', () => {
         lastUpdated: 1700000000,
       }),
     );
-    expect(
-      useUiStore.getState().errors.some((e) => e.message.includes('malformed wire event')),
-    ).toBe(true);
+    expect(logged).toHaveBeenCalledWith('wire decode:', expect.any(String));
   });
 
   it('auth.ok sets identity', () => {
@@ -629,16 +627,16 @@ describe('message dispatch', () => {
     // pairing. See credentialRejected.test.ts for the whole path.
     const sock = open();
     sock.emitMessage(JSON.stringify({ type: 'auth.revoked', reason: 'device removed' }));
-    expect(
-      useUiStore.getState().errors.some((e) => e.message.includes('Link this device again')),
-    ).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('Signed out'))).toBe(
+      true,
+    );
     expect(usePresenceStore.getState().connection).toBe('unauthenticated');
   });
 
   it('auth.expired surfaces a non-destructive UI error', () => {
     const sock = open();
     sock.emitMessage(JSON.stringify({ type: 'auth.expired', reason: 'ttl' }));
-    expect(useUiStore.getState().errors.some((e) => e.message.includes('session expired'))).toBe(
+    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('Session expired'))).toBe(
       true,
     );
   });
@@ -679,9 +677,9 @@ describe('message dispatch', () => {
       connected: false,
     });
     expect(usePresenceStore.getState().hosts['d1']?.online).toBe(true);
-    expect(
-      useUiStore.getState().errors.some((e) => e.message.includes('host unauthenticated')),
-    ).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('Not signed in'))).toBe(
+      true,
+    );
   });
 
   it('host.unauthenticated marks THAT host s backend not connected', () => {
@@ -1230,7 +1228,9 @@ describe('reconnect with backoff', () => {
     clearCredential();
     ws.reconnectNow();
     expect(usePresenceStore.getState().connection).toBe('unauthenticated');
-    expect(useUiStore.getState().errors.some((e) => e.message.includes('not linked'))).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('not linked'))).toBe(
+      true,
+    );
   });
 
   it('reconnectNow() is a no-op after the app has torn the connection down', () => {

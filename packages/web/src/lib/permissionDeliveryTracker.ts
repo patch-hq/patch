@@ -47,6 +47,7 @@ import type { WireEvent } from '@patch/wire';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { getActiveWs } from '../api/ws.js';
+import { errorCopy } from '@patch/wire';
 
 /** How often an unacked response is resent while the link looks up. */
 export const PERMISSION_DELIVERY_RETRY_MS = 5_000;
@@ -58,8 +59,7 @@ export const PERMISSION_DELIVERY_RETRY_MS = 5_000;
  */
 export const PERMISSION_DELIVERY_WARN_AFTER_MS = 20_000;
 
-export const UNDELIVERED_MESSAGE = 'Your answer hasn’t reached the agent yet — still retrying.';
-export const DELIVERED_MESSAGE = 'Your answer reached the agent.';
+export const DELIVERED_MESSAGE = 'Answer delivered';
 
 interface PendingResponse {
   requestId: string;
@@ -192,7 +192,9 @@ export class PermissionDeliveryTracker {
     if (entry.warned) return;
     if (this.now() - entry.firstSentAt < this.warnAfterMs) return;
     entry.warned = true;
-    useUiStore.getState().pushError(UNDELIVERED_MESSAGE, () => this.doSend(entry));
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('notDelivered'), { retry: () => this.doSend(entry) });
   }
 
   /**
@@ -273,7 +275,7 @@ export class PermissionDeliveryTracker {
     // Only if we raised the alarm: having been told the answer was stuck, the
     // user is owed the other half of that story. A response that was never
     // in doubt says nothing, as before.
-    if (entry.warned) useUiStore.getState().pushNotice(DELIVERED_MESSAGE);
+    if (entry.warned) useUiStore.getState().pushOk(DELIVERED_MESSAGE);
   }
 
   /** The link just came back — redeliver every still-pending response now. */

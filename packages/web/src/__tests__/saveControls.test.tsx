@@ -23,6 +23,7 @@ import { shortcutTitle } from '../lib/shortcuts.js';
 import { setActiveWs } from '../api/ws.js';
 import type { WireEvent } from '@patch/wire';
 import { reportHost, clearHosts } from './presenceHelpers.js';
+import { toastText } from './helpers/errorTitle.js';
 
 const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
 
@@ -146,7 +147,7 @@ describe('the host rename commits from the field', () => {
   });
 
   it('refuses an empty name on the chord exactly as it does on blur', () => {
-    const said = (): string[] => useUiStore.getState().errors.map((e) => e.message);
+    const said = (): string[] => useUiStore.getState().errors.map(toastText);
     fireEvent.change(field(), { target: { value: '  ' } });
     fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true });
     const onChord = said();
@@ -157,7 +158,7 @@ describe('the host rename commits from the field', () => {
     fireEvent.blur(field());
     const onBlur = said();
     expect(renames()).toEqual([]);
-    expect(onBlur).toEqual(['a host name cannot be empty']);
+    expect(onBlur).toEqual(['Name needed']);
     expect(onChord).toEqual(onBlur);
     expect(onEnter).toEqual(onBlur);
   });

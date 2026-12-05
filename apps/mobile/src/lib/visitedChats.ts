@@ -8,7 +8,6 @@
 // kept for as long as the chat exists and dropped with it.
 
 import { store, VISITED_KEY } from './credential';
-import { useUiStore } from '../stores/uiStore';
 
 /** chatId -> highest seq seen on the last visit. Unreadable content is reported and dropped, never thrown on the launch path. */
 export function loadVisited(): Record<string, number> {
@@ -26,7 +25,7 @@ export function loadVisited(): Record<string, number> {
     return out;
   } catch (e) {
     store().delete(VISITED_KEY);
-    useUiStore.getState().pushError(`visited chats unreadable: ${(e as Error).message}`);
+    console.error('visited chats:', (e as Error).message);
     return {};
   }
 }

@@ -51,7 +51,7 @@ describe('continue after a stopped, unanswered turn', () => {
     const chatId = await daemon.spawnChat({ folder });
     const first = daemon.sendInput({ chatId, message: 'dog, fox or poodle?', localId: 'A' });
     await settle();
-    await daemon.stopChat(chatId);
+    await daemon.stopChat(chatId, 'user');
     await first;
     await daemon.sendInput({ chatId, message: 'Continue', localId: 'B' });
     await settle(1000);

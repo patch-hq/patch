@@ -24,6 +24,7 @@ import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { __resetRouterMock } from './stubs/expo-router';
 import { reportHost, resetHosts } from './testUtils/settingsFixtures';
 import { blankDraft, canSave, draftFromHook, draftToBody, toggleIn } from '../src/lib/hooksEditor';
+import { toastText } from './helpers/errorTitle';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 vi.mock('../src/api/rest', () => ({
@@ -237,7 +238,9 @@ describe('Settings → Hooks page', () => {
     const r = await mount();
     await press(r, 'hook-h1');
     await press(r, 'hook-editor-save');
-    expect(useUiStore.getState().errors.some((e) => e.message.includes('name taken'))).toBe(true);
+    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('name taken'))).toBe(
+      true,
+    );
     expect(get(r, 'hook-editor')).toBeTruthy();
   });
 

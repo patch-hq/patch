@@ -144,8 +144,8 @@ describe('a direct call that cannot start', () => {
     fireEvent.click(screen.getByTestId('call-btn'));
     const { useUiStore } = await import('../stores/uiStore.js');
     await waitFor(() =>
-      expect(useUiStore.getState().errors.map((e) => e.message)).toEqual([
-        expect.stringContaining('Cannot call direct: Direct calls speak on device'),
+      expect(useUiStore.getState().errors.map((e) => [e.message, e.detail])).toEqual([
+        ['Can’t call direct', expect.stringContaining('Direct calls speak on device')],
       ]),
     );
     expect(useVoiceStore.getState().call).toBeNull();

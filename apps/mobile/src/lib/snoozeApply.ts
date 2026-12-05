@@ -3,7 +3,7 @@
 // flips optimistically, reverts with a toast if the host refuses, and Undo puts
 // every chat's previous wake time back. Mirrors packages/web/src/lib/snoozeApply.ts.
 
-import { isReservedSpecialThread } from '@patch/wire';
+import { isReservedSpecialThread, errorCopy } from '@patch/wire';
 import { SNOOZE_UNTIL_COMPLETE, formatWakeAt } from '@patch/wire';
 import type { ChatRow } from '../stores/types';
 import { useChatStore } from '../stores/chatStore';
@@ -56,7 +56,7 @@ export function applySnoozeSet(opts: {
   for (const c of targets) useChatStore.getState().setSnoozed(c.chatId, until);
   const revert = (c: ChatRow, e: Error): void => {
     useChatStore.getState().setSnoozed(c.chatId, previous.get(c.chatId) ?? null);
-    useUiStore.getState().pushError(`snooze failed: ${e.message}`);
+    useUiStore.getState().pushError(errorCopy.failed('snooze'), { detail: e.message });
   };
   if (isProject && until === SNOOZE_UNTIL_COMPLETE) {
     // A project snooze until complete waits for the whole project: chats with
@@ -90,7 +90,7 @@ export function applySnoozeSet(opts: {
           useChatStore.getState().setSnoozed(c.chatId, restore);
           void api.snoozeChat(c.chatId, restore).catch((e: Error) => {
             useChatStore.getState().setSnoozed(c.chatId, until);
-            useUiStore.getState().pushError(`undo snooze failed: ${e.message}`);
+            useUiStore.getState().pushError(errorCopy.failed('unsnooze'), { detail: e.message });
           });
         }
       },

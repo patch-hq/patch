@@ -12,7 +12,6 @@ import React from 'react';
 import { api } from '../api/rest';
 import { noteCrumb } from './stallWatchdog';
 import { useChatStore } from '../stores/chatStore';
-import { useUiStore } from '../stores/uiStore';
 import { usePresenceStore } from '../stores/presenceStore';
 
 export interface SectionCounts {
@@ -48,7 +47,7 @@ export function useSectionCounts(): SectionCounts {
           // restart: the banner already says so, and the reconnect below asks
           // again. Only a failure on a link that claims to be up is an error.
           if (usePresenceStore.getState().connection !== 'connected') return;
-          useUiStore.getState().pushError(`failed to load section counts: ${e.message}`);
+          console.error('section counts:', e.message);
         });
     };
     load();

@@ -384,7 +384,10 @@ export type ComputerUseHost = {
 /** spec/09 § bell — one agent-sent notification. */
 export interface NotificationEntry {
   id: string;
-  chatId: string;
+  /** Absent on a job-failure or host-update entry. */
+  chatId?: string;
+  /** A host-update entry: the host it is about. */
+  hostId?: string;
   message: string;
   importance: 'silent' | 'normal' | 'urgent';
   deepLink?: string;

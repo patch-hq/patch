@@ -9,6 +9,7 @@
 
 import { AccountRefusal, AccountState } from './accountState.js';
 import { z } from 'zod';
+import { HostUpdateStuck } from './host-update-stuck.js';
 import { isValidTimeZone } from './cron-tz.js';
 import {
   CatalogProvider,
@@ -221,6 +222,13 @@ export const TurnOutcome = z.enum(['completed', 'stopped', 'failed', 'interrupte
 /** Why a turn ended, as the host stated it. `interrupted` is a newer message cutting it off; `cut-off` is the machine going down. */
 export const TurnEndCause = z.enum(['completed', 'stopped', 'interrupted', 'failed', 'cut-off']);
 export type TurnEndCause = z.infer<typeof TurnEndCause>;
+/**
+ * Who a `stopped` end belongs to: `user` pressed Stop; `other` is a manager, agent, CLI, loop-guard
+ * or archive stop. Carried beside the cause wherever an end travels, and only on a stop. Absent on a
+ * stop from an older host, which only the user could state: read it as `user`.
+ */
+export const StoppedBy = z.enum(['user', 'other']);
+export type StoppedBy = z.infer<typeof StoppedBy>;
 export type TurnOutcome = z.infer<typeof TurnOutcome>;
 
 /**
@@ -1854,7 +1862,7 @@ export const HostChatFacts = z
     ),
     /** How the last turn ended: the cause the host stated. Absent from a host that does not state one; null before any turn ended. */
     lastEnd: z
-      .object({ turnId: z.string().min(1), cause: TurnEndCause })
+      .object({ turnId: z.string().min(1), cause: TurnEndCause, stoppedBy: StoppedBy.optional() })
       .strict()
       .nullable()
       .optional(),
@@ -2307,6 +2315,8 @@ export const ChatStoppedEvent = z
     /** The turn that ended and why; absent from a host that does not state them. */
     turnId: z.string().min(1).optional(),
     cause: TurnEndCause.optional(),
+    /** With `cause: 'stopped'`: who stopped it. */
+    stoppedBy: StoppedBy.optional(),
     ...forSurfaceIdField,
   })
   .strict();
@@ -4054,6 +4064,12 @@ export const HostInfoEvent = z
     updateRefused: z.string().optional(),
     /** An update is ready and waits for the last open voice call to end; it installs the moment that call does. */
     updateWaitingForCalls: z.boolean().optional(),
+    /**
+     * The update has been held or failing for long enough that the user is told
+     * (spec/02 § A stuck update is said out loud). Absent while it is merely
+     * waiting, and once the host is on the new build.
+     */
+    updateStuck: HostUpdateStuck.optional(),
     /** Applies to NEW chats on this host (spec/02 § Permission mode). */
     permissionModeDefault: PermissionMode,
     /** How many of this host's chats carry a per-chat override. */
@@ -8561,6 +8577,8 @@ export const ChatTurnEndedEvent = z
     seq: z.number().int().min(-1),
     at: z.number().int().nonnegative(),
     outcome: TurnOutcome,
+    /** On a `stopped` outcome: who ended it (a newer message counts as `other`). */
+    stoppedBy: StoppedBy.optional(),
     error: z.object({ code: ChatErrorCode, message: z.string() }).strict().optional(),
     branchId: z.string().min(1).optional(),
   })
@@ -11231,6 +11249,8 @@ export const NotifyEvent = z
      * for a device on the `urgent` level and strips it before any surface sees it.
      */
     needsYou: z.boolean().optional(),
+    /** `kind: 'host-health'`: the host the notification is about; a tap opens it in Settings → Hosts. */
+    hostId: z.string().min(1).optional(),
   })
   .strict();
 export type NotifyEvent = z.infer<typeof NotifyEvent>;
@@ -11549,6 +11569,7 @@ export const ChatHistoryEvent = z
           .object({
             turnId: z.string().min(1),
             cause: z.enum(['stopped', 'interrupted']),
+            stoppedBy: StoppedBy.optional(),
             seq: z.number().int().nonnegative(),
           })
           .strict(),

@@ -61,7 +61,7 @@ describe('stop while a resumed turn is getting ready', () => {
 
     const turn = daemon.sendInput({ chatId, message: 'second', localId: 'l2' });
     await new Promise((r) => setTimeout(r, 20));
-    const stop = daemon.stopChat(chatId);
+    const stop = daemon.stopChat(chatId, 'user');
     releaseLoad();
     await Promise.all([turn, stop]);
 

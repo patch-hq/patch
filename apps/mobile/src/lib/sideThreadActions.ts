@@ -2,7 +2,7 @@
 // press menu / branch-again inside the screen) and the screen's own
 // composer/controls. Mirrors web's `lib/sideThreadActions.ts`.
 
-import { headCodePoints, type WireEvent } from '@patch/wire';
+import { headCodePoints, type WireEvent, errorCopy } from '@patch/wire';
 import { getWs } from '../api/ws';
 import { useUiStore } from '../stores/uiStore';
 import { useSideThreadsStore } from '../stores/sideThreadsStore';
@@ -43,7 +43,7 @@ function send(event: WireEvent): boolean {
     getWs().send(event);
     return true;
   } catch (e) {
-    useUiStore.getState().pushError((e as Error).message);
+    useUiStore.getState().pushError(errorCopy.failed('send'), { detail: (e as Error).message });
     return false;
   }
 }

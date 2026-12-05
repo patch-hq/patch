@@ -164,7 +164,7 @@ export function speakInterrupt(callId: string, chatId: string, message: string):
           if (wait < 1) done();
           else _endTimer = setTimeout(done, wait);
         } else if (frame.type === 'audio.error') {
-          useUiStore.getState().pushInvitation(frame.message);
+          useUiStore.getState().pushNotice('Voice stopped', frame.message);
           finish(`error: ${frame.message}`);
         }
       };
@@ -194,7 +194,7 @@ export function speakInterrupt(callId: string, chatId: string, message: string):
       log.mark('closed', `could not open: ${(e as Error).message}`);
       console.warn('[speak]', callId, log.summary());
       if (gen === _gen) await teardown('could not open');
-      useUiStore.getState().pushInvitation((e as Error).message);
+      useUiStore.getState().pushNotice('Voice stopped', (e as Error).message);
     }
   })();
 }

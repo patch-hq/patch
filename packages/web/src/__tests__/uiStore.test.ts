@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
+import { testTitle } from './helpers/errorTitle.js';
 
 describe('uiStore toasts', () => {
   beforeEach(() => {
@@ -14,29 +15,22 @@ describe('uiStore toasts', () => {
     vi.useRealTimers();
   });
 
-  it('auto-dismisses an error toast after the TTL', () => {
-    useUiStore.getState().pushError('revoke failed: invalid body');
-    expect(useUiStore.getState().errors).toHaveLength(1);
+  it('an error toast has no timer: it stays until dismissed', () => {
+    useUiStore.getState().pushError(testTitle('revoke failed: invalid body'));
     expect(useUiStore.getState().errors[0]!.level).toBe('error');
-    // Still present a few seconds in.
-    vi.advanceTimersByTime(3000);
+    vi.advanceTimersByTime(10 * 60_000);
     expect(useUiStore.getState().errors).toHaveLength(1);
-    // Gone after the TTL elapses.
-    vi.advanceTimersByTime(4000);
-    expect(useUiStore.getState().errors).toHaveLength(0);
   });
 
-  it('pushNotice surfaces an auto-dismissing info toast', () => {
-    useUiStore.getState().pushNotice('Device removed.');
-    expect(useUiStore.getState().errors).toHaveLength(1);
-    expect(useUiStore.getState().errors[0]!.level).toBe('info');
-    vi.advanceTimersByTime(7000);
-    expect(useUiStore.getState().errors).toHaveLength(0);
+  it('pushNotice adds an info toast and pushOk an ok toast', () => {
+    useUiStore.getState().pushNotice('Already sent');
+    useUiStore.getState().pushOk('Device removed');
+    expect(useUiStore.getState().errors.map((e) => e.level)).toEqual(['info', 'ok']);
   });
 
   it('clearToasts removes every toast immediately (navigation clear)', () => {
-    useUiStore.getState().pushError('a');
-    useUiStore.getState().pushError('b');
+    useUiStore.getState().pushError(testTitle('a'));
+    useUiStore.getState().pushError(testTitle('b'));
     expect(useUiStore.getState().errors).toHaveLength(2);
     useUiStore.getState().clearToasts();
     expect(useUiStore.getState().errors).toHaveLength(0);
@@ -355,31 +349,15 @@ describe('uiStore error toast dedupe + dismiss', () => {
   });
 
   it('pushError dedupes an identical pending error instead of stacking a duplicate', () => {
-    useUiStore.getState().pushError('same message');
+    useUiStore.getState().pushError(testTitle('same message'));
+    useUiStore.getState().pushError(testTitle('same message'));
     expect(useUiStore.getState().errors).toHaveLength(1);
-    vi.advanceTimersByTime(4000);
-    // Push the same message again — should dedupe (no second toast added), and
-    // schedule an additional (idempotent) removal rather than throwing.
-    useUiStore.getState().pushError('same message');
-    expect(useUiStore.getState().errors).toHaveLength(1);
-    vi.advanceTimersByTime(10000);
-    expect(useUiStore.getState().errors).toHaveLength(0);
-  });
-
-  it("a repeated error restarts the toast's auto-dismiss clock", () => {
-    useUiStore.getState().pushError('boom');
-    vi.advanceTimersByTime(5000);
-    useUiStore.getState().pushError('boom');
-    vi.advanceTimersByTime(1500); // 6.5s after the first push, 1.5s after the repeat
-    expect(useUiStore.getState().errors).toHaveLength(1);
-    vi.advanceTimersByTime(5000);
-    expect(useUiStore.getState().errors).toHaveLength(0);
   });
 
   it('dismissError removes a specific toast by id', () => {
-    useUiStore.getState().pushError('a');
+    useUiStore.getState().pushError(testTitle('a'));
     const id = useUiStore.getState().errors[0]!.id;
-    useUiStore.getState().pushError('b');
+    useUiStore.getState().pushError(testTitle('b'));
     useUiStore.getState().dismissError(id);
     expect(useUiStore.getState().errors).toHaveLength(1);
     expect(useUiStore.getState().errors[0]!.message).toBe('b');
@@ -387,7 +365,7 @@ describe('uiStore error toast dedupe + dismiss', () => {
 
   it('pushError stores the retry callback when provided', () => {
     const retry = vi.fn();
-    useUiStore.getState().pushError('retryable', retry);
+    useUiStore.getState().pushError(testTitle('retryable'), { retry: retry });
     expect(useUiStore.getState().errors[0]!.retry).toBe(retry);
   });
 });

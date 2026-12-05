@@ -24,7 +24,7 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-function click(payload: { chatId: string; kind?: string }): string {
+function click(payload: { chatId: string; hostId?: string; kind?: string }): string {
   showBrowserNotification({ body: 'b', ...payload });
   made.at(-1)?.onclick?.();
   return window.location.pathname;
@@ -47,6 +47,10 @@ describe('clicking a browser notification', () => {
 
   it('opens Settings → Hosts for a host health warning', () => {
     expect(click({ chatId: 'x', kind: 'host-health' })).toBe('/app/settings/hosts');
+    click({ chatId: 'x', kind: 'host-health', hostId: 'h 1' });
+    expect(window.location.pathname + window.location.search).toBe(
+      '/app/settings/hosts?host=h%201',
+    );
   });
 
   it('opens nothing for a sign-in request', () => {

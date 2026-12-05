@@ -5,7 +5,7 @@
 import React from 'react';
 import { Alert, Pressable, Switch, Text, View } from 'react-native';
 import type { Hook, HookKind } from '@patch/wire/hooks';
-import { isJunkFolder, isReservedSpecialThread } from '@patch/wire';
+import { isJunkFolder, isReservedSpecialThread, errorCopy } from '@patch/wire';
 import { api } from '../../api/rest';
 import { useChatStore } from '../../stores/chatStore';
 import { usePresenceStore } from '../../stores/presenceStore';
@@ -68,7 +68,7 @@ function HooksList(): React.ReactElement {
       await load();
       return true;
     } catch (e) {
-      useUiStore.getState().pushError(`hook: ${(e as Error).message}`);
+      useUiStore.getState().pushError(errorCopy.failed('save'), { detail: (e as Error).message });
       return false;
     }
   };

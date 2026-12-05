@@ -36,6 +36,8 @@ export type NotificationAction =
   /** An expired AI-account sign-in — `kind: 'sign-in'` with a placeholder
    *  chatId. Tapping it lands on Settings, never a chat. */
   | { type: 'settings' }
+  /** A host whose update is stuck (spec/09 § A host's update is stuck): that host's page. */
+  | { type: 'host'; hostId: string }
   /**
    * A release that needs a new APK (spec/11 § Mobile updates): install it in
    * place from `url` — the release's own copy, named in the push — when there
@@ -160,7 +162,15 @@ export function resolveNotificationAction(
   // A batch check-in push carries no chatId and always means "open the Batch
   // tab" — there is no source chat to fall back to and no deepLink to consider.
   if (data['kind'] === 'batch') return { action: { type: 'batch' } };
-  if (data['kind'] === 'host-health') return { action: { type: 'settings' } };
+  if (data['kind'] === 'host-health') {
+    const hostId = data['hostId'];
+    return {
+      action:
+        typeof hostId === 'string' && hostId.length > 0
+          ? { type: 'host', hostId }
+          : { type: 'settings' },
+    };
+  }
   // A new device asking to sign in has no chat; the approval prompt is mounted
   // at the root, so the tap only brings the app forward over wherever it was.
   if (data['kind'] === 'signin-request') return { action: null };
