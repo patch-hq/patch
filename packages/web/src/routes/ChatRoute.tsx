@@ -2561,6 +2561,7 @@ export function ChatRoute({
             <SentToCard
               key={`${entry.seq}-${i}`}
               chatId={head.chatId}
+              parentChatId={chatId}
               message={head.message}
               extraTargets={group}
               {...(ownResult.toolIsError ? { failed: true } : {})}
@@ -4724,6 +4725,7 @@ function ToolCall({
     return (
       <SentToCard
         chatId={sendTo.chatId}
+        parentChatId={chatId}
         message={sendTo.message}
         {...(result?.toolIsError ? { failed: true } : {})}
       />
@@ -6879,21 +6881,24 @@ function AgentReturnLine({ agentReturn }: { agentReturn: AgentReturn }): JSX.Ele
 // A `patch_send_to` this chat made: "Sent to <chat>" with the message.
 function SentToCard({
   chatId,
+  parentChatId,
   message,
   failed,
   extraTargets,
 }: {
   chatId: string;
+  parentChatId: string;
   message: string;
   failed?: boolean;
   extraTargets?: { chatId: string; failed: boolean }[];
 }): JSX.Element {
-  const name = useChatName(chatId);
+  const name = useChatName(chatId, undefined, parentChatId);
   return (
     <AgentMessageCard
       direction="sent"
       name={name}
       chatId={chatId}
+      parentChatId={parentChatId}
       text={message}
       {...(failed ? { status: 'Not sent' } : {})}
       {...(extraTargets ? { extraTargets } : {})}

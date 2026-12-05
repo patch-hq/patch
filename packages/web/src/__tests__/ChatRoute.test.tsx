@@ -748,6 +748,43 @@ describe('ChatRoute regression', () => {
       for (const n of ['Batch A', 'Batch B', 'Batch C']) expect(cards[0]!.textContent).toContain(n);
     });
 
+    it('names a patch_agent child on its "Sent to" card by its label, not its id', () => {
+      seedChat('c-agents', [
+        {
+          seq: 1,
+          kind: 'tool_call',
+          tool: 'mcp__patch__patch_send_to',
+          callId: 'k1',
+          toolArgs: { chatId: '01CHILDULID', message: 'Carry on' },
+          at: 0,
+        },
+        {
+          seq: 2,
+          kind: 'tool_result',
+          callId: 'k1',
+          tool: 'mcp__patch__patch_send_to',
+          toolResult: { ok: true, queued: true },
+          at: 1,
+        },
+      ]);
+      useChatStore.setState((st) => ({
+        delegateUpdates: {
+          ...st.delegateUpdates,
+          'c-agents': {
+            '01CHILDULID': {
+              status: 'running',
+              label: 'Wave 1 design: foundations',
+              since: 0,
+            } as never,
+          },
+        },
+      }));
+      renderWithChatPage('c-agents');
+      const card = screen.getByTestId('agent-msg-sent');
+      expect(card.textContent).toContain('Wave 1 design: foundations');
+      expect(card.textContent).not.toContain('01CHILDULID');
+    });
+
     it('draws a patch_send_to as one "Sent to" card that opens the target chat', () => {
       seedChat('c-agents', [
         {
