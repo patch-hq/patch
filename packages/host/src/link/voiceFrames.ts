@@ -1,0 +1,124 @@
+import { rows } from './router.js';
+import { handleVoiceprintRequest } from '../voiceprints.js';
+import { handleTtsRequest } from '../ttsClip.js';
+import { ProviderKeyStore } from '../providerKeys.js';
+import type { AudioServerHandle } from '../audio/server.js';
+import { handleDirectSpeak, handleDirectTranscribe } from '../audio/direct-speech.js';
+import { costDirectCall } from '../audio/voiceCost.js';
+import { dictationEngineFor, type DictationEngine } from '@patch/wire/audio';
+import { handleVoiceNoteTranscribe, handleTurnCheck } from './voiceRequests.js';
+
+import type { Logger } from 'pino';
+import type { HostSettings } from '../hostSettings.js';
+import type { VoiceHost } from '../speech/voiceHost.js';
+import type { FrameTables } from './router.js';
+import type { ChatVoice } from '../audio/chatVoice.js';
+
+// The voice frames: a device's cloud speech and direct calls, dictation clips, turn checks,
+// voiceprints, text to speech, ending a call, and a provider catalog refresh.
+
+export interface VoiceFramesDeps {
+  hostId: string;
+  logger: Logger;
+  settings: HostSettings;
+  providerKeys: ProviderKeyStore;
+  voice: Pick<
+    VoiceHost,
+    'speech' | 'ready' | 'catalog' | 'speakerId' | 'recentVoices' | 'loadTurnDetector'
+  >;
+  chatVoice: Pick<ChatVoice, 'directCallStarted' | 'directCallEnded'>;
+  audioServer: () => AudioServerHandle | undefined;
+}
+
+export function createVoiceFrames(d: VoiceFramesDeps) {
+  const { logger, settings, providerKeys, voice, chatVoice } = d;
+  const selfHostId = d.hostId;
+  const { speakerId, recentVoices } = voice;
+  /** Chats a device is on a direct call to, from `patch.voice.direct_call_start` / `_end`. */
+  const directCallChats = new Map<string, number>();
+  const frames: FrameTables = {
+    open: {
+      'patch.voiceprint.request': (event, sender) =>
+        void handleVoiceprintRequest(event, sender, logger, selfHostId, {
+          speakerId,
+          recent: recentVoices,
+        }),
+      'patch.tts.request': (event, sender) =>
+        void handleTtsRequest(event, voice.ready().tts.router, sender, logger, selfHostId),
+      ...rows(
+        ['patch.voice.direct_transcribe_request', 'patch.voice.direct_speak_request'],
+        (event, sender) => {
+          // A device's cloud speech, on the account's key.
+          const deps = {
+            key: (p: 'groq' | 'elevenlabs' | 'openai') => providerKeys.get(p),
+            logger,
+          };
+          if (event.type === 'patch.voice.direct_transcribe_request') {
+            void handleDirectTranscribe(event, deps, sender);
+          } else {
+            void handleDirectSpeak(event, deps, sender);
+          }
+        },
+      ),
+      'patch.voice.direct_call_start': (event) => {
+        // A direct call opened on its device.
+        directCallChats.set(event.chatId, (directCallChats.get(event.chatId) ?? 0) + 1);
+        chatVoice.directCallStarted({ chatId: event.chatId });
+      },
+      'patch.voice.direct_call_end': (event) => {
+        // Prices what the call's cloud engines were sent and leaves its line in the chat.
+        const open = (directCallChats.get(event.chatId) ?? 0) - 1;
+        if (open > 0) directCallChats.set(event.chatId, open);
+        else directCallChats.delete(event.chatId);
+        chatVoice.directCallEnded(
+          costDirectCall({
+            sessionId: event.callId,
+            chatId: event.chatId,
+            surfaceKind: event.surfaceKind,
+            startedAt: event.startedAt,
+            endedAt: event.endedAt,
+            usage: event.usage,
+          }),
+        );
+      },
+      'patch.voice.turn_check_request': (event, sender) =>
+        void handleTurnCheck(event, voice.loadTurnDetector, sender, logger),
+      'patch.voice_note.transcribe_request': (event, sender) => {
+        // Transcribes the uploaded clip; a request before the audio stack is up is reported.
+        let engine: DictationEngine;
+        try {
+          engine = dictationEngineFor(settings.voiceConfig.dictation, event.surfaceKind, {
+            surfaceId: event.surfaceId,
+            deviceDictation: settings.deviceDictation,
+          });
+        } catch (err) {
+          sender({
+            type: 'patch.voice_note.transcribe_response',
+            requestId: event.requestId,
+            ok: false,
+            error: { code: 'internal', message: (err as Error).message },
+          });
+          return;
+        }
+        void handleVoiceNoteTranscribe(
+          event,
+          voice.speech()?.stt.dictation(),
+          engine,
+          sender,
+          logger,
+        );
+      },
+      'voice.end_call_request': (event) => {
+        // Ends the session at once; a redelivered end finds none.
+        const audio = d.audioServer();
+        if (audio?.sessionById(event.sessionId) !== undefined) audio.endSessionNow(event.sessionId);
+      },
+      'patch.diag.voice_inject': (event) =>
+        d.audioServer()?.injectUtterance(event.surfaceId, event.text),
+    },
+    hostScoped: {
+      'host.voice_catalog_refresh': (event) => void voice.catalog.refresh(event.provider),
+    },
+  };
+  return { frames, onDirectCall: (chatId: string): boolean => directCallChats.has(chatId) };
+}

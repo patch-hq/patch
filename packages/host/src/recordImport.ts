@@ -18,8 +18,11 @@
 // on and holds every side branch's entries (spec/04 § Branching).
 
 import * as nodeFs from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { Logger } from 'pino';
+import type { Daemon } from './chatRunner.js';
+import { ChatNotFoundError } from './chat/errors.js';
+import type { HostLifecycle } from './hostLifecycle.js';
 import { RECORD_FRAME_BYTES, type WireEvent } from '@patch/wire';
 
 /** Give up on this connection if a chat's acknowledgement takes longer than this. */
@@ -248,4 +251,49 @@ export class RecordImport {
       this.opts.logger.warn({ err, path }, 'record import: could not save progress');
     }
   }
+}
+
+/** The two imports a host runs: its chats' records, and its subagents' (loaded or not), each stopped on shutdown. */
+export function createRecordImports(d: {
+  patchHome: string;
+  logger: Logger;
+  daemon: Pick<Daemon, 'chatState' | 'delegates' | 'chatEvents'>;
+  send: (event: WireEvent) => void;
+  lifecycle: HostLifecycle;
+}): RecordImport[] {
+  const { daemon } = d;
+  const orNull = <T>(read: () => T): T | null => {
+    try {
+      return read();
+    } catch (err) {
+      if (err instanceof ChatNotFoundError) return null;
+      throw err;
+    }
+  };
+  const chats = new RecordImport({
+    path: join(d.patchHome, 'record-import.json'),
+    logger: d.logger,
+    // A subagent's chats are never on the wire, so not in the server's record.
+    listChats: () =>
+      daemon.chatState
+        .list()
+        .map((c) => c.chatId)
+        .filter((id) => !daemon.delegates.isDelegate(id)),
+    recordOf: (chatId) => orNull(() => daemon.chatEvents.recordForImport(chatId)),
+    send: d.send,
+  });
+  const delegates = new RecordImport({
+    path: join(d.patchHome, 'delegate-record-import.json'),
+    logger: d.logger,
+    // Every subagent on the host, loaded or not, read from metas so listing them loads none.
+    listChats: () => daemon.delegates.ids(),
+    recordOf: (chatId) => orNull(() => daemon.chatEvents.delegateRecordForImport(chatId)),
+    parentOf: (chatId) => daemon.delegates.parentOf(chatId),
+    // Paced, so a few hundred old subagents do not land in one burst at startup.
+    pauseMs: 250,
+    send: d.send,
+  });
+  d.lifecycle.own('record import', 'work', () => chats.stop());
+  d.lifecycle.own('delegate record import', 'work', () => delegates.stop());
+  return [chats, delegates];
 }
