@@ -63,7 +63,7 @@ function setMode(callMode: 'proxy' | 'direct'): void {
 function renderComposer(): void {
   render(
     <MemoryRouter>
-      <Composer chatId="c1" hostId="h1" onSend={() => {}} onStartVoiceNote={() => {}} />
+      <Composer chatId="c1" hostId="h1" onSend={() => {}} />
     </MemoryRouter>,
   );
 }

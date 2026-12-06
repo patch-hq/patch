@@ -19,6 +19,15 @@ const WORDS: Record<string, string> = {
 };
 
 /** The trigger's word; an unknown (newer SDK) mode falls back to its full label. */
+/** The modes in the order the composer and settings list them; passed through to the agent SDK's `permissionMode` unchanged. */
+export const PERMISSION_MODES: readonly PermissionMode[] = [
+  'auto',
+  'default',
+  'acceptEdits',
+  'bypassPermissions',
+  'plan',
+];
+
 export function approvalWord(mode: PermissionMode | string): string {
   return WORDS[mode] ?? permissionModeLabel(mode);
 }

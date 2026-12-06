@@ -98,4 +98,25 @@ test.describe('composer skill menu — preview panel', () => {
     await expect(page.getByTestId('composer-skill-preview-fields')).toHaveCount(0);
     await expect(page.getByTestId('composer-skill-preview-edit')).toBeVisible();
   });
+
+  test('at phone width the list and preview panel stay inside the screen', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await stubSkillsApi(page, {
+      skills: ['plant'],
+      paths: { plant: '/home/tom/projects/bus/.claude/skills/plant/SKILL.md' },
+      descriptions: { plant: 'Sow what is in season.' },
+      frontmatter: { plant: { name: 'plant', description: 'Sow what is in season.' } },
+    });
+    await page.goto(CHAT);
+    await page.getByTestId('composer-input').fill('/plant');
+    const preview = page.getByTestId('composer-skill-preview');
+    await expect(preview).toBeVisible();
+    for (const box of [
+      await page.getByTestId('composer-skill-menu').boundingBox(),
+      await preview.boundingBox(),
+    ]) {
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+    }
+  });
 });

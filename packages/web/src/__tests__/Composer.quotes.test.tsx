@@ -6,14 +6,7 @@ import { Composer } from '../components/Composer.js';
 
 function renderComposer(initialValue: string, onSend = vi.fn()): HTMLTextAreaElement {
   render(
-    <Composer
-      chatId="c1"
-      hostId="d1"
-      folder="/proj"
-      initialValue={initialValue}
-      onSend={onSend}
-      onStartVoiceNote={() => {}}
-    />,
+    <Composer chatId="c1" hostId="d1" folder="/proj" initialValue={initialValue} onSend={onSend} />,
   );
   return screen.getByTestId('composer-input') as HTMLTextAreaElement;
 }

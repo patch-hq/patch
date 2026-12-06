@@ -88,29 +88,6 @@ describe('voice note — the typed message is appended to, never erased', () => 
   // The typed text rides along with the note
   // ------------------------------------------------------------------
 
-  it('the composer hands what is typed to the note it starts', () => {
-    // NOTE mode (the `+ New chat` composer's mic): providing `onStartVoiceNote`
-    // is what puts the composer in note mode rather than dictation mode.
-    const onStartVoiceNote = vi.fn();
-    render(
-      <Composer chatId="c1" hostId="d1" onSend={vi.fn()} onStartVoiceNote={onStartVoiceNote} />,
-    );
-    fireEvent.change(input(), { target: { value: 'remind me to' } });
-    fireEvent.mouseDown(screen.getByTestId('voice-note-btn'));
-    // The half-written message is the third argument — without it the note
-    // would commit its own turn and this text would go nowhere.
-    expect(onStartVoiceNote).toHaveBeenCalledWith('c1', 'ptt', 'remind me to');
-  });
-
-  it('an empty composer starts a note with no prefix', () => {
-    const onStartVoiceNote = vi.fn();
-    render(
-      <Composer chatId="c1" hostId="d1" onSend={vi.fn()} onStartVoiceNote={onStartVoiceNote} />,
-    );
-    fireEvent.mouseDown(screen.getByTestId('voice-note-btn'));
-    expect(onStartVoiceNote).toHaveBeenCalledWith('c1', 'ptt', '');
-  });
-
   it('uploads the typed text as the prefix and lands ONE turn of typed-then-spoken', async () => {
     await startVoiceNote('c1', 'toggle', 'remind me to');
     await sendVoiceNote();

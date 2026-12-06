@@ -10,9 +10,7 @@ function open(
   props: Partial<React.ComponentProps<typeof Composer>> = {},
 ): ReturnType<typeof vi.fn> {
   const onSend = vi.fn();
-  render(
-    <Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} {...props} />,
-  );
+  render(<Composer chatId="c1" hostId="d1" onSend={onSend} {...props} />);
   fireEvent.change(screen.getByTestId('composer-input'), { target: { value: 'ship it' } });
   fireEvent.contextMenu(screen.getByTestId('send-btn'), { clientX: 50, clientY: 50 });
   return onSend;

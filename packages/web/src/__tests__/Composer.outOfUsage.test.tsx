@@ -33,7 +33,7 @@ const unread = (id: string): HostAccountSummary => ({
 });
 
 function mount(onSend: (m: string) => Promise<boolean>) {
-  render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} />);
+  render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
   const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
   fireEvent.change(input, { target: { value: 'hello' } });
   return input;
