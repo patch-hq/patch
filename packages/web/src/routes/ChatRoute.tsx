@@ -12,19 +12,16 @@ import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { railMarkers, nextFarState, isFar, type FarState } from '../lib/scrollRail.js';
 import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy } from '@patch/wire';
-import { sendToCall } from '@patch/wire';
-import { SnoozeDivider } from '../components/SnoozeDivider.js';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
 import { isHostAway } from '@patch/wire';
-import { useChatStore, type TurnEndMark } from '../stores/chatStore.js';
+import { useChatStore } from '../stores/chatStore.js';
 import { ChatHeader } from '../components/ChatHeader.js';
 import { useGroupDrawsHeaderFor } from '../lib/groupHeaderContext.js';
 import { RateLimitCard } from '../components/RateLimitCard.js';
 import { ChatFind } from '../components/ChatFind.js';
 import { ArchivedBanner } from '../components/ArchivedBanner.js';
 import { SnoozedBanner } from '../components/SnoozedBanner.js';
-import { resnoozeTarget } from '../lib/resnoozeAfterAnswer.js';
 import { HiddenBanner } from '../components/HiddenBanner.js';
 import { ParentChatBar } from '../components/ParentChatBar.js';
 import { FinishedGoalBanner, GoalBanner } from '../components/GoalBanner.js';
@@ -56,10 +53,7 @@ import { StrayProcessBar } from '../components/StrayProcessBar.js';
 import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
 import { SignInCard } from '../components/SignInCard.js';
 import { ArtifactBar } from '../components/ArtifactBar.js';
-import type { ChatEventEntry } from '../stores/chatStore.js';
-import { turnEndLine, turnEndOffersContinue } from '@patch/wire';
-import { attemptPaging, liveAttemptSelection, type AttemptSelection } from '../lib/turnAttempts.js';
-import { isQuestionRowCoveredByCard } from '../lib/askUserQuestion.js';
+import { type AttemptSelection } from '../lib/turnAttempts.js';
 import { NeedsYouBar } from '../components/NeedsYouBar.js';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useReadAloudOfFresh } from '../chat/useReadAloudOfFresh.js';
@@ -67,27 +61,17 @@ import { useChatOpen } from '../chat/useChatOpen.js';
 import { useChatActions } from '../chat/useChatActions.js';
 import { useTurnActions } from '../chat/useTurnActions.js';
 import { useSend } from '../chat/useSend.js';
-import { isRunning } from '../stores/types.js';
-import { mcpAppCards } from '../chat/timeline/MessageAttachments.js';
-import { SentToCard } from '../chat/timeline/NoticeLines.js';
-import { TimelineEntry, answerSeqsOf, hostOfflineRun } from '../chat/timeline/TimelineEntry.js';
+import { renderPlan, type TranscriptView } from '../chat/TranscriptRows.js';
+import { deriveTranscript, newPlanState, planRows } from '../chat/derive/transcriptPlan.js';
+import { answerSeqsOf } from '../chat/timeline/TimelineEntry.js';
 import { LoadEarlier, WakeHoldBubble } from '../chat/timeline/TurnStatus.js';
-import {
-  INTERRUPTION_LINE,
-  ProviderContextPanel,
-  TurnStopMarker,
-} from '../chat/timeline/messageParts.js';
+import { ProviderContextPanel } from '../chat/timeline/messageParts.js';
 import {
   EMPTY_HANDOFFS,
   EMPTY_TIMELINE,
   PendingApprovalCountContext,
 } from '../chat/timeline/timelineShared.js';
-import { ToolCall } from '../chat/timeline/tools/ToolCall.js';
-import { ToolGroup } from '../chat/timeline/tools/ToolGroup.js';
 import { BlobChatIdContext } from '../chat/timeline/tools/blobs.js';
-import { isGroupableToolEntry } from '../chat/timeline/tools/toolKinds.js';
-import { toolOwnsRow } from '../chat/timeline/tools/toolRenderers.js';
-import { pairedResult, resultIndexFor } from '../chat/timeline/tools/toolResult.js';
 import { AgentRunningBar } from '../components/AgentRunningBar.js';
 import { DelegateStrip } from '../components/DelegateStrip.js';
 
@@ -907,35 +891,10 @@ function ChatScreen({
     useViewPositionStore.getState().setScroll(chatId, anchor?.seq ?? null);
   }
 
-  const {
-    handlePermission,
-    handleApproveAllPending,
-    pendingApprovalCount,
-    handleQuestionAnswer,
-    handleQuestionAnswerAndSnooze,
-    handleQuestionCancel,
-    handleQuestionActivity,
-    handleUnqueue,
-    promoteHover,
-    setPromoteHover,
-    handlePromote,
-    queuedEdit,
-    handleQueuedDraft,
-    handleEditQueued,
-    handleRetryDelivery,
-    handleContinueTurn,
-    handleContinueInterrupted,
-  } = useChatActions(chatId, ws, timeline);
-  const {
-    trackNav,
-    branchPoints,
-    handleFork,
-    handleRetryTurn,
-    turnEdit,
-    handleEditTurn,
-    endTurnEdit,
-    handleSwitchTrack,
-  } = useTurnActions(chatId, ws, timeline, row?.model, editedToBranchRef);
+  const actions = useChatActions(chatId, ws, timeline);
+  const turns = useTurnActions(chatId, ws, timeline, row?.model, editedToBranchRef);
+  const { handlePromote, promoteHover, pendingApprovalCount } = actions;
+  const { turnEdit, handleFork, endTurnEdit } = turns;
 
   // spec/14 § Attempt pager — which attempt each re-sent turn's pager is parked
   // on, by the turn's own seq. Absent means the one that settled (the last).
@@ -981,391 +940,22 @@ function ChatScreen({
     }
   }
 
-  // "Thinking…" indicator. A `running` chat must NEVER look dead. The host can
-  // take several seconds before the first token (send→first-token), and — the
-  // important case — the agent often pauses BETWEEN messages while it does
-  // extended thinking or tool calls (e.g. sends "let me research this", then
-  // works for a while before the answer). Show the indicator throughout, and
-  // hide it ONLY while a message is actively STREAMING, where the streaming
-  // bubble's caret already shows progress. A SETTLED assistant message with
-  // `activity` still `running` means more output is coming, so we keep showing
-  // it (previously we hid on any assistant message, which made the mid-turn
-  // thinking gap look stuck). The one cost is a brief flash after the FINAL
-  // message for the ~1s before `activity` flips running→idle — an acceptable
-  // trade for never looking dead mid-turn.
-  // spec/04 ## Message queueing — queued turns are held at the tail of the
-  // timeline and render BELOW the indicator, so everything about the live turn
-  // (including "is the last message streaming?") is read from the entries above
-  // that block. Reading the raw tail instead would let a queued turn mask an
-  // actively streaming reply and put the dots back under the caret.
-  let queuedFrom = timeline.length;
-  while (queuedFrom > 0 && timeline[queuedFrom - 1]?.queued) queuedFrom--;
-  const lastEntry = timeline[queuedFrom - 1];
-  const lastIsStreaming =
-    lastEntry?.kind === 'message' && lastEntry.role === 'assistant' && lastEntry.streaming === true;
-  // A message still uploading its attachments is not a running turn: it is in
-  // the stream at once, pending, with its own `Uploading n/total` line (spec/15
-  // § Composer → Attachments), so it needs no indicator of its own here.
-  const showThinking = isRunning(row) && !lastIsStreaming;
-
-  // The live transcript and the queued block sit either side of the indicator,
-  // so the timeline is emitted in two passes. A live entry's key carries its
-  // real index so it stays unique across the split; a queued entry's key is its
-  // own `localId` (see below), which is stable no matter where the split falls.
-  //
-  // spec/08 § Action — a job-spawned chat's first user turn is the trigger
-  // prompt/payload the job service sent (a `spawn` action's rendered `prompt`
-  // or `/<skill>\n<payload>`), never something the user typed. Only that ONE entry
-  // is flagged: later turns in a persistent (`ensure`) job chat could be a
-  // later fire OR the user chiming in, and there's no per-message signal to tell
-  // those apart, so only the unambiguous first turn gets the quiet treatment.
-  const firstUserSeq = row.jobId
-    ? timeline.find((e) => e.kind === 'message' && e.role === 'user')?.seq
-    : undefined;
-
-  // spec/14 § Main chat panel — "Tool runs collapse to one row": a maximal run
-  // of groupable tool entries making MORE than one call is emitted as a single
-  // <ToolGroup> instead of one row per call and one per result.
-  // One state, not three. While the limit card is up it IS the account of why
-  // the turn did not run, so the trailing "Turn interrupted" line and the red
-  // failure that carry the same news in the provider's words are not drawn
-  // under it. Only the trailing run is affected: an older failure further up
-  // the transcript is history and stays.
-  const limitCardUp = Boolean(row?.chatStatus?.limit);
-  let limitTailStart = timeline.length;
-  if (limitCardUp) {
-    while (limitTailStart > 0) {
-      const t = timeline[limitTailStart - 1];
-      if (
-        !t ||
-        !(t.kind === 'error' || (t.kind === 'message' && t.role === 'system' && t.synthetic))
-      )
-        break;
-      limitTailStart--;
-    }
-  }
-  // Where each snooze began (spec/04 § Snooze → Back): a permanent divider sits
-  // before the first entry after the log position the snooze started at. Which
-  // of them are already drawn is tracked across the two `renderEntries` calls.
-  const snoozeRecords = row?.snoozeRecords ?? [];
-  const dividersPlaced = new Set<number>();
-  const dividersBefore = (seq: number | null): JSX.Element[] => {
-    const found: JSX.Element[] = [];
-    snoozeRecords.forEach((record, idx) => {
-      if (dividersPlaced.has(idx) || (seq !== null && seq <= record.startSeq)) return;
-      dividersPlaced.add(idx);
-      found.push(<SnoozeDivider key={`snooze-${record.startedAt}`} record={record} />);
-    });
-    return found;
+  const model = deriveTranscript(timeline, row, turnEnds, attemptSelRaw, promoteHover);
+  const { queuedFrom, showThinking } = model;
+  const planState = newPlanState();
+  const view: TranscriptView = {
+    chatId,
+    row,
+    model,
+    voiceHandoffs,
+    hostOnline,
+    actions,
+    turns,
+    handleAttemptAt,
   };
-  // Where each stopped / interrupted turn ended (spec/14 § Running-turn
-  // controls): the marker sits before the next turn's user message, or at the
-  // end of the live transcript, so it reads as "the agent stopped HERE". A turn
-  // that also failed keeps its failed line on the message instead.
-  // The Continue action sits on the newest interruption line, and only while the
-  // server says the chat is Interrupted (spec/12 § Continue).
-  const interruptedLineSeq =
-    row.chatStatus?.state === 'interrupted'
-      ? [...timeline]
-          .reverse()
-          .find(
-            (e) => e.kind === 'message' && e.role === 'system' && e.content === INTERRUPTION_LINE,
-          )?.seq
-      : undefined;
-  // Where each stopped / interrupted turn ended: by its `turnId`, from the
-  // server's `chat.stopped` / `chatStatus.lastEnd` (the store notes the point
-  // of the transcript each ended at). A status that states an end the store
-  // has not seen (a reloaded chat) draws it at the end of the transcript.
-  const lastEnd = row.chatStatus?.lastEnd;
-  const endMarks: TurnEndMark[] = [...(turnEnds ?? [])];
-  if (
-    lastEnd &&
-    turnEndLine(lastEnd) !== null &&
-    !endMarks.some((m) => m.turnId === lastEnd.turnId)
-  ) {
-    endMarks.push({
-      turnId: lastEnd.turnId,
-      cause: lastEnd.cause,
-      ...(lastEnd.stoppedBy !== undefined ? { stoppedBy: lastEnd.stoppedBy } : {}),
-      anchor: null,
-    });
-  }
-  const stopMarkerAt = new Map<number, TurnEndMark[]>();
-  for (const m of endMarks) {
-    let at = queuedFrom;
-    if (m.anchor) {
-      const { seq, localId } = m.anchor;
-      const k = timeline.findIndex(
-        (e, idx) =>
-          idx < queuedFrom && (localId !== undefined ? e.localId === localId : e.seq === seq),
-      );
-      if (k >= 0) at = k + 1;
-    }
-    stopMarkerAt.set(at, [...(stopMarkerAt.get(at) ?? []), m]);
-  }
-  const stopMarkersPlaced = new Set<number>();
-  const stopMarkersBefore = (idx: number): JSX.Element[] => {
-    const found: JSX.Element[] = [];
-    stopMarkerAt.forEach((entries, at) => {
-      if (at > idx || stopMarkersPlaced.has(at)) return;
-      stopMarkersPlaced.add(at);
-      for (const m of entries) {
-        found.push(
-          <TurnStopMarker
-            key={`stop-${m.turnId}`}
-            mark={m}
-            onContinueTurn={
-              lastEnd?.turnId === m.turnId && turnEndOffersContinue(m) && !isRunning(row)
-                ? handleContinueTurn
-                : undefined
-            }
-          />,
-        );
-      }
-    });
-    return found;
-  };
-
-  // Place of the hovered ↑ within the queued block; null when none is hovered.
-  const promoteHoverIdx =
-    promoteHover === null
-      ? -1
-      : timeline.findIndex((e, idx) => idx >= queuedFrom && e.localId === promoteHover);
-  const promoteHoverPos = promoteHoverIdx < 0 ? null : promoteHoverIdx - queuedFrom + 1;
-
-  // A page chosen before a newer attempt arrived is dropped, so the new run shows.
-  const attemptSel = liveAttemptSelection(timeline, attemptSelRaw);
-  const paging = attemptPaging(timeline, attemptSel);
-  const renderEntries = (from: number, to: number): JSX.Element[] => {
-    const out: JSX.Element[] = [];
-    // Each `view_file` call paired with its own result, and the indices of the
-    // results those pairs use up. Resolved before rendering because a batch puts
-    // a call and its result several entries apart, so neither the row that draws
-    // the file nor the run that must not redraw its result can be decided by
-    // looking only at what sits next to them.
-    const viewFileResult = new Map<number, ChatEventEntry>();
-    const usedByViewFile = new Set<number>();
-    for (let k = from; k < to; k++) {
-      const call = timeline[k];
-      if (!call || paging.hidden.has(k) || !toolOwnsRow(call)) continue;
-      const j = resultIndexFor(timeline, call, k, to);
-      if (j === -1) continue;
-      const found = timeline[j];
-      if (!found) continue;
-      viewFileResult.set(k, found);
-      usedByViewFile.add(j);
-    }
-    // The same message sent to several chats is one card naming them all, not
-    // one full card per chat. Only sends separated by nothing but other sends'
-    // calls and results merge (a parallel batch); the followers' calls are
-    // skipped here and their results are already in `usedByViewFile`.
-    const mergedSends = new Set<number>();
-    const sendGroups = new Map<number, { chatId: string; failed: boolean }[]>();
-    for (let k = from; k < to; k++) {
-      const first = timeline[k];
-      if (!first || mergedSends.has(k) || paging.hidden.has(k) || !viewFileResult.has(k)) continue;
-      const head = first.kind === 'tool_call' ? sendToCall(first.tool, first.toolArgs) : null;
-      if (!head) continue;
-      const others: { chatId: string; failed: boolean }[] = [];
-      for (let j = k + 1; j < to; j++) {
-        const e = timeline[j];
-        if (!e || paging.hidden.has(j)) break;
-        if (e.kind === 'tool_result') continue;
-        const t = e.kind === 'tool_call' ? sendToCall(e.tool, e.toolArgs) : null;
-        if (!t || t.message !== head.message || !viewFileResult.has(j)) break;
-        if (t.chatId !== head.chatId && !others.some((o) => o.chatId === t.chatId)) {
-          others.push({ chatId: t.chatId, failed: viewFileResult.get(j)?.toolIsError === true });
-        }
-        mergedSends.add(j);
-      }
-      if (others.length > 0) sendGroups.set(k, others);
-    }
-    let i = from;
-    while (i < to) {
-      const entry = timeline[i];
-      if (!entry) break;
-      out.push(...stopMarkersBefore(i));
-      out.push(...dividersBefore(entry.seq));
-      if (i >= limitTailStart) {
-        i++;
-        continue;
-      }
-      // A reply of an attempt the `< >` pager is not parked on.
-      if (paging.hidden.has(i)) {
-        i++;
-        continue;
-      }
-      // Queued turns that all hit the same failure (a session limit) each
-      // raise their own error; the same failure straight after itself is
-      // drawn once.
-      if (entry.kind === 'error' && i > from) {
-        const prev = timeline[i - 1];
-        if (
-          prev?.kind === 'error' &&
-          prev.content === entry.content &&
-          prev.errorCode === entry.errorCode
-        ) {
-          i++;
-          continue;
-        }
-      }
-      // Back-to-back "was offline" lines for one host, with nothing between
-      // them, are one outage: only the last is drawn, spanning the whole run.
-      let shown = entry;
-      if (entry.kind === 'message' && entry.role === 'system') {
-        const run = hostOfflineRun(timeline, i);
-        if (run) {
-          if (!run.isLast) {
-            i++;
-            continue;
-          }
-          // Drawn through the same reader as any other line: the one text form.
-          const { hostOffline: _typed, ...rest } = entry;
-          shown = { ...rest, content: `${run.hostName} was offline ${run.span}` };
-        }
-      }
-      // An answer to a voice hand-off is drawn on the hand-off's own row.
-      if (
-        entry.kind === 'message' &&
-        entry.role === 'assistant' &&
-        handoffAnswerSeqs.has(entry.seq)
-      ) {
-        i++;
-        continue;
-      }
-      // Already drawn inside the file's own row above.
-      if (usedByViewFile.has(i) || mergedSends.has(i)) {
-        i++;
-        continue;
-      }
-      // The question card already IS this tool's row — call and result would
-      // repeat it (spec/14 § Question prompts).
-      if (isQuestionRowCoveredByCard(entry, timeline)) {
-        i++;
-        continue;
-      }
-      // Shown, not summarised: a `view_file` takes its own row so the file is
-      // on screen unconditionally, next to other calls or not.
-      const ownResult = viewFileResult.get(i);
-      if (ownResult) {
-        const group = sendGroups.get(i);
-        const head = group ? sendToCall(entry.tool, entry.toolArgs) : null;
-        out.push(
-          group && head ? (
-            <SentToCard
-              key={`${entry.seq}-${i}`}
-              chatId={head.chatId}
-              parentChatId={chatId}
-              message={head.message}
-              extraTargets={group}
-              {...(ownResult.toolIsError ? { failed: true } : {})}
-            />
-          ) : (
-            <ToolCall key={`${entry.seq}-${i}`} entry={entry} result={ownResult} chatId={chatId} />
-          ),
-        );
-        i++;
-        continue;
-      }
-      if (isGroupableToolEntry(entry)) {
-        let end = i;
-        let calls = 0;
-        for (let j = i; j < to; j++) {
-          const next = timeline[j];
-          if (!next || !isGroupableToolEntry(next) || usedByViewFile.has(j) || paging.hidden.has(j))
-            break;
-          if (next.kind === 'tool_call') calls++;
-          end = j + 1;
-        }
-        if (calls > 1) {
-          const runEntries = timeline.slice(i, end);
-          out.push(
-            <ToolGroup key={`g-${entry.seq}-${i}`} entries={runEntries} chatId={chatId} />,
-            ...mcpAppCards(runEntries, chatId),
-          );
-          i = end;
-          continue;
-        }
-        // One call and its own result are ONE thing that happened, not two
-        // (User: "tool call appears twice"). A run of 2+ folds into a ToolGroup
-        // above; a lone call folds its result into the same row here, so the
-        // result never gets a second "Read →" line of its own.
-        const paired = pairedResult(timeline, i, to);
-        if (paired) {
-          out.push(
-            <ToolCall key={`${entry.seq}-${i}`} entry={entry} result={paired} chatId={chatId} />,
-            ...mcpAppCards([entry, paired], chatId),
-          );
-          i += 2;
-          continue;
-        }
-      }
-      out.push(
-        <TimelineEntry
-          // A queued entry is keyed on its own `localId`, not its rendered
-          // index: the index of every queued turn shifts each time the running
-          // turn emits an entry above it (they are held at the tail), and an
-          // index key made React unmount and remount the row on each of those,
-          // resetting its local state (an open queued-message editor, say).
-          // `localId` is unique within the queued block (the store's
-          // `chat.queued` case matches on it), and the `q-` prefix keeps it from
-          // ever colliding with the `<seq>-<index>` form used by everything else.
-          key={
-            entry.queued && entry.localId !== undefined ? `q-${entry.localId}` : `${entry.seq}-${i}`
-          }
-          entry={shown}
-          chatId={chatId}
-          isJobTrigger={entry.seq === firstUserSeq}
-          {...(entry.kind === 'message' && entry.voiceHandoff
-            ? { handoff: voiceHandoffs[entry.seq] }
-            : {})}
-          // spec/04 ## Message queueing — 1-based place within the queued block
-          // (which is the timeline tail from `queuedFrom`), so the chip renumbers
-          // the moment a promote or remove reorders it.
-          queuePos={entry.queued ? i - queuedFrom + 1 : undefined}
-          {...(entry.queued && promoteHoverPos !== null
-            ? { queueScope: i - queuedFrom + 1 <= promoteHoverPos ? 'send' : 'stay' }
-            : {})}
-          onPromoteHover={setPromoteHover}
-          hostOnline={hostOnline}
-          onPermission={handlePermission}
-          onApproveAll={handleApproveAllPending}
-          onQuestionAnswer={handleQuestionAnswer}
-          {...(resnoozeTarget(row, Date.now()) !== null
-            ? { onQuestionAnswerAndSnooze: handleQuestionAnswerAndSnooze }
-            : {})}
-          onQuestionCancel={handleQuestionCancel}
-          onQuestionActivity={handleQuestionActivity}
-          onUnqueue={handleUnqueue}
-          {...(modelHasCapability(row.model, 'interrupt') ? { onPromote: handlePromote } : {})}
-          onQueuedDraft={handleQueuedDraft}
-          onEditQueued={handleEditQueued}
-          {...(queuedEdit !== null && entry.queued && entry.localId === queuedEdit.localId
-            ? { queuedDraft: queuedEdit.text }
-            : {})}
-          onRetryDelivery={handleRetryDelivery}
-          onRetryTurn={handleRetryTurn}
-          onContinueTurn={handleContinueTurn}
-          {...(interruptedLineSeq !== undefined && entry.seq === interruptedLineSeq
-            ? { onContinueInterrupted: handleContinueInterrupted }
-            : {})}
-          onEditTurn={handleEditTurn}
-          branchPoint={branchPoints.get(entry.seq)}
-          {...(turnEdit?.seq === entry.seq && !entry.queued ? { editAnchor: true } : {})}
-          onSwitchTrack={handleSwitchTrack}
-          tracks={trackNav.get(entry.seq)}
-          {...(paging.pageable.get(entry.seq) ? { attemptPageable: true } : {})}
-          {...(attemptSel.has(entry.seq) ? { attemptAt: attemptSel.get(entry.seq)! } : {})}
-          onAttemptAt={handleAttemptAt}
-        />,
-      );
-      i++;
-    }
-    out.push(...stopMarkersBefore(to));
-    // Snoozes that began after everything drawn so far close the transcript.
-    if (to === timeline.length) out.push(...dividersBefore(null));
-    return out;
-  };
+  // The live transcript and the queued block sit either side of the thinking indicator.
+  const renderEntries = (from: number, to: number): JSX.Element[] =>
+    renderPlan(planRows(model, planState, from, to, handoffAnswerSeqs), view);
 
   return (
     <main
