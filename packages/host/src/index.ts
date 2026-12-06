@@ -9,24 +9,20 @@ import { CodexAccounts } from './codexAccounts.js';
 import { createSleepWatch } from './sleepWatch.js';
 import { CodexBackend } from './codexBackend.js';
 import { CodexSessions } from './codexSessions.js';
-import { discoverClaudeMcpServers, unsupportedClaudeMcpEntries } from './claudeConfigMcp.js';
+import { discoverClaudeMcpServers } from './claudeConfigMcp.js';
 import { ModelEndpointRegistry } from './modelEndpoints.js';
 import { startRelayBridgeFromEnv } from './relayBridge.js';
 import { acquireHomeLock, type HomeLock } from './homeLock.js';
-import { resolveDurableTurns, resolveMcpServer } from './bootResolve.js';
 import { detachDurableTurns } from './durableTurn.js';
 import { SHUTDOWN_DEADLINE_MS, shutdownThenExit } from './shutdownDeadline.js';
 import { createLifecycle } from './hostLifecycle.js';
 import type { StepReport } from './shutdownSteps.js';
-import { mkdirSync, existsSync, statSync, realpathSync, readlinkSync } from 'node:fs';
+import { mkdirSync, statSync, realpathSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { startBootInfra, pairHost } from './bootInfra.js';
 import type { MainTestHooks } from './testing.js';
-import { Daemon } from './chatRunner.js';
-import { agentHeldSession, createClaudeSessionProbe, type SessionProbe } from './history.js';
-import type { WireEvent, RateLimitWindow, ProviderId } from '@patch/wire';
-import { providerForSessionId } from '@patch/wire';
+import type { WireEvent } from '@patch/wire';
 import { randomUUID } from 'node:crypto';
 import { loadConfig, patchHomeFrom } from './config.js';
 import { buildControl } from './control.js';
@@ -35,7 +31,6 @@ import { ArtifactAutoRepublisher, ArtifactPublisher } from './artifacts.js';
 import { PadClient } from './pads.js';
 import { RemoteJobsStore } from './jobs-interface.js';
 import { QueuePullClient } from './queuePull.js';
-import { isRetiredLocalSessionId } from '@patch/wire';
 import { type AutoJobUsageRow } from '@patch/wire';
 import { createMetaStore } from './meta.js';
 import { bootstrapClaudeOAuth } from './registration.js';
@@ -61,7 +56,6 @@ import { claudeProvider } from './accounts/claudeProvider.js';
 import { createClaudeOneShots } from './accounts/claudeOneShots.js';
 import { codexProvider } from './codexProvider.js';
 import { acpProvider } from './acpProvider.js';
-import { localKeyPath } from './localKey.js';
 import { createSleepDetector } from './linkDropCause.js';
 import { createServerLink } from './serverLink.js';
 import { createRecordImports } from './recordImport.js';
@@ -94,11 +88,11 @@ import { createAiJobs } from './aiJobs.js';
 import { createVoiceFrames } from './link/voiceFrames.js';
 import { createRequestFrames } from './link/requestFrames.js';
 import { startHostHealth } from './hostHealth.js';
+import { createDaemon } from './daemonHost.js';
 import { createVoiceHost } from './speech/voiceHost.js';
 import { createHostDescription } from './hostDescription.js';
 import { createHostSettings } from './hostSettings.js';
 import { AudioRelayBridge } from './audio-relay-bridge.js';
-import { appBrowserLink } from './appBrowser.js';
 import { mcpAppServers } from './mcpServers.js';
 import { TerminalSessions } from './terminal.js';
 import { McpApps, mcpAppConnector } from './mcpApps.js';
@@ -117,14 +111,13 @@ import type { AudioServerHandle } from './audio/server.js';
 import { startAudioHost } from './audioHost.js';
 import { createVoiceReplyBridge } from './audio/replyBridge.js';
 import { createChatVoiceWiring } from './chatVoiceWiring.js';
-import { ChatLookupError, MANAGER_CHAT_ID } from './audio/chatLookup.js';
+import { ChatLookupError } from './audio/chatLookup.js';
 import { UnconfiguredWhisperBackend } from './audio/whisper.js';
 
 /**
  * Where chats on the retired local-model loop kept their history (Codex's
  * format). Read for those chats' history and search only; nothing writes it.
  */
-const retiredLocalHistoryDir = (patchHome: string): string => join(patchHome, 'local-history');
 
 /** The host's own engine name for each account speech-to-text choice. */
 export async function main(testHooks?: MainTestHooks): Promise<void> {
@@ -648,25 +641,6 @@ async function startHost(
     chatVoice.observe(event);
     link.send(event);
   }
-  /**
-   * A chat's SDK query reported the session/week usage of THE KEY THAT TURN IS
-   * RUNNING ON (spec/10 § Surface in Settings — Usage — "usage is reported per
-   * host per account").
-   *
-   * Attributed to the account the host handed that turn, which is the only
-   * account involved: a chat has none of its own. A turn whose credential
-   * carried no account id (no store wiring at all — the mock backend in tests)
-   * drops the reading rather than guessing an id.
-   */
-  const reportUsage = (
-    chatId: string,
-    scope: 'session' | 'week',
-    window: RateLimitWindow,
-  ): void => {
-    const accountId = daemon.accountRunningOn(chatId);
-    if (accountId === undefined) return;
-    claudeAccounts.usage.observeFromTurn(accountId, scope, window);
-  };
 
   // 4. Host (chat_state owner).
   const metaStore = createMetaStore(config.patchHome);
@@ -687,8 +661,6 @@ async function startHost(
   removeRetiredSpeakersFolder(config.patchHome, logger);
   const usageHistory = new UsageHistoryStore(config.patchHome);
   const chatTokens = new ChatTokenReader(join(config.patchHome, 'chats'));
-  const mcpBin = resolveMcpServer(logger);
-  const durableTurns = resolveDurableTurns(config);
   // spec/02 § Stack: the special threads' working folders live under the host
   // user's own ~/.patch, resolved from HOME and nothing else — never from the
   // working directory, which the service unit does not set.
@@ -754,161 +726,35 @@ async function startHost(
     },
   });
   lifecycle.own('sleep watch', 'work', () => sleepWatch.dispose());
-  const daemon: Daemon = new Daemon({
-    ...(durableTurns ? { durableTurns } : {}),
-    pullQueued: (chatId) => queuePull.pull(chatId),
+  const daemon = createDaemon({
     hostId: selfHostId,
-    hostName: () => settings.hostName,
-    // spec/04 § Spawn — a spawn naming no model takes THIS host's last-used
-    // model, and every spawn that names one sets it.
-    defaultModel: () => settings.defaultModel,
-    agentDefaultModel: () => settings.agentDefaultModel,
-    // spec/04 § Model — a mid-chat model change is checked against the model
-    // list THIS host actually offers, so an id it cannot run is refused
-    // naming it rather than handed to the backend to fail obscurely later. The
-    // catalogue is cached (6h TTL), so this is a memory read in the normal case.
-    knownModelIds: async () => {
-      const results = await Promise.allSettled([
-        modelCatalog.get().then((r) => r.models),
-        codexAccounts.models(),
-        ...modelEndpoints.list().map((e) => modelEndpoints.models(e)),
-        acpRegistry.models().then((r) => r.models),
-      ]);
-      const models = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
-      if (!models.length)
-        throw new Error(
-          results.map((r) => (r.status === 'rejected' ? String(r.reason) : '')).join('; '),
-        );
-      return new Set(models.map((m) => m.id));
-    },
-    // This host's DEFAULT permission mode, as last set from a surface
-    // (`host.settings`). Persisted, so the setting is not silently undone by a
-    // restart.
-    ...(persistedHostState.permissionModeDefault !== undefined
-      ? { permissionModeDefault: persistedHostState.permissionModeDefault }
-      : {}),
-    metaStore,
-    sdkBackend: routedBackend,
-    sdkBackendKind: config.sdkBackend,
-    // Whether a chat's provider session can still be resumed, asked of the
-    // chat's own provider. Claude's probe looks at the SAME root the SDK backend
-    // writes to (real: ~/.claude/projects; mock: an isolated per-home dir).
-    // Where Claude Code keeps sessions shared across chats: the SAME root the
-    // SDK backend writes to (real: ~/.claude/projects; mock: per-home dir).
-    sessionStoreRoot: config.claudeProjectsRoot,
-    // The user's own MCP servers for a folder, from Claude Code's config,
-    // shared into every chat's turns whatever its provider.
-    discoverMcpServers: (folder) => {
-      for (const u of unsupportedClaudeMcpEntries(folder)) {
-        logger.warn({ server: u.name, reason: u.reason }, 'Claude MCP entry not loaded by Patch');
-      }
-      return discoverClaudeMcpServers(folder);
-    },
-    secrets: (key) => secretsStore.get(key),
-    sessionProbe: (() => {
-      const probes: Record<ProviderId, SessionProbe> = {
-        claude: createClaudeSessionProbe({ claudeProjectsRoot: config.claudeProjectsRoot }),
-        codex: codexSessions,
-        acp: agentHeldSession,
-      };
-      // A chat on the retired local-model loop keeps the session it had, so
-      // host cleanup never takes it for lost; it cannot run another turn.
-      const retiredLocal: SessionProbe = {
-        hasSession: ({ sessionId }) =>
-          existsSync(join(retiredLocalHistoryDir(config.patchHome), `${sessionId}.jsonl`)),
-      };
-      return {
-        hasSession: (o) =>
-          (isRetiredLocalSessionId(o.sessionId)
-            ? retiredLocal
-            : probes[providerForSessionId(o.sessionId)!]
-          ).hasSession(o),
-      };
-    })(),
-    // OAuth gate (spec/10-auth.md): the gate protects the real SDK path only;
-    // under SDK_BACKEND=mock it is a no-op so local-dev / the test stack can
-    // exercise agent behaviour without a real `claude login`.
-    // Routed through the account that has credit, so a spent account is not
-    // something every chat has to discover by failing on it.
-    accountService,
-    generateTitle: aiJobs.generateTitle,
-    evaluateGoal: aiJobs.evaluateGoal,
-    draftGoal: aiJobs.draftGoal,
-    summarizeToolRun: aiJobs.summarizeToolRun,
-    summarizeBranchSendBack: aiJobs.summarizeBranchSendBack,
-    // spec/06 § Session rotation — the handoff digest a scheduled rotation
-    // asks the outgoing special-thread session to write for itself before
-    // it's retired.
-    // spec/06 § Finished chats — a finished chat on another host is read
-    // through the same relay `patch_peek` uses.
-    peekRemoteChat: peekFromServer,
-    emit,
-    // A side branch's entries go to the server's record only: never through the
-    // observers above (spec/04 § Parallel branches).
-    recordOnly: (event) => link.send(event),
+    config,
     logger,
-    mcpServer: {
-      command: mcpBin.command,
-      args: mcpBin.args,
-      env: {
-        PATCH_HOST_SOCKET: config.socketPath,
-        PATCH_DAEMON_SOCKET: config.socketPath,
-        // The child presents this as a Bearer on every socket call (spec/02
-        // § MCP server). It is handed over in the environment the host sets,
-        // which is also how the host knows the child is one it started —
-        // identity is plumbing, not the key.
-        PATCH_DAEMON_LOCAL_KEY: localKey,
-        // The child outlives a host restart (which rotates the key), so it
-        // re-reads the current key from here on every call.
-        PATCH_DAEMON_LOCAL_KEY_FILE: localKeyPath(config.patchHome),
-        // PATCH_CHAT_ID is injected per-query in chatRunner.runQuery —
-        // the MCP child needs the *current* chatId, not a static one.
-        // See group 10 BLOCKER A.2.
-      },
-    },
-    preprocessInput: (req) => {
-      // Meeting mode: the panel and any transcript the model has not seen ride in
-      // front of the user's turn as a note, its own entry in the record.
-      const meetingBlock = meetings?.contextFor(req.chatId);
-      if (meetingBlock !== undefined) {
-        return meetingBlock + (req.voicePrefix ? `${req.voicePrefix}${req.message}` : req.message);
-      }
-      return undefined;
-    },
+    localKey,
+    settings,
+    hostState: hostStateStore,
+    metaStore,
+    accountService,
     sleepGuard,
     sleepWatch,
-    onDrawnTurnStarted: (chatId, localId) => {
-      voiceReplies.turnStarted(chatId, localId);
-      chatVoice.handoffStarted({ chatId, handoffId: localId });
-    },
-    // patch/todo.md § Features to add — "todo list": mirror each chat's native
-    // TodoWrite list onto chat state and, when a turn settles with items still
-    // pending, fire the next one back as a fresh `[todo]` turn so the agent works
-    // its list one focused item at a time instead of getting distracted.
-    autoAdvanceTodos: true,
-    // spec/20-hooks.md § On the agent's response — check `agent_response`
-    // hooks after every turn settles.
-    checkAgentResponseHooks: true,
-    // spec/06 § Bounded context — persisted global preference.
-    managerContextWindow: settings.managerContextWindow,
-    directCallNote: (chatId) =>
-      voiceFrames.onDirectCall(chatId) ? settings.voiceDirectCallReply : undefined,
-    openChatsRoster: () => voiceWiring.lookup.openChatsRoster(MANAGER_CHAT_ID),
-    onRateLimit: reportUsage,
-    onTurnEnd: (_chatId, accountId) => {
-      if (accountId !== undefined) void claudeAccounts.usage.refreshAfterTurn(accountId);
-    },
-    // Computer use is off until granted; Always allow persists to host.json.
-    computerUse: {
-      alwaysAllowed: () => hostStateStore.get().computerUseAlwaysAllowed === true,
-      setAlwaysAllowed: () => hostStateStore.update({ computerUseAlwaysAllowed: true }),
-    },
-    // spec/02 § Browser — In the Patch app: when the app is installed on this
-    // host, the agent's browser lives in it.
-    appBrowser: appBrowserLink({
-      home: homedir(),
-      logger: logger.child({ component: 'app-browser' }),
-    }),
+    routedBackend,
+    secretsStore,
+    codexSessions,
+    modelCatalog,
+    codexAccounts,
+    modelEndpoints,
+    acpRegistry,
+    claudeAccounts,
+    aiJobs,
+    queuePull,
+    voiceReplies,
+    chatVoice,
+    voiceLookup: voiceWiring.lookup,
+    isDirectCall: (chatId) => voiceFrames.onDirectCall(chatId),
+    peekFromServer,
+    meetings: () => meetings,
+    emit,
+    send: (event) => link.send(event),
   });
   claudeAccounts.attach({
     hostId: selfHostId,
