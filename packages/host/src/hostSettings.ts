@@ -54,6 +54,7 @@ type Defaulted = (typeof DEFAULTED)[number];
 const OPTIONAL = [
   'managerPrompt',
   'managerFolder',
+  'defaultModel',
   'elevenLabsModel',
   'elevenLabsSpeechModel',
   ...Object.values(TTS_VOICE_SETTING),
