@@ -138,6 +138,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
   });
   let server: (AudioServerHandle & { port: number }) | undefined;
   const glue = createChatVoice({
+    replies: createVoiceReplyBridge(),
     relayInstructions: () => relayFrom(DEFAULT_SHARED_SETTINGS),
     daemon,
     sessionsOnChat: (chatId) => server?.sessionsOnChat(chatId) ?? [],

@@ -19,6 +19,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { createChatVoice } from '../src/audio/chatVoice.js';
+import { createVoiceReplyBridge } from '../src/audio/replyBridge.js';
 import { createVoiceLedger } from '../src/audio/voiceLedger.js';
 import type { VoiceSessionLike } from '../src/audio/voice-session-like.js';
 import type { SessionInit } from '../src/audio/session.js';
@@ -108,6 +109,7 @@ function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> }
       new Promise<string>((resolve, reject) => replies.set(chatId, { resolve, reject })),
   );
   const glue = createChatVoice({
+    replies: createVoiceReplyBridge(),
     relayInstructions: () => relay,
     daemon,
     sessionsOnChat: (chatId) => open.filter((s) => s.getCurrentChatId() === chatId),
