@@ -1,5 +1,6 @@
 import { statSync } from 'node:fs';
-import { OUT_OF_BAND_SEQ, type WireEvent } from '@patch/wire';
+import type { ChatErrorCode, WireEvent } from '@patch/wire';
+import { chatErrorFrame } from './chatCommands.js';
 import type { AcpRegistry } from '../acpRegistry.js';
 import { ACP_BACKEND_ID } from '../acpRegistry.js';
 import { CODEX_BACKEND_ID, type CodexAccounts } from '../codexAccounts.js';
@@ -19,16 +20,11 @@ export function refuseHostOp(
   sender: Announce,
   logger: { warn: (obj: object, msg: string) => void },
   frameType: string,
-  code: string,
+  code: ChatErrorCode,
   message: string,
 ): void {
   logger.warn({ frameType }, message);
-  sender({
-    type: 'chat.error',
-    chatId: 'pending-spawn',
-    error: { code, message },
-    seq: OUT_OF_BAND_SEQ,
-  } as WireEvent);
+  sender(chatErrorFrame('pending-spawn', code, message));
 }
 
 /** A refused host operation, with the wire error code the link reports it under. */

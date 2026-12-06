@@ -1,4 +1,4 @@
-import type { WireEvent } from '@patch/wire';
+import { OUT_OF_BAND_SEQ, type ChatErrorCode, type WireEvent } from '@patch/wire';
 import { ChatNotFoundError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
 import type { StopActor } from '../turnControl.js';
@@ -151,4 +151,9 @@ export async function runChatFrame(chats: ChatCommands, event: WireEvent): Promi
   if (!row) return false;
   await row(chats, event as never);
   return true;
+}
+
+/** The out-of-band `chat.error` frame every refusal on the link is answered with. */
+export function chatErrorFrame(chatId: string, code: ChatErrorCode, message: string): WireEvent {
+  return { type: 'chat.error', chatId, error: { code, message }, seq: OUT_OF_BAND_SEQ };
 }
