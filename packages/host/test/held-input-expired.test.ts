@@ -10,7 +10,7 @@ import pino from 'pino';
 import { OUT_OF_BAND_SEQ, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { handleServerEvent } from '../src/index.js';
+import { handleServerEvent } from './helpers/handleServerEvent.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });

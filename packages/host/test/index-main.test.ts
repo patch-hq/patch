@@ -48,8 +48,8 @@ import {
   handleVoiceNoteTranscribe,
   handleSecretsMutation,
   handleFilesRequest,
-  handleServerEvent,
 } from '../src/index.js';
+import { handleServerEvent } from './helpers/handleServerEvent.js';
 import type { MainTestHooks } from '../src/testing.js';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';

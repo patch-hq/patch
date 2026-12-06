@@ -34,7 +34,7 @@ import {
 import type { MeetingWriteup } from '@patch/wire';
 import { nameFixes } from '../src/meetingVocab.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
-import { handleServerEvent } from '../src/index.js';
+import { handleServerEvent } from './helpers/handleServerEvent.js';
 
 const logger = pino({ level: 'silent' });
 

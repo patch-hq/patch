@@ -5,7 +5,6 @@ import { removeRetiredSpeakersFolder } from './retiredSpeakersThread.js';
 import { applyOwnSettings, ownConfigFile, type OwnConfigFile } from './providerSettings.js';
 import { AccountsClient, ServerApiClient } from './accountsClient.js';
 import { ServerEventsClient } from './serverEventsClient.js';
-import { HARNESS_TRAITS } from './harnesses.js';
 import { adapterForModel, type ProviderAdapters } from './providerAdapters.js';
 import { ACP_BACKEND_ID, AcpRegistry } from './acpRegistry.js';
 import { AcpAccounts, type AcpRoute } from './acpAccounts.js';
@@ -50,9 +49,7 @@ import { startBootInfra, pairHost } from './bootInfra.js';
 import { runProcess, uvCandidates } from './sidecar.js';
 import type { MainTestHooks } from './testing.js';
 import { Daemon } from './chatRunner.js';
-import { FolderNotFoundError } from './chat/errors.js';
-import { chatInputToSendOptions } from './sendOptions.js';
-import { NoModelCatalogueError, ChatNotFoundError } from './chat/errors.js';
+import { ChatNotFoundError } from './chat/errors.js';
 import { AttachmentChatNotFoundError } from './chatAttachments.js';
 import { ChatMoveError } from './chatMove.js';
 import { expandHome } from './expandHome.js';
@@ -61,7 +58,6 @@ import { isInsideGitWorkTree } from './git-presence.js';
 import { listFilesRecursive } from './files-recursive.js';
 import { agentHeldSession, createClaudeSessionProbe, type SessionProbe } from './history.js';
 import type {
-  ChatErrorCode,
   McpServerConfig,
   McpServerTools,
   ToolGroup,
@@ -71,7 +67,6 @@ import type {
 } from '@patch/wire';
 import { providerForSessionId, providerLimitMessage } from '@patch/wire';
 import {
-  isHostAddressedSurfaceEvent,
   OUT_OF_BAND_SEQ,
   type SettingsAdoptRequestEvent,
   type SettingsAdoptResponseEvent,
@@ -93,23 +88,14 @@ import type { Logger } from 'pino';
 import { randomUUID } from 'node:crypto';
 import { loadConfig, patchHomeFrom } from './config.js';
 import { buildControl } from './control.js';
-import {
-  createRemoteSpawnCoordinator,
-  describeSpawnFailure,
-  type RemoteSpawnRequest,
-} from './remote-spawn.js';
+import { createRemoteSpawnCoordinator, type RemoteSpawnRequest } from './remote-spawn.js';
 import { createRemoteRelayCoordinator, RemoteRelayError } from './remote-relay.js';
 import { createServerAsk } from './serverAsk.js';
 import { ArtifactAutoRepublisher, ArtifactPublisher } from './artifacts.js';
 import { PadClient } from './pads.js';
 import { RemoteJobsStore } from './jobs-interface.js';
 import { QueuePullClient } from './queuePull.js';
-import {
-  HOST_HEALTH_INTERVAL_MS,
-  isRetiredLocalSessionId,
-  providerDescriptor,
-  providerForModel,
-} from '@patch/wire';
+import { HOST_HEALTH_INTERVAL_MS, isRetiredLocalSessionId } from '@patch/wire';
 
 /**
  * Where chats on the retired local-model loop kept their history (Codex's
@@ -145,12 +131,7 @@ import {
   type SpecialThreadId,
 } from './specialThreads.js';
 import { BUILD_TARGET, BUILT_AT, GIT_SHA, VERSION } from './version.js';
-import {
-  WATCHDOG_FLAG,
-  currentVersionOf,
-  runWatchdog,
-  takeUpdateFailure,
-} from './updateProbation.js';
+import { WATCHDOG_FLAG, currentVersionOf, runWatchdog } from './updateProbation.js';
 import { installErrorText } from './updateStuck.js';
 import { SelfUpdateService } from './selfUpdateService.js';
 import { ClaudeProvision } from './claudeProvision.js';
@@ -192,7 +173,16 @@ import {
   createHostOps,
   refuseHostOp,
 } from './link/hostOps.js';
-import { chatErrorFrame, createChatCommands, runChatFrame } from './link/chatCommands.js';
+import { chatErrorFrame } from './link/chatCommands.js';
+import { chatSettingsFrames } from './link/chatSettingsFrames.js';
+import { daemonFrames } from './link/daemonFrames.js';
+import { LinkGreeting } from './link/greeting.js';
+import { detach, FrameRouter, rows } from './link/router.js';
+import {
+  handleCrossHostSendTo,
+  handleCrossHostSpawn,
+  handleCrossHostStop,
+} from './link/spawnRequest.js';
 import { Outbox } from './outbox.js';
 import { InboxCursor } from './inboxCursor.js';
 import { createHealthSampler } from './healthReport.js';
@@ -465,7 +455,6 @@ async function startHost(
   // the server, which derives the account's state from it (decision 24), and
   // kept across a restart like Claude's.
   const acpAvailabilityPath = join(config.patchHome, 'acp-account-availability.json');
-  let sendAcpReport: () => void = () => undefined;
   const acpAccounts = new AcpAccounts({
     hostId: selfHostId,
     initial: readAccountExhaustion(acpAvailabilityPath),
@@ -478,7 +467,7 @@ async function startHost(
           'ACP account refusals could not be saved; they hold until the host restarts',
         );
       }
-      sendAcpReport();
+      link.send(acpAccounts.report(selfHostId, ACP_BACKEND_ID));
     },
   });
   const acpRoute = (preferred?: string): AcpRoute => ({
@@ -511,21 +500,6 @@ async function startHost(
   });
   const routedBackend: SdkBackend = {
     run: (opts) => adapterForModel(providerAdapters, opts.model).run(opts),
-  };
-
-  /**
-   * Reject a host-scoped frame that names a different host. Reaching this
-   * host at all means the server mis-routed it; acting on it would apply the
-   * user's change to the wrong host, which is strictly worse than dropping
-   * it with a warning that names both ids.
-   */
-  const isForThisHost = (hostId: string, frameType: string): boolean => {
-    if (hostId === selfHostId) return true;
-    logger.warn(
-      { frameType, addressedTo: hostId, selfHostId },
-      'host-scoped frame addressed to another host; dropping',
-    );
-    return false;
   };
 
   /**
@@ -709,7 +683,7 @@ async function startHost(
     target: BUILD_TARGET,
     hostState: hostStateStore,
     autoUpdateHosts: () => settings.autoUpdateHosts,
-    isLinkOnline: () => linkOnline,
+    isLinkOnline: () => greeting.online,
     announce: () => emit(describeHost()),
     logger,
     lifecycle,
@@ -1375,17 +1349,10 @@ async function startHost(
   // key the account holds.
   let voiceGapsLogged = false;
 
-  // Whether the server link is authed (used by RemoteJobsStore to gate RPC).
-  let linkOnline = false;
-  /**
-   * Which OTHER hosts are linked right now. The server pushes presence to
-   * every host, because a cross-chat call naming a host that is down has
-   * to fail INSIDE the turn rather than buffer (spec/03 § Cross-chat tools).
-   */
-  const onlineHosts = new Set<string>();
+  const greeting = new LinkGreeting(selfHostId, config.patchHome, logger);
   const serverAsk = createServerAsk({
     send: (event) => link.send(event),
-    isOnline: () => linkOnline,
+    isOnline: () => greeting.online,
     refusal: (message) => new ChatLookupError(message),
   });
   /**
@@ -1500,7 +1467,7 @@ async function startHost(
    * rather than buffering the request until the call times out.
    */
   const assertServerReads = (tool: string): void => {
-    if (!linkOnline) {
+    if (!greeting.online) {
       throw new RemoteRelayError(
         'host_not_registered',
         `${tool}: the link to the Patch server is down; chats are read from the server`,
@@ -1699,7 +1666,6 @@ async function startHost(
    * cannot be applied is named in the returned error, and the rest still take
    * effect, so one refused key does not leave every other setting stale.
    */
-  let firstSnapshotApplied = false;
   const warmModelCatalog = (when: string): void => {
     void modelCatalog.get().catch((err: unknown) => {
       logger.warn(
@@ -1856,8 +1822,7 @@ async function startHost(
     await part('provider settings', () => applyProviderOwnSettings(snapshot.settings));
     link.send(claudeAccounts.buildReport());
     publishHost();
-    if (!firstSnapshotApplied) {
-      firstSnapshotApplied = true;
+    if (greeting.noteSnapshotApplied()) {
       // The accounts are known now: a park the restart carried over is released
       // where it may run, and its reset re-armed where it is still ahead
       // (spec/10 § Limits). Nothing else would wake it: no timer survived the
@@ -2001,7 +1966,7 @@ async function startHost(
       logger.error({ err }, 'host health: could not sample this host');
       return;
     }
-    if (linkOnline) {
+    if (greeting.online) {
       link.send({
         type: 'host.health',
         hostId: selfHostId,
@@ -2012,13 +1977,6 @@ async function startHost(
   const healthTimer = setInterval(() => void reportHealth(), HOST_HEALTH_INTERVAL_MS);
   healthTimer.unref();
 
-  // The one-off send of what the server's record lacks (spec/01 § Chat record).
-  // Built once the chats are loaded, below; started by a server that takes it.
-  let recordImport: RecordImport | undefined;
-  // The same one-off send for `patch_agent` subagents' records, each kept
-  // against its parent, to a server that keeps them (`delegateRecord`).
-  let delegateRecordImport: RecordImport | undefined;
-  sendAcpReport = () => link.send(acpAccounts.report(selfHostId, ACP_BACKEND_ID));
   // Transcript events and Bedrock spend wait here until the server acknowledges
   // them; the spend still owed counts against the cap (`bedrockAtCap`).
   const hostOutbox = new Outbox({
@@ -2026,6 +1984,18 @@ async function startHost(
     logger,
     // A spend acknowledged is no longer owed: a cap counted with it may lift.
     onAck: () => claudeAccounts.syncCaps(),
+  });
+  const router = new FrameRouter(selfHostId, logger, (event, addressedTo, send) => {
+    // A spawn is the one frame a surface is synchronously waiting on, so it gets the refusal as a frame.
+    if (event.type === 'chat.spawn_request') {
+      send(
+        chatErrorFrame(
+          event.chatId ?? 'pending-spawn',
+          'host_not_registered',
+          `chat.spawn_request addressed to ${addressedTo}, but this host is ${selfHostId}`,
+        ),
+      );
+    }
   });
   const link = createServerLink({
     url: config.serverWsUrl,
@@ -2052,1319 +2022,9 @@ async function startHost(
       );
     },
     onServerRestarting: swapToStaged,
-    onAuthed: (sender, greeting) => {
-      linkOnline = true;
-      // A rollback happened while this host was away: say so, so it is visible.
-      try {
-        const failed = takeUpdateFailure(config.patchHome);
-        if (failed) {
-          logger.error({ ...failed }, 'self-update: the last update was rolled back');
-          sender({ type: 'host.update_failed', hostId: selfHostId, ...failed });
-        }
-      } catch (err) {
-        logger.error({ err }, 'self-update: could not read the rolled-back update record');
-      }
-      // Adopt the account's host roster from the greeting, so a cross-chat
-      // call naming another host knows whether that host is up.
-      onlineHosts.clear();
-      for (const host of greeting.hosts) {
-        if (host.online && host.hostId !== selfHostId) onlineHosts.add(host.hostId);
-      }
-      // Group 8 fix (DX-M1): the server's ChatRegistry is purely in-memory and
-      // gated to admit `chat.state` only for chatIds it has previously seen
-      // `chat.spawned` for. After a server restart the gate would suppress
-      // every chat-state we re-emit. Replay the currently-known chats so the
-      // server seeds its registry. (`host.online` is now server-emitted.)
-      if (oauth.error) {
-        sender({
-          type: 'host.unauthenticated',
-          hostId: selfHostId,
-          backendId: CLAUDE_BACKEND_ID,
-          reason: oauth.error.message,
-        });
-      }
-      // spec/02 § Host identity — this host's self-description, so a surface
-      // can render the Hosts list from the link alone. The server caches it and
-      // replays it in every later surface's auth.ok greeting.
-      sender(describeHost());
-      // spec/10 § Backend credentials — per (host, backend) credential state,
-      // so Settings can say which backend on which host needs a login.
-      sender(claudeAccounts.buildReport());
-      sender(codexAccounts.report());
-      sender(acpAccounts.report(selfHostId, ACP_BACKEND_ID));
-      for (const state of daemon.chatState.list()) announceChat(state);
-      // The facts behind every chat's status, whole; a chat left out is at rest.
-      sender(daemon.hostFacts.snapshot());
-      // spec/04 § Folders: publish the host-owned folder list so every
-      // surface's new-chat / schedule-editor picker is populated from the same
-      // source. `snapshot()` records the baseline so a later identical
-      // `refresh()` won't fire a redundant `folders.updated`.
-      // AFTER every chat above: the server reads this host's folders.list as the
-      // end of its chat re-announcement, and only then answers a chat it does
-      // not know as not found (packages/server/src/unknown-chat.ts).
-      // Only the chats this host has loaded were announced in full above; the
-      // ids of every other chat tell the server they still exist
-      // (spec/02 § Chat loading).
-      const folderSnapshot = folderRegistry.snapshot();
-      hostStateStore.update({ recentFolders: folderSnapshot.recent.slice(0, 50) });
-      sender({
-        type: 'folders.list',
-        hostId: selfHostId,
-        ...folderSnapshot,
-        chatIds: daemon.allChatIds(),
-      });
-      // spec/02 § Claude Code settings: publish this host's settings.json and
-      // memory entries on (re)connect, same snapshot-on-connect contract as
-      // folders and secrets below.
-      sender({ type: 'claude_settings.list', hostId: selfHostId, ...claudeSettingsSnapshot() });
-      // spec/07 § A call can move between devices — the calls this host holds
-      // right now. The server replaces whatever it last knew for this host, so
-      // a call that ended while the link was down does not stay on any
-      // surface. No audio server yet means no call can be open.
-      sender({ type: 'voice.calls', hostId: selfHostId, calls: audioServer?.liveCalls() ?? [] });
-      // spec/02 § Agent backends — warm the catalogue on connect so a picker
-      // opens on a real list rather than an empty one. It no longer SEEDS
-      // anything: the model a model-less spawn takes is the account default the
-      // server pushes, not the newest entry of whatever catalogue this host
-      // happened to read first.
-      // A host that has not yet had its first account sync has nothing to read
-      // the catalogue with; the first snapshot warms it instead.
-      if (firstSnapshotApplied) warmModelCatalog('connect');
-      // spec/15 § Secrets: publish the host-owned secret set so every
-      // surface's editor is populated from the same source on (re)connect.
-      sender({ type: 'secrets.list', secrets: secretsStore.list() });
-      recordImport?.start();
-      delegateRecordImport?.start();
-    },
-    onFrame: async (event, sender) => {
-      // Host addressing, checked once for the whole inbound stream: ANY frame
-      // carrying a `hostId` names one host, and this host acts on it only
-      // when that host is this one. Reaching here otherwise means the server
-      // mis-routed, and obeying it would spawn a chat / edit a registry / open a
-      // shell on the wrong host — strictly worse than refusing with both ids
-      // named. NO FALLBACK.
-      const addressed = isHostAddressedSurfaceEvent(event.type)
-        ? (event as { hostId?: unknown }).hostId
-        : undefined;
-      if (typeof addressed === 'string' && !isForThisHost(addressed, event.type)) {
-        // A spawn is the one case a surface is synchronously waiting on, so it
-        // gets the refusal as a frame rather than only a log line.
-        if (event.type === 'chat.spawn_request') {
-          sender(
-            chatErrorFrame(
-              event.chatId ?? 'pending-spawn',
-              'host_not_registered',
-              `chat.spawn_request addressed to ${addressed}, but this host is ${selfHostId}`,
-            ),
-          );
-        }
-        return;
-      }
-      // Jobs RPC responses route directly into the RemoteJobsStore's
-      // pending-request map; everything else flows through the surface
-      // event handler.
-      if (event.type === 'patch.jobs.response') {
-        jobs.handleResponse(event);
-        return;
-      }
-      if (event.type === 'patch.artifact.publish_response') {
-        artifactPublisher.handleResponse(event);
-        return;
-      }
-      if (event.type === 'host.record_import_ack') {
-        recordImport?.onAck(event.chatId);
-        delegateRecordImport?.onAck(event.chatId);
-        return;
-      }
-      if (event.type === 'host.reconciled') {
-        daemon.startup.resumeAfterReconciliation();
-        return;
-      }
-      if (event.type === 'patch.queue_pull.response') {
-        queuePull.handleResponse(event);
-        return;
-      }
-      if (event.type === 'patch.api.response') {
-        serverApiClient.handleResponse(event);
-        return;
-      }
-      if (event.type === 'patch.events.event') {
-        serverEventsClient.handleEvent(event);
-        return;
-      }
-      if (event.type === 'patch.accounts.response') {
-        accountsClient.handleResponse(event);
-        return;
-      }
-      if (event.type === 'patch.pad.response') {
-        padClient.handleResponse(event);
-        return;
-      }
-      if (event.type === 'patch.files.request') {
-        void handleFilesRequest(event, daemon, sender, logger);
-        return;
-      }
-      if (event.type === 'patch.file_op.request') {
-        handleFileOpRequest(event, daemon, sender);
-        return;
-      }
-      if (event.type === 'patch.doc.request') {
-        handleDocRequest(event, daemon, sender);
-        return;
-      }
-      if (event.type === 'patch.doc_action.request') {
-        handleDocActionRequest(event, daemon, sender);
-        return;
-      }
-      if (event.type === 'patch.doc_convert.request') {
-        void handleDocConvertRequest(event, daemon, sender);
-        return;
-      }
-      if (event.type === 'patch.doc_export.request') {
-        void handleDocExportRequest(event, daemon, sender);
-        return;
-      }
-      if (event.type === 'patch.background_task_stats.request') {
-        // The measurement shells out to `lsof`/`ps`, so it is deliberately not
-        // awaited here: a slow process-table scan must not stall the frames
-        // queued behind it. The surface's request has its own timeout.
-        void handleBackgroundTaskStatsRequest(
-          event,
-          (chatId) => daemon.chatState.get(chatId) !== undefined,
-          sender,
-          logger,
-        );
-        return;
-      }
-      if (event.type === 'patch.stray_processes.request') {
-        handleStrayProcessesRequest(
-          event,
-          strayProcesses,
-          (chatId) => daemon.chatState.get(chatId) !== undefined,
-          sender,
-          logger,
-        );
-        return;
-      }
-      if (event.type === 'patch.watch_list.request') {
-        handleWatchListRequest(
-          event,
-          {
-            hasChat: (chatId) => daemon.chatState.get(chatId) !== undefined,
-            listWatch: (chatId) => daemon.watches.list(chatId),
-            stopWatch: (chatId, taskId) => daemon.watches.stop(chatId, taskId),
-            setWatchCheckIn: (chatId, taskId, sec) => daemon.watch.setCheckIn(chatId, taskId, sec),
-            watchOutput: (chatId, taskId, tail) => daemon.watch.output(chatId, taskId, tail),
-          },
-          sender,
-          logger,
-        );
-        return;
-      }
-      if (event.type === 'patch.watch_checkin.request') {
-        handleWatchCheckInRequest(
-          event,
-          {
-            hasChat: (chatId) => daemon.chatState.get(chatId) !== undefined,
-            listWatch: (chatId) => daemon.watches.list(chatId),
-            stopWatch: (chatId, taskId) => daemon.watches.stop(chatId, taskId),
-            setWatchCheckIn: (chatId, taskId, sec) => daemon.watch.setCheckIn(chatId, taskId, sec),
-            watchOutput: (chatId, taskId, tail) => daemon.watch.output(chatId, taskId, tail),
-          },
-          sender,
-          logger,
-        );
-        return;
-      }
-      if (event.type === 'patch.watch_output.request') {
-        handleWatchOutputRequest(
-          event,
-          {
-            hasChat: (chatId) => daemon.chatState.get(chatId) !== undefined,
-            listWatch: (chatId) => daemon.watches.list(chatId),
-            stopWatch: (chatId, taskId) => daemon.watches.stop(chatId, taskId),
-            setWatchCheckIn: (chatId, taskId, sec) => daemon.watch.setCheckIn(chatId, taskId, sec),
-            watchOutput: (chatId, taskId, tail) => daemon.watch.output(chatId, taskId, tail),
-          },
-          sender,
-          logger,
-        );
-        return;
-      }
-      if (event.type === 'patch.delegate_control.request') {
-        void handleDelegateControlRequest(
-          event,
-          {
-            hasChat: (chatId) => daemon.chatState.get(chatId) !== undefined,
-            isDelegateOf: (parent, id) => daemon.delegates.parentOf(id) === parent,
-            pause: (parent, id) => daemon.delegates.pause(parent, id),
-            resume: (parent, id) => daemon.delegates.resume(parent, id),
-            stop: (parent, id) => daemon.delegates.stop(parent, id),
-            spinOff: (parent, id) => daemon.delegates.spinOff(parent, id),
-          },
-          sender,
-          logger,
-        );
-        return;
-      }
-      if (event.type === 'patch.watch_stop.request') {
-        handleWatchStopRequest(
-          event,
-          {
-            hasChat: (chatId) => daemon.chatState.get(chatId) !== undefined,
-            listWatch: (chatId) => daemon.watches.list(chatId),
-            stopWatch: (chatId, taskId) => daemon.watches.stop(chatId, taskId),
-            setWatchCheckIn: (chatId, taskId, sec) => daemon.watch.setCheckIn(chatId, taskId, sec),
-            watchOutput: (chatId, taskId, tail) => daemon.watch.output(chatId, taskId, tail),
-          },
-          sender,
-          logger,
-        );
-        return;
-      }
-      if (event.type === 'patch.skills.request') {
-        void handleSkillsRequest(event, sender, logger);
-        return;
-      }
-      if (event.type === 'patch.backends.request') {
-        sender({
-          type: 'patch.backends.response',
-          requestId: event.requestId,
-          hostId: selfHostId,
-          backends: describeHost().backends as unknown as Record<string, unknown>[],
-          accounts: claudeAccounts.buildReport().accounts as unknown as Record<string, unknown>[],
-          ...(event.forSurfaceId ? { forSurfaceId: event.forSurfaceId } : {}),
-        });
-        return;
-      }
-      if (event.type === 'patch.models.request') {
-        void handleModelsRequest(
-          event,
-          modelCatalog,
-          sender,
-          logger,
-          selfHostId,
-          codexAccounts,
-          modelEndpoints,
-          acpRegistry,
-        );
-        return;
-      }
-      if (event.type === 'patch.recurrence.translate.request') {
-        void handleRecurrenceTranslateRequest(
-          event,
-          translateRecurrenceRule,
-          sender,
-          logger,
-          selfHostId,
-          config.patchHome,
-        );
-        return;
-      }
-      if (event.type === 'patch.link_summary.request') {
-        void handleLinkSummaryRequest(
-          event,
-          summariseLink,
-          sender,
-          logger,
-          selfHostId,
-          config.patchHome,
-        );
-        return;
-      }
-      if (event.type === 'patch.folders.browse.request') {
-        void handleFoldersBrowseRequest(event, folderRegistry, sender, logger, selfHostId);
-        return;
-      }
-      if (event.type === 'settings.snapshot') {
-        if (!isForThisHost(event.hostId, event.type)) return;
-        const error = await applySnapshot(event);
-        sender({
-          type: 'settings.applied',
-          hostId: selfHostId,
-          version: event.version,
-          ...(error ? { error } : {}),
-        });
-        return;
-      }
-      if (event.type === 'settings.adopt.request') {
-        if (!isForThisHost(event.hostId, event.type)) return;
-        sender(await answerAdopt(event));
-        return;
-      }
-      // spec/10 § Signing in → an ACP agent: the agent's own sign-in, run here.
-      if (event.type === 'acp.login_request') {
-        if (!isForThisHost(event.hostId, event.type)) return;
-        await startAcpLogin(event, sender);
-        return;
-      }
-      if (event.type === 'acp.login_callback') {
-        if (!isForThisHost(event.hostId, event.type)) return;
-        const run = acpLogins.get(event.loginId);
-        const update = (message: string): void =>
-          sender({
-            type: 'acp.login_update',
-            hostId: selfHostId,
-            loginId: event.loginId,
-            agentId: run?.agentId ?? '',
-            status: 'waiting',
-            message,
-          });
-        if (!run) {
-          sender({
-            type: 'acp.login_update',
-            hostId: selfHostId,
-            loginId: event.loginId,
-            agentId: 'unknown',
-            status: 'failed',
-            message: 'That sign-in is not running on this host any more',
-          });
-          return;
-        }
-        try {
-          await run.login.replay(event.url);
-          update('Address received; finishing the sign-in…');
-        } catch (err) {
-          update((err as Error).message);
-        }
-        return;
-      }
-      if (event.type === 'acp.login_cancel') {
-        if (!isForThisHost(event.hostId, event.type)) return;
-        acpLogins.get(event.loginId)?.login.cancel();
-        return;
-      }
-      if (event.type === 'host.claude_settings_set') {
-        if (!isForThisHost(event.hostId, event.type)) return;
-        try {
-          hostOps.claude.setSettings(event.text, sender);
-        } catch (err) {
-          if (!(err instanceof InvalidSettingsJsonError)) throw err;
-          refuseHostOp(
-            sender,
-            logger,
-            event.type,
-            'claude_settings_invalid',
-            `${event.type}: ${selfHostId} — ${err.message}`,
-          );
-        }
-        return;
-      }
-      if (event.type === 'patch.chat_move.request') {
-        // spec/04 § Moving to another host — retire an old moved copy.
-        handleChatMoveRequest(event, daemon, sender, logger, selfHostId);
-        return;
-      }
-      if (event.type === 'patch.folders_check.request') {
-        // spec/11 § Replacing a host — which of the old host's folders are here.
-        if (!isForThisHost(event.hostId, event.type)) return;
-        sender(answerFoldersCheck(event, selfHostId));
-        return;
-      }
-      if (event.type === 'patch.chat_adopt.request') {
-        // spec/11 § Replacing a host — take over the old host's chats.
-        if (!isForThisHost(event.hostId, event.type)) return;
-        sender(answerChatAdopt(event, daemon, logger, selfHostId));
-        return;
-      }
-      if (event.type === 'patch.aws_profile_check.request') {
-        // spec/10 § Signing in — Amazon Bedrock: the server checks a profile
-        // here before it stores or re-points an account. Names and a yes/no
-        // go back; never a credential.
-        if (!isForThisHost(event.hostId, event.type)) return;
-        void checkAwsProfile(event.awsProfile, {
-          profiles: () => claudeAccounts.awsProfiles(),
-        }).then(
-          (result) => {
-            sender({
-              type: 'patch.aws_profile_check.response',
-              requestId: event.requestId,
-              hostId: selfHostId,
-              ...result,
-            });
-          },
-          (err: unknown) => {
-            logger.error(
-              { awsProfile: event.awsProfile, err: (err as Error).message },
-              'AWS profile check failed',
-            );
-            sender({
-              type: 'patch.aws_profile_check.response',
-              requestId: event.requestId,
-              hostId: selfHostId,
-              exists: false,
-              signedIn: null,
-              error: `The check failed on this host: ${(err as Error).message}`,
-            });
-          },
-        );
-        return;
-      }
-      if (event.type === 'patch.host_files.request') {
-        // spec/03 § Host files — the phone's Files screen: read / list / write
-        // by absolute path on this host, with no chat in between.
-        void handleHostFilesRequest(event, sender, logger, selfHostId, {
-          onWritten: (absPath) => daemon.files.noteHostFileWritten(absPath),
-        });
-        return;
-      }
-      if (event.type === 'patch.mcp_app.request') {
-        // MCP Apps (SEP-1865): a tool's UI template, and the calls its UI makes.
-        void mcpApps.handle(event, sender, selfHostId);
-        return;
-      }
-      if (event.type === 'patch.voiceprint.request') {
-        // spec/16 § Who is speaking — enrolment from Settings.
-        void handleVoiceprintRequest(event, sender, logger, selfHostId, {
-          speakerId,
-          recent: recentVoices,
-        });
-        return;
-      }
-      if (event.type === 'patch.tts.request') {
-        // Read aloud on a phone: the host's own voice engine speaks the text.
-        void handleTtsRequest(event, readySpeech().tts.router, sender, logger, selfHostId);
-        return;
-      }
-      if (event.type === 'patch.blob.request') {
-        // spec/04 § History — blobs: a tool-output or image body replay
-        // deliberately left behind, fetched now that someone is looking at it.
-        handleBlobRequest(event, daemon, sender, logger, selfHostId);
-        return;
-      }
-      if (
-        event.type === 'patch.terminal.open' ||
-        event.type === 'patch.terminal.input' ||
-        event.type === 'patch.terminal.signal' ||
-        event.type === 'patch.terminal.close' ||
-        event.type === 'patch.terminal.resize'
-      ) {
-        // spec/02 § Terminal sessions. The hub stamped `forSurfaceId`; the
-        // session manager echoes it onto every frame it emits so the output
-        // stream lands on the one surface driving the shell.
-        terminalSend = sender;
-        terminals.handle(event);
-        return;
-      }
-      if (event.type === 'patch.host_search.request' || event.type === 'patch.host_search.cancel') {
-        // spec/02 § Host search — ⌘⇧F search in files, with no chat in
-        // between. Same `forSurfaceId`-stamped streaming pattern as terminal
-        // sessions above.
-        hostSearchSend = sender;
-        hostSearch.handle(event);
-        return;
-      }
-      if (event.type === 'host.wake_request') {
-        // spec/08 § Wake host — schedule a macOS wake ahead of a job's fire.
-        void handleHostWake(event, sender, logger);
-        return;
-      }
-      if (event.type === 'job.exec_request') {
-        // spec/08 § Action — `script`. A job that runs a command on this host
-        // instead of starting a chat; the result frame is what settles its run.
-        // The command runs detached and outlives a host restart (spec/02 §
-        // Host restarts), so its result goes out through the link, not this
-        // connection's sender.
-        jobRuns.start(event);
-        return;
-      }
-      if (event.type === 'hook.check_request') {
-        // spec/20-hooks.md — a user-message hook's check. `routedBackend` and
-        // the model-aware OAuth resolution below mirror the real chat-turn
-        // path (`accountService.resolveCredential`, passed to the host below) so a
-        // prompt hook runs on whichever backend its model belongs to, on the
-        // same credential gate a real turn uses — never a separate paid call.
-        void handleHookCheck(event, sender, {
-          sdkBackend: routedBackend,
-          resolveOAuth: accountService.resolveCredential,
-          logger,
-        });
-        return;
-      }
-      if (
-        event.type === 'patch.voice.direct_transcribe_request' ||
-        event.type === 'patch.voice.direct_speak_request'
-      ) {
-        // spec/07 § Direct calls — a device's cloud speech, on the account's key.
-        const deps = {
-          key: (p: 'groq' | 'elevenlabs' | 'openai') => providerKeys.get(p),
-          logger,
-        };
-        if (event.type === 'patch.voice.direct_transcribe_request') {
-          void handleDirectTranscribe(event, deps, sender);
-        } else {
-          void handleDirectSpeak(event, deps, sender);
-        }
-        return;
-      }
-      if (event.type === 'patch.voice.direct_call_start') {
-        // spec/07 § Call lines — a direct call opened on its device.
-        directCallChats.set(event.chatId, (directCallChats.get(event.chatId) ?? 0) + 1);
-        chatVoice.directCallStarted({ chatId: event.chatId });
-        return;
-      }
-      if (event.type === 'patch.voice.direct_call_end') {
-        // spec/07 § Call cost — a direct call ended on its device: price what its
-        // cloud engines were sent, keep it, and leave its line in the chat.
-        const open = (directCallChats.get(event.chatId) ?? 0) - 1;
-        if (open > 0) directCallChats.set(event.chatId, open);
-        else directCallChats.delete(event.chatId);
-        chatVoice.directCallEnded(
-          costDirectCall({
-            sessionId: event.callId,
-            chatId: event.chatId,
-            surfaceKind: event.surfaceKind,
-            startedAt: event.startedAt,
-            endedAt: event.endedAt,
-            usage: event.usage,
-          }),
-        );
-        return;
-      }
-      if (event.type === 'patch.voice.turn_check_request') {
-        // spec/07 § Dictation mode — has the speaker finished? Smart Turn.
-        void handleTurnCheck(event, loadTurnDetector, sender, logger);
-        return;
-      }
-      if (event.type === 'patch.voice_note.transcribe_request') {
-        // spec/07 § End-to-end voice transport — the mobile voice-note upload
-        // path. The server owns the HTTP route + chat.input injection; the
-        // host owns Whisper, so it just transcribes the uploaded clip and
-        // replies. `whisper` is assigned at step 8 (below); a request arriving
-        // before the audio stack is up is reported, not silently dropped.
-        let engine: DictationEngine;
-        try {
-          engine = dictationEngineFor(settings.voiceConfig.dictation, event.surfaceKind, {
-            surfaceId: event.surfaceId,
-            deviceDictation: settings.deviceDictation,
-          });
-        } catch (err) {
-          sender({
-            type: 'patch.voice_note.transcribe_response',
-            requestId: event.requestId,
-            ok: false,
-            error: { code: 'internal', message: (err as Error).message },
-          });
-          return;
-        }
-        void handleVoiceNoteTranscribe(event, speech?.stt.dictation(), engine, sender, logger);
-        return;
-      }
-      if (event.type === 'patch.attachment.store_request') {
-        // spec/14 & spec/15 § Composer — the server round-trips an uploaded
-        // attachment's bytes here so the host writes a copy under the chat's
-        // dir; a later `chat.input` carrying the ref is then fed into the turn
-        // by path. The server owns the HTTP route + serving-copy.
-        handleAttachmentStore(event, daemon, sender, logger);
-        return;
-      }
-      if (event.type === 'patch.attachment.delete_request') {
-        // Step 3 of 3 — a composer-draft attachment removed before it was
-        // ever sent frees its host-side copy too (nothing orphaned on
-        // disk).
-        handleAttachmentDelete(event, daemon, sender, logger);
-        return;
-      }
-      if (
-        event.type === 'patch.secrets.set_request' ||
-        event.type === 'patch.secrets.delete_request'
-      ) {
-        handleSecretsMutation(event, secretsStore, sender, logger);
-        return;
-      }
-      if (event.type === 'chat.focus_change') {
-        // A voice call stays on the chat it was started on (spec/07): which chat the
-        // surface is looking at does not re-target it.
-        // spec/02 § Questions are not approvals: give a pending question's
-        // countdown a fresh window on the edge that touches its chat, either
-        // way. The hub stamps `forSurfaceId`.
-        const forSurfaceId = (event as { forSurfaceId?: string }).forSurfaceId;
-        if (forSurfaceId !== undefined) {
-          daemon.permissions.noteFocus(forSurfaceId, event.chatId);
-        }
-        return;
-      }
-      if (event.type === 'patch.diag.inject_permission') {
-        // DEV/TEST (spec/07 ## Permission prompts during voice): synthesise a
-        // permission request so the mid-voice banner + spoken yes/no path is
-        // exercisable on the dev stack (tools are auto-approved otherwise).
-        daemon.permissions.inject(event.chatId, event.tool, event.description);
-        return;
-      }
-      if (event.type === 'voice.end_call_request') {
-        // spec/07 § Ending a call — the server recorded the end and sent it
-        // here: the session ends at once, whether its line is open or held.
-        // Redelivery of an end already done finds no session, and that is fine.
-        if (audioServer?.sessionById(event.sessionId) !== undefined) {
-          audioServer.endSessionNow(event.sessionId);
-        }
-        return;
-      }
-      if (event.type === 'host.voice_catalog_refresh') {
-        if (!isForThisHost(event.hostId, event.type)) return;
-        // Answered by the `host.host` the read publishes; a failed read is
-        // reported there with its reason.
-        void voiceCatalog.refresh(event.provider);
-        return;
-      }
-      if (event.type === 'patch.diag.voice_inject') {
-        // DEV/TEST (spec/07): feed a transcribed utterance into the open voice
-        // session for this surface, routed to its current focus chat. Proves
-        // focus-follow re-routing, drives TTS for barge-in, and resolves a
-        // pending permission when the word is yes/no.
-        audioServer?.injectUtterance(event.surfaceId, event.text);
-        return;
-      }
-      if (
-        (event.type === 'host.backend_add_account' ||
-          event.type === 'host.backend_usage_refresh') &&
-        event.backendId === CODEX_BACKEND_ID
-      ) {
-        if (!isForThisHost(event.hostId, event.type)) return;
-        try {
-          if (event.type === 'host.backend_add_account') await codexAccounts.add(event);
-          else await codexAccounts.refresh();
-        } catch (error) {
-          sender({
-            ...codexAccounts.report(),
-            credentialError: { kind: 'rejected', message: (error as Error).message },
-          });
-        }
-        return;
-      }
-      if (event.type === 'host.backend_usage_refresh') {
-        if (!isForThisHost(event.hostId, event.type)) return;
-        if (refuseUnknownBackend(event.type, event.backendId, sender)) return;
-        // `force` past the per-account floor: a person is watching for this
-        // number to change, and a silently-skipped refresh reads as a broken
-        // button.
-        // A person pressing Refresh asserts the situation changed, so a reading
-        // that comes back spendable on a spent account is acted on at once.
-        await claudeAccounts.refreshAndResume();
-        sender(claudeAccounts.buildReport());
-        return;
-      }
-      if (event.type === 'host.backend_add_account') {
-        if (!isForThisHost(event.hostId, event.type)) return;
-        // Only a ChatGPT sign-in runs on a host. A Claude account is added
-        // through the server, which holds the accounts (spec/01 § Settings).
-        const message = `host.backend_add_account: ${event.backendId} accounts are added in Settings → Credit sources, not on a host`;
-        logger.warn({ backendId: event.backendId }, message);
-        sender(chatErrorFrame('pending-spawn', 'invalid_frame', message));
-        return;
-      }
-      if (event.type === 'host.rename') {
-        // The SERVER owns the registry entry and has already recorded the new
-        // name; this keeps the host's own self-description and CLI in step,
-        // and persists it so a restart does not revert the rename.
-        if (!isForThisHost(event.hostId, event.type)) return;
-        settings.set({ hostName: event.hostName });
-        logger.info({ hostName: settings.hostName }, 'host renamed');
-        sender(describeHost());
-        return;
-      }
-      if (event.type === 'host.manager_handover') {
-        // spec/06 § Changing home — the user made this host the Manager's home.
-        // Acted on once per change, even if the server tells it again. The
-        // epoch names a change; it is not an order to compare against: a value
-        // this host kept from elsewhere (an earlier server, the failover that
-        // came before handovers) must not make it ignore a real one.
-        if (!isForThisHost(event.hostId, event.type)) return;
-        if (event.epoch === hostStateStore.get().managerEpoch) {
-          logger.info({ epoch: event.epoch }, 'manager: handover already acted on');
-          return;
-        }
-        hostStateStore.update({ managerEpoch: event.epoch });
-        if (!settings.runsManager) {
-          settings.set({ runsManager: true });
-        }
-        createSpecialThreads();
-        announceSpecialThreads();
-        // Every special thread carries on from the server's high-water mark,
-        // or the server refuses its new entries as clashing with ones it holds.
-        const MANAGER_THREAD: SpecialThreadId = 'thread_manager';
-        const nextSeqs = event.nextSeqs ?? { [MANAGER_THREAD]: event.nextSeq };
-        for (const [chatId, nextSeq] of Object.entries(nextSeqs)) {
-          if (chatId !== MANAGER_THREAD) daemon.specialThread.continueFrom(chatId, nextSeq);
-        }
-        daemon.specialThread
-          .handOver(MANAGER_THREAD, {
-            nextSeq: nextSeqs[MANAGER_THREAD] ?? event.nextSeq,
-            fromHostName: event.fromHostName,
-            toHostName: event.toHostName,
-            message: event.message,
-            ...(event.folderReset !== undefined ? { folderReset: event.folderReset } : {}),
-          })
-          .catch((err) => logger.error({ err }, 'manager: handover failed'));
-        logger.info({ epoch: event.epoch, nextSeqs }, 'manager: home moved here');
-        return;
-      }
-      if (event.type === 'host.set_manager') {
-        // Sent to a host as it attaches and whenever the server moves the
-        // Manager: the named host runs it, the rest do not.
-        const nowHome = event.hostId === selfHostId;
-        if (nowHome !== settings.runsManager) {
-          settings.set({ runsManager: nowHome });
-          logger.info({ runsManager: settings.runsManager }, 'manager-host flag changed');
-          if (nowHome) {
-            createSpecialThreads();
-            announceSpecialThreads();
-          }
-        }
-        sender(describeHost());
-        return;
-      }
-      if (event.type === 'host.settings') {
-        if (!isForThisHost(event.hostId, event.type)) return;
-        // Only what stays with this host (spec/01 § Settings): its MCP
-        // servers name commands and paths on this host. Everything else
-        // arrives in the shared settings snapshot.
-        if (event.harnessMcpServers !== undefined) {
-          // Already validated against `McpServerList` by the wire decode (the
-          // server's and this link's): names well-formed and unique, `patch`
-          // reserved. A frame that fails it never reaches here — it is refused
-          // at decode, naming the offending value.
-          harnessMcpServers = event.harnessMcpServers;
-          hostStateStore.update({ harnessMcpServers });
-          applyHarnessConfig();
-          logger.info(
-            {
-              harnessMcpServers: harnessMcpServers.map((s) => ({
-                name: s.name,
-                enabled: s.enabled,
-                voice: s.voice,
-                voiceOff: s.voiceOff.length,
-              })),
-            },
-            'MCP server list changed',
-          );
-          void refreshMcpTools();
-        } else if (event.harnessBrowserToolsEnabled !== undefined) {
-          // LEGACY toggle from a surface that predates the list: flip the two
-          // browser servers it stood for, wherever they still are in the list.
-          // Ignored when the same frame carries the list, which is the
-          // newer, whole statement of what the user wants.
-          harnessMcpServers = withBrowserToolsEnabled(
-            harnessMcpServers,
-            event.harnessBrowserToolsEnabled,
-          );
-          hostStateStore.update({ harnessMcpServers });
-          applyHarnessConfig();
-          logger.info(
-            { harnessBrowserToolsEnabled: event.harnessBrowserToolsEnabled },
-            'browser MCP servers toggled (legacy harnessBrowserToolsEnabled)',
-          );
-        }
-        if (event.patchMcpEnabled !== undefined) {
-          patchMcpEnabled = event.patchMcpEnabled;
-          hostStateStore.update({ patchMcpEnabled });
-          applyHarnessConfig();
-          logger.info({ patchMcpEnabled }, 'patch MCP server toggled');
-        }
-        if (event.keepAwakeOnAc !== undefined) {
-          keepAwakeOnAc = event.keepAwakeOnAc;
-          hostStateStore.update({ keepAwakeOnAc });
-          if (keepAwakeOnAc) sleepGuard.holdWhilePluggedIn();
-          else sleepGuard.releasePluggedInHold();
-          logger.info({ keepAwakeOnAc }, 'keep awake on AC toggled');
-        }
-        if (event.voiceToolGroupsOff !== undefined) {
-          voiceToolGroupsOff = event.voiceToolGroupsOff;
-          hostStateStore.update({ voiceToolGroupsOff });
-          logger.info({ voiceToolGroupsOff }, 'voice tool groups changed');
-        }
-        if (event.agentToolGroupsOff !== undefined) {
-          agentToolGroupsOff = event.agentToolGroupsOff;
-          hostStateStore.update({ agentToolGroupsOff });
-          applyHarnessConfig();
-          logger.info({ agentToolGroupsOff }, 'agent tool groups changed');
-        }
-        if (event.refreshMcpTools === true) void refreshMcpTools();
-        if (event.harnessClaudeMdEnabled === false) ignoreClaudeMdOff('host.settings');
-        sender(describeHost());
-        return;
-      }
-      if (event.type === 'host.backend_install') {
-        if (!isForThisHost(event.hostId, event.type)) return;
-        if (event.backendId === CODEX_BACKEND_ID) {
-          // Failures are reported on the backend entry by the runtime itself.
-          await codexAccounts.runtime.ensure().catch((err: unknown) => {
-            logger.error({ err }, 'codex-install: failed');
-          });
-        } else if (event.backendId === CLAUDE_BACKEND_ID) {
-          await claude.installOnRequest(event.reinstall === true);
-        } else {
-          refuseUnknownBackend(event.type, event.backendId, sender);
-        }
-        return;
-      }
-      if (event.type === 'host.component_install' || event.type === 'host.component_remove') {
-        if (!isForThisHost(event.hostId, event.type)) return;
-        try {
-          if (event.type === 'host.component_install') components.install(event.componentId);
-          else components.remove(event.componentId);
-        } catch (err) {
-          if (err instanceof ComponentNotOfferedError) {
-            logger.warn({ componentId: event.componentId }, err.message);
-            sender(chatErrorFrame('pending-spawn', 'component_not_offered', err.message));
-            return;
-          }
-          throw err;
-        }
-        return;
-      }
-      if (event.type === 'host.stage') {
-        if (!isForThisHost(event.hostId, event.type)) return;
-        stageAhead(event.version);
-        return;
-      }
-      if (event.type === 'host.update') {
-        if (!isForThisHost(event.hostId, event.type)) return;
-        // Apply the published build. A successful apply ends with the service
-        // manager restarting this process, so the frames below are only ever
-        // reached on refusal — which is exactly when the surface needs words.
-        const result = await applyUpdateOnce();
-        if (result.deferred) {
-          // The surface's button reads "Updating…" until the host reconnects,
-          // which is when the held install finally restarts it.
-          logger.info({ result: result.message }, 'host.update deferred');
-          sender(describeHost());
-          return;
-        }
-        if (!result.applied) {
-          logger.warn({ reason: result.message }, 'host.update refused');
-          sender(
-            chatErrorFrame('pending-spawn', 'invalid_frame', describeUpdateRefusal(result.message)),
-          );
-          return;
-        }
-        logger.info({ result: result.message }, 'host.update applied');
-        sender(describeHost());
-        return;
-      }
-      if (event.type === 'host.folder_add' || event.type === 'host.folder_remove') {
-        if (!isForThisHost(event.hostId, event.type)) return;
-        try {
-          if (event.type === 'host.folder_add') {
-            hostOps.folders.add(event.path, sender, LINK_FOLDER_POLICY);
-          } else if (!hostOps.folders.remove(event.path, sender, LINK_FOLDER_POLICY)) {
-            throw new HostOpError(
-              'folder_invalid',
-              `host.folder_remove: ${selfHostId} has no project root: ${expandHome(event.path)}`,
-            );
-          }
-        } catch (err) {
-          if (!(err instanceof HostOpError)) throw err;
-          refuseHostOp(sender, logger, event.type, err.code, err.message);
-        }
-        return;
-      }
-      if (event.type === 'host.claude_memory_delete' || event.type === 'host.claude_memory_set') {
-        if (!isForThisHost(event.hostId, event.type)) return;
-        try {
-          if (event.type === 'host.claude_memory_set') {
-            hostOps.claude.setMemory(event.project, event.file, event.body, sender);
-          } else hostOps.claude.deleteMemory(event.project, event.file, sender);
-        } catch (err) {
-          if (!(err instanceof InvalidMemoryRefError || err instanceof MemoryNotFoundError))
-            throw err;
-          refuseHostOp(
-            sender,
-            logger,
-            event.type,
-            'claude_settings_invalid',
-            `${event.type}: ${selfHostId} — ${err.message}`,
-          );
-        }
-        return;
-      }
-      if (event.type === 'patch.spawn') {
-        // A cross-host spawn relayed by the server (spec/03 § Cross-chat
-        // tools): another host's agent asked for a chat on THIS host.
-        if (!isForThisHost(event.hostId, event.type)) return;
-        // The outcome goes BACK to the calling host. NO FALLBACK: a refusal
-        // that only reaches this host's log leaves the calling agent
-        // believing it spawned a chat that does not exist (spec/03 § Cross-chat
-        // tools — the call resolves inside the turn, success or failure).
-        const spawnRequestId = event.requestId;
-        // A preference this host does not hold is refused, never ignored: a
-        // chat that quietly ran on another account is the failure this stops.
-        if (
-          event.preferredAccountId !== undefined &&
-          !accountService.heldAccounts(event.model).some((a) => a.id === event.preferredAccountId)
-        ) {
-          const message = `account ${event.preferredAccountId} is not one of ${selfHostId}'s accounts for this backend`;
-          logger.error({ sourceChatId: event.sourceChatId }, `cross-host patch.spawn: ${message}`);
-          if (spawnRequestId !== undefined) {
-            sender({
-              type: 'patch.spawn.response',
-              requestId: spawnRequestId,
-              sourceChatId: event.sourceChatId,
-              hostId: selfHostId,
-              folder: event.folder,
-              ok: false,
-              error: { code: 'account_not_found', message },
-            });
-          }
-          return;
-        }
-        void daemon.spawner
-          .spawn({
-            folder: event.folder,
-            ...(event.model !== undefined ? { model: event.model } : {}),
-            ...(event.prompt !== '' ? { prompt: event.prompt } : {}),
-            ...(event.preferredAccountId !== undefined
-              ? { preferredAccountId: event.preferredAccountId }
-              : {}),
-            spawnedByChatId: event.sourceChatId,
-          })
-          .then((chatId) => {
-            logger.info(
-              { chatId, sourceChatId: event.sourceChatId, folder: event.folder },
-              'cross-host patch.spawn created a chat here',
-            );
-            if (spawnRequestId !== undefined) {
-              sender({
-                type: 'patch.spawn.response',
-                requestId: spawnRequestId,
-                sourceChatId: event.sourceChatId,
-                hostId: selfHostId,
-                folder: event.folder,
-                ok: true,
-                chatId,
-              });
-            }
-          })
-          .catch((err: unknown) => {
-            const failure = describeSpawnFailure(err);
-            logger.error(
-              { err: failure.message, sourceChatId: event.sourceChatId },
-              'cross-host patch.spawn failed',
-            );
-            if (spawnRequestId !== undefined) {
-              sender({
-                type: 'patch.spawn.response',
-                requestId: spawnRequestId,
-                sourceChatId: event.sourceChatId,
-                hostId: selfHostId,
-                folder: event.folder,
-                ok: false,
-                error: failure,
-              });
-            }
-          });
-        return;
-      }
-      if (event.type === 'patch.spawn.response') {
-        // Another host answered THIS host's cross-host `patch_spawn`.
-        remoteSpawns.resolve(event);
-        return;
-      }
-      if (serverAsk.accept(event)) return;
-      if (event.type === 'patch.browser_use.request') {
-        // Settings → Computer use: report whether this host's agent browser
-        // is driving it, or (action 'stop') close its windows and cancel it.
-        const { requestId, action } = event;
-        void (async () => {
-          const closed = action === 'stop' ? await daemon.browser.manager.stop() : undefined;
-          const st = daemon.browser.manager.status();
-          sender({
-            type: 'patch.browser_use.response',
-            requestId,
-            active: st.active,
-            ...(st.action ? { actionLabel: st.action } : {}),
-            ...(st.since !== undefined ? { since: st.since } : {}),
-            tabs: st.tabs,
-            ...(st.lastStoppedAt !== undefined ? { lastStoppedAt: st.lastStoppedAt } : {}),
-            ...(closed !== undefined ? { closed } : {}),
-          });
-        })().catch((err: unknown) => {
-          logger.error({ err, requestId }, 'browser_use request failed');
-        });
-        return;
-      }
-      if (event.type === 'patch.usage.read.request') {
-        // Settings → Usage: this host's probe history and per-chat tokens.
-        sender({
-          type: 'patch.usage.read.response',
-          requestId: event.requestId,
-          hostId: selfHostId,
-          samples: usageHistory.read(event.since, event.until),
-          chats: chatTokens.read(event.since, event.until),
-        });
-        return;
-      }
-      if (event.type === 'patch.peek.response') {
-        // The server answered this host's `patch_peek`. No requestId is a
-        // stray frame this host never sent a request for.
-        if (event.requestId !== undefined)
-          serverPeeks.resolve({ ...event, requestId: event.requestId });
-        return;
-      }
-      if (event.type === 'patch.history.response') {
-        if (event.requestId !== undefined)
-          serverHistories.resolve({ ...event, requestId: event.requestId });
-        return;
-      }
-      if (event.type === 'patch.send_to') {
-        // Cross-host `patch_send_to`: no requestId is a same-host audit record
-        // (never relayed — see cross-host.ts), so nothing to deliver or answer.
-        const requestId = event.requestId;
-        if (requestId === undefined) return;
-        void daemon.admission
-          .submitInput({
-            chatId: event.targetChatId,
-            message: event.message,
-            // The id the sender chose, so its reply can be found by it.
-            localId: event.localId,
-            ...(event.voicePrefix !== undefined ? { voicePrefix: event.voicePrefix } : {}),
-            origin: 'machine',
-            // The origin host already decided whether its caller was
-            // visible — carried over the wire as `revealTarget` rather than
-            // re-derived here, since this host cannot see that chat's state.
-            // Absent (a sender on an older build) must NOT default to reveal —
-            // the whole point of this field is that an unknown caller stays
-            // hidden rather than leaking into the main list.
-            fromAgent: event.revealTarget === true,
-          })
-          .then(() => {
-            sender({
-              type: 'patch.send_to.response',
-              requestId,
-              sourceChatId: event.sourceChatId,
-              targetChatId: event.targetChatId,
-              ok: true,
-            });
-          })
-          .catch((err: unknown) => {
-            const code = err instanceof ChatNotFoundError ? 'chat_not_found' : 'sdk_error';
-            sender({
-              type: 'patch.send_to.response',
-              requestId,
-              sourceChatId: event.sourceChatId,
-              targetChatId: event.targetChatId,
-              ok: false,
-              error: { code, message: err instanceof Error ? err.message : String(err) },
-            });
-          });
-        return;
-      }
-      if (event.type === 'patch.send_to.response') {
-        remoteSendTos.resolve({ ...event, result: event.held });
-        return;
-      }
-      if (event.type === 'patch.reply.response') {
-        serverReplies.resolve(event);
-        return;
-      }
-      if (event.type === 'patch.stop') {
-        // Cross-host `patch_stop`: no requestId is a same-host audit record.
-        const requestId = event.requestId;
-        if (requestId === undefined) return;
-        const answer = (error?: { code: 'chat_not_found' | 'sdk_error'; message: string }): void =>
-          sender({
-            type: 'patch.stop.response',
-            requestId,
-            sourceChatId: event.sourceChatId,
-            targetChatId: event.targetChatId,
-            ok: error === undefined,
-            ...(error ? { error } : {}),
-          });
-        if (!daemon.chatState.has(event.targetChatId)) {
-          answer({ code: 'chat_not_found', message: `no such chat: ${event.targetChatId}` });
-          return;
-        }
-        daemon
-          .stopChat(event.targetChatId, 'other')
-          .then(() => answer())
-          .catch((err: unknown) =>
-            answer({
-              code: 'sdk_error',
-              message: err instanceof Error ? err.message : String(err),
-            }),
-          );
-        return;
-      }
-      if (event.type === 'patch.stop.response') {
-        remoteStops.resolve(event);
-        return;
-      }
-      if (event.type === 'web_bot_auth.sign_response') {
-        if (event.hostId !== selfHostId) return;
-        webBotAuthSignatures.resolve(event);
-        return;
-      }
-      if (event.type === 'host.online' || event.type === 'host.offline') {
-        // Roster upkeep: a cross-chat call naming a host that is down has to
-        // fail INSIDE the turn, which means knowing it is down without asking.
-        if (event.type === 'host.online') onlineHosts.add(event.hostId);
-        else onlineHosts.delete(event.hostId);
-        return;
-      }
-      if (event.type === 'patch.audio_relay.open') {
-        // spec/07 § Voice is a per-host capability: the server has a voice
-        // session for a chat on THIS host and no direct address for it, so
-        // it is tunnelling the session over this link instead. Bridge it to
-        // this host's own local audio WSS.
-        audioRelayBridge.handleOpen(event);
-        return;
-      }
-      if (event.type === 'patch.audio_relay.frame' || event.type === 'patch.audio_relay.close') {
-        if (event.type === 'patch.audio_relay.frame') audioRelayBridge.handleFrame(event);
-        else audioRelayBridge.handleClose(event);
-        return;
-      }
-      if (event.type === 'chat.settings') {
-        // spec/03 § `chat.settings` — sets the chat's permission mode. The field
-        // is the only thing the frame can say, so a frame without it has nothing
-        // to do: refuse it out loud rather than reading it as "return this chat
-        // to the host default", which is no longer a thing a chat can do
-        // (spec/02 § Permission mode).
-        if (event.permissionMode === undefined) {
-          logger.warn({ chatId: event.chatId }, 'chat.settings: no permissionMode');
-          sender(
-            chatErrorFrame(
-              event.chatId,
-              'invalid_frame',
-              'chat.settings carries no permissionMode; there is nothing to set',
-            ),
-          );
-          return;
-        }
-        try {
-          daemon.permissionMode.set(event.chatId, event.permissionMode);
-        } catch (err) {
-          logger.warn(
-            { chatId: event.chatId, err: (err as Error).message },
-            'chat.settings: unknown chat',
-          );
-          sender(chatErrorFrame(event.chatId, 'chat_not_found', (err as Error).message));
-          return;
-        }
-        logger.info(
-          { chatId: event.chatId, permissionMode: event.permissionMode },
-          'chat permission mode set',
-        );
-        // The off-default COUNT is part of this host's self-description.
-        sender(describeHost());
-        return;
-      }
-      if (event.type === 'chat.model_request') {
-        // spec/04 § Model — run this chat on another model from its NEXT turn.
-        // Unlike `chat.settings` there is no "clear" reading: a chat is always
-        // on some model, so the field is required and always means "switch".
-        const { chatId, model, retry } = event;
-        void chatCommands.setModel(chatId, model, retry ? { retry } : undefined).then(
-          () => {
-            // The acknowledgement is the `chat.state` setChatModel emits, which
-            // carries the new model — that is also what makes every OTHER
-            // surface holding this chat converge on it.
-            logger.info({ chatId, model }, 'chat model changed');
-          },
-          (err: unknown) => {
-            // NO FALLBACK: a refused change leaves the chat on the model it was
-            // already running, and says so, rather than rounding to a near
-            // match or dropping to this host's last-used model.
-            const code = ((err as { code?: string }).code ?? 'chat_not_found') as ChatErrorCode;
-            logger.warn(
-              { chatId, model, err: (err as Error).message },
-              'chat model change refused',
-            );
-            sender(chatErrorFrame(chatId, code, (err as Error).message));
-          },
-        );
-        return;
-      }
-      if (event.type === 'chat.handoff_recover_request') {
-        // A failed in-chat provider switch offered these recoveries. A switch
-        // is a new linked chat now (spec/04 § Provider switches), so there is
-        // nothing to recover: said, never swallowed.
-        sender({
-          type: 'chat.error',
-          chatId: event.chatId,
-          error: {
-            code: 'sdk_error',
-            message:
-              'Provider switches start a new linked chat now; choose the other model again to start one.',
-          },
-          seq: OUT_OF_BAND_SEQ,
-        });
-        return;
-      }
-      if (event.type === 'chat.account_request') {
-        // spec/10 § Backend credentials — preferred account, from the chat's
-        // next turn. Only an account this host holds for the chat's own
-        // backend; the acknowledgement is the `chat.state` that carries it.
-        const { chatId, preferredAccountId } = event;
-        const chat = daemon.chatState.get(chatId);
-        const refuse = (code: ChatErrorCode, message: string): void => {
-          logger.warn({ chatId, preferredAccountId, message }, 'chat account change refused');
-          sender({ type: 'chat.error', chatId, error: { code, message }, seq: OUT_OF_BAND_SEQ });
-        };
-        if (!chat) {
-          refuse('chat_not_found', `no chat ${chatId} on this host`);
-          return;
-        }
-        if (preferredAccountId !== null) {
-          const held = accountService.heldAccounts(chat.model).map((a) => a.id);
-          if (!held.includes(preferredAccountId)) {
-            refuse(
-              'account_not_found',
-              `account ${preferredAccountId} is not one of ${daemon.hostId}'s accounts for this chat's backend (holds: ${held.join(', ') || 'none'})`,
-            );
-            return;
-          }
-        }
-        daemon.settings.setPreferredAccount(chatId, preferredAccountId);
-        logger.info({ chatId, preferredAccountId }, 'chat preferred account set');
-        return;
-      }
-      if (event.type === 'chat.effort_request') {
-        // spec/04 § Effort — run this chat at another thinking-effort level
-        // from its NEXT turn, or clear the override with `effort: null`.
-        const { chatId, effort } = event;
-        void chatCommands.setEffort(chatId, effort).then(
-          () => {
-            // The acknowledgement is the `chat.state` setChatEffort emits,
-            // which carries the new effort — that is also what makes every
-            // OTHER surface holding this chat converge on it.
-            logger.info({ chatId, effort }, 'chat effort changed');
-          },
-          (err: unknown) => {
-            // NO FALLBACK: a refused change leaves the chat's effort exactly
-            // as it was.
-            const code = ((err as { code?: string }).code ?? 'chat_not_found') as ChatErrorCode;
-            logger.warn(
-              { chatId, effort, err: (err as Error).message },
-              'chat effort change refused',
-            );
-            sender(chatErrorFrame(chatId, code, (err as Error).message));
-          },
-        );
-        return;
-      }
-      void handleServerEvent(event, daemon, sender, logger, {
-        buildAccountReport: (override) => claudeAccounts.buildReport(override),
-        heldAccounts: (model) => accountService.heldAccounts(model).map((a) => a.id),
-        meetings,
-        speechSetUp: () =>
-          settings.voiceConfig.meeting !== 'local' ||
-          (speech !== undefined && !(speech.stt.current() instanceof UnconfiguredWhisperBackend)),
-      });
-    },
-    onDisconnected: () => {
-      linkOnline = false;
-      recordImport?.stop();
-      delegateRecordImport?.stop();
-      serverEventsClient.endAll('host→server link dropped');
-      serverReplies.failAll(
-        'host_not_registered',
-        'the link to the Patch server dropped before the reply came',
-      );
-      artifactPublisher.failAll(
-        'artifact publish: host→server link dropped before the server answered',
-      );
-    },
+    onAuthed: greeting.onAuthed,
+    onFrame: router.route,
+    onDisconnected: greeting.onDisconnected,
   });
   lifecycle.own('server link', 'transport', () => link.close());
 
@@ -3378,7 +2038,7 @@ async function startHost(
 
   // `daemon` and `audioServer` are read lazily: both exist by the time a
   // voice session or a chat message reaches this.
-  const serverApiClient = new ServerApiClient({ emit, isLinkOnline: () => linkOnline });
+  const serverApiClient = new ServerApiClient({ emit, isLinkOnline: () => greeting.online });
   const voiceWiring = createChatVoiceWiring({
     settings,
     serverAsk,
@@ -3518,7 +2178,7 @@ async function startHost(
     smallJobModels: () => settings.smallJobModels,
   });
   // spec/04 § Message queueing — the server-run queue's tool-boundary pull.
-  const queuePull = new QueuePullClient({ emit, isLinkOnline: () => linkOnline });
+  const queuePull = new QueuePullClient({ emit, isLinkOnline: () => greeting.online });
   const strayProcesses = new StrayProcessTracker();
   const sleepWatch = createSleepWatch({
     logger,
@@ -3744,7 +2404,6 @@ async function startHost(
       logger: logger.child({ component: 'app-browser' }),
     }),
   });
-  const chatCommands = createChatCommands(daemon, logger);
   claudeAccounts.attach({
     hostId: selfHostId,
     daemon,
@@ -3758,7 +2417,7 @@ async function startHost(
   });
   voiceWiring.attach(daemon);
   queuePull.attach(daemon.pump, logger);
-  recordImport = new RecordImport({
+  const recordImport = new RecordImport({
     path: join(config.patchHome, 'record-import.json'),
     logger,
     // A subagent's chats are never on the wire, so not in the server's record.
@@ -3777,8 +2436,8 @@ async function startHost(
     },
     send: (event) => link.send(event),
   });
-  lifecycle.own('record import', 'work', () => recordImport?.stop());
-  delegateRecordImport = new RecordImport({
+  lifecycle.own('record import', 'work', () => recordImport.stop());
+  const delegateRecordImport = new RecordImport({
     path: join(config.patchHome, 'delegate-record-import.json'),
     logger,
     // Every subagent on the host, loaded or not: one that finished long ago
@@ -3799,7 +2458,7 @@ async function startHost(
     pauseMs: 250,
     send: (event) => link.send(event),
   });
-  lifecycle.own('delegate record import', 'work', () => delegateRecordImport?.stop());
+  lifecycle.own('delegate record import', 'work', () => delegateRecordImport.stop());
   daemon.watches.configureCheckIn({
     intervalMs: settings.watchCheckInMinutes * 60_000,
     prompt: settings.watchCheckInPrompt,
@@ -3945,7 +2604,7 @@ async function startHost(
   // server-daemon WS.
   const jobs = new RemoteJobsStore({
     emit,
-    isLinkOnline: () => linkOnline,
+    isLinkOnline: () => greeting.online,
   });
 
   // patch_artifact (spec/14 § Artifacts): the host owns the file, the server
@@ -3953,7 +2612,7 @@ async function startHost(
   // `patch.artifact.publish_request`/`_response` on the same link.
   const artifactPublisher = new ArtifactPublisher({
     emit,
-    isLinkOnline: () => linkOnline,
+    isLinkOnline: () => greeting.online,
   });
   artifactAutoRepublisher = new ArtifactAutoRepublisher({
     folderOf: (chatId) => daemon.chatState.get(chatId)?.folder,
@@ -3962,11 +2621,718 @@ async function startHost(
     logger,
   });
   // patch_pad_* (spec/14 § Pads): the same round trip, for design spaces.
-  const padClient = new PadClient({ emit, isLinkOnline: () => linkOnline });
+  const padClient = new PadClient({ emit, isLinkOnline: () => greeting.online });
   // The shared accounts, asked of the server over the same link.
-  const accountsClient = new AccountsClient({ emit, isLinkOnline: () => linkOnline });
-  const serverEventsClient = new ServerEventsClient({ emit, isLinkOnline: () => linkOnline });
+  const accountsClient = new AccountsClient({ emit, isLinkOnline: () => greeting.online });
+  const serverEventsClient = new ServerEventsClient({ emit, isLinkOnline: () => greeting.online });
 
+  const spawnServices = {
+    daemon,
+    logger,
+    buildAccountReport: (override?: { connected: boolean }) => claudeAccounts.buildReport(override),
+    heldAccounts: (model: string | undefined) =>
+      accountService.heldAccounts(model).map((a) => a.id),
+  };
+  const watchDeps = {
+    hasChat: (chatId: string) => daemon.chatState.get(chatId) !== undefined,
+    listWatch: (chatId: string) => daemon.watches.list(chatId),
+    stopWatch: (chatId: string, taskId: string) => daemon.watches.stop(chatId, taskId),
+    setWatchCheckIn: (chatId: string, taskId: string, sec: number) =>
+      daemon.watch.setCheckIn(chatId, taskId, sec),
+    watchOutput: (chatId: string, taskId: string, tail?: number) =>
+      daemon.watch.output(chatId, taskId, tail),
+  };
+  greeting.attach({
+    oauth,
+    describeHost,
+    accountReports: () => [
+      claudeAccounts.buildReport(),
+      codexAccounts.report(),
+      acpAccounts.report(selfHostId, ACP_BACKEND_ID),
+    ],
+    daemon,
+    announceChat,
+    folderRegistry,
+    hostStateStore,
+    claudeSettingsSnapshot,
+    liveCalls: () => audioServer?.liveCalls() ?? [],
+    warmModelCatalog,
+    secretsStore,
+    recordImports: [recordImport, delegateRecordImport],
+    failPending: () => {
+      serverEventsClient.endAll('host→server link dropped');
+      serverReplies.failAll(
+        'host_not_registered',
+        'the link to the Patch server dropped before the reply came',
+      );
+      artifactPublisher.failAll(
+        'artifact publish: host→server link dropped before the server answered',
+      );
+    },
+  });
+  router.attach({
+    open: {
+      'patch.jobs.response': (event) => jobs.handleResponse(event),
+      'patch.artifact.publish_response': (event) => artifactPublisher.handleResponse(event),
+      'host.record_import_ack': (event) => {
+        greeting.recordImportAck(event.chatId);
+      },
+      'host.reconciled': () => daemon.startup.resumeAfterReconciliation(),
+      'patch.queue_pull.response': (event) => queuePull.handleResponse(event),
+      'patch.api.response': (event) => serverApiClient.handleResponse(event),
+      'patch.events.event': (event) => serverEventsClient.handleEvent(event),
+      'patch.accounts.response': (event) => accountsClient.handleResponse(event),
+      'patch.pad.response': (event) => padClient.handleResponse(event),
+      'patch.files.request': (event, sender) =>
+        void handleFilesRequest(event, daemon, sender, logger),
+      'patch.file_op.request': (event, sender) => handleFileOpRequest(event, daemon, sender),
+      'patch.doc.request': (event, sender) => handleDocRequest(event, daemon, sender),
+      'patch.doc_action.request': (event, sender) => handleDocActionRequest(event, daemon, sender),
+      'patch.doc_convert.request': (event, sender) =>
+        void handleDocConvertRequest(event, daemon, sender),
+      'patch.doc_export.request': (event, sender) =>
+        void handleDocExportRequest(event, daemon, sender),
+      'patch.background_task_stats.request': (event, sender) =>
+        void handleBackgroundTaskStatsRequest(
+          event,
+          (chatId) => daemon.chatState.get(chatId) !== undefined,
+          sender,
+          logger,
+        ),
+      'patch.stray_processes.request': (event, sender) =>
+        handleStrayProcessesRequest(
+          event,
+          strayProcesses,
+          (chatId) => daemon.chatState.get(chatId) !== undefined,
+          sender,
+          logger,
+        ),
+      'patch.watch_list.request': (event, sender) =>
+        handleWatchListRequest(event, watchDeps, sender, logger),
+      'patch.watch_checkin.request': (event, sender) =>
+        handleWatchCheckInRequest(event, watchDeps, sender, logger),
+      'patch.watch_output.request': (event, sender) =>
+        handleWatchOutputRequest(event, watchDeps, sender, logger),
+      'patch.delegate_control.request': (event, sender) =>
+        void handleDelegateControlRequest(
+          event,
+          {
+            hasChat: (chatId) => daemon.chatState.get(chatId) !== undefined,
+            isDelegateOf: (parent, id) => daemon.delegates.parentOf(id) === parent,
+            pause: (parent, id) => daemon.delegates.pause(parent, id),
+            resume: (parent, id) => daemon.delegates.resume(parent, id),
+            stop: (parent, id) => daemon.delegates.stop(parent, id),
+            spinOff: (parent, id) => daemon.delegates.spinOff(parent, id),
+          },
+          sender,
+          logger,
+        ),
+      'patch.watch_stop.request': (event, sender) =>
+        handleWatchStopRequest(event, watchDeps, sender, logger),
+      'patch.skills.request': (event, sender) => void handleSkillsRequest(event, sender, logger),
+      'patch.backends.request': (event, sender) =>
+        sender({
+          type: 'patch.backends.response',
+          requestId: event.requestId,
+          hostId: selfHostId,
+          backends: describeHost().backends as unknown as Record<string, unknown>[],
+          accounts: claudeAccounts.buildReport().accounts as unknown as Record<string, unknown>[],
+          ...(event.forSurfaceId ? { forSurfaceId: event.forSurfaceId } : {}),
+        }),
+      'patch.models.request': (event, sender) =>
+        void handleModelsRequest(
+          event,
+          modelCatalog,
+          sender,
+          logger,
+          selfHostId,
+          codexAccounts,
+          modelEndpoints,
+          acpRegistry,
+        ),
+      'patch.recurrence.translate.request': (event, sender) =>
+        void handleRecurrenceTranslateRequest(
+          event,
+          translateRecurrenceRule,
+          sender,
+          logger,
+          selfHostId,
+          config.patchHome,
+        ),
+      'patch.link_summary.request': (event, sender) =>
+        void handleLinkSummaryRequest(
+          event,
+          summariseLink,
+          sender,
+          logger,
+          selfHostId,
+          config.patchHome,
+        ),
+      'patch.folders.browse.request': (event, sender) =>
+        void handleFoldersBrowseRequest(event, folderRegistry, sender, logger, selfHostId),
+      'patch.chat_move.request': (event, sender) =>
+        handleChatMoveRequest(event, daemon, sender, logger, selfHostId),
+      'patch.host_files.request': (event, sender) =>
+        void handleHostFilesRequest(event, sender, logger, selfHostId, {
+          onWritten: (absPath) => daemon.files.noteHostFileWritten(absPath),
+        }),
+      'patch.mcp_app.request': (event, sender) => void mcpApps.handle(event, sender, selfHostId),
+      'patch.voiceprint.request': (event, sender) =>
+        void handleVoiceprintRequest(event, sender, logger, selfHostId, {
+          speakerId,
+          recent: recentVoices,
+        }),
+      'patch.tts.request': (event, sender) =>
+        void handleTtsRequest(event, readySpeech().tts.router, sender, logger, selfHostId),
+      'patch.blob.request': (event, sender) =>
+        handleBlobRequest(event, daemon, sender, logger, selfHostId),
+      ...rows(
+        [
+          'patch.terminal.open',
+          'patch.terminal.input',
+          'patch.terminal.signal',
+          'patch.terminal.close',
+          'patch.terminal.resize',
+        ],
+        (event, sender) => {
+          // spec/02 § Terminal sessions. The hub stamped `forSurfaceId`; the
+          // session manager echoes it onto every frame it emits so the output
+          // stream lands on the one surface driving the shell.
+          terminalSend = sender;
+          terminals.handle(event);
+        },
+      ),
+      ...rows(['patch.host_search.request', 'patch.host_search.cancel'], (event, sender) => {
+        // spec/02 § Host search — ⌘⇧F search in files, with no chat in
+        // between. Same `forSurfaceId`-stamped streaming pattern as terminal
+        // sessions above.
+        hostSearchSend = sender;
+        hostSearch.handle(event);
+      }),
+      'host.wake_request': (event, sender) => void handleHostWake(event, sender, logger),
+      'job.exec_request': (event) => jobRuns.start(event),
+      'hook.check_request': (event, sender) =>
+        void handleHookCheck(event, sender, {
+          sdkBackend: routedBackend,
+          resolveOAuth: accountService.resolveCredential,
+          logger,
+        }),
+      ...rows(
+        ['patch.voice.direct_transcribe_request', 'patch.voice.direct_speak_request'],
+        (event, sender) => {
+          // spec/07 § Direct calls — a device's cloud speech, on the account's key.
+          const deps = {
+            key: (p: 'groq' | 'elevenlabs' | 'openai') => providerKeys.get(p),
+            logger,
+          };
+          if (event.type === 'patch.voice.direct_transcribe_request') {
+            void handleDirectTranscribe(event, deps, sender);
+          } else {
+            void handleDirectSpeak(event, deps, sender);
+          }
+        },
+      ),
+      'patch.voice.direct_call_start': (event) => {
+        // spec/07 § Call lines — a direct call opened on its device.
+        directCallChats.set(event.chatId, (directCallChats.get(event.chatId) ?? 0) + 1);
+        chatVoice.directCallStarted({ chatId: event.chatId });
+      },
+      'patch.voice.direct_call_end': (event) => {
+        // spec/07 § Call cost — a direct call ended on its device: price what its
+        // cloud engines were sent, keep it, and leave its line in the chat.
+        const open = (directCallChats.get(event.chatId) ?? 0) - 1;
+        if (open > 0) directCallChats.set(event.chatId, open);
+        else directCallChats.delete(event.chatId);
+        chatVoice.directCallEnded(
+          costDirectCall({
+            sessionId: event.callId,
+            chatId: event.chatId,
+            surfaceKind: event.surfaceKind,
+            startedAt: event.startedAt,
+            endedAt: event.endedAt,
+            usage: event.usage,
+          }),
+        );
+      },
+      'patch.voice.turn_check_request': (event, sender) =>
+        void handleTurnCheck(event, loadTurnDetector, sender, logger),
+      'patch.voice_note.transcribe_request': (event, sender) => {
+        // spec/07 § End-to-end voice transport — the mobile voice-note upload
+        // path. The server owns the HTTP route + chat.input injection; the
+        // host owns Whisper, so it just transcribes the uploaded clip and
+        // replies. `whisper` is assigned at step 8 (below); a request arriving
+        // before the audio stack is up is reported, not silently dropped.
+        let engine: DictationEngine;
+        try {
+          engine = dictationEngineFor(settings.voiceConfig.dictation, event.surfaceKind, {
+            surfaceId: event.surfaceId,
+            deviceDictation: settings.deviceDictation,
+          });
+        } catch (err) {
+          sender({
+            type: 'patch.voice_note.transcribe_response',
+            requestId: event.requestId,
+            ok: false,
+            error: { code: 'internal', message: (err as Error).message },
+          });
+          return;
+        }
+        void handleVoiceNoteTranscribe(event, speech?.stt.dictation(), engine, sender, logger);
+      },
+      'patch.attachment.store_request': (event, sender) =>
+        handleAttachmentStore(event, daemon, sender, logger),
+      'patch.attachment.delete_request': (event, sender) =>
+        handleAttachmentDelete(event, daemon, sender, logger),
+      ...rows(['patch.secrets.set_request', 'patch.secrets.delete_request'], (event, sender) =>
+        handleSecretsMutation(event, secretsStore, sender, logger),
+      ),
+      'chat.focus_change': (event) => {
+        // A voice call stays on the chat it was started on (spec/07): which chat the
+        // surface is looking at does not re-target it.
+        // spec/02 § Questions are not approvals: give a pending question's
+        // countdown a fresh window on the edge that touches its chat, either
+        // way. The hub stamps `forSurfaceId`.
+        const forSurfaceId = (event as { forSurfaceId?: string }).forSurfaceId;
+        if (forSurfaceId !== undefined) {
+          daemon.permissions.noteFocus(forSurfaceId, event.chatId);
+        }
+      },
+      'patch.diag.inject_permission': (event) =>
+        daemon.permissions.inject(event.chatId, event.tool, event.description),
+      'voice.end_call_request': (event) => {
+        // spec/07 § Ending a call — the server recorded the end and sent it
+        // here: the session ends at once, whether its line is open or held.
+        // Redelivery of an end already done finds no session, and that is fine.
+        if (audioServer?.sessionById(event.sessionId) !== undefined) {
+          audioServer.endSessionNow(event.sessionId);
+        }
+      },
+      'patch.diag.voice_inject': (event) =>
+        audioServer?.injectUtterance(event.surfaceId, event.text),
+      'host.set_manager': (event, sender) => {
+        // Sent to a host as it attaches and whenever the server moves the
+        // Manager: the named host runs it, the rest do not.
+        const nowHome = event.hostId === selfHostId;
+        if (nowHome !== settings.runsManager) {
+          settings.set({ runsManager: nowHome });
+          logger.info({ runsManager: settings.runsManager }, 'manager-host flag changed');
+          if (nowHome) {
+            createSpecialThreads();
+            announceSpecialThreads();
+          }
+        }
+        sender(describeHost());
+      },
+      'patch.spawn.response': (event) => remoteSpawns.resolve(event),
+      ...rows(
+        [
+          'patch.list_chats.response',
+          'patch.search_chats.response',
+          'patch.activity.response',
+          'timers.response',
+          'screens.response',
+        ],
+        (event) => serverAsk.accept(event),
+      ),
+      'patch.browser_use.request': async (event, sender) => {
+        // Settings → Computer use: report whether this host's agent browser
+        // is driving it, or (action 'stop') close its windows and cancel it.
+        const { requestId, action } = event;
+        void (async () => {
+          const closed = action === 'stop' ? await daemon.browser.manager.stop() : undefined;
+          const st = daemon.browser.manager.status();
+          sender({
+            type: 'patch.browser_use.response',
+            requestId,
+            active: st.active,
+            ...(st.action ? { actionLabel: st.action } : {}),
+            ...(st.since !== undefined ? { since: st.since } : {}),
+            tabs: st.tabs,
+            ...(st.lastStoppedAt !== undefined ? { lastStoppedAt: st.lastStoppedAt } : {}),
+            ...(closed !== undefined ? { closed } : {}),
+          });
+        })().catch((err: unknown) => {
+          logger.error({ err, requestId }, 'browser_use request failed');
+        });
+      },
+      'patch.usage.read.request': (event, sender) =>
+        sender({
+          type: 'patch.usage.read.response',
+          requestId: event.requestId,
+          hostId: selfHostId,
+          samples: usageHistory.read(event.since, event.until),
+          chats: chatTokens.read(event.since, event.until),
+        }),
+      'patch.peek.response': (event) => {
+        // The server answered this host's `patch_peek`. No requestId is a
+        // stray frame this host never sent a request for.
+        if (event.requestId !== undefined)
+          serverPeeks.resolve({ ...event, requestId: event.requestId });
+      },
+      'patch.history.response': (event) => {
+        if (event.requestId !== undefined)
+          serverHistories.resolve({ ...event, requestId: event.requestId });
+      },
+      'patch.send_to.response': (event) => remoteSendTos.resolve({ ...event, result: event.held }),
+      'patch.reply.response': (event) => serverReplies.resolve(event),
+      'patch.stop.response': (event) => remoteStops.resolve(event),
+      'web_bot_auth.sign_response': (event) => {
+        if (event.hostId !== selfHostId) return;
+        webBotAuthSignatures.resolve(event);
+      },
+      ...rows(['host.online', 'host.offline'], (event) => {
+        // Roster upkeep: a cross-chat call naming a host that is down has to
+        // fail INSIDE the turn, which means knowing it is down without asking.
+        if (event.type === 'host.online') greeting.onlineHosts.add(event.hostId);
+        else greeting.onlineHosts.delete(event.hostId);
+      }),
+      'patch.audio_relay.open': (event) => audioRelayBridge.handleOpen(event),
+      ...rows(['patch.audio_relay.frame', 'patch.audio_relay.close'], (event) => {
+        if (event.type === 'patch.audio_relay.frame') audioRelayBridge.handleFrame(event);
+        else audioRelayBridge.handleClose(event);
+      }),
+      ...detach(
+        daemonFrames({
+          ...spawnServices,
+          meetings,
+          speechSetUp: () =>
+            settings.voiceConfig.meeting !== 'local' ||
+            (speech !== undefined && !(speech.stt.current() instanceof UnconfiguredWhisperBackend)),
+        }),
+      ),
+      ...chatSettingsFrames({
+        daemon,
+        logger,
+        describeHost,
+        heldAccounts: spawnServices.heldAccounts,
+      }),
+      'patch.send_to': (event, sender) => handleCrossHostSendTo(event, spawnServices, sender),
+      'patch.stop': (event, sender) => handleCrossHostStop(event, spawnServices, sender),
+    },
+    hostScoped: {
+      'settings.snapshot': async (event, sender) => {
+        const error = await applySnapshot(event);
+        sender({
+          type: 'settings.applied',
+          hostId: selfHostId,
+          version: event.version,
+          ...(error ? { error } : {}),
+        });
+      },
+      'settings.adopt.request': async (event, sender) => {
+        sender(await answerAdopt(event));
+      },
+      // spec/10 § Signing in → an ACP agent: the agent's own sign-in, run here.
+      'acp.login_request': async (event, sender) => {
+        await startAcpLogin(event, sender);
+      },
+      'acp.login_callback': async (event, sender) => {
+        const run = acpLogins.get(event.loginId);
+        const update = (message: string): void =>
+          sender({
+            type: 'acp.login_update',
+            hostId: selfHostId,
+            loginId: event.loginId,
+            agentId: run?.agentId ?? '',
+            status: 'waiting',
+            message,
+          });
+        if (!run) {
+          sender({
+            type: 'acp.login_update',
+            hostId: selfHostId,
+            loginId: event.loginId,
+            agentId: 'unknown',
+            status: 'failed',
+            message: 'That sign-in is not running on this host any more',
+          });
+          return;
+        }
+        try {
+          await run.login.replay(event.url);
+          update('Address received; finishing the sign-in…');
+        } catch (err) {
+          update((err as Error).message);
+        }
+      },
+      'acp.login_cancel': (event) => acpLogins.get(event.loginId)?.login.cancel(),
+      'host.claude_settings_set': (event, sender) => {
+        try {
+          hostOps.claude.setSettings(event.text, sender);
+        } catch (err) {
+          if (!(err instanceof InvalidSettingsJsonError)) throw err;
+          refuseHostOp(
+            sender,
+            logger,
+            event.type,
+            'claude_settings_invalid',
+            `${event.type}: ${selfHostId} — ${err.message}`,
+          );
+        }
+      },
+      'patch.folders_check.request': (event, sender) =>
+        sender(answerFoldersCheck(event, selfHostId)),
+      'patch.chat_adopt.request': (event, sender) =>
+        sender(answerChatAdopt(event, daemon, logger, selfHostId)),
+      'patch.aws_profile_check.request': (event, sender) => {
+        // spec/10 § Signing in — Amazon Bedrock: the server checks a profile
+        // here before it stores or re-points an account. Names and a yes/no
+        // go back; never a credential.
+        void checkAwsProfile(event.awsProfile, {
+          profiles: () => claudeAccounts.awsProfiles(),
+        }).then(
+          (result) => {
+            sender({
+              type: 'patch.aws_profile_check.response',
+              requestId: event.requestId,
+              hostId: selfHostId,
+              ...result,
+            });
+          },
+          (err: unknown) => {
+            logger.error(
+              { awsProfile: event.awsProfile, err: (err as Error).message },
+              'AWS profile check failed',
+            );
+            sender({
+              type: 'patch.aws_profile_check.response',
+              requestId: event.requestId,
+              hostId: selfHostId,
+              exists: false,
+              signedIn: null,
+              error: `The check failed on this host: ${(err as Error).message}`,
+            });
+          },
+        );
+      },
+      'host.voice_catalog_refresh': (event) => void voiceCatalog.refresh(event.provider),
+      'host.rename': (event, sender) => {
+        // The SERVER owns the registry entry and has already recorded the new
+        // name; this keeps the host's own self-description and CLI in step,
+        // and persists it so a restart does not revert the rename.
+        settings.set({ hostName: event.hostName });
+        logger.info({ hostName: settings.hostName }, 'host renamed');
+        sender(describeHost());
+      },
+      'host.manager_handover': (event) => {
+        // spec/06 § Changing home — the user made this host the Manager's home.
+        // Acted on once per change, even if the server tells it again. The
+        // epoch names a change; it is not an order to compare against: a value
+        // this host kept from elsewhere (an earlier server, the failover that
+        // came before handovers) must not make it ignore a real one.
+        if (event.epoch === hostStateStore.get().managerEpoch) {
+          logger.info({ epoch: event.epoch }, 'manager: handover already acted on');
+          return;
+        }
+        hostStateStore.update({ managerEpoch: event.epoch });
+        if (!settings.runsManager) {
+          settings.set({ runsManager: true });
+        }
+        createSpecialThreads();
+        announceSpecialThreads();
+        // Every special thread carries on from the server's high-water mark,
+        // or the server refuses its new entries as clashing with ones it holds.
+        const MANAGER_THREAD: SpecialThreadId = 'thread_manager';
+        const nextSeqs = event.nextSeqs ?? { [MANAGER_THREAD]: event.nextSeq };
+        for (const [chatId, nextSeq] of Object.entries(nextSeqs)) {
+          if (chatId !== MANAGER_THREAD) daemon.specialThread.continueFrom(chatId, nextSeq);
+        }
+        daemon.specialThread
+          .handOver(MANAGER_THREAD, {
+            nextSeq: nextSeqs[MANAGER_THREAD] ?? event.nextSeq,
+            fromHostName: event.fromHostName,
+            toHostName: event.toHostName,
+            message: event.message,
+            ...(event.folderReset !== undefined ? { folderReset: event.folderReset } : {}),
+          })
+          .catch((err) => logger.error({ err }, 'manager: handover failed'));
+        logger.info({ epoch: event.epoch, nextSeqs }, 'manager: home moved here');
+      },
+      'host.settings': (event, sender) => {
+        // Only what stays with this host (spec/01 § Settings): its MCP
+        // servers name commands and paths on this host. Everything else
+        // arrives in the shared settings snapshot.
+        if (event.harnessMcpServers !== undefined) {
+          // Already validated against `McpServerList` by the wire decode (the
+          // server's and this link's): names well-formed and unique, `patch`
+          // reserved. A frame that fails it never reaches here — it is refused
+          // at decode, naming the offending value.
+          harnessMcpServers = event.harnessMcpServers;
+          hostStateStore.update({ harnessMcpServers });
+          applyHarnessConfig();
+          logger.info(
+            {
+              harnessMcpServers: harnessMcpServers.map((s) => ({
+                name: s.name,
+                enabled: s.enabled,
+                voice: s.voice,
+                voiceOff: s.voiceOff.length,
+              })),
+            },
+            'MCP server list changed',
+          );
+          void refreshMcpTools();
+        } else if (event.harnessBrowserToolsEnabled !== undefined) {
+          // LEGACY toggle from a surface that predates the list: flip the two
+          // browser servers it stood for, wherever they still are in the list.
+          // Ignored when the same frame carries the list, which is the
+          // newer, whole statement of what the user wants.
+          harnessMcpServers = withBrowserToolsEnabled(
+            harnessMcpServers,
+            event.harnessBrowserToolsEnabled,
+          );
+          hostStateStore.update({ harnessMcpServers });
+          applyHarnessConfig();
+          logger.info(
+            { harnessBrowserToolsEnabled: event.harnessBrowserToolsEnabled },
+            'browser MCP servers toggled (legacy harnessBrowserToolsEnabled)',
+          );
+        }
+        if (event.patchMcpEnabled !== undefined) {
+          patchMcpEnabled = event.patchMcpEnabled;
+          hostStateStore.update({ patchMcpEnabled });
+          applyHarnessConfig();
+          logger.info({ patchMcpEnabled }, 'patch MCP server toggled');
+        }
+        if (event.keepAwakeOnAc !== undefined) {
+          keepAwakeOnAc = event.keepAwakeOnAc;
+          hostStateStore.update({ keepAwakeOnAc });
+          if (keepAwakeOnAc) sleepGuard.holdWhilePluggedIn();
+          else sleepGuard.releasePluggedInHold();
+          logger.info({ keepAwakeOnAc }, 'keep awake on AC toggled');
+        }
+        if (event.voiceToolGroupsOff !== undefined) {
+          voiceToolGroupsOff = event.voiceToolGroupsOff;
+          hostStateStore.update({ voiceToolGroupsOff });
+          logger.info({ voiceToolGroupsOff }, 'voice tool groups changed');
+        }
+        if (event.agentToolGroupsOff !== undefined) {
+          agentToolGroupsOff = event.agentToolGroupsOff;
+          hostStateStore.update({ agentToolGroupsOff });
+          applyHarnessConfig();
+          logger.info({ agentToolGroupsOff }, 'agent tool groups changed');
+        }
+        if (event.refreshMcpTools === true) void refreshMcpTools();
+        if (event.harnessClaudeMdEnabled === false) ignoreClaudeMdOff('host.settings');
+        sender(describeHost());
+      },
+      'host.backend_install': async (event, sender) => {
+        if (event.backendId === CODEX_BACKEND_ID) {
+          // Failures are reported on the backend entry by the runtime itself.
+          await codexAccounts.runtime.ensure().catch((err: unknown) => {
+            logger.error({ err }, 'codex-install: failed');
+          });
+        } else if (event.backendId === CLAUDE_BACKEND_ID) {
+          await claude.installOnRequest(event.reinstall === true);
+        } else {
+          refuseUnknownBackend(event.type, event.backendId, sender);
+        }
+      },
+      ...rows(['host.component_install', 'host.component_remove'], (event, sender) => {
+        try {
+          if (event.type === 'host.component_install') components.install(event.componentId);
+          else components.remove(event.componentId);
+        } catch (err) {
+          if (err instanceof ComponentNotOfferedError) {
+            logger.warn({ componentId: event.componentId }, err.message);
+            sender(chatErrorFrame('pending-spawn', 'component_not_offered', err.message));
+            return;
+          }
+          throw err;
+        }
+      }),
+      'host.stage': (event) => stageAhead(event.version),
+      'host.update': async (_event, sender) => {
+        // Apply the published build. A successful apply ends with the service
+        // manager restarting this process, so the frames below are only ever
+        // reached on refusal — which is exactly when the surface needs words.
+        const result = await applyUpdateOnce();
+        if (result.deferred) {
+          // The surface's button reads "Updating…" until the host reconnects,
+          // which is when the held install finally restarts it.
+          logger.info({ result: result.message }, 'host.update deferred');
+          sender(describeHost());
+          return;
+        }
+        if (!result.applied) {
+          logger.warn({ reason: result.message }, 'host.update refused');
+          sender(
+            chatErrorFrame('pending-spawn', 'invalid_frame', describeUpdateRefusal(result.message)),
+          );
+          return;
+        }
+        logger.info({ result: result.message }, 'host.update applied');
+        sender(describeHost());
+      },
+      ...rows(['host.folder_add', 'host.folder_remove'], (event, sender) => {
+        try {
+          if (event.type === 'host.folder_add') {
+            hostOps.folders.add(event.path, sender, LINK_FOLDER_POLICY);
+          } else if (!hostOps.folders.remove(event.path, sender, LINK_FOLDER_POLICY)) {
+            throw new HostOpError(
+              'folder_invalid',
+              `host.folder_remove: ${selfHostId} has no project root: ${expandHome(event.path)}`,
+            );
+          }
+        } catch (err) {
+          if (!(err instanceof HostOpError)) throw err;
+          refuseHostOp(sender, logger, event.type, err.code, err.message);
+        }
+      }),
+      ...rows(['host.claude_memory_delete', 'host.claude_memory_set'], (event, sender) => {
+        try {
+          if (event.type === 'host.claude_memory_set') {
+            hostOps.claude.setMemory(event.project, event.file, event.body, sender);
+          } else hostOps.claude.deleteMemory(event.project, event.file, sender);
+        } catch (err) {
+          if (!(err instanceof InvalidMemoryRefError || err instanceof MemoryNotFoundError))
+            throw err;
+          refuseHostOp(
+            sender,
+            logger,
+            event.type,
+            'claude_settings_invalid',
+            `${event.type}: ${selfHostId} — ${err.message}`,
+          );
+        }
+      }),
+      'patch.spawn': (event, sender) => handleCrossHostSpawn(event, spawnServices, sender),
+      'host.backend_add_account': async (event, sender) => {
+        // Only a ChatGPT sign-in runs on a host. A Claude account is added through the server, which holds the accounts.
+        if (event.backendId !== CODEX_BACKEND_ID) {
+          const message = `host.backend_add_account: ${event.backendId} accounts are added in Settings → Credit sources, not on a host`;
+          logger.warn({ backendId: event.backendId }, message);
+          sender(chatErrorFrame('pending-spawn', 'invalid_frame', message));
+          return;
+        }
+        await codexAccountAction(sender, () => codexAccounts.add(event));
+      },
+      'host.backend_usage_refresh': async (event, sender) => {
+        if (event.backendId === CODEX_BACKEND_ID) {
+          await codexAccountAction(sender, () => codexAccounts.refresh());
+          return;
+        }
+        if (refuseUnknownBackend(event.type, event.backendId, sender)) return;
+        // A person pressing Refresh asserts the situation changed, so a reading that
+        // comes back spendable on a spent account is acted on at once.
+        await claudeAccounts.refreshAndResume();
+        sender(claudeAccounts.buildReport());
+      },
+    },
+  });
+  const codexAccountAction = async (
+    sender: (e: WireEvent) => void,
+    run: () => Promise<unknown>,
+  ): Promise<void> => {
+    try {
+      await run();
+    } catch (error) {
+      sender({
+        ...codexAccounts.report(),
+        credentialError: { kind: 'rejected', message: (error as Error).message },
+      });
+    }
+  };
   // Dial OUT to the patch-server WebSocket AS EARLY as boot allows (spec/12
   // ## Surface connection state model: "the host should dial the server as
   // early as startup allows"). Everything the link genuinely needs is now
@@ -4066,7 +3432,7 @@ async function startHost(
     // spec/03 § Cross-chat tools — the host roster the server pushes, so an
     // agent's `patch_spawn` naming a host that is down fails inside the turn
     // instead of buffering.
-    isHostOnline: (hostId: string) => hostId === selfHostId || onlineHosts.has(hostId),
+    isHostOnline: (hostId: string) => hostId === selfHostId || greeting.onlineHosts.has(hostId),
     // spec/03 § Cross-chat tools — a spawn on ANOTHER host resolves on that
     // host's own answer, so a refusal there fails the tool call here.
     spawnOnRemoteHost,
@@ -5420,498 +4786,6 @@ export function handleChatMoveRequest(
     const message = (err as Error).message;
     logger.warn({ op: event.op, chatId: event.chatId, code, err: message }, 'chat move refused');
     sender({ ...base, ok: false, error: { code, message } });
-  }
-}
-
-/**
- * spec/10 § Backend credentials — multiple accounts: the store-reading bits
- * `handleServerEvent` needs but cannot close over itself (it's a standalone
- * exported function, deliberately testable without the whole boot
- * scaffolding — see the module doc above). Omitted entirely by existing unit
- * tests that construct their own `Daemon` and never touch a real store; the
- * account-aware branches below degrade to "no store wiring" in that case.
- */
-export interface AccountReportHelpers {
-  buildAccountReport: (activeOverride?: {
-    connected: boolean;
-  }) => import('@patch/wire').HostAccountEvent;
-  /** The shared account ids this host holds for a model's backend, read now. */
-  heldAccounts: (model: string | undefined) => string[];
-  /** Meeting mode; absent in tests that do not exercise it. */
-  meetings?: MeetingManager | undefined;
-  /** True once a speech route is set up on this host (spec/02 § Speech set-up). */
-  speechSetUp?: (() => boolean) | undefined;
-}
-
-/**
- * Translate inbound server WS frames (originally surface events) into Host
- * action calls. `sender` is bound to *this* server peer — for replay events we
- * route the streamed events back through it (per-surface) rather than the
- * fan-out `emit`.
- */
-/**
- * A meeting needs speech-to-text and this host has none set up. Never answered
- * with a stub: the surface offers the two routes (a cloud speech key, or the
- * local voice models) and the user picks.
- */
-class SpeechNotSetUpError extends Error {
-  constructor() {
-    super(
-      'Meetings need speech-to-text and none is set up on this host. Add a speech API key in Settings → Connected services, or download the local voice models in Settings → Hosts.',
-    );
-  }
-}
-
-function requireMeetings(accounts: AccountReportHelpers | undefined): MeetingManager {
-  if (!accounts?.meetings) throw new Error('meeting mode is not available on this host');
-  return accounts.meetings;
-}
-
-export async function handleServerEvent(
-  event: WireEvent,
-  daemon: Daemon,
-  sender: (e: WireEvent) => void,
-  logger: Logger,
-  accounts?: AccountReportHelpers,
-): Promise<void> {
-  // op label for log structure (m9): every rejection log line now carries
-  // {op, chatId, errorCode}.
-  const op = event.type;
-  const evChatId =
-    'chatId' in event && typeof (event as { chatId?: unknown }).chatId === 'string'
-      ? (event as { chatId: string }).chatId
-      : undefined;
-  try {
-    if (await runChatFrame(createChatCommands(daemon, logger), event)) return;
-    switch (event.type) {
-      case 'chat.spawn_request': {
-        // A host with no usable backend credential cannot run the turn it is
-        // being asked to run. Spawning anyway emitted `chat.spawned`, which the
-        // server settles as a run status of `ok` — so the inbound log claimed
-        // success for a turn that never happened, with a chat link to nothing.
-        // spec/08 § Logs names exactly this case `dispatch-error`. Refuse here,
-        // before the chat exists, so the refusal reaches the run log as one.
-        // Re-read the credential rather than trusting the boot-time snapshot:
-        // a `claude login` since boot must be picked up without a restart.
-        // Which key answers is the host's business — the first stored one with
-        // credit (spec/10 § Backend credentials); a spawn cannot name one.
-        const spawnAuth = await daemon.backendCredential(event.model, event.preferredAccountId);
-        // Refused for a reason that is not a sign-in — no account may run it,
-        // or the one it names is on another host: said in those words, and the
-        // host is not reported as signed out.
-        if (!spawnAuth.ok && spawnAuth.code !== undefined && spawnAuth.limit === undefined) {
-          logger.warn(
-            { op, folder: event.folder, reason: spawnAuth.reason },
-            'chat.spawn_request refused',
-          );
-          sender(chatErrorFrame(event.chatId ?? 'pending-spawn', spawnAuth.code, spawnAuth.reason));
-          return;
-        }
-        // An account at its cap is not a missing credential: the chat is made
-        // and its first turn pauses on the cap like any other (spec/10 § Spending caps).
-        if (!spawnAuth.ok && spawnAuth.limit === undefined) {
-          const spawnProvider = providerDescriptor(providerForModel(event.model));
-          const host = daemon.hostId;
-          sender({
-            type: 'host.unauthenticated',
-            hostId: host,
-            backendId: spawnProvider.backendId,
-            reason: spawnAuth.reason,
-          });
-          // CORRECT THE SELF-REPORT. `connected` was computed once at boot, so a
-          // credential that expired since left every surface believing this
-          // host was signed in — no banner, no warning, and a composer that
-          // looked ready right up until the send failed. Say what is true now.
-          // The refusal means the host could not produce a usable key at all —
-          // it resolves them in order and takes the first that works — so it is
-          // the host that is disconnected, not one row of it.
-          const report: import('@patch/wire').HostAccountEvent =
-            accounts && HARNESS_TRAITS[providerForModel(event.model)].buildsAccountReport
-              ? accounts.buildAccountReport({ connected: false })
-              : {
-                  type: 'host.account',
-                  hostId: host,
-                  backendId: spawnProvider.backendId,
-                  connected: false,
-                  accountEmail: null,
-                };
-          sender(report);
-          logger.error(
-            { op, folder: event.folder, reason: spawnAuth.reason },
-            'chat.spawn_request refused: no backend credential on this host',
-          );
-          sender({
-            type: 'chat.error',
-            chatId: event.chatId ?? 'pending-spawn',
-            error: {
-              code: spawnProvider.loginRequiredCode as ChatErrorCode,
-              // Short and actionable. This lands in a toast and in the chat, so
-              // dumping the provider's raw OAuth JSON at a person tells them
-              // nothing they can act on — the reason goes to the log instead.
-              message: `${spawnProvider.accountsKey === null ? spawnAuth.reason : `${host} isn't signed in to ${spawnProvider.label}. Sign in from Settings → Hosts.`}`,
-            },
-            seq: OUT_OF_BAND_SEQ,
-          });
-          return;
-        }
-        // spec/10 § Backend credentials — preferred account. Only an account
-        // this host holds for the chat's own backend: a preference that silently
-        // meant nothing would be a setting that lies.
-        if (event.preferredAccountId !== undefined) {
-          const held = accounts?.heldAccounts(event.model) ?? [];
-          if (!held.includes(event.preferredAccountId)) {
-            const problem = `preferred account ${event.preferredAccountId} is not one of ${daemon.hostId}'s ${providerDescriptor(providerForModel(event.model)).label} accounts (holds: ${held.join(', ') || 'none'})`;
-            logger.error({ op, folder: event.folder }, `chat.spawn_request refused: ${problem}`);
-            sender(chatErrorFrame(event.chatId ?? 'pending-spawn', 'account_not_found', problem));
-            return;
-          }
-        }
-        const spawnedChatId = await daemon.spawner.spawn({
-          folder: event.folder,
-          ...(event.prompt !== undefined ? { prompt: event.prompt } : {}),
-          ...(event.name !== undefined ? { name: event.name } : {}),
-          ...(event.chatId !== undefined ? { chatId: event.chatId } : {}),
-          ...(event.localId !== undefined ? { localId: event.localId } : {}),
-          // spec/04 § Hidden. `archived` is what a server predating the rename
-          // sends for the same intent — keep the run out of the inbox — and a
-          // spawn is never archived any more (archived means stopped).
-          ...(event.hidden === true || event.archived === true ? { hidden: true } : {}),
-          ...(event.model !== undefined ? { model: event.model } : {}),
-          ...(event.permissionMode !== undefined ? { permissionMode: event.permissionMode } : {}),
-          ...(event.preferredAccountId !== undefined
-            ? { preferredAccountId: event.preferredAccountId }
-            : {}),
-        });
-        // spec/04 § Goals, spec/08 ## Action — a job's `spawn`/`continue`
-        // action can set the new chat's goal at creation, before its first
-        // turn runs.
-        if (event.goal !== undefined) {
-          await daemon.goals.setGoal(spawnedChatId, event.goal).catch((err: unknown) => {
-            logger.warn({ op, chatId: spawnedChatId, err }, 'chat.spawn_request: setGoal failed');
-          });
-        }
-        // spec/02 § Self-wake, spec/08 ## Action — a job's own loop prompt,
-        // armed once at creation on the same scheduler `/loop` reaches.
-        if (event.loop !== undefined) {
-          try {
-            daemon.wakes.schedule(spawnedChatId, {
-              message: event.loop.message,
-              every: event.loop.every,
-            });
-          } catch (err) {
-            logger.error({ op, chatId: spawnedChatId, err }, 'chat.spawn_request: loop failed');
-          }
-        }
-        return;
-      }
-      case 'chat.input': {
-        // Each inbound audio turn from a physical
-        // voice device is tagged `[voice • device]` with its deviceId so the
-        // agent knows which device it's hearing from. Only the voice-device
-        // ingress hook attaches a `voice-device` source on this server→host
-        // path; voice-app turns carry their own tags elsewhere.
-        // Taken, not finished: the server's inbox position is acknowledged once
-        // the message is accepted, and the turn it starts is the chat's own.
-        await daemon.admission.submitInput(chatInputToSendOptions(event));
-        return;
-      }
-      case 'hook.agent_response_outcome': {
-        // spec/20-hooks.md § On the agent's response — the server's answer
-        // to this host's own `hook.agent_response_check_request`; the host
-        // decides what each result means (resubmit, defer, log).
-        daemon.agentHooks.handleOutcome(event);
-        return;
-      }
-      case 'chat.tool_cancel_request': {
-        await daemon.toolRuns.cancelBash(event.chatId, event.callId);
-        return;
-      }
-      case 'chat.held_input_expired': {
-        // spec/12 § Host-offline UX — a message the server held for this host
-        // while it was away expired undelivered. Recorded in the chat, by the
-        // chat's own writer, so it stays in the record.
-        daemon.chatEvents.heldInputExpired(event.chatId, event.text, event.hostName);
-        return;
-      }
-      case 'chat.host_offline_span': {
-        // spec/12 § Chat status — this host was away and is back: one quiet
-        // line in the chat's record, written by the chat's own writer.
-        daemon.chatEvents.hostOffline(event.chatId, event.hostName, event.from, event.to);
-        return;
-      }
-      case 'chat.fork_request': {
-        // spec/04 § Branching: edit a user turn — fork a new track from it.
-        await daemon.admission.untilAccepted(event.chatId, event.localId, () =>
-          daemon.branches.fork({
-            chatId: event.chatId,
-            seq: event.seq,
-            message: event.message,
-            localId: event.localId,
-            ...(event.attachments !== undefined ? { attachments: event.attachments } : {}),
-            ...(event.disabledTools !== undefined ? { disabledTools: event.disabledTools } : {}),
-            ...(event.forkPoint !== undefined ? { forkPoint: event.forkPoint } : {}),
-          }),
-        );
-        return;
-      }
-      case 'chat.side_request': {
-        // spec/04 § Side threads: a side message off this turn — its own track,
-        // sharing the prefix up to and including it.
-        await daemon.admission.untilAccepted(event.chatId, event.localId, () =>
-          daemon.branches.sideChat({
-            chatId: event.chatId,
-            seq: event.seq,
-            message: event.message,
-            localId: event.localId,
-            ...(event.branchId !== undefined ? { branchId: event.branchId } : {}),
-            ...(event.forkPoint !== undefined ? { forkPoint: event.forkPoint } : {}),
-          }),
-        );
-        return;
-      }
-      case 'chat.branch_switch_request': {
-        // spec/04 § Branching: make that track the active one.
-        await daemon.branches.switchTo(event.chatId, event.branchId);
-        return;
-      }
-      case 'chat.branch_rename_request': {
-        // spec/04 § Branching — "Side branches get a name … renameable".
-        daemon.branches.rename(event.chatId, event.branchId, event.name);
-        return;
-      }
-      case 'chat.send_back_request': {
-        // spec/04 § Send back; spec/14 § Side threads panel — "Send back to
-        // chat" button. Same effect as the agent's own `patch_send_back`
-        // tool, triggered directly by the surface instead.
-        const result = await daemon.branches.sendBackToParent(event.chatId, event.branchId);
-        if (!result.ok) {
-          sender(chatErrorFrame(event.chatId, 'send_back_failed', result.error));
-        }
-        return;
-      }
-      case 'meeting.get_request': {
-        accounts?.meetings?.publish(event.chatId);
-        return;
-      }
-      case 'meeting.control_request': {
-        const m = requireMeetings(accounts);
-        if (event.action === 'start') {
-          if (accounts?.speechSetUp && !accounts.speechSetUp()) throw new SpeechNotSetUpError();
-          m.start(event.chatId, event.settings);
-        } else if (event.action === 'tune') {
-          if (!event.settings) throw new Error('meeting tune needs settings');
-          m.tune(event.chatId, event.settings);
-        } else if (event.action === 'name_voice') {
-          if (event.voice === undefined || event.name === undefined)
-            throw new Error('meeting name_voice needs voice and name');
-          m.nameVoice(event.chatId, event.voice, event.name);
-        } else if (event.action === 'pause') m.pause(event.chatId);
-        else if (event.action === 'resume') m.resume(event.chatId);
-        else if (event.action === 'delete') await m.delete(event.chatId);
-        else await m.end(event.chatId);
-        return;
-      }
-      case 'meeting.audio': {
-        await requireMeetings(accounts).ingestAudio(
-          event.chatId,
-          event.source,
-          Buffer.from(event.audioBase64, 'base64'),
-          event.speakerName,
-          event.device,
-        );
-        return;
-      }
-      case 'meeting.action_request': {
-        const m = requireMeetings(accounts);
-        const given = [
-          event.decision,
-          event.owner,
-          event.agentRuns,
-          event.assign,
-          event.title,
-          event.add,
-        ].filter((x) => x !== undefined).length;
-        if (given !== 1)
-          throw new Error(
-            'meeting.action_request needs exactly one of decision, owner, assign, title, add, agentRuns',
-          );
-        if (event.agentRuns !== undefined || event.add !== undefined) {
-          if (event.actionId !== undefined)
-            throw new Error('meeting.action_request agentRuns and add take no actionId');
-          if (event.add !== undefined) m.addAction(event.chatId, event.add);
-          else m.setAgentRunsActions(event.chatId, event.agentRuns === true);
-          return;
-        }
-        if (event.actionId === undefined)
-          throw new Error('meeting.action_request needs an actionId');
-        if (event.owner !== undefined) m.setActionOwner(event.chatId, event.actionId, event.owner);
-        else if (event.assign !== undefined)
-          m.assignAction(event.chatId, event.actionId, event.assign);
-        else if (event.title !== undefined)
-          m.setActionTitle(event.chatId, event.actionId, event.title);
-        else if (event.decision !== undefined)
-          await m.decide(event.chatId, event.actionId, event.decision);
-        return;
-      }
-      case 'meeting.notes_request': {
-        requireMeetings(accounts).editNotes(event.chatId, event.edit);
-        return;
-      }
-      case 'meeting.research_request': {
-        requireMeetings(accounts).setResearch(event.chatId, event.on);
-        return;
-      }
-      case 'meeting.writeup_request': {
-        const m = requireMeetings(accounts);
-        if ((event.writeup === undefined) === (event.regenerate === undefined))
-          throw new Error('meeting.writeup_request needs exactly one of writeup, regenerate');
-        if (event.writeup !== undefined) m.setWriteup(event.chatId, event.writeup);
-        else await m.regenerateWriteup(event.chatId);
-        return;
-      }
-      case 'meeting.my_notes_request': {
-        requireMeetings(accounts).setMyNotes(event.chatId, event.text);
-        return;
-      }
-      case 'chat.question_activity': {
-        daemon.permissions.noteQuestionActivity(event.chatId);
-        return;
-      }
-      case 'chat.rotate_request': {
-        // Fire-and-forget from the server's scheduler (spec/06 § Session
-        // rotation) — a refusal (mid-turn, no digest generator, digest
-        // failure) is the host's own NO FALLBACK guard, logged and dropped
-        // rather than propagated, since there is no request-side connection
-        // waiting on an answer.
-        try {
-          await daemon.specialThread.rotate(
-            event.chatId,
-            event.carry === false ? { carry: false } : {},
-          );
-        } catch (err) {
-          logger.warn(
-            { chatId: event.chatId, err: (err as Error).message },
-            'chat.rotate_request: rotation refused',
-          );
-        }
-        return;
-      }
-      case 'manager.finished_run': {
-        // Fire-and-forget from the server (spec/06 § Finished chats) — the
-        // result goes back over the SAME link, never blocking the sender.
-        sender(await daemon.specialThread.deliverFinished(event));
-        return;
-      }
-      case 'patch.browser_view.watch': {
-        daemon.browser.handoff.watch(event.chatId, event.tabId, event.watch, {
-          ...(event.viewerId !== undefined ? { viewerId: event.viewerId } : {}),
-          ...(event.viewport !== undefined ? { viewport: event.viewport } : {}),
-        });
-        return;
-      }
-      case 'patch.browser_view.input': {
-        // The user's own input: handed straight to the page, never logged.
-        void daemon.browser.handoff.viewInput(event.chatId, event.tabId, event.input);
-        return;
-      }
-      case 'patch.browser_view.drive': {
-        void daemon.browser.viewDrive(event.chatId, event.tabId, event.driver);
-        return;
-      }
-      case 'patch.browser_view.open': {
-        void daemon.browser.viewOpen(event.chatId, event.url);
-        return;
-      }
-      case 'patch.browser_view.stop': {
-        void daemon.browser.viewStop(event.chatId);
-        return;
-      }
-      case 'patch.browser_handoff.input': {
-        // The user's own keystrokes: handed straight to the page, never logged.
-        void daemon.browser.handoff.input(event.chatId, event.handoffId, event.input);
-        return;
-      }
-      case 'patch.browser_handoff.control': {
-        daemon.browser.handoff.control(event.chatId, event.action, event.handoffId);
-        return;
-      }
-      case 'chat.permission_response': {
-        // Group 20 fix #3: substitute the user's edited content into the
-        // SDK tool args (or deny). KNOWN-GAP: SDK runs in
-        // bypassPermissions mode, so the original tool call already
-        // executed; this emits a paper-trail synthetic tool_call.
-        daemon.permissions.respond({
-          requestId: event.requestId,
-          ...(event.chatId !== undefined ? { chatId: event.chatId } : {}),
-          decision: event.decision ?? (event.approve ? 'approve' : 'deny'),
-          ...(event.editedNewString !== undefined && event.editedNewString !== null
-            ? { editedNewString: event.editedNewString }
-            : {}),
-          ...(event.reason !== undefined && event.reason.trim() !== ''
-            ? { userReason: event.reason.trim() }
-            : {}),
-        });
-        return;
-      }
-      case 'file.write': {
-        // Editor save from a surface (diff editor or file browser). Accepted
-        // whatever the chat is doing; ChatFiles.write rejects with a chat.error only
-        // when the path escapes the chat folder, and commits atomically
-        // otherwise. See spec/14-design-web.md § Editor.
-        daemon.files.write(event.chatId, event.path, event.content);
-        return;
-      }
-      default:
-        // Other events (ack, surface.*) are observability-only for the host
-        // today. `chat.focus_change` is intercepted earlier in the onFrame
-        // closure (focus-follow routing) and never reaches here.
-        logger.debug({ type: event.type }, 'ws-control: ignoring frame type');
-    }
-  } catch (err) {
-    let code: ChatErrorCode;
-    if (err instanceof FolderNotFoundError) {
-      code = 'folder_not_found';
-    } else if (err instanceof NoModelCatalogueError) {
-      code = 'no_model_catalogue';
-    } else if (err instanceof ChatNotFoundError) {
-      code = 'chat_not_found';
-    } else if (err instanceof SpeechNotSetUpError) {
-      code = 'speech_not_set_up';
-    } else {
-      code = 'sdk_error';
-    }
-    const message = err instanceof Error ? err.message : String(err);
-    // Spawn-time errors don't have a real chatId on the host yet, but the
-    // server pre-allocates one and ships it on `chat.spawn_request.chatId`
-    // (group 7). Use that so the server's chat-error waiter can match.
-    const chatId = evChatId ?? (event.type === 'chat.spawn_request' ? 'pending-spawn' : undefined);
-    logger.warn(
-      { op, chatId: chatId ?? 'none', errorCode: code, err: message },
-      'ws-control: op rejected',
-    );
-    // A finished-chats delivery is not about any one chat: its failure goes
-    // back as its own result, so the server settles it. A `chat.error` for a
-    // made-up chat id is drawn by every surface as a new empty "New chat" row.
-    if (event.type === 'manager.finished_run') {
-      sender({ type: 'manager.finished_result', runId: event.runId, delivered: 0, error: message });
-      return;
-    }
-    // Any other chat-less op has nothing to attach an error to; logged above.
-    if (chatId === undefined) return;
-    // F4: allocate the seq through the host's per-chat bumpSeq path when the
-    // chat is known, so this error is monotonic + persisted and never collides
-    // with a real stream event at seq 0. Unknown chats get OUT_OF_BAND_SEQ
-    // (-1) — a marker surfaces won't treat as a replayable stream event.
-    const seq = daemon.events.allocErrorSeq(chatId);
-    sender({
-      type: 'chat.error',
-      chatId,
-      error: { code, message },
-      seq,
-      // A message this host would not take at all: the server stops showing
-      // it as held for an offline host (spec/12 § Chat status).
-      ...(event.type === 'chat.input' ? { rejectedLocalId: event.localId } : {}),
-    });
   }
 }
 
