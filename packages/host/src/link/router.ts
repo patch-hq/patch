@@ -35,11 +35,7 @@ export interface FrameTables {
   hostScoped: FrameTable;
 }
 
-/**
- * The one place an inbound server frame is routed. A frame naming another host
- * is refused before any handler sees it: obeying it would spawn a chat, edit a
- * registry or open a shell on the wrong host.
- */
+/** Routes an inbound frame; a frame naming another host is refused before any handler. */
 export class FrameRouter {
   #tables: FrameTables | undefined;
 

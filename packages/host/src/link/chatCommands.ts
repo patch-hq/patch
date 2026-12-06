@@ -13,12 +13,7 @@ export interface StopOptions {
   withBranches?: boolean;
 }
 
-/**
- * The chat commands every transport shares: the server link's `chat.*` frames
- * and the local control API. Each takes a chat id or a unique prefix of one and
- * throws ChatNotFoundError for a chat this host does not have, so the
- * transports only map errors to their own shape.
- */
+/** Chat commands shared by the link and control API; take an id or unique prefix, throw ChatNotFoundError. */
 export function createChatCommands(
   daemon: Daemon,
   logger: { info: (obj: object, msg: string) => void },

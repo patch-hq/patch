@@ -42,10 +42,7 @@ export async function handleVoiceNoteTranscribe(
     return;
   }
   /* v8 ignore stop */
-  // spec/07 § Dictation engines: the engine chosen for the uploading surface
-  // reads the clip. Deepgram with no key on this host is refused, not quietly
-  // transcribed by Whisper instead (NO SILENT FALLBACK). A tidy-up pass asks
-  // for Whisper by name: that IS the engine it chose.
+  // The surface's chosen engine reads the clip; Deepgram without a key is refused, not sent to Whisper.
   if ((event.engine ?? engine) === 'local') {
     // Parakeet on this computer is run by the desktop app, never by a host.
     sender({
@@ -106,11 +103,7 @@ export async function handleVoiceNoteTranscribe(
 
 export class TurnModelUnavailableError extends Error {}
 
-/**
- * Dictation mode's end-of-turn check (spec/07 § Dictation mode): the clip so
- * far → Smart Turn's probability that the speaker has finished. Every failure
- * is answered with its reason; nothing is dropped.
- */
+/** Smart Turn's end-of-turn probability for the clip so far; failures are answered with a reason. */
 export async function handleTurnCheck(
   event: import('@patch/wire').PatchVoiceTurnCheckRequestEvent,
   loadDetector: () => Promise<TurnDetector>,

@@ -11,10 +11,7 @@ export interface ChatSettingsServices {
   heldAccounts: (model: string | undefined) => string[];
 }
 
-/**
- * The per-chat setting frames. A refused change leaves the chat exactly as it
- * was and says so on the wire; none of them guesses a near match.
- */
+/** Per-chat setting frames; a refused change leaves the chat untouched and says so on the wire. */
 export function chatSettingsFrames({
   daemon,
   logger,
