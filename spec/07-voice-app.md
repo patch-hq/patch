@@ -339,7 +339,7 @@ The preview is the expendable half of that pair. If its session cannot open, or 
 
 A dictation that produces no text says which of three things happened: no audio was captured at all, the clip was too short to hold an utterance and was not uploaded, or the clip was transcribed and held no speech. None of the three is silent, because a dictation that appears to do nothing is indistinguishable from a broken microphone.
 
-An in-flight dictation is discarded without transcribing by `esc` on web/desktop, and on mobile by a clear control at the left of the action row, which stands in for the attach buttons while a dictation is in flight.
+An in-flight dictation is discarded without transcribing by `esc` on web/desktop, and on mobile by a clear control beside the + attach button, which stays usable throughout so a photo or file can be attached mid-dictation.
 
 ### Dictation engines
 

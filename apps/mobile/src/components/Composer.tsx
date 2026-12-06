@@ -2076,60 +2076,62 @@ export function Composer({
         </Pressable>
         {/* + (spec/15 § Composer): what goes INTO the message — camera, photo,
             any file, sketch — at the field's bottom-left, the mirror of the
-            mic. While a dictation runs it becomes Cancel, the far end of the
-            field from the mic, so stopping and cancelling are never one slip
-            apart. */}
-        {edit ? null : micState !== 'idle' || dictModeOn ? (
-          <Pressable
-            testID="dictation-cancel"
-            onPress={dictModeOn ? stopDictationMode : cancelDictation}
-            hitSlop={MIC_HIT_SLOP}
-            style={({ pressed }) => ({
-              position: 'absolute',
-              left: FIELD_MIC_INSET,
-              bottom: FIELD_MIC_INSET,
-              width: FIELD_MIC_SIZE,
-              height: FIELD_MIC_SIZE,
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: FIELD_MIC_SIZE / 2,
-              backgroundColor: pressed ? colors.divider : 'transparent',
-            })}
-            accessibilityRole="button"
-            accessibilityLabel={dictModeOn ? 'Stop dictation mode' : 'Clear dictation'}
-          >
-            <X size={FIELD_MIC_ICON_SIZE} strokeWidth={ICON_STROKE} color={colors.ink2} />
-          </Pressable>
-        ) : (
-          <Pressable
-            testID="composer-add"
-            onPress={() => setAddMenuOpen(true)}
-            disabled={disabled || resolving}
-            hitSlop={MIC_HIT_SLOP}
-            style={({ pressed }) => ({
-              position: 'absolute',
-              left: FIELD_MIC_INSET,
-              bottom: FIELD_MIC_INSET,
-              width: FIELD_MIC_SIZE,
-              height: FIELD_MIC_SIZE,
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: FIELD_MIC_SIZE / 2,
-              backgroundColor: pressed ? colors.divider : 'transparent',
-            })}
-            accessibilityRole="button"
-            accessibilityLabel={
-              disabled
-                ? `Attach unavailable — ${disabledReason ?? 'disconnected'}`
-                : 'Add to message'
-            }
-          >
-            <Plus
-              size={FIELD_MIC_ICON_SIZE}
-              strokeWidth={ICON_STROKE}
-              color={disabled ? colors.inkFaint : colors.ink3}
-            />
-          </Pressable>
+            mic. Stays usable mid-dictation; Cancel sits beside it while one
+            runs. */}
+        {edit ? null : (
+          <>
+            <Pressable
+              testID="composer-add"
+              onPress={() => setAddMenuOpen(true)}
+              disabled={disabled || resolving}
+              hitSlop={MIC_HIT_SLOP}
+              style={({ pressed }) => ({
+                position: 'absolute',
+                left: FIELD_MIC_INSET,
+                bottom: FIELD_MIC_INSET,
+                width: FIELD_MIC_SIZE,
+                height: FIELD_MIC_SIZE,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: FIELD_MIC_SIZE / 2,
+                backgroundColor: pressed ? colors.divider : 'transparent',
+              })}
+              accessibilityRole="button"
+              accessibilityLabel={
+                disabled
+                  ? `Attach unavailable — ${disabledReason ?? 'disconnected'}`
+                  : 'Add to message'
+              }
+            >
+              <Plus
+                size={FIELD_MIC_ICON_SIZE}
+                strokeWidth={ICON_STROKE}
+                color={disabled ? colors.inkFaint : colors.ink3}
+              />
+            </Pressable>
+            {micState !== 'idle' || dictModeOn ? (
+              <Pressable
+                testID="dictation-cancel"
+                onPress={dictModeOn ? stopDictationMode : cancelDictation}
+                hitSlop={MIC_HIT_SLOP}
+                style={({ pressed }) => ({
+                  position: 'absolute',
+                  left: FIELD_MIC_INSET + FIELD_MIC_SIZE + 4,
+                  bottom: FIELD_MIC_INSET,
+                  width: FIELD_MIC_SIZE,
+                  height: FIELD_MIC_SIZE,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderRadius: FIELD_MIC_SIZE / 2,
+                  backgroundColor: pressed ? colors.divider : 'transparent',
+                })}
+                accessibilityRole="button"
+                accessibilityLabel={dictModeOn ? 'Stop dictation mode' : 'Clear dictation'}
+              >
+                <X size={FIELD_MIC_ICON_SIZE} strokeWidth={ICON_STROKE} color={colors.ink2} />
+              </Pressable>
+            ) : null}
+          </>
         )}
       </View>
       {/* Action row. Everything that acts on the message is here, left to
