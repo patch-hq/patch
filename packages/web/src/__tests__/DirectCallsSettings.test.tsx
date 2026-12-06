@@ -187,7 +187,7 @@ describe('Direct calls', () => {
     setup({ stt: { engine: 'device' }, tts: { engine: 'device' } }, 'web-2');
     renderSettings('/settings/voice');
     expect(await screen.findByTestId('direct-problem')).toHaveTextContent(
-      /this device has no speech to text of its own/,
+      /this device's own speech to text, and none is installed here/,
     );
   });
 

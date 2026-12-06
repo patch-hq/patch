@@ -112,23 +112,24 @@ describe('direct call', () => {
     });
   });
 
-  it('nothing picked yet says what to do with a Voice settings action, and starts nothing', async () => {
+  it('nothing picked yet is an error that stays, with a Voice settings action, and starts nothing', async () => {
     usePreferencesStore.setState({ preferences: { ...DEFAULT_PREFERENCES } });
     const pushError = vi.spyOn(useUiStore.getState(), 'pushError');
-    const pushNotice = vi.spyOn(useUiStore.getState(), 'pushNotice');
     const openTab = vi.spyOn(useLayoutStore.getState(), 'openTab');
     await startDirectCall('c1');
     expect(useVoiceStore.getState().call).toBeNull();
-    expect(pushError).not.toHaveBeenCalled();
-    expect(pushNotice).toHaveBeenCalledWith(
-      'Can’t call direct',
-      expect.objectContaining({ label: 'Voice settings' }),
-      NOT_SET_UP,
-    );
+    expect(pushError).toHaveBeenCalledWith(expect.objectContaining({ text: 'Can’t call direct' }), {
+      detail: NOT_SET_UP,
+      action: expect.objectContaining({ label: 'Voice settings' }),
+    });
+    expect(useUiStore.getState().errors.at(-1)).toMatchObject({
+      level: 'error',
+      detail: NOT_SET_UP,
+    });
     // Nothing navigates by itself: that would clear the message with the route change.
     expect(openTab).not.toHaveBeenCalled();
     expect(useUiStore.getState().settingsPageRequest).not.toBe('voice');
-    pushNotice.mock.calls[0]![1]!.run();
+    pushError.mock.calls[0]![1]!.action!.run();
     expect(useUiStore.getState().settingsPageRequest).toBe('voice');
     expect(openTab).toHaveBeenCalledWith({ kind: 'page', page: 'settings' });
   });

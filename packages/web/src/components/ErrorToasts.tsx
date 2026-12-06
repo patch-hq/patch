@@ -1,6 +1,6 @@
 // ErrorToasts — the toast stack (spec/14 § Toasts). NO FALLBACK: any failed
 // REST/WS path pushes here, so the user sees what went wrong. Each toast is a
-// level icon, a bold title, an optional one-line detail, an optional action and
+// level icon, a bold title, an optional wrapped detail, an optional action and
 // a × to dismiss. An error stays until it is dismissed; an info or ok toast
 // leaves by itself after a few seconds, and waits while it is hovered or has
 // focus. A success has no ×. Up to three show at once; older ones wait behind.
@@ -44,6 +44,19 @@ function Toast({ toast: e }: { toast: ErrorToast }): JSX.Element {
 
   const Icon = ICON[e.level];
   const act = e.action ?? (e.retry ? { label: 'Retry', run: e.retry } : null);
+  const action = act ? (
+    <button
+      type="button"
+      className="t-act"
+      data-testid="error-toast-action"
+      onClick={() => {
+        act.run();
+        dismiss(e.id);
+      }}
+    >
+      {act.label}
+    </button>
+  ) : null;
   return (
     <div
       className={`toast toast-${e.level}`}
@@ -65,20 +78,10 @@ function Toast({ toast: e }: { toast: ErrorToast }): JSX.Element {
             {e.detail}
           </span>
         )}
+        {/* With a detail, the action sits under it so the reason gets the width. */}
+        {e.detail !== null ? action : null}
       </div>
-      {act ? (
-        <button
-          type="button"
-          className="t-act"
-          data-testid="error-toast-action"
-          onClick={() => {
-            act.run();
-            dismiss(e.id);
-          }}
-        >
-          {act.label}
-        </button>
-      ) : null}
+      {e.detail === null ? action : null}
       {e.level === 'ok' ? null : (
         <button
           type="button"

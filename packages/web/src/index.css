@@ -8507,10 +8507,14 @@ button.view-file-download {
   font-weight: 600;
 }
 .toast .t-detail {
-  color: var(--ink-3);
+  /* Wrapped, not cut to one line: the detail is the part that explains. A long
+     raw message stops at six lines, with the whole of it on hover. */
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .toast .t-act {
   flex: none;
@@ -8523,6 +8527,16 @@ button.view-file-download {
   padding: 0 10px;
   border-radius: 8px;
   cursor: pointer;
+}
+.toast .t-body .t-act {
+  align-self: flex-start;
+  margin: 4px 0 0 -10px;
+}
+.toast:has(.t-detail) {
+  align-items: flex-start;
+}
+.toast:has(.t-detail) .t-icon {
+  padding-top: 1px;
 }
 .toast .t-act:hover {
   background: var(--bg-soft);
