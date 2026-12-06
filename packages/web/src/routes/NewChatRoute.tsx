@@ -53,10 +53,11 @@ import {
 import { startCall } from '../lib/voiceController.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
 import { startMeeting } from '../lib/meetingControl.js';
-import { sendMessage, type OutgoingFile } from '../lib/sendQueue.js';
+import { sendMessage } from '../lib/sendQueue.js';
 import { usePopupPlacement } from '../lib/popupPlacement.js';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 import { Composer } from '../components/Composer.js';
+import type { SendOptions } from '../components/composer/useSendPipeline.js';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
 import { useWholeChatDrop } from '../lib/wholeChatDrop.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
@@ -955,8 +956,7 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
 
   async function handleSend(
     message: string,
-    files?: OutgoingFile[],
-    presetChatId?: string,
+    { files, chatId: presetChatId }: SendOptions = {},
   ): Promise<boolean> {
     // `presetChatId` is set when the composer already created the chat (the
     // attachment path — its uploads need a real chat). Otherwise create it now

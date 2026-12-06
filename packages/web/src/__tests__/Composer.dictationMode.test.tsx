@@ -67,7 +67,7 @@ describe('composer dictation mode', () => {
     const onSend = mount();
     keepDictating();
     act(() => cb.onText('hello there'));
-    expect(onSend).toHaveBeenCalledWith('hello there', undefined, undefined, { dictated: true });
+    expect(onSend).toHaveBeenCalledWith('hello there', { dictated: true });
   });
 
   it('shows a level bar that follows the mic while dictating, and none before', () => {

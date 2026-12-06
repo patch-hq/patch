@@ -46,7 +46,7 @@ describe('Composer send-button context menu', () => {
     const onStop = vi.fn();
     const onSend = open({ running: true, onStop });
     fireEvent.click(screen.getByText('Send, wait until agent finished'));
-    expect(onSend).toHaveBeenCalledWith('ship it', undefined, undefined, { afterTurn: true });
+    expect(onSend).toHaveBeenCalledWith('ship it', { afterTurn: true });
     expect(onStop).not.toHaveBeenCalled();
   });
 
@@ -136,7 +136,7 @@ describe('Composer send-button menu: interrupt', () => {
   it('"Send, interrupt immediately" sends with interrupt and clears the box', () => {
     const onSend = open({ running: true, onStop: vi.fn() });
     fireEvent.click(screen.getByText('Send, interrupt immediately'));
-    expect(onSend).toHaveBeenCalledWith('ship it', undefined, undefined, { interrupt: true });
+    expect(onSend).toHaveBeenCalledWith('ship it', { interrupt: true });
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).value).toBe('');
   });
 });

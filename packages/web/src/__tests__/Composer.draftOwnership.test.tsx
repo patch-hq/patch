@@ -52,7 +52,7 @@ describe('Composer — per-chat draft ownership', () => {
     fireEvent.change(screen.getByTestId('composer-input'), { target: { value: 'send me' } });
     fireEvent.submit(screen.getByTestId('composer'));
 
-    expect(onSend).toHaveBeenCalledWith('send me');
+    expect(onSend).toHaveBeenCalledWith('send me', {});
     expect(useComposerDraftStore.getState().get('c1')).toBe('');
   });
 

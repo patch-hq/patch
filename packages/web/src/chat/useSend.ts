@@ -6,6 +6,7 @@ import { api } from '../api/rest.js';
 import type { PatchWs } from '../api/ws.js';
 import { markDictatedSend } from '../lib/dictatedSends.js';
 import { cancelHeld, releaseHeld, sendMessage, type OutgoingFile } from '../lib/sendQueue.js';
+import type { SendOptions } from '../components/composer/useSendPipeline.js';
 import { runSlashCommands } from '../lib/slashCommands.js';
 import { useChatStore } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
@@ -18,12 +19,6 @@ interface HookBlock {
   results: HookRunResult[];
   afterTurn: boolean;
   interrupt: boolean;
-}
-
-interface SendOpts {
-  afterTurn?: boolean;
-  interrupt?: boolean;
-  dictated?: boolean;
 }
 
 /**
@@ -85,9 +80,7 @@ export function useSend(opts: {
 
   async function handleSend(
     message: string,
-    files?: OutgoingFile[],
-    _chatId?: string,
-    sendOpts?: SendOpts,
+    { files, afterTurn = false, interrupt = false, dictated = false }: SendOptions = {},
   ): Promise<boolean | void> {
     if (turnEdit) {
       const ok = await handleFork(turnEdit.seq, message.trim(), files ?? []);
@@ -95,8 +88,6 @@ export function useSend(opts: {
       endTurnEdit();
       return;
     }
-    const afterTurn = sendOpts?.afterTurn === true;
-    const interrupt = sendOpts?.interrupt === true;
     const turn = runSlashCommands(message, { chatId, row, ws, navigate });
     if (turn === null) return;
     message = turn;
@@ -108,7 +99,7 @@ export function useSend(opts: {
     // on a server round trip; a block withdraws the echo again.
     setHookChecking(true);
     const localId = echoTurn(message, files ?? [], afterTurn, interrupt, true);
-    if (sendOpts?.dictated === true) markDictatedSend(localId);
+    if (dictated) markDictatedSend(localId);
     let check: Awaited<ReturnType<typeof api.checkHooks>>;
     try {
       check = await api.checkHooks(chatId, message, files ?? []);

@@ -23,9 +23,13 @@ import { CloseIcon } from './icons.js';
 import { joinThread, splitThread } from '../lib/composerQuotes.js';
 import { useDraftText } from './composer/useDraftText.js';
 import { useDictation } from './composer/useDictation.js';
+import {
+  useSendPipeline,
+  type SendOptions,
+  type SubmitOptions,
+} from './composer/useSendPipeline.js';
 import { useComposerAttachments } from './composer/useComposerAttachments.js';
 import { AttachmentChips } from './composer/AttachmentChips.js';
-import { outgoingFiles, promotedFiles } from '../lib/outgoingAttachments.js';
 import { useMicMenu } from './composer/MicMenu.js';
 import { focusIsClaimed } from '../lib/focusClaim.js';
 import { CallControls } from './composer/CallControls.js';
@@ -41,7 +45,6 @@ import { providerConnectedForModel, usePreferencesStore } from '../stores/prefer
 import { CONNECT_PATH, providerNameForModel } from './ClaudeDisconnectedBanner.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
-import type { DraftAttachment } from '../stores/composerAttachmentStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { sendVoiceNote, cancelVoiceNote } from '../lib/voiceController.js';
 import type { VoiceRecording, VoiceRecorderDeps } from '../lib/voiceRecorder.js';
@@ -61,12 +64,7 @@ const ICON_SIZE = 18;
 const MAX_INPUT_HEIGHT_FRACTION = 0.25;
 const maxInputHeight = (): number => Math.round(window.innerHeight * MAX_INPUT_HEIGHT_FRACTION);
 
-type SubmitFn = (
-  text: string,
-  afterTurn?: boolean,
-  interrupt?: boolean,
-  dictated?: boolean,
-) => boolean;
+type SubmitFn = (text: string, flags?: SubmitOptions) => boolean;
 
 export interface ComposerProps {
   chatId: string;
@@ -76,12 +74,7 @@ export interface ComposerProps {
   /** A new chat's picked folder, sourcing the `/` skill menu; an existing chat's comes from the chat store. */
   folder?: string;
   /** Resolve `false` to say the send failed: the composer restores the text and files. */
-  onSend(
-    message: string,
-    files?: OutgoingFile[],
-    chatId?: string,
-    opts?: { afterTurn?: boolean; interrupt?: boolean; dictated?: boolean },
-  ): void | boolean | Promise<void | boolean>;
+  onSend(message: string, opts: SendOptions): void | boolean | Promise<void | boolean>;
   /** Creates the real chat when `chatId` is the 'new' placeholder; null aborts. */
   resolveChatId?(): Promise<string | null>;
   onScheduleSend?(message: string, at: string): Promise<void>;
@@ -199,7 +192,7 @@ export function Composer({
     setValue,
     cursorPosRef,
     pendingCursorRef,
-    submit: (text, dictated = false) => submitRef.current!(text, false, false, dictated),
+    submit: (text, dictated = false) => submitRef.current!(text, { dictated }),
   });
   const { micState, livePartial, noteActive, dictationNeedsSetup } = dictation;
   cursorPosRef.current = livePartial === '' ? null : cursorPos;
@@ -285,7 +278,21 @@ export function Composer({
     isEdit: !!edit,
   });
   const attachments = att.all;
-  const attachmentDraftKey = att.scope.key;
+  const send = useSendPipeline({
+    chatId,
+    att,
+    value,
+    setValue,
+    onSend,
+    edit,
+    resolveChatId,
+    sendBlocked,
+    running,
+    canStop: !!onStop,
+    onScheduleSend,
+    onAddToTodo,
+  });
+  submitRef.current = send.submit;
 
   // Menu picks write back into the draft and park the caret; `/` and `#` menus share it.
   function applyBody(text: string, cursor: number): void {
@@ -363,16 +370,7 @@ export function Composer({
   }, [value, showLivePreview, showChipMirror]);
   const suppressPlaceholder = showLivePreview || noteActive || micState !== 'idle';
   const hasContent = value.trim().length > 0 || attachments.length > 0 || micState !== 'idle';
-  const [pendingSend, setPendingSend] = useState(false);
-  useEffect(() => {
-    if (running) setPendingSend(false);
-  }, [running]);
-  useEffect(() => {
-    if (!pendingSend) return;
-    const t = setTimeout(() => setPendingSend(false), 10_000);
-    return () => clearTimeout(t);
-  }, [pendingSend]);
-  const showStop = !edit && (running || (pendingSend && !checking)) && !!onStop && !hasContent;
+  const showStop = !edit && (running || (send.pendingSend && !checking)) && !!onStop && !hasContent;
   const sendEndsLabel = sendLabel(storedStatus, hasContent);
 
   // Deterministic auto-focus (spec/14 § Composer — opening a chat puts the
@@ -444,14 +442,6 @@ export function Composer({
       run: att.startSketch,
     },
   ];
-  const [scheduling, setScheduling] = useState<{ at: string; error: string | null } | null>(null);
-
-  function defaultScheduleAt(): string {
-    const d = new Date(Date.now() + 60 * 60 * 1000);
-    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
-    return d.toISOString().slice(0, 16);
-  }
-
   const sendMenuItems: ContextMenuItem[] = [
     ...(onScheduleSend && attachments.length === 0
       ? [
@@ -459,7 +449,7 @@ export function Composer({
             id: 'scheduled-send',
             label: 'Scheduled send',
             icon: <Clock size={ICON_SIZE} aria-hidden />,
-            run: () => setScheduling({ at: defaultScheduleAt(), error: null }),
+            run: send.openSchedule,
           },
         ]
       : []),
@@ -468,7 +458,7 @@ export function Composer({
       label: 'Send, interrupt immediately',
       icon: <Zap size={ICON_SIZE} aria-hidden />,
       run: () => {
-        submitText(value, false, true);
+        send.submit(value, { interrupt: true });
       },
     },
     {
@@ -476,7 +466,7 @@ export function Composer({
       label: 'Send, wait until agent finished',
       icon: <Send size={ICON_SIZE} aria-hidden />,
       run: () => {
-        submitText(value, true);
+        send.submit(value, { afterTurn: true });
       },
     },
     ...(onAddToTodo && chatId !== 'new' && micState === 'idle'
@@ -485,168 +475,18 @@ export function Composer({
             id: 'add-to-todo',
             label: 'Add to todo list',
             icon: <ListPlus size={ICON_SIZE} aria-hidden />,
-            run: () => {
-              const text = value.trim();
-              const held = attachments;
-              if (!text && held.length === 0) return;
-              const files = outgoingFiles(attachmentDraftKey, held);
-              void onAddToTodo(text, files).then((ok) => {
-                if (ok === false) return;
-                setValue('');
-                if (held.length === 0) return;
-                att.release(held);
-              });
-            },
+            run: send.addToTodo,
           },
         ]
       : []),
   ];
-
-  async function confirmSchedule(): Promise<void> {
-    if (!scheduling || !onScheduleSend) return;
-    const when = new Date(scheduling.at);
-    if (Number.isNaN(when.getTime()) || when.getTime() <= Date.now()) {
-      setScheduling({ ...scheduling, error: 'Pick a time in the future' });
-      return;
-    }
-    const text = value.trim();
-    if (!text) return;
-    try {
-      await onScheduleSend(text, when.toISOString());
-      setValue('');
-      setScheduling(null);
-    } catch (err) {
-      setScheduling({ ...scheduling, error: (err as Error).message });
-    }
-  }
 
   function handleSubmit(interrupt = false): void {
     if (micState !== 'idle') {
       dictation.requestSend();
       return;
     }
-    submitText(value, false, interrupt);
-  }
-
-  function submitText(
-    text: string,
-    afterTurn = false,
-    interrupt = false,
-    dictated = false,
-  ): boolean {
-    if (att.resolving) return false;
-    if (edit) {
-      const edited = text.trim();
-      if (!edited && !edit.allowEmpty) return false;
-      edit.onSave(edited);
-      return true;
-    }
-    if (sendBlocked) return false;
-    if (sendInFlightRef.current) return false;
-    const trimmed = text.trim();
-    if (!trimmed && attachments.length === 0) return false;
-    sendInFlightRef.current = true;
-
-    const pending = attachments;
-    if (pending.length > 0 && resolveChatId) {
-      setValue(text);
-      att.setResolving(true);
-      void (async () => {
-        let target: string | null;
-        try {
-          target = await resolveChatId();
-        } finally {
-          att.setResolving(false);
-        }
-        if (!target) {
-          sendInFlightRef.current = false;
-          return;
-        }
-        const realChatId = target;
-        const files = await promotedFiles(attachmentDraftKey, realChatId, pending);
-        setValue('');
-        finishSend(trimmed, files, pending, realChatId, afterTurn, interrupt, dictated);
-      })();
-      return true;
-    }
-
-    setValue('');
-    finishSend(
-      trimmed,
-      outgoingFiles(attachmentDraftKey, pending),
-      pending,
-      pending.length > 0 ? chatId : undefined,
-      afterTurn,
-      interrupt,
-      dictated,
-    );
-    return true;
-  }
-
-  submitRef.current = submitText;
-  const sendInFlightRef = useRef(false);
-
-  function finishSend(
-    trimmed: string,
-    files: OutgoingFile[],
-    pending: DraftAttachment[],
-    resolvedChatId: string | undefined,
-    afterTurn: boolean,
-    interrupt = false,
-    dictated = false,
-  ): void {
-    const hasFiles = files.length > 0;
-    const args: Parameters<ComposerProps['onSend']> = dictated
-      ? [trimmed, hasFiles ? files : undefined, resolvedChatId, { dictated: true }]
-      : interrupt
-        ? [trimmed, hasFiles ? files : undefined, resolvedChatId, { interrupt: true }]
-        : afterTurn
-          ? [trimmed, hasFiles ? files : undefined, resolvedChatId, { afterTurn: true }]
-          : hasFiles
-            ? [trimmed, files, resolvedChatId]
-            : [trimmed];
-    if (!running && onStop) setPendingSend(true);
-    const sentKeys = pending.map((a) => a.key);
-    const unhide = (): void => {
-      if (sentKeys.length > 0) att.hide(sentKeys, false);
-    };
-    if (sentKeys.length > 0) att.hide(sentKeys, true);
-    const onAccepted = (): void => {
-      if (pending.length === 0) return;
-      att.release(pending);
-      unhide();
-    };
-    const restore = (): void => {
-      unhide();
-      setPendingSend(false);
-      setValue((cur) => (cur.length === 0 ? trimmed : cur));
-    };
-    let result: ReturnType<ComposerProps['onSend']>;
-    try {
-      result = onSend(...args);
-    } catch (err) {
-      sendInFlightRef.current = false;
-      unhide();
-      throw err;
-    }
-    if (result instanceof Promise) {
-      void result
-        .then((ok) => {
-          if (ok === false) restore();
-          else onAccepted();
-        })
-        .catch((err) => {
-          unhide();
-          throw err;
-        })
-        .finally(() => {
-          sendInFlightRef.current = false;
-        });
-    } else {
-      sendInFlightRef.current = false;
-      if (result === false) restore();
-      else onAccepted();
-    }
+    send.submit(value, { interrupt });
   }
 
   return (
@@ -1083,27 +923,31 @@ export function Composer({
         label="Send options"
         testId="send-menu"
       />
-      {scheduling ? (
+      {send.scheduling ? (
         <div className="composer-schedule" data-testid="schedule-send">
           <DateTimeField
             label="Send at"
-            value={scheduling.at}
-            onChange={(at) => setScheduling({ at, error: null })}
+            value={send.scheduling.at}
+            onChange={(at) => send.setScheduling({ at, error: null })}
             testId="schedule-at"
           />
           <button
             type="button"
             data-testid="schedule-confirm"
-            onClick={() => void confirmSchedule()}
+            onClick={() => void send.confirmSchedule()}
           >
             Schedule
           </button>
-          <button type="button" data-testid="schedule-cancel" onClick={() => setScheduling(null)}>
+          <button
+            type="button"
+            data-testid="schedule-cancel"
+            onClick={() => send.setScheduling(null)}
+          >
             Cancel
           </button>
-          {scheduling.error ? (
+          {send.scheduling.error ? (
             <span role="alert" data-testid="schedule-error">
-              {scheduling.error}
+              {send.scheduling.error}
             </span>
           ) : null}
         </div>
