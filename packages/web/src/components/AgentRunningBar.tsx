@@ -8,12 +8,7 @@ import { formatElapsed } from '../lib/elapsed.js';
 import { ChevronDown, Square, Pause, Play, Bot, MessageSquareShare } from 'lucide-react';
 import { useDelegates } from '../lib/delegates.js';
 
-/**
- * A slim pill directly above the composer, same width and corner radius as the
- * input, while any `patch_delegate` subagent of this chat is running. One agent
- * carries its own controls inline; several fold to a count that opens to one
- * row each. Controls: pause or resume, stop, and open as a chat of its own.
- */
+/** A slim pill directly above the composer, same width and corner radius as the input. */
 export function AgentRunningBar({ chatId }: { chatId: string }): JSX.Element | null {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -21,8 +16,7 @@ export function AgentRunningBar({ chatId }: { chatId: string }): JSX.Element | n
   const [error, setError] = useState<string | null>(null);
   const { running: live, now } = useDelegates(chatId);
   if (live.length === 0) return null;
-  // Running time and how long since it last did anything: a stuck child shows
-  // a climbing "quiet" figure beside a running clock that keeps going.
+  // Running time and how long since it last did anything.
   const timing = (d: DelegateUpdateInfo): JSX.Element | null => {
     if (d.paused) return null;
     const quiet = d.lastActivityAt === undefined ? null : Math.max(0, now - d.lastActivityAt);

@@ -16,28 +16,25 @@ import { isEditToolCall, isFileWriteTool } from './toolKinds.js';
 import { rendererFor } from './toolRenderers.js';
 import { ToolFields } from './toolResult.js';
 
-// Tool calls render COLLAPSED by default (spec/14 ## Main chat panel: "Tool
-// calls: collapsed by default with one-line summary; click to expand full args
-// + result"). File-edit tools expand to a read-only unified diff (spec/14
-// "Diffs: inline unified diff view for file-edit tools").
+// Tool calls render COLLAPSED by default.
 export function ToolCall({
   entry,
   result,
   chatId,
 }: {
   entry: ChatEventEntry;
-  /** This call's own tool_result, folded into the same row (spec/14). */
+  /** This call's own tool_result, folded into the same row. */
   result?: ChatEventEntry;
   chatId: string;
 }): JSX.Element {
   const args = (entry.toolArgs ?? {}) as Record<string, unknown>;
   const isEdit = isEditToolCall(entry);
-  // Open means no result yet and the call id is still in the chat's open-call set. Keyed on this call, not chat-wide activity, so a cancelled call stops ticking when a later queued turn runs.
+  // Open means no result yet and the call id is still in the chat's open-call set.
   const isCallOpen = useChatStore((s) => {
     const callId = entry.callId;
     return !!callId && !!s.chats[chatId]?.openCallIds?.includes(callId);
   });
-  // The clock runs from the wire's `startedAt`, so reopening a chat does not restart it. No clock for a question or a call still awaiting approval: neither is running.
+  // The clock runs from the wire's `startedAt`, so reopening a chat does not restart it.
   const awaitingApproval = useChatStore(
     (s) => !!s.chats[chatId]?.pendingPermissions.some((p) => matchesPermission(entry, p)),
   );
@@ -45,15 +42,14 @@ export function ToolCall({
     const id = entry.callId;
     return id === undefined ? undefined : s.toolRunSummaries[chatId]?.[id];
   });
-  // The whole turn's clock, shown beside the call's own: the per-call timer
-  // restarts with every call, so a long run of short calls never reads as long.
+  // The whole turn's clock, shown beside the call's own.
   const turnSince = useChatStore((s) => turnStartOf(s.timelines[chatId]));
   const runningSince =
     !result && isCallOpen && !awaitingApproval && !isQuestionTool(entry.tool)
       ? { at: entry.startedAt, turn: turnSince }
       : undefined;
 
-  // One-line summary, derived the same way a collapsed run labels its calls. A file edit names its path (the click target for its diff). A lone call is a run of one, so the host narrates it too.
+  // One-line summary, derived the same way a collapsed run labels its calls.
   const renderer = rendererFor(entry.tool);
   const aiLabel = !isEdit ? labelForRun(ownLabel, [entry.callId])?.summary : null;
   const settled = result !== undefined || runningSince === undefined;
@@ -76,7 +72,7 @@ export function ToolCall({
   const card = renderer?.card?.({ entry, result, chatId, args, summary, time: box.time });
   if (card) return card;
 
-  // The summary opens the docked diff editor for every file in the same edit; the chevron toggles an inline read-only diff. The two are independent.
+  // The summary opens the docked diff editor for every file in the same edit; the chevron toggles an inline read-only diff.
   if (isEdit) {
     const filePath = String(args.file_path);
     const oldStr = typeof args.old_string === 'string' ? args.old_string : '';
@@ -96,8 +92,7 @@ export function ToolCall({
   // A call that failed says why under its header, without opening the box.
   const failure = result?.toolIsError ? failureText(result.toolResult) : undefined;
 
-  // Collapsed the row still reads as the call; expanded it shows the args it
-  // was made with AND what came back, since those are two halves of one event.
+  // Collapsed the row still reads as the call; expanded it shows the args it was made with AND what came back.
   return (
     <ToolDisclosure
       {...(entry.callId ? { openKey: entry.callId } : {})}
@@ -126,8 +121,7 @@ export function ToolCall({
           {result ? (
             <div className="tool-result-inline" data-testid="tool-call-result">
               {isFileWriteTool(entry.tool) && !result.toolIsError ? (
-                // The tool's own reply is addressed to the model ("no need to
-                // Read it back"); a person gets the outcome. Errors stay raw.
+                // The tool's own reply is addressed to the model ("no need to Read it back"); a person gets the outcome.
                 <span className="tool-field-scalar">
                   {typeof args['file_path'] === 'string' ? `Saved ${args['file_path']}` : 'Saved'}
                 </span>

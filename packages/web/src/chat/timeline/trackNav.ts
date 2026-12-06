@@ -1,11 +1,7 @@
 import { type ChatBranch } from '@patch/wire';
 import type { ChatEventEntry } from '../../stores/chatStore.js';
 
-/**
- * spec/04 § Branching — the track switcher shown on ONE forked turn: which of
- * that fork point's tracks is active, how many there are, and the branch on
- * either side. `null` for an end of the range (the arrow is disabled).
- */
+/** The track switcher shown on ONE forked turn: which of that fork point's tracks is active. */
 export interface TrackNav {
   index: number;
   total: number;
@@ -13,25 +9,13 @@ export interface TrackNav {
   nextBranchId: string | null;
 }
 
-/**
- * Build the per-fork-point track navigation from a chat's branch graph.
- *
- * A fork point is a seq at which one or more branches were forked; its tracks
- * are the branch they forked FROM followed by the forks themselves, in creation
- * order. The active one is whichever track the active branch is on — the active
- * branch itself, or (for a fork of a fork) the ancestor of it that sits in this
- * fork point's track list.
- *
- * Returns a Map keyed by seq so the transcript can hand each entry a stable
- * object and keep its memoisation (spec/14 § Transcript render cost).
- */
+/** Build the per-fork-point track navigation from a chat's branch graph. */
 export function buildTrackNav(
   branches: ChatBranch[],
   activeBranchId: string,
 ): Map<number, TrackNav> {
   const byId = new Map(branches.map((b) => [b.branchId, b]));
   // The active branch and every ancestor of it — the path through the graph.
-  // Deepest-first: the active branch, then its parent, then its grandparent…
   const activePath: string[] = [];
   let cursor: string | null = activeBranchId;
   while (cursor !== null && !activePath.includes(cursor)) {
@@ -41,10 +25,7 @@ export function buildTrackNav(
 
   const bySeq = new Map<number, string[]>();
   for (const b of branches) {
-    // spec/14 § Side threads panel — a side thread is never a track to
-    // SWITCH to (it never becomes active, spec/04 § Branching), so it gets
-    // its own marker (§ Side threads panel — "IN THE MAIN CHAT"), not a slot
-    // in the edit-fork `‹ n/m ›` switcher.
+    // A side thread is never a track to SWITCH to, so it gets its own marker, not a slot in the edit-fork `‹ n/m ›` switcher.
     if (b.forkFromSeq === null || b.parentBranchId === null || b.sideThread) continue;
     const tracks = bySeq.get(b.forkFromSeq) ?? [b.parentBranchId];
     tracks.push(b.branchId);
@@ -53,13 +34,10 @@ export function buildTrackNav(
 
   const out = new Map<number, TrackNav>();
   for (const [seq, tracks] of bySeq) {
-    // The parent track is an ancestor of every fork made here, so it matches the
-    // active path even when a FORK is the one being viewed. Resolve deepest-first
-    // so the active track is the specific one on screen, not its ancestor.
+    // The parent track is an ancestor of every fork made here, so it matches the active path even when a FORK is the one being viewed.
     const activeId = activePath.find((id) => tracks.includes(id));
     const index = activeId === undefined ? -1 : tracks.indexOf(activeId);
-    // A fork point on a track the user isn't currently on has no active member;
-    // it isn't rendered (its turn isn't in this transcript either).
+    // A fork point on a track the user isn't currently on has no active member.
     if (index < 0) continue;
     out.set(seq, {
       index,
@@ -71,15 +49,7 @@ export function buildTrackNav(
   return out;
 }
 
-/**
- * An edit fork logs its replacement turn under a fresh seq, so the turn on
- * screen is not at the fork point's own seq (that one belongs to the track it
- * replaced). Move each fork point's switcher onto the replacement it produced:
- * walking the active path from the root, the replacement of the fork made at
- * `S` is the first user turn in `[S, S')`, where `S'` is the next fork down the
- * path (the deeper fork's cut-off). A replacement a deeper fork has itself
- * replaced is not on screen, so it gets no switcher.
- */
+/** An edit fork logs its replacement turn under a fresh seq. */
 export function placeTrackNav(
   nav: Map<number, TrackNav>,
   branches: ChatBranch[],

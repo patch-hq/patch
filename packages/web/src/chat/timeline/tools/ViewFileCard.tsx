@@ -29,20 +29,7 @@ interface ViewFileView {
   absPath?: string | undefined;
 }
 
-/**
- * Parse a `view_file` tool result. The host returns a SMALL json ack (the
- * point of the tool is that the bytes go to the screen, not into Claude's
- * context), which reaches the UI inside MCP's `{ content: [{ type: 'text',
- * text }] }` envelope — unwrapped here, with the bare-object shape also
- * accepted so a direct host payload renders the same.
- *
- * A live chat delivers the BARE content-block array, not the envelope:
- * `chatRunner.ts` sets `ChatToolResultEvent.result` to the SDK block's own
- * `content` (see the comment on that field in `packages/wire/src/events.ts`),
- * so the `{ content }` wrapper is already gone by the time a surface sees it.
- * Accept the array too, or every real `view_file` falls through to an
- * ordinary tool row and the file is never shown.
- */
+/** Parse a `view_file` tool result. */
 export function viewFilePayload(result: unknown): ViewFileView | null {
   const direct = asViewFile(result);
   if (direct) return direct;
@@ -57,8 +44,7 @@ export function viewFilePayload(result: unknown): ViewFileView | null {
       const parsed = asViewFile(JSON.parse(text));
       if (parsed) return parsed;
     } catch {
-      // Not this block — a `view_file` ack is always valid JSON, so a block
-      // that isn't simply is not the ack. No fallback rendering.
+      // Not this block — a `view_file` ack is always valid JSON, so a block that isn't simply is not the ack.
     }
   }
   return null;
@@ -93,15 +79,7 @@ function asViewFile(value: unknown): ViewFileView | null {
   return { kind, url, name, width, height, size, previewUrl, previewError, absPath };
 }
 
-/**
- * A `view_file` result, rendered where it happened. The page is served from
- * the artifact origin with `Content-Security-Policy: sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox`,
- * and mounted in a `sandbox`ed iframe on top of that — an agent-named file
- * cannot reach the SPA's credential from either side of the boundary.
- *
- * An image is shown at a readable size and expands; an HTML file gets a taller
- * frame, since a page needs room to be a page.
- */
+/** A `view_file` result, rendered where it happened. */
 export function ViewFileCard({
   view,
   chatId,
@@ -132,8 +110,7 @@ export function ViewFileCard({
       live = false;
     };
   }, [localHostBridge, openPathBridge]);
-  // Open file / open folder act on the disk the file was written to, so they
-  // are offered only when this Mac's own host owns the chat.
+  // Open file / open folder act on the disk the file was written to, so they are offered only when this Mac's own host owns the chat.
   const canOpen =
     view.absPath !== undefined &&
     openPathBridge !== undefined &&
@@ -164,8 +141,7 @@ export function ViewFileCard({
       </div>
     ) : null;
   if (view.kind === 'file') {
-    // A file inside the chat's folder opens in a Patch tab (files are served
-    // relative to that folder); anything outside keeps the card alone.
+    // A file inside the chat's folder opens in a Patch tab (files are served relative to that folder).
     const root = chatFolder.replace(/\/+$/, '');
     const tabPath =
       view.absPath !== undefined && root !== '' && view.absPath.startsWith(root + '/')
@@ -349,8 +325,7 @@ export function ViewFileCard({
           data-testid="view-file-frame"
           src={view.url}
           title={view.name}
-          // A PDF is raw application/pdf, not agent-authored markup, and the
-          // browser's PDF viewer will not start inside a sandboxed frame.
+          // A PDF is raw application/pdf, not agent-authored markup, and the browser's PDF viewer will not start inside a sandboxed frame.
           {...(view.kind === 'pdf'
             ? {}
             : { sandbox: 'allow-scripts allow-popups allow-popups-to-escape-sandbox' })}

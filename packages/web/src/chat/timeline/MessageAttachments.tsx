@@ -13,9 +13,7 @@ import { ImageLightbox } from '../../components/ImageLightbox.js';
 import { thumbUrl } from '../../lib/thumbUrl.js';
 import { CopyImageButton } from './messageParts.js';
 
-// A page the agent published with `patch_artifact` (spec/14 § Artifacts).
-// Title + source file, nothing else; clicking shows it in the web panel
-// (desktop) or a new tab (browser).
+// A page the agent published with `patch_artifact`.
 export function ArtifactCard({
   entry,
   chatId,
@@ -42,14 +40,7 @@ export function ArtifactCard({
   );
 }
 
-// Inline attachments carried by a user turn (spec/14 § Composer — "render
-// inline in the stream"). Images render as pictures, other files as chips
-// linking to the served copy. The URL is built from the chatId + ref id, so a
-// persisted message and an optimistic echo render identically.
-// A turn sent from this browser passes its LOCAL files instead (an image drawn
-// from its object URL) plus, once they have uploaded, the matching `refs`
-// (index for index): an image keeps showing the local copy, a file chip links
-// to the served copy — and to nothing until there is one.
+// Inline attachments carried by a user turn.
 export function MessageAttachments({
   chatId,
   attachments,
@@ -59,9 +50,7 @@ export function MessageAttachments({
   attachments: AttachmentRef[] | LocalAttachment[];
   refs?: AttachmentRef[];
 }): JSX.Element {
-  // spec/14 § Composer — tapping an inline image opens an IN-APP zoomable
-  // lightbox, never a new browser tab. Non-image files still open their served
-  // copy (there's nothing to zoom).
+  // Tapping an inline image opens an IN-APP zoomable lightbox, never a new browser tab.
   const [lightbox, setLightbox] = useState<{ url: string; alt: string } | null>(null);
   return (
     <div className="msg-attachments" data-testid="msg-attachments">
@@ -110,11 +99,7 @@ export function MessageAttachments({
   );
 }
 
-/**
- * The MCP App cards (SEP-1865) for the calls in a run of entries: one per MCP
- * tool call that has its result. Each draws nothing unless its tool declares a
- * UI, so they sit outside a collapsed run, where the user can see them.
- */
+/** The MCP App cards (SEP-1865) for the calls in a run of entries: one per MCP tool call that has its result. */
 export function mcpAppCards(entries: ChatEventEntry[], chatId: string): JSX.Element[] {
   const out: JSX.Element[] = [];
   entries.forEach((e, i) => {

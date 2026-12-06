@@ -13,10 +13,7 @@ import { Markdown } from '../../components/Markdown.js';
 import { Phone } from 'lucide-react';
 import { ToolDisclosure } from '../../components/ToolDisclosure.js';
 
-// spec/14 § Context compression — the compaction boundary as one quiet line.
-// The summary text is the host's (spec/02 § Context compression), so every
-// surface words it the same way; expanding shows the exact figures behind it.
-// Counts the SDK never reported are absent from both, never shown as zero.
+// The compaction boundary as one quiet line.
 export function CompactionLine({ entry }: { entry: ChatEventEntry }): JSX.Element {
   const c = entry.compaction!;
   const rows: [string, string][] = [
@@ -46,11 +43,7 @@ export function CompactionLine({ entry }: { entry: ChatEventEntry }): JSX.Elemen
   );
 }
 
-// spec/04 § Resume — the chat's provider session is gone. The record stays
-// readable and the next message starts a session that knows nothing of it;
-// Start a linked chat drafts a new chat whose first message carries the
-// context over, visibly, as a provider switch does. Offered only while the
-// chat has not already been continued.
+// The chat's provider session is gone.
 export function SessionGoneLine({
   entry,
   chatId,
@@ -107,10 +100,7 @@ export function HandoffLinkLine({ entry }: { entry: ChatEventEntry }): JSX.Eleme
   );
 }
 
-// spec/14 § Main chat panel — where the permission mode changed, as one rule
-// across the stream. There is nothing behind it to expand: the line IS the
-// whole fact, and the mode is named with the agent's own word for it, the same
-// as every control that offers the choice.
+// Where the permission mode changed, as one rule across the stream.
 /** Said in a call: an outline phone in the gutter beside the message, not inside it. */
 export function CallMark(): JSX.Element {
   return (
@@ -120,9 +110,7 @@ export function CallMark(): JSX.Element {
   );
 }
 
-// spec/02 § Per-turn process — words Claude Code put in the agent's mouth. The
-// placeholder it writes on resuming a turn that got no reply is named for what
-// it means; anything else it injects is shown as itself.
+// Words Claude Code put in the agent's mouth.
 const RESUME_PLACEHOLDER = 'No response requested.';
 
 export function SyntheticNoticeLine({ entry }: { entry: ChatEventEntry }): JSX.Element {
@@ -150,11 +138,7 @@ export function PermissionModeLine({ entry }: { entry: ChatEventEntry }): JSX.El
   );
 }
 
-// spec/14 § Automations, spec/08 § Action — the trigger prompt/payload that
-// spawned this job-linked chat, as one quiet furniture line (same treatment
-// as `CompactionLine`) instead of a full user bubble, so a raw webhook
-// payload or mustached prompt never reads as if the user typed it. Expanding
-// shows the exact text the job service sent.
+// The trigger prompt/payload that spawned this job-linked chat.
 export function JobTriggerLine({ entry }: { entry: ChatEventEntry }): JSX.Element {
   const summary = systemMessageSummary(
     entry.content ?? '',
@@ -170,8 +154,7 @@ export function JobTriggerLine({ entry }: { entry: ChatEventEntry }): JSX.Elemen
   );
 }
 
-// A background agent's result: muted one-liner naming the agent, expanding to
-// its reply. `data-agent-id` ties it to the spawn row (same id as its ack).
+// A background agent's result: muted one-liner naming the agent, expanding to its reply.
 export function AgentReturnLine({ agentReturn }: { agentReturn: AgentReturn }): JSX.Element {
   return (
     <div data-agent-id={agentReturn.id}>
@@ -230,7 +213,7 @@ export function SentToCard({
   );
 }
 
-// spec/07 § Send to chat — another chat's answer to what a call sent it.
+// Another chat's answer to what a call sent it.
 export function CallReplyCard({ reply }: { reply: CallReply }): JSX.Element {
   return reply.chatId === null ? (
     <CallReplyCardBody reply={reply} name={reply.title} />
@@ -276,10 +259,7 @@ export function stripVoiceTag(content: string): string {
   return content.replace(/^\[voice[^\]]*\]\s*/, '');
 }
 
-// spec/20-hooks.md § On the agent's response, spec/14 § Agent-response
-// hooks — a `block` resubmit, named by the hook(s) that forced it; expanding
-// shows the exact text (the hook's own analysis/suggestion) the agent
-// received, since that IS this turn's content.
+// A `block` resubmit, named by the hook(s) that forced it.
 export function HookTriggerLine({ entry }: { entry: ChatEventEntry }): JSX.Element {
   const hooks = entry.hookTrigger?.hooks ?? [];
   const names = hooks.map((h) => h.hookName).join(', ');
@@ -293,10 +273,7 @@ export function HookTriggerLine({ entry }: { entry: ChatEventEntry }): JSX.Eleme
   );
 }
 
-// spec/04 § Goals — a `not_met` resubmit, the SAME collapsed-furniture
-// treatment as a hook's `block` (it is one, functionally): the summary names
-// the full reason; expanding shows the exact text, since that IS this
-// turn's content (the evaluator's reason, verbatim).
+// A `not_met` resubmit, the SAME collapsed-furniture treatment as a hook's `block` (it is one, functionally).
 export function GoalTriggerLine({ entry }: { entry: ChatEventEntry }): JSX.Element {
   const reason = entry.goalTrigger?.reason ?? '';
   return (
@@ -309,10 +286,7 @@ export function GoalTriggerLine({ entry }: { entry: ChatEventEntry }): JSX.Eleme
   );
 }
 
-// spec/04 § Goals — a goal resolving met/impossible: no turn to attach to (the
-// host never resubmits either of these), so this is the plain system-role
-// row's own render, collapsed the same way as every other quiet furniture
-// line, expanding to the evaluator's full final reason.
+// A goal resolving met/impossible: no turn to attach to (the host never resubmits either of these).
 export function GoalOutcomeLine({ outcome }: { outcome: GoalOutcomeNotice }): JSX.Element {
   const label = outcome.outcome === 'met' ? 'Goal met' : 'Goal impossible';
   return (
@@ -325,8 +299,7 @@ export function GoalOutcomeLine({ outcome }: { outcome: GoalOutcomeNotice }): JS
   );
 }
 
-// The agent disputing a goal ruling, and the judge's answer: quiet rows that
-// expand to the argument or the judge's reason.
+// The agent disputing a goal ruling, and the judge's answer: quiet rows that expand to the argument or the judge's reason.
 export function GoalAppealLine({ appeal }: { appeal: GoalAppealNotice }): JSX.Element {
   const label =
     appeal.result === 'appealed'

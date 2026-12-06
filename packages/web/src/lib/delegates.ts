@@ -15,10 +15,7 @@ export function isLiveDelegate(d: DelegateUpdateInfo): boolean {
   return d.status === 'running' || d.status === 'awaiting-permission';
 }
 
-/**
- * A chat's delegates, split into live and settled, plus a clock that ticks each
- * second while any is live.
- */
+/** A chat's delegates, split into live and settled, plus a clock that ticks each second while any is live. */
 export function useDelegates(chatId: string): {
   all: [string, DelegateUpdateInfo][];
   running: [string, DelegateUpdateInfo][];

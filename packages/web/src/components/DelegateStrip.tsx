@@ -8,12 +8,7 @@ import { LoaderCircle } from 'lucide-react';
 import { DelegateTranscript } from '../chat/timeline/tools/DelegateToolCall.js';
 import { isLiveDelegate, useDelegates } from '../lib/delegates.js';
 
-/**
- * spec/14 § Main chat panel — Status list, Agents: the chat's `patch_delegate`
- * subagents. One running agent is one row; more fold into a single "Agents"
- * row (pill, first names, longest time, "· N done") that opens to one row per
- * agent. Each row opens the subagent's read-only transcript.
- */
+/** Status list, Agents: the chat's `patch_delegate` subagents. */
 export function DelegateStrip({ chatId }: { chatId: string }): JSX.Element | null {
   const open = useUiStore((s) => s.delegatesOpen);
   const setOpen = useUiStore((s) => s.setDelegatesOpen);

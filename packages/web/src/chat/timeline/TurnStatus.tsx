@@ -8,11 +8,7 @@ import { presentFailure } from '../../lib/usage.js';
 import type { ChatEventEntry } from '../../stores/chatStore.js';
 
 /** The limit notice, as a bubble under the last message: which limit, how long, counting down. Extra usage and auto-resume are controls. */
-/**
- * The turn is held because its host is in a dark wake (lid shut, waking
- * briefly for maintenance). Not an error: it runs as soon as the host is
- * fully awake, and the notice goes when it does.
- */
+/** The turn is held because its host is in a dark wake (lid shut, waking briefly for maintenance). */
 export function WakeHoldBubble({
   row,
 }: {
@@ -34,9 +30,7 @@ export function WakeHoldBubble({
   );
 }
 
-// The failed-turn line: "Turn failed." plus the reason in words, the retry
-// button (withheld's label changes when an unchanged retry cannot work), and
-// the host's original text behind a disclosure for diagnosis.
+// The failed-turn line: "Turn failed." plus the reason in words.
 export function TurnFailedStatus({
   entry,
   onRetryTurn,
@@ -93,10 +87,7 @@ export function TurnFailedStatus({
   );
 }
 
-/**
- * The top of a transcript whose older entries are still on the server (spec/05
- * § Loading): coming into view asks for the page before what is shown.
- */
+/** The top of a transcript whose older entries are still on the server: coming into view asks for the page before what is shown. */
 export function LoadEarlier({ chatId }: { chatId: string }): JSX.Element | null {
   const more = useChatStore((s) => s.historyMore[chatId] === true);
   const loading = useChatStore((s) => s.historyLoadingEarlier[chatId] === true);
