@@ -16,7 +16,6 @@ import { useCompactActions } from '../lib/composerActionsLayout.js';
 import { ChatModelControl } from './ChatModelControl.js';
 import {
   Mic,
-  Settings,
   ListPlus,
   Send,
   Square,
@@ -33,7 +32,8 @@ import { EffortControl } from './EffortControl.js';
 import { CloseIcon } from './icons.js';
 import { joinThread, splitThread } from '../lib/composerQuotes.js';
 import { useDraftText } from './composer/useDraftText.js';
-import { appendToDraft } from '../lib/composerDraftText.js';
+import { useDictation } from './composer/useDictation.js';
+import { useMicMenu } from './composer/MicMenu.js';
 import { ImageAnnotator } from './ImageAnnotator.js';
 import { ImageLightbox } from './ImageLightbox.js';
 import { dragHasFiles, filesFromDataTransfer } from '../lib/dropFiles.js';
@@ -52,12 +52,9 @@ import {
   stopOffered,
   errorCopy,
 } from '@patch/wire';
-import { useDictationReady } from '../lib/useDictationReady.js';
 import { hostOutage } from '../lib/usage.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { providerConnectedForModel, usePreferencesStore } from '../stores/preferencesStore.js';
-import { ownDictationEngine } from '../lib/ownDictation.js';
-import { openFeatureSetup } from '../lib/featureSetup.js';
 import { CONNECT_PATH, providerNameForModel } from './ClaudeDisconnectedBanner.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -70,35 +67,10 @@ import {
   type DraftAttachment,
 } from '../stores/composerAttachmentStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { sendVoiceNote, cancelVoiceNote, TAP_THRESHOLD_MS } from '../lib/voiceController.js';
-import {
-  startRecording,
-  type VoiceRecording,
-  type VoiceRecorderDeps,
-} from '../lib/voiceRecorder.js';
-import {
-  startDictationPreview,
-  type DictationPreview,
-  type DictationPreviewCallbacks,
-} from '../lib/dictationPreview.js';
-import {
-  landLateWords,
-  registerComposerMic,
-  registerComposerReveal,
-  registerLateWords,
-} from '../lib/composerMic.js';
-import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
-import { deriveChatTitle } from '../lib/chatTitle.js';
-import {
-  listMics,
-  loadMicDeviceId,
-  saveMicDeviceId,
-  systemDefaultMicName,
-  type MicDevice,
-} from '../lib/micDevice.js';
-import { startDictationMode, type DictationMode } from '../lib/dictationMode.js';
-import { startLocalDictationPreview } from '../lib/localDictationPreview.js';
-import { smoothLevel } from '../lib/smoothLevel.js';
+import { sendVoiceNote, cancelVoiceNote } from '../lib/voiceController.js';
+import { type VoiceRecording, type VoiceRecorderDeps } from '../lib/voiceRecorder.js';
+import { startDictationPreview } from '../lib/dictationPreview.js';
+import { startDictationMode } from '../lib/dictationMode.js';
 import { LevelBar } from './LevelBar.js';
 import type { OutgoingFile } from '../lib/sendQueue.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
@@ -118,6 +90,13 @@ const maxInputHeight = (): number => Math.round(window.innerHeight * MAX_INPUT_H
 function silenceUnlessAwaited(p: Promise<unknown>): void {
   p.catch(() => {});
 }
+
+type SubmitFn = (
+  text: string,
+  afterTurn?: boolean,
+  interrupt?: boolean,
+  dictated?: boolean,
+) => boolean;
 
 export interface ComposerProps {
   chatId: string;
@@ -212,9 +191,6 @@ export const Composer = forwardRef(function Composer(
   const claudeDisconnected =
     usePreferencesStore((s) => providerConnectedForModel(s.shared, accountModel)) === false;
   const voiceDisabled = offline || !hostOnline;
-  const { engine: computerDictationEngine, needsSetup: dictationNeedsSetup } = useDictationReady(
-    hostId ?? undefined,
-  );
   const linkOrCredentialBlocked = offline || claudeDisconnected;
   const isNewChat = chatId === 'new';
   const hostAccounts = usePresenceStore((s) =>
@@ -243,9 +219,28 @@ export const Composer = forwardRef(function Composer(
   // `body`, only.
   const draftText = useDraftText({ chatId, newChatDraftId, inputRef, edit, editingTurn });
   const { value, setValue, valueRef, thread, body, setBody, setThread } = draftText;
-  const [livePartial, setLivePartial] = useState('');
   const [cursorPos, setCursorPos] = useState(0);
   const cursorPosRef = useRef<number | null>(null);
+  const pendingCursorRef = useRef<number | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const submitRef = useRef<SubmitFn | null>(null);
+  const dictation = useDictation({
+    chatId,
+    newChatDraftId,
+    hostId,
+    isEdit: !!edit,
+    voiceDisabled,
+    resolveChatId,
+    seams: { recorderFactory, transcribeClip, previewFactory, dictationModeFactory },
+    formRef,
+    inputRef,
+    valueRef,
+    setValue,
+    cursorPosRef,
+    pendingCursorRef,
+    submit: (text, dictated = false) => submitRef.current!(text, false, false, dictated),
+  });
+  const { micState, livePartial, noteActive, dictationNeedsSetup } = dictation;
   cursorPosRef.current = livePartial === '' ? null : cursorPos;
   const shownBody = livePartial === '' ? body : insertDictation(body, cursorPos, livePartial).text;
   const heldCaretRef = useRef(false);
@@ -266,7 +261,6 @@ export const Composer = forwardRef(function Composer(
   // itself, but can only apply it once the DOM textarea actually holds the
   // new value — set here and consumed by the layout effect below, right
   // after `value` commits.
-  const pendingCursorRef = useRef<number | null>(null);
   // The textarea is driven from `body` by hand rather than via React's `value`
   // prop: a controlled textarea has React rewrite `defaultValue` (a childList
   // mutation) after every keystroke, which makes Chromium end the undo group,
@@ -357,7 +351,6 @@ export const Composer = forwardRef(function Composer(
 
   const [resolving, setResolving] = useState(false);
 
-  const formRef = useRef<HTMLFormElement>(null);
   // Menu picks write back into the draft and park the caret; `/` and `#` menus share it.
   function applyBody(text: string, cursor: number): void {
     setBody(text);
@@ -457,7 +450,6 @@ export const Composer = forwardRef(function Composer(
       addFiles(imgs);
     }
   }
-  const noteActive = useVoiceStore((s) => s.note !== null);
   const composerRestore = useVoiceStore((s) => s.composerRestore);
   useEffect(() => {
     if (composerRestore === null || composerRestore.chatId !== chatId) return;
@@ -468,58 +460,6 @@ export const Composer = forwardRef(function Composer(
       return joinThread(t, b.trim().length > 0 ? `${owed.trimEnd()} ${b.trimStart()}` : owed);
     });
   }, [composerRestore, chatId]);
-  const pressAt = useRef<number | null>(null);
-  const toggledOpen = useRef(false);
-  const [micState, setMicState] = useState<'idle' | 'recording' | 'transcribing'>('idle');
-  const recordingRef = useRef<VoiceRecording | null>(null);
-  const previewRef = useRef<DictationPreview | null>(null);
-  const lastPartialRef = useRef('');
-  const sessionTokenRef = useRef<number | null>(null);
-  const mountedRef = useRef(true);
-  const inViewRef = useRef(true);
-  const dictationKey = newChatDraftId ?? chatId;
-  function publishBegin(): void {
-    const name = useChatStore.getState().chats[chatId]?.name;
-    const token = useDictationSessionStore.getState().begin(
-      {
-        kind: 'composer',
-        id: chatId,
-        label: name === undefined ? 'New chat' : deriveChatTitle(name),
-        ...(newChatDraftId !== undefined ? { draftId: newChatDraftId } : {}),
-      },
-      {
-        stop: () => {
-          toggledOpen.current = false;
-          void commitRecording();
-        },
-        cancel: cancelRecording,
-      },
-    );
-    sessionTokenRef.current = token;
-    if (!inViewRef.current) useDictationSessionStore.getState().setVisible(token, false);
-  }
-  function publishEnd(): void {
-    const token = sessionTokenRef.current;
-    sessionTokenRef.current = null;
-    if (token !== null) useDictationSessionStore.getState().end(token);
-  }
-  function landWithoutComposer(words: string): void {
-    const target = useDictationSessionStore.getState().session?.target;
-    const lost = (why: string): void =>
-      pushError(errorCopy.title('wordsNotKept'), { detail: `${why}: "${words}"` });
-    if (edit) {
-      lost('the message editor was closed');
-      return;
-    }
-    if (target && target.draftId === undefined && target.id !== chatId) {
-      const created = target.id;
-      landLateWords(created, words, () => void appendToDraft({ chatId: created }, words));
-      return;
-    }
-    landLateWords(dictationKey, words, () => {
-      if (!appendToDraft({ chatId, newChatDraftId }, words)) lost('the new-chat draft is gone');
-    });
-  }
   const showLivePreview = micState !== 'idle' || livePartial !== '';
   const [dictCap, setDictCap] = useState<number | null>(null);
   useEffect(() => {
@@ -579,343 +519,6 @@ export const Composer = forwardRef(function Composer(
   }, [pendingSend]);
   const showStop = !edit && (running || (pendingSend && !checking)) && !!onStop && !hasContent;
   const sendEndsLabel = sendLabel(storedStatus, hasContent);
-  const recPrepareRef = useRef<Promise<void> | null>(null);
-  const sendAfterDictationRef = useRef(false);
-  const recGenRef = useRef(0);
-
-  function endPreview(): void {
-    stopPreview();
-    setLivePartial('');
-  }
-  function stopPreview(): void {
-    previewRef.current?.stop();
-    previewRef.current = null;
-  }
-
-  function startLivePreview(rec: VoiceRecording, gen: number, previewChatId: string): void {
-    try {
-      const engine = ownDictationEngine(usePreferencesStore.getState().preferences);
-      const openPreview =
-        previewFactory ?? (engine === 'local' ? startLocalDictationPreview : startDictationPreview);
-      previewRef.current = openPreview(previewChatId, {
-        onPartial: (text: string) => {
-          if (gen !== recGenRef.current) return;
-          lastPartialRef.current = text;
-          setLivePartial(text);
-          if (sessionTokenRef.current !== null)
-            useDictationSessionStore.getState().setPartial(sessionTokenRef.current, text);
-        },
-        onPreviewError: (message: string) => {
-          pushError(errorCopy.title('liveTranscriptOff'), { detail: message });
-        },
-      });
-      rec.onPcm((pcm) => previewRef.current?.push(pcm));
-    } catch (e) {
-      previewRef.current = null;
-      pushError(errorCopy.title('liveTranscriptOff'), { detail: (e as Error).message });
-    }
-  }
-
-  async function beginRecording(): Promise<void> {
-    const gen = ++recGenRef.current;
-    setMicState('recording');
-    setLivePartial('');
-    lastPartialRef.current = '';
-    publishBegin();
-    const factory = recorderFactory ?? startRecording;
-    recPrepareRef.current = (async () => {
-      try {
-        const [rec, previewChatId] = await Promise.all([
-          factory(),
-          resolveChatId ? resolveChatId() : Promise.resolve(chatId),
-        ]);
-        if (gen !== recGenRef.current) {
-          rec.cancel();
-          return;
-        }
-        if (previewChatId === null) {
-          rec.cancel();
-          setMicState('idle');
-          publishEnd();
-          return;
-        }
-        recordingRef.current = rec;
-        rec.onLevel(feedMicLevel);
-        startLivePreview(rec, gen, previewChatId);
-      } catch (e) {
-        if (gen !== recGenRef.current) return;
-        recordingRef.current = null;
-        endPreview();
-        setMicState('idle');
-        publishEnd();
-        pushError(errorCopy.title('recordingFailed'), { detail: (e as Error).message });
-      }
-    })();
-    await recPrepareRef.current;
-  }
-
-  async function commitRecording(): Promise<void> {
-    const prep = recPrepareRef.current;
-    if (prep) await prep.catch(() => undefined);
-    const rec = recordingRef.current;
-    recordingRef.current = null;
-    recGenRef.current++; // invalidate any still-in-flight prepare
-    const computerEngine = ownDictationEngine(usePreferencesStore.getState().preferences);
-    const streaming =
-      computerEngine === 'deepgram' ||
-      computerEngine === 'elevenlabs' ||
-      computerEngine === 'host' ||
-      computerEngine === 'local';
-    const livePreview = streaming ? previewRef.current : null;
-    if (livePreview) previewRef.current = null;
-    else stopPreview();
-    if (!rec) {
-      livePreview?.stop();
-      setLivePartial('');
-      setMicState('idle');
-      publishEnd();
-      pushError(errorCopy.title('nothingRecorded'), { detail: 'Hold a beat longer' });
-      return;
-    }
-    setMicState('transcribing');
-    if (sessionTokenRef.current !== null)
-      useDictationSessionStore.getState().setPhase(sessionTokenRef.current, 'transcribing');
-    try {
-      const clip = await rec.stop();
-      let transcript: string;
-      if (streaming) {
-        if (!livePreview) throw new Error('the live dictation never opened');
-        try {
-          transcript = await livePreview.finish();
-        } finally {
-          livePreview.stop();
-        }
-      } else {
-        const doTranscribe = transcribeClip ?? ((c: Blob) => api.voiceTranscribe(c));
-        ({ transcript } = await doTranscribe(clip));
-      }
-      const t = transcript.trim();
-      if (!mountedRef.current) {
-        sendAfterDictationRef.current = false;
-        if (t) landWithoutComposer(t);
-        else pushError(errorCopy.title('nothingHeard'));
-        return;
-      }
-      const cur = valueRef.current;
-      const el = inputRef.current;
-      const landed = insertDictation(
-        cur,
-        cursorPosRef.current ?? el?.selectionStart ?? cur.length,
-        t,
-      );
-      const next = landed.text;
-      const send = sendAfterDictationRef.current;
-      sendAfterDictationRef.current = false;
-      if (send) {
-        if (!submitRef.current(next)) {
-          setValue(next);
-          pushError(t ? errorCopy.title('notSent') : errorCopy.title('nothingHeard'));
-        }
-      } else {
-        if (t) {
-          pendingCursorRef.current = landed.caret;
-          setValue(next);
-        }
-        inputRef.current?.focus();
-      }
-    } catch (e) {
-      sendAfterDictationRef.current = false;
-      const heard = lastPartialRef.current.trim();
-      if (heard && !mountedRef.current) landWithoutComposer(heard);
-      else if (heard) {
-        const cur = valueRef.current;
-        setValue(cur.trim().length > 0 ? `${cur.trimEnd()} ${heard}` : heard);
-        inputRef.current?.focus();
-      }
-      pushError(errorCopy.failed('transcription'), { detail: (e as Error).message });
-    } finally {
-      lastPartialRef.current = '';
-      setLivePartial('');
-      setMicState('idle');
-      publishEnd();
-    }
-  }
-
-  function cancelRecording(): void {
-    sendAfterDictationRef.current = false;
-    toggledOpen.current = false;
-    recGenRef.current++;
-    recordingRef.current?.cancel();
-    recordingRef.current = null;
-    endPreview();
-    setMicState('idle');
-    publishEnd();
-  }
-
-  const [dictModeOn, setDictModeOn] = useState(false);
-  const [micLevel, setMicLevel] = useState(0);
-  const micLevelRef = useRef(0);
-  function feedMicLevel(raw: number): void {
-    micLevelRef.current = smoothLevel(micLevelRef.current, raw);
-    setMicLevel(micLevelRef.current);
-  }
-  const [dictPending, setDictPending] = useState(0);
-  const dictModeRef = useRef<DictationMode | null>(null);
-  function stopDictationMode(discard = false): void {
-    const mode = dictModeRef.current;
-    dictModeRef.current = null;
-    if (discard) mode?.cancel();
-    else mode?.stop();
-    setLivePartial('');
-    setDictModeOn(false);
-    if (discard) setDictPending(0);
-  }
-  function startDictMode(): void {
-    if (voiceDisabled || noteActive || micState !== 'idle') return;
-    if (dictationNeedsSetup) {
-      openFeatureSetup('dictation', { hostId: hostId ?? undefined });
-      return;
-    }
-    if (dictModeRef.current) {
-      stopDictationMode();
-      return;
-    }
-    if (computerDictationEngine === 'local') {
-      pushError(errorCopy.title('keepDictatingOff'), {
-        detail: 'Not available with Parakeet. Pick another engine in Settings → Dictation.',
-      });
-      return;
-    }
-    const factory = dictationModeFactory ?? startDictationMode;
-    const prefs = usePreferencesStore.getState().preferences;
-    const mode = factory(
-      {
-        transcribe: (c: Blob) => api.voiceTranscribe(c),
-        ...(prefs.dictationTurnDetection ? { turnCheck: (c: Blob) => api.voiceTurnCheck(c) } : {}),
-        segmenter: { silenceMs: prefs.dictationPauseSeconds * 1000 },
-        openPreview: (pcb: DictationPreviewCallbacks) =>
-          (previewFactory ?? startDictationPreview)(chatId, pcb),
-      },
-      {
-        onPartial: (t: string) => setLivePartial(t),
-        onText: (t: string) => {
-          const cur = valueRef.current;
-          const text = cur.trim().length > 0 ? `${cur.trimEnd()} ${t}` : t;
-          if (!submitRef.current(text, false, false, true)) {
-            setValue(text);
-            pushError(errorCopy.title('notSent'));
-          }
-        },
-        onBusy: (n: number) => setDictPending(n),
-        onLevel: feedMicLevel,
-        onError: (message: string) => pushError(errorCopy.failed('dictation'), { detail: message }),
-      },
-    );
-    dictModeRef.current = mode;
-    setDictModeOn(true);
-    mode.ready.catch((e: Error) => {
-      if (dictModeRef.current !== mode) return;
-      dictModeRef.current = null;
-      setDictModeOn(false);
-      pushError(errorCopy.title('recordingFailed'), { detail: e.message });
-    });
-  }
-  useEffect(() => () => stopDictationMode(true), [chatId]);
-
-  function onMicDown(at: number): void {
-    if (dictModeRef.current) {
-      stopDictationMode();
-      return;
-    }
-    if (voiceDisabled) return;
-    if (dictationNeedsSetup) {
-      openFeatureSetup('dictation', { hostId: hostId ?? undefined });
-      return;
-    }
-    if (noteActive) {
-      toggledOpen.current = false;
-      sendVoiceNote();
-      return;
-    }
-    if (toggledOpen.current) {
-      toggledOpen.current = false;
-      void commitRecording();
-      return;
-    }
-    const other = useDictationSessionStore.getState().session;
-    if (other && other.token !== sessionTokenRef.current) {
-      if (other.phase === 'listening') other.controls.stop();
-      else
-        pushError(errorCopy.title('dictationBusy'), {
-          detail: 'The last dictation is still being read',
-        });
-      return;
-    }
-    pressAt.current = at;
-    void beginRecording();
-  }
-  function onMicUp(at: number): void {
-    if (pressAt.current === null) return;
-    const held = at - pressAt.current;
-    pressAt.current = null;
-    if (held < TAP_THRESHOLD_MS) {
-      toggledOpen.current = true;
-      return;
-    }
-    void commitRecording();
-  }
-
-  const micHandlersRef = useRef({ down: onMicDown, up: onMicUp });
-  micHandlersRef.current = { down: onMicDown, up: onMicUp };
-  useEffect(() => {
-    if (edit) return;
-    return registerComposerMic(chatId, {
-      down: (at) => micHandlersRef.current.down(at),
-      up: (at) => micHandlersRef.current.up(at),
-    });
-  }, [chatId, !!edit]);
-
-  useEffect(() => {
-    if (edit) return;
-    return registerLateWords(dictationKey, (words) => {
-      setValue((cur) => (cur.trim().length > 0 ? `${cur.trimEnd()} ${words}` : words));
-    });
-  }, [dictationKey, !!edit]);
-  useEffect(() => {
-    if (edit) return;
-    const form = formRef.current;
-    if (!form) return;
-    const key = dictationKey;
-    const report = (visible: boolean): void => {
-      inViewRef.current = visible;
-      useDictationSessionStore.getState().setTargetVisible('composer', key, visible);
-    };
-    const io = new IntersectionObserver((entries) => {
-      const last = entries[entries.length - 1];
-      if (last) report(last.isIntersecting);
-    });
-    io.observe(form);
-    const unreveal = registerComposerReveal(key, () => {
-      form.scrollIntoView({ block: 'nearest' });
-      inputRef.current?.focus();
-    });
-    return () => {
-      io.disconnect();
-      unreveal();
-      inViewRef.current = true;
-      useDictationSessionStore.getState().setTargetVisible('composer', key, false);
-    };
-  }, [dictationKey, !!edit]);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      if (recordingRef.current === null) {
-        previewRef.current?.stop();
-        previewRef.current = null;
-      }
-    };
-  }, []);
 
   // Deterministic auto-focus (spec/14 § Composer — opening a chat puts the
   // cursor in the composer; § New chat). The bare `autoFocus` attribute is
@@ -950,55 +553,10 @@ export const Composer = forwardRef(function Composer(
   }, [running, offline]);
 
   const sendMenu = useContextMenu();
-  const micMenu = useContextMenu();
-  const [mics, setMics] = useState<MicDevice[]>([]);
-  const [micId, setMicId] = useState(loadMicDeviceId);
-  const [defaultMicName, setDefaultMicName] = useState<string | null>(null);
-  useEffect(() => {
-    if (!micMenu.anchor) return;
-    setMicId(loadMicDeviceId());
-    const onErr = (err: Error): void =>
-      useUiStore.getState().pushError(errorCopy.title('micListFailed'), { detail: err.message });
-    listMics().then(setMics, onErr);
-    systemDefaultMicName().then(setDefaultMicName, onErr);
-  }, [micMenu.anchor]);
-  const pickMic = (id: string): void => {
-    saveMicDeviceId(id);
-    setMicId(id);
-  };
-  const micMenuItems: ContextMenuItem[] = [
-    {
-      id: 'microphone',
-      label: 'Microphone',
-      icon: <Mic size={14} aria-hidden />,
-      run: () => undefined,
-      submenu: [
-        { id: '', label: defaultMicName ? `System default (${defaultMicName})` : 'System default' },
-        ...mics,
-      ].map((m) => ({
-        id: `mic-${m.id || 'default'}`,
-        label: `${m.id === micId ? '✓ ' : ''}${m.label}`,
-        icon: <span aria-hidden />,
-        run: () => pickMic(m.id),
-      })),
-    },
-    {
-      id: 'keep-dictating',
-      label: 'Keep dictating',
-      icon: <Mic size={14} aria-hidden />,
-      run: () => startDictMode(),
-    },
-    ...(onOpenDictationSettings
-      ? [
-          {
-            id: 'dictation-settings',
-            label: 'Dictation settings',
-            icon: <Settings size={14} aria-hidden />,
-            run: onOpenDictationSettings,
-          },
-        ]
-      : []),
-  ];
+  const micMenu = useMicMenu({
+    keepDictating: dictation.keepDictating,
+    openSettings: onOpenDictationSettings,
+  });
   const addMenu = useContextMenu();
   // Opens the skill list without needing to know to type `/`: puts a `/` at
   // the caret (after a space if it would otherwise glue onto a word) and the
@@ -1055,7 +613,7 @@ export const Composer = forwardRef(function Composer(
       label: 'Send, interrupt immediately',
       icon: <Zap size={ICON_SIZE} aria-hidden />,
       run: () => {
-        submitRef.current(value, false, true);
+        submitText(value, false, true);
       },
     },
     {
@@ -1063,7 +621,7 @@ export const Composer = forwardRef(function Composer(
       label: 'Send, wait until agent finished',
       icon: <Send size={ICON_SIZE} aria-hidden />,
       run: () => {
-        submitRef.current(value, true);
+        submitText(value, true);
       },
     },
     ...(onAddToTodo && chatId !== 'new' && micState === 'idle'
@@ -1111,12 +669,7 @@ export const Composer = forwardRef(function Composer(
 
   function handleSubmit(interrupt = false): void {
     if (micState !== 'idle') {
-      sendAfterDictationRef.current = true;
-      if (micState === 'recording') {
-        toggledOpen.current = false;
-        pressAt.current = null;
-        void commitRecording();
-      }
+      dictation.requestSend();
       return;
     }
     submitText(value, false, interrupt);
@@ -1246,7 +799,6 @@ export const Composer = forwardRef(function Composer(
     return true;
   }
 
-  const submitRef = useRef(submitText);
   submitRef.current = submitText;
   const sendInFlightRef = useRef(false);
 
@@ -1469,15 +1021,15 @@ export const Composer = forwardRef(function Composer(
           e.target.value = '';
         }}
       />
-      {micState === 'recording' || dictModeOn ? <LevelBar level={micLevel} /> : null}
-      {dictModeOn ? (
+      {micState === 'recording' || dictation.modeOn ? <LevelBar level={dictation.level} /> : null}
+      {dictation.modeOn ? (
         <div
           className="dictation-status"
           data-testid="dictation-mode-status"
-          data-state={dictPending > 0 ? 'transcribing' : 'recording'}
+          data-state={dictation.modePending > 0 ? 'transcribing' : 'recording'}
           role="status"
         >
-          {dictPending > 0 ? 'Dictating… sending' : 'Dictating…'}
+          {dictation.modePending > 0 ? 'Dictating… sending' : 'Dictating…'}
         </div>
       ) : null}
       <div className="composer-row">
@@ -1628,16 +1180,9 @@ export const Composer = forwardRef(function Composer(
                     return;
                   }
                 }
-                if (e.key === 'Escape' && dictModeRef.current) {
+                if (e.key === 'Escape' && dictation.escape()) {
                   e.preventDefault();
                   e.stopPropagation();
-                  stopDictationMode(true);
-                  return;
-                }
-                if (e.key === 'Escape' && micState !== 'idle') {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  cancelRecording();
                   return;
                 }
                 if (e.key === 'Escape' && editingTurn) {
@@ -1672,10 +1217,10 @@ export const Composer = forwardRef(function Composer(
             />
             <button
               type="button"
-              className={`voice-note-btn ${noteActive || micState !== 'idle' || dictModeOn ? 'active' : ''}${micState === 'transcribing' ? ' busy' : ''}`}
+              className={`voice-note-btn ${noteActive || micState !== 'idle' || dictation.modeOn ? 'active' : ''}${micState === 'transcribing' ? ' busy' : ''}`}
               data-testid="voice-note-btn"
               aria-label="dictate into message"
-              aria-pressed={noteActive || micState !== 'idle' || dictModeOn}
+              aria-pressed={noteActive || micState !== 'idle' || dictation.modeOn}
               title={
                 !offline && !hostOnline
                   ? 'Voice unavailable while the host is offline (audio can’t be queued)'
@@ -1689,10 +1234,10 @@ export const Composer = forwardRef(function Composer(
               // menu (onContextMenu), and its own mousedown must not also start
               // a hold-to-talk recording.
               onMouseDown={(e) => {
-                if (e.button === 0) onMicDown(e.timeStamp);
+                if (e.button === 0) dictation.onMicDown(e.timeStamp);
               }}
               onMouseUp={(e) => {
-                if (e.button === 0) onMicUp(e.timeStamp);
+                if (e.button === 0) dictation.onMicUp(e.timeStamp);
               }}
               onContextMenu={(e) => {
                 if (
@@ -1700,7 +1245,7 @@ export const Composer = forwardRef(function Composer(
                   dictationNeedsSetup ||
                   noteActive ||
                   micState !== 'idle' ||
-                  dictModeOn
+                  dictation.modeOn
                 ) {
                   e.preventDefault();
                   return;
@@ -1708,7 +1253,7 @@ export const Composer = forwardRef(function Composer(
                 micMenu.openAt(e);
               }}
               onMouseLeave={(e) => {
-                if (pressAt.current !== null) onMicUp(e.timeStamp);
+                if (dictation.holding()) dictation.onMicUp(e.timeStamp);
               }}
               disabled={voiceDisabled || micState === 'transcribing'}
             >
@@ -1721,7 +1266,7 @@ export const Composer = forwardRef(function Composer(
                 data-testid="composer-dict-cancel"
                 aria-label="Cancel dictation"
                 title="Cancel dictation"
-                onClick={cancelRecording}
+                onClick={dictation.cancel}
               >
                 <CloseIcon size={ICON_SIZE} />
               </button>
@@ -1857,13 +1402,7 @@ export const Composer = forwardRef(function Composer(
         label="Add to message"
         testId="add-menu"
       />
-      <ContextMenu
-        anchor={micMenu.anchor}
-        items={micMenuItems}
-        onClose={micMenu.close}
-        label="Dictation"
-        testId="mic-menu"
-      />
+      {micMenu.menu}
       <ContextMenu
         anchor={sendMenu.anchor}
         items={sendMenuItems}
