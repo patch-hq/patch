@@ -20337,6 +20337,15 @@ a.drop-target,
   align-items: center;
   gap: 8px;
 }
+button.set-row-open.vs-more-btn {
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+}
+.vs-more-btn .set-row-text {
+  flex: 1;
+  min-width: 0;
+}
 .vs-kids .set-row .set-row-title {
   padding-left: 14px;
 }
