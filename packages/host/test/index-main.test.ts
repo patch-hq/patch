@@ -49,8 +49,8 @@ import {
   handleSecretsMutation,
   handleFilesRequest,
   handleServerEvent,
-  type MainTestHooks,
 } from '../src/index.js';
+import type { MainTestHooks } from '../src/testing.js';
 import { Daemon } from '../src/chatRunner.js';
 import { type HostOptions } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';

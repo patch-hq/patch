@@ -1,9 +1,3 @@
-import {
-  LOOP_LAG_ALERT_MS,
-  LOOP_LAG_LOG_MS,
-  processLoopLag,
-  watchLoopLag,
-} from '@patch/wire/loop-lag';
 import { cutoffMs } from './cleanup.js';
 import { removeRetiredNativeCopies } from './retiredNativeCopies.js';
 import { removeRetiredTelegramFolder } from './retiredTelegramThread.js';
@@ -38,8 +32,6 @@ import { ModelEndpointRegistry } from './modelEndpoints.js';
 // host dials into the patch-server's /ws and authenticates with its
 // EdDSA-JWT daemonKey from ~/.patch/daemon.key).
 
-import { createServer as createHttpServer } from 'node:http';
-import { createServer as createNetServer } from 'node:net';
 import { startRelayBridgeFromEnv } from './relayBridge.js';
 import { acquireHomeLock, type HomeLock } from './homeLock.js';
 import { detachDurableTurns, type DurableTurnConfig } from './durableTurn.js';
@@ -57,11 +49,12 @@ import {
   readlinkSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
-import pino from 'pino';
-import { installCrashGuard } from './crashGuard.js';
+import { startBootInfra, pairHost } from './bootInfra.js';
+import { runProcess, uvCandidates } from './sidecar.js';
+import type { MainTestHooks } from './testing.js';
 import { Daemon } from './chatRunner.js';
 import { FolderNotFoundError } from './chat/errors.js';
 import { type OAuthCheckResult } from './hostOptions.js';
@@ -172,14 +165,7 @@ import {
 } from '@patch/wire';
 import { createMetaStore } from './meta.js';
 import { readAccountExhaustion, writeAccountExhaustion } from './accountAvailabilityStore.js';
-import {
-  bootstrapClaudeOAuth,
-  makeResolveOAuth,
-  readDaemonKey,
-  registerHost,
-  writeDaemonKey,
-  type ClaudeTokenValidator,
-} from './registration.js';
+import { bootstrapClaudeOAuth, makeResolveOAuth } from './registration.js';
 import {
   loadLegacyClaudeOAuth,
   seedPatchStore,
@@ -243,7 +229,7 @@ import {
   takeUpdateFailure,
 } from './updateProbation.js';
 import { UpdateStuckTracker, installErrorText } from './updateStuck.js';
-import { countUpdateAttempt, recordShutdown, recordStart, signalContext } from './runDiag.js';
+import { countUpdateAttempt, signalContext } from './runDiag.js';
 import {
   waitForCallsToEnd,
   applyUpdate,
@@ -271,7 +257,7 @@ import { AccountUsageTracker } from './accountUsage.js';
 import { CreditResume } from './creditResume.js';
 import { resolveClaudeExecutable } from './claudeExecutable.js';
 import { installClaudeCode, installFailure } from './claudeInstall.js';
-import { localKeyPath, mintLocalKey } from './localKey.js';
+import { localKeyPath } from './localKey.js';
 import {
   CLAUDE_BACKEND_ID,
   claudeBackendEntry,
@@ -283,10 +269,8 @@ import { RecordImport } from './recordImport.js';
 import { Outbox } from './outbox.js';
 import { InboxCursor } from './inboxCursor.js';
 import { createHealthSampler } from './healthReport.js';
-import { checkLaunchPath } from './launchPath.js';
 import { JobRuns } from './jobExec.js';
 import { handleHostWake } from './hostWake.js';
-import { rotateLog } from './logRotate.js';
 import { handleHookCheck } from './hookCheck.js';
 import { FolderRegistry } from './folders.js';
 import { ModelCatalog } from './modelCatalog.js';
@@ -379,7 +363,7 @@ import { ParakeetWhisperBackend } from './audio/parakeet.js';
 import { createSpeechToTextResolver } from './audio/stt-engines.js';
 import { handleDirectSpeak, handleDirectTranscribe } from './audio/direct-speech.js';
 import { ParakeetLiveRecognizer } from './audio/parakeet-live.js';
-import { createFollowingKokoro, createKokoro, validateKokoroModel } from './audio/kokoro.js';
+import { createFollowingKokoro, createKokoro } from './audio/kokoro.js';
 import { createElevenLabs } from './audio/elevenlabs.js';
 import { createOpenAiTts } from './audio/openai-tts.js';
 import { createGeminiTts } from './audio/gemini-tts.js';
@@ -403,13 +387,7 @@ import {
   type DiarisedClipEngine,
 } from './audio/meeting-stt.js';
 import { costCall, costDirectCall } from './audio/voiceCost.js';
-import {
-  createSileroVadFactory,
-  validateVadModel,
-  MockVad,
-  DEFAULT_VAD_CONFIG,
-  type Vad,
-} from './audio/vad.js';
+import { createSileroVadFactory, MockVad, DEFAULT_VAD_CONFIG, type Vad } from './audio/vad.js';
 import { clipHasSpeech } from './meetingSpeechGate.js';
 import {
   CALL_SWITCHED_LINE,
@@ -434,7 +412,6 @@ import {
 } from '@patch/wire/audio';
 import { VoiceCatalogStore } from './audio/voiceCatalog.js';
 import type { CostLimits } from './audio/call-cost-guard.js';
-import type { FastifyInstance } from 'fastify';
 
 /**
  * How often to re-warm Kokoro while the host is idle (spec/07 § Latency —
@@ -442,104 +419,6 @@ import type { FastifyInstance } from 'fastify';
  * gets paged out on a busy box.
  */
 const KOKORO_KEEP_WARM_MS = 8 * 60_000;
-
-/**
- * Test-only boot hook (mirrors the `enableTestHooks` convention in
- * serverLink.ts). Never populated by the real CLI entry at the bottom of this
- * file — `main()` is called there with no arguments, so `testHooks` is always
- * `undefined` in production and every line below that reads it is a no-op.
- * Exists solely so an in-process integration test can (a) obtain the real
- * `shutdown()` closure to tear the host down cleanly instead of going
- * through the `process.exit`-calling control-IPC path, and (b) obtain the
- * live `daemon`/`folderRegistry`/`secretsStore` graph to assert against.
- */
-export interface MainTestHooks {
-  onReady?: (handle: {
-    shutdown: () => Promise<void>;
-    daemon: Daemon;
-    folderRegistry: FolderRegistry;
-    secretsStore: SecretsStore;
-    /** The control-IPC Fastify app — lets a test `app.inject(...)` directly. */
-    app: FastifyInstance;
-    /**
-     * The SDK backend this host is running against — under `SDK_BACKEND=mock`
-     * (every test boot) this is a `MockSdkBackend`, letting a test `enqueue()`
-     * a scripted envelope (e.g. a `rateLimit` report) ahead of a chat turn.
-     */
-    sdkBackend: SdkBackend;
-  }) => void;
-  /**
-   * Replaces the Anthropic call that checks a submitted token (spec/10 §
-   * Validating a pasted token). Present ONLY so a test can drive both outcomes
-   * without a network — a test must never reach the real API with a real
-   * credential. Undefined in production, where the real check runs.
-   */
-  validateClaudeToken?: ClaudeTokenValidator;
-  /**
-   * Replaces running Claude Code's installer on a host that has none (spec/02 §
-   * Agent backends). Present ONLY so a test that boots a real backend never
-   * downloads and installs Claude Code onto the machine running the tests.
-   */
-  installClaudeCode?: (home: string) => Promise<import('./claudeInstall.js').ClaudeInstallResult>;
-  /** Shortens the wait between automatic Claude Code install retries. */
-  claudeRetryDelaysMs?: number[];
-  /** Where the host's log lines go instead of stdout — lets a test read what boot logged. */
-  logStream?: import('pino').DestinationStream;
-  /** Replaces the socket to Gemini Live, so a test can play the model without a network. */
-  geminiWsCtor?: new (url: string) => import('ws').WebSocket;
-  /** Replaces the network for the voice agent catalog's reads (voiceCatalog.ts). */
-  voiceCatalogFetch?: import('./audio/voiceCatalog.js').CatalogFetch;
-}
-
-/**
- * Run a command to completion, capturing its output. Backs the on-demand
- * provisioning of a voice sidecar's Python runtime (§ ComponentManager below).
- * Never throws on a non-zero exit — the caller decides what a failure means and
- * reports it with what the command printed.
- */
-function runProcess(
-  command: string,
-  args: string[],
-  opts: { cwd?: string; env?: Record<string, string | undefined> },
-): Promise<{ code: number; stdout: string; stderr: string }> {
-  return new Promise((resolvePromise, reject) => {
-    const child = spawn(command, args, {
-      ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
-      ...(opts.env !== undefined ? { env: opts.env } : {}),
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (d: Buffer) => (stdout += d.toString()));
-    child.stderr.on('data', (d: Buffer) => (stderr += d.toString()));
-    child.on('error', reject);
-    child.on('close', (code) => resolvePromise({ code: code ?? -1, stdout, stderr }));
-  });
-}
-
-/**
- * Where `uv` might already be on this host, before one is installed for it:
- * a previous provision's copy, the user's own install, the usual system paths.
- */
-function uvCandidates(patchHome: string): string[] {
-  return [
-    join(patchHome, 'tools', 'uv'),
-    join(homedir(), '.local', 'bin', 'uv'),
-    '/usr/local/bin/uv',
-    '/opt/homebrew/bin/uv',
-    '/usr/bin/uv',
-  ];
-}
-
-/** Rejects with the listen error (EADDRINUSE) when something already holds the port. */
-async function assertHealthzPortFree(host: string, port: number): Promise<void> {
-  const probe = createNetServer();
-  await new Promise<void>((resolve, reject) => {
-    probe.once('error', reject);
-    probe.listen(port, host, () => resolve());
-  });
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-}
 
 /** The host's own engine name for each account speech-to-text choice. */
 const HOST_SPEECH_BACKEND: Record<SpeechToTextEngine, HostSpeechBackend> = {
@@ -577,11 +456,9 @@ async function startHost(
   homeLock: HomeLock,
   testHooks?: MainTestHooks,
 ): Promise<void> {
-  // only discovered the clash at the real bind further down had already written
-  // into the live host's chats and stolen its socket.
-  if (config.healthzPort !== null) {
-    await assertHealthzPortFree(config.healthzHost, config.healthzPort);
-  }
+  // Bound before anything touches shared state (bootInfra.ts).
+  const boot = await startBootInfra(config, { logStream: testHooks?.logStream });
+  const { logger, noteShutdown } = boot;
   // The per-home lock was acquired by main before any state was read.
   mkdirSync(config.patchHome, { recursive: true });
   // spec/02 § Claude Code settings: settings.json sits one level above the
@@ -598,139 +475,9 @@ async function startHost(
     memories: listClaudeMemories(config.claudeProjectsRoot),
   });
 
-  // 0. Deployment gate (group H1, spec/11-deployment.md § Env): a speech engine
-  // that runs on this host (local Whisper) has its model validated EAGERLY, before
-  // OAuth and the healthz listener. A hosted engine's key is the account's: it
-  // arrives with the settings snapshot after boot, and a session that needs one is
-  // refused naming the key (voiceReadiness), never failed at start.
   // Every provider key is the account's, held in memory from the latest snapshot
   // (spec/02 § Provider keys): no key file, no environment variable.
   const providerKeys = new ProviderKeyStore();
-  validateWhisperCredentials(config.audio);
-  // spec/07 § Python sidecar lifecycle: KOKORO_MODEL_PATH must be validated at
-  // startup — a missing model file aborts boot with a clear error rather than
-  // silently 500ing the first TTS turn. Same fail-loud contract as Whisper.
-  validateKokoroModel(config.audio);
-  // spec/18 § Host + spec/07 Barge-in: when VAD_BACKEND=silero, the Silero
-  // ONNX model must exist at startup — a missing model aborts boot rather than
-  // silently disabling barge-in/end-of-utterance detection (NO SILENT FALLBACK).
-  // An installed host's VAD model comes from the voice component, which may not
-  // be installed yet: that is reported when a voice session asks for it, not by
-  // refusing to boot a host whose chats do not need voice at all.
-  if (bundledBuildInfo() === undefined || config.audio.vadModelPath !== undefined) {
-    validateVadModel(config.audio);
-  }
-
-  const loggerOptions: import('pino').LoggerOptions = {
-    level: process.env['LOG_LEVEL'] ?? 'info',
-    redact: {
-      paths: [
-        'req.headers.authorization',
-        'req.headers["x-patch-internal-token"]',
-        'internalToken',
-        '*.internalToken',
-        'localKey',
-        '*.localKey',
-        'oauthAccessToken',
-        '*.oauthAccessToken',
-        'credential',
-        'auth',
-        'token',
-        '*.token',
-        // Group 12 (LOW-1): notification secrets.
-        'fcmToken',
-        '*.fcmToken',
-      ],
-      remove: true,
-    },
-  };
-  const logger = testHooks?.logStream
-    ? pino(loggerOptions, testHooks.logStream)
-    : pino(loggerOptions);
-  const launchMove = checkLaunchPath(config.patchHome, process.execPath);
-  if (launchMove) {
-    logger.warn(
-      launchMove,
-      'patch-daemon: host launch path changed — anything that allow-lists the old path (process killers, firewalls, permissions) must be updated or it will act on this host',
-    );
-  }
-  // Why this start happened, and why the previous run stopped (runDiag.ts). The
-  // record is re-derivable, so a failure here is logged loudly and never stops
-  // the host.
-  const noteShutdown = (via: string, caller: string, extra: Record<string, unknown> = {}): void => {
-    logger.warn({ via, caller, ...extra }, 'patch-daemon: shutdown requested');
-    try {
-      recordShutdown(config.patchHome, { via, caller });
-    } catch (err) {
-      logger.error({ err }, 'patch-daemon: could not record the shutdown reason');
-    }
-  };
-  process.on('uncaughtException', (err) => {
-    const e = err as NodeJS.ErrnoException;
-    if (e?.code === 'EPIPE' && e.syscall === 'write') return;
-    noteShutdown('uncaughtException', `crash: ${(err as Error)?.message ?? String(err)}`);
-  });
-  installCrashGuard(logger);
-  try {
-    const { reason, storm } = recordStart(config.patchHome, VERSION);
-    logger.info(
-      {
-        startKind: reason.kind,
-        version: VERSION,
-        pid: process.pid,
-        ppid: process.ppid,
-        previousExit: reason.previousExit,
-      },
-      `patch-daemon: start — ${reason.kind}`,
-    );
-    if (storm) {
-      logger.warn(
-        { ...storm, startKind: reason.kind },
-        `patch-daemon: restart storm — ${storm.count} starts in ${storm.windowMs / 1000}s`,
-      );
-    }
-  } catch (err) {
-    logger.error({ err }, 'patch-daemon: could not read or write the run record');
-  }
-
-  // 0. TCP /healthz — bound FIRST, before anything touches shared state. This
-  //    port is the single-instance lock: a second host (launchd respawning
-  //    while a survivor still runs) must die here with EADDRINUSE, not after it
-  //    has hydrated chats, dialled the server and unlinked the live control
-  //    socket — that ordering made every failed respawn interrupt the running
-  //    turns ("Turn interrupted by restart") roughly every 10s.
-  const tcp = createHttpServer((req, res) => {
-    if (req.method === 'GET' && req.url === '/healthz') {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      // spec/11 § Version reporting: an installed host reports its version,
-      // the commit it was built from and the instant it was built.
-      res.end(
-        JSON.stringify({
-          ok: true,
-          version: VERSION,
-          gitSha: GIT_SHA,
-          builtAt: BUILT_AT,
-          ...(BUILD_TARGET !== undefined ? { target: BUILD_TARGET } : {}),
-        }),
-      );
-      return;
-    }
-    res.writeHead(404);
-    res.end();
-  });
-  const healthzPort = config.healthzPort;
-  if (healthzPort !== null) {
-    await new Promise<void>((resolve_, reject) => {
-      tcp.once('error', reject);
-      tcp.listen(healthzPort, config.healthzHost, () => resolve_());
-    });
-    logger.info(
-      { host: config.healthzHost, port: healthzPort },
-      'patch-daemon healthz listening on TCP',
-    );
-  } else {
-    logger.info('patch-daemon healthz TCP listener off (local socket only)');
-  }
 
   // 1. Resolve OAuth — log loudly on miss, but don't fail the host process:
   //    /healthz still has to come up so compose/healthcheck reports a green
@@ -813,82 +560,8 @@ async function startHost(
     },
   );
 
-  // 3. Host registration: dial-in needs an EdDSA-JWT daemonKey. If absent,
-  //    run the QR pairing flow (spec/10-auth.md "Host registration") and
-  //    persist the surface-signed key to ~/.patch/daemon.key before connecting.
-  let daemonKey = readDaemonKey(config.patchHome);
-  if (daemonKey === undefined) {
-    logger.warn('patch-daemon: no daemon.key found — starting QR registration');
-    // `patch host start --pair <code>` (or PATCH_PAIR_NONCE) carries a nonce
-    // pre-issued by the linked web Settings "add-daemon QR" — await it directly.
-    const prePairedNonce = process.env['PATCH_PAIR_NONCE'];
-    const reg = await registerHost({
-      serverUrl: config.serverUrl,
-      patchHome: config.patchHome,
-      logger,
-      ...(prePairedNonce !== undefined && prePairedNonce.length > 0 ? { prePairedNonce } : {}),
-    });
-    writeDaemonKey(config.patchHome, reg.daemonKey);
-    daemonKey = reg.daemonKey;
-    logger.info({ hostId: reg.hostId }, 'patch-daemon: registered, daemon.key written');
-  }
-
-  // The daemon.key is an EdDSA-JWT whose `sub` is the account public key (the
-  // singleton accountId — server keys the account on the user public key). The
-  // device control plane (F2) verifies device surface JWTs against this same
-  // account key, since the device is paired under the same account. Read it
-  // from the JWT payload (no signature check needed — we only need the claimed
-  // subject; the device JWT itself IS signature-verified against it).
-  // spec/02 § Control IPC: the host is the only party that mints the local
-  // key. Generated fresh on every start and written beside the socket at
-  // ~/.patch/local.key (0600), so a key from a previous run stops working the
-  // moment the host it belonged to is gone.
-  const localKey = mintLocalKey(config.patchHome);
-  logger.info({ path: localKeyPath(config.patchHome) }, 'patch-daemon: local control key minted');
-
-  const daemonKeyClaims = ((): { sub: string; daemon_id: string } => {
-    const seg = daemonKey.split('.')[1];
-    if (seg === undefined) throw new Error('daemon.key: malformed JWT (no payload segment)');
-    const payload = JSON.parse(Buffer.from(seg, 'base64url').toString('utf8')) as {
-      sub?: unknown;
-      daemon_id?: unknown;
-    };
-    if (typeof payload.sub !== 'string' || payload.sub.length === 0) {
-      throw new Error('daemon.key: payload has no `sub` (account public key)');
-    }
-    // Every frame this host emits names the host it is about, so a host
-    // that cannot state its own id must not start — an unaddressed frame would
-    // be attributed to whichever host the surface guessed. NO FALLBACK.
-    if (typeof payload.daemon_id !== 'string' || payload.daemon_id.length === 0) {
-      throw new Error("daemon.key: payload has no `daemon_id` (this host's identity)");
-    }
-    return { sub: payload.sub, daemon_id: payload.daemon_id };
-  })();
-  /** This host's id. Stamped on every frame this host emits. */
-  const selfHostId = daemonKeyClaims.daemon_id;
-  // The service manager appends stdout/stderr to daemon.log for ever; cap it.
-  const daemonLog = join(config.patchHome, 'logs', 'daemon.log');
-  const rotateDaemonLog = (): void => {
-    try {
-      if (rotateLog(daemonLog)) logger.info({ path: daemonLog }, 'daemon.log rotated');
-    } catch (e) {
-      logger.error({ err: (e as Error).message }, 'daemon.log rotation failed');
-    }
-  };
-  rotateDaemonLog();
-  setInterval(rotateDaemonLog, 60 * 60_000).unref();
-  // Measurement only (spec/07 § A dropped call comes back): a stalled loop
-  // cannot answer a heartbeat, so a stall is logged, with how long it was, and
-  // counted for the control socket's /healthz. Past a second it is an error.
-  watchLoopLag({
-    thresholdMs: LOOP_LAG_LOG_MS,
-    onLag: (lagMs) => {
-      processLoopLag.record(lagMs);
-      if (lagMs > LOOP_LAG_ALERT_MS)
-        logger.error({ lagMs }, 'host event loop STALLED over a second');
-      else logger.warn({ lagMs }, 'host event loop stalled');
-    },
-  });
+  // 3. Host registration: dial-in needs an EdDSA-JWT daemonKey.
+  const { selfHostId, daemonKey, localKey } = await pairHost(config, logger);
   const codexAccounts = new CodexAccounts({
     root: join(config.patchHome, 'openai'),
     hostId: selfHostId,
@@ -7619,7 +7292,7 @@ async function startHost(
       { log: report },
     );
     logger.info({ ms: Date.now() - began }, 'patch-daemon: shutdown steps finished');
-    tcp.close();
+    boot.dispose();
   };
   // Wire the control-IPC POST /stop endpoint to graceful shutdown.
   const stop = (): void =>
