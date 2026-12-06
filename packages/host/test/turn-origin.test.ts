@@ -482,7 +482,7 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
       now: () => Date.now(),
       generateChatId: () => 'chat-2',
     });
-    reborn.hydrate();
+    reborn.startup.hydrate();
     await tick(200);
 
     // A turn cut off is not re-run behind anyone's back (spec/12 § Continue):

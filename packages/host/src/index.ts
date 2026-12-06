@@ -62,12 +62,9 @@ import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import pino from 'pino';
 import { installCrashGuard } from './crashGuard.js';
-import {
-  Daemon,
-  chatInputToSendOptions,
-  FolderNotFoundError,
-  type OAuthCheckResult,
-} from './chatRunner.js';
+import { Daemon, FolderNotFoundError } from './chatRunner.js';
+import { type OAuthCheckResult } from './hostOptions.js';
+import { chatInputToSendOptions } from './sendOptions.js';
 import { NoModelCatalogueError, ChatNotFoundError } from './chat/errors.js';
 import { AttachmentChatNotFoundError } from './chatAttachments.js';
 import { ChatMoveError } from './chatMove.js';
@@ -3505,7 +3502,7 @@ async function startHost(
         return;
       }
       if (event.type === 'host.reconciled') {
-        daemon.resumeAfterReconciliation();
+        daemon.startup.resumeAfterReconciliation();
         return;
       }
       if (event.type === 'patch.queue_pull.response') {
@@ -6320,7 +6317,7 @@ async function startHost(
   // Apply persisted harness config (Task 3; spec/14 § Agent behavior) before hydrate.
   applyHarnessConfig();
   void refreshMcpTools();
-  daemon.hydrate({ deferWorkUntilReconciled: true });
+  daemon.startup.hydrate({ deferWorkUntilReconciled: true });
   // spec/04 § Folders: the host owns the folder registry. Its list is the
   // registered project roots first, then folders seen in recent chats. It
   // publishes `folders.list` on connect (onAuthed, above) and `folders.updated`
@@ -7584,7 +7581,7 @@ async function startHost(
     // The live-chats list names only chats that still have work, so the next
     // start loads only those.
     try {
-      daemon.trimLiveChats();
+      daemon.startup.trimLiveChats();
     } catch (err) {
       logger.error({ err }, 'patch-daemon: live-chats list trim failed on shutdown');
     }

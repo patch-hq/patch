@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { SPECIAL_THREAD_IDS, type WireEvent } from '@patch/wire';
-import { Daemon, type HostOptions } from '../src/chatRunner.js';
+import { Daemon } from '../src/chatRunner.js';
+import { type HostOptions } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 

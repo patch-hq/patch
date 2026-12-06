@@ -6,7 +6,8 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import { Daemon, type HostOptions } from '../src/chatRunner.js';
+import { Daemon } from '../src/chatRunner.js';
+import { type HostOptions } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 

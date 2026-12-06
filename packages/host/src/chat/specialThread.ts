@@ -10,7 +10,7 @@ import {
   type ManagerFinishedResultEvent,
 } from '@patch/wire';
 import type { ChatLog } from '../chatLog.js';
-import type { SendInputOptions } from '../chatRunner.js';
+import type { SendInputOptions } from '../sendOptions.js';
 import { noteBlock } from '../notes.js';
 import { readTrack } from '../readTrack.js';
 import { ChatNotFoundError } from './errors.js';

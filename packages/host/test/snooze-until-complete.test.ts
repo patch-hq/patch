@@ -283,7 +283,7 @@ describe('Snooze until complete', () => {
     await first.daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     first.daemon.shutdown();
     const second = setup(backend, first.home);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     expect(second.daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     second.daemon.shutdown();
   });
@@ -301,7 +301,7 @@ describe('Snooze until complete', () => {
     await first.daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     first.daemon.shutdown();
     const second = setup(backend, first.home);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     expect(second.daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     second.daemon.stopWatch(id, rec.taskId);
     second.daemon.shutdown();
@@ -318,7 +318,7 @@ describe('Snooze until complete', () => {
 
     const second = gated();
     const b = setup(second.backend, a.home);
-    b.daemon.hydrate();
+    b.daemon.startup.hydrate();
     await sleep(40);
     expect(b.daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     expect(b.metaStore.read(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);

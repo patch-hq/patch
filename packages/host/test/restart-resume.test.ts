@@ -134,7 +134,7 @@ describe('resuming turns a host restart interrupted', () => {
       },
     };
     const second = hostOver(home, secondBackend, 'account-b');
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     await tick(50);
     // Nothing is sent until the user continues the interrupted turn.
     expect(seenResumeIds).toHaveLength(0);
@@ -193,7 +193,7 @@ describe('resuming turns a host restart interrupted', () => {
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     await tick();
 
     expect(g2.prompts).toEqual([]);
@@ -238,7 +238,7 @@ describe('resuming turns a host restart interrupted', () => {
 
       const g2 = gatedBackend();
       const second = hostOver(home, g2.backend);
-      second.daemon.hydrate();
+      second.daemon.startup.hydrate();
       await tick(40);
 
       expect(g2.prompts).toEqual([]);
@@ -291,7 +291,7 @@ describe('resuming turns a host restart interrupted', () => {
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     await tick();
 
     // This is a turn that never began — it goes out like any other queued
@@ -323,7 +323,7 @@ describe('resuming turns a host restart interrupted', () => {
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     await tick();
 
     const queued = second.events.filter((e) => e.type === 'host.queue_input');
@@ -358,12 +358,12 @@ describe('resuming turns a host restart interrupted', () => {
       },
     };
     const second = hostOver(home, slow);
-    second.daemon.hydrate({ deferWorkUntilReconciled: true });
+    second.daemon.startup.hydrate({ deferWorkUntilReconciled: true });
     void second.daemon.sendInput({ chatId, message: 'while waiting', localId: 'L5' });
     await tick();
     expect(second.daemon.chatLog.openTurns(chatId)).toHaveLength(1);
 
-    second.daemon.resumeAfterReconciliation();
+    second.daemon.startup.resumeAfterReconciliation();
     release();
     await tick();
 
@@ -389,7 +389,7 @@ describe('resuming turns a host restart interrupted', () => {
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     await tick();
     expect(g2.prompts).toEqual([]);
     expect(pendingOf(second.metaStore, chatId)).toEqual([]);
@@ -398,7 +398,7 @@ describe('resuming turns a host restart interrupted', () => {
     // Killed again before anyone pressed Continue: still interrupted.
     const g3 = gatedBackend();
     const third = hostOver(home, g3.backend);
-    third.daemon.hydrate();
+    third.daemon.startup.hydrate();
     await tick();
     expect(g3.prompts).toEqual([]);
     expect(lastFacts(third.events, chatId)).toMatchObject({ interrupted: true });
@@ -451,13 +451,13 @@ describe('resuming turns a host restart interrupted', () => {
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
-    second.daemon.hydrate({ deferWorkUntilReconciled: true });
+    second.daemon.startup.hydrate({ deferWorkUntilReconciled: true });
     await tick();
 
     // Startup inventory has not been reconciled yet: nothing restarts in the
     // window where the server may still retire a chat moved to another host.
     expect(g2.prompts).toEqual([]);
-    second.daemon.resumeAfterReconciliation();
+    second.daemon.startup.resumeAfterReconciliation();
     await tick();
 
     // Still owed, but the restart did not interrupt it. It remains parked until
@@ -505,7 +505,7 @@ describe('resuming turns a host restart interrupted', () => {
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     await tick();
 
     expect(g2.prompts).toEqual([]);
@@ -544,7 +544,7 @@ describe('resuming turns a host restart interrupted', () => {
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     await tick();
 
     expect(g2.prompts).toEqual(['go']);
@@ -565,7 +565,7 @@ describe('resuming turns a host restart interrupted', () => {
     // …and the host is killed here — no finally, no drain, nothing cleared.
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     await tick();
 
     // The turn that was mid-flight is NOT sent again, with a hidden reminder or
@@ -588,7 +588,7 @@ describe('resuming turns a host restart interrupted', () => {
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     await tick();
 
     expect(g2.prompts).toEqual([]);
@@ -634,7 +634,7 @@ describe('resuming turns a host restart interrupted', () => {
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     await tick(50);
 
     // The child is continued; the (idle) parent had nothing running.
@@ -666,7 +666,7 @@ describe('resuming turns a host restart interrupted', () => {
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     await tick();
 
     expect(g2.prompts).toEqual([]);
@@ -685,7 +685,7 @@ describe('resuming turns a host restart interrupted', () => {
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     // Nothing is owed, so start-up leaves the chat alone; opening it finds the cut-off turn.
     second.daemon.chatState.get(chatId);
     await tick();
@@ -703,7 +703,7 @@ describe('resuming turns a host restart interrupted', () => {
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     await tick();
 
     expect(g2.prompts).toEqual([]);
@@ -745,7 +745,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
     // Killed here — no answer was ever given.
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     await tick();
 
     // Nothing is sent, and nothing about the question reaches the agent as
@@ -800,7 +800,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     await tick();
     expect(g2.prompts).toEqual([]);
   });
@@ -886,7 +886,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
 
       const r2 = recordingBackend('sess-2');
       const second = hostWith(home, r2.backend);
-      second.daemon.hydrate();
+      second.daemon.startup.hydrate();
       await tick();
       await second.daemon.continueChat(chatId);
       await tick();
@@ -910,14 +910,14 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
 
       // Reboot 1 (no id yet): nothing is sent.
       const r2 = recordingBackend(null);
-      hostWith(home, r2.backend).daemon.hydrate();
+      hostWith(home, r2.backend).daemon.startup.hydrate();
       await tick();
       expect(r2.runs).toEqual([]);
 
       // Reboot 2: still interrupted; Continue now.
       const r3 = recordingBackend('sess-3');
       const third = hostWith(home, r3.backend);
-      third.daemon.hydrate();
+      third.daemon.startup.hydrate();
       await tick();
       expect(r3.runs).toEqual([]);
       await third.daemon.continueChat(chatId);
@@ -930,7 +930,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
 
       // Reboot 3, after the turn settled: a plain resume with nothing pending.
       const r4 = recordingBackend('sess-3');
-      hostWith(home, r4.backend).daemon.hydrate();
+      hostWith(home, r4.backend).daemon.startup.hydrate();
       await tick();
       expect(r4.runs).toEqual([]);
     });
@@ -951,7 +951,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       // 'real' kind: sess-old has no <id>.jsonl under the claude projects dir.
       const g2 = recordingBackend('sess-new');
       const second = hostWith(home, g2.backend, { sdkBackendKind: 'real' });
-      second.daemon.hydrate();
+      second.daemon.startup.hydrate();
       await tick();
       await second.daemon.continueChat(chatId);
       await tick();
@@ -986,7 +986,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       const second = hostWith(home, g2.backend, {
         knownModelIds: undefined,
       });
-      second.daemon.hydrate();
+      second.daemon.startup.hydrate();
       await tick();
       await second.daemon.continueChat(chatId);
       await tick();
@@ -1009,7 +1009,7 @@ describe('a restart says so in the chat', () => {
     await tick();
 
     const second = hostOver(home, createMockSdkBackend());
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     await tick(50);
 
     const lines = second.events.filter(
@@ -1030,7 +1030,7 @@ describe('a restart says so in the chat', () => {
     await tick();
 
     const second = hostOver(home, createMockSdkBackend());
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     await tick(50);
     await second.daemon.continueChat(chatId);
     await tick(50);

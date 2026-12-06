@@ -52,7 +52,7 @@ describe('hydrate with an unreadable meta.json', () => {
 
     const logs: Array<Record<string, unknown>> = [];
     const second = hostAt(home, logs);
-    expect(() => second.hydrate()).not.toThrow();
+    expect(() => second.startup.hydrate()).not.toThrow();
 
     expect(second.chatState.get(good)).toBeDefined();
     expect(second.chatState.get(broken)).toBeUndefined();

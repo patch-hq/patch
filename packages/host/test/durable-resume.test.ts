@@ -114,11 +114,11 @@ async function interruptedChat(
   beforeSecondHost?.(cfg, chatId);
   const second = host(home, secondBackend, cfg, secondEvents, logger);
   if (inWindow) {
-    second.daemon.hydrate({ deferWorkUntilReconciled: true });
+    second.daemon.startup.hydrate({ deferWorkUntilReconciled: true });
     await inWindow(second.daemon, chatId, seen);
-    second.daemon.resumeAfterReconciliation();
+    second.daemon.startup.resumeAfterReconciliation();
   } else {
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
   }
   await tick(60);
   return { seen, dir, chatId, cfg, secondEvents };
@@ -169,7 +169,7 @@ async function finishedTurnLeftover(
     },
     cfg,
   );
-  second.daemon.hydrate();
+  second.daemon.startup.hydrate();
   await tick(60);
   return { seen, dir, chatId, second };
 }
@@ -228,7 +228,7 @@ describe('resuming a turn that outlived the host', () => {
         },
         cfg,
       );
-      second.daemon.hydrate();
+      second.daemon.startup.hydrate();
       await tick(60);
 
       expect(seen).toHaveLength(0);
@@ -328,7 +328,7 @@ describe('resuming a turn that outlived the host', () => {
       },
       cfg,
     );
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     await tick(60);
     expect(seen).toHaveLength(1);
     expect(seen[0]?.prompt).toBe('job prompt');
@@ -415,7 +415,7 @@ describe('resuming a turn that outlived the host', () => {
     };
     const dir = leaveTurn(cfg, 'ghost-chat', 'L9', 'exited');
     const backend: SdkBackend = { async *run() {} };
-    host(home, backend, cfg).daemon.hydrate();
+    host(home, backend, cfg).daemon.startup.hydrate();
     await tick(30);
     expect(existsSync(dir)).toBe(false);
   });
@@ -540,7 +540,7 @@ describe('a reattached Codex turn', () => {
       cfg,
       secondEvents,
     );
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     await tick(80);
     expect(said(secondEvents)).toEqual(['second']);
     const log = readFileSync(join(home, 'chats', chatId, 'events.jsonl'), 'utf8');

@@ -49,7 +49,8 @@ import type {
   WireEvent,
 } from '@patch/wire';
 import { processLoopLag } from '@patch/wire/loop-lag';
-import { FolderNotFoundError, type Daemon, type SpawnChatOptions } from './chatRunner.js';
+import { FolderNotFoundError, type Daemon } from './chatRunner.js';
+import { type SpawnChatOptions } from './sendOptions.js';
 import { ChatNotFoundError, NoModelCatalogueError } from './chat/errors.js';
 import { ChatStateMap } from './chatState.js';
 import {

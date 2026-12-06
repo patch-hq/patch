@@ -15,7 +15,7 @@ import {
   GOAL_EVAL_MODEL,
 } from '../src/goalEval.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
-import type { OAuthCheckResult } from '../src/chatRunner.js';
+import type { OAuthCheckResult } from '../src/hostOptions.js';
 
 const silent = pino({ level: 'silent' });
 

@@ -108,7 +108,7 @@ describe('a park carried across a restart', () => {
     const resetsAt = Date.now() + 3_600_000;
     const { home, chatId, p } = await parkThenRestart(resetsAt);
     const second = host(home, p);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     // What the host says of the chat when it announces it to the server.
     (second.daemon as unknown as { emitState(id: string): void }).emitState(chatId);
     expect(second.owed(chatId)).toMatchObject({
@@ -124,7 +124,7 @@ describe('a park carried across a restart', () => {
     const { home, chatId, p } = await parkThenRestart(Date.now() + 3_600_000);
     p.limited = false;
     const second = host(home, p, { outOfCredit: () => false });
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     // Nothing runs on its own before the accounts are known.
     await new Promise((r) => setTimeout(r, 100));
     expect(p.ran).toEqual([]);
@@ -143,7 +143,7 @@ describe('a park carried across a restart', () => {
     await new Promise((r) => setTimeout(r, 300));
     p.limited = false;
     const second = host(home, p, { outOfCredit: () => true });
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     expect(second.daemon.parks.releaseRestored().released).toEqual([chatId]);
     await until(() => p.ran.length > 0);
     expect(p.ran).toEqual(['the owed turn']);
@@ -155,7 +155,7 @@ describe('a park carried across a restart', () => {
     const { home, chatId, p } = await parkThenRestart(resetsAt);
     p.limited = false;
     const second = host(home, p, { outOfCredit: () => true });
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     expect(second.daemon.parks.releaseRestored()).toEqual({ released: [], armed: [chatId] });
     // The re-armed reset is what the chat says it resumes at.
     expect(second.owed(chatId)?.resumeAt).toBe(resetsAt);
@@ -169,7 +169,7 @@ describe('a park carried across a restart', () => {
   it('a park waiting for the user is left for the user', async () => {
     const { home, p } = await parkThenRestart(Date.now() + 3_600_000, 'switch_provider');
     const second = host(home, p, { outOfCredit: () => false, behaviour: 'other_account' });
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     // Recorded as waiting for a provider switch when it parked: a restart and a
     // changed setting do not make it run on its own.
     expect(second.daemon.parks.releaseRestored()).toEqual({ released: [], armed: [] });

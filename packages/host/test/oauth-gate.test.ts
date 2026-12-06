@@ -12,7 +12,8 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { CLAUDE_BACKEND_ID, type WireEvent } from '@patch/wire';
 import type { LoadClaudeOAuthOptions } from '@patch/auth';
-import { Daemon, type OAuthCheckResult } from '../src/chatRunner.js';
+import { Daemon } from '../src/chatRunner.js';
+import { type OAuthCheckResult } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
 

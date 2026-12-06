@@ -220,7 +220,7 @@ describe('TC3 [test-runner] special-thread first turn after a host RESTART (real
       now: () => Date.now(),
     });
     // RESTART path: hydrate marks thread_manager as hydrated-from-disk.
-    daemon.hydrate();
+    daemon.startup.hydrate();
     ensureSpecialThreads({
       patchHome: cwd,
       metaStore,

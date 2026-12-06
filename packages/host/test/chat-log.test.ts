@@ -650,7 +650,7 @@ describe('Host → history log', () => {
     // A surface redelivers L-first after the restart: re-acked, not re-run.
     {
       const { daemon, sdk, events } = makeHost(home);
-      daemon.hydrate();
+      daemon.startup.hydrate();
       await daemon.sendInput({ chatId: 'ids', message: 'first', localId: 'L-first' });
       expect(sdk.lastOptions()).toBeUndefined();
       expect(events.filter((e) => e.type === 'chat.input_ack')).toHaveLength(1);
@@ -672,7 +672,7 @@ describe('Host → history log', () => {
         lastOptions: () => undefined,
       };
       const { daemon } = makeHost(home, heldOpen);
-      daemon.hydrate();
+      daemon.startup.hydrate();
       void daemon.sendInput({ chatId: 'ids', message: 'second', localId: 'L-second' });
       await new Promise((r) => setTimeout(r, 20));
       daemon.shutdown();
@@ -686,7 +686,7 @@ describe('Host → history log', () => {
       const { daemon, sdk } = makeHost(home);
       // chatState is empty until hydrate; the log already knows L-second.
       sdk.enqueue([{ type: 'assistant', content: 'two again', sessionId: 'S' }]);
-      daemon.hydrate();
+      daemon.startup.hydrate();
       await new Promise((r) => setTimeout(r, 30));
       // The cut-off turn is not re-sent (spec/12 § Continue); Continue is an
       // ordinary visible message under a new id.
@@ -804,7 +804,7 @@ describe('Host → history log', () => {
     const path = join(home, 'chats', 'torn', 'events.jsonl');
     fs.appendFileSync(path, '{"v":1,"seq":9,"at":1,"bra');
     const { daemon, events } = makeHost(home);
-    daemon.hydrate();
+    daemon.startup.hydrate();
     // The chat owes nothing, so start-up leaves it; opening it repairs the log.
     daemon.chatState.get('torn');
     const note = events.find((e) => e.type === 'chat.message') as {

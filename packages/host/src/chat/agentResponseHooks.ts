@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isReservedSpecialThread, type HookAgentResponseOutcomeEvent } from '@patch/wire';
-import type { SendInputOptions } from '../chatRunner.js';
+import type { SendInputOptions } from '../sendOptions.js';
 import type { HookAdviceNote } from '../chatState.js';
 import { noteBlock } from '../notes.js';
 import type { ChatHostCore } from './hostCore.js';

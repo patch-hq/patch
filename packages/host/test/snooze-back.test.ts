@@ -154,7 +154,7 @@ describe('snooze records and outcome', () => {
     // Down past the wake time, then back.
     const clock = { t: T0 + 10_000 };
     const second = setup(finishing, first.home, clock);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     expect(second.daemon.chatState.get(id)?.snoozedUntil).toBeNull();
     expect(last(second.daemon, id)).toMatchObject({
       setId: expect.any(String),

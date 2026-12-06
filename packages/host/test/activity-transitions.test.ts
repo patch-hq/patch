@@ -177,7 +177,7 @@ describe('C1 resume with invalid claudeSessionId → errored (spec/04 Resume)', 
       logger: silent,
       now: () => 1_700_000_000_000,
     });
-    daemon.hydrate();
+    daemon.startup.hydrate();
     await daemon.sendInput({ chatId: 'stale-session', message: 'hi', localId: 'L1' });
 
     const errEv = events.find((e) => e.type === 'chat.error');

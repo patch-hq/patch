@@ -8,13 +8,10 @@ import { dirname, join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { DEFAULT_AUTO_JOBS, SPECIAL_THREAD_IDS } from '@patch/wire';
-import {
-  Daemon,
-  OUT_OF_BAND_SEQ,
-  makePreviewSnippet,
-  chatInputToSendOptions,
-  type HostOptions,
-} from '../src/chatRunner.js';
+import { Daemon, OUT_OF_BAND_SEQ } from '../src/chatRunner.js';
+import { makePreviewSnippet } from '../src/chat/prompt.js';
+import { type HostOptions } from '../src/hostOptions.js';
+import { chatInputToSendOptions } from '../src/sendOptions.js';
 import { attachmentFileName } from '../src/chatAttachments.js';
 import { createMetaStore, type MetaStore } from '../src/meta.js';
 import { createMockSdkBackend, TurnFailedError, type SdkBackend } from '../src/sdkBackend.js';
@@ -683,7 +680,7 @@ describe('Host ChatRunner', () => {
       createdAt: 1,
       updatedAt: 2,
     });
-    daemon.hydrate();
+    daemon.startup.hydrate();
     const s = daemon.chatState.get('old-chat');
     expect(s).toBeDefined();
     expect(s?.activity).toBe('idle');
@@ -820,7 +817,7 @@ describe('Host ChatRunner', () => {
       now: () => 1_700_000_000_000,
       generateChatId: () => 'unused',
     });
-    daemon.hydrate();
+    daemon.startup.hydrate();
     // The first user message was recovered and persisted as the preview.
     expect(daemon.chatState.get(chatId)?.preview).toBe('port the legacy importer');
     expect(metaStore.read(chatId)?.preview).toBe('port the legacy importer');
@@ -848,7 +845,7 @@ describe('Host ChatRunner', () => {
       createdAt: 1,
       updatedAt: 2,
     });
-    daemon.hydrate();
+    daemon.startup.hydrate();
 
     await daemon.sendInput({ chatId: 'no-session', message: 'hi', localId: 'L1' });
 
@@ -878,7 +875,7 @@ describe('Host ChatRunner', () => {
       createdAt: 1,
       updatedAt: 2,
     });
-    daemon.hydrate();
+    daemon.startup.hydrate();
 
     await daemon.sendInput({ chatId: 'orphan-chat', message: 'hi', localId: 'L1' });
 
@@ -917,7 +914,7 @@ describe('Host ChatRunner', () => {
       createdAt: 1,
       updatedAt: 2,
     });
-    daemon.hydrate();
+    daemon.startup.hydrate();
 
     await daemon.sendInput({ chatId: 'thread_manager', message: 'hi', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
@@ -987,7 +984,7 @@ describe('Host ChatRunner', () => {
       createdAt: 1,
       updatedAt: 2,
     });
-    daemon.hydrate();
+    daemon.startup.hydrate();
 
     await daemon.sendInput({
       chatId: 'thread_speakers',
@@ -1045,7 +1042,7 @@ describe('Host ChatRunner', () => {
       createdAt: 1,
       updatedAt: 2,
     });
-    daemon.hydrate();
+    daemon.startup.hydrate();
 
     await daemon.sendInput({ chatId: 'resumable-chat', message: 'continue', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
@@ -1097,7 +1094,7 @@ describe('Host ChatRunner', () => {
       ownFile,
       JSON.stringify({ type: 'user', message: { role: 'user', content: 'hi' } }) + '\n',
     );
-    daemon.hydrate();
+    daemon.startup.hydrate();
 
     await daemon.sendInput({ chatId: 'mirror-chat', message: 'continue', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
@@ -1117,7 +1114,7 @@ describe('Host ChatRunner', () => {
       createdAt: 1,
       updatedAt: 2,
     });
-    daemon.hydrate();
+    daemon.startup.hydrate();
 
     await daemon.sendInput({ chatId: 'gone-folder', message: 'hi', localId: 'L1' });
 
@@ -1146,7 +1143,7 @@ describe('Host ChatRunner', () => {
       createdAt: 1,
       updatedAt: 2,
     });
-    daemon.hydrate();
+    daemon.startup.hydrate();
     daemon.chatState.get('arch-gone');
 
     const meta = metaStore.read('arch-gone');
@@ -1169,7 +1166,7 @@ describe('Host ChatRunner', () => {
       createdAt: 1,
       updatedAt: 2,
     });
-    daemon.hydrate();
+    daemon.startup.hydrate();
     // Not loaded at start (nothing owed); opening it reconciles the folder.
     expect(daemon.chatState.loaded('act-gone')).toBeUndefined();
     daemon.chatState.get('act-gone');
@@ -1196,7 +1193,7 @@ describe('Host ChatRunner', () => {
       createdAt: 1,
       updatedAt: 2,
     });
-    daemon.hydrate();
+    daemon.startup.hydrate();
     daemon.chatState.get('back');
     expect(metaStore.read('back')?.folderMissing ?? false).toBe(false);
   });
@@ -1212,7 +1209,7 @@ describe('Host ChatRunner', () => {
       createdAt: 1,
       updatedAt: 2,
     });
-    daemon.hydrate();
+    daemon.startup.hydrate();
     // First control-path error takes the hydrated nextSeq, NOT a colliding 0.
     const a = daemon.allocErrorSeq('known-chat');
     const b = daemon.allocErrorSeq('known-chat');
@@ -1232,7 +1229,7 @@ describe('Host ChatRunner', () => {
     });
     // Rewind the mirror, as a crash before shutdown would have left it.
     metaStore.write({ ...metaStore.read('known-chat')!, nextSeq: 5 });
-    next.hydrate();
+    next.startup.hydrate();
     expect(next.allocErrorSeq('known-chat')).toBe(7);
     next.shutdown();
   });
@@ -1866,7 +1863,7 @@ describe('Host ChatRunner', () => {
         createdAt: 1,
         updatedAt: 2,
       });
-      expect(() => daemon.hydrate()).not.toThrow();
+      expect(() => daemon.startup.hydrate()).not.toThrow();
       expect(daemon.chatState.get('gone-on-hydrate')).toBeDefined();
     });
   });
@@ -2272,7 +2269,7 @@ describe('Host ChatRunner', () => {
         createdAt: 1,
         updatedAt: 2,
       });
-      daemon.hydrate();
+      daemon.startup.hydrate();
       const list = daemon.listWithFilter();
       // The chat with a real pinnedAt (5000 > 0) ranks ahead of the ones whose
       // pinnedAt fell back to 0 via `?? 0`.
@@ -2339,7 +2336,7 @@ describe('Host ChatRunner', () => {
         createdAt: 1,
         updatedAt: 2,
       });
-      daemon.hydrate();
+      daemon.startup.hydrate();
 
       const { removed } = daemon.cleanStaleChats();
       expect(removed).toEqual(['lost-clean']);
@@ -2373,7 +2370,7 @@ describe('Host ChatRunner', () => {
         createdAt: 1,
         updatedAt: 2,
       });
-      daemon.hydrate();
+      daemon.startup.hydrate();
       sdk.enqueue([{ type: 'assistant', content: 'working' }]);
       const p = daemon.sendInput({ chatId: 'running-lost', message: 'go', localId: 'L1' });
       await new Promise((r) => setTimeout(r, 20));
@@ -3369,7 +3366,7 @@ describe('Host ChatRunner', () => {
         logger: silent,
         now: () => 1_700_000_000_000,
       });
-      restarted.hydrate();
+      restarted.startup.hydrate();
       const replayed = readBack(restarted, chatId);
       expect(msgs(replayed)).toEqual(before);
       restarted.shutdown();
@@ -3478,7 +3475,7 @@ describe('Host ChatRunner', () => {
         now: () => 1_700_000_000_000,
         generateChatId: () => 'unused',
       });
-      daemon.hydrate();
+      daemon.startup.hydrate();
       expect(daemon.chatState.get(chatId)?.preview).toBe('the real preview text');
     });
   });
@@ -3748,7 +3745,7 @@ describe('Host ChatRunner', () => {
         createdAt: 1,
         updatedAt: 2,
       });
-      daemon.hydrate();
+      daemon.startup.hydrate();
       sdk.enqueue([{ type: 'assistant', content: 'hi', sessionId: 's1' }]);
       await daemon.sendInput({ chatId: 'thread_manager', message: 'go', localId: 'L1' });
       await new Promise((r) => setTimeout(r, 30));

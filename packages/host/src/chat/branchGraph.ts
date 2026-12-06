@@ -12,7 +12,8 @@ import {
 } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 import type { ChatLog } from '../chatLog.js';
-import type { HostOptions, SendInputOptions } from '../chatRunner.js';
+import type { HostOptions } from '../hostOptions.js';
+import type { SendInputOptions } from '../sendOptions.js';
 import type { ForkRun } from './turnRequest.js';
 import type { ChatMeta } from '../meta.js';
 import { noteBlock } from '../notes.js';
