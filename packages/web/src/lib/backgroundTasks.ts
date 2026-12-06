@@ -51,17 +51,3 @@ export function watchTailCommand(outputFile: string): string {
 function shellQuote(path: string): string {
   return `'${path.replace(/'/g, `'\\''`)}'`;
 }
-
-/**
- * A running task's elapsed time as a short clock string — `12s`, `3m 04s`,
- * `1h 02m`. Ticks locally off `startedAt`; no poll needed for this alone.
- */
-export function formatElapsed(startedAt: number, now: number): string {
-  const totalSeconds = Math.max(0, Math.floor((now - startedAt) / 1000));
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  if (hours > 0) return `${hours}h ${String(minutes).padStart(2, '0')}m`;
-  if (minutes > 0) return `${minutes}m ${String(seconds).padStart(2, '0')}s`;
-  return `${seconds}s`;
-}

@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { compactModelLabel } from '@patch/wire';
 import { api } from '../api/rest.js';
 import type { DelegateUpdateInfo } from '../stores/chatStore.js';
-import { formatElapsed } from '../lib/backgroundTasks.js';
+import { formatElapsed } from '../lib/elapsed.js';
 import { ChevronDown, Square, Pause, Play, Bot, MessageSquareShare } from 'lucide-react';
 import { useDelegates } from '../lib/delegates.js';
 

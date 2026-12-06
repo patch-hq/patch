@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { Check, CircleAlert } from 'lucide-react';
 import { getActiveWs } from '../api/ws.js';
-import { formatElapsed } from '../lib/backgroundTasks.js';
+import { formatElapsed } from '../lib/elapsed.js';
 import { CloseIcon } from './icons.js';
 
 // Not a <button>: it sits inside the row's own summary button.

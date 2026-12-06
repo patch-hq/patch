@@ -1,11 +1,5 @@
-import {
-  isEditToolCall as isEditToolCallWire,
-  isGroupableToolCall,
-  todoCardItems,
-} from '@patch/wire';
-import { parseAskHuman, sendToCall } from '@patch/wire';
+import { isEditToolCall as isEditToolCallWire, isGroupableToolCall } from '@patch/wire';
 import type { ChatEventEntry } from '../../../stores/chatStore.js';
-import { toolLabel } from '../../../lib/toolsCatalog.js';
 
 /** Tools whose successful reply is an instruction to the model, not information. */
 export function isFileWriteTool(tool: string | undefined): boolean {
@@ -27,24 +21,4 @@ export function isGroupableToolEntry(entry: ChatEventEntry): boolean {
   if (entry.kind === 'tool_result') return true;
   if (entry.kind !== 'tool_call') return false;
   return isGroupableToolCall(entry.tool, entry.toolArgs);
-}
-
-/**
- * A call whose own row is the thing shown — a `view_file`, a notification, a
- * plan card — however the stream spelled the tool's name. Its result is drawn
- * inside that row, never as a second one.
- */
-export function isViewFileCall(entry: ChatEventEntry): boolean {
-  return (
-    entry.kind === 'tool_call' &&
-    !!entry.tool &&
-    (toolLabel(entry.tool) === 'view_file' ||
-      toolLabel(entry.tool) === 'link_file' ||
-      toolLabel(entry.tool) === 'patch_notify' ||
-      toolLabel(entry.tool) === 'patch_agent' ||
-      toolLabel(entry.tool) === 'patch_delegate' ||
-      sendToCall(entry.tool, entry.toolArgs) !== null ||
-      (toolLabel(entry.tool) === 'patch_ask_human' && parseAskHuman(entry.toolArgs) !== null) ||
-      (entry.tool === 'TodoWrite' && todoCardItems(entry.toolArgs) !== null))
-  );
 }

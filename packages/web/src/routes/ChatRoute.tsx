@@ -106,7 +106,8 @@ import {
 import { ToolCall } from '../chat/timeline/tools/ToolCall.js';
 import { ToolGroup } from '../chat/timeline/tools/ToolGroup.js';
 import { BlobChatIdContext } from '../chat/timeline/tools/blobs.js';
-import { isGroupableToolEntry, isViewFileCall } from '../chat/timeline/tools/toolKinds.js';
+import { isGroupableToolEntry } from '../chat/timeline/tools/toolKinds.js';
+import { toolOwnsRow } from '../chat/timeline/tools/toolRenderers.js';
 import { pairedResult, resultIndexFor } from '../chat/timeline/tools/toolResult.js';
 import { TrackNav, buildTrackNav, placeTrackNav } from '../chat/timeline/trackNav.js';
 import { AgentRunningBar } from '../components/AgentRunningBar.js';
@@ -2162,7 +2163,7 @@ export function ChatRoute({
     const usedByViewFile = new Set<number>();
     for (let k = from; k < to; k++) {
       const call = timeline[k];
-      if (!call || paging.hidden.has(k) || !isViewFileCall(call)) continue;
+      if (!call || paging.hidden.has(k) || !toolOwnsRow(call)) continue;
       const j = resultIndexFor(timeline, call, k, to);
       if (j === -1) continue;
       const found = timeline[j];

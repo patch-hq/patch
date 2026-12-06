@@ -9,12 +9,7 @@
 // longer imported by this package at all).
 
 import { describe, it, expect } from 'vitest';
-import {
-  formatElapsed,
-  runningWatchTasks,
-  sortWatchTasks,
-  watchTailCommand,
-} from '../lib/backgroundTasks.js';
+import { runningWatchTasks, sortWatchTasks, watchTailCommand } from '../lib/backgroundTasks.js';
 import type { WatchTaskRow } from '@patch/wire';
 
 function task(over: Partial<WatchTaskRow> = {}): WatchTaskRow {
@@ -71,23 +66,5 @@ describe('watchTailCommand', () => {
   it('quotes a path containing a single quote safely for the shell', () => {
     const cmd = watchTailCommand("/tmp/it's/watch/t1.output");
     expect(cmd).toBe(`tail -n 200 -f '/tmp/it'\\''s/watch/t1.output'`);
-  });
-});
-
-describe('formatElapsed', () => {
-  it('renders seconds under a minute', () => {
-    expect(formatElapsed(0, 45_000)).toBe('45s');
-  });
-
-  it('renders minutes and seconds under an hour', () => {
-    expect(formatElapsed(0, 3 * 60_000 + 4_000)).toBe('3m 04s');
-  });
-
-  it('renders hours and minutes past an hour', () => {
-    expect(formatElapsed(0, 60 * 60_000 + 2 * 60_000)).toBe('1h 02m');
-  });
-
-  it('never goes negative — a clock skew reads as 0s, not a negative number', () => {
-    expect(formatElapsed(10_000, 0)).toBe('0s');
   });
 });

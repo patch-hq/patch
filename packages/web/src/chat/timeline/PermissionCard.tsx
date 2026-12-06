@@ -3,7 +3,12 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { useChatStore } from '../../stores/chatStore.js';
 import { getActiveWs } from '../../api/ws.js';
 import type { ChatEventEntry } from '../../stores/chatStore.js';
-import { EMPTY_TIMELINE, PendingApprovalCountContext } from './timelineShared.js';
+import { rendererFor } from './tools/toolRenderers.js';
+import {
+  EMPTY_TIMELINE,
+  PendingApprovalCountContext,
+  matchesPermission,
+} from './timelineShared.js';
 
 /** The shell command a Bash-style permission request is asking to run. */
 function permissionCommand(args: unknown): string | undefined {
@@ -21,13 +26,9 @@ export function approvedRunState(
   timeline: readonly ChatEventEntry[],
   perm: ChatEventEntry,
 ): 'running' | 'done' | 'failed' | null {
-  const args = JSON.stringify(perm.toolArgs);
+  const permission = { tool: perm.tool, args: perm.toolArgs };
   const call = timeline.find(
-    (e) =>
-      e.kind === 'tool_call' &&
-      e.seq > perm.seq &&
-      e.tool === perm.tool &&
-      JSON.stringify(e.toolArgs) === args,
+    (e) => e.kind === 'tool_call' && e.seq > perm.seq && matchesPermission(e, permission),
   );
   if (!call) return null;
   const result = timeline.find((e) => e.kind === 'tool_result' && e.callId === call.callId);
@@ -59,7 +60,8 @@ export function PermissionCard({
   // for a safety check (e.g. a delete) that a session-wide allow rule does not
   // silence. "Allow all <tool>" would promise something it cannot deliver.
   // Computer use is stored for the host, not the session, so it stays.
-  const offerSessionAllow = entry.tool === 'Computer use' || permissionMode !== 'bypassPermissions';
+  const storedForHost = rendererFor(entry.tool)?.allowStoredForHost === true;
+  const offerSessionAllow = storedForHost || permissionMode !== 'bypassPermissions';
   function approveAndResumeBypass(requestId: string): void {
     onPermission(requestId, true);
     getActiveWs()?.send({ type: 'chat.settings', chatId, permissionMode: 'bypassPermissions' });
@@ -195,7 +197,7 @@ export function PermissionCard({
             >
               {/* 'Computer use' is COMPUTER_USE_TOOL in the daemon's chatRunner.ts: its
                 third option is stored for the host, not the session. */}
-              {entry.tool === 'Computer use'
+              {storedForHost
                 ? 'Always allow'
                 : `Yes, allow all ${entry.tool ?? 'tools'} during this session`}{' '}
               <span className="kbd-hint">s</span>

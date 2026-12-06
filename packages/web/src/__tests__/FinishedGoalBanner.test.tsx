@@ -36,7 +36,7 @@ describe('FinishedGoalBanner', () => {
     expect(screen.queryByTestId('finished-goal-detail')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('finished-goal-pill'));
     expect(screen.getByTestId('finished-goal-detail')).toHaveTextContent(
-      '9m · 3 checks · 8.2k tokens. All checks pass',
+      '9m 00s · 3 checks · 8.2k tokens. All checks pass',
     );
   });
 
