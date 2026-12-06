@@ -1,24 +1,11 @@
-import {
-  statedEndOf,
-  turnKey,
-  type QueuedTurn,
-  type StopActor,
-  type TurnControl,
-} from '../turnControl.js';
-import type { BrowserService } from '../browserService.js';
-import { ChatNotFoundError } from './errors.js';
-import type { BranchGraph } from './branchGraph.js';
-import type { ChatHostCore } from './hostCore.js';
-import type { ForkRun, TurnRequest } from './turnRequest.js';
+import { statedEndOf, turnKey, type QueuedTurn, type StopActor } from '../turnControl.js';
+import type { ChatPart } from './context.js';
+import type { ForkRun } from './turnRequest.js';
 import { SIDE_TRACK_POLICY, type TurnRun } from './turnRun.js';
 
-export interface SideTurnsHost extends ChatHostCore {
-  readonly turnControl: TurnControl<TurnRun>;
-  readonly branches: Pick<BranchGraph, 'graph' | 'consumeSendBacks' | 'generateName'>;
-  readonly browser: Pick<BrowserService, 'closeForChat'>;
-  runTurn(req: TurnRequest): Promise<boolean>;
-  stopChat(chatId: string, by: StopActor): Promise<void>;
-}
+export type SideTurnsHost = ChatPart<
+  'turnControl' | 'branches' | 'browser' | 'runQuery' | 'stopChat'
+>;
 
 /**
  * A side branch never becomes the chat's active track (spec/04 § Branching): it takes turns on its
@@ -41,7 +28,7 @@ export class SideTurns {
   }): Promise<void> {
     const { host } = this;
     const { chatId, branchId, message, localId, fork } = req;
-    if (!host.chatState.get(chatId)) throw new ChatNotFoundError(chatId);
+    host.chatState.require(chatId);
     if (!host.branches.graph(chatId).branches.some((b) => b.branchId === branchId)) {
       throw new Error(`sendToBranch: chat ${chatId} has no branch ${branchId}`);
     }
@@ -111,7 +98,7 @@ export class SideTurns {
   private async run(chatId: string, branchId: string, turn: QueuedTurn): Promise<void> {
     const { host } = this;
     const reminder = host.branches.consumeSendBacks(chatId, branchId);
-    await host.runTurn({
+    await host.runQuery({
       chatId,
       message: reminder + turn.message,
       localId: turn.localId,

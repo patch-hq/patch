@@ -6,20 +6,15 @@ import {
   type ChatBranchesEvent,
   type ChatErrorEvent,
   type ChatMessageEvent,
-  type HarnessId,
   type NativeRef,
-  type ProviderCapability,
 } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
-import type { ChatLog } from '../chatLog.js';
-import type { TurnControl } from '../turnControl.js';
-import type { HostOptions } from '../hostOptions.js';
 import type { SendInputOptions } from '../sendOptions.js';
 import type { ForkRun } from './turnRequest.js';
 import type { ChatMeta } from '../meta.js';
 import { noteBlock } from '../notes.js';
 import { ChatNotFoundError } from './errors.js';
-import type { ChatHostCore } from './hostCore.js';
+import type { ChatPart } from './context.js';
 
 type PersistedBranch = NonNullable<ChatMeta['branches']>[number];
 
@@ -30,25 +25,16 @@ interface SendBack {
   at: number;
 }
 
-export interface BranchGraphHost extends ChatHostCore {
-  readonly chatLog: ChatLog;
-  generateTitle(): HostOptions['generateTitle'];
-  /** The send-back summariser, when the host has one and the auto job is on. */
-  summarizeSendBack(): HostOptions['summarizeBranchSendBack'];
-  harnessOf(chatId: string): HarnessId;
-  /** True, after saying so to every surface, when the chat's provider lacks the capability. */
-  refuseUnlessCapable(chatId: string, capability: ProviderCapability): boolean;
-  sendInput(req: SendInputOptions): Promise<unknown>;
-  sendToBranch(req: {
-    chatId: string;
-    branchId: string;
-    message: string;
-    localId: string;
-    fork?: ForkRun;
-  }): Promise<void>;
-  turnRunning(chatId: string): boolean;
-  readonly turnControl: Pick<TurnControl, 'isRunning'>;
-}
+export type BranchGraphHost = ChatPart<
+  | 'chatLog'
+  | 'turnControl'
+  | 'sideTurns'
+  | 'autoJobs'
+  | 'harnessOf'
+  | 'refuseUnlessCapable'
+  | 'sendInput',
+  'generateTitle' | 'summarizeBranchSendBack'
+>;
 
 /**
  * A chat is a graph of tracks, not a line (spec/04 § Branching). The graph
@@ -171,7 +157,7 @@ export class BranchGraph {
     forkPoint?: ForkRun;
   }): Promise<void> {
     const { chatId } = req;
-    if (!this.host.chatState.get(chatId)) throw new ChatNotFoundError(chatId);
+    this.host.chatState.require(chatId);
     if (this.host.refuseUnlessCapable(chatId, 'editAtMessage')) return;
     if (req.message.trim().length === 0 && (req.attachments ?? []).length === 0) {
       return this.refuse(
@@ -230,7 +216,7 @@ export class BranchGraph {
     forkPoint?: ForkRun;
   }): Promise<void> {
     const { chatId } = req;
-    if (!this.host.chatState.get(chatId)) throw new ChatNotFoundError(chatId);
+    this.host.chatState.require(chatId);
     if (this.host.refuseUnlessCapable(chatId, 'branchAtTurn')) return;
     const graph = this.graph(chatId);
     const fromBranchId = req.branchId ?? graph.activeBranchId;
@@ -255,7 +241,7 @@ export class BranchGraph {
       sideThread: true,
     });
     this.emit(chatId);
-    await this.host.sendToBranch({
+    await this.host.sideTurns.send({
       chatId,
       branchId,
       message: req.message,
@@ -266,8 +252,7 @@ export class BranchGraph {
 
   /** Make `branchId` the active track: `activeBranchId` and `sessionId` follow it, and surfaces re-replay. */
   async switchTo(chatId: string, branchId: string): Promise<void> {
-    const state = this.host.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
+    const state = this.host.chatState.require(chatId);
     const graph = this.graph(chatId);
     const target = graph.branches.find((b) => b.branchId === branchId);
     if (!target)
@@ -281,7 +266,7 @@ export class BranchGraph {
     }
     if (graph.activeBranchId === branchId) return;
     // A running turn belongs to the current track and would land on the wrong branch.
-    if (this.host.turnRunning(chatId)) {
+    if (this.host.turnControl.isRunning(chatId)) {
       return this.refuse(
         chatId,
         'branch_not_found',
@@ -311,7 +296,7 @@ export class BranchGraph {
   /** Name a branch from its first message, the way a chat is named; a name the user set in the meantime wins. */
   generateName(chatId: string, branchId: string, firstMessage: string): void {
     const { chatState, logger } = this.host;
-    const generateTitle = this.host.generateTitle();
+    const { generateTitle } = this.host.opts;
     const state = chatState.get(chatId);
     if (!generateTitle || !state) return;
     void (async () => {
@@ -370,7 +355,7 @@ export class BranchGraph {
     const parentBranchId = branch.parentBranchId;
     const { first, last } = this.trackText(chatId, branchId);
     let summary: string;
-    const summarize = host.summarizeSendBack();
+    const summarize = host.autoJobs.sendBackSummary ? host.opts.summarizeBranchSendBack : undefined;
     if (summarize) {
       try {
         summary = await summarize({

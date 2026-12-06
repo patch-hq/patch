@@ -1,29 +1,18 @@
-import type { Logger } from 'pino';
 import {
   BrowserManager,
   type AppBrowserLink,
   type PointerRequest,
   type StorageState,
 } from './browser.js';
-import { BrowserHandoff, type BrowserHandoffOptions } from './browserHandoff.js';
-import type { ChatEventsPort } from './chat/events.js';
+import { BrowserHandoff } from './browserHandoff.js';
 import type { WebBotAuthConfig } from './webBotAuth.js';
 
 /** The permission card's tool label for computer use; the web card keys its "Always allow" wording off it. */
 export const COMPUTER_USE_TOOL = 'Computer use';
 
-export interface BrowserServiceHost {
-  readonly events: ChatEventsPort;
-  readonly logger: Logger;
-  requestPermission(
-    chatId: string,
-    tool: string,
-    args: Record<string, unknown>,
-    description: string,
-  ): Promise<{ approve: boolean; denyMessage?: string; sessionAllow?: boolean }>;
-  blockers: BrowserHandoffOptions['blockers'];
-  onWaitingChange(chatId: string): void;
-}
+import type { ChatPart } from './chat/context.js';
+
+export type BrowserServiceHost = ChatPart<'permissions' | 'turnControl'>;
 
 export interface BrowserServiceOptions {
   /** Injected by tests that need a fake Chromium. */
@@ -76,8 +65,10 @@ export class BrowserService {
       browser: this.manager,
       emit: (e) => host.events.emit(e),
       logger: host.logger.child({ component: 'browser-handoff' }),
-      blockers: host.blockers,
-      onWaitingChange: (chatId) => host.onWaitingChange(chatId),
+      blockers: host.turnControl,
+      onWaitingChange: (chatId) => {
+        if (host.chatState.get(chatId)) host.emitState(chatId);
+      },
     });
   }
 
@@ -110,7 +101,7 @@ export class BrowserService {
   private async requireComputerUse(chatId: string): Promise<void> {
     if (this.opts.computerUse?.alwaysAllowed()) return;
     if (this.computerUseAllowedChats.has(chatId)) return;
-    const result = await this.host.requestPermission(
+    const result = await this.host.permissions.request(
       chatId,
       COMPUTER_USE_TOOL,
       {},

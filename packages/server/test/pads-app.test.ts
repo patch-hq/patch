@@ -73,13 +73,6 @@ describe.skipIf(!BROWSER_LAYER)('pads in the app', () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(7));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
-    // The credential names this surface; the server refuses a hello from one it has no row for.
-    registry.upsertSurface({
-      surfaceId: 'srf-test',
-      surfaceKind: 'web',
-      label: 'test',
-      issuedAt: Math.floor(Date.now() / 1000),
-    });
     link = new InProcessHostLink();
     built = await buildAll({ logger: false, registry, hostLink: link, webDistDir: WEB });
     link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });

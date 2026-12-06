@@ -1,10 +1,9 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
-import type { Logger } from 'pino';
 import { ulid } from 'ulid';
 import type { DocExportFormat } from '@patch/wire';
 import { BrowserNotInstalledError } from './browser.js';
-import { FileOpRejection, resolveInChatFolder, type ChatFiles } from './chatFiles.js';
+import { FileOpRejection, resolveInChatFolder } from './chatFiles.js';
 import { exportMarkdownToDocx, exportMarkdownToPdf, importDocx } from './docConvert.js';
 import {
   applyFindReplace,
@@ -71,11 +70,9 @@ function pendingSuggestion(sidecar: DocSidecarData, id: string): DocSuggestion {
 
 const isMarkdown = (rel: string): boolean => rel.toLowerCase().endsWith('.md');
 
-export interface DocEditorHost {
-  readonly files: ChatFiles;
-  readonly logger: Logger;
-  now(): number;
-}
+import type { ChatPart } from './chat/context.js';
+
+export type DocEditorHost = ChatPart<'files'>;
 
 /**
  * The document editor (spec/14): a `.md` file's sidecar holds its mode,

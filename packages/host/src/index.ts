@@ -6425,7 +6425,7 @@ async function startHost(
   artifactAutoRepublisher = new ArtifactAutoRepublisher({
     folderOf: (chatId) => daemon.chatState.get(chatId)?.folder,
     publish: artifactPublisher.publish,
-    emitArtifact: (chatId, a) => daemon.emitArtifact(chatId, a),
+    emitArtifact: (chatId, a) => daemon.chatEvents.artifact(chatId, a),
     logger,
   });
   // patch_pad_* (spec/14 § Pads): the same round trip, for design spaces.
@@ -9065,13 +9065,13 @@ export async function handleServerEvent(
         // spec/12 § Host-offline UX — a message the server held for this host
         // while it was away expired undelivered. Recorded in the chat, by the
         // chat's own writer, so it stays in the record.
-        daemon.recordHeldInputExpired(event.chatId, event.text, event.hostName);
+        daemon.chatEvents.heldInputExpired(event.chatId, event.text, event.hostName);
         return;
       }
       case 'chat.host_offline_span': {
         // spec/12 § Chat status — this host was away and is back: one quiet
         // line in the chat's record, written by the chat's own writer.
-        daemon.recordHostOfflineSpan(event.chatId, event.hostName, event.from, event.to);
+        daemon.chatEvents.hostOffline(event.chatId, event.hostName, event.from, event.to);
         return;
       }
       case 'chat.resume_now_request': {

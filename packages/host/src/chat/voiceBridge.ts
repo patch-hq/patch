@@ -1,22 +1,11 @@
 import type { ChatPermissionRequestEvent, ChatVoiceHandoffEvent, WireEvent } from '@patch/wire';
 import type { StartFacts, StartMessage } from '../audio/voiceAgent.js';
-import type { ChatLog } from '../chatLog.js';
-import type { ChatStateMap } from '../chatState.js';
-import type { MetaStore } from '../meta.js';
 import { noteBlock } from '../notes.js';
 import { readTrack } from '../readTrack.js';
-import type { ChatEventsPort } from './events.js';
+import type { ChatPart } from './context.js';
 import { ChatNotFoundError } from './errors.js';
 
-export interface VoiceHost {
-  readonly chatLog: ChatLog;
-  readonly chatState: ChatStateMap;
-  readonly metaStore: MetaStore;
-  readonly events: ChatEventsPort;
-  now(): number;
-  /** The chat's permission requests still waiting on the user. */
-  permissionRequests(chatId: string): ChatPermissionRequestEvent[];
-}
+export type VoiceHost = ChatPart<'chatLog' | 'permissions'>;
 
 /** A spoken message's `[voice • …]` / `[voice hand-off • …]` tag, removed. */
 export function stripVoiceTag(text: string): string {
@@ -199,7 +188,7 @@ export class VoiceBridge {
       if (fromSeq <= -1 || messages.length >= recent) break;
       window *= 4;
     }
-    const questions = this.host.permissionRequests(chatId).flatMap(askedBy);
+    const questions = this.host.permissions.requestsFor(chatId).flatMap(askedBy);
     if (state.declaredStatus?.kind === 'question') questions.push(state.declaredStatus.text);
     return {
       name: meta.name ?? null,

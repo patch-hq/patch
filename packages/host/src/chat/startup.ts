@@ -1,51 +1,35 @@
 import { makePreviewSnippet } from './prompt.js';
-import { listTurnDirs, type DurableTurnConfig } from '../durableTurn.js';
+import { listTurnDirs } from '../durableTurn.js';
 import { existsSync } from 'node:fs';
 import { ChatMeta } from '../meta.js';
 import { type ChatState } from '../chatState.js';
-import type { ChatHostCore } from './hostCore.js';
-import { ChatSnooze } from './snooze.js';
-import { GoalRunner } from './goalRunner.js';
+import type { ChatPart } from './context.js';
 import { KeyedTimers } from './keyedTimers.js';
-import { WakeScheduler } from '../wake.js';
-import { LiveChats, metaHasLiveWork } from '../liveChats.js';
+import { metaHasLiveWork } from '../liveChats.js';
 import { resumeAfterRestart, type RestartResumeHost } from '../restartResume.js';
-import { OwedTurns } from '../owedTurn.js';
-import { HostFacts } from './hostFacts.js';
-import { WatchScheduler } from '../watch.js';
-import { ChatPermissionMode } from '../permissionMode.js';
-import type { TurnRun } from './turnRun.js';
-import { TurnRefusals } from './refusals.js';
-import { ChatLog } from '../chatLog.js';
 import { recordEntries } from '../recordEntries.js';
-import { TurnControl } from '../turnControl.js';
-import type { HostOptions } from '../hostOptions.js';
 
 /** How many records at the end of a chat's log are re-offered to the server at start. */
 const LOG_TAIL_RESENT = 6;
 
-export interface StartupHost extends ChatHostCore {
-  readonly hostId: string;
-  readonly chatLog: ChatLog;
-  readonly liveChats: LiveChats;
-  readonly durableTurns: DurableTurnConfig | undefined;
-  readonly recordOnly: HostOptions['recordOnly'];
-  readonly owed: OwedTurns;
-  readonly pending: { hasScheduledWork(chatId: string): boolean };
-  readonly turnControl: TurnControl<TurnRun>;
-  readonly pumping: ReadonlySet<string>;
-  readonly runs: ReadonlyMap<string, unknown>;
-  readonly permissionMode: Pick<ChatPermissionMode, 'default'>;
-  readonly snooze: Pick<ChatSnooze, 'rearm'>;
-  readonly wake: Pick<WakeScheduler, 'loadAll'>;
-  readonly watch: Pick<WatchScheduler, 'loadAll'>;
-  readonly goals: Pick<GoalRunner, 'resumeDeferred'>;
-  readonly hostFacts: Pick<HostFacts, 'emit'>;
-  readonly refusals: Pick<TurnRefusals, 'fail'>;
-  readHistory(req: { chatId: string; fromSeq: number; limit: number }): {
-    events: Array<{ type: string }>;
-  };
-}
+export type StartupHost = ChatPart<
+  | 'chatLog'
+  | 'liveChats'
+  | 'owed'
+  | 'pending'
+  | 'turnControl'
+  | 'pumping'
+  | 'runs'
+  | 'permissionMode'
+  | 'snooze'
+  | 'wake'
+  | 'watch'
+  | 'goals'
+  | 'hostFacts'
+  | 'refusals'
+  | 'readHistory',
+  'hostId' | 'durableTurns' | 'recordOnly'
+>;
 
 /** Bringing chats in from disk at start, on demand, and what they owed when the last host stopped. */
 export class Startup {
@@ -143,7 +127,9 @@ export class Startup {
     // Persisted wakes re-arm and any that came due while the host was down fire (spec/02 § Self-wake).
     if (options.deferWorkUntilReconciled) {
       this.deferredStartupWork = metas;
-      const onDisk = new Set(this.host.durableTurns ? listTurnDirs(this.host.durableTurns) : []);
+      const onDisk = new Set(
+        this.host.opts.durableTurns ? listTurnDirs(this.host.opts.durableTurns) : [],
+      );
       for (const m of metas) {
         if (
           onDisk.has(m.chatId) ||
@@ -160,7 +146,7 @@ export class Startup {
 
   /** A host killed between writing the log and handing an entry to the outbox owes the server that entry: the last few records of every loaded chat are offered again, and a duplicate is taken as one. */
   private resendLogTails(metas: ChatMeta[]): void {
-    if (!this.host.recordOnly) return;
+    if (!this.host.opts.recordOnly) return;
     for (const m of metas) {
       if (!this.host.chatState.loaded(m.chatId) || this.host.chatState.get(m.chatId)?.subagent)
         continue;
@@ -173,7 +159,7 @@ export class Startup {
             'log tail: a tool result whose stored body is missing is sent as a reference',
           ),
       });
-      for (const entry of entries) this.host.recordOnly(entry);
+      for (const entry of entries) this.host.opts.recordOnly(entry);
     }
   }
 
@@ -408,9 +394,9 @@ export class Startup {
 
   private restartResumeHost(): RestartResumeHost {
     this.restartHost ??= {
-      hostId: this.host.hostId,
+      hostId: this.host.opts.hostId,
       logger: this.host.logger,
-      durableTurns: this.host.durableTurns,
+      durableTurns: this.host.opts.durableTurns,
       metaStore: this.host.metaStore,
       now: () => this.host.now(),
       emit: (e) => this.host.events.emit(e),

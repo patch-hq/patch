@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
-import type { Logger } from 'pino';
 import type { ChatPermissionRequestEvent, PermissionDecisionBy, WireEvent } from '@patch/wire';
 import {
   DEFAULT_QUESTION_EXPIRED_PROMPT,
@@ -8,11 +7,9 @@ import {
   QUESTION_EXPIRY_SECONDS_MAX,
   QUESTION_EXPIRY_SECONDS_MIN,
 } from '@patch/wire';
-import type { ChatStateMap, SdkPermissionMode } from '../chatState.js';
-import type { MetaStore } from '../meta.js';
 import { clearPendingDecision, persistPendingDecision } from '../pendingDecisions.js';
-import type { ReleaseCause, TurnControl } from '../turnControl.js';
-import type { ChatEventsPort } from './events.js';
+import type { ReleaseCause } from '../turnControl.js';
+import type { ChatPart } from './context.js';
 import { KeyedTimers } from './keyedTimers.js';
 import {
   PermissionEditInvalidError,
@@ -34,23 +31,9 @@ import {
 /** How many settled answers are remembered, to repeat the outcome to a surface that redelivers one. */
 const SETTLED_ECHO_CAP = 200;
 
-export interface PermissionsHost {
-  readonly events: ChatEventsPort;
-  readonly chatState: ChatStateMap;
-  readonly turnControl: TurnControl;
-  readonly metaStore: MetaStore;
-  readonly logger: Logger;
-  now(): number;
-  emitState(chatId: string): void;
-  /** The chat's permission mode, for deciding whether a call may be put to a person. */
-  mode(chatId: string): SdkPermissionMode;
-  /** Someone is at the other end of the chat who can answer. */
-  attended(chatId: string): boolean;
-  /** A request is about to wait on the user: bring the chat into the list. */
-  surfaceForPrompt(chatId: string): void;
-  /** A request on the chat was answered by a person or ran out, and none is left waiting. */
-  promptEnded(chatId: string): void;
-}
+export type PermissionsHost = ChatPart<
+  'turnControl' | 'permissionMode' | 'turnOrigins' | 'lifecycle'
+>;
 
 export interface PermissionResult {
   approve: boolean;
@@ -163,12 +146,12 @@ export class ChatPermissions {
     branchId?: string,
     decisionReason?: string,
   ): Promise<PermissionResult> {
-    const mode = this.host.mode(chatId);
+    const mode = this.host.permissionMode.of(chatId);
     const refused = refusal({
       tool,
       mode,
       subagent: this.host.chatState.get(chatId)?.subagent !== undefined,
-      attended: this.host.attended(chatId),
+      attended: this.host.turnOrigins.isAttended(chatId),
       ...(decisionReason !== undefined ? { decisionReason } : {}),
     });
     if (refused) {
@@ -259,7 +242,7 @@ export class ChatPermissions {
     this.host.events.emit(ev);
     // A side branch's request raises the chat's aggregate status only.
     if (isActive) this.host.chatState.setActivity(chatId, 'awaiting-permission');
-    this.host.surfaceForPrompt(chatId);
+    this.host.lifecycle.surfaceForPrompt(chatId);
     this.host.emitState(chatId);
     if (window) {
       this.arm(requestId, window.timeoutMs, false);
@@ -468,7 +451,7 @@ export class ChatPermissions {
   }
 
   private afterPrompt(chatId: string): void {
-    if (!this.hasPending(chatId)) this.host.promptEnded(chatId);
+    if (!this.hasPending(chatId)) this.host.lifecycle.promptEnded(chatId);
   }
 
   /** The surface resolved its card on tap and waits for an echo: repeat the outcome, or say nothing took the answer. */

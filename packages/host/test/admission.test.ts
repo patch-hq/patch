@@ -13,7 +13,7 @@ function setup(over: Partial<Record<string, unknown>> = {}) {
     turnSummary: 'old',
   } as unknown as ChatState;
   const host = {
-    hostId: 'h1',
+    opts: { hostId: 'h1', emit: (e: unknown) => wire.push(e) },
     chatLog: { localIds: () => ['L-old'] },
     chatState: new Map(),
     metaStore: { read: () => undefined, update: vi.fn() },
@@ -32,8 +32,7 @@ function setup(over: Partial<Record<string, unknown>> = {}) {
     turnControl: { releaseForMessage: () => 0 },
     pumping: new Set<string>(),
     runningTurn: new Map(),
-    awaitingRecovery: () => false,
-    emit: (e: unknown) => wire.push(e),
+    startup: { awaitingRecovery: new Set<string>() },
     sendInput: async () => {},
     ...over,
   } as unknown as AdmissionHost;

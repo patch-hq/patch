@@ -1,11 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Logger } from 'pino';
 import { spokenTime } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
-import type { ChatLog } from '../chatLog.js';
-import type { ChatStateMap } from '../chatState.js';
 import {
   clip,
   renderAgentStatement,
@@ -16,24 +13,13 @@ import {
   type GoalEvalInput,
   type ToolActivityEntry,
 } from '../goalEval.js';
-import type { MetaStore } from '../meta.js';
 import { readTrack } from '../readTrack.js';
-import type { WakeScheduler } from '../wake.js';
-import type { WatchScheduler } from '../watch.js';
-import type { ChatEventsPort } from './events.js';
+import type { ChatPart } from './context.js';
 
 /** What the judge is told about a chat, whichever question it is asked. */
 export type JudgeBase = Omit<GoalEvalInput, 'chatId' | 'checkIn' | 'reviewImpossible' | 'appeal'>;
 
-export interface GoalJudgeInputHost {
-  readonly chatState: ChatStateMap;
-  readonly chatLog: ChatLog;
-  readonly metaStore: MetaStore;
-  readonly events: ChatEventsPort;
-  readonly logger: Logger;
-  readonly watch: Pick<WatchScheduler, 'list'>;
-  readonly wake: Pick<WakeScheduler, 'peek'>;
-}
+export type GoalJudgeInputHost = ChatPart<'chatLog' | 'watch' | 'wake'>;
 
 const RECENT_TOOLS = 15;
 

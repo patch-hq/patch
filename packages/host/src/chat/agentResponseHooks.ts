@@ -1,20 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { isReservedSpecialThread, type HookAgentResponseOutcomeEvent } from '@patch/wire';
-import type { SendInputOptions } from '../sendOptions.js';
 import type { HookAdviceNote } from '../chatState.js';
 import { noteBlock } from '../notes.js';
-import type { ChatHostCore } from './hostCore.js';
-import type { ChatLifecycle } from './lifecycle.js';
+import type { ChatPart } from './context.js';
 
 /** After this many consecutive `block` resubmits the chat is surfaced instead, so a hook cannot loop for ever. */
 const BLOCK_LOOP_LIMIT = 3;
 const BLOCK_PREFIX = '[hook: blocked]';
 
-export interface AgentResponseHooksHost extends ChatHostCore {
-  readonly lifecycle: Pick<ChatLifecycle, 'declareStatus'>;
-  readonly hostId: string;
-  sendInput(req: SendInputOptions): Promise<void>;
-}
+export type AgentResponseHooksHost = ChatPart<'lifecycle' | 'sendInput', 'hostId'>;
 
 /**
  * Hooks on the agent's response (spec/20-hooks.md): at every settle the server is asked which hooks
@@ -49,7 +43,7 @@ export class AgentResponseHooks {
     state.pendingAgentResponseCheckId = checkId;
     this.host.events.emit({
       type: 'hook.agent_response_check_request',
-      hostId: this.host.hostId,
+      hostId: this.host.opts.hostId,
       chatId,
       checkId,
       folder: state.folder,
