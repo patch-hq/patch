@@ -34,7 +34,8 @@ function cacheName(url: string): string {
  * NO FALLBACK: a failed fetch rejects with the server's own status.
  */
 export function localUriFor(url: string): Promise<string> {
-  if (!isRelayed()) return Promise.resolve(url);
+  // A file already on the phone (a picked image not yet sent) needs no copy.
+  if (!isRelayed() || /^(file|content):/.test(url)) return Promise.resolve(url);
   const existing = copies.get(url);
   if (existing) return existing;
   const made = (async (): Promise<string> => {

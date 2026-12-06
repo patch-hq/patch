@@ -13,6 +13,7 @@ import {
 } from '@patch/wire/direct-call';
 import {
   feedAgentReply,
+  replyStartSeq,
   newDirectCallMeter,
   reportDirectCallEnd,
   reportDirectCallStart,
@@ -54,17 +55,14 @@ interface Active {
 
 let active: Active | null = null;
 
-function lastSeq(list: readonly { seq: number }[] | undefined): number {
-  return list && list.length > 0 ? list[list.length - 1]!.seq : 0;
-}
-
 /**
  * The agent's state and reply, from this surface's own view of the chat. The
  * reply is read as it streams in: every assistant message after the call began,
  * a sentence at a time; tool calls are other entries and are never read.
  */
 function followChat(chatId: string, runtime: DirectCall): () => void {
-  const baseline = lastSeq(useChatStore.getState().timelines[chatId]);
+  const start = useChatStore.getState();
+  const baseline = replyStartSeq(start.timelines[chatId], isRunning(start.chats[chatId]));
   const check = (): void => {
     const s = useChatStore.getState();
     const row = s.chats[chatId];

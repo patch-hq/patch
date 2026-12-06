@@ -524,14 +524,40 @@ describe('Composer — dictation mode (long-press the mic)', () => {
     };
   }
 
-  it('dictation mode keeps camera, photo and file reachable between utterances', async () => {
+  it('dictation mode keeps + and the settings between utterances', async () => {
     const { factory } = makeModeFactory();
     const r = renderRN(<Composer chatId="c1" folder="work" dictationModeFactory={factory} />);
     await keepDictating(r);
-    expect(r.root.findAllByProps({ testID: 'dictation-live-words' })).toHaveLength(0);
-    expect(findHost(r.root, byTestId('dictating-photo'))).toBeTruthy();
-    expect(findHost(r.root, byTestId('dictating-camera'))).toBeTruthy();
-    expect(r.root.findAllByProps({ testID: 'composer-settings-row' })).toHaveLength(0);
+    expect(findHost(r.root, byTestId('composer-add'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('composer-settings-row'))).toBeTruthy();
+  });
+
+  it('a picked image opens full screen from its thumbnail, also while dictating', async () => {
+    const { factory } = makeModeFactory();
+    const r = renderRN(<Composer chatId="c1" folder="work" dictationModeFactory={factory} />);
+    await actAsync(() => {
+      useComposerAttachmentStore.setState({
+        byKey: {
+          c1: [
+            {
+              key: 'k1',
+              uri: 'file:///cache/photo.jpg',
+              name: 'photo.jpg',
+              mimeType: 'image/jpeg',
+              kind: 'image',
+              status: 'uploaded',
+            },
+          ],
+        },
+      });
+    });
+    await keepDictating(r);
+    await actAsync(() => {
+      findHost(r.root, byTestId('composer-attachment-view')).props['onPress']();
+    });
+    expect(
+      r.root.findAll((i) => i.props['url'] === 'file:///cache/photo.jpg').length,
+    ).toBeGreaterThan(0);
   });
 
   it('dictation mode shows interim words greyed while speaking and clears them after', async () => {
