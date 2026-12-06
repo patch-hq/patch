@@ -127,7 +127,7 @@ export function ArtifactPane({
         className="artifact-pane-frame"
         data-testid="artifact-pane-frame"
         src={href}
-        title={entry?.artifactTitle ?? 'Artifact'}
+        aria-label={entry?.artifactTitle ?? 'Artifact'}
         sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
       />
     </div>
