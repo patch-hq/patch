@@ -3,23 +3,31 @@
 // entry per setting (or per group that changes together); the order is the
 // order they are applied in.
 
-import { TtsBackendId, TTS_VOICE_SETTING, relayFrom, type SharedSettings } from '@patch/wire';
+import { TtsBackendId, TTS_VOICE_SETTING, type SharedSettings } from '@patch/wire';
 import type { Logger } from 'pino';
 import { setAccountTimeZone } from './accountTime.js';
+import type { AcpRegistry } from './acpRegistry.js';
 import type { Daemon } from './chatRunner.js';
 import type { HostStateStore } from './hostState.js';
-import type { HostSettings, HostSettingsFields } from './hostSettings.js';
+import { derivedFrom, type HostSettings, type HostSettingsFields } from './hostSettings.js';
 import { toolsPromptOverride } from './toolsPrompt.js';
 
+type Key = keyof HostSettingsFields & keyof SharedSettings;
+
 interface Entry {
-  /** The values this entry takes from the snapshot; a key left out is not changed. */
+  /** Settings taken as they are, by name; applied when any of them differs from this host's. */
+  take?: Key[];
+  /** `take`, but a value the snapshot leaves out keeps the host's. */
+  takeIfSent?: Key[];
+  /** For values that are not a plain copy. */
   read?: (shared: SharedSettings) => Partial<HostSettingsFields>;
   /** For a setting the host does not mirror: has it changed? */
   changed?: (shared: SharedSettings) => boolean;
-  /** Applied on every snapshot, not only when `read` differs. */
+  /** Applied on every snapshot, not only when the value moved. */
   always?: boolean;
   apply?: (shared: SharedSettings) => void;
-  log?: (settings: HostSettings) => string | [object, string];
+  /** What is said once it has changed: a message and the settings it carries. */
+  log?: [message: string, ...fields: (keyof HostSettingsFields)[]] | (() => [object, string]);
 }
 
 export interface SharedSettingsDeps {
@@ -41,7 +49,7 @@ export interface SharedSettingsDeps {
   webBotAuth: Parameters<Daemon['browser']['manager']['setWebBotAuth']>[0];
   useWhisperModel: (model: string) => void;
   applyEndpoints: (shared: SharedSettings) => void;
-  setAcpAgents: (agents: SharedSettings['acpAgents']) => void;
+  acpRegistry: Pick<AcpRegistry, 'setConfigured'>;
   setDefaultModel: (model: string) => void;
   applySpecialThreadModel: () => void;
   applyManagerSettings: () => void;
@@ -51,14 +59,12 @@ export interface SharedSettingsDeps {
 }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-const defined = <T extends object>(patch: T): Partial<T> =>
-  Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as Partial<T>;
 
 function table(d: SharedSettingsDeps): Entry[] {
   const { settings: s, logger } = d;
   const daemon = d.daemon();
   return [
-    { read: (n) => ({ experimentalFeatures: n.experimentalFeatures }) },
+    { take: ['experimentalFeatures'] },
     { always: true, apply: (n) => setAccountTimeZone(n.timezone) },
     {
       read: (n) => ({ webBotAuthEnabled: n.agentIdentity.enabled }),
@@ -82,80 +88,44 @@ function table(d: SharedSettingsDeps): Entry[] {
       apply: (n) => daemon.permissionMode.setProviderDefaults(n.providerPermissionDefaults),
     },
     { always: true, apply: d.applyEndpoints },
-    { always: true, apply: (n) => d.setAcpAgents(n.acpAgents) },
+    { always: true, apply: (n) => d.acpRegistry.setConfigured(n.acpAgents) },
     { always: true, apply: (n) => d.setDefaultModel(n.defaultModel) },
-    { read: (n) => ({ agentDefaultModel: n.agentDefaultModel }) },
-    {
-      read: (n) => ({ specialThreadModel: n.specialThreadModel }),
-      apply: d.applySpecialThreadModel,
-    },
-    { read: (n) => ({ agentsCanCall: n.agentsCanCall }) },
-    {
-      read: (n) => ({ voiceConfig: n.voiceConfig }),
-      log: () => [{ voiceConfig: s.voiceConfig }, 'voice config changed'],
-      apply: d.logVoiceGaps,
-    },
-    {
-      read: (n) => ({ callMode: n.callMode }),
-      log: () => [{ callMode: s.callMode }, 'call mode changed'],
-      apply: d.logVoiceGaps,
-    },
-    {
-      read: (n) => defined({ ttsBackend: n.ttsBackend }),
-      log: () => [{ ttsBackend: s.ttsBackend }, 'speech engine changed'],
-    },
+    { take: ['agentDefaultModel'] },
+    { take: ['specialThreadModel'], apply: d.applySpecialThreadModel },
+    { take: ['agentsCanCall'] },
+    { take: ['voiceConfig'], log: ['voice config changed', 'voiceConfig'], apply: d.logVoiceGaps },
+    { take: ['callMode'], log: ['call mode changed', 'callMode'], apply: d.logVoiceGaps },
+    { takeIfSent: ['ttsBackend'], log: ['speech engine changed', 'ttsBackend'] },
     ...TtsBackendId.options.map(
       (engine): Entry => ({
-        read: (n) => defined({ [TTS_VOICE_SETTING[engine]]: n[TTS_VOICE_SETTING[engine]] }),
+        takeIfSent: [TTS_VOICE_SETTING[engine]],
         log: () => [{ engine, voice: s[TTS_VOICE_SETTING[engine]] }, 'speech voice changed'],
       }),
     ),
+    { takeIfSent: ['elevenLabsModel'], log: ['elevenlabs model changed', 'elevenLabsModel'] },
     {
-      read: (n) => defined({ elevenLabsModel: n.elevenLabsModel }),
-      log: () => [{ elevenLabsModel: s.elevenLabsModel }, 'elevenlabs model changed'],
+      takeIfSent: ['elevenLabsSpeechModel'],
+      log: ['elevenlabs speech model changed', 'elevenLabsSpeechModel'],
     },
     {
-      read: (n) => defined({ elevenLabsSpeechModel: n.elevenLabsSpeechModel }),
-      log: () => [
-        { elevenLabsSpeechModel: s.elevenLabsSpeechModel },
-        'elevenlabs speech model changed',
-      ],
-    },
-    {
-      read: (n) => ({ voiceAgent: n.voiceAgent }),
-      log: () => [{ voiceAgent: s.voiceAgent }, 'voice agent setup changed'],
+      take: ['voiceAgent'],
+      log: ['voice agent setup changed', 'voiceAgent'],
       apply: d.logVoiceGaps,
     },
-    { read: (n) => ({ voiceTones: n.voiceTones }) },
+    { take: ['voiceTones'] },
     {
-      read: (n) => ({ deviceDictation: n.deviceDictation }),
-      log: () => [{ deviceDictation: s.deviceDictation }, 'per-device dictation engines changed'],
+      take: ['deviceDictation'],
+      log: ['per-device dictation engines changed', 'deviceDictation'],
+    },
+    { take: ['managerVoicePrompt'], log: ['manager voice prompt changed'] },
+    { take: ['voiceInstructions'], log: ['voice instructions changed'] },
+    { take: ['voiceDirectCallReply'], log: ['direct call reply note changed'] },
+    {
+      take: ['videoSharpness', 'voiceStartMessages'],
+      read: derivedFrom,
     },
     {
-      read: (n) => ({ managerVoicePrompt: n.managerVoicePrompt }),
-      log: () => 'manager voice prompt changed',
-    },
-    {
-      read: (n) => ({ voiceInstructions: n.voiceInstructions }),
-      log: () => 'voice instructions changed',
-    },
-    {
-      read: (n) => ({ voiceDirectCallReply: n.voiceDirectCallReply }),
-      log: () => 'direct call reply note changed',
-    },
-    {
-      read: (n) => ({
-        videoSharpness: n.videoSharpness,
-        voiceStartMessages: n.voiceStartMessages,
-        callCostLimits: {
-          warnUsd: n.callCostWarnUsd,
-          ...(n.callCostAutoStop ? { autoStopUsd: n.callCostAutoStopUsd } : {}),
-        },
-        voiceRelay: relayFrom(n),
-      }),
-    },
-    {
-      read: (n) => ({ voiceProfiles: n.voiceProfiles }),
+      take: ['voiceProfiles'],
       log: () => [
         {
           profiles: s.voiceProfiles.map((p) => ({
@@ -167,97 +137,54 @@ function table(d: SharedSettingsDeps): Entry[] {
         'voice profiles changed',
       ],
     },
+    { take: ['voiceGuestPrompt'], log: ['voice guest prompt changed'] },
     {
-      read: (n) => ({ voiceGuestPrompt: n.voiceGuestPrompt }),
-      log: () => 'voice guest prompt changed',
+      take: ['voiceMatchThreshold'],
+      log: ['voice match threshold changed', 'voiceMatchThreshold'],
     },
     {
-      read: (n) => ({ voiceMatchThreshold: n.voiceMatchThreshold }),
-      log: () => [{ voiceMatchThreshold: s.voiceMatchThreshold }, 'voice match threshold changed'],
-    },
-    {
-      read: (n) => ({ managerPrompt: n.managerPrompt, managerFolder: n.managerFolder }),
+      take: ['managerPrompt', 'managerFolder'],
       apply: d.applyManagerSettings,
-      log: () => [{ managerFolder: s.managerFolder }, 'manager prompt or folder changed'],
+      log: ['manager prompt or folder changed', 'managerFolder'],
     },
     {
-      read: (n) => ({ managerContextWindow: n.managerContextWindow }),
+      take: ['managerContextWindow'],
       apply: () => daemon.specialThread.setContextWindow(s.managerContextWindow),
-      log: () => [
-        { managerContextWindow: s.managerContextWindow },
-        'manager context window changed',
-      ],
+      log: ['manager context window changed', 'managerContextWindow'],
     },
     {
-      read: (n) => ({
-        goalGuidance: n.goalGuidance,
-        goalModel: n.goalModel,
-        goalRefusalLimit: n.goalRefusalLimit,
-        goalStringency: n.goalStringency,
-      }),
+      take: ['goalGuidance', 'goalModel', 'goalRefusalLimit', 'goalStringency'],
       apply: () => daemon.goals.setRefusalLimit(s.goalRefusalLimit),
-      log: () => [
-        {
-          goalModel: s.goalModel,
-          goalRefusalLimit: s.goalRefusalLimit,
-          goalStringency: s.goalStringency,
-        },
-        'goal settings changed',
-      ],
+      log: ['goal settings changed', 'goalModel', 'goalRefusalLimit', 'goalStringency'],
     },
     {
-      read: (n) => ({
-        meetingPrompts: {
-          now: n.meetingNowPrompt,
-          notes: n.meetingNotesPrompt,
-          actions: n.meetingActionsPrompt,
-        },
-        meetingModels: {
-          analysis: n.meetingAnalysisModel,
-          cleanup: n.meetingCleanupModel,
-          research: n.meetingResearchModel,
-        },
-        meetingResearchSeconds: n.meetingResearchSeconds,
-      }),
+      take: ['meetingResearchSeconds'],
     },
     {
-      read: (n) => ({ meetingTranscriptionModel: n.meetingTranscriptionModel }),
+      take: ['meetingTranscriptionModel'],
       apply: () => d.useWhisperModel(s.meetingTranscriptionModel),
-      log: () => [
-        { meetingTranscriptionModel: s.meetingTranscriptionModel },
-        'meeting transcription model changed',
-      ],
+      log: ['meeting transcription model changed', 'meetingTranscriptionModel'],
     },
     {
-      read: (n) => ({
-        watchCheckInPrompt: n.watchCheckInPrompt,
-        watchCheckInMinutes: n.watchCheckInMinutes,
-      }),
+      take: ['watchCheckInPrompt', 'watchCheckInMinutes'],
       apply: () =>
         daemon.watches.configureCheckIn({
           intervalMs: s.watchCheckInMinutes * 60_000,
           prompt: s.watchCheckInPrompt,
         }),
-      log: () => [
-        { watchCheckInMinutes: s.watchCheckInMinutes },
-        'watch check-in settings changed',
-      ],
+      log: ['watch check-in settings changed', 'watchCheckInMinutes'],
     },
-    { read: (n) => ({ chatNameInterval: n.chatNameInterval }) },
-    { read: (n) => ({ autoJobs: n.autoJobs }), apply: () => daemon.setAutoJobs(s.autoJobs) },
-    { read: (n) => ({ autoResumeRateLimit: n.autoResumeRateLimit }) },
+    { take: ['chatNameInterval'] },
+    { take: ['autoJobs'], apply: () => daemon.setAutoJobs(s.autoJobs) },
+    { take: ['autoResumeRateLimit'] },
     {
-      read: (n) => ({ limitBehaviour: n.limitBehaviour }),
+      take: ['limitBehaviour'],
       apply: () => daemon.parks.setLimitBehaviour(s.limitBehaviour),
-      log: () => [{ limitBehaviour: s.limitBehaviour }, 'limit behaviour changed'],
+      log: ['limit behaviour changed', 'limitBehaviour'],
     },
-    { read: (n) => ({ autoUpdateHosts: n.autoUpdateHosts }) },
+    { take: ['autoUpdateHosts'] },
     {
-      read: (n) => ({
-        questionExpiry: n.questionExpiry,
-        questionExpirySeconds: n.questionExpirySeconds,
-        questionExpiredPrompt: n.questionExpiredPrompt,
-      }),
+      take: ['questionExpiry', 'questionExpirySeconds', 'questionExpiredPrompt'],
       apply: () =>
         daemon.permissions.setQuestionExpiry({
           enabled: s.questionExpiry,
@@ -266,27 +193,19 @@ function table(d: SharedSettingsDeps): Entry[] {
         }),
     },
     {
+      take: ['harnessMemoryEnabled'],
       read: (n) => ({
         harnessSystemPrompt: n.harnessSystemPrompt || undefined,
         harnessToolsPrompt: toolsPromptOverride(n.harnessToolsPrompt),
         harnessSkills: n.harnessSkills ?? undefined,
-        harnessMemoryEnabled: n.harnessMemoryEnabled,
       }),
       apply: d.applyHarnessConfig,
-      log: () => 'agent behaviour layers changed',
+      log: ['agent behaviour layers changed'],
     },
-    {
-      read: (n) => ({ toolPromptOverrides: n.toolPromptOverrides }),
-      log: () => 'tool prompt overrides changed',
-    },
-    {
-      read: (n) => ({ smallJobModels: n.smallJobModels }),
-      log: () => [{ smallJobModels: s.smallJobModels }, 'small-job models changed'],
-    },
+    { take: ['toolPromptOverrides'], log: ['tool prompt overrides changed'] },
+    { take: ['smallJobModels'], log: ['small-job models changed', 'smallJobModels'] },
     { always: true, apply: d.applySpeechEngine },
-    {
-      read: (n) => ({ accountStrategy: n.accountStrategy, backgroundAccount: n.backgroundAccount }),
-    },
+    { take: ['accountStrategy', 'backgroundAccount'] },
   ];
 }
 
@@ -298,17 +217,20 @@ export function createSharedSettingsApplier(
   return (shared) => {
     entries ??= table(d);
     for (const e of entries) {
-      const patch = e.read?.(shared) ?? {};
+      const patch: Record<string, unknown> = { ...e.read?.(shared) };
+      for (const k of e.take ?? []) patch[k] = shared[k];
+      for (const k of e.takeIfSent ?? []) if (shared[k] !== undefined) patch[k] = shared[k];
       const moved = e.changed
         ? e.changed(shared)
-        : Object.entries(patch).some(
-            ([k, v]) => !same(d.settings[k as keyof HostSettingsFields], v),
-          );
+        : Object.entries(patch).some(([k, v]) => !same(d.settings[k as Key], v));
       if (!moved && !e.always) continue;
       d.settings.set(patch);
-      const said = e.log?.(d.settings);
-      if (typeof said === 'string') d.logger.info(said);
-      else if (said) d.logger.info(said[0], said[1]);
+      if (typeof e.log === 'function') d.logger.info(...e.log());
+      else if (e.log) {
+        const [message, ...fields] = e.log;
+        if (fields.length === 0) d.logger.info(message);
+        else d.logger.info(Object.fromEntries(fields.map((f) => [f, d.settings[f]])), message);
+      }
       e.apply?.(shared);
     }
   };

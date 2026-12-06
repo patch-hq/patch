@@ -2162,7 +2162,7 @@ async function startHost(
     webBotAuth,
     useWhisperModel: (model) => whisper?.useModel?.(model),
     applyEndpoints: (shared) => modelEndpoints.apply(shared.modelEndpoints, endpointKeys),
-    setAcpAgents: (agents) => acpRegistry.setConfigured(agents),
+    acpRegistry,
     setDefaultModel,
     applySpecialThreadModel,
     applyManagerSettings,
