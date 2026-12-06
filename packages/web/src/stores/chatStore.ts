@@ -1,30 +1,13 @@
-// chatStore — chats list, active chat, kebab menu state.
-//
-// Synced from REST cold-start (`GET /api/chats`) plus live WS events. Per
-// spec/03 the host emits `chat.spawned`, `chat.state`, `chat.message`,
-// `chat.tool_call`, `chat.permission_request`, `chat.archive_request` (no —
-// archive is surface-→-server). We keep enough state for the sidebar +
-// chat panel to render directly off this store.
+// chatStore — chats list, per-chat transcripts and the live event reducer.
+// Seeded by `GET /api/chats` (`hydrate`) and kept current by WS events (`applyEvents`).
 
 import { create } from 'zustand';
 import { formatReset } from '../lib/usage.js';
 import type {
-  AttachmentRef,
   ChatBranch,
-  ChatDelegateUpdateEvent,
-  ChatVoiceHandoffEvent,
-  EffortLevel,
-  FinishedGoal,
-  GoalProgress,
-  MessageCompaction,
-  PendingWake,
-  PermissionMode,
-  QueueDelivery,
   ReminderEvery,
-  StatusKind,
-  SystemContextItem,
-  TodoItem,
   StoppedBy,
+  SystemContextItem,
   TurnEndCause,
   WireEvent,
 } from '@patch/wire';
@@ -43,118 +26,65 @@ import { refreshArtifact } from '../lib/artifactRefresh.js';
 import { saveResolution } from '../lib/transcriptCache.js';
 import { loadReadState, resetReadWatermark, saveReadWatermark } from '../lib/readState.js';
 import { clearComposerDraft } from './composerDraftStore.js';
+import { optimisticActions, type OptimisticActions } from './chat/optimistic.js';
+import {
+  emptyRow,
+  isSettled,
+  mergeRow,
+  mergeSnapshotRow,
+  reuseUnchangedRows,
+  stateRowFields,
+  type RowInput,
+} from './chat/rows.js';
+import type {
+  ChatEventEntry,
+  DelegateUpdateInfo,
+  ToolRunSummary,
+  TurnEndMark,
+  VoiceHandoffView,
+} from './chat/types.js';
 
-/**
- * Strip the host's `[voice • <surface>]` / `[voice • device:<id>]` tag that
- * is prepended to spoken user turns. It's agent context (so Claude knows the
- * input arrived by voice), not display text — the chat should show what the
- * user actually said, and stripping it lets the persisted (tagged) copy
- * reconcile with the optimistic (clean) echo the surface renders on send.
- */
+export type {
+  ChatEventEntry,
+  DelegateUpdateInfo,
+  LocalAttachment,
+  ToolRunSummary,
+  TurnAttempt,
+  TurnEndMark,
+  VoiceHandoffView,
+} from './chat/types.js';
+
+/** Strip the host's `[voice • …]` tag from spoken user turns so the persisted copy reconciles with the clean optimistic echo. */
 function stripVoicePrefix(s: string): string {
   return s.replace(/^\[voice(?: hand-off)? • [^\]]+\]\s*/, '');
 }
 
-/** Words spoken in a call — tagged `[voice • …]` by the host — as opposed to a hand-off's request. */
+/** Words spoken in a call (tagged `[voice • …]`), as opposed to a hand-off's request. */
 function isSpokenInCall(s: string): boolean {
   return /^\[voice • [^\]]+\]/.test(s);
 }
 
-/** The voice agent's hand-off to the chat's agent (spec/07 § The voice agent and the chat's agent). */
+/** The voice agent's hand-off to the chat's agent (spec/07). */
 function isVoiceHandoff(s: string): boolean {
   return /^\[voice hand-off • [^\]]+\]/.test(s);
 }
 
-/** Field-by-field comparison of two chat rows (all fields are primitives bar
- *  `pendingPermissions`, which is replaced wholesale, so identity is right). */
-function sameRow(a: ChatRow, b: ChatRow): boolean {
-  const keys = Object.keys(a) as Array<keyof ChatRow>;
-  if (keys.length !== Object.keys(b).length) return false;
-  for (const k of keys) if (a[k] !== b[k]) return false;
-  return true;
-}
-
-/**
- * spec/14 § Sidebar — "a commit that changes no row must not invalidate the
- * chat list". `applyEvent` builds its next `chats` map by copying (`{...state
- * .chats}`) and rewriting the touched row, so EVERY event — including the one
- * `chat.message_delta` per streamed token — hands zustand a brand-new
- * container and a brand-new row object even when not one field differs. The
- * sidebar subscribes to `s.chats`, so that churn re-ran `groupChats` (a sort
- * over every chat) and re-rendered every folder and row, once per token.
- *
- * This collapses the no-op back down: rows that are field-identical keep their
- * previous object, and if no row changed at all (and none was added or
- * removed) the previous container is returned unchanged, so the subscription
- * never fires. Purely an identity fix — the VALUES are exactly as computed.
- */
-function reuseUnchangedRows(
-  prev: Record<string, ChatRow>,
-  next: Record<string, ChatRow>,
-): Record<string, ChatRow> {
-  const nextKeys = Object.keys(next);
-  let changed = nextKeys.length !== Object.keys(prev).length;
-  for (const id of nextKeys) {
-    const before = prev[id];
-    const after = next[id];
-    if (before === undefined || after === undefined) {
-      changed = true;
-      continue;
-    }
-    if (before === after) continue;
-    if (sameRow(before, after)) next[id] = before;
-    else changed = true;
-  }
-  return changed ? next : prev;
-}
-
-interface ChatState {
+interface ChatState extends OptimisticActions {
   chats: Record<string, ChatRow>;
-  /**
-   * True once a `GET /api/chats` snapshot has landed (`hydrate`). Before that,
-   * a chatId missing from `chats` only means the roster has not arrived; after
-   * it, the absence is an answer. A surface that has to tell a still-loading
-   * chat apart from a genuinely-absent one reads this rather than inferring it
-   * from an empty map.
-   */
+  /** True once a `GET /api/chats` snapshot has landed: a missing chat is then an answer, not "still loading". */
   hydrated: boolean;
-  /**
-   * True while the rows shown are the device's copy of the list, not yet
-   * replaced by the server's (spec/05 § Loading). Cleared by `hydrate`.
-   */
+  /** The rows shown are the device's copy of the list, not yet replaced by the server's. Cleared by `hydrate`. */
   deviceCopy: boolean;
-  /**
-   * spec/04 § Branching — each chat's track graph, as published by
-   * `chat.branches`. Absent for a chat whose graph we haven't seen yet; a
-   * single-root graph means the chat has never been forked and shows no track
-   * switcher.
-   */
+  /** Each chat's track graph from `chat.branches` (spec/04 § Branching); absent until seen. */
   branchGraphs: Record<string, { activeBranchId: string; branches: ChatBranch[] }>;
-  /**
-   * spec/14 § Side threads panel — a `chat.permission_request` tagged with a
-   * NON-active branch (a side thread's own question) is kept here instead of
-   * the chat's own `pendingPermissions`/timeline, keyed by `${chatId}::
-   * ${branchId}`: the main transcript draws only the active branch's track,
-   * so a side branch's card has nowhere honest to render there. The panel
-   * reads this to show the card on the right tab and drive its "needs you"
-   * status dot. Resolving it is unchanged (`chat.permission_response`
-   * addresses by `requestId` alone) — this map is cleared the same way
-   * `pendingPermissions` is.
-   */
+  /** A side thread's own permission request, keyed `${chatId}::${branchId}`; the main transcript draws only the active track. */
   sideThreadPermissions: Record<string, PendingPermission[]>;
   activeChatId: string | null;
-  /** Kebab popover open? When set, anchors to this chatId's kebab button. */
-  openKebabFor: string | null;
   /** Per-chat event timeline for the main panel. */
   timelines: Record<string, ChatEventEntry[]>;
-  /**
-   * spec/14 § Running-turn controls — where each stopped or interrupted turn
-   * ended, by `turnId`, so its line stays at that point of the transcript as
-   * later turns follow. The cause comes from the server (`chat.stopped`,
-   * `chatStatus.lastEnd`); nothing here works one out.
-   */
+  /** Where each stopped or interrupted turn ended, by chat then `turnId`; the cause is the server's. */
   turnEnds: Record<string, TurnEndMark[]>;
-  /** The latest queue control the server refused (`chat.queue_refused`); the route says why. `nonce` makes a repeat a new event. */
+  /** The latest queue control the server refused; `nonce` makes a repeat a new event. */
   queueRefusal: {
     chatId: string;
     localId: string;
@@ -162,224 +92,29 @@ interface ChatState {
     reason: 'delivered' | 'unknown';
     nonce: number;
   } | null;
-  /**
-   * spec/14 § Tool runs — each chat's AI summaries of its closed tool runs,
-   * keyed by the run's FIRST call id. Not timeline entries: a summary labels
-   * the collapsed run whose calls it names, and a row of its own would split
-   * the very run it describes.
-   */
+  /** AI summaries of closed tool runs, keyed by the run's first call id. */
   toolRunSummaries: Record<string, Record<string, ToolRunSummary>>;
-  /**
-   * spec/14 § Main chat panel — Hand-off rows: where each voice hand-off
-   * stands (`chat.voice_handoff`, the latest per hand-off), keyed by the
-   * hand-off's own message seq under its chat. Not timeline entries: each
-   * labels the hand-off's row, and names the agent messages drawn inside it.
-   */
+  /** Voice hand-off state, keyed by the hand-off's message seq under its chat. */
   voiceHandoffs: Record<string, Record<number, VoiceHandoffView>>;
-  /**
-   * spec/14 § Main chat panel — Delegate tool row: a `patch_delegate` call's
-   * live state from `chat.delegate_update`, keyed by the subagent's own
-   * chatId (the `id` its tool result returns) under the PARENT chat it was
-   * called from. Reassigned only by that event, like `toolRunSummaries`.
-   */
+  /** `patch_delegate` subagent state, keyed by subagent chatId under the parent chat. */
   delegateUpdates: Record<string, Record<string, DelegateUpdateInfo>>;
-  /**
-   * The server's folder roster (`GET /api/chats/folders`, spec/04 § Folders →
-   * Folder roster), loaded once at cold start. Every folder with a non-deleted
-   * chat, ARCHIVED INCLUDED — which is precisely what `chats` above cannot tell
-   * you, since the cold-start roster excludes archived chats. `groupChats`
-   * seeds Recent projects from this, and the new-chat picker resolves a
-   * folder's host from it, so a folder whose chats are all archived stays
-   * reachable after a reload. Empty until the boot fetch lands.
-   */
+  /** Every folder with a non-deleted chat, archived included (`GET /api/chats/folders`). */
   folderRoster: FolderRosterEntry[];
-  /**
-   * Section counts (spec/04 § Section counts) — the size of each collapsed
-   * lifecycle section, from `GET /api/chats/counts`. `chats` cannot answer this
-   * either: those lists load on expand, so before a section is opened the store
-   * holds none of its rows and a locally-derived count would read 0.
-   *
-   * `null` until the boot fetch lands, and it stays `null` if that fetch fails.
-   * NOT zeroes: `0` is a real, meaningful value here (it is a section's entire
-   * empty state), so a placeholder zero would render as a confident "nothing in
-   * there" for a section that might be full. Unknown draws no badge at all.
-   */
+  /** Collapsed-section sizes; `null` until the fetch lands, because 0 is a real count. */
   sectionCounts: SectionCounts | null;
 
-  // ---- mutations ----
-  /** Replace the folder roster from a `GET /api/chats/folders` snapshot. */
   setFolderRoster(roster: FolderRosterEntry[]): void;
-  /** Replace the section counts from a `GET /api/chats/counts` snapshot. */
   setSectionCounts(counts: SectionCounts): void;
   /** Show the device's copy of the chat list until the server's arrives. No-op once the server has spoken. */
   seedFromDeviceCopy(rows: readonly ChatRow[]): void;
-  hydrate(
-    rows: Array<
-      Omit<
-        ChatRow,
-        | 'lastReadSeq'
-        | 'preview'
-        | 'goal'
-        | 'goalProgress'
-        | 'lastGoal'
-        | 'goalQueue'
-        | 'goalReminderEvery'
-        | 'goalCheckInEvery'
-        | 'reminder'
-        | 'reminderEvery'
-        | 'pendingWake'
-        | 'todos'
-        | 'statusSummary'
-        | 'statusKind'
-        | 'statusDeclared'
-        | 'pendingPermissions'
-        | 'lastSeq'
-        | 'snoozedUntil'
-        | 'jobId'
-        | 'model'
-        | 'effort'
-        | 'lastUserActivity'
-        | 'createdAt'
-      > & {
-        preview?: string | null;
-        goal?: string | null;
-        goalProgress?: GoalProgress | null;
-        lastGoal?: FinishedGoal | null;
-        goalQueue?: string[];
-        goalReminderEvery?: ReminderEvery | null;
-        goalCheckInEvery?: ReminderEvery | null;
-        reminder?: string | null;
-        reminderEvery?: ReminderEvery | null;
-        pendingWake?: PendingWake | null;
-        todos?: TodoItem[];
-        snoozedUntil?: number | null;
-        /**
-         * What the chat is to the user (spec/04 § Current status). Optional, so
-         * a caller with nothing to say about it leaves the known value alone.
-         */
-        statusSummary?: string | null;
-        statusKind?: StatusKind | null;
-        statusDeclared?: boolean | null;
-        // Optional: a caller that predates the Automations group (spec/14 §
-        // Sidebar) doesn't know about job-spawned chats — omitting it PRESERVES
-        // whatever is already known rather than wiping the tag (jobId is set
-        // once at spawn and never changes).
-        jobId?: string | null;
-        // Optional, same reason as jobId: a caller that predates the model
-        // top-bar label omits it, which PRESERVES whatever is already known.
-        model?: string | null;
-        // Same reason as model: omitting it preserves the known effort.
-        effort?: EffortLevel | null;
-        // Optional: an older server predates the field. Store-side merge falls
-        // back to the existing value, then to `lastUpdated` (spec/14 § Sidebar
-        // ordering).
-        lastUserActivity?: number;
-        createdAt?: number;
-        continuedFrom?: string;
-        continuedIn?: string;
-      }
-    >,
-  ): void;
+  /** Replace the active roster from a `GET /api/chats` snapshot, keeping local-only state and rows outside the snapshot. */
+  hydrate(rows: RowInput[]): void;
+  /** Fold rows in without dropping chats already present (archived section, search). */
+  mergeChats(rows: RowInput[]): void;
   applyEvent(event: WireEvent): void;
-  /**
-   * Apply a run of events as a SINGLE commit.
-   *
-   * A history page delivers many entries at once —
-   * measured at 582 events on a busy chat. One commit per event meant one
-   * render of the whole stream per message, so a chat visibly filled in a
-   * message at a time while the scroll chased the growing content. The fold is
-   * sequential and in arrival order, so the result is identical to applying the
-   * events one by one; `applyEvent` is just the single-event case.
-   */
+  /** Apply a run of events in order as a single commit. */
   applyEvents(events: WireEvent[]): void;
-  /**
-   * Merge rows into the store WITHOUT dropping chats already present (unlike
-   * `hydrate`, which replaces the whole map from a `GET /api/chats` snapshot).
-   * Used to lazily fold archived chats in when the Archived section is expanded
-   * or an AI-search needs them, so the active-inbox snapshot isn't bloated with
-   * the monotonically-growing archive on every cold start (spec/14).
-   */
-  mergeChats(
-    rows: Array<
-      Omit<
-        ChatRow,
-        | 'lastReadSeq'
-        | 'preview'
-        | 'goal'
-        | 'goalProgress'
-        | 'lastGoal'
-        | 'goalQueue'
-        | 'goalReminderEvery'
-        | 'goalCheckInEvery'
-        | 'reminder'
-        | 'reminderEvery'
-        | 'pendingWake'
-        | 'todos'
-        | 'statusSummary'
-        | 'statusKind'
-        | 'statusDeclared'
-        | 'pendingPermissions'
-        | 'lastSeq'
-        | 'snoozedUntil'
-        | 'jobId'
-        | 'model'
-        | 'effort'
-        | 'lastUserActivity'
-        | 'createdAt'
-      > & {
-        preview?: string | null;
-        goal?: string | null;
-        goalProgress?: GoalProgress | null;
-        lastGoal?: FinishedGoal | null;
-        goalQueue?: string[];
-        goalReminderEvery?: ReminderEvery | null;
-        goalCheckInEvery?: ReminderEvery | null;
-        reminder?: string | null;
-        reminderEvery?: ReminderEvery | null;
-        pendingWake?: PendingWake | null;
-        todos?: TodoItem[];
-        snoozedUntil?: number | null;
-        /**
-         * What the chat is to the user (spec/04 § Current status). Optional so
-         * a caller with nothing to say about it leaves the known value alone —
-         * but it must be CARRYABLE, which it was not: both fields were in the
-         * `Omit` above, so the Automations section, which loads through here,
-         * could not deliver a status even though the server sends one. Every
-         * overnight job row was blank as a result.
-         */
-        statusSummary?: string | null;
-        statusKind?: StatusKind | null;
-        statusDeclared?: boolean | null;
-        // See `hydrate` above: optional so pre-Automations callers don't have
-        // to know about it, and omitting it preserves the known tag.
-        jobId?: string | null;
-        // See `hydrate` above: optional so pre-model-label callers don't have
-        // to know about it, and omitting it preserves the known value.
-        model?: string | null;
-        // Same reason: omitting it preserves the known effort.
-        effort?: EffortLevel | null;
-        // Optional: an older server predates the field. Store-side merge falls
-        // back to the existing value, then to `lastUpdated` (spec/14 § Sidebar
-        // ordering).
-        lastUserActivity?: number;
-        createdAt?: number;
-        continuedFrom?: string;
-        continuedIn?: string;
-      }
-    >,
-  ): void;
-  /**
-   * Locally resolve a pending permission once the user has answered (the WS
-   * `chat.permission_response` is fired separately by the component). Clears
-   * the request from the row's pending list and marks the timeline card resolved.
-   *
-   * `answers` is only ever supplied for an `AskUserQuestion`, and is stored on
-   * the resolved entry as `permissionAnswers` so the card can still show what
-   * was picked after a remount, a reload, or the host's own echo of a
-   * resolution this surface didn't originate (spec/14 § Main chat panel —
-   * Question prompts) — the alternative is a resolved card whose local
-   * `picked` state is gone and reads as "Answered" with every option blank.
-   */
+  /** Locally resolve a pending permission; `answers` is only for `AskUserQuestion`. */
   resolvePermission(
     chatId: string,
     requestId: string,
@@ -388,154 +123,34 @@ interface ChatState {
     /** Set when replaying the device's own cache: do not write it back. */
     opts?: { fromCache?: boolean },
   ): void;
-  /**
-   * spec/14 § Side threads panel — drop a side branch's own permission card
-   * once answered (local removal only; the wire resolution is unchanged,
-   * `chat.permission_response` by `requestId` alone — see `resolvePermission`).
-   */
   resolveSideThreadPermission(chatId: string, branchId: string, requestId: string): void;
-  /**
-   * Apply a live `chat.permission_expiry_update` (`ws.ts`) to the matching
-   * question card's countdown — focus reset it, and every open surface needs
-   * the new deadline without waiting for a replay (`02-host.md` § Questions
-   * are not approvals). A no-op if the card isn't in the timeline yet (the
-   * request and its reset raced in the same batch window) or is already
-   * resolved (a reset that lost the race with the answer).
-   */
+  /** Move a question card's countdown to the host's reset deadline. */
   updatePermissionExpiry(
     chatId: string,
     requestId: string,
     expiry: { at: number; windowMs: number },
   ): void;
-  /**
-   * Discard whatever this row's `pendingPermissions` currently holds, right
-   * before a history read is requested (`ws.ts`'s `requestHistory`). A host
-   * restart wipes its in-memory request map
-   * Maps (chatRunner.ts) with no wire event to say so — there is no
-   * `chat.permission_response` for a request the host has simply forgotten
-   * — so a client that missed the real resolution is stuck showing `permission`
-   * forever otherwise (confirmed live: a chat with `activity: idle`, no
-   * `declaredStatus`, no pending-decisions record server-side, still drawing
-   * the indigo badge). the server's history answer (`pending`) carries
-   * `chat.permission_request` ONLY for entries still in its live map, so
-   * treating a replay as the authoritative resync — clear first, let the
-   * incoming stream re-establish anything genuinely still open — matches the
-   * host's own truth instead of accumulating client-only state forever.
-   */
+  /** Drop pending permissions before a history read: the replay is the authoritative resync. */
   clearPendingPermissions(chatId: string): void;
   setActiveChat(chatId: string | null): void;
-  /**
-   * Optimistically render an outgoing user message the moment the composer
-   * sends it. The host does NOT emit a live `chat.message` for the user's own
-   * input (only the assistant reply streams back), so without this the sender
-   * never sees their own message until a reload replays history. Keyed by
-   * localId so the persisted copy is reconciled (not duplicated) on replay.
-   */
-  addLocalMessage(
-    chatId: string,
-    content: string,
-    localId: string,
-    folder?: string,
-    attachments?: AttachmentRef[],
-    opts?: { localAttachments?: LocalAttachment[] },
-  ): void;
-  /** Patch an outgoing turn (matched by `localId`) — upload progress, refs. */
-  patchLocalMessage(chatId: string, localId: string, patch: Partial<ChatEventEntry>): void;
-  /** Drop an outgoing turn the user discarded (× on a `Not uploaded` turn). */
-  removeLocalMessage(chatId: string, localId: string): void;
-  /**
-   * Voice notes: render the message bubble the INSTANT the user finishes
-   * speaking, in a live "Transcribing…" state, instead of only after the upload
-   * + Whisper round-trip lands (the user, patch/todo.md — "Voice message should
-   * appear live."). Keyed by localId so the persisted `[voice • web]` echo folds
-   * into it on replay.
-   *   - `addTranscribingMessage` — seed the optimistic empty bubble (transcribing).
-   *   - `resolveTranscription`   — fill it with the recognised text (clears the
-   *     transcribing flag); an empty/whitespace transcript removes the bubble.
-   *   - `cancelTranscription`    — drop the bubble (failed upload / aborted).
-   */
-  addTranscribingMessage(chatId: string, localId: string, folder?: string): void;
-  resolveTranscription(chatId: string, localId: string, transcript: string): void;
-  cancelTranscription(chatId: string, localId: string): void;
-  /**
-   * Seed an optimistic row for a freshly-created chat that has no first message
-   * yet (the voice-note-starts-a-chat flow). Like the new-chat text path, this
-   * lets ChatRoute render immediately instead of flashing "chat not found yet"
-   * while the host's `chat.spawned` is in flight; the event reconciles it.
-   * No-op if the row already exists.
-   */
+  /** Seed an optimistic row for a chat with no first message yet. No-op if it exists. */
   ensureChat(chatId: string, folder: string): void;
-  /**
-   * spec/12 § Guaranteed input delivery — delivery state machine for an
-   * optimistic outgoing user turn, keyed by `localId`:
-   *   - `clearDelivery` — observed as delivered (ack / queued / running / reply
-   *     / error): drop both pending + failed marks.
-   *   - `failDelivery` — retries exhausted: show "not delivered — tap to retry".
-   *   - `retryDelivery` — (re)mark pending (initial submit re-arm, or a tapped
-   *     retry): pending on, failed off.
-   */
-  clearDelivery(chatId: string, localId: string): void;
-  failDelivery(chatId: string, localId: string): void;
-  retryDelivery(chatId: string, localId: string): void;
-  /** Retry in place: open a pending attempt on the turn whose original seq this is. */
-  beginRetryAttempt(chatId: string, retryOfSeq: number): void;
-  /** The retry never reached the host: drop the pending attempt it opened. */
-  cancelRetryAttempt(chatId: string, retryOfSeq: number): void;
   markRead(chatId: string): void;
   /** Step the read watermark back below the latest seq so the chat reads as unread. */
   markUnread(chatId: string): void;
-  setKebabOpen(chatId: string | null): void;
-  /** Local optimistic update for archive (REST POST issued by component). */
-  setArchived(chatId: string, archived: boolean): void;
-  /**
-   * Local optimistic update for a special thread's on/off switch (spec/06 §
-   * Disabled). REST POST issued by the component.
-   */
-  setDisabled(chatId: string, disabled: boolean): void;
-  /**
-   * Optimistically stamp (or clear) a chat's snooze (spec/04 § Snooze). The
-   * caller POSTs and reverts on failure — NO FALLBACK.
-   */
-  setSnoozed(chatId: string, snoozedUntil: number | null): void;
-  /**
-   * Optimistically hide (or show) a chat (spec/04 § Hidden). The caller POSTs
-   * and reverts on failure — NO FALLBACK.
-   */
-  setHidden(chatId: string, hidden: boolean): void;
-  /**
-   * Local optimistic update for soft-delete / restore (spec/04 § Lifecycle).
-   * `deleted` flips status to `deleted` (row leaves the active list into the
-   * Deleted section); restoring returns it to `active`. REST DELETE / restore
-   * is issued by the component.
-   */
-  setDeleted(chatId: string, deleted: boolean): void;
-  /** Local optimistic update for pin. */
+  /** Optimistic local update of a row; the caller POSTs and reverts on failure. */
+  patchRow(chatId: string, patch: Partial<ChatRow>): void;
   setPinned(chatId: string, pinned: boolean): void;
-  /** Local optimistic update for a rename (spec/04 § Name); null clears it. */
-  setName(chatId: string, name: string | null): void;
-  /** Local optimistic update for the chat's goal (patch/todo.md — `/goal`). */
+  /** A new goal starts its progress fresh; `null` clears it. */
   setGoal(chatId: string, goal: string | null, plan?: GoalPlan): void;
-  /** Local optimistic update for the chat's reminder (patch/todo.md — Reminders). */
+  /** Clearing the reminder clears its cadence too. */
   setReminder(chatId: string, reminder: string | null, every?: ReminderEvery | null): void;
-  /**
-   * Local optimistic update for the chat's task list (spec/02 § Task list).
-   * Replaces the whole list, matching what the surface POSTs.
-   */
-  setTodos(chatId: string, todos: TodoItem[]): void;
-  /**
-   * spec/04 § Branching — drop a chat's transcript because the TRACK changed
-   * (an edit forked a new one, or the user switched). The host's replay of
-   * the newly-active track is the authority; keeping the old track's turns on
-   * screen would show a conversation that no longer exists.
-   */
+  /** Drop a chat's transcript because the track changed; the host's replay is the authority. */
   clearTimeline(chatId: string): void;
   /** Chats whose transcript has been asked for and not yet fully delivered. */
   replaying: Record<string, true>;
   setReplaying(chatId: string, on: boolean): void;
-  /**
-   * Older entries remain on the server above what this chat shows (spec/05 §
-   * Loading): the transcript offers to load them as the reader scrolls up.
-   */
+  /** Older entries remain on the server above what this chat shows. */
   historyMore: Record<string, boolean>;
   setHistoryMore(chatId: string, more: boolean): void;
   /** Turn ends a history page states, each drawn after the entry at its `seq`; ones already held are kept. */
@@ -551,532 +166,37 @@ interface ChatState {
   /** An older page is on its way for this chat. */
   historyLoadingEarlier: Record<string, true>;
   setHistoryLoadingEarlier(chatId: string, on: boolean): void;
-  /** Nothing in flight any more — the socket that carried the asks is gone. */
+  /** Nothing in flight any more: the socket that carried the asks is gone. */
   clearReplaying(): void;
-  /** Drop a chat row + its timeline (post-DELETE). */
+  /** Drop a chat row and its timeline (post-DELETE). */
   removeChat(chatId: string): void;
-  /**
-   * Drop a chat that never came into existence (spec/04 § Spawn — a refused
-   * spawn). Same teardown as `removeChat`, plus the id is remembered so a
-   * `chat.error` for it arriving AFTER the refusal cannot rebuild the row it
-   * just retracted — the two travel on different connections (the refusal is
-   * the POST's own 400, the error is the host's fan-out over the WS), so
-   * neither order is guaranteed. Use `removeChat` for a chat that DID exist.
-   */
+  /** Drop a chat that never came into existence (a refused spawn) and ignore later events naming it. */
   retractChat(chatId: string): void;
   /** Reset (used in tests). */
   _reset(): void;
 }
 
-/**
- * One run of a turn (spec/12 § A turn is owed until it settles). `seq` is the
- * user `chat.message` that attempt was persisted under — the original's own seq
- * for the first, and the re-send's for each one after it.
- *
- * `error` is set only on an attempt that ENDED in a failure, and is what the
- * `< >` pager shows when the user walks back to it. A superseded attempt's
- * failure is not an outcome any more — the turn went round again — so it is not
- * drawn at rest, but it is not thrown away either.
- */
-export interface TurnAttempt {
-  seq: number;
-  /**
-   * A retry the user has asked for that the host has not yet echoed. It owns no
-   * replies (its seq is past every real one) so the pager is parked on it at
-   * once: the earlier reply leaves the transcript the instant Retry is pressed
-   * and the new run's content is all that appears. The host's `retryOfSeq`
-   * message replaces it with the real seq.
-   */
-  pending?: true;
-  error?: string;
-  errorCode?: string;
-}
-
-/** A file an outgoing turn carries, as the local copy in this browser. */
-export interface LocalAttachment {
-  name: string;
-  kind: 'image' | 'file';
-  /** Object URL of the local copy — images only. */
-  url?: string;
-}
-
-/** A closed tool run's AI summary (spec/14 § Tool runs), or why there is none. */
-export interface ToolRunSummary {
-  /** The run's call ids, in order — the run this labels. */
-  callIds: string[];
-  /** Null exactly when generation failed; `error` then says why. */
-  summary: string | null;
-  error?: string;
-  /** The run is still open and `summary` narrates it as it happens; the closed label replaces it. */
-  live?: boolean;
-}
-
-/** Where a voice hand-off stands (spec/14 § Main chat panel — Hand-off rows). */
-export type VoiceHandoffView = Omit<ChatVoiceHandoffEvent, 'type' | 'chatId' | 'branchId'>;
-
-/** A `patch_delegate` subagent's live state (spec/14 § Main chat panel —
- *  Delegate tool row), from `chat.delegate_update`. */
-export interface DelegateUpdateInfo {
-  label: string;
-  status: ChatDelegateUpdateEvent['status'];
-  /** Set while the subagent is parked on a usage limit; `resetsAt` is when it resumes. */
-  outOfCredit?: { resetsAt?: number };
-  /** Epoch ms the current run began — the running-time clock. The host's `runStartedAt`; the time this surface first saw it only against a host that sends none. */
-  since: number;
-  /** Epoch ms the subagent last produced anything; the run start while quiet. Absent from older hosts. */
-  lastActivityAt?: number;
-  /** The current run is a follow-up wake of a settled subagent. */
-  followUp?: boolean;
-  /** The user paused it: alive and idle until resumed. */
-  paused?: boolean;
-  /** Model id it runs on; absent from older hosts. */
-  model?: string;
-}
-
-export interface ChatEventEntry {
-  /** Source seq (or local timestamp for outgoing user messages). */
-  seq: number;
-  /**
-   * The entry carries a provider id, so an edit or side thread can fork at it
-   * (spec/04 § Forking; the server's `branchable`).
-   */
-  branchable?: boolean;
-  kind:
-    | 'message'
-    | 'tool_call'
-    | 'tool_result'
-    | 'permission'
-    | 'system'
-    | 'artifact'
-    | 'error'
-    | 'compaction'
-    | 'permission_mode'
-    | 'handoff'
-    | 'handoff_link'
-    | 'session_gone'
-    | 'note';
-  /** The chat a `handoff_link` row points at (spec/04 § Handoff budget). */
-  linkedChatId?: string;
-  /** spec/04 § Notes to the agent — the label of a `note` entry; `content` is the text the model was sent. */
-  noteLabel?: string;
-  role?: 'user' | 'assistant' | 'system';
-  content?: string;
-  /**
-   * spec/02 § Context compression — the figures behind a `compaction` entry.
-   * `content` is the one-line record the host wrote; this is what the
-   * expanded disclosure shows.
-   */
-  compaction?: MessageCompaction;
-  /**
-   * LEGACY — records written before notes were their own entries
-   * (`kind: 'note'`). Every leading `<system-reminder>`
-   * block this user turn actually carried, captured out-of-band instead of
-   * inlined into `content`. Present only on a `message` entry that had one;
-   * rendered as a collapsed, click-to-expand disclosure at that turn.
-   */
-  systemContext?: SystemContextItem[];
-  /**
-   * spec/02 § Permission mode — the mode the chat moved to, on a
-   * `permission_mode` entry. `content` is the one-line record the host wrote.
-   */
-  permissionMode?: PermissionMode;
-  /**
-   * spec/02 § Permission mode's plan-mode exception — set only when Claude
-   * Code made the change itself rather than a person using the mode control.
-   * `content` already reads that way (the host's own wording); this is the
-   * structured half, alongside `compaction`'s figures, for anything that wants
-   * to key off it rather than parse the line.
-   */
-  permissionModeChangeAutomatic?: boolean;
-  /**
-   * `chat.error.error.code` on an `error` entry — the machine-readable half of
-   * a failed turn (`sdk_error`, `claude_oauth_missing`, `daemon_unavailable`…).
-   * The human half is `content`.
-   */
-  errorCode?: string;
-  tool?: string;
-  toolArgs?: unknown;
-  toolResult?: unknown;
-  /** The result came back as an error (`chat.tool_result.isError`). */
-  toolIsError?: boolean;
-  callId?: string;
-  requestId?: string;
-  permissionDescription?: string;
-  permissionResolved?: 'approve' | 'deny';
-  /**
-   * The user approved this request, but the host then resolved it as a deny
-   * (an interrupt/stop cancelled it before the approval landed). The card keeps
-   * the user's decision rather than relabelling it Denied, and says it was
-   * cancelled so the label is not a lie about whether the tool ran.
-   */
-  permissionCancelled?: boolean;
-  /**
-   * The `{[questionText]: selectedOptionLabel}` an `AskUserQuestion` was
-   * resolved with, once `permissionResolved` is set. Only ever present on a
-   * question card — every other permission kind has no answer of this shape,
-   * just approve/deny. Without this, the resolved card's picked options live
-   * only in the component's own local state, which a remount (switching
-   * chats and back, a reload, a resolution echoed from elsewhere) throws
-   * away, leaving "Answered" with nothing on screen showing what was picked.
-   */
-  permissionAnswers?: Record<string, string>;
-  /**
-   * When the host will resolve this request itself if nobody answers, and
-   * the whole window it was given (spec/02 § Questions are not approvals). The
-   * question card counts down to THIS — the host's own deadline — rather
-   * than starting a clock when it renders, so a chat opened late shows the
-   * time actually left and a ring already partly gone. Absent means the
-   * request does not expire and no countdown is drawn.
-   */
-  permissionExpiry?: { at: number; windowMs: number; paused?: boolean };
-  /**
-   * spec/14 § Artifacts — a page the agent published with `patch_artifact`.
-   * `artifactId` is stable per source file, so a republish updates THIS entry
-   * (new title/url/seq) instead of stacking a second card for the same page.
-   */
-  artifactId?: string;
-  artifactTitle?: string;
-  artifactUrl?: string;
-  artifactPath?: string;
-  /**
-   * Set on an OPTIMISTIC outgoing user message (rendered locally the instant
-   * the composer sends, before the host persists it). The matching persisted
-   * `chat.message` that arrives on a later history read/reconnect is reconciled
-   * against this localId so the turn is never shown twice. spec/03: chat.input
-   * carries a localId "for dedup".
-   */
-  localId?: string;
-  /**
-   * spec/08 § Action, spec/14 § Job trigger turn — this user-role turn is a
-   * job's own fire into the chat, not something the user typed, whichever turn of
-   * the chat it lands on (the `spawn` action's own first turn is flagged a
-   * different way — see `isJobTrigger` in ChatRoute.tsx). Mirrors the wire
-   * `ChatMessageEvent.jobTrigger` field untouched.
-   */
-  jobTrigger?: boolean;
-  /**
-   * This user-role turn was started by the host, not a person (self-wake,
-   * sweep nudge, delegate relay, todo advance). Mirrors the wire
-   * `ChatMessageEvent.origin` field; only ever 'machine'.
-   */
-  origin?: 'machine';
-  /**
-   * spec/20-hooks.md § On the agent's response, spec/14 § Agent-response
-   * hooks — this user-role turn is a `block` resubmit the host fired
-   * because a hook needed the agent to redo its answer, not something the user
-   * typed. Mirrors the wire `ChatMessageEvent.hookTrigger` field untouched;
-   * the turn's own `content` is the hook's analysis/suggestion verbatim.
-   */
-  hookTrigger?: { hooks: Array<{ hookId: string; hookName: string }> };
-  /**
-   * spec/04 § Goals — this user-role turn is a `not_met` resubmit the host
-   * fired because the chat's goal evaluator judged the condition not yet
-   * satisfied, not something the user typed. Mirrors the wire
-   * `ChatMessageEvent.goalTrigger` field untouched; the turn's own `content`
-   * is the evaluator's reason verbatim.
-   */
-  goalTrigger?: { reason: string };
-  /** The quiet "host was offline" line (wire `ChatMessageEvent.hostOffline`). */
-  hostOffline?: { hostName: string; from: number; to: number };
-  /**
-   * spec/02 § Per-turn process / warm sessions — this system line is a reply
-   * Claude Code wrote itself (`model: "<synthetic>"`), such as `No response
-   * requested.`, not the agent speaking. Mirrors the wire
-   * `ChatMessageEvent.synthetic` field untouched.
-   */
-  synthetic?: boolean;
-  /** A `system` line marking a turn that moved to another account — a status note, not a message. */
-  accountSwitch?: boolean;
-  /**
-   * spec/07 § The voice agent and the chat's agent — a request the call's voice
-   * agent handed to the chat's agent, not words the user said. Drawn as the
-   * hand-off's row, with its state from `voiceHandoffs`.
-   */
-  voiceHandoff?: boolean;
-  /** spec/04 § Send back — the row a side thread posted into this track (`ChatMessageEvent.branchSendBack`). */
-  branchSendBack?: { fromBranchId: string; fromBranchName: string | null };
-  /**
-   * Words said in a call, transcribed: the user's own, or the fast voice's reply.
-   * Drawn in italics with a call icon on the message's own side.
-   */
-  voice?: boolean;
-  /**
-   * A voice reply's words not yet said: still to be spoken as the call plays
-   * it, or never spoken after the user cut in. `content` is what was heard;
-   * this follows it, greyed (spec/14 § Messages). Display only.
-   */
-  unspoken?: string;
-  /**
-   * spec/20-hooks.md § On the user's message — the `advise` outcome(s) a
-   * `POST /api/hooks/check` returned for this SENT message, attached via
-   * `patchLocalMessage` right after send. Client-local, this surface's own
-   * session only (§ Never reaches the agent) — never sent over the wire,
-   * never part of the persisted transcript, so it does not survive a reload.
-   */
-  hookAdvise?: { hookId: string; hookName: string; analysis?: string }[];
-  /**
-   * True while an assistant message is still streaming in (built from live
-   * `chat.message_delta` chunks ahead of the turn's final `chat.message`).
-   * The finalising `chat.message` (same `seq`) clears it. Lets the panel show
-   * a typing/caret affordance and lets us reconcile the accumulator with the
-   * durable message instead of rendering the reply twice.
-   */
-  streaming?: boolean;
-  /**
-   * True while this OUTGOING voice-note user turn is being transcribed — the
-   * bubble is rendered the instant the user finishes speaking (a live
-   * "Transcribing…" placeholder) so the message appears immediately rather than
-   * only after the upload + Whisper round-trip (the user, patch/todo.md — "Voice
-   * message should appear live."). Cleared by `resolveTranscription` once the
-   * recognised text arrives; the whole entry is removed by `cancelTranscription`
-   * (failed upload) or an empty transcript. An empty-content entry with this set
-   * is NOT dropped by the transcript's empty-message guard.
-   */
-  transcribing?: boolean;
-  /**
-   * True while this user turn is PARKED in the chat's queue behind a running
-   * turn (spec/04 ## Message queueing). Set by `chat.queued`, cleared by
-   * `chat.dequeued{running}` (it becomes a live turn) or the whole entry is
-   * removed by `chat.dequeued{cancelled}`. Rendered as a distinct pending chip
-   * with a remove (×) affordance.
-   */
-  queued?: boolean;
-  /** On a queued turn: it needs a run of its own, so it waits for the running turn to end rather than a tool boundary. */
-  queuedOwnTurn?: boolean;
-  /** On a queued turn: when the server will put it in, as it last said (spec/04 § Message queueing). Absent from an older server. */
-  delivery?: QueueDelivery;
-  /**
-   * This user message reached the agent at a tool boundary of the turn that was
-   * already running (spec/04 § Message delivery). `midTurnStep` is how many tool
-   * calls the turn had made when it landed, shown as "after step N".
-   */
-  midTurn?: boolean;
-  midTurnStep?: number;
-  /**
-   * spec/15 § Composer → Attachments — the files an outgoing turn was sent
-   * with, as the LOCAL copies the user picked (`url` is the object URL of an
-   * image). The bubble draws its attachments from these, so the turn is on
-   * screen before any upload lands; `attachments` gains the server refs, index
-   * for index, once they do.
-   */
-  localAttachments?: LocalAttachment[];
-  /**
-   * spec/15 § Composer → Attachments — an outgoing turn whose attachments are
-   * still uploading (`Uploading done/total`) or failed to (`failed`: `Not
-   * uploaded`, Retry / ×). Absent once every upload has landed and the turn
-   * has been handed to delivery (`deliveryPending` takes over from there).
-   */
-  upload?: { done: number; total: number; failed: boolean };
-  /**
-   * spec/12 § Guaranteed input delivery — this OUTGOING user turn has been
-   * submitted but the surface has not yet OBSERVED it take effect (no
-   * `chat.input_ack`, no `chat.queued`, no `running`, no reply, no error). Set
-   * the instant the composer sends; cleared the moment any of those is observed.
-   * Rendered as a distinct "sending…" (host online) / "queued — will send when
-   * the agent reconnects" (host offline) affordance — never a bare spinner.
-   *
-   * DISTINCT from `queued` (type-ahead behind a running turn): a message can be
-   * delivery-pending without being type-ahead-queued, and vice-versa. Do not
-   * conflate them.
-   */
-  deliveryPending?: boolean;
-  /**
-   * spec/12 — the delivery-pending retries were exhausted (never acked/observed
-   * while the link + host were up). Rendered as "not delivered — tap to
-   * retry"; the retry re-sends the same `localId` (the host dedups). NEVER a
-   * silent forever-spinner.
-   */
-  deliveryFailed?: boolean;
-  /**
-   * spec/12 — this turn WAS delivered and started, then failed generically
-   * partway through (an unclassified agent/SDK error — a specific,
-   * recoverable failure like an offline host or invalid session gets its
-   * own dedicated `error` timeline entry instead, see `errorCode`). Rendered
-   * on the ORIGINATING user message exactly like `deliveryFailed` — "tap to
-   * retry" — rather than as a separate error line, so every "this didn't get
-   * a reply" case looks and behaves the same regardless of which hop failed.
-   * Retry re-submits the message as a brand new turn (a fresh `localId`): the
-   * host has already run and dedups the original one, so re-sending it
-   * would be a silent no-op.
-   */
-  turnFailed?: boolean;
-  /**
-   * The host's human-readable failure detail behind `turnFailed`, kept for
-   * a tooltip/diagnostic surface — never rendered as prominently as the old
-   * bare error-code chip was.
-   */
-  turnErrorMessage?: string;
-  /**
-   * Every ATTEMPT this one turn has been run as, oldest first — the original
-   * plus one record per host re-send (spec/12 § A turn is owed until it
-   * settles). Absent on a turn that has only ever been run once, which is
-   * almost all of them.
-   *
-   * A re-send is the SAME turn going round again, not a second message, so it
-   * folds into this list instead of appending a bubble. The list is what the
-   * `< >` pager walks and what the "Retried twice" marker counts; an attempt
-   * that ended in a failure keeps that failure's text here, which is the only
-   * place it is still reachable once the transient error card has gone.
-   */
-  attempts?: TurnAttempt[];
-  /**
-   * The `chat.error` seq that set `turnFailed` on this entry — dedupes a
-   * replayed/redelivered copy of the same failure (which must not re-search
-   * for a message to attach to; by the time a redelivery arrives a retry may
-   * already have moved this entry's `localId` on).
-   */
-  turnFailedSeq?: number;
-  /**
-   * Composer attachments carried by a user turn (spec/14 § Composer). Refs
-   * only; the renderer builds each inline URL from the chatId + id
-   * (`/api/chats/:chatId/attachment/:id`). Set on the optimistic outgoing echo
-   * and on a persisted `chat.message` that carries them.
-   */
-  attachments?: AttachmentRef[];
-  at: number;
-  /** tool_call only: when the call really started (wire `startedAt`), not when this surface received it. */
-  startedAt?: number;
-  /**
-   * ms epoch this turn was actually written (`ChatMessageEvent.createdAt`) —
-   * the moment Claude Code persisted it, or the host minted it, NOT the
-   * moment this frame happened to arrive at this client (`at`, above). `at`
-   * is "now" on every replay (a reopened chat re-fetches history and every
-   * message gets "now"), so it can't be shown as a message time; this field
-   * is the one the per-message hover strip actually renders (spec/14 §
-   * Messages). Absent when the host that produced this message predates
-   * the field, or the transcript line carried no timestamp of its own — the
-   * strip then shows nothing for that message rather than inventing a time.
-   */
-  messageAt?: number;
-}
-
-/**
- * Patch the delivery flags of a single timeline entry, matched by `localId`
- * (spec/12). No-op if the chat or the entry is gone. Shared by
- * `clearDelivery` / `failDelivery` / `retryDelivery`.
- */
-function updateDeliveryEntry(
-  get: () => ChatState,
-  set: (partial: Partial<ChatState>) => void,
-  chatId: string,
-  localId: string,
-  patch: { deliveryPending: boolean; deliveryFailed: boolean },
-): void {
-  const cur = get().timelines[chatId];
-  if (!cur) return;
-  const idx = cur.findIndex((e) => e.localId === localId && e.kind === 'message');
-  if (idx < 0) return;
-  const list = [...cur];
-  list[idx] = { ...list[idx]!, ...patch };
-  set({ timelines: { ...get().timelines, [chatId]: list } });
-}
-
-/**
- * The sidebar's sort key for a row arriving from a REST snapshot (spec/14 §
- * Sidebar ordering). It only ever moves forward — a person's last send cannot
- * un-happen — so a snapshot fetched before a newer live `chat.state` landed
- * must not drag the row back down. An older server omits the field, which
- * reads as `lastUpdated`, the order before this field existed.
- */
-function snapshotUserActivity(
-  r: { lastUserActivity?: number; lastUpdated: number },
-  existing: ChatRow | undefined,
-): number {
-  return Math.max(r.lastUserActivity ?? r.lastUpdated, existing?.lastUserActivity ?? 0);
-}
-
-/** The server says nothing is in flight on the chat (spec/05 § Chat status). */
-function isSettled(state: string | undefined): boolean {
-  return state !== undefined && state !== 'running' && state !== 'waiting_for_user';
-}
-
-function emptyRow(chatId: string, folder: string): ChatRow {
-  return {
-    chatId,
-    name: null,
-    // Unknown until `chat.spawned` names it. Empty is the honest value for an
-    // optimistic row, and every host-scoped action checks for it.
-    hostId: '',
-    folder,
-    permissionMode: 'auto',
-    status: 'active',
-    pinned: false,
-    pinnedAt: null,
-    disabled: false,
-    lastUpdated: 0,
-    lastUserActivity: 0,
-    // -1 = nothing read yet, so a hydrated-but-never-opened chat reads as
-    // unread (real stream seqs are >= 0). A visit advances this to the row's
-    // current `lastSeq` (see markRead).
-    lastReadSeq: -1,
-    preview: null,
-    goal: null,
-    goalProgress: null,
-    lastGoal: null,
-    goalQueue: [],
-    goalReminderEvery: null,
-    goalCheckInEvery: null,
-    reminder: null,
-    reminderEvery: null,
-    pendingWake: null,
-    todos: [],
-    statusSummary: null,
-    statusKind: null,
-    statusDeclared: null,
-    snoozedUntil: null,
-    snoozeRecords: [],
-    runningSince: null,
-    hidden: false,
-    pendingPermissions: [],
-    lastSeq: 0,
-    // Unknown until `chat.spawned` names it (server-populated only — spec/08
-    // § Action). Default false-y `null` is correct for a user-started chat,
-    // not a fallback: absent on the wire IS "no job".
-    jobId: null,
-    // Unknown until `chat.spawned` names it (spec/04 § Spawn) — `null` until
-    // then, and also correct forever if the spawning host has no model
-    // catalogue support to report one.
-    model: null,
-    // Unknown until `chat.state` first names it (spec/04 § Effort) — `null`
-    // until then, and also correct forever for a chat with no override or one
-    // on the Codex backend.
-    effort: null,
-    // Nobody has counted this chat's background work yet. `null` is unknown,
-    // not zero — the sidebar draws no background state until a host that
-    // tracks them reports a number (spec/02 § Background task completions).
-    backgroundTasks: null,
-    runningAgents: null,
-    context: null,
-    providerContext: {},
-  };
-}
-
-/**
- * Chats retracted by `retractChat` — spawns the server refused, so no chat of
- * that id exists anywhere. Every later event naming one is ignored, which is
- * what stops the host's own `chat.error` (fanned out to every surface over
- * the WS, and not ordered against the POST's 400) from rebuilding the row the
- * retraction just dropped.
- *
- * Module-level rather than store state: it is a tombstone list, not something
- * anything renders. Bounded — a failed spawn is rare, but the tab can live for
- * days, and an unbounded set of ULIDs is a leak.
- */
+/** Spawns the server refused: later events naming one are ignored (the host's `chat.error` can trail the POST's 400). */
 const retractedChatIds = new Set<string>();
 /** Chats confirmed by the REST roster or a live chat.spawned event. */
 const rosteredChatIds = new Set<string>();
 /** `${chatId}::${localId}` of turns whose persisted echo has landed, so a late `chat.queued` is ignored. */
 const settledLocalIds = new Set<string>();
+const TOMBSTONE_LIMIT = 200;
 
-/**
- * True once a turn's persisted echo has landed. The optimistic entry loses its
- * `localId` when that happens, so a lookup by `localId` cannot tell "sent" from
- * "removed" — this can.
- */
+/** Add to a tombstone set, evicting the oldest entry once full. */
+function addBounded(set: Set<string>, key: string): void {
+  if (set.size >= TOMBSTONE_LIMIT) {
+    const oldest = set.values().next();
+    if (!oldest.done) set.delete(oldest.value);
+  }
+  set.add(key);
+}
+
+/** True once a turn's persisted echo has landed (the optimistic entry then loses its `localId`). */
 export function isLocalIdSettled(chatId: string, localId: string): boolean {
   return settledLocalIds.has(`${chatId}::${localId}`);
 }
-const RETRACTED_LIMIT = 200;
 
 /** A turn's move to another account, with when the spent one comes back. */
 export function accountSwitchLine(sw: { from: string; to: string; until?: number }): string {
@@ -1106,15 +226,8 @@ function stepsInCurrentTurn(
 /** Chats whose last failure the host reported it is retrying (outlives one applyEvent). */
 const retryingChats = new Set<string>();
 
-/** How one turn ended and where in the transcript (`anchor`: the entry it follows; null: an empty transcript). */
-export interface TurnEndMark {
-  turnId: string;
-  cause: TurnEndCause;
-  stoppedBy?: StoppedBy;
-  anchor: { seq: number; localId?: string } | null;
-}
-
 export const useChatStore = create<ChatState>((set, get) => ({
+  ...optimisticActions(set, get),
   chats: {},
   hydrated: false,
   deviceCopy: false,
@@ -1124,7 +237,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
   historyLoadingEarlier: {},
   sideThreadPermissions: {},
   activeChatId: null,
-  openKebabFor: null,
   timelines: {},
   turnEnds: {},
   queueRefusal: null,
@@ -1152,194 +264,27 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   hydrate(rows) {
-    // `hydrate` runs on every `GET /api/chats` — cold start AND any React Query
-    // refetch (window focus, reconnect). It must PRESERVE local-only inbox state
-    // for chats we already know about: `lastReadSeq` (the read watermark) and
-    // `lastSeq` / `preview` / `pendingPermissions` (built from the live WS
-    // stream, which the REST snapshot doesn't carry). Rebuilding rows from
-    // `emptyRow` defaults here is what silently wiped every chat back to unread
-    // on refetch — the roster showed zero `read` badges no matter how many
-    // chats you'd opened.
+    // Runs on every `GET /api/chats` (cold start and refetches), so it keeps the
+    // local-only state a snapshot does not carry: read watermark, live seq, pending permissions.
     const prev = get().chats;
     rosteredChatIds.clear();
     for (const row of rows) rosteredChatIds.add(row.chatId);
-    // Persisted per-surface read watermarks (localStorage). The REST snapshot
-    // carries no read state, so without this every reload reset visited chats
-    // back to `done`. Seed `lastReadSeq` from here so a visit's mark-read
-    // survives a page reload (spec/14 ## Chat lifecycle: a visit durably flips
-    // the badge to the grey read tick).
     const persistedRead = loadReadState();
     const next: Record<string, ChatRow> = {};
     for (const r of rows) {
       const existing = prev[r.chatId];
-      const persisted = persistedRead[r.chatId];
-      // A row from a caller that predates `preview` omits the field; never let
-      // that `undefined` clobber a known preview (or the typed `null` default).
-      const preview = r.preview ?? existing?.preview ?? null;
-      // Goal CAN be cleared (null is meaningful) — only fall back to the known
-      // goal when the incoming row omits the field entirely (undefined).
-      const goal = r.goal !== undefined ? r.goal : (existing?.goal ?? null);
-      const goalProgress =
-        r.goalProgress !== undefined ? r.goalProgress : (existing?.goalProgress ?? null);
-      const lastGoal = r.lastGoal !== undefined ? r.lastGoal : (existing?.lastGoal ?? null);
-      const goalQueue = r.goalQueue !== undefined ? r.goalQueue : (existing?.goalQueue ?? []);
-      const goalReminderEvery =
-        r.goalReminderEvery !== undefined
-          ? r.goalReminderEvery
-          : (existing?.goalReminderEvery ?? null);
-      const goalCheckInEvery =
-        r.goalCheckInEvery !== undefined
-          ? r.goalCheckInEvery
-          : (existing?.goalCheckInEvery ?? null);
-      // Reminder CAN be cleared (null is meaningful) — only fall back to the
-      // known reminder when the incoming row omits the field entirely (undefined).
-      const reminder = r.reminder !== undefined ? r.reminder : (existing?.reminder ?? null);
-      const reminderEvery =
-        r.reminderEvery !== undefined ? r.reminderEvery : (existing?.reminderEvery ?? null);
-      // A pending wake CAN clear (fired / cancelled) — `null` is meaningful, so
-      // only fall back to the known wake when the field is omitted entirely.
-      const pendingWake =
-        r.pendingWake !== undefined ? r.pendingWake : (existing?.pendingWake ?? null);
-      // The task list CAN empty (agent finished it, user deleted every item) so
-      // `[]` is meaningful — only keep the known list when the field is OMITTED.
-      const todos = r.todos !== undefined ? r.todos : (existing?.todos ?? []);
-      // A snooze CAN clear (unsnoozed / woken) — `null` is meaningful, so only
-      // keep the known value when the incoming row omits the field entirely.
-      const snoozedUntil =
-        r.snoozedUntil !== undefined ? r.snoozedUntil : (existing?.snoozedUntil ?? null);
-      // Hidden (spec/04 § Hidden) — only an OMITTED field (an older server)
-      // keeps the known value; `false` is meaningful, it is Show.
-      const hidden = r.hidden !== undefined ? r.hidden : (existing?.hidden ?? false);
-      // jobId is set once at spawn and never changes (spec/08 § Action) — only
-      // fall back to the known value when the incoming row omits the field
-      // entirely (a caller that predates the Automations group).
-      const jobId = r.jobId !== undefined ? r.jobId : (existing?.jobId ?? null);
-      // model is set once at spawn and never changes (spec/04 § Spawn) — same
-      // fallback rule as jobId.
-      const model = r.model !== undefined ? r.model : (existing?.model ?? null);
-      // See `hydrate`/`mergeChats` above: same rule for the effort override.
-      const effort = r.effort !== undefined ? r.effort : (existing?.effort ?? null);
-      // A status CAN clear (the user answered, the chat moved on), so `null` is
-      // meaningful — only keep the known value when the field is OMITTED.
-      const statusSummary =
-        r.statusSummary !== undefined ? r.statusSummary : (existing?.statusSummary ?? null);
-      const statusKind = r.statusKind !== undefined ? r.statusKind : (existing?.statusKind ?? null);
-      const statusDeclared =
-        r.statusDeclared !== undefined ? r.statusDeclared : (existing?.statusDeclared ?? null);
-      // Background-task count (spec/02 § Background task completions). `0` is
-      // meaningful (the last task finished), so only an OMITTED field keeps the
-      // known value — a caller that predates the field must not blank it.
-      const backgroundTasks =
-        r.backgroundTasks !== undefined ? r.backgroundTasks : (existing?.backgroundTasks ?? null);
-      const runningAgents =
-        r.runningAgents !== undefined ? r.runningAgents : (existing?.runningAgents ?? null);
-      // The status the server derived (spec/05 § Chat status); absent from an
-      // older server, which keeps what this row already had.
-      const chatStatus = r.chatStatus !== undefined ? r.chatStatus : existing?.chatStatus;
-      const context = r.context !== undefined ? r.context : (existing?.context ?? null);
-      const lastUserActivity = snapshotUserActivity(r, existing);
-      const createdAt = r.createdAt ?? existing?.createdAt;
-      // Server-owned links (spec/04 § Provider switches); set once, never cleared.
-      const continuedFrom = r.continuedFrom ?? existing?.continuedFrom;
-      const continuedIn = r.continuedIn ?? existing?.continuedIn;
+      const merged = mergeSnapshotRow(existing, r, persistedRead[r.chatId]);
       if (existing) {
-        // Keep the live-stream + local fields; refresh the server-authoritative
-        // ones (name, folder, activity, status, pinned, lastUpdated) from REST.
-        // Never lower the in-memory watermark below the persisted one.
-        const lastReadSeq =
-          persisted !== undefined
-            ? Math.max(existing.lastReadSeq, persisted)
-            : existing.lastReadSeq;
-        // Same rule as chat.state: a REST snapshot older than what the row
-        // already holds must not roll the live activity back.
-        const stale = r.lastUpdated < existing.lastUpdated;
-        next[r.chatId] = {
-          ...existing,
-          ...r,
-          awaitingState: false,
-          ...(stale ? { lastUpdated: existing.lastUpdated } : {}),
-          // A snapshot the server says is settled means no call is in flight.
-          ...(!stale && isSettled(r.chatStatus?.state) ? { openCallIds: [] } : {}),
-          preview,
-          goal,
-          goalProgress,
-          lastGoal,
-          goalQueue,
-          goalReminderEvery,
-          goalCheckInEvery,
-          reminder,
-          reminderEvery,
-          pendingWake,
-          todos,
-          snoozedUntil,
-          snoozeRecords: r.snoozeRecords ?? existing?.snoozeRecords ?? [],
-          runningSince:
-            r.runningSince !== undefined ? r.runningSince : (existing?.runningSince ?? null),
-          hidden,
-          jobId,
-          model,
-          effort,
-          statusSummary,
-          statusKind,
-          statusDeclared,
-          backgroundTasks,
-          runningAgents,
-          // A snapshot older than the row holds must not roll the status back.
-          ...((stale ? existing.chatStatus : chatStatus)
-            ? { chatStatus: stale ? existing.chatStatus : chatStatus }
-            : {}),
-          context,
-          lastUserActivity,
-          ...(createdAt !== undefined ? { createdAt } : {}),
-          ...(continuedFrom !== undefined ? { continuedFrom } : {}),
-          ...(continuedIn !== undefined ? { continuedIn } : {}),
-          lastReadSeq,
-        };
-      } else {
-        const base = {
-          ...emptyRow(r.chatId, r.folder),
-          ...r,
-          preview,
-          goal,
-          goalProgress,
-          lastGoal,
-          goalQueue,
-          goalReminderEvery,
-          goalCheckInEvery,
-          reminder,
-          reminderEvery,
-          pendingWake,
-          todos,
-          snoozedUntil,
-          snoozeRecords: r.snoozeRecords ?? [],
-          runningSince: r.runningSince ?? null,
-          hidden,
-          jobId,
-          model,
-          effort,
-          statusSummary,
-          statusKind,
-          statusDeclared,
-          backgroundTasks,
-          runningAgents,
-          ...(chatStatus ? { chatStatus } : {}),
-          context,
-          lastUserActivity,
-          ...(createdAt !== undefined ? { createdAt } : {}),
-          ...(continuedFrom !== undefined ? { continuedFrom } : {}),
-          ...(continuedIn !== undefined ? { continuedIn } : {}),
-        };
-        next[r.chatId] =
-          persisted !== undefined
-            ? { ...base, lastReadSeq: Math.max(base.lastReadSeq, persisted) }
-            : base;
+        // A snapshot older than the row holds must not roll live activity or status back.
+        if (r.lastUpdated < existing.lastUpdated) {
+          merged.lastUpdated = existing.lastUpdated;
+          if (existing.chatStatus) merged.chatStatus = existing.chatStatus;
+        } else if (isSettled(r.chatStatus?.state)) merged.openCallIds = [];
       }
+      next[r.chatId] = merged;
     }
-    // `GET /api/chats` leaves out archived, deleted, hidden and snoozed chats;
-    // they enter the store through their own sections. Rebuilding the map from
-    // the snapshot alone dropped them on every reconnect refetch and they
-    // flickered back only when their section next refetched. Keep them. An
-    // active row missing from the snapshot really is gone, so it is dropped.
+    // The snapshot leaves out archived, deleted, hidden and snoozed chats (they load by
+    // section), so keep those; an active row missing from it really is gone.
     const now = Date.now();
     for (const [id, existing] of Object.entries(prev)) {
       if (next[id]) continue;
@@ -1357,151 +302,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const prev = get().chats;
     const persistedRead = loadReadState();
     const next: Record<string, ChatRow> = { ...prev };
-    for (const r of rows) {
-      rosteredChatIds.add(r.chatId);
-      const existing = prev[r.chatId];
-      const persisted = persistedRead[r.chatId];
-      const preview = r.preview ?? existing?.preview ?? null;
-      const goal = r.goal !== undefined ? r.goal : (existing?.goal ?? null);
-      const goalProgress =
-        r.goalProgress !== undefined ? r.goalProgress : (existing?.goalProgress ?? null);
-      const lastGoal = r.lastGoal !== undefined ? r.lastGoal : (existing?.lastGoal ?? null);
-      const goalQueue = r.goalQueue !== undefined ? r.goalQueue : (existing?.goalQueue ?? []);
-      const goalReminderEvery =
-        r.goalReminderEvery !== undefined
-          ? r.goalReminderEvery
-          : (existing?.goalReminderEvery ?? null);
-      const goalCheckInEvery =
-        r.goalCheckInEvery !== undefined
-          ? r.goalCheckInEvery
-          : (existing?.goalCheckInEvery ?? null);
-      const reminder = r.reminder !== undefined ? r.reminder : (existing?.reminder ?? null);
-      const reminderEvery =
-        r.reminderEvery !== undefined ? r.reminderEvery : (existing?.reminderEvery ?? null);
-      // A pending wake CAN clear (fired / cancelled) — `null` is meaningful, so
-      // only fall back to the known wake when the field is omitted entirely.
-      const pendingWake =
-        r.pendingWake !== undefined ? r.pendingWake : (existing?.pendingWake ?? null);
-      // The task list CAN empty (agent finished it, user deleted every item) so
-      // `[]` is meaningful — only keep the known list when the field is OMITTED.
-      const todos = r.todos !== undefined ? r.todos : (existing?.todos ?? []);
-      // A snooze CAN clear (unsnoozed / woken) — `null` is meaningful, so only
-      // keep the known value when the incoming row omits the field entirely.
-      const snoozedUntil =
-        r.snoozedUntil !== undefined ? r.snoozedUntil : (existing?.snoozedUntil ?? null);
-      // Hidden (spec/04 § Hidden) — only an OMITTED field (an older server)
-      // keeps the known value; `false` is meaningful, it is Show.
-      const hidden = r.hidden !== undefined ? r.hidden : (existing?.hidden ?? false);
-      // See `hydrate` above.
-      const jobId = r.jobId !== undefined ? r.jobId : (existing?.jobId ?? null);
-      // See `hydrate` above.
-      const model = r.model !== undefined ? r.model : (existing?.model ?? null);
-      // See `hydrate` above.
-      const effort = r.effort !== undefined ? r.effort : (existing?.effort ?? null);
-      // A status CAN clear (the user answered, the chat moved on), so `null` is
-      // meaningful — only keep the known value when the field is OMITTED.
-      const statusSummary =
-        r.statusSummary !== undefined ? r.statusSummary : (existing?.statusSummary ?? null);
-      const statusKind = r.statusKind !== undefined ? r.statusKind : (existing?.statusKind ?? null);
-      const statusDeclared =
-        r.statusDeclared !== undefined ? r.statusDeclared : (existing?.statusDeclared ?? null);
-      // Background-task count (spec/02 § Background task completions). `0` is
-      // meaningful (the last task finished), so only an OMITTED field keeps the
-      // known value — a caller that predates the field must not blank it.
-      const backgroundTasks =
-        r.backgroundTasks !== undefined ? r.backgroundTasks : (existing?.backgroundTasks ?? null);
-      const runningAgents =
-        r.runningAgents !== undefined ? r.runningAgents : (existing?.runningAgents ?? null);
-      // The status the server derived (spec/05 § Chat status); absent from an
-      // older server, which keeps what this row already had.
-      const chatStatus = r.chatStatus !== undefined ? r.chatStatus : existing?.chatStatus;
-      const context = r.context !== undefined ? r.context : (existing?.context ?? null);
-      const lastUserActivity = snapshotUserActivity(r, existing);
-      const createdAt = r.createdAt ?? existing?.createdAt;
-      // Server-owned links (spec/04 § Provider switches); set once, never cleared.
-      const continuedFrom = r.continuedFrom ?? existing?.continuedFrom;
-      const continuedIn = r.continuedIn ?? existing?.continuedIn;
-      if (existing) {
-        const lastReadSeq =
-          persisted !== undefined
-            ? Math.max(existing.lastReadSeq, persisted)
-            : existing.lastReadSeq;
-        next[r.chatId] = {
-          ...existing,
-          ...r,
-          awaitingState: false,
-          preview,
-          goal,
-          goalProgress,
-          lastGoal,
-          goalQueue,
-          goalReminderEvery,
-          goalCheckInEvery,
-          reminder,
-          reminderEvery,
-          pendingWake,
-          todos,
-          snoozedUntil,
-          snoozeRecords: r.snoozeRecords ?? existing?.snoozeRecords ?? [],
-          runningSince:
-            r.runningSince !== undefined ? r.runningSince : (existing?.runningSince ?? null),
-          hidden,
-          jobId,
-          model,
-          effort,
-          statusSummary,
-          statusKind,
-          statusDeclared,
-          backgroundTasks,
-          runningAgents,
-          ...(chatStatus ? { chatStatus } : {}),
-          context,
-          lastUserActivity,
-          ...(createdAt !== undefined ? { createdAt } : {}),
-          ...(continuedFrom !== undefined ? { continuedFrom } : {}),
-          ...(continuedIn !== undefined ? { continuedIn } : {}),
-          lastReadSeq,
-        };
-      } else {
-        const base = {
-          ...emptyRow(r.chatId, r.folder),
-          ...r,
-          preview,
-          goal,
-          goalProgress,
-          lastGoal,
-          goalQueue,
-          goalReminderEvery,
-          goalCheckInEvery,
-          reminder,
-          reminderEvery,
-          pendingWake,
-          todos,
-          snoozedUntil,
-          snoozeRecords: r.snoozeRecords ?? [],
-          runningSince: r.runningSince ?? null,
-          hidden,
-          jobId,
-          model,
-          effort,
-          statusSummary,
-          statusKind,
-          statusDeclared,
-          backgroundTasks,
-          runningAgents,
-          ...(chatStatus ? { chatStatus } : {}),
-          context,
-          lastUserActivity,
-          ...(createdAt !== undefined ? { createdAt } : {}),
-          ...(continuedFrom !== undefined ? { continuedFrom } : {}),
-          ...(continuedIn !== undefined ? { continuedIn } : {}),
-        };
-        next[r.chatId] =
-          persisted !== undefined
-            ? { ...base, lastReadSeq: Math.max(base.lastReadSeq, persisted) }
-            : base;
-      }
-    }
+    for (const r of rows)
+      next[r.chatId] = mergeSnapshotRow(prev[r.chatId], r, persistedRead[r.chatId]);
     set({ chats: next });
   },
 
@@ -1559,16 +361,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
     let voiceHandoffs = state.voiceHandoffs;
     // Reassigned only by `chat.delegate_update`, for the same reason.
     let delegateUpdates = state.delegateUpdates;
-    // Whether anything in this batch actually changed the store. A batch of
-    // purely unhandled event types must not commit — an unconditional `set()`
-    // hands every subscriber fresh `chats`/`timelines` identities and re-renders
-    // the whole sidebar for nothing.
+    // Whether the batch changed the store: a batch of unhandled events must not commit.
     let changed = false;
-    // Timeline arrays this batch has already copied. The store is immutable to
-    // the OUTSIDE (subscribers only ever see the previous array or the new one),
-    // so within a batch we may copy once and then append in place instead of
-    // copying per event — otherwise applying a 582-event replay as a batch is
-    // still quadratic in the transcript length.
+    // Timelines already copied in this batch, so a long replay appends in place instead of going quadratic.
     const copied = new Set<string>();
 
     function ensureRow(chatId: string, folder?: string): ChatRow {
@@ -1588,11 +383,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       return timelines[chatId]!;
     }
 
-    // Insert a live-transcript entry, keeping any trailing queued (type-ahead)
-    // messages below it (spec/04 ## Message queueing — a queued message stays
-    // below the live transcript and never interleaves with the running turn's
-    // ongoing output). Queued entries are held at the tail, so a new live entry
-    // slots in just before that trailing block.
+    // Insert a live entry just before the trailing queued (type-ahead) messages, which stay below the live transcript.
     /**
      * An entry's place is its seq, the number it was given when it happened:
      * it goes ahead of the first entry with a later seq, whenever it arrives.
@@ -1648,12 +439,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           list.splice(i, 1);
         }
       }
-      // Off the transcript is not the same as thrown away. The card was the
-      // outcome of ONE attempt at the turn above it, so it is filed on that
-      // attempt's record, where the `< >` pager can still reach it (spec/12 §
-      // A turn is owed until it settles). the user asked for exactly this pair:
-      // "the error should be temporary, not there forever" AND "< > to show
-      // the retries if there is failed content".
+      // Filed on that attempt's record so the `< >` pager can still reach it (spec/12).
       if (last === undefined) return;
       for (let i = list.length - 1; i >= 0; i--) {
         const e = list[i]!;
@@ -1705,7 +491,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
      *
      * Returns false when there is no bubble to fold onto (the original scrolled
      * out of a trimmed timeline). The caller then appends the message normally —
-     * NO FALLBACK to swallowing a user turn the host really did persist.
+     * A persisted user turn is never swallowed.
      */
     function foldRetryAttempt(
       chatId: string,
@@ -1727,11 +513,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // The user's own Retry opened a placeholder attempt; this is its echo.
       const lastPrior = prior[prior.length - 1]!;
       const withoutPending = lastPrior.pending ? prior.slice(0, -1) : prior;
-      // Whatever ended the PREVIOUS attempt belongs to that attempt. The
-      // server's out-of-band `daemon_unavailable` card was already filed there
-      // by `clearTransientErrors`; this is the other shape — a generic
-      // `sdk_error`, which is marked on the bubble itself rather than drawn as
-      // a card of its own.
+      // A generic `sdk_error` is marked on the bubble itself; it belongs to the previous attempt.
       const settled = withoutPending.map((a, i) =>
         i !== withoutPending.length - 1 ||
         a.error !== undefined ||
@@ -1759,11 +541,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
 
     for (const event of events) {
-      // A retracted chat never existed (spec/04 § Spawn — a refused spawn). The
-      // host's spawn-time `chat.error` for it can arrive after the refusal has
-      // already been handled, and `ensureRow` would take that as a new chat and
-      // draw the ghost row back into the sidebar. Ignore it outright — there is
-      // no chat to update and no transcript to record it in.
+      // A retracted chat never existed: its late `chat.error` must not rebuild the row.
       if (
         'chatId' in event &&
         typeof event.chatId === 'string' &&
@@ -1771,35 +549,20 @@ export const useChatStore = create<ChatState>((set, get) => ({
       ) {
         continue;
       }
-      // Host refusals with no chat of their own (`host.update` finding no
-      // artifact, a refused settings edit) are addressed to `pending-spawn`.
-      // PatchWs turns them into a toast; recording one as a chat would draw a
-      // stray "New chat" row in the sidebar.
+      // Host refusals addressed to `pending-spawn` become a toast, not a chat.
       if (event.type === 'chat.error' && event.chatId === 'pending-spawn') continue;
-      // Once GET /api/chats has supplied the account roster, a bare state frame
-      // cannot establish a brand-new chat. The host may replay state for local
-      // metadata whose server chat has been deleted; accepting that frame is
-      // what recreated the phantom rows even after their one-shot error was no
-      // longer replayed. Real new chats arrive through chat.spawned (and
-      // optimistic voice/message creation already has a row), so ignore only a
-      // state frame that is unknown to both the roster and this surface.
+      // Once the roster is known, a bare state frame cannot create a chat (stale host replays recreated phantom rows).
       if (
         event.type === 'chat.state' &&
         state.hydrated &&
         !rosteredChatIds.has(event.chatId) &&
         chats[event.chatId] === undefined
       ) {
-        // An entry of the server's chat index — it carries its feed position —
-        // naming the chat active is the account's word that the chat is in the
-        // list: one unarchived on another device comes back this way (spec/03
-        // § Account feed). A host's replay carries none and stays ignored.
+        // A chat-index entry (with feed position) naming the chat is the account's word that it is listed; a host replay carries none.
         if (event.feedPos === undefined || event.status !== 'active') continue;
         rosteredChatIds.add(event.chatId);
       }
-      // Any other chat-scoped frame is likewise evidence about an existing chat,
-      // never a chat-creation event: after a host restart it replays events for
-      // chats the account no longer has, and `ensureRow` would draw each as an
-      // empty "New chat" row. Only `chat.spawned` (handled below) creates one.
+      // Chat-scoped frames are evidence about an existing chat; only `chat.spawned` creates one.
       if (
         event.type !== 'chat.spawned' &&
         'chatId' in event &&
@@ -1810,12 +573,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       ) {
         continue;
       }
-      // An error reports the outcome of a turn in an existing chat; it is not
-      // a chat-creation event. Failed job dispatches can replay several errors
-      // for an allocated `jobchat-*` id that the server never admitted to the
-      // roster. Whichever error arrives first, none may manufacture a row.
-      // Optimistic new-chat flows already have a local row, so their actionable
-      // spawn failure still lands and is then retracted by the request path.
+      // An error is the outcome of a turn in an existing chat and must not manufacture a row.
       if (
         event.type === 'chat.error' &&
         state.hydrated &&
@@ -1824,13 +582,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       ) {
         continue;
       }
-      // An invalid-session error can be replayed after the chat it belonged to
-      // has already disappeared from the account roster. It is evidence about
-      // a session, not evidence that the addressed chat still exists. Creating
-      // a row here turns a batch of stale errors into a batch of phantom
-      // "New chat" rows. Real chats are already seeded by hydration,
-      // chat.spawned, chat.state, or chat.message, so retain the error for those
-      // and discard only the orphan.
+      // A replayed invalid-session error for a chat no longer in the roster is discarded rather than drawn as a phantom row.
       if (
         event.type === 'chat.error' &&
         event.error.code === 'claude_session_invalid' &&
@@ -1853,18 +605,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
             ...(unseen ? { awaitingState: true } : {}),
             hostId: event.hostId,
             folder: event.folder,
-            // spec/08 § Action, spec/14 § Sidebar — Automations: set ONCE, at
-            // spawn, never re-derived later. `event.jobId` is absent both for a
-            // user-started chat and for an old-daemon frame (wire back-compat);
-            // either way `null` (never a job) is correct — an old host never
-            // spawns jobs of its own for this field to be lying about.
+            // Set once at spawn; absent means no job.
             jobId: event.jobId ?? row.jobId ?? null,
             ...(event.parentChatId !== undefined ? { parentChatId: event.parentChatId } : {}),
             ...(event.parentChatName !== undefined ? { parentChatName: event.parentChatName } : {}),
-            // spec/04 § Spawn: set ONCE, at spawn, never re-derived later.
-            // `event.model` is absent for an old-daemon frame (wire back-compat)
-            // or a host with no model catalogue support — either way `null`
-            // (unknown) is correct, never a guess.
+            // Set once at spawn; absent means unknown.
             model: event.model ?? null,
           };
           break;
@@ -1877,155 +622,29 @@ export const useChatStore = create<ChatState>((set, get) => ({
           // The chat's status is the server's (spec/05 § Chat status): stored
           // as sent, never worked out or overridden here.
           const state = event.chatStatus?.state ?? row.chatStatus?.state;
-          chats[event.chatId] = {
-            ...row,
+          chats[event.chatId] = mergeRow(row, {
+            ...stateRowFields(event),
             ...(event.lastMessageSeq !== undefined
               ? { lastMessageSeq: Math.max(row.lastMessageSeq ?? -1, event.lastMessageSeq) }
               : {}),
             awaitingState: false,
-            // The server says the turn is over, so no tool call is in flight; a
-            // result that never arrived would otherwise keep a call spinning.
+            // A settled chat has no call in flight; a result that never arrived would keep one spinning.
             openCallIds: isSettled(state) ? [] : (row.openCallIds ?? []),
-            // Rendered as reported. The host resolved it against the host
-            // default the surface does not hold (spec/02 § Permission mode).
-            permissionMode: event.permissionMode,
-            status: event.status ?? row.status,
-            pinned: event.pinned ?? row.pinned,
-            pinnedAt: event.pinnedAt ?? row.pinnedAt,
-            disabled: event.disabled ?? row.disabled,
-            name: event.name ?? row.name,
-            // G2-d4: the first-user-message preview is captured once by the
-            // host and never cleared; never let an absent field wipe it.
-            preview: event.preview ?? row.preview,
-            // Goal CAN be cleared (null is meaningful) — only keep the existing
-            // goal when the event omits the field (undefined), not when it's null.
-            goal: event.goal !== undefined ? event.goal : row.goal,
-            goalProgress: event.goalProgress !== undefined ? event.goalProgress : row.goalProgress,
-            lastGoal: event.lastGoal !== undefined ? event.lastGoal : row.lastGoal,
-            goalQueue: event.goalQueue !== undefined ? event.goalQueue : row.goalQueue,
-            goalReminderEvery:
-              event.goalReminderEvery !== undefined
-                ? event.goalReminderEvery
-                : row.goalReminderEvery,
-            goalCheckInEvery:
-              event.goalCheckInEvery !== undefined ? event.goalCheckInEvery : row.goalCheckInEvery,
-            // Reminder CAN be cleared (null is meaningful) — only keep the existing
-            // reminder when the event omits the field (undefined), not when it's null.
-            reminder: event.reminder !== undefined ? event.reminder : row.reminder,
-            reminderEvery:
-              event.reminderEvery !== undefined ? event.reminderEvery : row.reminderEvery,
-            // Pending self-wake (spec/02 § Self-wake) — drives the wake bar above
-            // the chat. Clears to null when the wake fires or is cancelled, so
-            // only keep the existing value when the field is OMITTED.
-            pendingWake: event.pendingWake !== undefined ? event.pendingWake : row.pendingWake,
-            // Task list (spec/02 § Task list) — drives the task bar. An empty list
-            // is meaningful (finished / cleared), so only keep the known list when
-            // the field is OMITTED (a payload predating the feature).
-            todos: event.todos !== undefined ? event.todos : row.todos,
-            // Snooze (spec/04 § Snooze). `null` is meaningful — the host clears
-            // it when the snooze elapses — so only keep the existing value when
-            // the field is OMITTED (a payload predating the feature).
-            snoozedUntil: event.snoozedUntil !== undefined ? event.snoozedUntil : row.snoozedUntil,
-            // What each snooze was and did (spec/04 § Snooze → Back). Omitted
-            // by a host predating the field, which keeps what is known.
-            snoozeRecords:
-              event.snoozeRecords !== undefined ? event.snoozeRecords : (row.snoozeRecords ?? []),
-            runningSince:
-              event.runningSince !== undefined ? event.runningSince : (row.runningSince ?? null),
-            // Hidden (spec/04 § Hidden). ABSENT from a host predating the
-            // field, so keep what is known; `false` is meaningful (shown).
-            hidden: event.hidden !== undefined ? event.hidden : row.hidden,
-            // Current status (patch/todo.md § Features to add). Regenerated after
-            // each turn; a null in the event means "no status yet", so keep the
-            // existing summary only when the field is OMITTED (undefined) — a
-            // back-compat payload predating the feature — never overwrite a real
-            // summary with an absent field.
-            statusSummary:
-              event.statusSummary !== undefined ? event.statusSummary : row.statusSummary,
-            statusKind: event.statusKind !== undefined ? event.statusKind : row.statusKind,
-            statusDeclared:
-              event.statusDeclared !== undefined ? event.statusDeclared : row.statusDeclared,
-            folder: event.folder ?? row.folder,
-            lastUpdated: event.lastUpdated,
-            // spec/14 § Sidebar ordering — an older host never sends the
-            // field, so keep what is known rather than losing the sort key.
-            lastUserActivity: event.lastUserActivity ?? row.lastUserActivity,
-            createdAt: event.createdAt ?? row.createdAt,
-            // Server-owned links (spec/04 § Provider switches); an absent field keeps what is known.
-            ...((event.continuedFrom ?? row.continuedFrom) !== undefined
-              ? { continuedFrom: event.continuedFrom ?? row.continuedFrom }
-              : {}),
-            ...((event.continuedIn ?? row.continuedIn) !== undefined
-              ? { continuedIn: event.continuedIn ?? row.continuedIn }
-              : {}),
-            waitingForWakeSince:
-              event.waitingForWakeSince !== undefined
-                ? event.waitingForWakeSince
-                : (row.waitingForWakeSince ?? null),
-            // spec/04 § Model — a chat's model can change mid-chat, and this is
-            // how the change reaches every surface holding the chat, including
-            // the ones that did not ask for it. It is also the acknowledgement of
-            // THIS surface's `chat.model_request`.
-            //
-            // An ABSENT field means "unchanged, and don't guess": a host too old
-            // to know the field never sends it, and wiping the known model to null
-            // on its every state emit would blank the header crumb of a perfectly
-            // healthy chat.
-            model: event.model !== undefined ? event.model : row.model,
-            // spec/10 § Backend credentials — the account the latest turn ran
-            // on. Absent until this host has run one; keep what is known.
-            account: event.account !== undefined ? event.account : (row.account ?? null),
-            // The account the next turn starts on. Absent = a host that does
-            // not know the field: keep what is known.
-            preferredAccountId:
-              event.preferredAccountId !== undefined
-                ? event.preferredAccountId
-                : row.preferredAccountId,
-            // spec/04 § Effort — same absent/null rule as `model` above: absent
-            // is "unchanged", and `null` is a real value (no override, or the
-            // chat is on the Codex backend) carried through as-is.
-            effort: event.effort !== undefined ? event.effort : row.effort,
-            // spec/02 § Background task completions — how much of this chat's
-            // work is still in flight now the turn has ended. `0` is meaningful
-            // (the last task finished), so only an ABSENT field keeps the known
-            // count: a host too old to track them sends nothing, and reading
-            // that as "none running" would be a state nobody measured.
-            backgroundTasks:
-              event.backgroundTasks !== undefined
-                ? event.backgroundTasks
-                : (row.backgroundTasks ?? null),
-            runningAgents:
-              event.runningAgents !== undefined ? event.runningAgents : (row.runningAgents ?? null),
-            context: event.context !== undefined ? event.context : (row.context ?? null),
-            ...((event.chatStatus ?? row.chatStatus)
-              ? { chatStatus: event.chatStatus ?? row.chatStatus }
-              : {}),
-          };
+            // Both are `chat.state` frames' own, so the host's `chatStatus` is stored as sent.
+            chatStatus: event.chatStatus ?? row.chatStatus,
+          });
           // The status states how the last turn ended; a stop or interruption is
           // noted once, by its turn, however many times the status is re-sent.
           if (event.chatStatus?.lastEnd) {
             noteTurnEnd(event.chatId, event.chatStatus.lastEnd.turnId, event.chatStatus.lastEnd);
           }
-          // The host is speaking for this chat again. If it reports anything
-          // other than `errored`, the host-link-lost notice the SERVER raised
-          // while the host was gone has resolved — the turn carried on, or was
-          // re-sent on restart, exactly as the message promised. Clear it.
-          // Nothing else clears it: no timer, and not `host.online` on its own
-          // (a host returning says nothing about whether THIS chat's turn did).
-          // If the host never comes back there is no such event and the notice
-          // stays, which is the truth.
+          // The host speaking again with anything but `errored` resolves the server's host-link-lost notice; nothing else clears it.
           if (!isHostAway(event.chatStatus ?? row.chatStatus)) {
             clearTransientErrors(event.chatId, retryingChats.has(event.chatId));
           }
           if (event.turnRetrying === true) retryingChats.add(event.chatId);
           else retryingChats.delete(event.chatId);
-          // A generic `sdk_error` is marked on the turn's own bubble, and the
-          // host then retries that turn on its own. The mark is cleared when
-          // the re-send folds in (`foldRetryAttempt`), but a turn that carries
-          // on without one (no re-persisted message) kept saying "Turn failed"
-          // above text that was visibly still arriving. The host reporting the
-          // chat `running` again is the turn being in flight. Only the NEWEST
-          // user message can be that turn; an older failure stays failed.
+          // The host reporting `running` again means a turn marked failed is back in flight; only the newest user message can be that turn.
           if (state === 'running') {
             const held = timelines[event.chatId];
             if (held) {
@@ -2074,18 +693,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           break;
         }
         case 'chat.message_delta': {
-          // Live incremental assistant text (spec/02 includePartialMessages).
-          // Accumulate into a single in-flight streaming entry so the reply
-          // renders progressively, chunk by chunk; the turn's final
-          // `chat.message` then supersedes it. This is transient/live-only —
-          // never persisted, never arrives on replay.
-          //
-          // The accumulator is matched by the `streaming` flag, NOT by seq: a
-          // resumed chat's replayed history carries line-index-derived seqs
-          // (history.ts KNOWN LIMITATION) that can collide with this turn's
-          // canonical `messageSeq`, so a seq match would append onto an OLD
-          // message. At most one entry is streaming at a time (the host runs
-          // one turn per chat), so the flag uniquely identifies it.
+          // Accumulate live text into one in-flight streaming entry, matched by the `streaming` flag, not seq: replayed seqs can collide with the canonical `messageSeq`.
           const row = ensureRow(event.chatId);
           chats[event.chatId] = {
             ...row,
@@ -2098,13 +706,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
           );
           if (idx >= 0) {
             const prev = list[idx]!;
-            /* v8 ignore next -- defensive only: the streaming accumulator entry is always created below with `content: event.delta` (a string, never undefined), so `prev.content` is always defined by the time a second delta arrives. */
             const content = (prev.content ?? '') + event.delta;
             list[idx] = { ...prev, content, seq: event.messageSeq, streaming: true };
-            // Do NOT touch `preview`: the sidebar row preview is the durable
-            // first-user-message label (chatRunner captures it once, never
-            // overwrites it). Letting live assistant text drive it makes the
-            // left-hand label flip around as a turn streams.
+            // Do not touch `preview`: it is the durable first-user-message label.
           } else {
             insertLive(list, {
               seq: event.messageSeq,
@@ -2142,15 +746,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             });
             break;
           }
-          // spec/02 § Context compression — a boundary is its own kind of entry,
-          // not a message: it renders as a disclosure line, is never streamed,
-          // reconciled or edited, and none of the message bookkeeping below
-          // applies to it. It carries a canonical seq, so (seq, kind) is its
-          // identity on a repeated replay.
-          // spec/02 § Permission mode — the record of a mid-conversation mode
-          // change. Like a compaction boundary it is transcript furniture, not
-          // a message: never streamed, reconciled or edited, and identified by
-          // (seq, kind) so a repeated replay draws it once.
+          // A boundary or mode change is transcript furniture, identified by (seq, kind); never streamed or reconciled.
           if (event.permissionModeChange !== undefined) {
             chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
             const list = timelines[event.chatId];
@@ -2181,10 +777,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             });
             break;
           }
-          // spec/04 § Handoff budget — the provider-switch divider and the row
-          // saying the chat was continued in a linked fresh chat. Furniture, like
-          // a mode change: (seq, kind) is the identity, the host's one-line
-          // record is the text.
+          // Provider-switch divider and continued-in row: furniture identified by (seq, kind).
           if (
             event.role === 'system' &&
             (event.sessionChange?.handoff !== undefined || event.handoffLink !== undefined)
@@ -2224,11 +817,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           // Said in a call: the user's own words, or the fast voice's reply (the
           // host tags both). A hand-off request is not spoken words.
           const spoken = isSpokenInCall(event.content);
-          // If this turn streamed in via `chat.message_delta`, an in-flight
-          // streaming assistant entry already exists — finalise it in place
-          // (set the authoritative content + canonical seq, clear `streaming`)
-          // rather than appending a duplicate. Matched by the `streaming` flag,
-          // not seq (see chat.message_delta for the resume-seq-collision reason).
+          // Finalise the in-flight streaming entry in place rather than appending a duplicate.
           if (event.role === 'assistant') {
             const existing = timelines[event.chatId];
             const sidx = existing
@@ -2236,10 +825,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
                   (e) => e.kind === 'message' && e.role === 'assistant' && e.streaming === true,
                 )
               : -1;
-            // Only a reply at or past the streaming one finishes it. An earlier
-            // reply re-read while the next streams (the running resync, a
-            // catch-up) is a different message: taking the entry over drew it
-            // twice and wiped the words still arriving.
+            // Only a reply at or past the streaming one finishes it; an earlier re-read is a different message.
             if (sidx >= 0 && existing && event.seq >= existing[sidx]!.seq) {
               const updated = [...existing];
               updated[sidx] = {
@@ -2261,12 +847,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               break;
             }
           }
-          // Do NOT touch `lastUpdated` here. The host owns that timestamp and
-          // ships it on `chat.state` (it's `msg.ts` for the real message, not the
-          // moment a frame happens to arrive at this client). Bumping it on every
-          // `chat.message` would corrupt it during a history read, where the
-          // whole history re-arrives — every replayed message would reset
-          // `lastUpdated` to "now", which is exactly what defeated mark-read.
+          // Do not touch `lastUpdated`: the host owns it, and a history read would reset it to now.
           chats[event.chatId] = {
             ...row,
             // Durable first-user-message label: seed it ONCE from the first user
@@ -2280,31 +861,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
             // reopen it and its row would tick forever.
             ...(event.role === 'user' && event.retryOfSeq === undefined ? { openCallIds: [] } : {}),
           };
-          // spec/12 § A turn is owed until it settles — the host is re-sending
-          // a turn it has already drawn a bubble for. Fold it onto that bubble
-          // as another ATTEMPT instead of drawing the same sentence again. A
-          // surface NEVER sets this field, so a user retyping the same thing is
-          // unaffected: that is a new turn and gets a new bubble.
+          // The host is re-sending a turn already drawn: fold it onto that bubble as another attempt (spec/12).
           if (event.role === 'user' && event.retryOfSeq !== undefined) {
             if (foldRetryAttempt(event.chatId, event.seq, event.retryOfSeq, event.systemContext))
               break;
-            // The bubble it names is not here (a trimmed timeline). Fall through
-            // and render it as its own message: showing the turn twice is worse
-            // than showing it once, but dropping a user message the host
-            // really did persist would be hiding it, which is the bug.
+            // The named bubble is not here: render it as its own message rather than hide a persisted one.
           }
-          // ALREADY HELD: this persisted turn is in the timeline. A surface
-          // can be handed the same transcript more than once — opening a chat asks
-          // for a replay, and the socket completing its connect a moment later
-          // asks again for every held chat, both with `fromSeq: -1` because
-          // neither has rendered anything yet — and that put two of every message
-          // on screen. The canonical seq is the identity ("the seq a surface saw
-          // live is the seq that message replays under"), so the same (seq, role,
-          // content) is the same turn: update it in place, never append. Content
-          // is part of the key deliberately — a resumed chat's replayed history
-          // can carry line-index-derived seqs that COLLIDE with a live seq
-          // (history.ts KNOWN LIMITATION), and two different messages must not
-          // silently swallow one another.
+          // Already held: a transcript can be delivered twice (open plus connect, both from `fromSeq: -1`). The (seq, role, content) triple is the identity; content is part of the key because replayed seqs can collide with live ones.
           {
             const list = timelines[event.chatId];
             const held = list
@@ -2313,10 +876,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
                     e.kind === 'message' &&
                     e.seq === event.seq &&
                     e.role === event.role &&
-                    // A reply is the same message however its words have changed,
-                    // and so are words spoken in a call (they grow and are cut in
-                    // place); a typed user turn must also be the same text, as
-                    // replayed history can carry seqs that collide with a live one.
+                    // Replies and in-call words match by seq; a typed user turn must also match on text.
                     (event.role === 'assistant' || spoken || e.content === content) &&
                     e.localId === undefined &&
                     e.streaming !== true,
@@ -2342,20 +902,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
               break;
             }
           }
-          // Reconcile an optimistic outgoing user message (rendered locally on
-          // send) with its persisted echo when it re-arrives on a history read
-          // after reconnect — match by content on an entry still carrying a
-          // localId, and promote it to the real seq rather than appending a dup.
+          // Reconcile an optimistic outgoing message with its persisted echo and promote it to the real seq.
           if (event.role === 'user') {
             const list = timelines[event.chatId];
-            // `localId` is the IDENTITY of the turn (spec/03 — chat.input carries
-            // it "for dedup"; the host echoes it on the persisted user message).
-            // Match on it FIRST and match on content only for an echo that carries
-            // none — a turn sent from another surface, or an older host. Content
-            // equality is not identity: the host persists what the transcript
-            // will yield, which drifts from what was typed (injected context
-            // blocks, command wrappers, voice prefixes), and every such drift used
-            // to render the user's message twice.
+            // `localId` is the turn's identity: match it first, content only for an echo that carries none (other surface, older host).
             const byLocalId =
               event.localId === undefined || !list
                 ? -1
@@ -2380,15 +930,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
                         e.upload === undefined,
                     )
                   : -1;
-            // A voice note's live "Transcribing…" placeholder (addTranscribingMessage)
-            // starts with `content: ''`, so the content match above can't catch it —
-            // it's still empty at the moment the persisted `[voice • web]` copy
-            // broadcasts back over the main WS, which can win the race against the
-            // HTTP upload response that would otherwise fill it via
-            // resolveTranscription. Fold into that placeholder instead of appending
-            // a second entry: at most one is ever in flight per chat, so no other
-            // identifier is needed. resolveTranscription itself is a safe no-op
-            // after this (its own localId lookup finds nothing once cleared below).
+            // A voice note's empty "Transcribing…" placeholder cannot match by content: fold the echo into it (at most one is in flight per chat).
             const transcribingIdx =
               idx >= 0 || !list
                 ? -1
@@ -2403,7 +945,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               // Remember the turn has settled: a `chat.queued` for it can still
               // arrive after this echo and must not draw a second QUEUED bubble.
               if (prev.localId !== undefined)
-                settledLocalIds.add(`${event.chatId}::${prev.localId}`);
+                addBounded(settledLocalIds, `${event.chatId}::${prev.localId}`);
               updated[finalIdx] = {
                 ...prev,
                 content,
@@ -2469,51 +1011,23 @@ export const useChatStore = create<ChatState>((set, get) => ({
           break;
         }
         case 'chat.error': {
-          // A turn that FAILED is an outcome, not a non-event (spec/12 § No
-          // fallbacks — "when something breaks, it's visible, not silently
-          // absorbed"). The host emits this at a canonical seq for every refused
-          // or errored turn; without a case here the message simply sat in the
-          // transcript with no reply and no reason, which reads as the app being
-          // broken rather than as something that went wrong and can be acted on.
-          //
-          // Out-of-band errors (a refusal that never took a seq) all arrive with
-          // the same sentinel seq, so identity is (seq, code, message) — a replay
-          // of the same failure updates nothing rather than stacking a second card.
+          // A failed turn is an outcome, not a non-event. Out-of-band errors share a sentinel seq, so identity is (seq, code, message).
           const row = ensureRow(event.chatId);
           chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
           const cur = timelines[event.chatId] ?? [];
-          // The host-link error is manufactured by the server while the host
-          // is absent.  On reconnect the host and server streams can cross: a
-          // fresh `running`/`awaiting-permission` state may land before the older error frame.
-          // In that ordering the host has already proved this chat recovered,
-          // so putting the transient card back would leave a red failure beside
-          // visibly live work until another state change happened by chance.
-          // Real turn failures are never discarded here.
+          // The server's host-link error can trail a state frame proving the chat recovered; do not put the card back.
           if (
             isTransientChatError(event.error.code) &&
             (statusOf(row) === 'running' || statusOf(row) === 'waiting_for_user')
           )
             break;
-          // An unclassified agent/SDK failure (as opposed to a specific,
-          // recoverable case like an offline host or invalid session) is
-          // attached to the message that failed, not rendered as its own
-          // standalone line — the same "tap to retry" treatment as an
-          // undelivered input, so every "this didn't get a reply" case reads
-          // the same way (spec/12 § Guaranteed input delivery).
+          // An unclassified agent failure attaches to the message that failed, with the same tap-to-retry as an undelivered input (spec/12).
           if (event.error.code === 'sdk_error') {
             const alreadyApplied = cur.some(
               (e) => e.kind === 'message' && e.turnFailedSeq === event.seq,
             );
             if (alreadyApplied) break;
-            // Matched by the persisted message's own seq, NOT its localId: the
-            // host always persists (and this store reconciles/clears the
-            // localId off of) the user's chat.message BEFORE the SDK query that
-            // can produce this failure even starts, so by the time this event
-            // arrives the target entry's localId is already gone. Its seq
-            // survives that reconciliation, so it is the identity that works.
-            // A folded turn's later attempts have seqs of their own, and the
-            // failure of attempt 3 names attempt 3 — so the bubble that owns
-            // that seq is found through its attempt list as well as its own.
+            // Matched by the message's own seq, not its localId (already cleared), through its attempt list for folded turns.
             let targetIdx =
               event.causeSeq !== undefined
                 ? cur.findIndex(
@@ -2545,10 +1059,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               timelines[event.chatId] = updated;
               break;
             }
-            // NO FALLBACK to silently dropping a failure that can't be
-            // attached anywhere (e.g. its message already scrolled out of a
-            // trimmed timeline) — fall through to the generic error row so it
-            // is never hidden.
+            // A failure that cannot be attached falls through to a generic error row, never hidden.
           }
           const already = cur.some(
             (e) =>
@@ -2585,12 +1096,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ...(event.delivery ? { delivery: event.delivery } : {}),
             };
           } else if (idx >= 0) {
-            // `chat.queued` is a positive delivery signal (spec/12): the host
-            // received and parked this turn — clear the delivery-pending mark so
-            // it renders as type-ahead-queued, not "sending…". These are distinct
-            // states; only ONE applies at a time. Move it to the tail so it sits
-            // BELOW the live transcript even if turn output raced in between the
-            // optimistic send and this event (spec/04 ## Message queueing).
+            // `chat.queued` is a positive delivery signal: clear delivery-pending and move the turn to the tail, below the live transcript.
             const [msg] = list.splice(idx, 1);
             list.push({
               ...msg!,
@@ -2763,16 +1269,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             ...row,
             lastSeq: Math.max(row.lastSeq, event.seq),
           };
-          // ALREADY HELD (see the `chat.message` / `chat.error` reconciliation
-          // above): a history read can re-arrive for a transcript we've already
-          // rendered — opening a chat requests it, and the socket's own connect
-          // handler asks again for every held chat a moment later, both from
-          // `fromSeq: -1`. Without this guard the re-delivered call was appended
-          // a SECOND time at the tail via `pushTimeline`, landing after whatever
-          // later messages had already been (correctly) deduped back into their
-          // original position — a tool call rendering out of message order. The
-          // callId is the identity of a call (a second delivery at another seq is
-          // still the same call, not a second row).
+          // Already held: the callId is a call's identity, so a re-delivered call at another seq is not a second row.
           const cur = timelines[event.chatId] ?? [];
           const already = cur.some((e) => e.kind === 'tool_call' && e.callId === event.callId);
           if (already) break;
@@ -2837,11 +1334,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           break;
         }
         case 'chat.provider_context': {
-          // spec/02 § Provider-level context — ONE row per `providerType`,
-          // not one per occurrence (these recur constantly within a session):
-          // upsert to the latest label/text, counting repeats, keeping the
-          // FIRST seq as the row's stable position and the LATEST as the
-          // replay-dedup guard below.
+          // One row per `providerType`: upsert to the latest, count repeats, keep the first seq as position and the latest as the replay guard.
           const row = ensureRow(event.chatId);
           const existingEntry = row.providerContext?.[event.providerType];
           // A history read can re-deliver an event already applied (opening a
@@ -2894,11 +1387,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           break;
         }
         case 'chat.permission_request': {
-          // spec/14 § Side threads panel — a side branch's own question is
-          // tagged with its branchId. The main transcript draws only the
-          // active branch's track, so this does NOT go into the chat's own
-          // pendingPermissions/timeline (there is no honest place to show it
-          // there); it goes to the panel's own map instead, keyed per branch.
+          // A side branch's own question goes to the panel's map, not the main transcript.
           const activeBranchId = branchGraphs[event.chatId]?.activeBranchId;
           if (event.branchId !== undefined && event.branchId !== activeBranchId) {
             const key = `${event.chatId}::${event.branchId}`;
@@ -2920,26 +1409,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             break;
           }
           const row = ensureRow(event.chatId);
-          // ALREADY HELD — the same re-delivered-replay guard as chat.tool_call /
-          // chat.tool_result above, but this event reaches it by a WIDER path.
-          // the server's history answer deliberately carries the canonical
-          // `chat.permission_request` for every STILL-PENDING permission on the
-          // chat, and that re-emit is NOT gated on the replay's `fromSeq` the way
-          // the transcript events are. So every subsequent replay re-delivers it —
-          // not only two racing from `fromSeq: -1` (which ws.ts's
-          // `lastHistoryCursor` already suppresses), but the ordinary "leave a chat
-          // with a pending Write approval and come back" replay from a further-on
-          // cursor. Without this guard that drew the Approve/Deny card twice.
-          //
-          // `requestId` alone is the identity: the host mints it with
-          // `randomUUID()` per request (`askPermission`) and keys its own
-          // the host request map
-          // maps on it, so unlike a tool call it needs no seq+callId pair.
-          //
-          // Both halves must dedup. The duplicate timeline entry is the visible
-          // "shows twice"; a duplicate `pendingPermissions` entry for the same
-          // requestId is just as wrong — it inflates the awaiting-permission state
-          // and makes the "Approve all outstanding" sweep resolve the same request twice.
+          // Already held: the server re-emits still-pending permission requests on every replay. `requestId` is the identity; dedup both the timeline entry and `pendingPermissions`.
           const curPerm = timelines[event.chatId] ?? [];
           const alreadyHeld =
             curPerm.some((e) => e.kind === 'permission' && e.requestId === event.requestId) ||
@@ -2956,11 +1426,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             tool: event.request.tool,
             description: event.request.description,
             args: event.request.args,
-            // Same deadline the timeline entry gets below — carried on the ROW
-            // too so the sidebar badge's ring can drain in step with the
-            // question card's own countdown (spec/14 § Status badges; User:
-            // "this blue outer circle should go down along with the question
-            // timer its waiting on").
+            // Carried on the row too so the sidebar badge ring drains with the card's countdown.
             ...(event.expiry !== undefined ? { expiry: event.expiry } : {}),
           };
           chats[event.chatId] = {
@@ -3009,19 +1475,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     if (!changed) return;
 
-    // The chat the user is currently viewing is, by definition, read: anything
-    // that lands while it's open has been seen. Pin its read watermark to its
-    // `lastSeq` so the post-open history read (which raises `lastSeq` AFTER the
-    // mount-time markRead already ran) does not re-flip it to unread, and so
-    // genuinely-new live messages in the open chat don't show a stale `done`.
-    //
-    // Gated on the tab actually being visible: the route that owns
-    // `activeChatId` unmounts only on navigation, so it stays "active" while
-    // merely backgrounded (phone locked, switched app, occluded desktop
-    // window). Without this, a turn that finished while nobody was looking
-    // still pinned the watermark here, so the sidebar skipped the green
-    // `done` dot entirely and went straight to the grey `read` tick the
-    // moment anyone looked — the bug this guard exists to stop.
+    // The chat being viewed is read: pin its watermark to `lastSeq`, but only while the tab is visible, or a finished turn would skip its `done` dot.
     const activeId = state.activeChatId;
     const activeTabVisible = typeof document === 'undefined' || !document.hidden;
     if (activeTabVisible && activeId && chats[activeId]) {
@@ -3131,198 +1585,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (chatId !== null) get().markRead(chatId);
   },
 
-  addLocalMessage(chatId, content, localId, folder, attachments, opts) {
-    const state = get();
-    const list = state.timelines[chatId] ? [...state.timelines[chatId]] : [];
-    const local = opts?.localAttachments ?? [];
-    list.push({
-      // Local monotonic seq: real stream seqs are small integers, so a
-      // timestamp sorts after them and keeps the optimistic message last until
-      // its persisted echo reconciles it.
-      seq: Date.now(),
-      kind: 'message',
-      role: 'user',
-      content,
-      localId,
-      // spec/12: every optimistic send starts delivery-pending until the surface
-      // observes it take effect (ack / queued / running / reply / error). A
-      // turn with local files to upload starts in the upload state instead:
-      // nothing has been sent yet (spec/15 § Composer → Attachments).
-      deliveryPending: local.length === 0,
-      ...(attachments && attachments.length > 0 ? { attachments } : {}),
-      ...(local.length > 0
-        ? { localAttachments: local, upload: { done: 0, total: local.length, failed: false } }
-        : {}),
-      at: Date.now(),
-    });
-    // For a brand-new chat (the `+ New chat` flow) the row doesn't exist yet —
-    // `chat.spawned` lands a beat after createChat returns. Seed an optimistic
-    // row so ChatRoute renders the transcript immediately instead of flashing
-    // "chat not found yet"; the spawned/state events reconcile it in place.
-    const row = state.chats[chatId] ?? emptyRow(chatId, folder ?? '');
-    set({
-      timelines: { ...state.timelines, [chatId]: list },
-      chats: {
-        ...state.chats,
-        // Seed the durable first-user-message preview ONCE — a later optimistic
-        // send must not overwrite it, or the sidebar label flips around.
-        [chatId]: {
-          ...row,
-          preview: row.preview ?? headCodePoints(content, 140),
-        },
-      },
-    });
-  },
-
-  addTranscribingMessage(chatId, localId, folder) {
-    const state = get();
-    const list = state.timelines[chatId] ? [...state.timelines[chatId]] : [];
-    list.push({
-      // Local-timestamp seq sorts after real stream seqs (see addLocalMessage),
-      // keeping the optimistic bubble last until its persisted echo reconciles it.
-      seq: Date.now(),
-      kind: 'message',
-      role: 'user',
-      content: '',
-      localId,
-      transcribing: true,
-      at: Date.now(),
-    });
-    // Seed an optimistic row so ChatRoute renders the bubble immediately even for
-    // a brand-new chat (the voice-note-starts-a-chat flow); events reconcile it.
-    const row = state.chats[chatId] ?? emptyRow(chatId, folder ?? '');
-    set({
-      timelines: { ...state.timelines, [chatId]: list },
-      chats: { ...state.chats, [chatId]: row },
-    });
-  },
-
-  resolveTranscription(chatId, localId, transcript) {
-    const cur = get().timelines[chatId];
-    if (!cur) return;
-    const idx = cur.findIndex((e) => e.localId === localId && e.kind === 'message');
-    if (idx < 0) return;
-    const text = transcript.trim();
-    const list = [...cur];
-    if (!text) {
-      // Nothing was recognised — drop the placeholder rather than leaving a
-      // perpetual empty "Transcribing…" bubble.
-      list.splice(idx, 1);
-      set({ timelines: { ...get().timelines, [chatId]: list } });
-      return;
-    }
-    // Fill the SAME bubble in place. Keep `localId` so the persisted `[voice •
-    // web]` copy reconciles by content on replay (chatStore.stripVoicePrefix)
-    // instead of appending a duplicate. The upload returned 200 (turn delivered),
-    // so it is NOT delivery-pending.
-    list[idx] = {
-      ...list[idx]!,
-      content: text,
-      transcribing: false,
-      deliveryPending: false,
-      deliveryFailed: false,
-    };
-    set({ timelines: { ...get().timelines, [chatId]: list } });
-  },
-
-  cancelTranscription(chatId, localId) {
-    const cur = get().timelines[chatId];
-    if (!cur) return;
-    const list = cur.filter((e) => !(e.localId === localId && e.kind === 'message'));
-    if (list.length === cur.length) return;
-    set({ timelines: { ...get().timelines, [chatId]: list } });
-  },
-
   ensureChat(chatId, folder) {
     const state = get();
     if (state.chats[chatId]) return;
     set({ chats: { ...state.chats, [chatId]: emptyRow(chatId, folder) } });
-  },
-
-  patchLocalMessage(chatId, localId, patch) {
-    const cur = get().timelines[chatId];
-    const idx = cur ? cur.findIndex((e) => e.localId === localId && e.kind === 'message') : -1;
-    if (!cur || idx < 0) return;
-    const list = [...cur];
-    const next: ChatEventEntry = { ...list[idx]!, ...patch };
-    // A key patched to `undefined` is cleared, not kept as an own key.
-    for (const k of Object.keys(patch) as Array<keyof ChatEventEntry>) {
-      if (patch[k] === undefined) delete next[k];
-    }
-    list[idx] = next;
-    set({ timelines: { ...get().timelines, [chatId]: list } });
-  },
-
-  removeLocalMessage(chatId, localId) {
-    const cur = get().timelines[chatId];
-    if (!cur) return;
-    set({
-      timelines: {
-        ...get().timelines,
-        [chatId]: cur.filter((e) => !(e.localId === localId && e.kind === 'message')),
-      },
-    });
-  },
-
-  clearDelivery(chatId, localId) {
-    updateDeliveryEntry(get, set, chatId, localId, {
-      deliveryPending: false,
-      deliveryFailed: false,
-    });
-  },
-
-  failDelivery(chatId, localId) {
-    updateDeliveryEntry(get, set, chatId, localId, {
-      deliveryPending: false,
-      deliveryFailed: true,
-    });
-  },
-
-  beginRetryAttempt(chatId, retryOfSeq) {
-    const list = get().timelines[chatId];
-    if (!list) return;
-    const idx = list.findIndex(
-      (e) =>
-        e.kind === 'message' &&
-        e.role === 'user' &&
-        (e.seq === retryOfSeq || (e.attempts?.some((a) => a.seq === retryOfSeq) ?? false)),
-    );
-    if (idx === -1) return;
-    const anchor = list[idx]!;
-    const prior = anchor.attempts ?? [{ seq: anchor.seq }];
-    if (prior[prior.length - 1]!.pending) return;
-    const next = [...list];
-    next[idx] = {
-      ...anchor,
-      attempts: [...prior, { seq: Number.MAX_SAFE_INTEGER, pending: true }],
-    };
-    set({ timelines: { ...get().timelines, [chatId]: next } });
-  },
-
-  cancelRetryAttempt(chatId, retryOfSeq) {
-    const list = get().timelines[chatId];
-    if (!list) return;
-    const idx = list.findIndex(
-      (e) =>
-        e.kind === 'message' &&
-        e.role === 'user' &&
-        (e.seq === retryOfSeq || (e.attempts?.some((a) => a.seq === retryOfSeq) ?? false)),
-    );
-    const anchor = idx === -1 ? undefined : list[idx]!;
-    const attempts = anchor?.attempts;
-    if (!anchor || !attempts || !attempts[attempts.length - 1]!.pending) return;
-    const kept = attempts.slice(0, -1);
-    const next = [...list];
-    const { attempts: _drop, ...rest } = anchor;
-    next[idx] = kept.length > 1 ? { ...anchor, attempts: kept } : (rest as ChatEventEntry);
-    set({ timelines: { ...get().timelines, [chatId]: next } });
-  },
-
-  retryDelivery(chatId, localId) {
-    updateDeliveryEntry(get, set, chatId, localId, {
-      deliveryPending: true,
-      deliveryFailed: false,
-    });
   },
 
   markRead(chatId) {
@@ -3352,89 +1618,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
     resetReadWatermark(chatId, nextRead);
   },
 
-  setKebabOpen(chatId) {
-    set({ openKebabFor: chatId });
-  },
-
-  setArchived(chatId, archived) {
+  patchRow(chatId, patch) {
     const row = get().chats[chatId];
     if (!row) return;
-    set({
-      chats: {
-        ...get().chats,
-        [chatId]: { ...row, status: archived ? 'archived' : 'active' },
-      },
-    });
-  },
-
-  setDisabled(chatId, disabled) {
-    const row = get().chats[chatId];
-    if (!row) return;
-    set({
-      chats: {
-        ...get().chats,
-        [chatId]: { ...row, disabled },
-      },
-    });
-  },
-
-  setSnoozed(chatId, snoozedUntil) {
-    const row = get().chats[chatId];
-    if (!row) return;
-    set({
-      chats: {
-        ...get().chats,
-        [chatId]: { ...row, snoozedUntil },
-      },
-    });
-  },
-
-  setHidden(chatId, hidden) {
-    const row = get().chats[chatId];
-    if (!row) return;
-    set({
-      chats: {
-        ...get().chats,
-        [chatId]: { ...row, hidden },
-      },
-    });
-  },
-
-  setDeleted(chatId, deleted) {
-    const row = get().chats[chatId];
-    if (!row) return;
-    set({
-      chats: {
-        ...get().chats,
-        [chatId]: { ...row, status: deleted ? 'deleted' : 'active' },
-      },
-    });
+    set({ chats: { ...get().chats, [chatId]: { ...row, ...patch } } });
   },
 
   setPinned(chatId, pinned) {
-    const row = get().chats[chatId];
-    if (!row) return;
-    set({
-      chats: {
-        ...get().chats,
-        [chatId]: {
-          ...row,
-          pinned,
-          pinnedAt: pinned ? Date.now() : null,
-        },
-      },
-    });
-  },
-
-  setName(chatId, name) {
-    const row = get().chats[chatId];
-    if (!row) return;
-    set({
-      chats: {
-        ...get().chats,
-        [chatId]: { ...row, name },
-      },
-    });
+    get().patchRow(chatId, { pinned, pinnedAt: pinned ? Date.now() : null });
   },
 
   setGoal(chatId, goal, plan = {}) {
@@ -3479,41 +1670,18 @@ export const useChatStore = create<ChatState>((set, get) => ({
     });
   },
 
-  setTodos(chatId, todos) {
-    const row = get().chats[chatId];
-    if (!row) return;
-    set({
-      chats: {
-        ...get().chats,
-        [chatId]: { ...row, todos },
-      },
-    });
-  },
-
   removeChat(chatId) {
-    // The chat is gone, so its unsent composer text goes with it (spec/14
-    // § Composer). Only on a HARD removal — an archived chat keeps its text,
-    // which is why nothing here prunes against the chats map.
+    // Only a hard removal drops the unsent draft; an archived chat keeps its text.
     clearComposerDraft(chatId);
     const { [chatId]: _row, ...restChats } = get().chats;
     const { [chatId]: _tl, ...restTimelines } = get().timelines;
-    void _row;
-    void _tl;
     const next: Partial<ChatState> = { chats: restChats, timelines: restTimelines };
     if (get().activeChatId === chatId) next.activeChatId = null;
-    if (get().openKebabFor === chatId) next.openKebabFor = null;
     set(next as ChatState);
   },
 
   retractChat(chatId) {
-    // Oldest-first eviction: a Set iterates in insertion order, so the first
-    // key is the oldest tombstone. Only ever holds ids of chats that do not
-    // exist, so evicting one can never resurrect a real chat.
-    if (retractedChatIds.size >= RETRACTED_LIMIT) {
-      const oldest = retractedChatIds.values().next();
-      if (!oldest.done) retractedChatIds.delete(oldest.value);
-    }
-    retractedChatIds.add(chatId);
+    addBounded(retractedChatIds, chatId);
     get().removeChat(chatId);
   },
 
@@ -3587,7 +1755,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       historyLoadingEarlier: {},
       sideThreadPermissions: {},
       activeChatId: null,
-      openKebabFor: null,
       timelines: {},
       turnEnds: {},
       queueRefusal: null,

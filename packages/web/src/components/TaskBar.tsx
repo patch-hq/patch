@@ -43,7 +43,7 @@ function StatusIcon({ status }: { status: TodoItem['status'] }): JSX.Element {
 }
 
 export function TaskBar({ row }: { row: ChatRow }): JSX.Element | null {
-  const setTodos = useChatStore((s) => s.setTodos);
+  const patchRow = useChatStore((s) => s.patchRow);
   const pushError = useUiStore((s) => s.pushError);
   const saved = useTaskDraftStore((s) => s.drafts[row.chatId]);
   const saveDraft = useTaskDraftStore((s) => s.set);
@@ -62,11 +62,11 @@ export function TaskBar({ row }: { row: ChatRow }): JSX.Element | null {
 
   async function commit(next: TodoItem[]): Promise<void> {
     const prev = todos;
-    setTodos(row.chatId, next);
+    patchRow(row.chatId, { todos: next });
     try {
       await api.setTodos(row.chatId, next);
     } catch (err) {
-      setTodos(row.chatId, prev);
+      patchRow(row.chatId, { todos: prev });
       pushError(errorCopy.failed('update tasks'), { detail: (err as Error).message });
     }
   }

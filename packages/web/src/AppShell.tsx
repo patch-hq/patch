@@ -510,9 +510,13 @@ export function AppShell(): JSX.Element {
         // Archiving the chat you're on moves you to the next one (spec/04
         // § Lifecycle) — resolved before the flip, while it is still in the list.
         if (archived) navigateAfterArchive(navigate, [activeChatId]);
-        useChatStore.getState().setArchived(activeChatId, archived);
+        useChatStore
+          .getState()
+          .patchRow(activeChatId, { status: archived ? 'archived' : 'active' });
         void api.archiveChat(activeChatId, archived).catch((e) => {
-          useChatStore.getState().setArchived(activeChatId, !archived);
+          useChatStore
+            .getState()
+            .patchRow(activeChatId, { status: !archived ? 'archived' : 'active' });
           pushError(errorCopy.failed('archive'), { detail: (e as Error).message });
         });
       },

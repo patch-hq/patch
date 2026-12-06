@@ -18,17 +18,17 @@ import type { ChatRow } from '../stores/types.js';
 import { errorCopy } from '@patch/wire';
 
 export function ArchivedBanner({ row }: { row: ChatRow }): JSX.Element | null {
-  const setArchived = useChatStore((s) => s.setArchived);
+  const patchRow = useChatStore((s) => s.patchRow);
   const pushError = useUiStore((s) => s.pushError);
 
   if (row.status !== 'archived') return null;
 
   async function unarchive(): Promise<void> {
-    setArchived(row.chatId, false);
+    patchRow(row.chatId, { status: 'active' });
     try {
       await api.archiveChat(row.chatId, false);
     } catch (err) {
-      setArchived(row.chatId, true);
+      patchRow(row.chatId, { status: 'archived' });
       pushError(errorCopy.failed('unarchive'), { detail: (err as Error).message });
     }
   }

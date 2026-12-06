@@ -17,18 +17,18 @@ import { formatWakeTime } from './SnoozeMenu.js';
 import { errorCopy } from '@patch/wire';
 
 export function SnoozedBanner({ row }: { row: ChatRow }): JSX.Element | null {
-  const setSnoozed = useChatStore((s) => s.setSnoozed);
+  const patchRow = useChatStore((s) => s.patchRow);
   const pushError = useUiStore((s) => s.pushError);
 
   if (!isSnoozed(row)) return null;
 
   async function unsnooze(): Promise<void> {
     const was = row.snoozedUntil;
-    setSnoozed(row.chatId, null);
+    patchRow(row.chatId, { snoozedUntil: null });
     try {
       await api.snoozeChat(row.chatId, null);
     } catch (err) {
-      setSnoozed(row.chatId, was);
+      patchRow(row.chatId, { snoozedUntil: was });
       pushError(errorCopy.failed('unsnooze'), { detail: (err as Error).message });
     }
   }

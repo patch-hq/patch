@@ -25,11 +25,13 @@ async function giveLongName(page: Page, chatId: string): Promise<void> {
     ([id, name]) => {
       (
         window as unknown as {
-          __store: { getState: () => { setName: (c: string, n: string | null) => void } };
+          __store: {
+            getState: () => { patchRow: (c: string, patch: { name: string | null }) => void };
+          };
         }
       ).__store
         .getState()
-        .setName(id, name);
+        .patchRow(id, { name });
     },
     [chatId, LONG_NAME] as const,
   );
