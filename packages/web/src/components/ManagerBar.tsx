@@ -17,17 +17,17 @@ import { Toggle } from './Toggle.js';
 import { ManagerOptions } from '../routes/settings/ManagerPage.js';
 
 export function ManagerBar({ row }: { row: ChatRow }): JSX.Element {
-  const setDisabled = useChatStore((s) => s.setDisabled);
+  const patchRow = useChatStore((s) => s.patchRow);
   const pushError = useUiStore((s) => s.pushError);
   const [open, setOpen] = useState(false);
   const auto = !row.disabled;
 
   async function setAuto(next: boolean): Promise<void> {
-    setDisabled(row.chatId, !next);
+    patchRow(row.chatId, { disabled: !next });
     try {
       await api.disableChat(row.chatId, !next);
     } catch (err) {
-      setDisabled(row.chatId, next);
+      patchRow(row.chatId, { disabled: next });
       pushError(errorCopy.failed('update'), { detail: (err as Error).message });
     }
   }
