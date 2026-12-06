@@ -51,17 +51,10 @@ import {
   type SdkBackend,
   type VoiceTurnBackend,
 } from './sdkBackend.js';
-import { makeGoalDrafter } from './goalDraft.js';
-import { makeTitleGenerator } from './titleGen.js';
 import { checkAwsProfile, withBedrockSpend } from './bedrockAccounts.js';
-import { createAutoJobLog, meteredBackend } from './autoJobUsage.js';
+import { createAutoJobLog } from './autoJobUsage.js';
 import type { MeetingManager } from './meeting.js';
 import { createMeetings } from './meetingSetup.js';
-import { makeGoalEvaluator } from './goalEval.js';
-import { makeToolRunSummarizer } from './toolRunGen.js';
-import { makeBranchSendBackSummarizer } from './branchSendBackGen.js';
-import { makeRecurrenceTranslator } from './recurrenceTranslate.js';
-import { makeLinkSummariser } from './linkSummary.js';
 import { BUILD_TARGET, BUILT_AT, GIT_SHA, VERSION } from './version.js';
 import { WATCHDOG_FLAG, currentVersionOf, runWatchdog } from './updateProbation.js';
 import { SelfUpdateService } from './selfUpdateService.js';
@@ -113,6 +106,7 @@ import { createHostAdmin } from './link/hostAdmin.js';
 import { listenOnSocket, localHostControls } from './controlHost.js';
 import { createSnapshotHost } from './snapshotHost.js';
 import { createRemoteHost } from './link/remoteHost.js';
+import { createAiJobs } from './aiJobs.js';
 import { createVoiceHost } from './speech/voiceHost.js';
 import { createHostDescription } from './hostDescription.js';
 import { createHostSettings } from './hostSettings.js';
@@ -865,19 +859,15 @@ async function startHost(
     // connected yet); the first real read after a sign-in puts it on it.
     onRefreshed: () => specialThreads.applyModel(),
   });
-  // spec/08 § Recurrence — the job editor's natural-language schedule input.
-  // Cheap one-shot Haiku, same gate as the title/status/digest generators.
-  const translateRecurrenceRule = makeRecurrenceTranslator({
-    sdkBackend,
-    runOnAccountWithCredit,
-    smallJobModels: () => settings.smallJobModels,
+  const aiJobs = createAiJobs({
     logger,
-  });
-  // spec/14 § Message links — the Summarise button's one-shot.
-  const summariseLink = makeLinkSummariser({
+    settings,
     sdkBackend,
+    routedBackend,
+    accountService,
+    autoJobLog,
     runOnAccountWithCredit,
-    smallJobModels: () => settings.smallJobModels,
+    runOnBackgroundAccount,
   });
   // spec/04 § Message queueing — the server-run queue's tool-boundary pull.
   const queuePull = new QueuePullClient({ emit, isLinkOnline: () => greeting.online });
@@ -972,66 +962,11 @@ async function startHost(
     // Routed through the account that has credit, so a spent account is not
     // something every chat has to discover by failing on it.
     accountService,
-    // spec/04 § Name: summarise each chat's opening exchange into a short title
-    // once, after the first response — a cheap one-shot Haiku call. Fired async
-    // + non-blocking inside the host; a failure leaves the chat unnamed.
-    generateTitle: makeTitleGenerator({
-      sdkBackend: meteredBackend(sdkBackend, 'title', autoJobLog),
-      // On the shared `backgroundAccount` (spec/10 § Choosing an account).
-      runOnAccountWithCredit: runOnBackgroundAccount,
-      smallJobModels: () => settings.smallJobModels,
-      // A Codex chat is titled on its own model, like its goal check (below).
-      codex: {
-        sdkBackend: meteredBackend(routedBackend, 'title', autoJobLog),
-        resolveOAuth: accountService.resolveCredential,
-      },
-      endpoint: {
-        sdkBackend: meteredBackend(routedBackend, 'title', autoJobLog),
-        resolveOAuth: accountService.resolveCredential,
-      },
-      logger,
-    }),
-    // spec/04 § Goals: after each turn settles on a chat with an active goal,
-    // judge the condition against the transcript so far. `routedBackend` +
-    // `accountService.resolveCredential` (same pair `hook.check_request`'s prompt check uses)
-    // so a Codex chat's goal is judged on ITS OWN model, not borrowed Haiku.
-    evaluateGoal: makeGoalEvaluator({
-      sdkBackend: meteredBackend(routedBackend, 'goalCheck', autoJobLog),
-      resolveOAuth: accountService.resolveCredential,
-      settings: () => ({
-        guidance: settings.goalGuidance,
-        model: settings.goalModel,
-        stringency: settings.goalStringency,
-      }),
-      logger,
-    }),
-    // spec/04 § Snooze — until done: a chat snoozed without a goal gets one
-    // written from the conversation, on its own provider like the title.
-    draftGoal: makeGoalDrafter({
-      sdkBackend,
-      runOnAccountWithCredit: runOnBackgroundAccount,
-      smallJobModels: () => settings.smallJobModels,
-      codex: { sdkBackend: routedBackend, resolveOAuth: accountService.resolveCredential },
-      endpoint: { sdkBackend: routedBackend, resolveOAuth: accountService.resolveCredential },
-      logger,
-    }),
-    // spec/14 § Tool runs: label each closed run of tool calls with what it was
-    // for ("Set up the project locally"). Cheap one-shot Haiku, async; a
-    // failure is stamped on the run rather than hidden.
-    summarizeToolRun: makeToolRunSummarizer({
-      sdkBackend: meteredBackend(sdkBackend, 'toolRunLabels', autoJobLog),
-      runOnAccountWithCredit,
-      smallJobModels: () => settings.smallJobModels,
-      logger,
-    }),
-    // spec/04 § Send back — the one-line summary a side branch's conclusion
-    // carries into its parent track. Cheap one-shot Haiku, async.
-    summarizeBranchSendBack: makeBranchSendBackSummarizer({
-      sdkBackend: meteredBackend(sdkBackend, 'sendBackSummary', autoJobLog),
-      runOnAccountWithCredit,
-      smallJobModels: () => settings.smallJobModels,
-      logger,
-    }),
+    generateTitle: aiJobs.generateTitle,
+    evaluateGoal: aiJobs.evaluateGoal,
+    draftGoal: aiJobs.draftGoal,
+    summarizeToolRun: aiJobs.summarizeToolRun,
+    summarizeBranchSendBack: aiJobs.summarizeBranchSendBack,
     // spec/06 § Session rotation — the handoff digest a scheduled rotation
     // asks the outgoing special-thread session to write for itself before
     // it's retired.
@@ -1449,7 +1384,7 @@ async function startHost(
       'patch.recurrence.translate.request': (event, sender) =>
         void handleRecurrenceTranslateRequest(
           event,
-          translateRecurrenceRule,
+          aiJobs.translateRecurrenceRule,
           sender,
           logger,
           selfHostId,
@@ -1458,7 +1393,7 @@ async function startHost(
       'patch.link_summary.request': (event, sender) =>
         void handleLinkSummaryRequest(
           event,
-          summariseLink,
+          aiJobs.summariseLink,
           sender,
           logger,
           selfHostId,
