@@ -9,7 +9,6 @@ import { survivingTurn, agentPidFor } from './durableTurn.js';
 import { cancelBashCall } from './cancelCommand.js';
 import type { SleepWatch } from './sleepWatch.js';
 import { expandHome } from './expandHome.js';
-import { checkChatFolderAccess } from './folderAccess.js';
 import { SharedMcpPool } from './sharedMcp.js';
 import { mcpHttpHeaders } from './mcpClient.js';
 // Host's session manager.
@@ -25,14 +24,7 @@ import { existsSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ulid } from 'ulid';
 import type { Logger } from 'pino';
-import {
-  providerDescriptor,
-  retiredModelNotice,
-  modelSupportsEffort,
-  ChatErrorCode,
-  heldMessageExpiredText,
-  DEFAULT_AUTO_JOBS,
-} from '@patch/wire';
+import { modelSupportsEffort, heldMessageExpiredText, DEFAULT_AUTO_JOBS } from '@patch/wire';
 import type {
   WireEvent,
   ChatActivity,
@@ -61,7 +53,7 @@ import {
   type SdkRunOptions,
 } from './sdkBackend.js';
 import { persistedUserContent, type SessionProbe } from './history.js';
-import { extractNotes, noteBlock, type NoteItem } from './notes.js';
+import { extractNotes, type NoteItem } from './notes.js';
 import { randomUUID } from 'node:crypto';
 import {
   ChatStateMap,
@@ -122,13 +114,13 @@ import { ParkRegistry } from './chat/park.js';
 import type { HostOptions, OAuthCheckResult } from './hostOptions.js';
 import {
   chatInputToSendOptions,
-  sendOptionsToChatInput,
   turnRequestOf,
   type SendInputOptions,
   type SpawnChatOptions,
 } from './sendOptions.js';
 import { makePreviewSnippet } from './chat/prompt.js';
 import { Admission } from './chat/admission.js';
+import { Preflight } from './chat/preflight.js';
 import { Startup } from './chat/startup.js';
 import { ToolRuns } from './chat/toolRuns.js';
 import { FailureHandler } from './chat/failure.js';
@@ -870,6 +862,30 @@ export class Daemon {
       emit: (event) => options.emit(event),
       sendInput,
     });
+    this.preflight = new Preflight({
+      ...core,
+      hostId: options.hostId,
+      durableTurns: options.durableTurns,
+      sdkBackendKind: options.sdkBackendKind,
+      sleepWatch: options.sleepWatch,
+      openChatsRoster: options.openChatsRoster,
+      hydratedFromDisk: this.startup.hydratedFromDisk,
+      sessionProbe: this.sessionProbe,
+      resolveOAuth: this.resolveOAuth,
+      owed: this.owed,
+      turnControl: this.turnControl,
+      delegates: this.delegates,
+      refusals: this.refusals,
+      specialThread: this.specialThread,
+      accounts: this.accounts,
+      branches: this.branches,
+      admission: this.admission,
+      chatDirFor: (chatId) => this.chatDirFor(chatId),
+      holdUntilFullyAwake: (chatId, watch, signal) =>
+        this.holdUntilFullyAwake(chatId, watch, signal),
+      sayAccountSwitch: (chatId, model, from, to) => this.sayAccountSwitch(chatId, model, from, to),
+      maybeGenerateTitle: (chatId, prompt) => this.maybeGenerateTitle(chatId, prompt),
+    });
     this.runLoopHost = {
       ...core,
       turnControl: this.turnControl,
@@ -1084,6 +1100,7 @@ export class Daemon {
 
   readonly startup: Startup;
   readonly admission: Admission;
+  private readonly preflight: Preflight;
   private readonly liveChats: LiveChats;
 
   /** The chat's last turn was cut off with its machine: the inline line says where it stopped (spec/12 § Continue). */
@@ -2967,226 +2984,9 @@ export class Daemon {
   private async runQueryFrom(run: TurnRun): Promise<boolean> {
     const { req, chatId, fork, localId } = run;
     const { origin, retryOfSeq, jobTrigger, hookTrigger, goalTrigger } = req;
-    const deliverDrawn = this.owed.takeDrawn(chatId, localId);
-    run.anchorSeq = deliverDrawn ?? retryOfSeq;
-    /* v8 ignore next 3 -- defensive invariant only: every path into runQuery (runTurnsFrom / drainQueue) is serialized behind the synchronous `pumping` add/check with no `await` in between, so a second runQuery for the same chatId can never observe an existing aborter. Unreachable via the public API. */
-    if (this.turnControl.isRunning(chatId)) {
-      throw new Error(`runQuery: chat ${chatId} is already running`);
-    }
-    const state = this.chatState.get(chatId);
-    if (!state) throw new Error(`runQuery: unknown chatId ${chatId}`);
-    // A settled child that runs again is running again, whatever restarted it.
-    this.delegates.rearm(chatId);
-
-    // A chat on Patch's retired local-model loop keeps its history but cannot
-    // continue (spec/02 § Provider adapters): say so, never run it elsewhere.
-    const retired = retiredModelNotice(state.model);
-    if (retired) {
-      return this.refusals.refuse(
-        chatId,
-        { code: 'model_retired', message: retired.message },
-        false,
-      );
-    }
-    this.delegates.onTurnStarting(chatId);
-
-    // The first user message's one-line snippet is the chat's durable `preview`: it labels
-    // otherwise-unnamed sidebar rows (archived ones carry no live timeline). Captured once.
-    if (state.preview === null) {
-      const snippet = makePreviewSnippet(run.prompt);
-      if (snippet !== null) {
-        state.preview = snippet;
-        this.opts.metaStore.update(chatId, (m) => ({
-          ...m,
-          preview: snippet,
-          updatedAt: this.opts.now(),
-        }));
-        this.emitState(chatId);
-      }
-    }
-
-    // Fire-and-forget and before the turn runs, so a long first turn never delays the title.
-    this.maybeGenerateTitle(chatId, run.prompt);
-
-    // The Manager's session carries a bounded window; past it a fresh one starts, with the recent conversation as a note (spec/06).
-    if (chatId === SPECIAL_THREAD_IDS.manager && !fork) {
-      run.prompt = this.specialThread.beforeTurn(chatId) + run.prompt;
-      // A fresh Manager session knows every open chat; a roster that cannot be read fails the turn.
-      if (!state.sessionId && this.opts.openChatsRoster) {
-        run.prompt = noteBlock('Open chats', await this.opts.openChatsRoster()) + run.prompt;
-      }
-    }
-
-    // A chat restored from disk resumes; one created live this process is on its first turn.
-    const isResume = this.startup.hydratedFromDisk.has(chatId);
-
-    // A chat hydrated after its folder was deleted must not hand the SDK a bad cwd (spec/04 ## Resume).
-    if (!existsSync(state.folder) || !statSync(state.folder).isDirectory()) {
-      this.refusals.fail(chatId, 'folder_missing', `chat folder no longer exists: ${state.folder}`);
-      return false;
-    }
-
-    // A turn cut off before its fork ran would write to an inactive track; a queued fork is the one legitimate difference.
-    if (fork) this.admission.forkWaiting.delete(chatId);
-    if (!fork) {
-      const activeBranch = this.opts.metaStore.read(chatId)?.activeBranchId;
-      const writingTo = this.events.branchIdFor(chatId);
-      const forkQueued = this.admission.forkWaiting.has(chatId);
-      const meta = this.opts.metaStore.read(chatId);
-      const activeEntry = meta?.branches?.find((b) => b.branchId === activeBranch);
-      const writingEntry = meta?.branches?.find((b) => b.branchId === writingTo);
-      // A fork cut off before it ran leaves an active track nothing can land on: abandon it, or every later message is refused.
-      const phantom =
-        activeEntry !== undefined &&
-        (activeEntry.sessionId === undefined || activeEntry.sessionId.length === 0) &&
-        writingEntry?.sessionId !== undefined &&
-        writingEntry.sessionId.length > 0;
-      if (activeBranch !== undefined && activeBranch !== writingTo && !forkQueued && phantom) {
-        this.opts.logger.warn(
-          { chatId, abandoned: activeBranch, resumed: writingTo },
-          'active track is a fork that never ran; reactivating the track being resumed',
-        );
-        this.opts.metaStore.update(chatId, (m) => ({
-          ...m,
-          activeBranchId: writingTo,
-          updatedAt: this.opts.now(),
-        }));
-        this.branches.emit(chatId);
-        this.emitState(chatId);
-      } else if (activeBranch !== undefined && activeBranch !== writingTo && !forkQueued) {
-        this.refusals.fail(
-          chatId,
-          'sdk_error',
-          `history would be written to track ${writingTo} but the chat's active track is ${activeBranch}; refusing to write to an inactive track`,
-        );
-        return false;
-      }
-    }
-
-    // The real SDK's `query({ resume })` hangs on a resume id with no transcript: start fresh instead (spec/04 ## Resume).
-    if (
-      isResume &&
-      this.opts.sdkBackendKind === 'real' &&
-      typeof state.sessionId === 'string' &&
-      state.sessionId.length > 0 &&
-      !this.sessionProbe.hasSession({
-        folder: state.folder,
-        sessionId: state.sessionId,
-        chatDir: this.chatDirFor(chatId),
-      })
-    ) {
-      this.opts.logger.warn(
-        { chatId, orphanedSessionId: state.sessionId, folder: state.folder },
-        'resume session id has no transcript on disk (mock-origin or pruned); ' +
-          'the session is gone, so this turn starts a fresh one',
-      );
-      this.specialThread.retireSession(chatId, { why: 'its session is no longer on this host' });
-    }
-
-    // Held before the first await, so a stop issued before the SDK call still finds the turn.
-    this.turnControl.begin(chatId, run.abort, req.track?.branchId, run);
-    run.starting = true;
-
-    // macOS holds the first read of ~/Documents, ~/Desktop and ~/Downloads until the user answers a privacy prompt: say so now.
-    const folderAdvice =
-      process.platform === 'darwin' ? await checkChatFolderAccess(state.folder) : null;
-    if (folderAdvice !== null && !run.abort.signal.aborted) {
-      this.turnControl.abandon(chatId);
-      this.refusals.fail(chatId, 'sdk_error', folderAdvice);
-      return false;
-    }
-
-    // A dark wake would kill the turn when the host sleeps again: wait before reading the credential.
-    if (this.opts.sleepWatch?.isFullyAwake() === false) {
-      await this.holdUntilFullyAwake(chatId, this.opts.sleepWatch, run.abort.signal);
-    }
-
-    // OAuth gate (spec/10-auth.md): refresh the credential before the query. None is a refusal, never an API-key fallback,
-    // and the chat stays idle, not errored.
-    const credential = await this.resolveOAuth(state.model, {
-      chatId,
-      ...(state.preferredAccountId !== undefined
-        ? { preferredAccountId: state.preferredAccountId }
-        : {}),
-      // The key the live session sits on: moving off it throws the session away.
-      ...(state.sessionId !== undefined && state.sessionAccountId !== undefined
-        ? { sessionAccountId: state.sessionAccountId }
-        : {}),
-      ...(this.accounts.runsOnAnyAccount(chatId) ? { anyAccount: true } : {}),
-    });
-    // An account at a cap Patch enforces starts no turn; it meets the limit below as if the provider had refused it.
-    const refusedAtLimit =
-      !credential.ok && credential.limit !== undefined
-        ? { ...credential.limit, reason: credential.reason }
-        : undefined;
-    const oauth: OAuthCheckResult =
-      refusedAtLimit !== undefined
-        ? { ok: true, accessToken: '', accountId: refusedAtLimit.accountId }
-        : credential;
-    // The key this turn spends, so a failure can name it. Never persisted.
-    if (oauth.ok) {
-      const previous = this.accounts.ranOn.get(chatId);
-      // A reattached turn still runs on the account it started on.
-      const carriedOn =
-        localId !== undefined && this.opts.durableTurns
-          ? survivingTurn(this.opts.durableTurns, chatId, localId)?.accountId
-          : undefined;
-      this.accounts.setRanOn(chatId, carriedOn ?? oauth.accountId);
-      if (
-        carriedOn === undefined &&
-        refusedAtLimit === undefined &&
-        previous !== undefined &&
-        oauth.accountId !== undefined &&
-        previous !== oauth.accountId
-      ) {
-        this.sayAccountSwitch(chatId, state.model, previous, oauth.accountId);
-      }
-    }
-    // A stop during OAuth resolution is a clean user stop, not an auth failure.
-    if (run.abort.signal.aborted) {
-      this.turnControl.abandon(chatId);
-      return this.refusals.idle(chatId);
-    }
-    if (!oauth.ok && oauth.code !== undefined) {
-      // Not a sign-in problem: said in the chat in the refusal's words.
-      this.turnControl.abandon(chatId);
-      this.opts.logger.warn({ chatId, reason: oauth.reason }, 'runQuery refused');
-      return this.refusals.refuse(chatId, { code: oauth.code, message: oauth.reason });
-    }
-    if (!oauth.ok) {
-      this.turnControl.abandon(chatId);
-      this.events.emit({
-        type: 'host.unauthenticated',
-        hostId: this.opts.hostId,
-        backendId: harnessTraitsForModel(state.model).backendId,
-        reason: oauth.reason,
-      });
-      this.opts.logger.error(
-        { chatId, reason: oauth.reason },
-        'runQuery refused: no credential for this provider (NO API-key fallback)',
-      );
-      // Said in the chat too: `host.unauthenticated` reaches Settings, and a vanished turn reads as a broken app.
-      const traits = harnessTraitsForModel(state.model);
-      return this.refusals.refuse(chatId, {
-        code: ChatErrorCode.parse(
-          providerDescriptor(harnessOfModel(state.model)).loginRequiredCode,
-        ),
-        message: traits.signedOutMessage(this.opts.hostId, oauth.reason),
-      });
-    }
-
-    // A session resumes across accounts (spec/10 § Limits); only the prompt cache is the old account's.
-    if (
-      state.sessionId !== undefined &&
-      state.sessionAccountId !== undefined &&
-      oauth.accountId !== undefined &&
-      state.sessionAccountId !== oauth.accountId
-    ) {
-      this.opts.logger.info(
-        { chatId, sessionId: state.sessionId, runningOn: oauth.accountId },
-        'account changed — resuming the same provider session on the new account',
-      );
-    }
+    const cleared = await this.preflight.check(run);
+    if (cleared === false) return false;
+    const { state, oauth, refusedAtLimit, deliverDrawn } = cleared;
 
     // A new turn means the chat is back in play: no double retry.
     this.parks.disarm(chatId);
