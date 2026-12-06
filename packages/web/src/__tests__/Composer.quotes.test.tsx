@@ -42,7 +42,7 @@ describe('Composer — quote cards', () => {
     const input = renderComposer('> one\n\n', onSend);
     fireEvent.change(input, { target: { value: 'why?' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(onSend).toHaveBeenCalledWith('> one\n\nwhy?');
+    expect(onSend).toHaveBeenCalledWith('> one\n\nwhy?', {});
   });
 });
 
@@ -67,7 +67,7 @@ describe('Composer — reply to one quote, then another', () => {
     const input = renderComposer('> one\n\nabout one\n\n> two\n\nabout two', onSend);
     fireEvent.change(screen.getByTestId('composer-reply'), { target: { value: 'changed' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(onSend).toHaveBeenCalledWith('> one\n\nchanged\n\n> two\n\nabout two');
+    expect(onSend).toHaveBeenCalledWith('> one\n\nchanged\n\n> two\n\nabout two', {});
   });
 
   it('removing a quote takes its reply with it', () => {

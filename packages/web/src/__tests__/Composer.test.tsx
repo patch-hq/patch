@@ -143,7 +143,7 @@ describe('Composer', () => {
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: 'hello' } });
     fireEvent.click(screen.getByTestId('send-btn'));
-    expect(onSend).toHaveBeenCalledWith('hello');
+    expect(onSend).toHaveBeenCalledWith('hello', {});
     expect(input.value).toBe('');
   });
 
@@ -153,7 +153,7 @@ describe('Composer', () => {
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: 'hi' } });
     fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
-    expect(onSend).toHaveBeenCalledWith('hi');
+    expect(onSend).toHaveBeenCalledWith('hi', {});
   });
 
   // spec/04 ## Message queueing — sending never interrupts a running turn.
@@ -171,8 +171,8 @@ describe('Composer', () => {
       const { onSend, onStop, input } = renderRunning();
       fireEvent.change(input, { target: { value: 'jump the queue' } });
       fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
-      expect(onSend).toHaveBeenCalledWith('jump the queue');
-      expect(onSend.mock.calls[0]).toHaveLength(1);
+      expect(onSend).toHaveBeenCalledWith('jump the queue', {});
+      expect(onSend.mock.calls[0]).toHaveLength(2);
       expect(onStop).not.toHaveBeenCalled();
     });
 
@@ -180,7 +180,7 @@ describe('Composer', () => {
       const { onSend, input } = renderRunning();
       fireEvent.change(input, { target: { value: 'queue me' } });
       fireEvent.keyDown(input, { key: 'Enter' });
-      expect(onSend).toHaveBeenCalledWith('queue me');
+      expect(onSend).toHaveBeenCalledWith('queue me', {});
     });
 
     it('a double ↵ sends once and the second press does nothing', () => {
@@ -206,7 +206,7 @@ describe('Composer', () => {
         const { onSend, onStop, input } = renderRunning();
         fireEvent.change(input, { target: { value: 'after you finish' } });
         fireEvent.keyDown(input, { key: 'Enter', shiftKey: true, ...mod });
-        expect(onSend).toHaveBeenCalledWith('after you finish', undefined, undefined, {
+        expect(onSend).toHaveBeenCalledWith('after you finish', {
           interrupt: true,
         });
         expect(onStop).not.toHaveBeenCalled();
@@ -303,7 +303,7 @@ describe('Composer', () => {
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: 'queue me' } });
     fireEvent.click(screen.getByTestId('send-btn'));
-    expect(onSend).toHaveBeenCalledWith('queue me');
+    expect(onSend).toHaveBeenCalledWith('queue me', {});
   });
 
   // spec/14 § Copy — no helper text: the placeholder is the empty field's
@@ -340,7 +340,7 @@ describe('Composer', () => {
     const send = screen.getByTestId('send-btn') as HTMLButtonElement;
     expect(send.disabled).toBe(false);
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(onSend).toHaveBeenCalledWith('hello');
+    expect(onSend).toHaveBeenCalledWith('hello', {});
   });
 
   it('blocks sending while offline for a brand-new, not-yet-spawned chat', () => {
@@ -1274,9 +1274,8 @@ describe('Composer', () => {
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: 'see this' } });
       fireEvent.click(screen.getByTestId('send-btn'));
-      expect(onSend).toHaveBeenCalledWith(
-        'see this',
-        [
+      expect(onSend).toHaveBeenCalledWith('see this', {
+        files: [
           expect.objectContaining({
             file,
             name: 'photo.png',
@@ -1285,8 +1284,8 @@ describe('Composer', () => {
             ref: expect.objectContaining({ name: 'photo.png', kind: 'image' }),
           }),
         ],
-        'c1',
-      );
+        chatId: 'c1',
+      });
       // Attached once, at attach time — never re-uploaded for the send.
       expect(api.uploadAttachment).toHaveBeenCalledTimes(1);
       expect(screen.queryByTestId('composer-attachments')).toBeNull();
@@ -1354,11 +1353,10 @@ describe('Composer', () => {
       fireEvent.click(screen.getByTestId('send-btn'));
       await waitFor(() => expect(onSend).toHaveBeenCalled());
       expect(resolveChatId).toHaveBeenCalled();
-      expect(onSend).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.any(Array),
-        'resolved-chat-id',
-      );
+      expect(onSend).toHaveBeenCalledWith(expect.any(String), {
+        files: expect.any(Array),
+        chatId: 'resolved-chat-id',
+      });
     });
 
     it('resolveChatId returning null aborts the send and keeps text + attachments', async () => {
@@ -2179,7 +2177,7 @@ describe('Composer', () => {
       const send = screen.getByTestId('send-btn') as HTMLButtonElement;
       expect(send.disabled).toBe(false);
       fireEvent.click(send);
-      await waitFor(() => expect(onSend).toHaveBeenCalledWith('buy oat milk'));
+      await waitFor(() => expect(onSend).toHaveBeenCalledWith('buy oat milk', {}));
       expect(onSend).toHaveBeenCalledOnce();
       expect(rec.stop).toHaveBeenCalledOnce();
       expect(preview.stopped()).toBe(1);
@@ -2200,7 +2198,7 @@ describe('Composer', () => {
       fireEvent.mouseUp(mic);
       await waitFor(() => expect(preview.opened()).toBe(1));
       fireEvent.click(screen.getByTestId('send-btn'));
-      await waitFor(() => expect(onSend).toHaveBeenCalledWith('buy oat milk and some bread'));
+      await waitFor(() => expect(onSend).toHaveBeenCalledWith('buy oat milk and some bread', {}));
       expect(input().value).toBe('');
     });
 
@@ -2222,7 +2220,7 @@ describe('Composer', () => {
       fireEvent.mouseUp(mic);
       await waitFor(() => expect(preview.opened()).toBe(1));
       fireEvent.keyDown(input(), { key: 'Enter' });
-      await waitFor(() => expect(onSend).toHaveBeenCalledWith('hello'));
+      await waitFor(() => expect(onSend).toHaveBeenCalledWith('hello', {}));
     });
 
     it('send pressed mid-transcription waits for the transcript, then sends', async () => {
@@ -2242,7 +2240,7 @@ describe('Composer', () => {
       fireEvent.click(screen.getByTestId('send-btn'));
       expect(onSend).not.toHaveBeenCalled();
       resolveT!({ transcript: 'late words' });
-      await waitFor(() => expect(onSend).toHaveBeenCalledWith('late words'));
+      await waitFor(() => expect(onSend).toHaveBeenCalledWith('late words', {}));
       expect(rec.stop).toHaveBeenCalledOnce();
       expect(input().value).toBe('');
     });
