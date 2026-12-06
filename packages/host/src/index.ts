@@ -13,16 +13,13 @@ import { discoverClaudeMcpServers } from './claudeConfigMcp.js';
 import { ModelEndpointRegistry } from './modelEndpoints.js';
 import { startRelayBridgeFromEnv } from './relayBridge.js';
 import { acquireHomeLock, type HomeLock } from './homeLock.js';
-import { detachDurableTurns } from './durableTurn.js';
-import { SHUTDOWN_DEADLINE_MS, shutdownThenExit } from './shutdownDeadline.js';
 import { createLifecycle } from './hostLifecycle.js';
 import type { StepReport } from './shutdownSteps.js';
-import { mkdirSync, statSync, realpathSync, readlinkSync } from 'node:fs';
+import { mkdirSync, realpathSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { startBootInfra, pairHost } from './bootInfra.js';
 import type { MainTestHooks } from './testing.js';
-import type { WireEvent } from '@patch/wire';
 import { loadConfig, patchHomeFrom } from './config.js';
 import { buildControl } from './control.js';
 import { createServerAsk } from './serverAsk.js';
@@ -40,7 +37,6 @@ import { BUILD_TARGET, BUILT_AT, GIT_SHA, VERSION } from './version.js';
 import { WATCHDOG_FLAG, currentVersionOf, runWatchdog } from './updateProbation.js';
 import { SelfUpdateService } from './selfUpdateService.js';
 import { ClaudeProvision } from './claudeProvision.js';
-import { signalContext } from './runDiag.js';
 import { createAccountService } from './accounts/accountService.js';
 import { claudeProvider } from './accounts/claudeProvider.js';
 import { createClaudeOneShots } from './accounts/claudeOneShots.js';
@@ -62,7 +58,6 @@ import {
 } from './link/spawnRequest.js';
 import { Outbox } from './outbox.js';
 import { InboxCursor } from './inboxCursor.js';
-import { JobRuns } from './jobExec.js';
 import { FolderRegistry } from './folders.js';
 import { ModelCatalog } from './modelCatalog.js';
 import { StrayProcessTracker } from './strayProcesses.js';
@@ -80,14 +75,14 @@ import { createRequestFrames } from './link/requestFrames.js';
 import { startHostHealth } from './hostHealth.js';
 import { createDaemon } from './daemonHost.js';
 import { bootClaude } from './bootClaude.js';
+import { createSessions } from './link/sessions.js';
+import { installShutdown } from './hostShutdown.js';
 import { createVoiceHost } from './speech/voiceHost.js';
 import { createHostDescription } from './hostDescription.js';
 import { createHostSettings } from './hostSettings.js';
 import { AudioRelayBridge } from './audio-relay-bridge.js';
 import { mcpAppServers } from './mcpServers.js';
-import { TerminalSessions } from './terminal.js';
 import { McpApps, mcpAppConnector } from './mcpApps.js';
-import { HostSearchManager } from './hostSearch.js';
 import { toolLogEvent } from './toolLog.js';
 import { ChatTokenReader, UsageHistoryStore } from './usageHistory.js';
 import { ProviderKeyStore } from './providerKeys.js';
@@ -357,46 +352,13 @@ async function startHost(
   let meetings: MeetingManager | undefined;
   // Assigned once the host graph is built; the link closures only run after that.
   let folderRegistry: FolderRegistry;
-  // Terminal sessions: shells on the host, driven from a surface's drawer. Their sender is bound by the first surface frame.
-  let terminalSend: ((event: WireEvent) => void) | undefined;
-  const terminals = new TerminalSessions({
-    // spec/02 § Host restarts: each PTY session's runner and scrollback.
-    runDir: join(config.patchHome, 'terminals'),
-    // A session with no folder starts in the first published project root that exists, where a clone is going.
-    defaultCwd: () =>
-      folderRegistry.list().find((f) => {
-        try {
-          return statSync(f).isDirectory();
-        } catch {
-          return false;
-        }
-      }),
-    emit: (event) => {
-      // Before any surface frame arrives (a session reattached at start) the
-      // link's own sender stands in; it buffers while the server is away.
-      (terminalSend ?? ((e: WireEvent) => link.send(e)))(event);
-    },
+  const sessions = createSessions({
+    patchHome: config.patchHome,
     logger,
+    lifecycle,
+    folderRegistry: () => folderRegistry,
+    send: (event) => link.send(event),
   });
-  lifecycle.own('terminals', 'edges', () => terminals.shutdown());
-  // Script job runs: detached and persisted, so a restarted host picks them up and reports them.
-  const jobRuns = new JobRuns({
-    runDir: join(config.patchHome, 'job-runs'),
-    emit: (event) => link.send(event),
-    logger: logger.child({ component: 'job-runs' }),
-  });
-  lifecycle.own('script runs', 'work', () => jobRuns.dispose());
-  // Host search: same bound-sender pattern as terminals.
-  let hostSearchSend: ((event: WireEvent) => void) | undefined;
-  const hostSearch = new HostSearchManager({
-    emit: (event) => {
-      /* v8 ignore next */
-      if (!hostSearchSend) return;
-      hostSearchSend(event);
-    },
-    logger,
-  });
-  lifecycle.own('host searches', 'work', () => hostSearch.cancelAll());
 
   const health = startHostHealth({
     hostId: selfHostId,
@@ -870,26 +832,7 @@ async function startHost(
       'patch.events.event': (event) => serverEventsClient.handleEvent(event),
       'patch.accounts.response': (event) => accountsClient.handleResponse(event),
       'patch.pad.response': (event) => padClient.handleResponse(event),
-      ...rows(
-        [
-          'patch.terminal.open',
-          'patch.terminal.input',
-          'patch.terminal.signal',
-          'patch.terminal.close',
-          'patch.terminal.resize',
-        ],
-        (event, sender) => {
-          // `forSurfaceId` is echoed onto every frame so output reaches the driving surface.
-          terminalSend = sender;
-          terminals.handle(event);
-        },
-      ),
-      ...rows(['patch.host_search.request', 'patch.host_search.cancel'], (event, sender) => {
-        // Streams to the surface that asked, like terminal sessions.
-        hostSearchSend = sender;
-        hostSearch.handle(event);
-      }),
-      'job.exec_request': (event) => jobRuns.start(event),
+      ...sessions.frames,
       'chat.focus_change': (event) => {
         // A voice call stays on the chat it started on.
         const forSurfaceId = (event as { forSurfaceId?: string }).forSurfaceId;
@@ -974,21 +917,7 @@ async function startHost(
   });
   // Dial the server as early as the wiring allows; emits before `auth.ok` buffer in the link.
   link.start();
-  // Script runs a previous host started are picked up and reported when they end.
-  try {
-    const n = jobRuns.adopt();
-    if (n > 0) logger.info({ runs: n }, 'patch-daemon: picked up running script jobs');
-  } catch (err) {
-    logger.error({ err }, 'patch-daemon: could not pick up running script jobs');
-  }
-  // spec/02 § Host restarts: terminals a previous host left running are
-  // reattached, and what they printed meanwhile goes to the surface.
-  terminals.adopt().then(
-    (n) => {
-      if (n > 0) logger.info({ terminals: n }, 'patch-daemon: reattached terminals');
-    },
-    (err) => logger.error({ err }, 'patch-daemon: terminal reattach failed'),
-  );
+  sessions.adopt();
   logger.info({ url: config.serverWsUrl }, 'patch-daemon: dialing patch-server WS');
 
   // POST /stop (control IPC) calls this; assigned once the graceful-shutdown
@@ -1100,57 +1029,18 @@ async function startHost(
 
   if (config.sdkBackend === 'real') void codexAccounts.start();
 
-  // 9. Graceful shutdown.
-  const shutdown = async (): Promise<void> => {
-    // Every stop is one the host chose: the server shows its chats as restarting, not offline.
-    link.send({ type: 'host.restarting', hostId: selfHostId });
-    // Turns outlive the host (spec/02): let go of each one's runner first, so
-    // nothing below ends a turn that is meant to carry on under the next host.
-    health.stop();
-    daemon.beginShutdown();
-    const detached = detachDurableTurns();
-    if (detached > 0) logger.info({ turns: detached }, 'patch-daemon: left turns running');
-    homeLock.release();
-    logger.info('patch-daemon: shutting down');
-    const began = Date.now();
-    // Everything the history log was told is on disk before the process goes.
-    try {
-      daemon.events.flush();
-    } catch (err) {
-      logger.error({ err }, 'patch-daemon: history log flush failed on shutdown');
-    }
-    // The live-chats list names only chats that still have work, so the next
-    // start loads only those.
-    try {
-      daemon.startup.trimLiveChats();
-    } catch (err) {
-      logger.error({ err }, 'patch-daemon: live-chats list trim failed on shutdown');
-    }
-    // Everything else closes in the order its stages name (hostLifecycle.ts), each within its own budget.
-    await lifecycle.close();
-    logger.info({ ms: Date.now() - began }, 'patch-daemon: shutdown steps finished');
-    boot.dispose();
-  };
-  // Wire the control-IPC POST /stop endpoint to graceful shutdown.
-  const stop = (): void =>
-    shutdownThenExit(shutdown, {
-      exit: (code) => process.exit(code),
-      onDeadline: () =>
-        logger.error(
-          { deadlineMs: SHUTDOWN_DEADLINE_MS },
-          'patch-daemon: graceful shutdown overran its deadline — exiting anyway',
-        ),
-    });
-  shutdownHook = () => {
-    noteShutdown('control-stop', 'POST /stop on the control socket (patch CLI or a host surface)');
-    stop();
-  };
-  const onSignal = (sig: NodeJS.Signals): void => {
-    noteShutdown(sig, 'signal received', signalContext());
-    stop();
-  };
-  process.once('SIGINT', () => onSignal('SIGINT'));
-  process.once('SIGTERM', () => onSignal('SIGTERM'));
+  const { shutdown, requestStop } = installShutdown({
+    hostId: selfHostId,
+    logger,
+    lifecycle,
+    homeLock,
+    daemon,
+    send: (event) => link.send(event),
+    stopHealth: () => health.stop(),
+    noteShutdown,
+    dispose: () => boot.dispose(),
+  });
+  shutdownHook = requestStop;
   testHooks?.onReady?.({
     shutdown,
     daemon,
@@ -1162,39 +1052,12 @@ async function startHost(
   });
 }
 
-// Only auto-boot when this module is the process's actual entry point (`node
-// dist/index.js` / `tsx watch src/index.ts`) — NOT when it's imported as a
-// module (e.g. by an in-process integration test importing `main` directly to
-// drive it with controlled env + test hooks). `process.argv[1]` is undefined
-// in that case (no script arg), so the comparison is simply false and this
-// block never runs — `main()` only fires via the explicit call the test
-// makes itself.
-/* v8 ignore start -- CLI bootstrap glue, structurally identical to
- * src/bin/patch-tools-server.ts's own top-level execution (excluded from
- * coverage in vitest.config.ts for the same reason). This guard is only ever
- * true when `node dist/index.js` (or `tsx watch src/index.ts`) runs THIS file
- * as the OS process's actual entry point — process.argv[1] pointing back at
- * this exact module. Every test in this suite (including this file's own
- * `main()`-driving tests) imports index.ts as a module from inside the
- * vitest worker process, whose argv[1] is vitest's own entry script, so the
- * guard is provably false and the block is unreachable from any in-process
- * test. Exercising it for real would mean spawning a genuine `node` child
- * process to boot a full second host — pure process-bootstrap wiring with
- * nothing left to assert that isn't already covered by calling `main()`
- * directly (which the tests above do extensively, catching every code path
- * inside `main()` itself). */
+/* v8 ignore start -- process bootstrap: only true when this file is the OS entry point, which no
+ * in-process test is (they import `main` directly). */
 /**
- * Is this module the script node was asked to run?
- *
- * Realpath on BOTH sides. `process.argv[1]` keeps whatever path the caller
- * typed while `import.meta.url` is already resolved through symlinks, so
- * comparing them directly is silently false whenever anything on the invoked
- * path is a link — the host would simply never call `main()`, with no error.
- * `~/.patch/current` is exactly such a symlink.
- *
- * Duplicated from `scripts/lib/is-main.mjs` rather than imported: `scripts/` is
- * not part of the host's build graph and must not become a runtime dep of the
- * shipped bundle. Keep the two in step.
+ * Is this module the script node was asked to run? Realpath on both sides: `argv[1]` keeps the
+ * path as typed (`~/.patch/current` is a symlink) while `import.meta.url` is already resolved.
+ * Duplicated from `scripts/lib/is-main.mjs`, which is not part of the shipped bundle; keep in step.
  */
 function isProcessEntrypoint(moduleUrl: string): boolean {
   const entry = process.argv[1];
