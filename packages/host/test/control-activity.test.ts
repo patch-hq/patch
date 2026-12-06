@@ -2,7 +2,7 @@
 // server-held, so this endpoint has no local fallback — every call goes
 // through `opts.getActivity`, which here is a configurable test double
 // standing in for the real cross-host WS round-trip (index.ts's
-// `requestActivity`). See mcp-tools.test.ts for the MCP-tool-level round trip
+// `serverAsk.activity`). See mcp-tools.test.ts for the MCP-tool-level round trip
 // and server/test/activity.test.ts for the dwell-time/paging logic itself.
 
 import { describe, it, expect } from 'vitest';
