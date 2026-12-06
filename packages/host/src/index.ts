@@ -4546,7 +4546,7 @@ async function startHost(
         // (never relayed — see cross-host.ts), so nothing to deliver or answer.
         const requestId = event.requestId;
         if (requestId === undefined) return;
-        void daemon
+        void daemon.admission
           .submitInput({
             chatId: event.targetChatId,
             message: event.message,
@@ -4882,7 +4882,7 @@ async function startHost(
   // The Daemon is built later in boot; this only runs once a call is up.
   const deliverToChat = createChatDelivery({
     daemon: {
-      submitInput: (req) => daemon.submitInput(req),
+      admission: { submitInput: (req) => daemon.admission.submitInput(req) },
       get chatState() {
         return daemon.chatState;
       },
@@ -9033,7 +9033,7 @@ export async function handleServerEvent(
         // path; voice-app turns carry their own tags elsewhere.
         // Taken, not finished: the server's inbox position is acknowledged once
         // the message is accepted, and the turn it starts is the chat's own.
-        await daemon.submitInput(chatInputToSendOptions(event));
+        await daemon.admission.submitInput(chatInputToSendOptions(event));
         return;
       }
       case 'hook.agent_response_outcome': {
@@ -9093,7 +9093,7 @@ export async function handleServerEvent(
       }
       case 'chat.fork_request': {
         // spec/04 § Branching: edit a user turn — fork a new track from it.
-        await daemon.untilAccepted(event.chatId, event.localId, () =>
+        await daemon.admission.untilAccepted(event.chatId, event.localId, () =>
           daemon.branches.fork({
             chatId: event.chatId,
             seq: event.seq,
@@ -9109,7 +9109,7 @@ export async function handleServerEvent(
       case 'chat.side_request': {
         // spec/04 § Side threads: a side message off this turn — its own track,
         // sharing the prefix up to and including it.
-        await daemon.untilAccepted(event.chatId, event.localId, () =>
+        await daemon.admission.untilAccepted(event.chatId, event.localId, () =>
           daemon.branches.sideChat({
             chatId: event.chatId,
             seq: event.seq,

@@ -46,7 +46,7 @@ describe('patch_send_to returns a chat to the main view', () => {
   it('un-hides a hidden chat', async () => {
     const { daemon, folder, metaStore } = setup();
     const chatId = await daemon.spawnChat({ folder, hidden: true });
-    await daemon.submitInput({
+    await daemon.admission.submitInput({
       chatId,
       message: 'hi',
       localId: 'L1',
@@ -62,7 +62,7 @@ describe('patch_send_to returns a chat to the main view', () => {
     const { daemon, folder, metaStore } = setup();
     const chatId = await daemon.spawnChat({ folder });
     await daemon.snooze.set(chatId, NOW + 3_600_000);
-    await daemon.submitInput({
+    await daemon.admission.submitInput({
       chatId,
       message: 'hi',
       localId: 'L1',
@@ -79,7 +79,7 @@ describe('patch_send_to returns a chat to the main view', () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder, hidden: true });
     await daemon.lifecycle.setArchived(chatId, true);
-    await daemon.submitInput({
+    await daemon.admission.submitInput({
       chatId,
       message: 'hi',
       localId: 'L1',

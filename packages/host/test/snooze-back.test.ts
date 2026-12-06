@@ -171,7 +171,7 @@ describe('snooze records and outcome', () => {
     const { daemon, folder } = setup();
     const id = await daemon.spawnChat({ folder });
     await daemon.snooze.set(id, T0 + 60_000);
-    await daemon.submitInput({
+    await daemon.admission.submitInput({
       chatId: id,
       message: 'hi',
       localId: 'L1',
@@ -190,7 +190,7 @@ describe('snooze records and outcome', () => {
     const id = await daemon.spawnChat({ folder });
     await daemon.goals.setGoal(id, 'ship it');
     await daemon.snooze.set(id, T0 + 60_000);
-    await daemon.submitInput({
+    await daemon.admission.submitInput({
       chatId: id,
       message: 'hi',
       localId: 'L1',
