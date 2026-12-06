@@ -167,7 +167,7 @@ describe('a host restart is a blip', () => {
     for (const restartNo of [1, 2]) {
       restart();
       const next = host(fakeClaudeBackend(prompts, attached), cfg);
-      next.hydrate();
+      next.startup.hydrate();
       await until(() => attached.length === restartNo + 1, `host ${restartNo + 1} to reattach`);
       expect(attached.at(-1)).toBe(true);
       expect(agentPidFor(cfg, chatId)).toBe(pid);
@@ -372,7 +372,7 @@ describe('other ways a host goes away', () => {
     resetDurableTurnsForTest();
 
     const next = host(fakeClaudeBackend(prompts, attached), cfg);
-    next.hydrate();
+    next.startup.hydrate();
     await until(() => attached.length === 2, 'the next host to reattach');
     expect(attached[1]).toBe(true);
     expect(agentPidFor(cfg, chatId)).toBe(pid);
@@ -416,7 +416,7 @@ describe('other ways a host goes away', () => {
     detachDurableTurns();
     resetDurableTurnsForTest();
     const second = make();
-    second.hydrate();
+    second.startup.hydrate();
     await until(() => attached.length === 2, 'the live turn to reattach');
 
     expect(second.chatState.loaded(live)).toBeDefined();
@@ -451,7 +451,7 @@ describe('start-up retires a turn directory no owed turn claims', () => {
     first.shutdown();
 
     const second = host({ async *run() {} }, cfg);
-    second.hydrate();
+    second.startup.hydrate();
     expect(second.chatState.loaded(chatId)).toBeUndefined();
     expect(existsSync(dir)).toBe(false);
   });

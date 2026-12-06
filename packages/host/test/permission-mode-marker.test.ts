@@ -51,7 +51,7 @@ function restart(home: string): Daemon {
     now: () => 1_700_000_000_000,
     generateChatId: () => 'unused',
   });
-  restarted.hydrate();
+  restarted.startup.hydrate();
   return restarted;
 }
 

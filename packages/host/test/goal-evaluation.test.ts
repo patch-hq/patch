@@ -551,7 +551,7 @@ describe('maybeEvaluateGoal — deferred on a watch across a host restart', () =
     first.daemon.shutdown();
 
     const second = setup(evaluateGoal, { goalWatchPollMs: 300, home: first.home });
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     expect(second.daemon.chatState.get(chatId)?.goal).toBe('Do the thing');
     expect(second.daemon.goals.pollArmed(chatId)).toBe(true);
 
@@ -861,7 +861,7 @@ describe('maybeEvaluateGoal — default check-in', () => {
     first.daemon.shutdown();
 
     const second = setup(undefined, { home: first.home });
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     expect(second.daemon.chatState.get(chatId)?.goalCheckInLastAt).toBe(before);
     expect(second.daemon.chatState.get(chatId)?.goalReminderLastAt).toBe(remindBefore);
     second.daemon.shutdown();

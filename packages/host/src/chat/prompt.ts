@@ -1,3 +1,4 @@
+import { cutAt } from '../textClean.js';
 import type { AttachmentRef } from '@patch/wire';
 import { ATTACHMENT_BLOCK_HEADER, attachmentLine } from '../chatAttachments.js';
 import type { ChatState } from '../chatState.js';
@@ -175,4 +176,38 @@ export function buildPrompt(host: PromptHost, state: ChatState, input: PromptInp
           .join('\n')}`
       : undefined;
   return parts.render(block);
+}
+
+/**
+ * G2-d4: clean a raw user prompt into a one-line preview snippet for the
+ * sidebar. Strips dev control-token markers ([[edit]], [[permission]], …),
+ * collapses whitespace, and truncates. Returns null if nothing readable
+ * remains (e.g. a bare `[[permission]]` marker), so we never overwrite a
+ * meaningful label with an empty string.
+ */
+export function makePreviewSnippet(prompt: string): string | null {
+  // Strip the appended `[Attachments]` block first so a pasted image never
+  // titles/previews the chat with a raw file path. When the turn was
+  // attachment-ONLY (no typed text), label it from the attachment instead of
+  // returning null (which would leave the row showing only its folder).
+  const attIdx = prompt.indexOf(`${ATTACHMENT_BLOCK_HEADER}\n`);
+  const body = attIdx >= 0 ? prompt.slice(0, attIdx) : prompt;
+  const cleaned = body
+    .replace(/\[\[[^\]]*\]\]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (cleaned === '') {
+    if (attIdx < 0) return null;
+    // Tolerate a `)` in the display name (e.g. `photo (1).jpg`) so an
+    // image-only turn is still labelled from its filename rather than falling
+    // through — same fragility fixed in `parseAttachmentBlock`.
+    const m = /- (image|file): .+[/\\][^\s/\\]+ \((.*)\)/.exec(prompt.slice(attIdx));
+    if (!m) return null;
+    /* v8 ignore next -- `m[2]` is the `(.*)` group; a successful match always defines it (possibly as ''), so the `?? ''` fallback is unreachable defensive code. */
+    const name = (m[2] ?? '').trim();
+    if (m[1] === 'image') return name && name.toLowerCase() !== 'image' ? name : 'Image';
+    return name !== '' ? name : 'Attachment';
+  }
+  const MAX = 120;
+  return cleaned.length > MAX ? `${cutAt(cleaned, MAX - 1)}…` : cleaned;
 }

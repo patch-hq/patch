@@ -11,7 +11,7 @@ import { describe, it, expect, vi } from 'vitest';
 import type { WireEvent } from '@patch/wire';
 import { ModelCatalog, MODELS_TTL_MS } from '../src/modelCatalog.js';
 import type { RunOnAccountWithCredit } from '../src/accountFailover.js';
-import type { OAuthCheckResult } from '../src/chatRunner.js';
+import type { OAuthCheckResult } from '../src/hostOptions.js';
 import { handleModelsRequest } from '../src/index.js';
 
 const silentLogger = {

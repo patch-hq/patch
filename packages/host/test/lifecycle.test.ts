@@ -275,7 +275,7 @@ describe('Host lifecycle (group 7)', () => {
       createdAt: 1,
       updatedAt: 2,
     });
-    daemon.hydrate();
+    daemon.startup.hydrate();
     sdk.enqueue([{ type: 'assistant', content: 'continued' }]);
     await daemon.sendInput({ chatId: 'rehy-1', message: 'continue', localId: 'L1' });
     const last = sdk.lastOptions();
@@ -377,7 +377,7 @@ describe('Host lifecycle (group 7)', () => {
       createdAt: 1,
       updatedAt: 2,
     });
-    daemon.hydrate();
+    daemon.startup.hydrate();
     expect(metaStoreLocal.read(chatId)?.sessionId).toBe('sess-lost-on-disk');
 
     events.length = 0;

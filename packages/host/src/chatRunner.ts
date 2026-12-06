@@ -5,14 +5,13 @@ import {
   harnessTraitsForModel,
   type CredentialRejection,
 } from './harnesses.js';
-import { listTurnDirs, survivingTurn, agentPidFor, type DurableTurnConfig } from './durableTurn.js';
+import { survivingTurn, agentPidFor } from './durableTurn.js';
 import { cancelBashCall } from './cancelCommand.js';
-import type { SleepGuard } from './sleepGuard.js';
 import type { SleepWatch } from './sleepWatch.js';
 import { expandHome } from './expandHome.js';
 import { checkChatFolderAccess } from './folderAccess.js';
 import { SharedMcpPool } from './sharedMcp.js';
-import { mcpHttpHeaders, type SecretLookup } from './mcpClient.js';
+import { mcpHttpHeaders } from './mcpClient.js';
 // Host's session manager.
 //
 // Owns chat_state, the per-chat AbortControllers, the per-chat seq counter,
@@ -36,7 +35,6 @@ import {
 } from '@patch/wire';
 import type {
   WireEvent,
-  AttachmentRef,
   ChatActivity,
   ChatErrorEvent,
   ChatMessageEvent,
@@ -47,8 +45,6 @@ import type {
   ChatNoteEvent,
   ChatStoppedEvent,
   AutoJobSettings,
-  TurnOrigin,
-  RateLimitWindow,
   HarnessId,
   LoggedEvent,
   LogRecord,
@@ -57,12 +53,10 @@ import type {
   EffortLevel,
 } from '@patch/wire';
 
-import { type MetaStore, ChatMeta, type UnreadableChat } from './meta.js';
+import { ChatMeta, type UnreadableChat } from './meta.js';
 import {
   sdkCredential,
-  type BedrockRun,
   type ExtraMcpServer,
-  type SdkBackend,
   type SdkEnvelope,
   type SdkRunOptions,
 } from './sdkBackend.js';
@@ -87,10 +81,9 @@ import { GoalRunner } from './chat/goalRunner.js';
 import { ChatTodos } from './chat/todos.js';
 import { AgentResponseHooks, buildHookAdviceBlock } from './chat/agentResponseHooks.js';
 import { PendingWork } from './chat/pendingWork.js';
-import { KeyedTimers } from './chat/keyedTimers.js';
 import { WakeScheduler, parseDelayMs, type WakeRecord } from './wake.js';
 import { LiveChats, metaHasLiveWork } from './liveChats.js';
-import { resumeAfterRestart, type PendingTurn, type RestartResumeHost } from './restartResume.js';
+import { type PendingTurn } from './restartResume.js';
 import { BranchGraph } from './chat/branchGraph.js';
 import { Delegates } from './chat/delegates.js';
 import { SpecialThread } from './chat/specialThread.js';
@@ -114,15 +107,11 @@ import {
   type WatchProgress,
   type WatchRecord,
 } from './watch.js';
-import type { WebBotAuthConfig } from './webBotAuth.js';
-import { BrowserManager, type AppBrowserLink } from './browser.js';
 import { assistantContextTokens, resultContextWindow } from './contextUsage.js';
-import { type GoalEvalInput, type GoalEvalResult } from './goalEval.js';
 import {
   isReservedSpecialThread,
   closestPermissionModeForModel,
   SPECIAL_THREAD_IDS,
-  type ToolGroup,
   agentDisabledToolIds,
 } from '@patch/wire';
 import { modelHasCapability, patchToolsOmittedFor, type ProviderCapability } from '@patch/wire';
@@ -130,6 +119,17 @@ import { ChatPermissionMode } from './permissionMode.js';
 import { isModelOutput, setLiveRunPermissionMode, TurnFailedError } from './sdkBackend.js';
 import { AccountRoute } from './chat/accountRoute.js';
 import { ParkRegistry } from './chat/park.js';
+import type { HostOptions, OAuthCheckResult } from './hostOptions.js';
+import {
+  chatInputToSendOptions,
+  sendOptionsToChatInput,
+  turnRequestOf,
+  type SendInputOptions,
+  type SpawnChatOptions,
+} from './sendOptions.js';
+import { makePreviewSnippet } from './chat/prompt.js';
+import { Startup } from './chat/startup.js';
+import { ToolRuns } from './chat/toolRuns.js';
 import { FailureHandler } from './chat/failure.js';
 import { TurnRun } from './chat/turnRun.js';
 import { AmbientEvents } from './chat/ambientEvents.js';
@@ -141,21 +141,12 @@ import {
   isPersonsMessage,
   TurnOrigins,
   type ForkRun,
-  type GoalTriggerInfo,
-  type HookTriggerInfo,
   type TurnRequest,
 } from './chat/turnRequest.js';
-import {} from './docSidecar.js';
-import type { AccountStrategy, ChatInputEvent, ChatInputSource } from '@patch/wire';
 import { BrowserService } from './browserService.js';
-import {
-  ChatAttachments,
-  ATTACHMENT_BLOCK_HEADER,
-  parseAttachmentBlock,
-} from './chatAttachments.js';
+import { ChatAttachments, parseAttachmentBlock } from './chatAttachments.js';
 import { ChatFiles } from './chatFiles.js';
 import { DocEditor } from './docEditor.js';
-import { voicePrefixForSource } from './specialThreads.js';
 import {
   sweepAgentWorktrees,
   cutoffMs,
@@ -163,598 +154,6 @@ import {
   type WorktreeSweepResult,
 } from './cleanup.js';
 import { parseLeadingGoal } from './goalCommand.js';
-
-/**
- * Result of the per-query OAuth check. `ok:true` carries the access token to
- * bake into the SDK env; `ok:false` carries a human-readable reason that is
- * fanned out as `host.unauthenticated`. NO FALLBACK to an API key — a miss
- * means the query is refused outright.
- */
-/**
- * The credential a turn is about to run on — and WHICH account it came from.
- *
- * A chat has no account of its own (spec/10-auth.md § Backend credentials):
- * every turn resolves the host's ordered keys afresh and takes the first with
- * credit. So the only place the account a turn is running on exists is here,
- * for the turn that is running — reported back so a failure can be attributed
- * to the key that actually spent, and never stored on the chat.
- */
-export type OAuthCheckResult =
-  /** `bedrock` set: a Claude on Amazon Bedrock account, `accessToken` `''`. */
-  | { ok: true; accessToken: string; accountId?: string; bedrock?: BedrockRun }
-  | {
-      ok: false;
-      reason: string;
-      /**
-       * Not a sign-in failure: the chat is told `reason` in these words under
-       * this code, and no host-wide "signed out" is reported. Absent: the
-       * provider's signed-out handling.
-       */
-      code?: ChatErrorCode;
-      /**
-       * Every account the turn may use is already known to have no credit:
-       * recorded spent, at a usage reading's limit, or at a limit Patch
-       * enforces itself (a Bedrock account's monthly cap, spec/10 § Spending
-       * caps). It does not start; it meets the limit as if the provider had
-       * refused it on `accountId`, so it pauses until `resetsAt` or moves on as
-       * the user's limit behaviour says. No `resetsAt`: nothing states one, and
-       * `kind` says whether it is a limit or out of credit. `rateLimitType`
-       * names the window where it is known (`monthly_spending_cap`).
-       */
-      limit?: {
-        accountId: string;
-        resetsAt?: number;
-        kind?: 'limit' | 'out';
-        rateLimitType?: string;
-      };
-    };
-
-export interface HostOptions {
-  /**
-   * This host's id (spec/02 § Host identity). Every frame the host emits is
-   * addressed with it — an unaddressed `chat.spawned` would leave the server
-   * unable to say which host a chat lives on. Required: there is no sane
-   * placeholder, and a wrong one silently binds chats to another host.
-   */
-  hostId: string;
-  /** This host's name as the user knows it, for what the host writes in a chat. */
-  hostName?: () => string;
-  /**
-   * The host's DEFAULT permission mode, applying to new chats on this host
-   * (spec/02 § Permission mode). Omitted → `auto`, which is the documented
-   * base of the resolution chain, not a fallback for a failed read.
-   */
-  permissionModeDefault?: SdkPermissionMode;
-  /**
-   * The model a spawn that names none runs on — the ACCOUNT's `defaultModel`,
-   * mirrored to this host by the server (spec/02 § Agent backends, spec/04
-   * § Spawn). Returning `undefined` means no default has reached this host,
-   * and such a spawn is REFUSED saying exactly that — never quietly handed to
-   * the SDK's own default, which would silently run the chat on a model nobody
-   * chose.
-   *
-   * This replaced `lastUsedModel`, which was DERIVED: it took the model of
-   * whatever chat last ran on the host, so one throwaway cheap-model chat
-   * silently moved every later model-less spawn — every unattended job included
-   * — onto it, and it stayed there until someone happened to pick something
-   * else. Nothing writes back to this now; a default is a decision, in one
-   * place, not the trailing edge of unrelated activity.
-   *
-   * Absent (not wired) leaves model resolution to the caller.
-   */
-  defaultModel?: () => string | undefined;
-  /**
-   * The account's `agentDefaultModel`: what a `patch_agent` child runs on when
-   * the call names no model. Unset (not yet pushed / not wired) leaves the
-   * child on its parent's model.
-   */
-  agentDefaultModel?: () => string | undefined;
-  /**
-   * Every model id this host's catalogue currently offers (spec/02 § Model
-   * catalogue), used to validate a mid-chat model change (spec/04 § Model).
-   * Async because reading the catalogue can mean going to the provider; in
-   * practice the surface has just listed it, so the host's cache is warm.
-   *
-   * REJECTING is a real answer: throwing (no credential, provider down) means
-   * the change cannot be checked, and an unchecked change is refused rather
-   * than waved through — the point of validating is that a typo'd or retired
-   * id must not reach the SDK.
-   *
-   * Absent (mock backend, most existing tests) skips validation, same "not
-   * wired" convention as `defaultModel`.
-   */
-  knownModelIds?: () => Promise<ReadonlySet<string>>;
-  metaStore: MetaStore;
-  sdkBackend: SdkBackend;
-  /**
-   * Run every Claude turn under a detached per-turn runner so it outlives a
-   * host restart (spec/02 § Turns outlive the host). Absent (mock backend,
-   * most tests) runs turns as children of the host, as before.
-   */
-  durableTurns?: DurableTurnConfig;
-  /**
-   * Which SDK backend is wired (`'real'` | `'mock'`). The real Claude Agent
-   * SDK `query({ resume })` HANGS forever (no first message, no result, no
-   * error) when handed a `resume` session id whose transcript JSONL is absent
-   * from `claude-projects/<folder>/<sessionId>.jsonl` — e.g. a `sessionId`
-   * persisted by a previous MOCK run (mock writes `mock-session-*.jsonl`, never
-   * `<sessionId>.jsonl`), or a transcript pruned out from under us. The mock
-   * backend, by contrast, resumes fine without a matching file (it replays from
-   * its own store / the ring). So runQuery clears an orphaned resume id ONLY
-   * for the real backend (spec/04 ## Resume recovery — start fresh, NO hang).
-   * Defaults to `'mock'` when unset so tests keep their existing resume
-   * behaviour.
-   */
-  sdkBackendKind?: 'real' | 'mock';
-  /**
-   * MCP servers the user's own agent config already names for a chat's folder
-   * (the host wires in Claude Code's, `claudeConfigMcp.ts`), merged into
-   * `extraMcpServers` ahead of the host's own Settings → MCP list. Absent means
-   * none, so a suite's result never depends on the ambient config of whatever
-   * host runs it.
-   */
-  discoverMcpServers?: (folder: string) => McpServerConfig[];
-  /**
-   * Shares each MCP server across chats instead of starting one per chat
-   * (`sharedMcp.ts`). Defaults to a pool on a real backend; absent on a mock
-   * one, where chats get the plain stdio entries.
-   */
-  sharedMcp?: SharedMcpPool;
-  /** Reads the host's Secrets, for the token of an MCP server reached over HTTP. */
-  secrets?: SecretLookup;
-  /**
-   * OAuth gate (spec/10-auth.md "Claude OAuth — non-negotiable"). Called
-   * BEFORE every SDK `query()` — re-reads ~/.claude.json so a credential that
-   * expired or was deleted mid-run is caught. On a miss the host emits
-   * `host.unauthenticated` and refuses to start the query. Production wires
-   * this to a live re-read of the OAuth file; tests inject a stub.
-   *
-   * Exactly one of `resolveOAuth` / `oauthAccessToken` must be supplied.
-   * `resolveOAuth` takes precedence when both are present. It takes no
-   * account: which key a turn runs on is decided host-wide, first-with-credit
-   * in the stored order (spec/10 § Backend credentials — multiple accounts),
-   * and is reported back on the result rather than chosen by the caller.
-   */
-  resolveOAuth?: (
-    model?: string,
-    /**
-     * Present when a TURN is starting, naming its chat — so the host can put
-     * that chat's preferred account first and move a round-robin on. Absent for
-     * a check that runs nothing (a spawn's credential check), which must not
-     * spend a place in the rotation.
-     */
-    turn?: {
-      chatId: string;
-      preferredAccountId?: string;
-      sessionAccountId?: string;
-      anyAccount?: boolean;
-      /** Only asking where this chat would run (a spawn naming an account): nothing moves on. */
-      check?: boolean;
-    },
-  ) => OAuthCheckResult | Promise<OAuthCheckResult>;
-  /**
-   * A turn just failed because ITS ACCOUNT has no credit left. Return the next
-   * account to try, by the host's priority order, or undefined when there is
-   * none (spec/10-auth.md § Backend credentials — multiple accounts).
-   *
-   * The point of a host holding two accounts is that the second one gets used:
-   * an account hitting its spend limit used to stop every chat on it dead, in a
-   * retry loop, while a funded account sat unused. Returning an id here runs
-   * the turn again immediately — on whatever the host now resolves to, which is
-   * this id, because the spent one has just been recorded as spent.
-   *
-   * `spentAccountId` is the account the failing turn actually RAN on, as
-   * reported by `resolveOAuth` — not a preference, which a chat does not have.
-   *
-   * Absent (tests, single-account hosts) means no failover: the turn falls
-   * through to the usual rate-limit park, which waits for the reset.
-   */
-  /** An account's label, for the chat header and the switch line. */
-  accountLabel?: (model: string | undefined, accountId: string) => string | undefined;
-  /**
-   * Whether a turn moving off `fromAccountId` is because that account is out
-   * of credit, and when it comes back if known. Only such a move is said in
-   * the chat: a round-robin turn moving on is the strategy working, not news.
-   */
-  accountSpent?: (
-    model: string | undefined,
-    fromAccountId: string,
-  ) => { spent: boolean; until?: number };
-  nextAccountAfterExhausted?: (
-    chatId: string,
-    spentAccountId: string | undefined,
-    message: string,
-    /**
-     * What the provider said about the limit, structured — in particular
-     * `resetsAt`, an exact epoch on the failing message.
-     *
-     * Passed through because the host records the exhaustion, and a reset it
-     * has to re-derive from the prose ("… resets 7pm (UTC)") is one that a
-     * structured-only refusal leaves it without: the account is then sidelined
-     * with no reset time, so nothing is armed for its return. The turn path
-     * already prefers the structured field for its own park; the rotation was
-     * reading the sentence.
-     */
-    limit?: { resetsAt?: number },
-  ) => string | undefined;
-  /**
-   * What the host knows about an account's limits right now — its label, which
-   * pool is refusing, how full it is, when it clears, and whether other stored
-   * accounts went down with it because they share its organisation.
-   *
-   * Injected rather than read here because the runner owns turns, not
-   * credentials; the host owns the account store and the usage tracker.
-   * Absent (tests, hosts with no store) simply means the block is reported with
-   * whatever the turn itself observed.
-   */
-  accountLimitInfo?: (accountId: string | undefined) =>
-    | {
-        label?: string;
-        /**
-         * The pool that RAN OUT. Never the overflow pool: that is what covers
-         * for these two, and naming it as the limit hit reads as nonsense.
-         */
-        scope?: 'session' | 'week';
-        /**
-         * `scope` comes from a forecast (a pool at 98%+), not a refusal. Good
-         * enough to route around the account, not evidence that a failure the
-         * provider never called a limit was about credit.
-         */
-        estimated?: boolean;
-        utilization?: number;
-        resetsAt?: number;
-        /** Extra usage could not cover it — why this is a stop, not a spill. */
-        overageBlocked?: boolean;
-        overageReason?: string;
-      }
-    | undefined;
-  /**
-   * Does this host have NO account with credit right now?
-   *
-   * The same question `nextAccountAfterExhausted` answers by returning
-   * undefined, asked WITHOUT a failure to hang it on — because the knowledge is
-   * the host's and outlives the turn that discovered it. A turn that dies for
-   * some unrelated reason (a killed `claude`, a dropped socket) while every key
-   * is spent is still a turn blocked on credit, and the retry ladder must not
-   * treat it as a blip: three attempts 90 seconds apart cannot outlast a weekly
-   * window, and the generic failure they end on overwrites the chat's stored
-   * limit wording — which is the only thing the credit-return sweep recognises.
-   *
-   * That is how chat 01M3Y2GYHVQB6N1N3MV6WH6P32 died for thirteen hours on
-   * 6 Oct 2026: parked correctly at 19:59 against a spent host, re-run by the
-   * 60-second guess at 20:00, killed with `exited with code 143`, laddered four
-   * times, left `errored` reading "Claude Code process exited with code 143" —
-   * so when the limit reset at 21:00 nothing could tell it had ever been about
-   * credit.
-   *
-   * Absent (tests, hosts with no account store) means "cannot tell", which is
-   * reported as `false`: the ladder behaves exactly as it did before.
-   */
-  hostOutOfCredit?: (chatId?: string) => boolean;
-  /**
-   * The routing strategy in force and how far through the held accounts the
-   * exhaustion has got, for the chat to say beside the limit ("Round robin —
-   * all 3 accounts out, next resets 14:00 (personal)"). Undefined for a host
-   * with no account store, which has nothing to say.
-   */
-  accountRouting?: (model: string | undefined) =>
-    | {
-        strategy: AccountStrategy;
-        accounts: number;
-        exhausted: number;
-        nextResetsAt?: number;
-        nextLabel?: string;
-      }
-    | undefined;
-  /**
-   * Static access token — convenience for tests that don't exercise the gate.
-   * When `resolveOAuth` is absent this is wrapped into an always-ok resolver.
-   */
-  oauthAccessToken?: string;
-  /** Emit each fan-out event upstream + into observers. */
-  emit: (event: WireEvent) => void;
-  /**
-   * Send an entry to the server's record that no surface is sent live: a side
-   * branch's content (spec/04 § Parallel branches), which the server keeps so
-   * it can answer a history request naming that branch. Absent: not sent.
-   */
-  recordOnly?: (event: WireEvent) => void;
-  /**
-   * The SDK reported this account's usage for the session (5-hour) or week
-   * (7-day) window (spec/10 § Surface in Settings — Usage). Optional: tests
-   * that don't care about usage omit it and the report is just dropped.
-   * Wired to re-send this host's `host.account` with the merged figures —
-   * ChatRunner doesn't own the connected/email half of that report, so it
-   * hands the window off rather than emitting `host.account` itself.
-   */
-  onRateLimit?: (chatId: string, scope: 'session' | 'week', window: RateLimitWindow) => void;
-  /** A turn ended (however it ended) on this account, if it had one. */
-  onTurnEnd?: (chatId: string, accountId: string | undefined) => void;
-  logger: Logger;
-  /** MCP child the SDK should launch per-query (real backend only). */
-  mcpServer?: { command: string; args: string[]; env: Record<string, string> };
-  /** Test hook: clock. */
-  now?: () => number;
-  /** How long the resume line waits for a released turn's first model output before the next chat starts anyway. 30 s by default. */
-  resumeAdmitTimeoutMs?: number;
-  /** Test hook: id generator. */
-  generateChatId?: () => string;
-  /**
-   * Whether a chat's provider session can still be resumed (the host wiring
-   * passes one that asks each provider). Defaults to the default provider's
-   * own probe over `sessionStoreRoot` (its `defaultSessionProbe` trait).
-   */
-  sessionProbe?: SessionProbe;
-  /**
-   * Where the provider keeps sessions shared across chats (Claude Code's
-   * projects root). Absent: the provider's own default. Its adapter reads it
-   * when it makes a session ready for a turn.
-   */
-  sessionStoreRoot?: string;
-  /**
-   * Hook called at the start of every `sendInput` to optionally prepend
-   * harness context (e.g. the meeting-mode panel). Returns the (possibly-rewritten) message that should
-   * be passed to the SDK.
-   */
-  preprocessInput?: (req: SendInputOptions) => string | undefined;
-  /** Hook called once the agent has committed a response on a chat (per turn). */
-  onTurnCommitted?: (chatId: string) => void;
-  /**
-   * A turn whose message was already written into the chat (`deliverDrawn`) has
-   * started. Such a turn writes no user message of its own, so this is how a
-   * waiter that knows its `localId` learns its turn is the one now running.
-   */
-  onDrawnTurnStarted?: (chatId: string, localId: string) => void;
-  /** Held from the start of a chat's pump until it settles, so the host cannot sleep mid-turn. */
-  sleepGuard?: SleepGuard;
-  /** Tells a turn that died because the host slept from one that failed on its own. */
-  sleepWatch?: SleepWatch;
-  /**
-   * Optional AI title summariser (spec/04 § Name). When set, the host fires
-   * it ONCE per chat as soon as the chat's first user message is accepted —
-   * asynchronously and non-blocking, before the turn itself even starts, so a
-   * long-running first turn never delays the title landing — to turn that
-   * message into a short human-readable title. It is deliberately OPTIONAL and
-   * defaults to undefined: the existing host tests never provide it, so they
-   * never touch the SDK for a title and are wholly unaffected. On success the
-   * host sets `state.name`, persists it, and re-emits `chat.state`; on
-   * null/failure the name stays null (NO FALLBACK to dumping the first user
-   * message — the client shows "New chat"/folder).
-   */
-  generateTitle?: (input: {
-    chatId: string;
-    firstUserMessage: string;
-    folder: string;
-    chatModel?: string;
-  }) => Promise<string | null>;
-  /**
-   * spec/14 § Tool runs — when a run of more than one groupable tool call
-   * closes, the host asks this for a one-line label of what the run was for
-   * and stamps it as `chat.tool_run_summary`. It THROWS on failure, and the
-   * failure is stamped instead (NO FALLBACK). Optional so existing host tests
-   * never reach the SDK.
-   */
-  summarizeToolRun?: (input: {
-    chatId: string;
-    folder: string;
-    calls: Array<{ tool: string; args: unknown; failed?: boolean; outcome?: string }>;
-    /** The run is still open: narrate what is happening now, not what happened. */
-    live?: boolean;
-  }) => Promise<string>;
-  /**
-   * Optional goal evaluator (spec/04 § Goals; `goalEval.ts`). When set, the
-   * host fires it after EACH turn settles on a chat with an active goal —
-   * asynchronously and non-blocking — to judge the condition against the
-   * transcript so far. On `not_met` the host resubmits with the reason as
-   * guidance; on `met`/`impossible` it clears the goal (§ `settleGoal`). On
-   * null (failure) nothing changes — the next settle tries again. Optional so
-   * existing host tests never touch the SDK for a goal.
-   */
-  evaluateGoal?: (input: GoalEvalInput) => Promise<GoalEvalResult | null>;
-  /**
-   * How long to wait before re-checking a goal deferred on running
-   * `patch_watch` tasks (`GOAL_WATCH_POLL_MS`'s default). Overridable so tests
-   * don't wait out the real interval; production never sets it.
-   */
-  goalWatchPollMs?: number;
-  /**
-   * Writes the goal for a chat snoozed "until done" that has none
-   * (`goalDraft.ts`). Null when it cannot; the snooze is then refused. Optional
-   * so existing host tests never touch the SDK.
-   */
-  draftGoal?: (input: {
-    chatId: string;
-    transcript: string;
-    folder: string;
-    chatModel?: string;
-  }) => Promise<string | null>;
-  /** How long a goal-held snooze may sit stranded before it ends. Tests only. */
-  snoozeStrandedGraceMs?: number;
-  /** The longest an "until done" snooze lasts. Tests only. */
-  snoozeUntilDoneLimitMs?: number;
-  /**
-   * Branch send-back summariser (spec/04 § Send back; `branchSendBackGen.ts`).
-   * Same cheap-model shape as `summarizeToolRun`. THROWS on failure (NO
-   * FALLBACK) — the caller records the attempt either way. Optional so
-   * existing host tests never reach the SDK.
-   */
-  summarizeBranchSendBack?: (input: {
-    chatId: string;
-    branchId: string;
-    folder: string;
-    firstMessage: string;
-    lastAssistantText: string;
-  }) => Promise<string>;
-  /**
-   * Cross-host peek (spec/03 § Cross-chat tools — same relay `patch_peek`
-   * uses). A finished-chats delivery reads the latest reply of a chat on
-   * another host through this.
-   */
-  peekRemoteChat?: (req: {
-    sourceChatId: string;
-    targetChatId: string;
-    limit?: number;
-  }) => Promise<{ chat_state: unknown; events: unknown[]; truncated: boolean }>;
-  /**
-   * The Manager's bounded context window (spec/06 § Bounded context) —
-   * how many of its own messages the model sees, reconstructed fresh from
-   * that window once the full track grows past it. Mutable at runtime via
-   * `specialThread.setContextWindow` (`host.settings` → `managerContextWindow`),
-   * same pattern as the other live settings. Defaults to a generous 200 so a host
-   * that hasn't heard from the server yet doesn't truncate aggressively.
-   */
-  managerContextWindow?: number;
-  /**
-   * spec/07 § Direct calls — the note folded into a spoken turn on a chat that a
-   * device is on a direct call to (its reply is read aloud), or undefined when no
-   * direct call is open on that chat.
-   */
-  directCallNote?: (chatId: string) => string | undefined;
-  /**
-   * Every open chat on the account, one line each (spec/06 § Open chats), for the
-   * front of a Manager session's first turn. Rejects when the server cannot be asked.
-   */
-  openChatsRoster?: () => Promise<string>;
-  /**
-   * Ask the server what it is holding for this chat, at a tool boundary (spec/04
-   * § Message queueing — the server-run queue). Absent, or an empty answer, means
-   * nothing is waiting there.
-   */
-  pullQueued?: (chatId: string) => Promise<ChatInputEvent[]>;
-  /**
-   * Enable the todo auto-advance manager (patch/todo.md § Features to add —
-   * "todo list"). When set, the host mirrors each chat's native TodoWrite list
-   * onto chat state AND, once a turn settles with items still pending, fires the
-   * next pending item back into the chat as a fresh `[todo]` turn — so the agent
-   * works its list one focused turn at a time. OPTIONAL, defaults to false, so
-   * existing host tests observe no TodoWrite mirroring or self-firing and are
-   * unaffected. Production wires this on.
-   */
-  autoAdvanceTodos?: boolean;
-  /** Test seam: how often unsettled subagents are checked for a dead session. */
-  delegateOrphanSweepMs?: number;
-  /** How long a subagent may sit idle on pending background work before its parent is told. */
-  delegateIdleNoticeMs?: number;
-  /** How often a live subagent's last-activity time is restated; default 15 s. */
-  delegateActivityRefreshMs?: number;
-  /**
-   * How long a turn may sit silent after the provider reports a window
-   * `rejected` before it is failed as a hit limit. Defaults to
-   * `LIMIT_STALL_GRACE_MS`.
-   */
-  limitStallGraceMs?: number;
-  /**
-   * Enable `agent_response` hooks (spec/20-hooks.md § On the agent's
-   * response). When set, the host sends a `hook.agent_response_check_request`
-   * to the server after EACH turn settles (special threads included — the
-   * hook's own gate decides whether it applies), carrying the agent's full
-   * reply and a deterministic tool-call tally. OPTIONAL, defaults to false, so
-   * existing host tests observe no agent-response dispatch and are
-   * unaffected. Production wires this on.
-   */
-  checkAgentResponseHooks?: boolean;
-  /**
-   * Delay before `maybeGenerateTitle`'s retry attempt, in ms. Defaults to
-   * `TITLE_GEN_RETRY_DELAY_MS`. Tests override this to keep the retry-path
-   * assertions fast.
-   */
-  titleGenRetryDelayMs?: number;
-  /**
-   * Per-host harness config (Task 3). When set, overrides the SDK query
-   * options for every turn on this host. `systemPrompt` replaces the SDK
-   * default; `skills` controls which skills are visible.
-   */
-  harnessConfig?: {
-    systemPrompt?: string;
-    toolsPrompt?: string;
-    skills?: string[] | 'all';
-    /** spec/14 § Agent behavior — Memory toggle, applied by the adapter. */
-    memoryEnabled?: boolean;
-    /**
-     * Settings → MCP: the host's ENABLED MCP servers, wired into every turn
-     * after Patch's own `patch` server (Claude and Codex alike).
-     */
-    mcpServers?: McpServerConfig[];
-    /** Settings → MCP: false leaves Patch's own `patch` tools server out of every turn. Absent = on. */
-    patchMcpEnabled?: boolean;
-    /** Settings → Tools: Patch's own tool groups off for every chat's agent. */
-    agentToolGroupsOff?: ToolGroup[];
-  };
-  /**
-   * The chats' own history log (spec/04 § History). Omitted → one rooted
-   * beside the meta store: `~/.patch/chats/<id>/events.jsonl` and
-   * `~/.patch/blobs`. Injected by tests that need to watch its fsyncs.
-   */
-  chatLog?: ChatLog;
-  /**
-   * The agent browser (spec/02 § Browser). Omitted → one rooted beside the
-   * meta store: `~/.patch/browser/profile` for the persistent 'logged-in'
-   * context. Injected by tests that need a fake Chromium.
-   */
-  browser?: BrowserManager;
-  /** Deployment signing stays on the paired server; the host receives only this RPC facade. */
-  webBotAuth?: WebBotAuthConfig;
-  /** spec/02 § Browser — In the Patch app: the app on this host hosts the agent's browser. */
-  appBrowser?: AppBrowserLink;
-  /**
-   * Computer use (`patch_browser_mouse` / `patch_browser_key`) is off by
-   * default: without a standing grant the first use in a chat asks the user
-   * Deny / Allow / Always allow. Omitted → no standing grant can be stored, so
-   * every chat asks.
-   */
-  computerUse?: {
-    alwaysAllowed: () => boolean;
-    setAlwaysAllowed: () => void;
-  };
-}
-
-export interface SpawnChatOptions {
-  folder: string;
-  name?: string;
-  prompt?: string;
-  /**
-   * Server-allocated chatId (ULID per spec/04). When omitted, the host
-   * generates one. Production traffic over WS always supplies it; the unit
-   * tests omit it (the host's `generateChatId` hook produces deterministic
-   * ids in those cases).
-   */
-  chatId?: string;
-  /** Idempotency key for spawn — host dedupes (localId) within a window. */
-  localId?: string;
-  /**
-   * Spawn into HIDDEN (spec/04 § Hidden) — a job whose action sets
-   * `startHidden` (spec/08 ## Action). Defaults to the active list.
-   */
-  hidden?: boolean;
-  /**
-   * SDK `query()` model override (CLI `--model`). Persisted to in-memory chat
-   * state and reused for every turn in this chat's host lifetime.
-   */
-  model?: string;
-  /**
-   * SDK `query()` permission mode for the new chat. Unset means no per-chat
-   * override — the chat follows its host's default, floored at `'auto'`
-   * (spec/02 § Permission mode).
-   */
-  permissionMode?: SdkPermissionMode;
-  /**
-   * The stored account this chat's turns start on (spec/10 § Backend
-   * credentials — preferred account). The caller has already checked the host
-   * holds it; fixed for the chat's life.
-   */
-  preferredAccountId?: string;
-  /**
-   * Marks the new chat as a `patch_delegate` subagent of `parentChatId`
-   * rather than an ordinary chat (spec/06 § Cross-chat tools —
-   * patch_delegate). Stamped onto `meta.subagent` and never cleared.
-   */
-  subagent?: { parentChatId: string; label: string; disallowedTools?: string[] };
-  /**
-   * The chat whose `patch_spawn` is creating this one. Stamped onto
-   * `meta.spawnedByChatId` and announced as `parentChatId` on `chat.spawned`.
-   */
-  spawnedByChatId?: string;
-}
 
 const DELEGATE_ORPHAN_SWEEP_MS = 60_000;
 const DELEGATE_IDLE_NOTICE_MS = 30 * 60_000;
@@ -884,14 +283,8 @@ function rawUuid(raw: unknown): string | undefined {
  * schema admits this exact sentinel); re-exported here for daemon-local use.
  */
 
-/** How many records at the end of a chat's log are re-offered to the server at start. */
-const LOG_TAIL_RESENT = 6;
-
-const anchorOf = (recorded: number | undefined, drawn: number | undefined): number | undefined =>
-  recorded ?? drawn;
-
 export { OUT_OF_BAND_SEQ } from '@patch/wire';
-import { OUT_OF_BAND_SEQ, isGroupableToolCall } from '@patch/wire';
+import { OUT_OF_BAND_SEQ } from '@patch/wire';
 import { ChatLog, HistoryWriteError } from './chatLog.js';
 import { readTrack, readTrackRecords } from './readTrack.js';
 import { recordEntries, turnBoundaryOf } from './recordEntries.js';
@@ -916,261 +309,10 @@ import { RepeatFailureGuard, type RepeatTrip } from './repeatFailureGuard.js';
 export const HISTORY_PAGE_HARD_CAP = 200;
 
 /**
- * What a `chat.input` frame asks the runner to do. One place, so a message that
- * arrives as a frame and one the server hands over at a tool boundary become
- * the same turn.
- */
-export function chatInputToSendOptions(event: ChatInputEvent): SendInputOptions {
-  const voicePrefix = voicePrefixForSource(event.source);
-  return {
-    chatId: event.chatId,
-    message: event.message,
-    localId: event.localId,
-    ...(event.voicePrefix !== undefined
-      ? { voicePrefix: event.voicePrefix }
-      : voicePrefix !== undefined
-        ? { voicePrefix }
-        : {}),
-    ...(event.source !== undefined ? { source: event.source } : {}),
-    ...(event.reveal ? { fromAgent: true } : {}),
-    ...(event.drawnAtSeq !== undefined ? { deliverDrawn: event.drawnAtSeq } : {}),
-    ...(event.fork ? { fork: event.fork } : {}),
-    ...(event.trigger?.kind === 'goal' ? { goalTrigger: { reason: event.trigger.reason } } : {}),
-    ...(event.trigger?.kind === 'hook' ? { hookTrigger: { hooks: event.trigger.hooks } } : {}),
-    // spec/14 & spec/15 § Composer — attachments ride the chat.input; the host
-    // resolves each ref to its stored path and folds it into the turn.
-    ...(event.attachments !== undefined ? { attachments: event.attachments } : {}),
-    // patch/todo.md — per-chat Tools panel OFF set rides the chat.input so a
-    // disabled tool is removed from the model's context for the turn.
-    ...(event.disabledTools !== undefined ? { disabledTools: event.disabledTools } : {}),
-    // spec/04 § Hidden — neither a person's message nor a job's fire takes a chat
-    // out of Hidden. spec/14 § Job trigger turn — the SAME signal also
-    // flags the turn itself as transcript furniture rather than a user bubble.
-    // A Pad's delivery is system input too (not typed), but the user's own Send
-    // started it, so it still counts as the user's activity.
-    ...(event.source?.kind === 'job' || event.source?.kind === 'pad' ? { jobTrigger: true } : {}),
-    // A `host` origin is an agent's CLI send-to, not a person: it must not
-    // move the chat up the sidebar (spec/14 § Sidebar ordering).
-    ...(event.source?.kind === 'job' || event.origin === 'machine' || event.trigger !== undefined
-      ? {}
-      : { fromUser: true }),
-    ...(event.origin === 'machine' ? { origin: 'machine' as const } : {}),
-    // spec/04 § Branching — address a specific branch; absent means the active one.
-    ...(event.branchId !== undefined ? { branchId: event.branchId } : {}),
-    // spec/12 § Retry in place — a person re-running a turn folds into its bubble.
-    ...(event.retryOfSeq !== undefined ? { retryOfSeq: event.retryOfSeq } : {}),
-    // spec/04 § Message queueing — "Send, wait until agent finished".
-    ...(event.afterTurn ? { afterTurn: true } : {}),
-  };
-}
-
-/**
- * A turn the host sends back to the server's queue, as the `chat.input` it came
- * as (or would have come as): what the queue holds is whole, so it can hand the
- * turn over again exactly.
- */
-export function sendOptionsToChatInput(req: SendInputOptions): ChatInputEvent {
-  return {
-    type: 'chat.input',
-    chatId: req.chatId,
-    message: req.message,
-    localId: req.localId,
-    ...(req.source !== undefined ? { source: req.source } : {}),
-    ...(req.voicePrefix !== undefined && voicePrefixForSource(req.source) !== req.voicePrefix
-      ? { voicePrefix: req.voicePrefix }
-      : {}),
-    ...(req.attachments !== undefined ? { attachments: req.attachments } : {}),
-    ...(req.disabledTools !== undefined ? { disabledTools: req.disabledTools } : {}),
-    ...(req.retryOfSeq !== undefined ? { retryOfSeq: req.retryOfSeq } : {}),
-    ...(req.afterTurn ? { afterTurn: true } : {}),
-    ...(req.origin === 'machine' ? { origin: 'machine' as const } : {}),
-    ...(req.fromAgent ? { reveal: true } : {}),
-    ...(req.deliverDrawn !== undefined ? { drawnAtSeq: req.deliverDrawn } : {}),
-    ...(req.fork
-      ? {
-          fork: {
-            throughNativeId: req.fork.throughNativeId,
-            ...(req.fork.fromSessionId !== undefined
-              ? { fromSessionId: req.fork.fromSessionId }
-              : {}),
-          },
-        }
-      : {}),
-    ...(req.goalTrigger
-      ? { trigger: { kind: 'goal' as const, reason: req.goalTrigger.reason } }
-      : {}),
-    ...(req.hookTrigger
-      ? { trigger: { kind: 'hook' as const, hooks: req.hookTrigger.hooks } }
-      : {}),
-  };
-}
-
-function turnRequestOf(req: SendInputOptions, message: string): TurnRequest {
-  return {
-    chatId: req.chatId,
-    message,
-    localId: req.localId,
-    ...(req.fork ? { fork: req.fork } : {}),
-    ...(req.origin ? { origin: req.origin } : {}),
-    ...(req.retryOfSeq !== undefined ? { retryOfSeq: req.retryOfSeq } : {}),
-    ...(req.jobTrigger ? { jobTrigger: req.jobTrigger } : {}),
-    ...(req.hookTrigger ? { hookTrigger: req.hookTrigger } : {}),
-    ...(req.goalTrigger ? { goalTrigger: req.goalTrigger } : {}),
-  };
-}
-
-export interface SendInputOptions {
-  /** Where the message came from, when a `chat.input` named it (a job, a voice device). */
-  source?: ChatInputSource;
-  /**
-   * The host's own re-send of a turn it owes (a retry, a reattach): never handed
-   * back to the queue, whatever the chat is doing.
-   */
-  own?: boolean;
-  /**
-   * The server's queue pulled this message at a tool boundary: hand it to the
-   * running turn rather than starting one. Called with the text for the agent.
-   */
-  deliver?: (text: string) => void;
-  chatId: string;
-  message: string;
-  /** Idempotency key (chatId, localId). */
-  localId: string;
-  voicePrefix?: string;
-  /**
-   * Composer attachments (spec/14 & spec/15 § Composer). Refs only — the bytes
-   * were already stored under the chat's dir by `ChatAttachments.store` (the server
-   * round-trips the upload over `patch.attachment.store_*` before the surface
-   * sends this turn). The host resolves each ref to its on-disk path and folds
-   * the paths into the prompt so Claude reads the files. NO FALLBACK: a ref with
-   * no file on disk fails the turn loudly.
-   */
-  attachments?: AttachmentRef[];
-  /**
-   * Tools the user switched OFF for this chat in the surface's Tools panel
-   * (patch/todo.md — "turn them on and off"). Carried on every turn; the host
-   * mirrors it onto chat state so it applies to this turn and any queued behind
-   * it. Absent ⇒ the OFF set is cleared (all tools back on).
-   */
-  disabledTools?: string[];
-  /**
-   * Run this turn as the first turn of a FORKED session (spec/04 § Branching).
-   * Set only by `forkChat`; carried through the queue so a fork that lands
-   * behind a running turn still forks when IT runs, never earlier and never on
-   * some other turn.
-   */
-  fork?: ForkRun;
-  /**
-   * Who started this turn (spec/09 § Whose turn it was). Omitted means `user` —
-   * which is what every surface composer and voice turn is, so
-   * only the host's own self-started turns (a self-wake firing, the todo list
-   * advancing) and an agent's `patch_send_to` have to say anything.
-   *
-   * It decides whether the turn SETTLING raises a chat-completion notification,
-   * and nothing else: a `host` turn runs exactly like a `user` one.
-   */
-  origin?: TurnOrigin;
-  /**
-   * A person sent this — a surface composer, a voice turn, a fork or side
-   * message — rather than a job fire, an agent, or the host itself (spec/04
-   * § Hidden). A person's message does NOT take a chat out of Hidden. Separate
-   * from `origin`, which is about the completion doorbell: a job's fire is a
-   * `user` turn there (spec/09 § Whose turn it was) but not a person here.
-   */
-  fromUser?: boolean;
-  /**
-   * Another agent wrote this via `patch_send_to`. Like a person's message it
-   * brings the chat back to the main list — out of Hidden, out of a snooze, out
-   * of Archived — because a chat that has been written to should be seen
-   * (spec/04 § Hidden). Unlike `fromUser` it makes no claim that a person sent it.
-   */
-  fromAgent?: boolean;
-  /**
-   * This turn is a job's own fire into the chat (spec/08 § Action — a
-   * `continue`/`message` action's fire into an EXISTING chat), not something
-   * the user typed. Set only by the server's job dispatcher via
-   * `chat.input.source.kind === 'job'` (index.ts). Rides onto the persisted
-   * user `chat.message` as `jobTrigger` so a surface renders it as transcript
-   * furniture (spec/14 § Job trigger turn) instead of a user bubble, whichever
-   * turn of the chat it lands on — unlike `fromUser`, which only ever decides
-   * Hidden membership.
-   */
-  jobTrigger?: boolean;
-  /**
-   * This turn is a `block` resubmit the host fired because an
-   * `agent_response` hook asked the agent to redo its answer
-   * (`handleHookAgentResponseOutcome`, spec/20-hooks.md § On the agent's
-   * response). Rides onto the persisted `chat.message` as `hookTrigger` so a
-   * surface renders it as the same quiet transcript furniture as a job
-   * trigger turn. Never set by a surface — only the host's own
-   * `handleHookAgentResponseOutcome`.
-   */
-  hookTrigger?: HookTriggerInfo;
-  /**
-   * This turn is a `not_met` resubmit the host fired because the chat's goal
-   * evaluator judged the condition not yet satisfied (spec/04 § Goals —
-   * `maybeEvaluateGoal`). Rides onto the persisted `chat.message` as
-   * `goalTrigger` so a surface renders it as the same quiet transcript
-   * furniture as a hook's `block` resubmit. Never set by a surface — only the
-   * host's own `maybeEvaluateGoal`.
-   */
-  goalTrigger?: GoalTriggerInfo;
-  /**
-   * Hold this message until the running turn has finished, instead of handing
-   * it over at the next tool boundary ("Send, wait until agent finished").
-   * Behind an idle chat it changes nothing: the turn starts at once.
-   */
-  afterTurn?: boolean;
-  /**
-   * This turn has ALREADY been drawn as a user bubble once and is being re-sent
-   * by the host on the user's behalf — a restart resume, or a rung of the
-   * SDK-error ladder (spec/12 § A turn is owed until it settles). The value is
-   * the seq of the ORIGINAL user message, which rides out on this attempt's
-   * `chat.message` as `retryOfSeq` so the surfaces fold it into the bubble
-   * already on screen instead of drawing the same message again.
-   *
-   * Set by the host's own re-send paths, and by a surface's Retry on a turn
-   * (`chat.input.retryOfSeq`, spec/12 § Retry in place). A user retyping the
-   * same thing is still a new turn, not an attempt at an old one.
-   */
-  retryOfSeq?: number;
-  /**
-   * The turn's message is ALREADY in the record at this seq and the provider
-   * never received it (plan decision 22, `OwedTurns.settle`): it is delivered to
-   * the provider now without writing it again, so the chat shows it once and
-   * the existing entry is the one the model answers.
-   */
-  deliverDrawn?: number;
-  /**
-   * Address this input at a specific branch (spec/04 § Branching). Absent
-   * means the chat's active branch — today's behaviour, unchanged. Naming a
-   * non-active branch routes to `sendToBranch`'s own independent pump.
-   */
-  branchId?: string;
-}
-
-/**
  * One persisted track of a chat's branch graph (spec/04 § Branching). Same
  * shape as the wire `ChatBranch` plus the daemon-internal `sessionId` — the
  * Claude session backing that track, which never leaves the host.
  */
-
-/** spec/14 § Tool runs — a chat's open run of groupable calls, and its live narration state. */
-interface ToolRunState {
-  calls: Array<{
-    callId: string;
-    tool: string;
-    args: unknown;
-    failed?: boolean;
-    outcome?: string;
-  }>;
-  /** A live narration is being generated for this run; at most one at a time. */
-  narrating?: boolean;
-  /** The run grew while `narrating`, so one more narration is owed when it lands. */
-  narrationStale?: boolean;
-  /** Set when the run closes, so a late live narration is dropped, not stamped over the final label. */
-  closed?: boolean;
-}
 
 export class Daemon {
   readonly chatState: ChatStateMap;
@@ -1219,21 +361,6 @@ export class Daemon {
    * is inherently transient within one turn's tool-call sequence.
    */
   private readonly planModeRestore = new Map<string, SdkPermissionMode>();
-  /**
-   * Chats restored from disk via `hydrate()` (or lazy-hydrated in
-   * `resumeChat`) — i.e. pre-existing chats from before a host restart. For
-   * these, the next query is a RESUME and MUST carry a `sessionId`; a
-   * missing/empty one means the resume is broken and the chat is marked
-   * `errored` rather than silently starting a fresh contextless session
-   * (spec/04 line 46 — NO FALLBACK, F1).
-   *
-   * Chats created live this process (via `spawnChat`, or a special-thread
-   * bootstrap) are NOT in this set, so their legitimate FIRST query correctly
-   * runs with `resumeSessionId: undefined` (spec/04 behaviour 3). Once such a
-   * chat captures a session id, later turns resume normally; if it is later
-   * hydrated after a restart it joins this set.
-   */
-  private readonly hydratedFromDisk = new Set<string>();
   /** Turns the log shows open at start, until resume carries one on or closes it as interrupted. */
   /** The one owner of a cut-off or owed turn (`owedTurn.ts`). */
   private readonly owed = new OwedTurns({
@@ -1266,17 +393,6 @@ export class Daemon {
    */
   private readonly movingOut = new Set<string>();
   /**
-   * Chats with a turn the previous host left (a runner on disk, or an owed
-   * turn) while start-up work waits for `host.reconciled` (spec/02 § Host
-   * restarts). A message, wake or job reaching one of them in that window is
-   * queued behind the turn the host is about to reattach, never started over
-   * it: a turn starting on a chat whose runner is still on disk retires that
-   * runner, which SIGTERMs a turn that survived the restart (2026-11-23, a
-   * message held by the server across a self-update).
-   */
-  private readonly awaitingRecovery = new Set<string>();
-  private deferredStartupWork: ChatMeta[] | undefined;
-  /**
    * Chats a title generation has already been kicked off for. Guards the
    * once-per-chat guarantee (spec/04 § Name): after the first successful turn
    * fires the summariser, later turns never regenerate — even if that first
@@ -1296,12 +412,7 @@ export class Daemon {
   readonly hostFacts: HostFacts;
   readonly permissions: ChatPermissions;
   readonly permissionMode: ChatPermissionMode;
-  /**
-   * spec/14 § Tool runs — per chat, the run of groupable tool calls currently
-   * open (by the rule surfaces fold runs with, `isGroupableToolCall`) and the
-   * prose it sits in, which is what its summary is written from.
-   */
-  private readonly toolRuns = new Map<string, ToolRunState>();
+  readonly toolRuns: ToolRuns;
   /** OAuth gate run before every query. See HostOptions.resolveOAuth. */
   private readonly resolveOAuth: NonNullable<HostOptions['resolveOAuth']>;
   /**
@@ -1345,7 +456,7 @@ export class Daemon {
     // spec/02 § Chat loading: a chat nobody has asked for is not in memory;
     // the first thing that names it opens it.
     this.chatState.setLoader(
-      (chatId) => this.openChat(chatId),
+      (chatId) => this.startup.openChat(chatId),
       () => this.opts.metaStore.ids(),
     );
     this.liveChats = new LiveChats(
@@ -1377,7 +488,7 @@ export class Daemon {
       onSubagentActivity: (chatId) => this.delegates.noteActivity(chatId),
       beforeLog: (event) => this.permissions.noteEcho(event),
       afterSend: (event, { skipHistory, subagent }) => {
-        if (!skipHistory) this.trackToolRun(event);
+        if (!skipHistory) this.toolRuns.track(event);
         if (subagent) return;
         if (event.type === 'chat.tool_call') this.agentHooks.noteToolCall(event.chatId, event.tool);
         this.trackRunningBash(event);
@@ -1395,6 +506,11 @@ export class Daemon {
       now: () => this.opts.now(),
       emitState: (chatId) => this.emitState(chatId),
     };
+    this.toolRuns = new ToolRuns({
+      ...core,
+      enabled: () => this.autoJobs.toolRunLabels && options.summarizeToolRun !== undefined,
+      summarize: options.summarizeToolRun,
+    });
     this.refusals = new TurnRefusals({
       ...core,
       chatLog: this.chatLog,
@@ -1408,7 +524,7 @@ export class Daemon {
       isDelegate: (chatId) => this.delegates.isDelegate(chatId),
       onRetryScheduled: (chatId, errMsg) => this.delegates.onRetryScheduled(chatId, errMsg),
       forgetRefusal: (chatId) => this.refusals.forget(chatId),
-      refuseVisibly: (chatId, sending) => this.refuseVisibly(chatId, sending),
+      refuseVisibly: (chatId, sending) => this.startup.refuseVisibly(chatId, sending),
       persistPendingTurn: (chatId) => this.persistPendingTurn(chatId),
       hostOutOfCredit: (chatId) => this.opts.hostOutOfCredit?.(chatId),
       resumeAdmitTimeoutMs: options.resumeAdmitTimeoutMs ?? 30_000,
@@ -1436,7 +552,7 @@ export class Daemon {
       retireLostSession: (chatId) => {
         // A hydrated chat is pinned to RESUME-only (F1 guard); with no session id that would reject every
         // future turn, so the recovery turn must be treated as a legitimate first turn (spec/04 line 46).
-        this.hydratedFromDisk.delete(chatId);
+        this.startup.hydratedFromDisk.delete(chatId);
         this.specialThread.retireSession(chatId, {
           why: 'the provider could not resume its session',
         });
@@ -1459,7 +575,7 @@ export class Daemon {
       emitSpawned: (chatId, parentChatId) => this.emitSpawned(chatId, parentChatId),
       sendInput: (req) => this.sendInput(req),
       stopChat: (chatId) => this.stopChat(chatId, 'other'),
-      ensureLoaded: (chatId) => this.ensureLoaded(chatId) !== undefined,
+      ensureLoaded: (chatId) => this.startup.ensureLoaded(chatId) !== undefined,
       emitState: (chatId) => this.emitState(chatId),
       wasUserEnded: (chatId) => this.turnControl.wasUserEnded(chatId),
       hasRun: (chatId) => this.runs.has(chatId),
@@ -1481,7 +597,7 @@ export class Daemon {
         hostName: () => options.hostName?.() ?? options.hostId,
         voiceNoteSeqs: (chatId) => this.voice.noteSeqs(chatId),
         sendInput: (req) => this.sendInput(req),
-        forgetHydration: (chatId) => this.hydratedFromDisk.delete(chatId),
+        forgetHydration: (chatId) => this.startup.hydratedFromDisk.delete(chatId),
         ...(options.peekRemoteChat ? { peekRemoteChat: options.peekRemoteChat } : {}),
       },
       options.managerContextWindow,
@@ -1555,7 +671,7 @@ export class Daemon {
     this.wake = new WakeScheduler({
       deliver: (chatId, message) => this.deliverWake(chatId, message),
       dirForChat: (chatId) => dirname(this.opts.metaStore.pathFor(chatId)),
-      allChatIds: () => this.liveChatIds(),
+      allChatIds: () => this.startup.liveChatIds(),
       onPersisted: (chatId) => this.liveChats.add(chatId),
       // spec/02 § Self-wake — "count the interval from the end of the turn":
       // a loop tick due while the chat's pump is occupied is absorbed rather
@@ -1571,7 +687,7 @@ export class Daemon {
     this.watch = new WatchScheduler({
       deliver: (chatId, message) => this.deliverWatch(chatId, message),
       dirForChat: (chatId) => dirname(this.opts.metaStore.pathFor(chatId)),
-      allChatIds: () => this.liveChatIds(),
+      allChatIds: () => this.startup.liveChatIds(),
       onPersisted: (chatId) => this.liveChats.add(chatId),
       now: () => this.opts.now(),
       logger: this.opts.logger,
@@ -1720,6 +836,27 @@ export class Daemon {
     if (options.harnessConfig) {
       this.harnessConfig = { ...options.harnessConfig };
     }
+    this.startup = new Startup({
+      ...core,
+      hostId: options.hostId,
+      chatLog: this.chatLog,
+      liveChats: this.liveChats,
+      durableTurns: options.durableTurns,
+      recordOnly: options.recordOnly,
+      owed: this.owed,
+      pending: this.pending,
+      turnControl: this.turnControl,
+      pumping: this.pumping,
+      runs: this.runs,
+      permissionMode: this.permissionMode,
+      snooze: this.snooze,
+      wake: this.wake,
+      watch: this.watch,
+      goals: this.goals,
+      hostFacts: this.hostFacts,
+      refusals: this.refusals,
+      readHistory: (req) => this.readHistory(req),
+    });
     this.runLoopHost = {
       ...core,
       turnControl: this.turnControl,
@@ -1830,12 +967,6 @@ export class Daemon {
   readonly files: ChatFiles;
   readonly docs: DocEditor;
 
-  /**
-   * Wall-clock backstop for snooze expiry. setTimeout counts monotonic time,
-   * which pauses while the host sleeps, so a snooze armed over a
-   * weekend fires hours or days late. This sweep compares `now()` instead.
-   */
-  private readonly sweeps = new KeyedTimers<'liveTrim'>();
   /** Spots an agent re-running the same failing tool call (repeatFailureGuard.ts). */
   private readonly repeatFailures = new RepeatFailureGuard();
 
@@ -1905,7 +1036,7 @@ export class Daemon {
       this.opts.logger.error({ err }, 'shutdown: shared MCP pool close failed');
     });
     this.snooze.dispose();
-    this.sweeps.dispose();
+    this.startup.stop();
     this.delegates.dispose();
     this.parks.dispose();
     // NOT persisted away on shutdown: a parked turn is still owed, and
@@ -1926,7 +1057,7 @@ export class Daemon {
       this.opts.logger.error({ err }, 'shutdown: browser dispose failed');
     });
     try {
-      this.trimLiveChats();
+      this.startup.trimLiveChats();
     } catch (err) {
       this.opts.logger.error({ err }, 'shutdown: live-chats list trim failed');
     }
@@ -1938,351 +1069,8 @@ export class Daemon {
     }
   }
 
-  /** The chat's state, loaded from disk when not in memory; it then resumes its session on the next query. */
-  private ensureLoaded(chatId: string): ChatState | undefined {
-    const loaded = this.chatState.get(chatId);
-    if (loaded) return loaded;
-    const meta = this.opts.metaStore.read(chatId);
-    if (!meta) return undefined;
-    this.chatState.hydrate([meta]);
-    this.hydratedFromDisk.add(chatId);
-    this.stampMissingPermissionMode(chatId);
-    return this.chatState.get(chatId);
-  }
-
-  /**
-   * Give a chat restored from disk a mode of its own if it was persisted before
-   * chats carried one (spec/02 § Permission mode). It adopts the host default in
-   * force at the moment it is first loaded, and that is WRITTEN to its meta — a
-   * one-off adoption, not a read-time fallback, so the next change to the host
-   * default leaves it alone like every other chat.
-   */
-  private stampMissingPermissionMode(chatId: string): void {
-    const state = this.chatState.get(chatId);
-    if (!state || state.permissionMode !== undefined) return;
-    const mode = this.permissionMode.default();
-    state.permissionMode = mode;
-    this.opts.metaStore.update(chatId, (m) => ({ ...m, permissionMode: mode }));
-    this.opts.logger.info(
-      { chatId, permissionMode: mode },
-      'chat had no permission mode; adopted the host default once',
-    );
-  }
-
-  /**
-   * Record on the chat whether its folder still exists (spec/04 § Resume).
-   * Archived/deleted chats are flagged quietly in their own meta — no log, no
-   * status change, nothing brought back. Any other chat is also marked errored
-   * with `folder_missing` now, so the user sees why input fails before typing.
-   */
-  private reconcileFolder(m: ChatMeta): ChatMeta {
-    const missing = !existsSync(m.folder);
-    if (!missing) {
-      if (!m.folderMissing) return m;
-      return this.opts.metaStore.update(m.chatId, (x) => {
-        const { folderMissing: _drop, ...rest } = x;
-        return rest;
-      });
-    }
-    if (m.status === 'archived' || m.status === 'deleted') {
-      if (m.folderMissing) return m;
-      return this.opts.metaStore.update(m.chatId, (x) => ({ ...x, folderMissing: true }));
-    }
-    this.opts.logger.warn(
-      { chatId: m.chatId, folder: m.folder },
-      'hydrate: folder no longer exists; chat marked errored (folder_missing)',
-    );
-    const message = `chat folder no longer exists: ${m.folder}`;
-    return this.opts.metaStore.update(m.chatId, (x) => ({
-      ...x,
-      folderMissing: true,
-      status: 'errored',
-      lastError:
-        x.status === 'errored' && x.lastError
-          ? x.lastError
-          : { code: 'folder_missing', message, at: this.opts.now() },
-    }));
-  }
-
-  /**
-   * Hydrate chat_state from disk on startup — only the chats with live or owed
-   * work (spec/02 § Chat loading). Every other chat is opened when something
-   * names it (`openChat`).
-   *
-   * The chats to load come from the live list the host keeps. A host that has
-   * none (first start since the list existed) builds it once with a full scan.
-   */
-  hydrate(options: { deferWorkUntilReconciled?: boolean } = {}): void {
-    const started = Date.now();
-    const metas = this.metasToLoadAtStart();
-    this.loadChats(metas);
-    this.opts.logger.info(
-      { count: metas.length, tookMs: Date.now() - started },
-      'chat_state hydrated from disk (chats with live or owed work)',
-    );
-    // A turn parked on credit is held from the first frame this host sends:
-    // reporting the chat idle until its resume runs would read as finished.
-    for (const m of metas) {
-      const head = m.pendingTurn;
-      if (head?.waitingFor === 'credit' && this.chatState.loaded(m.chatId)) {
-        this.owed.restoreParked(m.chatId, 'credit', head);
-      }
-    }
-    this.resendLogTails(metas);
-    this.startLiveListTrim();
-    // spec/02 § Self-wake: re-arm persisted self-wakes; fire any that came due
-    // while the host was down (restart catch-up). Runs after chat hydrate so
-    // deliveries resolve against in-memory state.
-    if (options.deferWorkUntilReconciled) {
-      this.deferredStartupWork = metas;
-      const onDisk = new Set(this.opts.durableTurns ? listTurnDirs(this.opts.durableTurns) : []);
-      for (const m of metas) {
-        if (
-          onDisk.has(m.chatId) ||
-          m.pendingTurn !== undefined ||
-          this.chatLog.openTurns(m.chatId).length > 0
-        ) {
-          this.awaitingRecovery.add(m.chatId);
-        }
-      }
-    } else {
-      this.startHydratedWork(metas);
-    }
-  }
-
-  /**
-   * The log is written, then the entry is handed to the outbox, so a host killed
-   * between the two has an entry on disk that the server was never owed. At
-   * start the last few records of every loaded chat go to the server's record
-   * again; one it already holds is taken as a duplicate, one it lacks is
-   * the entry the kill dropped. (Only the last record can be missing: one
-   * entry is written at a time.)
-   */
-  private resendLogTails(metas: ChatMeta[]): void {
-    if (!this.opts.recordOnly) return;
-    for (const m of metas) {
-      if (!this.chatState.loaded(m.chatId) || this.chatState.get(m.chatId)?.subagent) continue;
-      const tail = this.chatLog.read(m.chatId).slice(-LOG_TAIL_RESENT);
-      const entries = recordEntries(m.chatId, tail, {
-        rehydrate: (result) => this.chatLog.rehydrate(result),
-        onUnreadable: (seq, err) =>
-          this.opts.logger.warn(
-            { chatId: m.chatId, seq, err: err.message },
-            'log tail: a tool result whose stored body is missing is sent as a reference',
-          ),
-      });
-      for (const entry of entries) this.opts.recordOnly(entry);
-    }
-  }
-
+  readonly startup: Startup;
   private readonly liveChats: LiveChats;
-  /** Chats being opened right now, so opening one that names itself does not recurse. */
-  private readonly opening = new Set<string>();
-
-  /** The chats start-up loads: the live list's, or — with no list yet — a full scan builds it. */
-  private metasToLoadAtStart(): ChatMeta[] {
-    const listed = this.liveChats.load();
-    if (listed !== undefined) {
-      const metas: ChatMeta[] = [];
-      for (const chatId of listed) {
-        const m = this.readMetaForOpen(chatId);
-        if (m) metas.push(m);
-      }
-      return metas;
-    }
-    this.opts.logger.warn(
-      {},
-      'no live-chats list yet: scanning every chat once to build it (first start with lazy chat loading)',
-    );
-    const all = this.opts.metaStore.list();
-    for (const u of this.opts.metaStore.unreadable()) {
-      this.opts.logger.error(
-        { chatId: u.chatId, path: u.path, error: u.error },
-        'hydrate: meta.json unreadable; chat not loaded (fix or remove the file, then restart the host)',
-      );
-    }
-    const live = all.filter((m) => metaHasLiveWork(m) || this.pending.hasScheduledWork(m.chatId));
-    this.liveChats.reset(live.map((m) => m.chatId));
-    return live;
-  }
-
-  /** A chat's meta for loading, or undefined if it has none; an unreadable one is logged, not thrown. */
-  private readMetaForOpen(chatId: string): ChatMeta | undefined {
-    try {
-      return this.opts.metaStore.read(chatId);
-    } catch (err) {
-      this.opts.logger.error(
-        { chatId, err: (err as Error).message },
-        'hydrate: meta.json unreadable; chat not loaded (fix or remove the file, then restart the host)',
-      );
-      return undefined;
-    }
-  }
-
-  /**
-   * Open one chat nothing had asked for yet (the loader behind
-   * `chatState.get`). It is loaded exactly as at start-up, and anything it owed
-   * is resumed: a chat the live list missed does not lose its work.
-   */
-  private openChat(chatId: string): ChatState | undefined {
-    if (this.opening.has(chatId)) return undefined;
-    const meta = this.readMetaForOpen(chatId);
-    if (!meta) return undefined;
-    this.opening.add(chatId);
-    try {
-      this.loadChats([meta]);
-      if (!this.chatState.loaded(chatId)) return undefined;
-      if (metaHasLiveWork(meta)) {
-        this.opts.logger.warn(
-          { chatId },
-          'chat with owed work was not on the live list; loaded on demand and resumed',
-        );
-      }
-      this.startHydratedWork([meta], true);
-      return this.chatState.loaded(chatId);
-    } finally {
-      this.opening.delete(chatId);
-    }
-  }
-
-  /** Is this chat holding work the host must keep an eye on? */
-  private hasLiveWork(chatId: string): boolean {
-    if (this.turnControl.isRunning(chatId) || this.pumping.has(chatId)) return true;
-    if (this.owed.isOwed(chatId)) return true;
-    const meta = this.readMetaForOpen(chatId);
-    if (!meta) return false;
-    return metaHasLiveWork(meta) || this.pending.hasScheduledWork(chatId);
-  }
-
-  /** Drop chats from the live list that no longer have work. */
-  trimLiveChats(): void {
-    for (const chatId of this.liveChats.list()) {
-      if (!this.hasLiveWork(chatId)) this.liveChats.remove(chatId);
-    }
-  }
-
-  private startLiveListTrim(): void {
-    this.sweeps.every('liveTrim', 30_000, () => {
-      try {
-        this.trimLiveChats();
-      } catch (err) {
-        this.opts.logger.error({ err }, 'live-chats list trim failed');
-      }
-    });
-  }
-
-  /** Chats start-up and the wake and watch timers look after: the live list, plus anything loaded. */
-  private liveChatIds(): string[] {
-    return this.liveChats.list();
-  }
-
-  /** Load these chats' state and history positions. */
-  private loadChats(metas: ChatMeta[]): void {
-    for (let i = 0; i < metas.length; i++) metas[i] = this.reconcileFolder(metas[i]!);
-    this.chatState.hydrate(metas);
-    // Mark every restored chat as hydrated-from-disk: its next query is a
-    // RESUME and must carry a sessionId (F1).
-    for (const m of metas) this.hydratedFromDisk.add(m.chatId);
-    for (const m of metas) this.stampMissingPermissionMode(m.chatId);
-    // Resume each chat's seq above everything any store remembers
-    // (spec/02-host.md § Sequence durability): its history log, the meta
-    // mirror, and the legacy `seq` file older hosts wrote after every emit.
-    // Replay must never reuse a seq. Opening the log also repairs a torn last
-    // record and closes a turn the previous process never ended.
-    const repaired: Array<{ chatId: string; droppedBytes: number }> = [];
-    for (const m of metas) {
-      const state = this.chatState.get(m.chatId);
-      if (!state) continue;
-      const persisted = this.opts.metaStore.readSeq(m.chatId);
-      const floor = Math.max(state.nextSeq, persisted ?? 0);
-      try {
-        // A turn the log holds open is left for restart resume: one whose runner
-        // survived is carried on, any other is closed there as interrupted.
-        const opened = this.chatLog.hydrate(m.chatId, floor);
-        state.nextSeq = opened.nextSeq;
-        if (opened.repaired) {
-          repaired.push({ chatId: m.chatId, droppedBytes: opened.repaired.droppedBytes });
-        }
-        // Finished chats are cold storage. Hydration still checks and repairs
-        // the durable tail (so corruption is reported at boot), but retaining
-        // a ChatLog state for every historical chat is unnecessary. A replay
-        // or future append lazily reopens that one chat. Owed turns remain hot
-        // because restart recovery needs their just-read terminal outcome.
-        if (m.pendingTurn === undefined && this.chatLog.openTurns(m.chatId).length === 0) {
-          this.chatLog.close(m.chatId);
-        }
-      } catch (err) {
-        // One unreadable log must not keep every other chat from loading. The
-        // chat still loads; its next write fails loudly (history_write_failed).
-        state.nextSeq = floor;
-        this.opts.logger.error(
-          { chatId: m.chatId, err: (err as Error).message },
-          'hydrate: history log could not be opened',
-        );
-      }
-    }
-    // Say so in the chat: a record was lost, and the reader should know.
-    for (const r of repaired) {
-      this.events.notice(
-        r.chatId,
-        'The end of this chat’s history was cut short by an unclean shutdown; ' +
-          `an incomplete last record (${r.droppedBytes} bytes) was dropped.`,
-        { error: true },
-      );
-    }
-    // G2-d4 backfill: chats persisted before `preview` existed (or any chat
-    // whose first turn predates this field) have a null preview but a transcript
-    // on disk. Recover a one-line snippet of the first user message so the
-    // archived sidebar can label them distinctly instead of repeating the folder
-    // basename. Read-only best-effort: a chat whose transcript can't be read
-    // simply keeps its folder-derived label.
-    for (const m of metas) {
-      const state = this.chatState.get(m.chatId);
-      if (!state || state.preview !== null) continue;
-      const snippet = this.firstUserPreviewFromHistory(m.chatId);
-      if (snippet === null) continue;
-      state.preview = snippet;
-      this.opts.metaStore.update(m.chatId, (meta) => ({
-        ...meta,
-        preview: snippet,
-        updatedAt: meta.updatedAt,
-      }));
-    }
-    // A snooze that lapsed while the host was down clears now; an until-complete one is left as it was.
-    for (const m of metas) this.snooze.rearm(m.chatId);
-  }
-
-  /** Release work after the server has retired chats taken over while offline. */
-  resumeAfterReconciliation(): void {
-    const pending = this.deferredStartupWork;
-    if (!pending) return;
-    this.deferredStartupWork = undefined;
-    this.startHydratedWork(pending);
-  }
-
-  private startHydratedWork(metas: ChatMeta[], onDemand = false): void {
-    const owned = metas.filter((m) => this.chatState.loaded(m.chatId));
-    // A chat cut off before an earlier restart is still interrupted until its
-    // user continues it.
-    for (const m of owned) {
-      if (m.interrupted === true) this.owed.restoreInterrupted(m.chatId);
-    }
-    this.hideArchivedWithLiveWork(owned);
-    // Owed turns first: re-sending (or reattaching) one marks the chat busy
-    // synchronously, so an overdue wake loaded after it is held until that turn
-    // ends. Held chats are released first so the resend below is not itself
-    // held; what was queued meanwhile then runs behind the reattached turn.
-    const held = onDemand ? [] : [...this.awaitingRecovery];
-    if (!onDemand) this.awaitingRecovery.clear();
-    this.resumeInterruptedTurns(owned, !onDemand);
-    // What reached these chats meanwhile went back to the server's queue; telling it
-    // the facts again is what hands it on.
-    for (const chatId of held) this.hostFacts.emit(chatId, true);
-    const ownedIds = owned.map((m) => m.chatId);
-    this.wake.loadAll(ownedIds);
-    this.watch.loadAll(ownedIds);
-    this.goals.resumeDeferred(owned.map((m) => m.chatId));
-  }
 
   /** The chat's last turn was cut off with its machine: the inline line says where it stopped (spec/12 § Continue). */
   private recordInterruption(chatId: string): void {
@@ -2343,113 +1131,6 @@ export class Daemon {
       return false;
     }
     return this.owed.continue(chatId);
-  }
-
-  /**
-   * Chats archived before archiving meant stopped (2026-09-28) may still own
-   * work — a pending self-wake, a running watch, an owed turn. Under the old
-   * rules archived meant only "out of the way", which is what Hidden is now
-   * (spec/04 § Hidden), so they move there. Runs before the wakes are re-armed:
-   * an overdue wake fires on boot, and firing into an archived chat would put
-   * it in the active list rather than back out of the way.
-   *
-   * Nothing written under the new rules can match — archiving stops all of it —
-   * so on a host that has already run once this finds nothing.
-   */
-  private hideArchivedWithLiveWork(metas: ChatMeta[]): void {
-    for (const m of metas) {
-      const state = this.chatState.get(m.chatId);
-      if (!state || state.status !== 'archived') continue;
-      const live = this.pending.hasScheduledWork(m.chatId) || m.pendingTurn !== undefined;
-      if (!live) continue;
-      state.status = 'active';
-      state.archivedAt = null;
-      state.hidden = true;
-      this.opts.metaStore.update(m.chatId, (meta) => ({
-        ...meta,
-        status: 'active',
-        archivedAt: null,
-        hidden: true,
-        updatedAt: meta.updatedAt,
-      }));
-      this.opts.logger.info({ chatId: m.chatId }, 'archived chat with live work moved to Hidden');
-    }
-  }
-
-  /** Restart catch-up for turns (`restartResume.ts`): put back what the previous host still owed. */
-  private resumeInterruptedTurns(metas: ChatMeta[], retireLeftovers = true): void {
-    const reattached = resumeAfterRestart(this.restartResumeHost(), metas, retireLeftovers);
-    // Only the chats resumed in this pass: another chat's resume may still be waiting.
-    for (const { chatId } of metas) {
-      const open = this.chatLog.leftOpenTurns(chatId);
-      if (open.length === 0) continue;
-      const carried = reattached.has(chatId) ? open.at(-1) : undefined;
-      for (const turn of open) if (turn !== carried) this.chatLog.closeInterrupted(chatId, turn);
-      // A turn nothing carries on and nothing owes reads Interrupted.
-      if (
-        carried === undefined &&
-        !this.owed.isOwed(chatId) &&
-        this.chatState.get(chatId)?.status !== 'deleted'
-      ) {
-        this.owed.markInterrupted(chatId);
-      }
-    }
-  }
-
-  private restartHost: RestartResumeHost | undefined;
-  private restartResumeHost(): RestartResumeHost {
-    this.restartHost ??= {
-      hostId: this.opts.hostId,
-      logger: this.opts.logger,
-      durableTurns: this.opts.durableTurns,
-      metaStore: this.opts.metaStore,
-      now: () => this.opts.now(),
-      emit: (e) => this.events.emit(e),
-      restoreCreditPark: (chatId, turn) => this.owed.restoreParked(chatId, 'credit', turn),
-      reattachOwedTurn: (chatId, turn, localId) =>
-        this.refuseVisibly(
-          chatId,
-          this.owed.reattach(chatId, turn, localId, {
-            message: turn.message,
-            ...(turn.fork ? { fork: turn.fork } : {}),
-            ...(turn.origin ? { origin: turn.origin } : {}),
-            ...(turn.retryOfSeq !== undefined ? { retryOfSeq: turn.retryOfSeq } : {}),
-            ...(turn.jobTrigger ? { jobTrigger: turn.jobTrigger } : {}),
-          }),
-        ),
-      owedTurnNotReattached: (chatId, turn, localId, { cutOff }) => {
-        if (turn.waitingFor === 'retry') this.events.notice(chatId, 'Host restarted, retrying');
-        const anchorSeq = anchorOf(turn.retryOfSeq, this.chatLog.drawnSeqOf(chatId, localId));
-        this.refuseVisibly(
-          chatId,
-          this.owed.resend(chatId, turn, localId, {
-            refused: turn.waitingFor !== undefined,
-            ...(turn.waitingFor === 'retry' ? { retrying: true } : {}),
-            // The persisted record may predate the message being drawn; the log
-            // is what says whether it was.
-            ...(anchorSeq !== undefined ? { anchorSeq } : {}),
-            ...(cutOff ? { cutOff: true } : {}),
-            head: turn,
-          }),
-        );
-      },
-      turnUnderway: (chatId) => this.pumping.has(chatId) || this.runs.has(chatId),
-      hasOpenTurn: (chatId) => this.chatLog.leftOpenTurns(chatId).length > 0,
-      turnFinished: (chatId, localId) => this.chatLog.turnFinished(chatId, localId),
-    };
-    return this.restartHost;
-  }
-
-  /**
-   * An owed turn's send that fails to start is said in the chat, not only in
-   * the log: a chat left idle with no word reads as one that finished.
-   */
-  private refuseVisibly(chatId: string, sending: Promise<void> | undefined): void {
-    void sending?.catch((err: unknown) => {
-      const reason = err instanceof Error ? err.message : String(err);
-      this.opts.logger.error({ chatId, err }, 'owed turn: could not be sent');
-      this.refusals.fail(chatId, 'sdk_error', `The turn could not be restarted: ${reason}`);
-    });
   }
 
   // -------------------------------------------------------------------------
@@ -2596,7 +1277,7 @@ export class Daemon {
    * knows the turn came from its own timer, not the user.
    */
   private async deliverWake(chatId: string, message: string): Promise<void> {
-    if (!this.ensureLoaded(chatId)) {
+    if (!this.startup.ensureLoaded(chatId)) {
       this.opts.logger.warn({ chatId }, 'wake: chat gone, dropping');
       return;
     }
@@ -2697,7 +1378,7 @@ export class Daemon {
    * memory; drops silently if the chat was deleted.
    */
   private async deliverWatch(chatId: string, message: string): Promise<void> {
-    if (!this.ensureLoaded(chatId)) {
+    if (!this.startup.ensureLoaded(chatId)) {
       this.opts.logger.warn({ chatId }, 'watch: chat gone, dropping completion');
       return;
     }
@@ -2710,28 +1391,6 @@ export class Daemon {
       await this.lifecycle.setHidden(chatId, false);
     }
     await this.sendInput({ chatId, message, localId: randomUUID(), origin: 'machine' });
-  }
-
-  /**
-   * Read the first user message of a chat's persisted transcript and return a
-   * cleaned one-line preview snippet, or null if none is readable. Used to
-   * backfill `preview` for chats created before the field existed (G2-d4).
-   */
-  private firstUserPreviewFromHistory(chatId: string): string | null {
-    try {
-      const hist = this.readHistory({ chatId, fromSeq: 0, limit: 20 });
-      for (const ev of hist.events) {
-        if (ev.type !== 'chat.message') continue;
-        if ((ev as { role?: string }).role !== 'user') continue;
-        const content = (ev as { content?: unknown }).content;
-        if (typeof content !== 'string') continue;
-        const snippet = makePreviewSnippet(content);
-        if (snippet !== null) return snippet;
-      }
-    } catch {
-      // Unreadable transcript — keep the folder-derived label.
-    }
-    return null;
   }
 
   // -------------------------------------------------------------------------
@@ -2868,7 +1527,7 @@ export class Daemon {
    * (per spec/04 ## Resume).
    */
   async resumeChat(chatId: string): Promise<ChatState> {
-    const state = this.ensureLoaded(chatId);
+    const state = this.startup.ensureLoaded(chatId);
     if (!state) throw new ChatNotFoundError(chatId);
     // Opening/resuming an archived chat must NOT un-archive it (patch/todo.md:
     // "Archive should remove it from the home screen"). Merely viewing a chat
@@ -3050,7 +1709,7 @@ export class Daemon {
     const busy =
       this.pumping.has(chatId) ||
       this.owed.parkedOnCredit(chatId) ||
-      this.awaitingRecovery.has(chatId);
+      this.startup.awaitingRecovery.has(chatId);
     if (!busy) return false;
     // A duplicate of a turn already taken is answered below, not sent back.
     if (this.seenLocalIdsOf(chatId).has(req.localId)) return false;
@@ -4272,7 +2931,7 @@ export class Daemon {
     this.turnControl.forget(chatId);
     this.chatState.delete(chatId);
     this.branches.forget(chatId);
-    this.hydratedFromDisk.delete(chatId);
+    this.startup.hydratedFromDisk.delete(chatId);
     this.seenLocalIds.delete(chatId);
     this.movingOut.delete(chatId);
     this.opts.logger.info({ chatId, keptAt }, 'chat moved to another host; retired here');
@@ -4369,7 +3028,7 @@ export class Daemon {
       rmSync(metaDir, { recursive: true, force: true });
       this.turnControl.forget(state.chatId);
       this.chatState.delete(state.chatId);
-      this.hydratedFromDisk.delete(state.chatId);
+      this.startup.hydratedFromDisk.delete(state.chatId);
       removed.push(state.chatId);
       this.opts.logger.info(
         { chatId: state.chatId, folder: state.folder, sessionId: state.sessionId },
@@ -4400,7 +3059,7 @@ export class Daemon {
       rmSync(metaDir, { recursive: true, force: true });
       this.turnControl.forget(state.chatId);
       this.chatState.delete(state.chatId);
-      this.hydratedFromDisk.delete(state.chatId);
+      this.startup.hydratedFromDisk.delete(state.chatId);
       chats.push(state.chatId);
     }
     if (chats.length > 0)
@@ -4523,7 +3182,7 @@ export class Daemon {
     }
 
     // A chat restored from disk resumes; one created live this process is on its first turn.
-    const isResume = this.hydratedFromDisk.has(chatId);
+    const isResume = this.startup.hydratedFromDisk.has(chatId);
 
     // A chat hydrated after its folder was deleted must not hand the SDK a bad cwd (spec/04 ## Resume).
     if (!existsSync(state.folder) || !statSync(state.folder).isDirectory()) {
@@ -5611,7 +4270,7 @@ export class Daemon {
    */
   private closeTurnInHistory(run: TurnRun, end: TurnEnd): void {
     const { chatId } = run;
-    this.closeToolRun(chatId);
+    this.toolRuns.close(chatId);
     run.events.closeTurn(outcomeOfEnd(end.cause), run.error, loggedStoppedBy(end));
     // The chat's state once more, after the end: the last frame of a turn is read
     // against the status the end gave it, never against a turn still held open.
@@ -5766,161 +4425,6 @@ export class Daemon {
     } finally {
       if (!logWasOpen) this.chatLog.close(chatId);
     }
-  }
-
-  /**
-   * spec/14 § Tool runs — follow the live stream's tool runs. A groupable call
-   * joins the open run; anything a surface would draw as its own row between
-   * two calls (a message, an edit, a Monitor, a view_file, a permission card,
-   * an artifact) closes it, as does the end of the turn.
-   */
-  private toolRunLabelsOn(): boolean {
-    return this.autoJobs.toolRunLabels && this.opts.summarizeToolRun !== undefined;
-  }
-
-  private trackToolRun(event: WireEvent): void {
-    if (!this.toolRunLabelsOn()) return;
-    const chatId = (event as { chatId?: unknown }).chatId;
-    if (typeof chatId !== 'string' || !this.chatState.has(chatId)) return;
-    let run = this.toolRuns.get(chatId);
-    if (!run) {
-      run = { calls: [] };
-      this.toolRuns.set(chatId, run);
-    }
-    switch (event.type) {
-      case 'chat.tool_call':
-        if (isGroupableToolCall(event.tool, event.args)) {
-          run.calls.push({ callId: event.callId, tool: event.tool, args: event.args });
-          this.narrateToolRun(chatId, run);
-        } else {
-          this.closeToolRun(chatId);
-        }
-        return;
-      case 'chat.tool_result': {
-        // The summary describes what happened, not what was attempted, so a
-        // call's outcome rides along with it.
-        const call = run.calls.find((c) => c.callId === event.callId);
-        if (!call) return;
-        call.failed = event.isError === true;
-        if (call.failed) {
-          call.outcome =
-            typeof event.result === 'string' ? event.result : JSON.stringify(event.result ?? '');
-        }
-        return;
-      }
-      case 'chat.message':
-        this.closeToolRun(chatId);
-        return;
-      case 'chat.permission_request':
-      case 'chat.artifact':
-        this.closeToolRun(chatId);
-        return;
-      default:
-        return;
-    }
-  }
-
-  /**
-   * While a run is open, keep a one-line AI narration of it current ("Looking
-   * at the picture…") so no tool call ever shows as a bare static row. One
-   * generation at a time per run; calls that arrive meanwhile are caught by a
-   * single follow-up, so a long run costs a handful of queries, not one per call.
-   */
-  private narrateToolRun(chatId: string, run: ToolRunState): void {
-    const gen = this.autoJobs.toolRunLabels ? this.opts.summarizeToolRun : undefined;
-    const state = this.chatState.get(chatId);
-    if (!gen || !state) return;
-    if (run.narrating) {
-      run.narrationStale = true;
-      return;
-    }
-    run.narrating = true;
-    run.narrationStale = false;
-    const calls = run.calls.map(({ tool, args, failed, outcome }) => ({
-      tool,
-      args,
-      ...(failed !== undefined ? { failed } : {}),
-      ...(outcome !== undefined ? { outcome } : {}),
-    }));
-    const callIds = run.calls.map((c) => c.callId);
-    const settle = (result: { summary: string } | { error: string }): void => {
-      run.narrating = false;
-      if (run.closed || !this.chatState.has(chatId)) return;
-      try {
-        this.events.emit({
-          type: 'chat.tool_run_summary',
-          chatId,
-          callIds,
-          live: true,
-          ...('summary' in result
-            ? { summary: result.summary }
-            : { summary: null, error: result.error }),
-          seq: this.events.nextSeq(chatId),
-        });
-      } catch (err) {
-        this.opts.logger.error({ chatId, err }, 'tool run narration: could not stamp it');
-      }
-      if (run.narrationStale) this.narrateToolRun(chatId, run);
-    };
-    void gen({ chatId, folder: state.folder, calls, live: true }).then(
-      (summary) => settle({ summary }),
-      (err: unknown) => {
-        const message = err instanceof Error ? err.message : String(err);
-        this.opts.logger.warn({ chatId, callIds, err: message }, 'tool run narration failed');
-        settle({ error: message });
-      },
-    );
-  }
-
-  /**
-   * Close a chat's open tool run. Every run, even a lone call, is summarised in the background and its label (or
-   * the reason there is none) stamped into the stream, keyed by its call ids.
-   */
-  private closeToolRun(chatId: string): void {
-    const gen = this.autoJobs.toolRunLabels ? this.opts.summarizeToolRun : undefined;
-    const run = this.toolRuns.get(chatId);
-    if (!gen || !run || run.calls.length === 0) return;
-    const calls = run.calls;
-    run.calls = [];
-    run.closed = true;
-    // Each closed run gets its own record: a late live narration holds the old one.
-    this.toolRuns.set(chatId, { calls: [] });
-    const state = this.chatState.get(chatId);
-    if (!state) return;
-    const callIds = calls.map((c) => c.callId);
-    const stamp = (result: { summary: string } | { error: string }): void => {
-      if (!this.chatState.has(chatId)) return;
-      try {
-        this.events.emit({
-          type: 'chat.tool_run_summary',
-          chatId,
-          callIds,
-          ...('summary' in result
-            ? { summary: result.summary }
-            : { summary: null, error: result.error }),
-          seq: this.events.nextSeq(chatId),
-        });
-      } catch (err) {
-        this.opts.logger.error({ chatId, err }, 'tool run summary: could not stamp it');
-      }
-    };
-    void gen({
-      chatId,
-      folder: state.folder,
-      calls: calls.map(({ tool, args, failed, outcome }) => ({
-        tool,
-        args,
-        ...(failed !== undefined ? { failed } : {}),
-        ...(outcome !== undefined ? { outcome } : {}),
-      })),
-    }).then(
-      (summary) => stamp({ summary }),
-      (err: unknown) => {
-        const message = err instanceof Error ? err.message : String(err);
-        this.opts.logger.warn({ chatId, callIds, err: message }, 'tool run summary failed');
-        stamp({ error: message });
-      },
-    );
   }
 
   /**
@@ -6226,40 +4730,6 @@ function toTurnSummary(raw: string): string | null {
   const lastSpace = cut.lastIndexOf(' ');
   const body = lastSpace >= TURN_SUMMARY_MAX / 2 ? cut.slice(0, lastSpace) : cut;
   return `${body.replace(/[\s,;:.!?—–-]+$/, '')}…`;
-}
-
-/**
- * G2-d4: clean a raw user prompt into a one-line preview snippet for the
- * sidebar. Strips dev control-token markers ([[edit]], [[permission]], …),
- * collapses whitespace, and truncates. Returns null if nothing readable
- * remains (e.g. a bare `[[permission]]` marker), so we never overwrite a
- * meaningful label with an empty string.
- */
-export function makePreviewSnippet(prompt: string): string | null {
-  // Strip the appended `[Attachments]` block first so a pasted image never
-  // titles/previews the chat with a raw file path. When the turn was
-  // attachment-ONLY (no typed text), label it from the attachment instead of
-  // returning null (which would leave the row showing only its folder).
-  const attIdx = prompt.indexOf(`${ATTACHMENT_BLOCK_HEADER}\n`);
-  const body = attIdx >= 0 ? prompt.slice(0, attIdx) : prompt;
-  const cleaned = body
-    .replace(/\[\[[^\]]*\]\]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (cleaned === '') {
-    if (attIdx < 0) return null;
-    // Tolerate a `)` in the display name (e.g. `photo (1).jpg`) so an
-    // image-only turn is still labelled from its filename rather than falling
-    // through — same fragility fixed in `parseAttachmentBlock`.
-    const m = /- (image|file): .+[/\\][^\s/\\]+ \((.*)\)/.exec(prompt.slice(attIdx));
-    if (!m) return null;
-    /* v8 ignore next -- `m[2]` is the `(.*)` group; a successful match always defines it (possibly as ''), so the `?? ''` fallback is unreachable defensive code. */
-    const name = (m[2] ?? '').trim();
-    if (m[1] === 'image') return name && name.toLowerCase() !== 'image' ? name : 'Image';
-    return name !== '' ? name : 'Attachment';
-  }
-  const MAX = 120;
-  return cleaned.length > MAX ? `${cutAt(cleaned, MAX - 1)}…` : cleaned;
 }
 
 /** The MCP server's arguments plus the tools this chat's provider keeps natively. */

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isReservedSpecialThread, type TodoItem } from '@patch/wire';
-import type { SendInputOptions } from '../chatRunner.js';
+import type { SendInputOptions } from '../sendOptions.js';
 import type { ChatState } from '../chatState.js';
 import {
   TODO_PREFIX,

@@ -333,7 +333,7 @@ describe('chats archived before archiving meant stopped', () => {
     first.daemon.shutdown();
 
     const second = setup(first.home);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
 
     expect(second.daemon.chatState.get(live)?.status).toBe('active');
     expect(second.daemon.chatState.get(live)?.hidden).toBe(true);

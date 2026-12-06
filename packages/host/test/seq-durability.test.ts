@@ -83,7 +83,7 @@ describe('C1 sequence durability', () => {
 
     // Second host lifetime: fresh process, hydrate from disk, send again.
     const { daemon, sdk, events } = makeHost(home);
-    daemon.hydrate();
+    daemon.startup.hydrate();
     expect(daemon.chatState.get('restart-chat')?.nextSeq).toBe(3);
     // Behaviour #1: hydrate marks idle and does NOT auto-resume any chat —
     // no SDK query ran, so the backend was never invoked.
@@ -118,7 +118,7 @@ describe('C1 sequence durability', () => {
     metaStore.writeSeq('skew-chat', 5);
 
     const { daemon } = makeHost(home, createMockSdkBackend());
-    daemon.hydrate();
+    daemon.startup.hydrate();
     expect(daemon.chatState.get('skew-chat')?.nextSeq).toBe(5);
     daemon.shutdown();
   });
@@ -143,7 +143,7 @@ describe('C1 sequence durability', () => {
     const metaStore = createMetaStore(home);
     expect(metaStore.read('log-chat')?.nextSeq).toBe(3);
     const { daemon } = makeHost(home);
-    daemon.hydrate();
+    daemon.startup.hydrate();
     expect(daemon.chatState.get('log-chat')?.nextSeq).toBe(5);
     daemon.shutdown();
   });

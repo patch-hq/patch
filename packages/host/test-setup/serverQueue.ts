@@ -10,6 +10,7 @@
 // `RawDaemon`, the unwrapped class, from `vi.importActual`.
 
 import { vi } from 'vitest';
+import { chatInputToSendOptions } from '../src/sendOptions.js';
 import { ownsTurn, type ChatInputEvent, type HostChatFacts, type WireEvent } from '@patch/wire';
 
 vi.mock('../src/chatRunner.js', async (importOriginal) => {
@@ -37,7 +38,7 @@ vi.mock('../src/chatRunner.js', async (importOriginal) => {
         if (queue?.length && facts.get(chatId)?.requests.some((r) => r.question)) {
           for (const next of queue.splice(0)) {
             setTimeout(() => {
-              self!.sendInput(actual.chatInputToSendOptions(next)).catch(() => undefined);
+              self!.sendInput(chatInputToSendOptions(next)).catch(() => undefined);
             }, 0);
           }
           return;
@@ -46,7 +47,7 @@ vi.mock('../src/chatRunner.js', async (importOriginal) => {
         const next = queue.shift()!;
         inFlight.set(chatId, next.localId);
         setTimeout(() => {
-          self!.sendInput(actual.chatInputToSendOptions(next)).catch(() => undefined);
+          self!.sendInput(chatInputToSendOptions(next)).catch(() => undefined);
         }, 0);
       };
 

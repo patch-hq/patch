@@ -151,7 +151,7 @@ describe('a turn whose runner died with its machine', () => {
     resetDurableTurnsForTest();
 
     const second = host(fakeClaudeBackend(prompts), cfg);
-    second.hydrate();
+    second.startup.hydrate();
     await sleep(300);
 
     expect(prompts).toEqual([PROMPT]);

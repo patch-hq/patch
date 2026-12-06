@@ -14,7 +14,7 @@ import type { HookCheckRequestEvent, WireEvent } from '@patch/wire';
 import { HookCheckOutcome } from '@patch/wire/hooks';
 import { expandHome } from './expandHome.js';
 import { sdkCredential, type SdkBackend } from './sdkBackend.js';
-import type { OAuthCheckResult } from './chatRunner.js';
+import type { OAuthCheckResult } from './hostOptions.js';
 
 /** Keep stdout/stderr from growing unbounded in the reply. */
 const OUTPUT_TAIL_LIMIT = 4000;

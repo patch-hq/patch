@@ -132,7 +132,7 @@ describe('a chat effort change survives a daemon restart', () => {
       now: () => 1_700_000_000_000,
       generateChatId: () => 'unused',
     });
-    restarted.hydrate();
+    restarted.startup.hydrate();
     await restarted.sendInput({ chatId, message: 'again', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.effort).toBe('max');

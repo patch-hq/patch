@@ -155,7 +155,7 @@ describe('a snooze never ends before its wake time', () => {
 
     clock = T0 + MIN;
     const second = setup(() => clock, first.dir);
-    second.daemon.hydrate();
+    second.daemon.startup.hydrate();
     expect(second.daemon.chatState.get(edge)?.snoozedUntil).toBe(null);
     expect(second.daemon.chatState.get(later)?.snoozedUntil).toBe(T0 + MIN + 1);
     expect(listed(second.daemon, later)).toBe(false);

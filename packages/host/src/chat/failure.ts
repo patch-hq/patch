@@ -12,7 +12,7 @@ import { harnessTraitsForModel, type HarnessTraits } from '../harnesses.js';
 import { limitFailureMessage, statedLimitOf } from '../limitFailure.js';
 import type { OwedTurns } from '../owedTurn.js';
 import { PermissionModeDowngradedError, TurnFailedError, type LimitFacts } from '../sdkBackend.js';
-import type { HostOptions } from '../chatRunner.js';
+import type { HostOptions } from '../hostOptions.js';
 import { HistoryWriteError } from '../chatLog.js';
 import type { ChatLastError } from '../chatState.js';
 import type { AccountRoute } from './accountRoute.js';

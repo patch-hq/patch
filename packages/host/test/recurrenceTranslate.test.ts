@@ -8,7 +8,7 @@ import pino from 'pino';
 import { sanitizeRecurrenceRule, makeRecurrenceTranslator } from '../src/recurrenceTranslate.js';
 import type { RunOnAccountWithCredit } from '../src/accountFailover.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
-import type { OAuthCheckResult } from '../src/chatRunner.js';
+import type { OAuthCheckResult } from '../src/hostOptions.js';
 
 const silent = pino({ level: 'silent' });
 

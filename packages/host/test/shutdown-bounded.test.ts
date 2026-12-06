@@ -60,7 +60,7 @@ describe('flushHistory writes only the chats that moved', () => {
       },
     };
     const second = make(counting);
-    second.hydrate();
+    second.startup.hydrate();
     expect(second.chatState.size()).toBe(40);
     second.flushHistory();
     expect(updates).toEqual([]);
@@ -68,7 +68,7 @@ describe('flushHistory writes only the chats that moved', () => {
 
     // One chat that moved is the only one written.
     const third = make(counting);
-    third.hydrate();
+    third.startup.hydrate();
     third.chatState.get(ids[7]!)!.nextSeq += 1;
     third.chatState.get(ids[7]!)!.lastUpdated += 1;
     third.flushHistory();

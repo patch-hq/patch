@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { DEFAULT_AUTO_JOBS, type ChatToolRunSummaryEvent, type WireEvent } from '@patch/wire';
-import { Daemon, type HostOptions } from '../src/chatRunner.js';
+import { Daemon } from '../src/chatRunner.js';
+import { type HostOptions } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
 import {

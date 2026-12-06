@@ -7,7 +7,7 @@ import pino from 'pino';
 import { sanitizeTitle, makeTitleGenerator } from '../src/titleGen.js';
 import type { RunOnAccountWithCredit } from '../src/accountFailover.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
-import type { OAuthCheckResult } from '../src/chatRunner.js';
+import type { OAuthCheckResult } from '../src/hostOptions.js';
 
 const silent = pino({ level: 'silent' });
 

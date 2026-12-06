@@ -159,7 +159,7 @@ describe('a chat model change survives a host restart', () => {
       generateChatId: () => 'unused',
       knownModelIds: async () => new Set(CATALOGUE),
     });
-    restarted.hydrate();
+    restarted.startup.hydrate();
     await restarted.sendInput({ chatId, message: 'again', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.model).toBe('claude-opus-4-1');
@@ -269,7 +269,7 @@ describe('the state a host announces on (re)connect carries the chat model', () 
       now: () => 1_700_000_000_000,
       knownModelIds: async () => new Set(CATALOGUE),
     });
-    restarted.hydrate();
+    restarted.startup.hydrate();
     void metaStore;
 
     expect(restarted.stateEvent.build(chatId)?.model).toBe('claude-opus-4-1');

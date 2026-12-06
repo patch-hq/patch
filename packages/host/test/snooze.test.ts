@@ -199,7 +199,7 @@ describe('Host snooze (spec/04 § Snooze)', () => {
       // Restart: the clock has moved past the first snooze but not the second.
       clock = T0 + 60_000;
       const second = setup({ now: () => clock, home: first.home });
-      second.daemon.hydrate();
+      second.daemon.startup.hydrate();
       expect(second.daemon.chatState.get(lapsed)?.snoozedUntil).toBe(null);
       expect(second.metaStore.read(lapsed)?.snoozedUntil).toBe(null);
       expect(second.daemon.listWithFilter().some((c) => c.chatId === lapsed)).toBe(true);

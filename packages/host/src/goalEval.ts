@@ -29,7 +29,7 @@ import {
 } from '@patch/wire';
 import type { GoalStringency } from '@patch/wire';
 import { sdkCredential, type AnswerTool, type SdkBackend } from './sdkBackend.js';
-import type { OAuthCheckResult } from './chatRunner.js';
+import type { OAuthCheckResult } from './hostOptions.js';
 import type { Logger } from 'pino';
 import { cutAt } from './textClean.js';
 

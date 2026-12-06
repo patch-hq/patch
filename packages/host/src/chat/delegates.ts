@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { ChatDelegateUpdateEvent } from '@patch/wire';
 import { formatAgentReturn, spokenTime } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
-import type { SendInputOptions, SpawnChatOptions } from '../chatRunner.js';
+import type { SendInputOptions, SpawnChatOptions } from '../sendOptions.js';
 import type { ChatState, ChatSubagentInfo } from '../chatState.js';
 import { lastAssistantMessage } from '../chatState.js';
 import type { OwedTurns } from '../owedTurn.js';

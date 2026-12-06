@@ -290,7 +290,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
 
     // Fresh host hydrates + re-arms the persisted wake.
     const d2 = mk();
-    d2.hydrate();
+    d2.startup.hydrate();
     await tick(120);
     expect(b.prompts).toContain('[wake] survives restart');
     d2.shutdown();
@@ -424,7 +424,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     expect(onDisk.every).toBe(50);
 
     const d2 = mk();
-    d2.hydrate();
+    d2.startup.hydrate();
     await tick(120);
     expect(b.prompts).toContain('[wake] mid-loop restart');
     // The loop continues after rehydration — a pending wake is still armed,

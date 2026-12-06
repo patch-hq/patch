@@ -182,7 +182,7 @@ describe("permission mode: a chat's mode survives a host restart", () => {
       now: () => 1_700_000_000_000,
       generateChatId: () => 'unused',
     });
-    restarted.hydrate();
+    restarted.startup.hydrate();
 
     expect(restarted.permissionMode.of(chatId)).toBe('bypassPermissions');
     expect(restarted.permissionOverrideCount()).toBe(1);
@@ -204,7 +204,7 @@ describe("permission mode: a chat's mode survives a host restart", () => {
       generateChatId: () => 'unused',
       permissionModeDefault: 'bypassPermissions',
     });
-    restarted.hydrate();
+    restarted.startup.hydrate();
 
     expect(restarted.permissionMode.of(chatId)).toBe('auto');
     expect(metaStore.read(chatId)?.permissionMode).toBe('auto');
@@ -234,7 +234,7 @@ describe("permission mode: a chat's mode survives a host restart", () => {
       generateChatId: () => 'unused',
       permissionModeDefault: 'acceptEdits',
     });
-    restarted.hydrate();
+    restarted.startup.hydrate();
 
     expect(restarted.permissionMode.of(chatId)).toBe('acceptEdits');
     expect(metaStore.read(chatId)?.permissionMode).toBe('acceptEdits');

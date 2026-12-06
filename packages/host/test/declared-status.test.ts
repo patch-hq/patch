@@ -54,7 +54,7 @@ describe('a declared status survives what would erase a generated one', () => {
 
     // A second host over the same home is exactly what a deploy leaves behind.
     const restarted = makeHost(home, []);
-    await restarted.hydrate();
+    await restarted.startup.hydrate();
     const state = restarted.chatState.get(chatId);
     expect(state?.declaredStatus).toMatchObject({ kind: 'question', text: 'plug the drive in' });
     expect(state?.statusKind, 'the row must still say what it needs').toBe('question');

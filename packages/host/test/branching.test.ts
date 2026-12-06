@@ -504,7 +504,7 @@ describe('spec/04 § Branching — the fork point comes from the record', () => 
       logger: silent,
       now: () => 1_700_000_000_000,
     });
-    reopened.hydrate();
+    reopened.startup.hydrate();
     events.length = 0;
     await forkAt(reopened, { chatId, seq: second.seq, message: 'again', localId: 'l3' });
     const err = events.find((e) => e.type === 'chat.error') as

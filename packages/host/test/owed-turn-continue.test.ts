@@ -318,7 +318,7 @@ describe('an owed turn after a host restart', () => {
     first.shutdown();
 
     const second = make();
-    second.hydrate();
+    second.startup.hydrate();
     await settle(400);
 
     const continued = CONTINUE;
@@ -341,7 +341,7 @@ describe('an owed turn after a host restart', () => {
     first.shutdown();
 
     const second = make();
-    second.hydrate();
+    second.startup.hydrate();
     await settle(300);
 
     expect(sentToModel(runs)).toEqual(['hi', PROMPT]);

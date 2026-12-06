@@ -51,7 +51,8 @@ import {
   handleServerEvent,
   type MainTestHooks,
 } from '../src/index.js';
-import { Daemon, type HostOptions } from '../src/chatRunner.js';
+import { Daemon } from '../src/chatRunner.js';
+import { type HostOptions } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { FolderRegistry } from '../src/folders.js';
@@ -1570,7 +1571,7 @@ describe('src/index.ts main() — full host boot', () => {
       await boot.fakeServer.waitForAuthed();
       await answerDirectly(boot);
       const folder = makeFolder();
-      // Write directly to the on-disk meta store AFTER boot — daemon.hydrate()
+      // Write directly to the on-disk meta store AFTER boot — daemon.startup.hydrate()
       // already ran, so this chat is on disk but absent from live chatState,
       // exercising `chatExists`'s `metaStore.read(chatId) !== undefined`
       // fallback (every OTHER voice session in this file targets a chat

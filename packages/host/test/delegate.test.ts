@@ -295,7 +295,7 @@ describe('patch_delegate', () => {
       now: () => 1_700_000_000_000,
       discoverClaudeMcpServers: () => [],
     });
-    later.hydrate();
+    later.startup.hydrate();
     expect(later.chatState.loaded(id)).toBeUndefined();
 
     const sent: WireEvent[] = [];
@@ -1241,7 +1241,7 @@ describe('patch_delegate across a host restart', () => {
     const sdk = createMockSdkBackend();
     sdk.enqueue([{ type: 'assistant', content: 'all done' }, { type: 'result' }]);
     const { daemon, events } = host(home, sdk);
-    daemon.hydrate();
+    daemon.startup.hydrate();
     // The cut-off subagent is continued by the host itself: nobody is watching it.
     await flushUntil(() =>
       messagesOn(events, parentChatId).some((m) => m.content.includes(`agent ${childId}`)),
@@ -1287,7 +1287,7 @@ describe('patch_delegate across a host restart', () => {
     sdk.enqueue([{ type: 'assistant', content: 'leaf finished' }, { type: 'result' }]);
     sdk.enqueue([{ type: 'assistant', content: 'mid relays leaf finished' }, { type: 'result' }]);
     const { daemon, events } = host(home, sdk);
-    daemon.hydrate();
+    daemon.startup.hydrate();
     await daemon.continueChat(leafId);
     await flushUntil(() =>
       messagesOn(events, topId).some((m) => m.content.includes('mid relays leaf finished')),

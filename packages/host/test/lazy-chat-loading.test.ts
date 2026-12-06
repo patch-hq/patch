@@ -66,7 +66,7 @@ describe('start-up loads only chats with live or owed work', () => {
     first.shutdown();
 
     const second = host();
-    second.hydrate();
+    second.startup.hydrate();
     expect(second.chatState.loaded(idleChat)).toBeUndefined();
     expect(second.list().map((c) => c.chatId)).not.toContain(idleChat);
     // Reading it is what opens it.
@@ -90,7 +90,7 @@ describe('start-up loads only chats with live or owed work', () => {
     first.shutdown();
 
     const second = host(metaStore);
-    second.hydrate();
+    second.startup.hydrate();
     for (const id of [snoozed, woken, owed]) {
       expect(second.chatState.loaded(id), id).toBeDefined();
     }
@@ -111,7 +111,7 @@ describe('start-up loads only chats with live or owed work', () => {
     // First start since the list existed: one scan builds it.
     const scan = counting(store);
     const second = host(scan.wrapped);
-    second.hydrate();
+    second.startup.hydrate();
     expect(scan.lists()).toBe(1);
     second.shutdown();
     expect(JSON.parse(readFileSync(join(home, 'live-chats.json'), 'utf8')).chats).toContain(owed);
@@ -119,7 +119,7 @@ describe('start-up loads only chats with live or owed work', () => {
     // Every later start reads the chats on the list and nothing else.
     const later = counting(store);
     const third = host(later.wrapped);
-    third.hydrate();
+    third.startup.hydrate();
     expect(later.lists()).toBe(0);
     expect(new Set(later.reads)).toEqual(new Set([owed]));
     for (const id of idleChats) expect(third.chatState.loaded(id)).toBeUndefined();
@@ -131,7 +131,7 @@ describe('start-up loads only chats with live or owed work', () => {
     const store = createMetaStore(home);
     const daemon = host(store);
     const chat = await daemon.spawnChat({ folder });
-    daemon.hydrate(); // establishes the (empty) list
+    daemon.startup.hydrate(); // establishes the (empty) list
     const listed = () => JSON.parse(readFileSync(join(home, 'live-chats.json'), 'utf8')).chats;
     expect(listed()).toEqual([]);
 
@@ -139,7 +139,7 @@ describe('start-up loads only chats with live or owed work', () => {
     expect(listed()).toEqual([chat]);
 
     store.update(chat, (m) => ({ ...m, pendingTurn: undefined }));
-    daemon.trimLiveChats();
+    daemon.startup.trimLiveChats();
     expect(listed()).toEqual([]);
 
     daemon.scheduleWake(chat, { in: '1h', message: 'later' });
@@ -152,11 +152,11 @@ describe('start-up loads only chats with live or owed work', () => {
     const store = createMetaStore(home);
     const first = host(store);
     const chat = await first.spawnChat({ folder });
-    first.hydrate();
+    first.startup.hydrate();
     store.update(chat, (m) => ({ ...m, pendingTurn: { message: 'owed' } }));
     // No shutdown: the host died right here.
     const second = host(store);
-    second.hydrate();
+    second.startup.hydrate();
     expect(second.chatState.loaded(chat)).toBeDefined();
     second.shutdown();
     first.shutdown();
@@ -171,7 +171,7 @@ describe('chats that are not loaded still behave as chats', () => {
     const b = await first.spawnChat({ folder });
     first.shutdown();
     const second = host();
-    second.hydrate();
+    second.startup.hydrate();
     expect(
       second
         .listAll()
@@ -189,7 +189,7 @@ describe('chats that are not loaded still behave as chats', () => {
     await first.spawnChat({ folder });
     first.shutdown();
     const second = host();
-    second.hydrate();
+    second.startup.hydrate();
     expect(second.chatState.resolve(a)?.chatId).toBe(a);
     // `chat-` prefixes both chats: ambiguous, even though neither is loaded.
     expect(second.chatState.resolve('chat-')).toBeUndefined();
@@ -203,7 +203,7 @@ describe('chats that are not loaded still behave as chats', () => {
     first.shutdown();
     rmSync(join(home, 'chats', a), { recursive: true, force: true });
     const second = host();
-    second.hydrate();
+    second.startup.hydrate();
     expect(second.chatState.get(a)).toBeUndefined();
     second.shutdown();
   });

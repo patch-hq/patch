@@ -4,7 +4,7 @@ import {
   isReservedSpecialThread,
   type ReminderEvery,
 } from '@patch/wire';
-import type { SendInputOptions } from '../chatRunner.js';
+import type { SendInputOptions } from '../sendOptions.js';
 import type { ChatState } from '../chatState.js';
 import {
   renderAgentStatement,

@@ -12,7 +12,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { ChatMessageEvent, WireEvent } from '@patch/wire';
-import { Daemon, chatInputToSendOptions } from '../src/chatRunner.js';
+import { Daemon } from '../src/chatRunner.js';
+import { chatInputToSendOptions } from '../src/sendOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { lastFacts } from './serverView.js';
@@ -185,7 +186,7 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
       now: () => Date.now(),
       generateChatId: () => 'chat-2',
     });
-    reborn.hydrate();
+    reborn.startup.hydrate();
     await tick(200);
 
     // Nothing is re-sent, with a hidden reminder or otherwise (spec/12 §

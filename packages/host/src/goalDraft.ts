@@ -7,7 +7,7 @@
 import { sdkCredential, type BedrockRun, type SdkBackend } from './sdkBackend.js';
 import type { RunOnAccountWithCredit } from './accountFailover.js';
 import { runSmallJob } from './smallJobModels.js';
-import type { OAuthCheckResult } from './chatRunner.js';
+import type { OAuthCheckResult } from './hostOptions.js';
 import { isEndpointModel, providerForModel, type HarnessId } from '@patch/wire';
 import type { Logger } from 'pino';
 import { cutAt, stripWrappingQuotes } from './textClean.js';
