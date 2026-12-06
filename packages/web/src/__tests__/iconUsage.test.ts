@@ -24,7 +24,7 @@ describe('delete/close icons come from the shared module', () => {
     const files = [
       'src/components/ReminderBanner.tsx',
       'src/components/BatchPanel.tsx',
-      'src/components/Composer.tsx',
+      'src/components/composer/ComposerInput.tsx',
       'src/components/Sidebar.tsx',
       'src/chat/timeline/MessageEntry.tsx',
     ];

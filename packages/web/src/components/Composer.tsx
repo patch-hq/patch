@@ -1,13 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { DateTimeField } from './DateTimeField.js';
-import { editAroundDictation, insertDictation } from '../lib/dictationInsert.js';
 import type { JSX } from 'react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ContextRing } from './ContextRing.js';
-import { useCompactActions } from '../lib/composerActionsLayout.js';
-import { ChatModelControl } from './ChatModelControl.js';
+import { useEffect, useRef, useState } from 'react';
 import {
-  Mic,
   ListPlus,
   Send,
   Square,
@@ -18,53 +12,31 @@ import {
   Plus,
   SquareSlash,
 } from 'lucide-react';
-import { EffortControl } from './EffortControl.js';
-import { CloseIcon } from './icons.js';
-import { joinThread, splitThread } from '../lib/composerQuotes.js';
-import { useDraftText } from './composer/useDraftText.js';
-import { useDictation } from './composer/useDictation.js';
-import {
-  useSendPipeline,
-  type SendOptions,
-  type SubmitOptions,
-} from './composer/useSendPipeline.js';
-import { useComposerAttachments } from './composer/useComposerAttachments.js';
-import { AttachmentChips } from './composer/AttachmentChips.js';
-import { useMicMenu } from './composer/MicMenu.js';
-import { focusIsClaimed } from '../lib/focusClaim.js';
-import { CallControls } from './composer/CallControls.js';
-import { PermissionControl } from './composer/PermissionControl.js';
-import { SkillMenu } from './composer/SkillMenu.js';
-import { JobMenu, useJobMenu } from './composer/JobMenu.js';
-import { ChipMirror } from './composer/ChipMirror.js';
-import { useSkillMenu } from './composer/useSkillMenu.js';
 import { backendIdForModel, accountServesModel, sendLabel, stopOffered } from '@patch/wire';
+import { useCompactActions } from '../lib/composerActionsLayout.js';
+import { startDictationMode } from '../lib/dictationMode.js';
+import { startDictationPreview } from '../lib/dictationPreview.js';
+import type { OutgoingFile } from '../lib/sendQueue.js';
+import { shortcutTitle } from '../lib/shortcuts.js';
 import { hostOutage } from '../lib/usage.js';
+import type { VoiceRecording, VoiceRecorderDeps } from '../lib/voiceRecorder.js';
+import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { providerConnectedForModel, usePreferencesStore } from '../stores/preferencesStore.js';
 import { CONNECT_PATH, providerNameForModel } from './ClaudeDisconnectedBanner.js';
-import { useUiStore } from '../stores/uiStore.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { useVoiceStore } from '../stores/voiceStore.js';
-import { sendVoiceNote, cancelVoiceNote } from '../lib/voiceController.js';
-import type { VoiceRecording, VoiceRecorderDeps } from '../lib/voiceRecorder.js';
-import { startDictationPreview } from '../lib/dictationPreview.js';
-import { startDictationMode } from '../lib/dictationMode.js';
-import { LevelBar } from './LevelBar.js';
-import type { OutgoingFile } from '../lib/sendQueue.js';
+import { ChatModelControl } from './ChatModelControl.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
-import { chipEndingAt } from '../lib/skillToken.js';
-import { isSubmitChord } from '../lib/submitChord.js';
-import { shortcutLabel, shortcutTitle } from '../lib/shortcuts.js';
-import { chordGlyphs } from '../lib/dictateChord.js';
-
-const ICON_SIZE = 18;
-
-/** Must match the CSS `max-height: 25vh` on `.composer-input`. */
-const MAX_INPUT_HEIGHT_FRACTION = 0.25;
-const maxInputHeight = (): number => Math.round(window.innerHeight * MAX_INPUT_HEIGHT_FRACTION);
-
-type SubmitFn = (text: string, flags?: SubmitOptions) => boolean;
+import { ContextRing } from './ContextRing.js';
+import { DateTimeField } from './DateTimeField.js';
+import { EffortControl } from './EffortControl.js';
+import { AttachmentChips } from './composer/AttachmentChips.js';
+import { CallControls } from './composer/CallControls.js';
+import { ComposerInput, DictationStatus, ICON_SIZE } from './composer/ComposerInput.js';
+import { JobMenu } from './composer/JobMenu.js';
+import { PermissionControl } from './composer/PermissionControl.js';
+import { SkillMenu } from './composer/SkillMenu.js';
+import { useComposerInput, type SubmitFn } from './composer/useComposerInput.js';
+import { useSendPipeline, type SendOptions } from './composer/useSendPipeline.js';
 
 export interface ComposerProps {
   chatId: string;
@@ -95,14 +67,6 @@ export interface ComposerProps {
   checking?: boolean;
   checkingHookNames?: string[];
   placeholder?: string;
-  /** Edits a sent message's text: no attachments, call, model or drafts; Cancel/Save replace Send. */
-  edit?: {
-    initialText: string;
-    onChange?(text: string): void;
-    onSave(text: string): void;
-    onCancel(): void;
-    allowEmpty?: boolean;
-  };
   /** The main composer re-sending an earlier turn: `text` fills the box (bump `n` to refill); sending forks from it. */
   editingTurn?: { text: string; n: number; onCancel(): void };
 }
@@ -127,21 +91,17 @@ export function Composer({
   onStop,
   checking = false,
   checkingHookNames,
-  placeholder: placeholderText = 'Type a message',
-  edit,
+  placeholder = 'Type a message',
   editingTurn,
 }: ComposerProps): JSX.Element {
-  const connection = usePresenceStore((s) => s.connection);
+  const offline = usePresenceStore((s) => s.connection) !== 'connected';
   const hostOnline = usePresenceStore((s) => s.hostOnline);
-  const offline = connection !== 'connected';
   const storedModel = useChatStore((s) => s.chats[chatId]?.model);
   const storedStatus = useChatStore((s) => s.chats[chatId]?.chatStatus);
   const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? pickedHostId ?? null);
   const folder = useChatStore((s) => s.chats[chatId]?.folder ?? pickedFolder ?? '');
   const running = stopOffered(storedStatus);
   const navigate = useNavigate();
-  const onOpenDictationSettings = (): void => void navigate('/settings/dictation');
-  const onOpenVoiceSettings = (): void => void navigate('/settings/voice');
   const accountModel = selectedModel ?? storedModel;
   const claudeDisconnected =
     usePreferencesStore((s) => providerConnectedForModel(s.shared, accountModel)) === false;
@@ -166,125 +126,36 @@ export function Composer({
     return () => window.clearTimeout(id);
   }, [outageResetsAt]);
   const sendBlocked = (offline && isNewChat) || claudeDisconnected;
-  const inputRef = useRef<HTMLTextAreaElement>(null);
-  // spec/14 § Composer — quotes: the `> ` blocks of the draft, and the replies
-  // typed under them, are drawn above the textarea inside the input; the
-  // textarea (with its caret, `/` menu and chips) works on the last reply, the
-  // `body`, only.
-  const draftText = useDraftText({ chatId, newChatDraftId, inputRef, edit, editingTurn });
-  const { value, setValue, valueRef, thread, body, setBody, setThread } = draftText;
-  const [cursorPos, setCursorPos] = useState(0);
-  const cursorPosRef = useRef<number | null>(null);
-  const pendingCursorRef = useRef<number | null>(null);
-  const formRef = useRef<HTMLFormElement>(null);
+
   const submitRef = useRef<SubmitFn | null>(null);
-  const dictation = useDictation({
+  const input = useComposerInput({
     chatId,
     newChatDraftId,
     hostId,
-    isEdit: !!edit,
-    voiceDisabled,
-    resolveChatId,
-    seams: { recorderFactory, transcribeClip, previewFactory, dictationModeFactory },
-    formRef,
-    inputRef,
-    valueRef,
-    setValue,
-    cursorPosRef,
-    pendingCursorRef,
-    submit: (text, dictated = false) => submitRef.current!(text, { dictated }),
-  });
-  const { micState, livePartial, noteActive, dictationNeedsSetup } = dictation;
-  cursorPosRef.current = livePartial === '' ? null : cursorPos;
-  const shownBody = livePartial === '' ? body : insertDictation(body, cursorPos, livePartial).text;
-  const heldCaretRef = useRef(false);
-  const actionsRef = useRef<HTMLDivElement>(null);
-  const compactActions = useCompactActions(actionsRef);
-  function syncCursor(el: HTMLTextAreaElement): void {
-    const at = el.selectionStart ?? 0;
-    if (livePartial === '') {
-      setCursorPos(at);
-      return;
-    }
-    // Live words are drawn in the box: a caret past them is mapped back to
-    // draft coordinates, and one inside them is the point they start at.
-    const width = shownBody.length - body.length;
-    setCursorPos(at >= cursorPos + width ? at - width : Math.min(at, cursorPos));
-  }
-  // A completion/backspace-chip-removal computes the new caret position
-  // itself, but can only apply it once the DOM textarea actually holds the
-  // new value — set here and consumed by the layout effect below, right
-  // after `value` commits.
-  // The textarea is driven from `body` by hand rather than via React's `value`
-  // prop: a controlled textarea has React rewrite `defaultValue` (a childList
-  // mutation) after every keystroke, which makes Chromium end the undo group,
-  // so ⌘Z stepped back one character at a time. Only assign when the DOM
-  // differs, so typing never touches the value and the undo stack survives.
-  useLayoutEffect(() => {
-    const el = inputRef.current;
-    if (el && el.value !== shownBody) {
-      // Assigning `value` throws the caret to the end. While dictation words
-      // are being drawn in (and on the render that removes them) the caret
-      // stays where the words go.
-      const held = livePartial !== '' || heldCaretRef.current;
-      const start = el.selectionStart;
-      const end = el.selectionEnd;
-      el.value = shownBody;
-      if (livePartial !== '') {
-        // The live words sit at the draft caret; the caret stays just before them.
-        const at = Math.min(cursorPos, shownBody.length);
-        el.setSelectionRange(at, at);
-      } else if (held)
-        el.setSelectionRange(Math.min(start, shownBody.length), Math.min(end, shownBody.length));
-    }
-    heldCaretRef.current = livePartial !== '';
-  }, [shownBody]);
-  useLayoutEffect(() => {
-    const pos = pendingCursorRef.current;
-    if (pos === null) return;
-    pendingCursorRef.current = null;
-    const el = inputRef.current;
-    el?.setSelectionRange(pos, pos);
-    // Keep the caret in view: a caret at the very end is the common case for
-    // long dictation, and the browser does not always scroll to it.
-    if (el && pos >= el.value.length) el.scrollTop = el.scrollHeight;
-    setCursorPos(pos);
-  }, [value]);
-
-  // The dictation preview and chip mirror paint the text over a transparent
-  // textarea, so they must scroll with it and wrap at the same width: once the
-  // textarea scrolls past its cap it gains a scrollbar (narrower text column),
-  // and the mirrors, which never scroll, would clip the text and wrap it
-  // differently from the caret.
-  function syncMirrors(el: HTMLTextAreaElement): void {
-    const wrap = el.parentElement;
-    if (!wrap) return;
-    const bar = el.offsetWidth - el.clientWidth - 2; // 2 = left+right border
-    const pad = parseFloat(getComputedStyle(el).paddingRight) || 0;
-    wrap
-      .querySelectorAll<HTMLElement>('.composer-live-preview, .composer-chip-mirror')
-      .forEach((m) => {
-        m.style.paddingRight = `${pad + Math.max(0, bar)}px`;
-        m.scrollTop = el.scrollTop;
-      });
-  }
-
-  const dictateChord = useUiStore((s) => s.dictateChord);
-  const att = useComposerAttachments({
-    chatId,
-    newChatDraftId,
-    isNewChat: resolveChatId !== undefined,
+    folder,
+    accountModel,
     selectedModel,
-    isEdit: !!edit,
+    edit: undefined,
+    editingTurn,
+    voiceDisabled,
+    offline,
+    running,
+    autoFocus,
+    resolveChatId,
+    submitRef,
+    recorderFactory,
+    transcribeClip,
+    previewFactory,
+    dictationModeFactory,
   });
-  const attachments = att.all;
+  const { value, att, dictation, skills, jobs, formRef, inputRef, micMenu } = input;
+  const { micState } = dictation;
   const send = useSendPipeline({
     chatId,
     att,
     value,
-    setValue,
+    setValue: input.setValue,
     onSend,
-    edit,
     resolveChatId,
     sendBlocked,
     running,
@@ -294,127 +165,19 @@ export function Composer({
   });
   submitRef.current = send.submit;
 
-  // Menu picks write back into the draft and park the caret; `/` and `#` menus share it.
-  function applyBody(text: string, cursor: number): void {
-    setBody(text);
-    pendingCursorRef.current = cursor;
-    inputRef.current?.focus();
-  }
-  const skills = useSkillMenu({
-    body,
-    cursorPos,
-    folder: folder ?? '',
-    hostId,
-    model: accountModel,
-    formRef,
-    applyBody,
-  });
-  const jobs = useJobMenu({ body, cursorPos, formRef, applyBody });
-  const { chipTokens, knownChipNames } = skills;
-
-  const composerRestore = useVoiceStore((s) => s.composerRestore);
-  useEffect(() => {
-    if (composerRestore === null || composerRestore.chatId !== chatId) return;
-    const owed = composerRestore.text;
-    useVoiceStore.getState().clearComposerRestore();
-    setValue((cur) => {
-      const { thread: t, body: b } = splitThread(cur);
-      return joinThread(t, b.trim().length > 0 ? `${owed.trimEnd()} ${b.trimStart()}` : owed);
-    });
-  }, [composerRestore, chatId]);
-  const showLivePreview = micState !== 'idle' || livePartial !== '';
-  const [dictCap, setDictCap] = useState<number | null>(null);
-  useEffect(() => {
-    if (micState === 'idle') setDictCap(null);
-  }, [micState]);
-  function dragGrip(e: React.PointerEvent<HTMLDivElement>): void {
-    const el = inputRef.current;
-    if (!el) return;
-    e.preventDefault();
-    const startY = e.clientY;
-    const startH = el.offsetHeight;
-    const move = (ev: PointerEvent): void => {
-      const h = startH + (startY - ev.clientY);
-      setDictCap(Math.max(40, Math.min(Math.round(window.innerHeight * 0.6), Math.round(h))));
-    };
-    const up = (): void => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  }
-
-  useLayoutEffect(() => {
-    const el = inputRef.current;
-    if (!el) return;
-    const scrollTop = el.scrollTop;
-    el.style.height = 'auto';
-    const border = el.offsetHeight - el.clientHeight;
-    const mirror = el.parentElement?.querySelector<HTMLElement>(
-      '.composer-live-preview, .composer-chip-mirror',
-    );
-    const contentHeight = Math.max(el.scrollHeight, mirror?.scrollHeight ?? 0) + border;
-    const cap = dictCap ?? maxInputHeight();
-    el.style.height = `${dictCap !== null ? cap : Math.min(contentHeight, cap)}px`;
-    el.style.overflowY = contentHeight > cap ? 'auto' : 'hidden';
-    el.scrollTop = scrollTop;
-    if (livePartial !== '' && cursorPos >= body.length) {
-      el.scrollTop = Math.max(el.scrollHeight, mirror?.scrollHeight ?? 0);
-    }
-    syncMirrors(el);
-  }, [value, shownBody, showLivePreview, livePartial, dictCap]);
-  const showChipMirror = !showLivePreview && chipTokens.length > 0;
-  useLayoutEffect(() => {
-    if (inputRef.current) syncMirrors(inputRef.current);
-  }, [value, showLivePreview, showChipMirror]);
-  const suppressPlaceholder = showLivePreview || noteActive || micState !== 'idle';
-  const hasContent = value.trim().length > 0 || attachments.length > 0 || micState !== 'idle';
-  const showStop = !edit && (running || (send.pendingSend && !checking)) && !!onStop && !hasContent;
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const compactActions = useCompactActions(actionsRef);
+  const hasContent = value.trim().length > 0 || att.all.length > 0 || micState !== 'idle';
+  const showStop = (running || (send.pendingSend && !checking)) && !!onStop && !hasContent;
   const sendEndsLabel = sendLabel(storedStatus, hasContent);
 
-  // Deterministic auto-focus (spec/14 § Composer — opening a chat puts the
-  // cursor in the composer; § New chat). The bare `autoFocus` attribute is
-  // unreliable when the composer mounts before the WS hydrates the chat roster
-  // — focus via effect once, on mount.
-  // An editor was opened by a click, for the purpose of typing: it takes the
-  // cursor unconditionally, caret at the end of the text.
-  useEffect(() => {
-    if (!edit) return;
-    const el = inputRef.current;
-    if (!el) return;
-    el.focus();
-    el.setSelectionRange(el.value.length, el.value.length);
-  }, []);
-  const autoFocusedRef = useRef(false);
-  useEffect(() => {
-    if (!autoFocus || offline) return;
-    if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches)
-      return;
-    if (autoFocusedRef.current) return;
-    if (focusIsClaimed()) return;
-    inputRef.current?.focus();
-    autoFocusedRef.current = true;
-  }, [autoFocus, offline]);
-
-  const wasRunningRef = useRef(running);
-  useEffect(() => {
-    if (wasRunningRef.current && !running && !offline && !focusIsClaimed()) {
-      inputRef.current?.focus();
-    }
-    wasRunningRef.current = running;
-  }, [running, offline]);
-
   const sendMenu = useContextMenu();
-  const micMenu = useMicMenu({
-    keepDictating: dictation.keepDictating,
-    openSettings: onOpenDictationSettings,
-  });
   const addMenu = useContextMenu();
   // Opens the skill list without needing to know to type `/`: puts a `/` at
   // the caret (after a space if it would otherwise glue onto a word) and the
   // existing autocomplete takes over from there.
   function startSkill(): void {
+    const { body, cursorPos, setBody, pendingCursorRef } = input;
     const at = Math.min(cursorPos, body.length);
     const glue = at > 0 && !/\s/.test(body.charAt(at - 1)) ? ' ' : '';
     setBody(`${body.slice(0, at)}${glue}/${body.slice(at)}`);
@@ -423,12 +186,7 @@ export function Composer({
     inputRef.current?.focus();
   }
   const addMenuItems: ContextMenuItem[] = [
-    {
-      id: 'skill',
-      label: 'Skill',
-      icon: <SquareSlash size={14} aria-hidden />,
-      run: startSkill,
-    },
+    { id: 'skill', label: 'Skill', icon: <SquareSlash size={14} aria-hidden />, run: startSkill },
     {
       id: 'attach',
       label: 'File or image',
@@ -443,7 +201,7 @@ export function Composer({
     },
   ];
   const sendMenuItems: ContextMenuItem[] = [
-    ...(onScheduleSend && attachments.length === 0
+    ...(onScheduleSend && att.all.length === 0
       ? [
           {
             id: 'scheduled-send',
@@ -457,19 +215,15 @@ export function Composer({
       id: 'send-interrupt',
       label: 'Send, interrupt immediately',
       icon: <Zap size={ICON_SIZE} aria-hidden />,
-      run: () => {
-        send.submit(value, { interrupt: true });
-      },
+      run: () => void send.submit(value, { interrupt: true }),
     },
     {
       id: 'send-after-finished',
       label: 'Send, wait until agent finished',
       icon: <Send size={ICON_SIZE} aria-hidden />,
-      run: () => {
-        send.submit(value, { afterTurn: true });
-      },
+      run: () => void send.submit(value, { afterTurn: true }),
     },
-    ...(onAddToTodo && chatId !== 'new' && micState === 'idle'
+    ...(onAddToTodo && !isNewChat && micState === 'idle'
       ? [
           {
             id: 'add-to-todo',
@@ -482,18 +236,23 @@ export function Composer({
   ];
 
   function handleSubmit(interrupt = false): void {
-    if (micState !== 'idle') {
-      dictation.requestSend();
-      return;
-    }
-    send.submit(value, { interrupt });
+    if (micState !== 'idle') dictation.requestSend();
+    else send.submit(value, { interrupt });
+  }
+
+  // Esc, once the menus and dictation have declined it: leave an earlier-turn edit, else stop the turn.
+  function onEscape(): boolean {
+    if (editingTurn) editingTurn.onCancel();
+    else if (running && onStop) onStop();
+    else return false;
+    return true;
   }
 
   return (
     <form
       ref={formRef}
-      className={`composer${att.dragActive ? ' composer-drag-active' : ''}${edit ? ' composer-editing' : ''}${editingTurn ? ' composer-editing-turn' : ''}`}
-      data-testid={edit ? 'msg-editor' : 'composer'}
+      className={`composer${att.dragActive ? ' composer-drag-active' : ''}${editingTurn ? ' composer-editing-turn' : ''}`}
+      data-testid="composer"
       data-chat-id={chatId}
       onSubmit={(e) => {
         e.preventDefault();
@@ -514,7 +273,7 @@ export function Composer({
           </button>
         </div>
       ) : null}
-      {claudeDisconnected && !edit && !isNewChat ? (
+      {claudeDisconnected && !isNewChat ? (
         <div className="composer-signed-out" data-testid="composer-signed-out" role="status">
           <span>Sign in to {providerNameForModel(accountModel)} to send messages.</span>
           <Link to={CONNECT_PATH}>Sign in</Link>
@@ -534,324 +293,57 @@ export function Composer({
       ) : null}
       {jobs.menu ? <JobMenu menu={jobs.menu} /> : null}
       <AttachmentChips att={att} />
-      {micState === 'recording' || dictation.modeOn ? <LevelBar level={dictation.level} /> : null}
-      {dictation.modeOn ? (
-        <div
-          className="dictation-status"
-          data-testid="dictation-mode-status"
-          data-state={dictation.modePending > 0 ? 'transcribing' : 'recording'}
-          role="status"
-        >
-          {dictation.modePending > 0 ? 'Dictating… sending' : 'Dictating…'}
-        </div>
-      ) : null}
+      <DictationStatus dictation={dictation} />
       <div className="composer-row">
-        <div
-          className={thread.length > 0 ? 'composer-field has-thread' : 'composer-field'}
-          data-testid={thread.length > 0 ? 'composer-quotes' : undefined}
-        >
-          {thread.map((item, i) =>
-            item.kind === 'quote' ? (
-              <div key={i} className="composer-quote" data-testid="composer-quote">
-                <span className="composer-quote-text">{item.text}</span>
-                <button
-                  type="button"
-                  className="composer-quote-remove"
-                  data-testid="composer-quote-remove"
-                  aria-label="remove quote"
-                  title="Remove quote"
-                  onClick={() => {
-                    setThread(
-                      thread.filter(
-                        (_, j) => j !== i && !(j === i + 1 && thread[j]?.kind === 'reply'),
-                      ),
-                    );
-                  }}
-                >
-                  <CloseIcon size={14} />
-                </button>
-              </div>
-            ) : (
-              <textarea
-                key={i}
-                className="composer-reply"
-                data-testid="composer-reply"
-                aria-label="Reply to quote"
-                rows={1}
-                value={item.text}
-                onChange={(e) =>
-                  setThread(
-                    thread.map((t, j) => (j === i ? { kind: 'reply', text: e.target.value } : t)),
-                  )
-                }
-              />
-            ),
-          )}
-          {micState === 'recording' ? (
-            <div
-              className="composer-dict-grip"
-              data-testid="composer-dict-grip"
-              role="separator"
-              aria-label="Resize dictation box"
-              onPointerDown={dragGrip}
-            />
-          ) : null}
-          <div className={`composer-input-wrap${edit ? '' : ' has-add'}`}>
-            {showChipMirror ? (
-              <ChipMirror
-                body={body}
-                chips={chipTokens}
-                providerCommands={skills.providerCommands}
-                skillData={skills.skillData}
-              />
-            ) : null}
-            <textarea
-              ref={inputRef}
-              className="composer-input"
-              readOnly={micState === 'transcribing'}
-              data-chips={showChipMirror ? 'true' : undefined}
-              data-testid={edit ? 'msg-edit-input' : 'composer-input'}
-              placeholder={
-                suppressPlaceholder ? undefined : offline ? 'Reconnecting…' : placeholderText
-              }
-              onChange={(e) => {
-                if (livePartial !== '') {
-                  // Editing while dictating: the edit lands in the draft and
-                  // the live words follow the caret.
-                  const edit = editAroundDictation(
-                    body,
-                    cursorPos,
-                    livePartial,
-                    e.target.value,
-                    e.target.selectionStart ?? e.target.value.length,
-                  );
-                  if (edit === null) {
-                    e.target.value = shownBody;
-                    return;
-                  }
-                  setBody(edit.text);
-                  setCursorPos(edit.caret);
-                  skills.reopen();
-                  jobs.reopen();
-                  return;
-                }
-                setBody(e.target.value);
-                skills.reopen();
-                jobs.reopen();
-                syncCursor(e.target);
-              }}
-              onClick={(e) => syncCursor(e.currentTarget)}
-              onKeyUp={(e) => syncCursor(e.currentTarget)}
-              onSelect={(e) => syncCursor(e.currentTarget)}
-              onPaste={att.onPaste}
-              onScroll={(e) => syncMirrors(e.currentTarget)}
-              onFocus={draftText.onFocus}
-              onBlur={draftText.onBlur}
-              onKeyDown={(e) => {
-                if (noteActive && (e.key === 'Escape' || e.key === 'Enter')) {
-                  if (e.key === 'Enter' && (e.shiftKey || e.nativeEvent.isComposing)) return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (e.key === 'Escape') cancelVoiceNote();
-                  else sendVoiceNote();
-                  return;
-                }
-                // spec/14 § Skill autocomplete — Backspace right after a chip
-                // removes the whole `/<skill> ` in one press rather than eating
-                // it one character at a time. Only for a collapsed caret (a real
-                // selection deletes normally, as Backspace always has).
-                if (e.key === 'Backspace') {
-                  const el = e.currentTarget;
-                  if (el.selectionStart !== null && el.selectionStart === el.selectionEnd) {
-                    const chip = chipEndingAt(body, el.selectionStart, knownChipNames);
-                    if (chip) {
-                      e.preventDefault();
-                      setBody(body.slice(0, chip.start) + body.slice(el.selectionStart));
-                      pendingCursorRef.current = chip.start;
-                      return;
-                    }
-                  }
-                }
-                const menu = jobs.menu ?? skills.menu;
-                if (menu) {
-                  if (menu.size > 0) {
-                    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                      e.preventDefault();
-                      menu.move(e.key === 'ArrowDown' ? 1 : -1);
-                      return;
-                    }
-                    if ((e.key === 'Enter' || e.key === 'Tab') && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      menu.pick();
-                      return;
-                    }
-                  }
-                  if (e.key === 'Escape') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    menu.dismiss();
-                    return;
-                  }
-                }
-                if (e.key === 'Escape' && dictation.escape()) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  return;
-                }
-                if (e.key === 'Escape' && editingTurn) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  editingTurn.onCancel();
-                  return;
-                }
-                if (e.key === 'Escape' && edit) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  edit.onCancel();
-                  return;
-                }
-                if (e.key === 'Escape' && running && onStop) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onStop();
-                  return;
-                }
-                // Chat convention: Enter sends, Shift+Enter inserts a newline. IME
-                // composition (e.g. for CJK input) must not be hijacked — Enter there
-                // commits the candidate.
-                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
-                if (e.shiftKey && !(e.metaKey || e.ctrlKey)) return; // newline
-                if (edit && !isSubmitChord(e)) return;
-                e.preventDefault();
-                handleSubmit(e.shiftKey);
-              }}
-              disabled={claudeDisconnected && !isNewChat}
-              rows={1}
-            />
+        <ComposerInput
+          input={input}
+          inputTestId="composer-input"
+          placeholder={offline ? 'Reconnecting…' : placeholder}
+          disabled={claudeDisconnected && !isNewChat}
+          requireChord={false}
+          onSubmit={handleSubmit}
+          onEscape={onEscape}
+          addButton={
             <button
               type="button"
-              className={`voice-note-btn ${noteActive || micState !== 'idle' || dictation.modeOn ? 'active' : ''}${micState === 'transcribing' ? ' busy' : ''}`}
-              data-testid="voice-note-btn"
-              aria-label="dictate into message"
-              aria-pressed={noteActive || micState !== 'idle' || dictation.modeOn}
-              title={
-                !offline && !hostOnline
-                  ? 'Voice unavailable while the host is offline (audio can’t be queued)'
-                  : dictationNeedsSetup
-                    ? 'Set up dictation'
-                    : micState === 'transcribing'
-                      ? 'Transcribing…'
-                      : shortcutTitle('Dictate', chordGlyphs(dictateChord))
+              className="composer-add-btn"
+              data-testid="composer-add-btn"
+              aria-label="add to message"
+              aria-haspopup="menu"
+              title="Add"
+              onClick={(e) =>
+                addMenu.openAbove(
+                  e.currentTarget,
+                  e.currentTarget.closest('.composer-input-wrap') ?? e.currentTarget,
+                )
               }
-              // Only the primary button dictates: a right-click opens the mic
-              // menu (onContextMenu), and its own mousedown must not also start
-              // a hold-to-talk recording.
-              onMouseDown={(e) => {
-                if (e.button === 0) dictation.onMicDown(e.timeStamp);
-              }}
-              onMouseUp={(e) => {
-                if (e.button === 0) dictation.onMicUp(e.timeStamp);
-              }}
-              onContextMenu={(e) => {
-                if (
-                  voiceDisabled ||
-                  dictationNeedsSetup ||
-                  noteActive ||
-                  micState !== 'idle' ||
-                  dictation.modeOn
-                ) {
-                  e.preventDefault();
-                  return;
-                }
-                micMenu.openAt(e);
-              }}
-              onMouseLeave={(e) => {
-                if (dictation.holding()) dictation.onMicUp(e.timeStamp);
-              }}
-              disabled={voiceDisabled || micState === 'transcribing'}
+              disabled={att.blocked}
             >
-              <Mic size={ICON_SIZE} aria-hidden />
+              <Plus size={ICON_SIZE} aria-hidden />
             </button>
-            {micState === 'recording' ? (
-              <button
-                type="button"
-                className="composer-dict-cancel"
-                data-testid="composer-dict-cancel"
-                aria-label="Cancel dictation"
-                title="Cancel dictation"
-                onClick={dictation.cancel}
-              >
-                <CloseIcon size={ICON_SIZE} />
-              </button>
-            ) : null}
-            {edit ? null : (
-              <button
-                type="button"
-                className="composer-add-btn"
-                data-testid="composer-add-btn"
-                aria-label="add to message"
-                aria-haspopup="menu"
-                title="Add"
-                onClick={(e) =>
-                  addMenu.openAbove(
-                    e.currentTarget,
-                    e.currentTarget.closest('.composer-input-wrap') ?? e.currentTarget,
-                  )
-                }
-                disabled={att.blocked}
-              >
-                <Plus size={ICON_SIZE} aria-hidden />
-              </button>
-            )}
-          </div>
-        </div>
+          }
+        />
         <div
           ref={actionsRef}
           className={compactActions ? 'composer-actions is-compact' : 'composer-actions'}
         >
-          {edit ? null : (
-            <CallControls
-              chatId={chatId}
-              iconSize={ICON_SIZE}
-              voiceDisabled={voiceDisabled}
-              resolveChatId={resolveChatId}
-              onStartCall={onStartCall}
-              onStartMeeting={onStartMeeting}
-              onOpenVoiceSettings={onOpenVoiceSettings}
-            />
-          )}
-          {edit ? null : (
-            <div className="composer-settings">
-              {chatId === 'new' ? null : <PermissionControl chatId={chatId} iconSize={ICON_SIZE} />}
-              {micState === 'idle' ? <ChatModelControl chatId={chatId} /> : null}
-              <EffortControl chatId={chatId} />
-            </div>
-          )}
+          <CallControls
+            chatId={chatId}
+            iconSize={ICON_SIZE}
+            voiceDisabled={voiceDisabled}
+            resolveChatId={resolveChatId}
+            onStartCall={onStartCall}
+            onStartMeeting={onStartMeeting}
+            onOpenVoiceSettings={() => void navigate('/settings/voice')}
+          />
+          <div className="composer-settings">
+            {isNewChat ? null : <PermissionControl chatId={chatId} iconSize={ICON_SIZE} />}
+            {micState === 'idle' ? <ChatModelControl chatId={chatId} /> : null}
+            <EffortControl chatId={chatId} />
+          </div>
           <div className="composer-actions-end">
-            {edit ? null : <ContextRing chatId={chatId} />}
-            {edit ? (
-              <>
-                <button
-                  type="button"
-                  className="msg-edit-cancel"
-                  data-testid="msg-edit-cancel"
-                  onClick={edit.onCancel}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="msg-edit-save"
-                  data-testid="msg-edit-save"
-                  disabled={!edit.allowEmpty && !hasContent}
-                >
-                  Save
-                  <span className="btn-chord" data-testid="msg-edit-save-chord" aria-hidden="true">
-                    {shortcutLabel('⌘↵')}
-                  </span>
-                </button>
-              </>
-            ) : showStop ? (
+            <ContextRing chatId={chatId} />
+            {showStop ? (
               <button
                 type="button"
                 className="stop-btn"

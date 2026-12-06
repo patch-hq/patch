@@ -22,7 +22,6 @@ interface Options {
   setValue(update: string | ((cur: string) => string)): void;
   /** Resolve `false` to say the send failed: the text and files come back. */
   onSend(message: string, opts: SendOptions): void | boolean | Promise<void | boolean>;
-  edit: { onSave(text: string): void; allowEmpty?: boolean } | undefined;
   /** Creates the real chat when this composer is a new chat's; null aborts. */
   resolveChatId: (() => Promise<string | null>) | undefined;
   sendBlocked: boolean;
@@ -40,7 +39,6 @@ export function useSendPipeline({
   value,
   setValue,
   onSend,
-  edit,
   resolveChatId,
   sendBlocked,
   running,
@@ -117,12 +115,6 @@ export function useSendPipeline({
   /** False when nothing was sent. */
   function submit(text: string, flags: SubmitOptions = {}): boolean {
     if (att.resolving) return false;
-    if (edit) {
-      const edited = text.trim();
-      if (!edited && !edit.allowEmpty) return false;
-      edit.onSave(edited);
-      return true;
-    }
     if (sendBlocked || inFlight.current) return false;
     const trimmed = text.trim();
     const pending = att.all;

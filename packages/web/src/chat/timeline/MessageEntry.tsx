@@ -6,7 +6,7 @@ import { quoteSelectionIntoComposer } from '../../lib/quoteSelection.js';
 import { WAITING_BUBBLE_TEXT } from '@patch/wire';
 import { useChatStore } from '../../stores/chatStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
-import { Composer } from '../../components/Composer.js';
+import { MessageEditor } from '../../components/composer/MessageEditor.js';
 import { discardUpload, retryUpload } from '../../lib/sendQueue.js';
 import { MeetingEditChips } from '../../components/MeetingPanel.js';
 import type { ChatEventEntry } from '../../stores/chatStore.js';
@@ -248,18 +248,13 @@ export function MessageEntry({
       {/* No text bubble when there is no text. */}
       {/* Editing a turn opens it in place. */}
       {draft !== null ? (
-        <Composer
+        <MessageEditor
           chatId={chatId}
-          onSend={() => {
-            throw new Error('an edit composer does not send');
-          }}
-          edit={{
-            initialText: draft,
-            onChange: setDraft,
-            onSave: saveEdit,
-            onCancel: () => setDraft(null),
-            allowEmpty: isQueuedEdit,
-          }}
+          initialText={draft}
+          onChange={setDraft}
+          onSave={saveEdit}
+          onCancel={() => setDraft(null)}
+          allowEmpty={isQueuedEdit}
         />
       ) : text.length > 0 || entry.streaming || unspoken !== undefined ? (
         <>

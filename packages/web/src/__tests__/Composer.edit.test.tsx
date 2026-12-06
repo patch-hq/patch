@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
-import { Composer } from '../components/Composer.js';
+import { MessageEditor } from '../components/composer/MessageEditor.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportAccount } from './presenceHelpers.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
@@ -60,20 +60,18 @@ describe('Composer — edit mode', () => {
     seedChat('/proj');
     const onSave = vi.fn();
     const onCancel = vi.fn();
-    const onSend = vi.fn();
     render(
-      <Composer
+      <MessageEditor
         chatId="c1"
-        hostId="d1"
-        folder="/proj"
-        onSend={onSend}
-        edit={{ initialText: initial, onSave, onCancel, allowEmpty }}
+        initialText={initial}
+        onSave={onSave}
+        onCancel={onCancel}
+        allowEmpty={allowEmpty}
       />,
     );
     return {
       onSave,
       onCancel,
-      onSend,
       input: screen.getByTestId('msg-edit-input') as HTMLTextAreaElement,
     };
   }
@@ -93,14 +91,13 @@ describe('Composer — edit mode', () => {
   });
 
   it('saves the trimmed text on ⌘↵, Ctrl↵ and the Save button, never sending', () => {
-    const { input, onSave, onSend } = renderEditor();
+    const { input, onSave } = renderEditor();
     fireEvent.change(input, { target: { value: '  reworded  ' } });
     fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
     fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
     fireEvent.click(screen.getByTestId('msg-edit-save'));
     expect(onSave).toHaveBeenCalledTimes(3);
     expect(onSave).toHaveBeenLastCalledWith('reworded');
-    expect(onSend).not.toHaveBeenCalled();
   });
 
   it('keeps bare Enter and Shift+Enter as newlines', () => {
