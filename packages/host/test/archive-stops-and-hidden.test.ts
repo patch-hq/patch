@@ -98,11 +98,11 @@ describe('archiving stops everything the chat has in motion', () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
     daemon.scheduleWake(chatId, { in: '1h', message: 'check again' });
-    expect(daemon.peekWake(chatId)).not.toBeNull();
+    expect(daemon.wake.peek(chatId)).not.toBeNull();
 
     await daemon.lifecycle.setArchived(chatId, true);
 
-    expect(daemon.peekWake(chatId)).toBeNull();
+    expect(daemon.wake.peek(chatId)).toBeNull();
   });
 
   it('stops every running watch without delivering a completion into the chat', async () => {

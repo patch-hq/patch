@@ -64,10 +64,10 @@ describe('ChatEvents seqs', () => {
   it('allocErrorSeq is monotonic for a known chat and out of band for an unknown one', async () => {
     const { daemon, folder } = makeHost();
     const chatId = await daemon.spawnChat({ folder });
-    const a = daemon.allocErrorSeq(chatId);
-    const b = daemon.allocErrorSeq(chatId);
+    const a = daemon.events.allocErrorSeq(chatId);
+    const b = daemon.events.allocErrorSeq(chatId);
     expect(b).toBe(a + 1);
-    expect(daemon.allocErrorSeq('nobody')).toBe(-1);
+    expect(daemon.events.allocErrorSeq('nobody')).toBe(-1);
     daemon.shutdown();
   });
 });

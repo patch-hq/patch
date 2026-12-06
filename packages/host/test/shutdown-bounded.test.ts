@@ -62,7 +62,7 @@ describe('flushHistory writes only the chats that moved', () => {
     const second = make(counting);
     second.startup.hydrate();
     expect(second.chatState.size()).toBe(40);
-    second.flushHistory();
+    second.events.flush();
     expect(updates).toEqual([]);
     second.shutdown();
 
@@ -71,10 +71,10 @@ describe('flushHistory writes only the chats that moved', () => {
     third.startup.hydrate();
     third.chatState.get(ids[7]!)!.nextSeq += 1;
     third.chatState.get(ids[7]!)!.lastUpdated += 1;
-    third.flushHistory();
+    third.events.flush();
     expect(updates).toEqual([ids[7]]);
     // ...and once, not again at the next flush.
-    third.flushHistory();
+    third.events.flush();
     expect(updates).toEqual([ids[7]]);
     third.shutdown();
   });

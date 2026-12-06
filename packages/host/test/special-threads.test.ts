@@ -80,7 +80,7 @@ async function startHost(opts: { home?: string; cwd?: string } = {}): Promise<St
     logger: silent,
     now: () => Date.now(),
   });
-  daemon.hydrate?.();
+  daemon.startup.hydrate();
   ensureSpecialThreads({
     patchHome: cwd,
     metaStore,

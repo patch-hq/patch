@@ -85,7 +85,9 @@ describe('/internal/spawn account', () => {
       expect(res.statusCode).toBe(200);
       expect(spawned[0]?.preferredAccountId).toBe('acc-2');
       const chatId = res.json().chatId as string;
-      expect(daemon.list().find((c) => c.chatId === chatId)?.preferredAccountId).toBe('acc-2');
+      expect(daemon.chatState.list().find((c) => c.chatId === chatId)?.preferredAccountId).toBe(
+        'acc-2',
+      );
     } finally {
       await app.close();
     }

@@ -77,7 +77,7 @@ async function twoHosts() {
       emit: (e) => link.send(e),
       logger: silent,
     });
-    daemon.hydrate();
+    daemon.startup.hydrate();
     const daemonKey = await mintDaemonKey({ userPrivateKey: kp.privateKey, hostId, label: hostId });
     link = createServerLink({
       url: wsUrl,
@@ -89,7 +89,7 @@ async function twoHosts() {
       backoffSchedule: [20, 20, 20],
       enableTestHooks: true,
       onAuthed: (sender) => {
-        for (const state of daemon.list()) {
+        for (const state of daemon.chatState.list()) {
           sender({ type: 'chat.spawned', hostId, chatId: state.chatId, folder: state.folder });
         }
       },
@@ -132,7 +132,7 @@ async function twoHosts() {
   surface.send({ type: 'chat.spawn_request', hostId: 'remote', folder });
   const chatId = (await spawned).chatId;
   surface.send({ type: 'chat.focus_change', chatId });
-  await waitFor(() => remote.daemon.list().some((c) => c.chatId === chatId));
+  await waitFor(() => remote.daemon.chatState.list().some((c) => c.chatId === chatId));
 
   type Outcome = { approve: boolean; updatedInput?: Record<string, unknown> };
   /** The agent on the remote host asks a question and blocks on it. */

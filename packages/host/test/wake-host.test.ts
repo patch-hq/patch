@@ -82,13 +82,13 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
 
     const { fireAt } = daemon.scheduleWake(chatId, { in: '0', message: 'go to bed' });
     expect(typeof fireAt).toBe('number');
-    expect(daemon.peekWake(chatId)).not.toBeNull();
+    expect(daemon.wake.peek(chatId)).not.toBeNull();
 
     await tick(60);
     // The wake delivered a turn carrying the prefixed message.
     expect(b.prompts).toContain('[wake] go to bed');
     // One-shot: the pending wake cleared after firing.
-    expect(daemon.peekWake(chatId)).toBeNull();
+    expect(daemon.wake.peek(chatId)).toBeNull();
   });
 
   it('refuses a loop with no interval instead of accepting it and dropping it', async () => {
@@ -105,10 +105,10 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
         /'every' must be longer than zero/,
       );
     }
-    expect(daemon.peekWake(chatId)).toBeNull();
+    expect(daemon.wake.peek(chatId)).toBeNull();
     // A real interval still arms.
     daemon.scheduleWake(chatId, { every: '1h', message: 'check' });
-    expect(daemon.peekWake(chatId)).toMatchObject({ every: 3_600_000 });
+    expect(daemon.wake.peek(chatId)).toMatchObject({ every: 3_600_000 });
   });
 
   it('a wake whose message is a /skill reaches the SDK with the command first', async () => {
@@ -129,7 +129,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     await tick();
     daemon.scheduleWake(chatId, { in: '1h', message: 'should not fire' });
     expect(daemon.cancelWake(chatId)).toBe(true);
-    expect(daemon.peekWake(chatId)).toBeNull();
+    expect(daemon.wake.peek(chatId)).toBeNull();
     await tick(40);
     expect(b.prompts).not.toContain('[wake] should not fire');
   });
@@ -212,7 +212,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     );
     expect(queued, 'wake must not stack in the queue').toBeUndefined();
     expect(b.prompts).not.toContain('[wake] nag: go to bed');
-    expect(daemon.peekWake(chatId)?.waiting).toBe(true);
+    expect(daemon.wake.peek(chatId)?.waiting).toBe(true);
 
     // Release the first turn; the held wake is delivered when it ends.
     b.releaseNext(); // release 'busy work'
@@ -259,7 +259,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     expect(prompts).toContain('[wake] nag once');
     expect(prompts).toContain('[wake] nag again');
     // Loop terminated (the agent stopped re-arming) — no pending wake left.
-    expect(daemon.peekWake(chatId)).toBeNull();
+    expect(daemon.wake.peek(chatId)).toBeNull();
   });
 
   it('persists across a restart: a fresh host re-arms then fires the wake', async () => {
@@ -310,8 +310,8 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     const firstCount = b.prompts.filter((p) => p === '[wake] check on the build').length;
     expect(firstCount).toBeGreaterThanOrEqual(1);
     // Still pending (recurring — not cleared like a one-shot).
-    expect(daemon.peekWake(chatId)).not.toBeNull();
-    expect(daemon.peekWake(chatId)?.every).toBe(30);
+    expect(daemon.wake.peek(chatId)).not.toBeNull();
+    expect(daemon.wake.peek(chatId)?.every).toBe(30);
 
     await tick(90);
     const secondCount = b.prompts.filter((p) => p === '[wake] check on the build').length;
@@ -321,7 +321,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     // is that MORE fires land with nothing external re-arming it, not a
     // precise tick count.
     expect(secondCount).toBeGreaterThan(firstCount);
-    expect(daemon.peekWake(chatId)).not.toBeNull();
+    expect(daemon.wake.peek(chatId)).not.toBeNull();
   });
 
   it('chat.state.pendingWake carries `every` for a loop, absent for a plain one-shot', async () => {
@@ -373,7 +373,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     expect(queued, 'a loop tick must not queue behind the running turn').toBeUndefined();
     expect(b.prompts).not.toContain('[wake] check it');
     // Absorbed into a single `waiting` loop, not several stacked attempts.
-    expect(daemon.peekWake(chatId)).toMatchObject({ waiting: true, every: 300 });
+    expect(daemon.wake.peek(chatId)).toMatchObject({ waiting: true, every: 300 });
 
     // End the running turn.
     b.releaseNext();
@@ -383,7 +383,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     // Not delivered the instant the turn ends either — the fresh interval
     // starts counting from now, it isn't already due.
     expect(b.prompts).not.toContain('[wake] check it');
-    expect(daemon.peekWake(chatId)?.waiting).toBeFalsy();
+    expect(daemon.wake.peek(chatId)?.waiting).toBeFalsy();
 
     // Once the fresh (post-turn) interval elapses, exactly one delivery
     // lands — no catch-up stacking for the tick absorbed while busy.
@@ -429,7 +429,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     expect(b.prompts).toContain('[wake] mid-loop restart');
     // The loop continues after rehydration — a pending wake is still armed,
     // and a SECOND fire lands without anything re-arming it externally.
-    expect(d2.peekWake(chatId)).not.toBeNull();
+    expect(d2.wake.peek(chatId)).not.toBeNull();
     await tick(120);
     expect(b.prompts.filter((p) => p === '[wake] mid-loop restart').length).toBeGreaterThanOrEqual(
       2,

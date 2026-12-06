@@ -235,7 +235,7 @@ maybe(
       );
       const targetChatId = await daemon.spawnChat({ folder: targetFolder, name: 'target' });
 
-      const chatsBefore = daemon.list().length;
+      const chatsBefore = daemon.chatState.list().length;
 
       // The caller chat's CLAUDE.md is the steering: it tells the agent the
       // exact sequence of patch_ tool calls to make. The patch tools are exposed
@@ -285,7 +285,7 @@ maybe(
 
       // patch_spawn side effect: a brand-new chat with a new chatId exists.
       // Filter to the spawn-target folder (realpath-canonicalised by spawnChat).
-      const list = daemon.list();
+      const list = daemon.chatState.list();
       expect(list.length).toBeGreaterThan(chatsBefore);
       const spawned = list.find(
         (c) =>

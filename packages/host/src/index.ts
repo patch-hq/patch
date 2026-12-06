@@ -3415,7 +3415,7 @@ async function startHost(
       sender(buildAccountReport());
       sender(codexAccounts.report());
       sender(acpAccounts.report(selfHostId, ACP_BACKEND_ID));
-      for (const state of daemon.list()) announceChat(state);
+      for (const state of daemon.chatState.list()) announceChat(state);
       // The facts behind every chat's status, whole; a chat left out is at rest.
       sender(daemon.hostFacts.snapshot());
       // spec/04 § Folders: publish the host-owned folder list so every
@@ -3578,9 +3578,8 @@ async function startHost(
             hasChat: (chatId) => daemon.chatState.get(chatId) !== undefined,
             listWatch: (chatId) => daemon.listWatch(chatId),
             stopWatch: (chatId, taskId) => daemon.stopWatch(chatId, taskId),
-            setWatchCheckIn: (chatId, taskId, sec) =>
-              daemon.setWatchTaskCheckIn(chatId, taskId, sec),
-            watchOutput: (chatId, taskId, tail) => daemon.watchOutput(chatId, taskId, tail),
+            setWatchCheckIn: (chatId, taskId, sec) => daemon.watch.setCheckIn(chatId, taskId, sec),
+            watchOutput: (chatId, taskId, tail) => daemon.watch.output(chatId, taskId, tail),
           },
           sender,
           logger,
@@ -3594,9 +3593,8 @@ async function startHost(
             hasChat: (chatId) => daemon.chatState.get(chatId) !== undefined,
             listWatch: (chatId) => daemon.listWatch(chatId),
             stopWatch: (chatId, taskId) => daemon.stopWatch(chatId, taskId),
-            setWatchCheckIn: (chatId, taskId, sec) =>
-              daemon.setWatchTaskCheckIn(chatId, taskId, sec),
-            watchOutput: (chatId, taskId, tail) => daemon.watchOutput(chatId, taskId, tail),
+            setWatchCheckIn: (chatId, taskId, sec) => daemon.watch.setCheckIn(chatId, taskId, sec),
+            watchOutput: (chatId, taskId, tail) => daemon.watch.output(chatId, taskId, tail),
           },
           sender,
           logger,
@@ -3610,9 +3608,8 @@ async function startHost(
             hasChat: (chatId) => daemon.chatState.get(chatId) !== undefined,
             listWatch: (chatId) => daemon.listWatch(chatId),
             stopWatch: (chatId, taskId) => daemon.stopWatch(chatId, taskId),
-            setWatchCheckIn: (chatId, taskId, sec) =>
-              daemon.setWatchTaskCheckIn(chatId, taskId, sec),
-            watchOutput: (chatId, taskId, tail) => daemon.watchOutput(chatId, taskId, tail),
+            setWatchCheckIn: (chatId, taskId, sec) => daemon.watch.setCheckIn(chatId, taskId, sec),
+            watchOutput: (chatId, taskId, tail) => daemon.watch.output(chatId, taskId, tail),
           },
           sender,
           logger,
@@ -3642,9 +3639,8 @@ async function startHost(
             hasChat: (chatId) => daemon.chatState.get(chatId) !== undefined,
             listWatch: (chatId) => daemon.listWatch(chatId),
             stopWatch: (chatId, taskId) => daemon.stopWatch(chatId, taskId),
-            setWatchCheckIn: (chatId, taskId, sec) =>
-              daemon.setWatchTaskCheckIn(chatId, taskId, sec),
-            watchOutput: (chatId, taskId, tail) => daemon.watchOutput(chatId, taskId, tail),
+            setWatchCheckIn: (chatId, taskId, sec) => daemon.watch.setCheckIn(chatId, taskId, sec),
+            watchOutput: (chatId, taskId, tail) => daemon.watch.output(chatId, taskId, tail),
           },
           sender,
           logger,
@@ -6060,7 +6056,7 @@ async function startHost(
         link.dropLink();
         // A timer's clock stops while macOS sleeps, so self-wakes would go off
         // late by the length of the sleep.
-        daemon.wakesAfterSleep();
+        daemon.wake.afterSleep();
       },
     }),
     onDrawnTurnStarted: (chatId, localId) => {
@@ -6106,7 +6102,7 @@ async function startHost(
     logger,
     // A subagent's chats are never on the wire, so not in the server's record.
     listChats: () =>
-      daemon
+      daemon.chatState
         .list()
         .map((c) => c.chatId)
         .filter((id) => !daemon.delegates.isDelegate(id)),
@@ -6331,7 +6327,7 @@ async function startHost(
       // not loaded (spec/02 § Chat loading). A host with none published yet
       // reads every chat's meta once.
       listChats: () => {
-        const loaded = daemon.list().map((c) => ({
+        const loaded = daemon.chatState.list().map((c) => ({
           chatId: c.chatId,
           folder: c.folder,
           lastUpdated: c.lastUpdated,
@@ -6388,7 +6384,7 @@ async function startHost(
     }
   }
 
-  function announceChat(state: ReturnType<typeof daemon.list>[number]): void {
+  function announceChat(state: ReturnType<typeof daemon.chatState.list>[number]): void {
     const parentName =
       state.spawnedByChatId !== undefined
         ? daemon.chatState.get(state.spawnedByChatId)?.name
@@ -7574,7 +7570,7 @@ async function startHost(
     // Only chats that moved are written, so this does not scale with how many
     // chats the host has loaded.
     try {
-      daemon.flushHistory();
+      daemon.events.flush();
     } catch (err) {
       logger.error({ err }, 'patch-daemon: history log flush failed on shutdown');
     }
@@ -9443,7 +9439,7 @@ export async function handleServerEvent(
     // chat is known, so this error is monotonic + persisted and never collides
     // with a real stream event at seq 0. Unknown chats get OUT_OF_BAND_SEQ
     // (-1) — a marker surfaces won't treat as a replayable stream event.
-    const seq = daemon.allocErrorSeq(chatId);
+    const seq = daemon.events.allocErrorSeq(chatId);
     sender({
       type: 'chat.error',
       chatId,

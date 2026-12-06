@@ -133,7 +133,7 @@ async function startStack(): Promise<Stack> {
       emit,
       logger: silent,
     });
-    daemon.hydrate();
+    daemon.startup.hydrate();
     link = createServerLink({
       url: wsUrl,
       daemonKey,
@@ -146,7 +146,7 @@ async function startStack(): Promise<Stack> {
       onAuthed: (sender) => {
         // Mirror index.ts: re-seed the server registry with known chats so
         // chat.state passes the server's spawned-gate after (re)connect.
-        for (const state of daemon.list()) {
+        for (const state of daemon.chatState.list()) {
           sender({
             type: 'chat.spawned',
             hostId: HOST_ID,
@@ -640,7 +640,7 @@ describe('TD3 — offline/reconnect (live mock-backend stack)', () => {
     // `chat.error` never arriving is the assertion; a wait that times out would
     // be the failure, so this settles on state instead.
     await waitFor(() => {
-      const st = restarted.daemon.list().find((c) => c.chatId === chatId);
+      const st = restarted.daemon.chatState.list().find((c) => c.chatId === chatId);
       return st !== undefined && st.activity === 'idle';
     });
     const st = restarted.daemon.chatState.get(chatId)!;

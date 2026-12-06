@@ -102,7 +102,9 @@ it.skipIf(process.env['PATCH_REAL_CODEX'] !== '1')(
         )
         .toBe(true);
       expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
-      expect(daemon.list().find((c) => c.chatId === chatId)?.permissionMode).toBe('default');
+      expect(daemon.chatState.list().find((c) => c.chatId === chatId)?.permissionMode).toBe(
+        'default',
+      );
     } finally {
       await app?.close();
       await accounts.close();

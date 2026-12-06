@@ -224,7 +224,7 @@ describe('the real-SDK suite is wired to the guard', () => {
   it('checks for leaked live chats inside the test body, before the side-effect assertions', () => {
     const body = source.slice(source.indexOf("it('a real chat agent calls"));
     const checkAt = body.indexOf('assertNoLiveChatsCreated(liveChatsBefore!, ownedFolders)');
-    const firstSideEffectAt = body.indexOf('const list = daemon.list()');
+    const firstSideEffectAt = body.indexOf('const list = daemon.chatState.list()');
     expect(checkAt).toBeGreaterThan(-1);
     expect(checkAt).toBeLessThan(firstSideEffectAt);
   });

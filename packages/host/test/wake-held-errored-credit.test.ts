@@ -61,7 +61,7 @@ describe('wake into a chat errored on credit', () => {
     await sleep(80);
 
     expect(runs.n).toBe(before);
-    expect(daemon.peekWake(chatId)).not.toBeNull();
+    expect(daemon.wake.peek(chatId)).not.toBeNull();
     daemon.shutdown();
   });
 });

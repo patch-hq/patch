@@ -356,7 +356,7 @@ describe('G1-15: attach path renders the existing wire stream (real PatchWsClien
     // Restart the host under the same server.
     daemon.shutdown();
     daemon = startHost();
-    daemon.hydrate();
+    daemon.startup.hydrate();
     // A surface redelivering the first turn's input is recognised across the restart.
     client.sendInput({ chatId, message: '[[tool]] first turn', localId: 'H1' });
     client.sendInput({ chatId, message: 'second turn', localId: 'H2' });

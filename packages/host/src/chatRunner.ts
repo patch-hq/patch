@@ -330,7 +330,7 @@ export class Daemon {
     send: (req) => this.sendInput({ ...req, own: true }),
     persist: (chatId) => this.persistPendingTurn(chatId),
     emitState: (chatId) => this.emitState(chatId),
-    recordInterruption: (chatId) => this.recordInterruption(chatId),
+    recordInterruption: (chatId) => this.events.notice(chatId, RESTART_INTERRUPTION_MARKER),
     setInterruptedFact: (chatId, interrupted) =>
       this.opts.metaStore.update(chatId, (meta) => {
         if (interrupted) return { ...meta, interrupted: true };
@@ -362,7 +362,7 @@ export class Daemon {
   private readonly sessionStoreRoot: string | undefined;
   /** The chats' own history log and seq authority (spec/04 § History). */
   readonly chatLog: ChatLog;
-  private readonly events: ChatEvents;
+  readonly events: ChatEvents;
   /** Events as the modules the turn does not drive see them. */
   private readonly ambientEvents: AmbientEvents;
   readonly voice: VoiceBridge;
@@ -379,14 +379,11 @@ export class Daemon {
    * `resumeSessionId` is the value of `options.resume` passed to `query()` —
    * `undefined` for a chat's genuine first turn, the persisted
    * `meta.sessionId` for every resumed turn. Surfaced via
-   * `lastQueryDiagnostics()` on the host control UDS so the resume guarantee
+   * `lastQuery` on the host control UDS so the resume guarantee
    * is OBSERVABLE on the running app (D3-6), not only via the mock SDK's
    * in-process `lastOptions()` hook. Diagnostics only — never gates behaviour.
    */
-  private readonly lastQuery = new Map<
-    string,
-    { resumeSessionId: string | undefined; at: number }
-  >();
+  readonly lastQuery = new Map<string, { resumeSessionId: string | undefined; at: number }>();
 
   constructor(options: HostOptions) {
     this.opts = {
@@ -968,8 +965,8 @@ export class Daemon {
   readonly delegates: Delegates;
   readonly branches: BranchGraph;
   readonly specialThread: SpecialThread;
-  private readonly wake: WakeScheduler;
-  private readonly watch: WatchScheduler;
+  readonly wake: WakeScheduler;
+  readonly watch: WatchScheduler;
   private readonly pending = new PendingWork({
     watchCount: (chatId) => this.watch.count(chatId),
     peekWake: (chatId) => this.wake.peek(chatId),
@@ -1093,7 +1090,7 @@ export class Daemon {
     }
     // Make the history log durable and release its descriptors.
     try {
-      this.flushHistory();
+      this.events.flush();
     } catch (err) {
       this.opts.logger.error({ err }, 'shutdown: history log flush failed');
     }
@@ -1104,11 +1101,6 @@ export class Daemon {
   private readonly preflight: Preflight;
   private readonly envelopes: EnvelopeHandler;
   private readonly liveChats: LiveChats;
-
-  /** The chat's last turn was cut off with its machine: the inline line says where it stopped (spec/12 § Continue). */
-  private recordInterruption(chatId: string): void {
-    this.events.notice(chatId, RESTART_INTERRUPTION_MARKER);
-  }
 
   /**
    * What the provider's own record says about the turn drawn at `anchorSeq`:
@@ -1285,22 +1277,12 @@ export class Daemon {
     return last?.outOfCredit === true && this.opts.now() - last.at <= STALE_RETRY_CUTOFF_MS;
   }
 
-  /** The machine has just woken: re-arm pending self-wakes from the wall clock. */
-  wakesAfterSleep(): void {
-    this.wake.afterSleep();
-  }
-
   /** Cancel a chat's pending self-wake (stop the loop). Returns whether one existed. */
   cancelWake(chatId: string): boolean {
     const had = this.wake.cancel(chatId);
     // Re-emit so the wake bar clears on every surface the moment the loop stops.
     this.emitState(chatId);
     return had;
-  }
-
-  /** The chat's pending self-wake, or null (introspection / tests). */
-  peekWake(chatId: string): WakeRecord | null {
-    return this.wake.peek(chatId);
   }
 
   /**
@@ -1384,16 +1366,6 @@ export class Daemon {
       ...readProgress(rec.outputFile),
       ...(rec.status === 'running' ? { nextCheckInAt: this.watch.nextCheckInAt(rec) } : {}),
     }));
-  }
-
-  /** A task's combined stdout+stderr (patch_watch_output). */
-  watchOutput(chatId: string, taskId: string, tail?: number): string {
-    return this.watch.output(chatId, taskId, tail);
-  }
-
-  /** Change how often a running task's owning agent is checked in with (the bar's control). */
-  setWatchTaskCheckIn(chatId: string, taskId: string, checkInSec: number): boolean {
-    return this.watch.setCheckIn(chatId, taskId, checkInSec);
   }
 
   /** Kill a running task's whole process group (patch_watch_stop). */
@@ -2399,11 +2371,6 @@ export class Daemon {
     return this.opts.metaStore.ids();
   }
 
-  /** The chats this host is holding in memory: those with live or owed work, and any opened since. */
-  list(): ChatState[] {
-    return this.chatState.list();
-  }
-
   /**
    * Every chat on this host, loaded or not. A chat that is not loaded is read
    * from its meta for this call and not kept (spec/02 § Chat loading): a
@@ -2807,10 +2774,6 @@ export class Daemon {
     return seq;
   }
 
-  allocErrorSeq(chatId: string): number {
-    return this.events.allocErrorSeq(chatId);
-  }
-
   /**
    * Say, in the chat, that its Claude process group could not be reaped, so
    * what the turn started may still be running. Arrives after the turn has
@@ -2824,10 +2787,6 @@ export class Daemon {
       `The host could not stop the processes this chat's last turn started ` +
         `(${message}). They may still be running on this host.`,
     );
-  }
-
-  flushHistory(): void {
-    this.events.flush();
   }
 
   private harnessOf(chatId: string): HarnessId {
@@ -3036,21 +2995,6 @@ export class Daemon {
     } finally {
       if (!logWasOpen) this.chatLog.close(chatId);
     }
-  }
-
-  /**
-   * Diagnostics readout of the most-recent query's resume argument for a chat
-   * (spec/02 ## Host restart behaviour). Returns `undefined` if no query has
-   * run for the chat this process. `resumeSessionId` mirrors `options.resume`
-   * handed to the SDK — `null`-equivalent (`undefined`) for a fresh first
-   * turn, the persisted `meta.sessionId` for a resumed turn. Surfaced on
-   * the live control UDS so the restart-resume guarantee (D3-6) is observable
-   * against the running app.
-   */
-  lastQueryDiagnostics(
-    chatId: string,
-  ): { resumeSessionId: string | undefined; at: number } | undefined {
-    return this.lastQuery.get(chatId);
   }
 
   /**

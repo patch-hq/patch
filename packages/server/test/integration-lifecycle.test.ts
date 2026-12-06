@@ -99,7 +99,7 @@ class WiredHostLink implements HostLink {
         'chatId' in event && typeof (event as { chatId?: unknown }).chatId === 'string'
           ? (event as { chatId: string }).chatId
           : 'unknown';
-      const seq = this.daemon.allocErrorSeq(chatId);
+      const seq = this.daemon.events.allocErrorSeq(chatId);
       this.emit({
         type: 'chat.error',
         chatId,

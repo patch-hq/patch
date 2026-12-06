@@ -45,7 +45,7 @@ describe('taking over a replaced host’s chats', () => {
       logger: silent,
       now: () => Date.now(),
     } as never);
-    daemon.hydrate?.();
+    daemon.startup.hydrate();
     return { daemon, metaStore, events, home };
   }
 
