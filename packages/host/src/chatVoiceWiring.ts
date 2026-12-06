@@ -42,6 +42,7 @@ export interface ChatVoiceWiringDeps {
   sendToRemoteChat: NonNullable<ChatDeliveryDeps['sendToRemoteChat']>;
   emit: NonNullable<ChatDeliveryDeps['emitWire']>;
   audioServer: () => AudioServerHandle | undefined;
+  replies: VoiceDeps['replies'];
   voiceLedger: VoiceDeps['ledger'];
   providerKeys: { get(id: string): string | undefined };
   notePlanCredits: (plan: PlanCredits) => void;
@@ -127,6 +128,7 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
   });
 
   const chatVoice = createChatVoice({
+    replies: deps.replies,
     relayInstructions: () => settings.voiceRelay,
     daemon: {
       get voice() {
