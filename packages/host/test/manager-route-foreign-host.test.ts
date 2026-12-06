@@ -32,7 +32,9 @@ async function setup(runsManager: boolean) {
   const localState = { chatId: 'thread_manager', lastMessages: [], activity: 'idle' };
   vi.spyOn(daemon.chatState, 'get').mockReturnValue(localState as never);
   vi.spyOn(daemon.chatState, 'resolve').mockReturnValue(localState as never);
-  const submitInput = vi.spyOn(daemon, 'submitInput').mockResolvedValue(undefined as never);
+  const submitInput = vi
+    .spyOn(daemon.admission, 'submitInput')
+    .mockResolvedValue(undefined as never);
   const readHistory = vi.spyOn(daemon, 'readHistory').mockReturnValue({ events: [] } as never);
   const sendToRemoteChat = vi.fn(async () => {});
   const peekFromServer = vi.fn(async () => ({ chat_state: {}, events: [], truncated: false }));

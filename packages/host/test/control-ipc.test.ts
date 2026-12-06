@@ -1681,7 +1681,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
   it('delivers an identical repeat send-to inside the window only once', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    const submit = vi.spyOn(daemon, 'submitInput');
+    const submit = vi.spyOn(daemon.admission, 'submitInput');
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
       const send = (message: string) =>
@@ -1704,10 +1704,10 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
   it('delivers once when a retry arrives while the first send is still in flight', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    const real = daemon.submitInput.bind(daemon);
+    const real = daemon.admission.submitInput.bind(daemon.admission);
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    const submit = vi.spyOn(daemon, 'submitInput').mockImplementation(async (a) => {
+    const submit = vi.spyOn(daemon.admission, 'submitInput').mockImplementation(async (a) => {
       await gate;
       return real(a);
     });
@@ -1735,9 +1735,9 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
   it('lets a retry through after a failed send releases its claim', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawnChat({ folder });
-    const real = daemon.submitInput.bind(daemon);
+    const real = daemon.admission.submitInput.bind(daemon.admission);
     const submit = vi
-      .spyOn(daemon, 'submitInput')
+      .spyOn(daemon.admission, 'submitInput')
       .mockRejectedValueOnce(new Error('boom'))
       .mockImplementation((a) => real(a));
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
@@ -3665,8 +3665,10 @@ describe('GET /internal/diag/resume/:id — 503 with no host', () => {
 describe('non-Error throw handling (err instanceof Error ? err.message : String(err))', () => {
   it('send-to: a thrown non-Error value is stringified into the message', async () => {
     const daemon = fakeHost({
-      submitInput: async () => {
-        throw 'a plain string failure';
+      admission: {
+        submitInput: async () => {
+          throw 'a plain string failure';
+        },
       },
     });
     const jobs = new MemoryJobsStore();

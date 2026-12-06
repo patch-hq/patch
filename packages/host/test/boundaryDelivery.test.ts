@@ -404,7 +404,7 @@ describe('a message from one chat to another (submitInput)', () => {
     const chatId = await daemon.spawnChat({ folder });
 
     let returned = false;
-    const sending = daemon
+    const sending = daemon.admission
       .submitInput({ chatId, message: 'from another chat', localId: 'S1', origin: 'machine' })
       .then(() => {
         returned = true;
@@ -427,7 +427,7 @@ describe('a message from one chat to another (submitInput)', () => {
     void daemon.sendInput({ chatId, message: 'work', localId: 'L1' });
     await tick();
 
-    await daemon.submitInput({
+    await daemon.admission.submitInput({
       chatId,
       message: 'a word from the other chat',
       localId: 'S1',
@@ -444,7 +444,12 @@ describe('a message from one chat to another (submitInput)', () => {
   it('refuses an unknown chat, as the caller must hear', async () => {
     const { daemon } = setup(boundaryBackend().backend);
     await expect(
-      daemon.submitInput({ chatId: 'nope', message: 'x', localId: 'S1', origin: 'machine' }),
+      daemon.admission.submitInput({
+        chatId: 'nope',
+        message: 'x',
+        localId: 'S1',
+        origin: 'machine',
+      }),
     ).rejects.toThrow();
   });
 
@@ -452,8 +457,18 @@ describe('a message from one chat to another (submitInput)', () => {
     const b = boundaryBackend();
     const { daemon, folder } = setup(b.backend);
     const chatId = await daemon.spawnChat({ folder });
-    await daemon.submitInput({ chatId, message: 'once', localId: 'S1', origin: 'machine' });
-    await daemon.submitInput({ chatId, message: 'once', localId: 'S1', origin: 'machine' });
+    await daemon.admission.submitInput({
+      chatId,
+      message: 'once',
+      localId: 'S1',
+      origin: 'machine',
+    });
+    await daemon.admission.submitInput({
+      chatId,
+      message: 'once',
+      localId: 'S1',
+      origin: 'machine',
+    });
     b.releaseNext();
     await tick(60);
     expect(b.prompts).toEqual(['once']);
@@ -469,7 +484,7 @@ describe('a message from one chat to another (submitInput)', () => {
     const { daemon, folder } = setup(failing);
     const chatId = await daemon.spawnChat({ folder });
     await expect(
-      daemon.submitInput({ chatId, message: 'x', localId: 'S1', origin: 'machine' }),
+      daemon.admission.submitInput({ chatId, message: 'x', localId: 'S1', origin: 'machine' }),
     ).resolves.toBeUndefined();
     await tick(120); // the failure lands afterwards, on the chat, with nothing unhandled
   });

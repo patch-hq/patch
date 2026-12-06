@@ -10,7 +10,7 @@ import { type Daemon } from './chatRunner.js';
 import { ChatNotFoundError } from './chat/errors.js';
 
 export interface ChatDeliveryDeps {
-  daemon: Pick<Daemon, 'submitInput' | 'chatState'>;
+  daemon: { admission: Pick<Daemon['admission'], 'submitInput'>; chatState: Daemon['chatState'] };
   /**
    * Whether this host runs the Manager. When it does not, its copy of a
    * reserved thread is stale and the message goes to the host that does.
@@ -60,7 +60,7 @@ export function createChatDelivery(deps: ChatDeliveryDeps): DeliverToChat {
     const delivered = formatChatSend(req.callerChatId, caller?.name ?? null, req.message);
     try {
       if (isForeignSpecialThread(req.chatId)) throw new ChatNotFoundError(req.chatId);
-      await deps.daemon.submitInput({
+      await deps.daemon.admission.submitInput({
         chatId: req.chatId,
         message: delivered,
         localId: req.localId,

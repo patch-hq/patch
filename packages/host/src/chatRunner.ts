@@ -128,6 +128,7 @@ import {
   type SpawnChatOptions,
 } from './sendOptions.js';
 import { makePreviewSnippet } from './chat/prompt.js';
+import { Admission } from './chat/admission.js';
 import { Startup } from './chat/startup.js';
 import { ToolRuns } from './chat/toolRuns.js';
 import { FailureHandler } from './chat/failure.js';
@@ -334,15 +335,11 @@ export class Daemon {
    */
   private readonly pumping = new Set<string>();
   readonly turnOrigins: TurnOrigins;
-  /** Callers waiting for an input to be accepted (`submitInput`), by chat and localId. */
-  private readonly inputAcceptWaiters = new Map<string, () => void>();
   /**
    * The turn currently being run by the pump, keyed by chatId: what
    * `persistPendingTurn` writes to meta.json while it runs.
    */
   private readonly runningTurn = new Map<string, PendingTurn>();
-  /** Seen (chatId, localId) tuples for dedup. */
-  private readonly seenLocalIds = new Map<string, Set<string>>();
   /** Seen spawn-request localIds → returned chatId, for spawn idempotency. */
   private readonly seenSpawnLocalIds = new Map<string, string>();
   /** Per-chat run promise — used so stopChat can await teardown deterministically in tests. */
@@ -857,6 +854,22 @@ export class Daemon {
       refusals: this.refusals,
       readHistory: (req) => this.readHistory(req),
     });
+    this.admission = new Admission({
+      ...core,
+      hostId: options.hostId,
+      chatLog: this.chatLog,
+      owed: this.owed,
+      parks: this.parks,
+      delegates: this.delegates,
+      lifecycle: this.lifecycle,
+      hostFacts: this.hostFacts,
+      turnControl: this.turnControl,
+      pumping: this.pumping,
+      runningTurn: this.runningTurn,
+      awaitingRecovery: (chatId) => this.startup.awaitingRecovery.has(chatId),
+      emit: (event) => options.emit(event),
+      sendInput,
+    });
     this.runLoopHost = {
       ...core,
       turnControl: this.turnControl,
@@ -1070,6 +1083,7 @@ export class Daemon {
   }
 
   readonly startup: Startup;
+  readonly admission: Admission;
   private readonly liveChats: LiveChats;
 
   /** The chat's last turn was cut off with its machine: the inline line says where it stopped (spec/12 § Continue). */
@@ -1663,85 +1677,12 @@ export class Daemon {
     });
   }
 
-  /** Fork turns the host sent back to the server's queue, not yet started: their branch is already the active one. */
-  private readonly forkWaiting = new Set<string>();
   private readonly refusals: TurnRefusals;
   /**
    * What runs after the current turn without the server: the turn this host itself owes
    * (a failover re-run, a retry), and a message for a subagent, which the server never sees.
    */
   private readonly owedNext = new Map<string, TurnRequest[]>();
-  /** Chats that sent a turn back while their pump ran: the facts are stated again as it ends, which is what frees the queue. */
-  private readonly sentBack = new Set<string>();
-
-  /**
-   * A turn reaching a host that cannot start it now goes back to the server's
-   * queue, which holds the one list of what waits (spec/04 § Message queueing);
-   * it comes again when the chat is free. Decided before anything of the turn is
-   * taken — no reminder used, nothing acknowledged — so it arrives whole.
-   * Says whether it went back, and whether it also answered a question that must
-   * now be stopped.
-   */
-  private sendBackIfBusy(req: SendInputOptions): false | 'sent' | 'and-stop' {
-    if (req.own === true || req.deliver !== undefined) return false;
-    const { chatId } = req;
-    // A subagent is the host's own: the server holds nothing for it.
-    if (this.delegates.isDelegate(chatId)) return false;
-    // A message for another branch runs on that branch's own pump.
-    if (req.branchId !== undefined) {
-      const meta = this.opts.metaStore.read(chatId);
-      if (req.branchId !== (meta?.activeBranchId ?? this.events.branchIdFor(chatId))) return false;
-    }
-    // spec/02 § Questions are not approvals — a message sent while the agent's own
-    // question is on screen IS the answer, and one sent while a browser hand-off
-    // is open cancels the hand-off: cancel what the turn is parked on rather than
-    // park behind it. Only a person's message does that: a wake, a job, a hook or
-    // a goal resubmit says nothing about it.
-    const target = this.events.branchIdFor(chatId);
-    const activeBranchId = this.opts.metaStore.read(chatId)?.activeBranchId ?? target;
-    const cancelled = isPersonsMessage(req)
-      ? this.turnControl.releaseForMessage(
-          chatId,
-          // A message to one branch must not cancel what another is parked on.
-          (b) => (b.branchId ?? activeBranchId) === target,
-        )
-      : 0;
-    const busy =
-      this.pumping.has(chatId) ||
-      this.owed.parkedOnCredit(chatId) ||
-      this.startup.awaitingRecovery.has(chatId);
-    if (!busy) return false;
-    // A duplicate of a turn already taken is answered below, not sent back.
-    if (this.seenLocalIdsOf(chatId).has(req.localId)) return false;
-    if (req.fork) this.forkWaiting.add(chatId);
-    this.sentBack.add(chatId);
-    this.opts.emit({
-      type: 'host.queue_input',
-      hostId: this.opts.hostId,
-      event: sendOptionsToChatInput(req),
-    });
-    this.noteInputAccepted(chatId, req.localId);
-    return cancelled > 0 ? 'and-stop' : 'sent';
-  }
-
-  /**
-   * Every localId the chat holds a turn under: the ones in its history log and the
-   * ones it owes (accepted, not yet drawn into the log), read once from disk so
-   * the answer survives a restart.
-   */
-  private seenLocalIdsOf(chatId: string): Set<string> {
-    let seen = this.seenLocalIds.get(chatId);
-    if (!seen) {
-      seen = new Set([
-        ...this.chatLog.localIds(chatId),
-        ...[this.opts.metaStore.read(chatId)?.pendingTurn?.localId].flatMap((id) =>
-          id === undefined ? [] : [id],
-        ),
-      ]);
-      this.seenLocalIds.set(chatId, seen);
-    }
-    return seen;
-  }
 
   private promptHost(req: SendInputOptions): PromptHost {
     return {
@@ -1787,7 +1728,7 @@ export class Daemon {
     if (req.deliverDrawn !== undefined && req.localId !== undefined) {
       this.owed.noteDrawn(req.chatId, req.localId, req.deliverDrawn);
     }
-    const sentBack = this.sendBackIfBusy(req);
+    const sentBack = this.admission.sendBack(req);
     if (sentBack !== false) {
       // A turn parked on a question was not working: the message that replaced the
       // question must not wait for the agent to finish its reply to the refusal.
@@ -1856,66 +1797,7 @@ export class Daemon {
       }
     }
 
-    const seen = this.seenLocalIdsOf(req.chatId);
-    // The host's own send of a turn it owes goes through under the id it already
-    // holds; it only ever meets a runner that has the turn already.
-    if (req.own === true && this.runningTurn.get(req.chatId)?.localId === req.localId) {
-      this.opts.logger.info(
-        { chatId: req.chatId, localId: req.localId },
-        'owed turn already running: not run a second time',
-      );
-      return;
-    }
-    if (req.own !== true && seen.has(req.localId)) {
-      // spec/12 § Guaranteed input delivery — any repeat of an id the host holds
-      // (in the log or in what it owes) is a REDELIVERY: the surface's retry, a
-      // reconnect flush, the server's re-send after a restart. Re-emit the ack so
-      // the sender retires it, and never run it again.
-      this.events.emit({ type: 'chat.input_ack', chatId: req.chatId, localId: req.localId });
-      this.noteInputAccepted(req.chatId, req.localId);
-      this.opts.logger.info(
-        { chatId: req.chatId, localId: req.localId },
-        'duplicate localId, re-acked without re-running',
-      );
-      return;
-    }
-    seen.add(req.localId);
-    // spec/14 § Sidebar ordering — a person's message moves the chat's row at accept time, not when
-    // it is dequeued.
-    if (req.fromUser === true) {
-      // A person's new message is a new try: it gets the whole retry ladder, not
-      // what is left of the previous message's.
-      this.parks.newTry(req.chatId);
-      state.lastUserActivity = this.opts.now();
-      this.opts.metaStore.update(req.chatId, (m) => ({
-        ...m,
-        lastUserActivity: state.lastUserActivity,
-      }));
-    }
-    // The surface's live per-chat OFF set applies to this turn and any queued behind it; a turn
-    // with none clears it.
-    state.disabledTools = req.disabledTools;
-    // spec/12 § Guaranteed input delivery — positive receipt on accept, before any output. The
-    // facts go first so the server never reads the chat idle between the ack and the turn.
-    if (!this.pumping.has(req.chatId)) this.owed.accept(req.chatId);
-    this.hostFacts.emit(req.chatId);
-    this.events.emit({ type: 'chat.input_ack', chatId: req.chatId, localId: req.localId });
-    this.noteInputAccepted(req.chatId, req.localId);
-
-    // The status summary describes the turn that just SETTLED; a new message makes it stale. A
-    // DECLARED status is cleared only here: a machine turn is not evidence anyone saw it.
-    if (req.origin !== 'machine') this.lifecycle.userTurnAccepted(req.chatId, state);
-    // spec/09 — the previous turn's closing text is stale once a new message is accepted. No frame of
-    // its own: the frame that starts the turn carries the cleared value.
-    state.turnSummary = null;
-    if (
-      (state.statusSummary !== null || state.statusKind !== null) &&
-      state.declaredStatus === null
-    ) {
-      state.statusSummary = null;
-      state.statusKind = null;
-      this.emitState(req.chatId);
-    }
+    if (!this.admission.admit(req, state)) return;
 
     const message = buildPrompt(this.promptHost(req), state, req);
 
@@ -1949,52 +1831,6 @@ export class Daemon {
     // each subsequent queued turn) runs. Awaiting the full drain preserves the
     // "await sendInput ⇒ my turn ran" contract callers/tests rely on.
     await this.runTurnsFrom(turnRequestOf(req, message));
-  }
-
-  private noteInputAccepted(chatId: string, localId: string): void {
-    this.inputAcceptWaiters.get(`${chatId}\u0000${localId}`)?.();
-  }
-
-  /**
-   * `sendInput`, for a caller that wants to know the message was taken, not that
-   * the turn it started is over. Resolves once the host has accepted the input
-   * (acknowledged it, and either started its turn or queued it behind the one
-   * running), and rejects if it is refused first (an unknown chat, a chat that is
-   * moving). The turn goes on afterwards: how it ends belongs to the chat, which
-   * says so itself, and is not the sender's to wait for.
-   *
-   * This is what an agent's `patch_send_to` uses: waiting for the whole of the
-   * target's turn held the sender inside its own turn for as long as the other
-   * chat worked, and past its tool timeout for a long one.
-   */
-  async submitInput(req: SendInputOptions): Promise<void> {
-    await this.untilAccepted(req.chatId, req.localId, () => this.sendInput(req));
-  }
-
-  /**
-   * Run `start` (a call that sends a message and runs its turn: `sendInput`, an
-   * edit, a side thread) and resolve once the host has accepted `localId`, or the
-   * call ends first (a refusal). The turn goes on afterwards.
-   */
-  async untilAccepted(chatId: string, localId: string, start: () => Promise<void>): Promise<void> {
-    const key = `${chatId}\u0000${localId}`;
-    let accept!: () => void;
-    const accepted = new Promise<void>((resolve) => (accept = resolve));
-    this.inputAcceptWaiters.set(key, accept);
-    const run = start();
-    // After acceptance a failed run is the chat's own error; it must not also
-    // surface as an unhandled rejection here.
-    run.catch((err: unknown) => {
-      this.opts.logger.warn(
-        { chatId, err: err instanceof Error ? err.message : String(err) },
-        'untilAccepted: the turn it started failed',
-      );
-    });
-    try {
-      await Promise.race([accepted, run]);
-    } finally {
-      this.inputAcceptWaiters.delete(key);
-    }
   }
 
   /**
@@ -2071,7 +1907,7 @@ export class Daemon {
       releaseSleep?.();
       this.pumping.delete(chatId);
       this.owed.pumpEnded(chatId);
-      this.hostFacts.emit(chatId, this.sentBack.delete(chatId));
+      this.hostFacts.emit(chatId, this.admission.sentBack.delete(chatId));
       // spec/02 § Self-wake — "count the interval from the end of the turn":
       // the chat's pump is genuinely empty now, so this is what arms a loop
       // that was left `waiting` on it (its own just-finished delivery, or an
@@ -2932,7 +2768,7 @@ export class Daemon {
     this.chatState.delete(chatId);
     this.branches.forget(chatId);
     this.startup.hydratedFromDisk.delete(chatId);
-    this.seenLocalIds.delete(chatId);
+    this.admission.forget(chatId);
     this.movingOut.delete(chatId);
     this.opts.logger.info({ chatId, keptAt }, 'chat moved to another host; retired here');
     return keptAt;
@@ -3191,11 +3027,11 @@ export class Daemon {
     }
 
     // A turn cut off before its fork ran would write to an inactive track; a queued fork is the one legitimate difference.
-    if (fork) this.forkWaiting.delete(chatId);
+    if (fork) this.admission.forkWaiting.delete(chatId);
     if (!fork) {
       const activeBranch = this.opts.metaStore.read(chatId)?.activeBranchId;
       const writingTo = this.events.branchIdFor(chatId);
-      const forkQueued = this.forkWaiting.has(chatId);
+      const forkQueued = this.admission.forkWaiting.has(chatId);
       const meta = this.opts.metaStore.read(chatId);
       const activeEntry = meta?.branches?.find((b) => b.branchId === activeBranch);
       const writingEntry = meta?.branches?.find((b) => b.branchId === writingTo);

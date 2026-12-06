@@ -47,7 +47,7 @@ describe('accepting an inbox message', () => {
     const { daemon } = boot(home, projectsRoot, 400);
     const chatId = await daemon.spawnChat({ folder });
 
-    await daemon.submitInput({ chatId, message: 'first message', localId: 'L1' });
+    await daemon.admission.submitInput({ chatId, message: 'first message', localId: 'L1' });
     // The turn is still running; the host dies here. Its log is all a restart has.
     expect(onDisk(home, chatId)).toContain('"localId":"L1"');
 
@@ -62,7 +62,7 @@ describe('accepting an inbox message', () => {
     mkdirSync(folder, { recursive: true });
     const first = boot(home, projectsRoot, 0);
     const chatId = await first.daemon.spawnChat({ folder });
-    await first.daemon.submitInput({ chatId, message: 'run me once', localId: 'L1' });
+    await first.daemon.admission.submitInput({ chatId, message: 'run me once', localId: 'L1' });
     // Crash between accept and apply: the inbox position was never recorded, so the
     // server sends it again to a host that starts from its log alone.
     const second = boot(home, projectsRoot, 0);

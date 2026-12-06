@@ -555,7 +555,7 @@ describe('chat voice glue', () => {
       status: 'active',
     } as ChatEntry);
     deliver.mockImplementation(async (req) => {
-      await daemon.submitInput({
+      await daemon.admission.submitInput({
         chatId: req.chatId,
         message: req.message,
         localId: req.localId,
