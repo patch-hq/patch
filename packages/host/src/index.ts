@@ -36,7 +36,8 @@ import { startRelayBridgeFromEnv } from './relayBridge.js';
 import { acquireHomeLock, type HomeLock } from './homeLock.js';
 import { detachDurableTurns, type DurableTurnConfig } from './durableTurn.js';
 import { SHUTDOWN_DEADLINE_MS, shutdownThenExit } from './shutdownDeadline.js';
-import { runShutdownSteps, type StepReport } from './shutdownSteps.js';
+import { createLifecycle, type StepReport } from './hostLifecycle.js';
+import type { StepReport } from './shutdownSteps.js';
 import { linkLegacySocket, isNamedPipe } from './legacySocket.js';
 import {
   mkdirSync,
@@ -456,6 +457,15 @@ async function startHost(
   // Bound before anything touches shared state (bootInfra.ts).
   const boot = await startBootInfra(config, { logStream: testHooks?.logStream });
   const { logger, noteShutdown } = boot;
+  const lifecycle = createLifecycle({
+    log: (r: StepReport): void => {
+      if (r.overran || r.error !== undefined) {
+        logger.warn({ ...r }, 'patch-daemon: shutdown step did not finish in its budget');
+      } else {
+        logger.debug({ ...r }, 'patch-daemon: shutdown step done');
+      }
+    },
+  });
   // The per-home lock was acquired by main before any state was read.
   mkdirSync(config.patchHome, { recursive: true });
   // spec/02 § Claude Code settings: settings.json sits one level above the
@@ -573,6 +583,7 @@ async function startHost(
     onSignedIn: (requestId, account) =>
       link.send({ type: 'settings.account_signed_in', hostId: selfHostId, requestId, account }),
   });
+  lifecycle.own('codex accounts', 'edges', () => codexAccounts.close());
   const codexSessions = new CodexSessions(join(config.patchHome, 'openai-history'), logger);
   // spec/02 § Provider adapters — local models and routers are endpoints
   // inside Codex and Claude Code, set once for the account.
@@ -930,6 +941,7 @@ async function startHost(
       emit(describeHost());
     },
   });
+  lifecycle.own('voice MCP clients', 'edges', () => voiceToolbox.close());
   /** Read every server turned on for the voice again, and drop what is no longer configured. */
   const refreshMcpTools = async (): Promise<void> => {
     const live = new Set(harnessMcpServers.map((s) => s.name));
@@ -1257,6 +1269,7 @@ async function startHost(
     onChange: () => emit(buildAccountReport()),
     logger,
   });
+  lifecycle.own('bedrock sign-in', 'work', () => bedrockSignIn.stop());
   if (config.sdkBackend === 'real') bedrockSignIn.start();
 
   const buildAccountReport = (
@@ -1745,6 +1758,7 @@ async function startHost(
     modelPath: () => speakerModelPath(join(config.patchHome, 'components')),
     sherpaEntry: () => voiceLoc().sherpaEntry,
   });
+  lifecycle.own('speaker id', 'work', () => speakerId.close());
   const recentVoices = new RecentVoices();
   /** Set once the audio stack exists (step 8): re-picks the STT engine when a component settles. */
   let onComponentsSettled = (): void => {};
@@ -1914,6 +1928,7 @@ async function startHost(
     localAudioUrl: `ws://127.0.0.1:${config.audio.port}`,
     sender: (event) => emit(event),
   });
+  lifecycle.own('audio relay bridge', 'work', () => audioRelayBridge.dispose());
   /**
    * Refuse a read the server cannot answer right now, at once and in words,
    * rather than buffering the request until the call times out.
@@ -2081,6 +2096,7 @@ async function startHost(
     },
     logger,
   });
+  lifecycle.own('terminals', 'edges', () => terminals.shutdown());
   // Script job runs (spec/08 § Action — `script`). Each runs detached and is
   // persisted, so a host restart mid-run picks it up and still reports it
   // (spec/02 § Host restarts). Results go through the link, which buffers
@@ -2090,6 +2106,7 @@ async function startHost(
     emit: (event) => link.send(event),
     logger: logger.child({ component: 'job-runs' }),
   });
+  lifecycle.own('script runs', 'work', () => jobRuns.dispose());
   // Host search (spec/02 § Host search). Same bound-sender pattern as
   // `terminals` above — a session only exists downstream of a surface frame,
   // so the sender is always bound by the time anything needs to emit.
@@ -2102,6 +2119,7 @@ async function startHost(
     },
     logger,
   });
+  lifecycle.own('host searches', 'work', () => hostSearch.cancelAll());
   // The outbound server link owns its own offline buffer (cap 10k, drop-oldest;
   // spec/12). `emit` always routes through it — buffered while offline, sent
   // live once authed.
@@ -2799,6 +2817,7 @@ async function startHost(
     }
   };
   const credentialReportTimer = setInterval(reportRefreshedCredentials, 60_000);
+  lifecycle.own('credential report timer', 'work', () => clearInterval(credentialReportTimer));
   credentialReportTimer.unref();
 
   // Heartbeat health (spec/03 § Host health): tell the server how this host is
@@ -2807,6 +2826,7 @@ async function startHost(
   const healthSampler = createHealthSampler();
   const sleepGuard = createSleepGuard({ logger });
   if (keepAwakeOnAc) sleepGuard.holdWhilePluggedIn();
+  lifecycle.own('sleep guard hold', 'work', () => sleepGuard.releasePluggedInHold());
   const reportHealth = async (): Promise<void> => {
     let sample: Awaited<ReturnType<typeof healthSampler.sample>>;
     try {
@@ -2837,6 +2857,7 @@ async function startHost(
     }
   }, 10_000);
   probationTimer.unref();
+  lifecycle.own('update probation timer', 'work', () => clearInterval(probationTimer));
 
   // The one-off send of what the server's record lacks (spec/01 § Chat record).
   // Built once the chats are loaded, below; started by a server that takes it.
@@ -4294,6 +4315,7 @@ async function startHost(
       );
     },
   });
+  lifecycle.own('server link', 'transport', () => link.close());
 
   // Group 13: the voice reply bridge — reads a voice turn's streaming +
   // final assistant text off this host's own outbound event stream. See
@@ -5254,6 +5276,7 @@ async function startHost(
     },
     logger,
   });
+  lifecycle.own('account usage', 'work', () => accountUsage?.stop());
   // The mock backend has no real credential to probe and no Anthropic to ask;
   // polling it would spend a request per account per ten minutes to learn
   // nothing, and would make every test that boots a host hit the network.
@@ -5283,6 +5306,19 @@ async function startHost(
   });
   let pullQueuedFromServer: ((chatId: string) => Promise<ChatInputEvent[]>) | undefined;
   const strayProcesses = new StrayProcessTracker();
+  const sleepWatch = createSleepWatch({
+    logger,
+    // Whatever the server link held across the gap is stale: re-handshake now
+    // rather than waiting for a heartbeat to notice, so fires held for this
+    // host are released as soon as it is running again.
+    onGap: () => {
+      link.dropLink();
+      // A timer's clock stops while macOS sleeps, so self-wakes would go off
+      // late by the length of the sleep.
+      daemon.wake.afterSleep();
+    },
+  });
+  lifecycle.own('sleep watch', 'work', () => sleepWatch.dispose());
   const daemon: Daemon = new Daemon({
     ...(durableTurns ? { durableTurns } : {}),
     pullQueued: (chatId) => pullQueuedFromServer?.(chatId) ?? Promise.resolve([]),
@@ -5529,18 +5565,7 @@ async function startHost(
       return undefined;
     },
     sleepGuard,
-    sleepWatch: createSleepWatch({
-      logger,
-      // Whatever the server link held across the gap is stale: re-handshake now
-      // rather than waiting for a heartbeat to notice, so fires held for this
-      // host are released as soon as it is running again.
-      onGap: () => {
-        link.dropLink();
-        // A timer's clock stops while macOS sleeps, so self-wakes would go off
-        // late by the length of the sleep.
-        daemon.wake.afterSleep();
-      },
-    }),
+    sleepWatch,
     onDrawnTurnStarted: (chatId, localId) => {
       voiceReplies.turnStarted(chatId, localId);
       chatVoice.handoffStarted({ chatId, handoffId: localId });
@@ -5598,6 +5623,7 @@ async function startHost(
     },
     send: (event) => link.send(event),
   });
+  lifecycle.own('record import', 'work', () => recordImport?.stop());
   delegateRecordImport = new RecordImport({
     path: join(config.patchHome, 'delegate-record-import.json'),
     logger,
@@ -5619,6 +5645,7 @@ async function startHost(
     pauseMs: 250,
     send: (event) => link.send(event),
   });
+  lifecycle.own('delegate record import', 'work', () => delegateRecordImport?.stop());
   daemon.watches.configureCheckIn({
     intervalMs: watchCheckInMinutes * 60_000,
     prompt: watchCheckInPrompt,
@@ -5785,6 +5812,7 @@ async function startHost(
     nameChat: (chatId, title) => daemon.lifecycle.setName(chatId, title),
     logger: logger.child({ component: 'meeting' }),
   });
+  lifecycle.own('meetings', 'work', () => meetings?.dispose());
   // Apply persisted auto-resume setting before hydrate so any in-flight chats
   // restored from disk get the right setting immediately.
   daemon.setAutoJobs(autoJobs);
@@ -6015,6 +6043,7 @@ async function startHost(
     60 * 60 * 1000,
   );
   credentialTimer.unref?.();
+  lifecycle.own('credential check timer', 'work', () => clearInterval(credentialTimer));
 
   const refreshUpdateAvailable = async (): Promise<void> => {
     const check = await checkForUpdate({
@@ -6065,6 +6094,7 @@ async function startHost(
     logger.warn({ err }, 'self-update: initial availability check failed');
   });
   sleepDetector.start();
+  lifecycle.own('sleep detector', 'work', () => sleepDetector.stop());
   const updateCheckTimer = setInterval(() => {
     void refreshUpdateAvailable().catch((err: unknown) => {
       logger.warn({ err }, 'self-update: availability check failed');
@@ -6072,6 +6102,7 @@ async function startHost(
   }, UPDATE_CHECK_INTERVAL_MS);
   // Never hold the process open for a version check.
   updateCheckTimer.unref?.();
+  lifecycle.own('update check timer', 'work', () => clearInterval(updateCheckTimer));
 
   // The host's Claude Code, checked hourly (spec/02 § Agent backends). The CLI only self-updates from an
   // INTERACTIVE session, and a host that exists to run jobs never has one — so
@@ -6267,6 +6298,7 @@ async function startHost(
     });
   }, CLAUDE_CLI_CHECK_INTERVAL_MS);
   claudeCliTimer.unref?.();
+  lifecycle.own('claude cli update timer', 'work', () => clearInterval(claudeCliTimer));
 
   const app = await buildControl({
     toolPromptOverrides: () => toolPromptOverrides,
@@ -6411,6 +6443,7 @@ async function startHost(
       link.send(toolLogEvent({ ts: Date.now(), ...entry }));
     },
   });
+  lifecycle.own('control socket', 'transport', () => app.close());
   const socketDir = dirname(config.socketPath);
   if (!isNamedPipe(config.socketPath) && !existsSync(socketDir)) {
     mkdirSync(socketDir, { recursive: true });
@@ -6505,12 +6538,16 @@ async function startHost(
     });
   };
   installWhisper(buildWhisper());
+  lifecycle.own('whisper', 'engines', () => whisper?.close());
   // The account's `speechToText` choice (spec/07 § Speech to text): what reads
   // speech on a turn-based call. Each engine is this host's own or it is
   // refused by name — never swapped for the one WHISPER_BACKEND started with.
   // Backends this resolver created itself (each opens connections or a sidecar,
   // so one per engine); the host's own `whisper` is reused when it is that engine.
   const ownStt = new Map<string, WhisperBackend>();
+  lifecycle.own('speech-to-text backends', 'engines', () =>
+    Promise.all([...ownStt.values()].map((b) => b.close())),
+  );
   const own = (engine: string, make: () => WhisperBackend): WhisperBackend => {
     let b = ownStt.get(engine);
     if (!b) {
@@ -6592,6 +6629,7 @@ async function startHost(
       modelDir: config.audio.parakeetStreamingModelDir,
       sherpaEntry: () => voiceLoc().sherpaEntry,
     });
+    lifecycle.own('live recognizer', 'engines', () => liveRecognizer?.close());
     if (!isArtifact || voiceComponentInstalled(voiceDir)) await liveRecognizer.warm();
   }
   // The account's one speech-to-text setting is what this host transcribes
@@ -6723,6 +6761,7 @@ async function startHost(
   // The engine follows the component, as Whisper does: installing or removing
   // Kokoro takes effect at once, not at the next restart.
   const kokoro = createFollowingKokoro({ wanted: kokoroKind, build: buildKokoro });
+  lifecycle.own('kokoro', 'engines', () => kokoro.close());
   // Every engine behind the one interface; Settings → Voice's choice picks one.
   const ttsBackends: Record<TtsBackendId, TtsBackend> = {
     kokoro,
@@ -6814,6 +6853,7 @@ async function startHost(
     });
   }, KOKORO_KEEP_WARM_MS);
   keepWarm.unref();
+  lifecycle.own('kokoro keep-warm timer', 'work', () => clearInterval(keepWarm));
   const settlePrevKokoro = onComponentsSettled;
   onComponentsSettled = (): void => {
     settlePrevKokoro();
@@ -7005,11 +7045,11 @@ async function startHost(
     onCallRefused: (info) => chatVoice.callRefused(info),
     onCallSwitched: (chatId) => daemon.voice.recordCallNote(chatId, CALL_SWITCHED_LINE),
   });
+  lifecycle.own('audio server', 'edges', () => audioServer?.close());
 
   if (config.sdkBackend === 'real') void codexAccounts.start();
 
   // 9. Graceful shutdown.
-  const shutdownSpeakerId = (): Promise<void> => speakerId.close();
   const shutdown = async (): Promise<void> => {
     // spec/12 § Chat status — every stop of the host is one it chose (a
     // self-update, a service restart, a signal), so the server hears it first
@@ -7019,20 +7059,12 @@ async function startHost(
     // nothing below ends a turn that is meant to carry on under the next host.
     clearInterval(healthTimer);
     healthSampler.stop();
-    void shutdownSpeakerId();
     daemon.beginShutdown();
     const detached = detachDurableTurns();
     if (detached > 0) logger.info({ turns: detached }, 'patch-daemon: left turns running');
     homeLock.release();
     logger.info('patch-daemon: shutting down');
     const began = Date.now();
-    const report = (r: StepReport): void => {
-      if (r.overran || r.error !== undefined) {
-        logger.warn({ ...r }, 'patch-daemon: shutdown step did not finish in its budget');
-      } else {
-        logger.debug({ ...r }, 'patch-daemon: shutdown step done');
-      }
-    };
     // spec/04 § History — everything the history log was told is on disk
     // before the process goes (the batch fsync would otherwise lose up to 1 s).
     // Only chats that moved are written, so this does not scale with how many
@@ -7049,37 +7081,15 @@ async function startHost(
     } catch (err) {
       logger.error({ err }, 'patch-daemon: live-chats list trim failed on shutdown');
     }
-    // Everything that can wait on something outside the host runs together,
-    // each with its own budget (shutdownSteps.ts): one slow close must not
-    // hold up the rest, nor run the whole shutdown into its hard deadline.
-    // Every terminal session belongs to its own runner, which keeps running
-    // for the next host to reattach (spec/02 § Host restarts); the host only
-    // lets go of it. Terminals go before the server link.
-    // Host searches die with the host too — a surface mid-search just gets no
-    // more frames for that `searchId`.
-    hostSearch.cancelAll();
-    // Script runs keep going; the next host picks them up.
-    jobRuns.dispose();
-    audioRelayBridge.dispose();
-    await runShutdownSteps(
-      [
-        { name: 'codex accounts', run: () => codexAccounts.close() },
-        { name: 'terminals', run: () => terminals.shutdown() },
-        { name: 'audio server', run: () => audioServer?.close() },
-        { name: 'voice MCP clients', run: () => voiceToolbox.close() },
-        { name: 'kokoro', run: () => kokoro.close() },
-        { name: 'whisper', run: () => whisper?.close() },
-        { name: 'live recognizer', run: () => liveRecognizer?.close() },
-      ],
-      { log: report },
-    );
-    await runShutdownSteps(
-      [
-        { name: 'server link', run: () => link.close() },
-        { name: 'control socket', run: () => app.close() },
-      ],
-      { log: report },
-    );
+    // Everything else the host built closes in the order its stages name
+    // (hostLifecycle.ts); each close has its own budget, so one that waits on
+    // something outside the host cannot hold up the rest. Terminals and every
+    // other consumer close before the engines and the server link they use.
+    // Every terminal session belongs to its own runner, which keeps running for
+    // the next host to reattach (spec/02 § Host restarts); the host only lets go
+    // of it. Host searches die with the host; script runs keep going and the
+    // next host picks them up.
+    await lifecycle.close();
     logger.info({ ms: Date.now() - began }, 'patch-daemon: shutdown steps finished');
     boot.dispose();
   };
