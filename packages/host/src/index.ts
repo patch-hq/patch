@@ -8,7 +8,6 @@ import { ServerEventsClient } from './serverEventsClient.js';
 import { adapterForModel, type ProviderAdapters } from './providerAdapters.js';
 import { ACP_BACKEND_ID, AcpRegistry } from './acpRegistry.js';
 import { AcpAccounts, type AcpRoute } from './acpAccounts.js';
-import type { AcpLogin } from './acpLogin.js';
 import { AcpBackend } from './acpBackend.js';
 import { CodexAccounts, CODEX_BACKEND_ID } from './codexAccounts.js';
 import { createSleepGuard } from './sleepGuard.js';
@@ -42,16 +41,8 @@ import { runProcess, uvCandidates } from './sidecar.js';
 import type { MainTestHooks } from './testing.js';
 import { Daemon } from './chatRunner.js';
 import { ChatNotFoundError } from './chat/errors.js';
-import { expandHome } from './expandHome.js';
 import { agentHeldSession, createClaudeSessionProbe, type SessionProbe } from './history.js';
-import type {
-  McpServerConfig,
-  McpServerTools,
-  ToolGroup,
-  WireEvent,
-  RateLimitWindow,
-  ProviderId,
-} from '@patch/wire';
+import type { WireEvent, RateLimitWindow, ProviderId } from '@patch/wire';
 import { providerForSessionId, providerLimitMessage } from '@patch/wire';
 import {
   OUT_OF_BAND_SEQ,
@@ -63,8 +54,6 @@ import {
   type ProviderDescriptor,
   type HarnessId,
   acpSettingsId,
-  type AcpLoginRequestEvent,
-  type AcpLoginUpdateEvent,
   type SharedSecrets,
   type ProviderAccountsKey,
   ACCOUNT_PROVIDERS,
@@ -104,12 +93,6 @@ import { makeToolRunSummarizer } from './toolRunGen.js';
 import { makeBranchSendBackSummarizer } from './branchSendBackGen.js';
 import { makeRecurrenceTranslator } from './recurrenceTranslate.js';
 import { makeLinkSummariser } from './linkSummary.js';
-import {
-  ensureSpecialThreads,
-  specialThreadFolder,
-  SPECIAL_THREAD_IDS,
-  type SpecialThreadId,
-} from './specialThreads.js';
 import { BUILD_TARGET, BUILT_AT, GIT_SHA, VERSION } from './version.js';
 import { WATCHDOG_FLAG, currentVersionOf, runWatchdog } from './updateProbation.js';
 import { installErrorText } from './updateStuck.js';
@@ -137,22 +120,11 @@ import { createClaudeOneShots } from './accounts/claudeOneShots.js';
 import { codexProvider } from './codexProvider.js';
 import { acpProvider } from './acpProvider.js';
 import { localKeyPath } from './localKey.js';
-import {
-  CLAUDE_BACKEND_ID,
-  claudeBackendEntry,
-  describeHost as buildHostDescription,
-} from './host.js';
+import { claudeBackendEntry, describeHost as buildHostDescription } from './host.js';
 import { createSleepDetector } from './linkDropCause.js';
 import { createServerLink } from './serverLink.js';
 import { RecordImport } from './recordImport.js';
-import {
-  HostOpError,
-  LINK_FOLDER_POLICY,
-  LOCAL_FOLDER_POLICY,
-  collectModels,
-  createHostOps,
-  refuseHostOp,
-} from './link/hostOps.js';
+import { LOCAL_FOLDER_POLICY, collectModels, createHostOps } from './link/hostOps.js';
 import { chatErrorFrame } from './link/chatCommands.js';
 import { chatSettingsFrames } from './link/chatSettingsFrames.js';
 import { daemonFrames } from './link/daemonFrames.js';
@@ -181,21 +153,19 @@ import {
 } from './watchRequests.js';
 import { handleDelegateControlRequest } from './delegateControlRequests.js';
 import { HostStateStore } from './hostState.js';
+import { createHarness } from './harness.js';
+import { createSpecialThreadsHost } from './specialThreadsHost.js';
+import { createAcpLogins } from './acpLogins.js';
+import { createHostAdmin } from './link/hostAdmin.js';
 import { createHostSettings } from './hostSettings.js';
 import { createSharedSettingsApplier } from './sharedSettingsTable.js';
 import { AudioRelayBridge } from './audio-relay-bridge.js';
 import { webBotAuthFromServer } from './webBotAuth.js';
 import { appBrowserLink } from './appBrowser.js';
-import {
-  browserToolsEnabledOf,
-  enabledMcpServers,
-  mcpAppServers,
-  seedMcpServers,
-  withBrowserToolsEnabled,
-} from './mcpServers.js';
+import { browserToolsEnabledOf, mcpAppServers } from './mcpServers.js';
 import { getPatchToolsPrompt } from './toolsPrompt.js';
 import { patchToolDescriptions } from './mcp.js';
-import { ComponentManager, ComponentNotOfferedError, componentRuntimeDir } from './components.js';
+import { ComponentManager, componentRuntimeDir } from './components.js';
 import { provisionSidecarRuntime, resolveUv } from './audio/sidecarRuntime.js';
 import { bundledBuildInfo, bundledSidecarDir } from './installPaths.js';
 import { voiceComponentDir, voiceComponentInstalled, voiceLocations } from './voiceComponent.js';
@@ -213,10 +183,7 @@ import { ProviderKeyStore } from './providerKeys.js';
 import { createSecretsStore, type SecretsStore } from './secrets.js';
 import {
   claudeHomeFromProjectsRoot,
-  InvalidMemoryRefError,
-  InvalidSettingsJsonError,
   listClaudeMemories,
-  MemoryNotFoundError,
   readClaudeSettingsJson,
 } from './claudeSettings.js';
 import { fileURLToPath } from 'node:url';
@@ -226,7 +193,6 @@ import { startAudioHost } from './audioHost.js';
 import { startSpeech, type Speech } from './speech/index.js';
 import { sttEngineFor } from './speech/sttEngines.js';
 import { createVoiceReplyBridge } from './audio/replyBridge.js';
-import { VoiceToolbox } from './audio/voiceTools.js';
 import { createChatVoiceWiring } from './chatVoiceWiring.js';
 import { ChatLookupError, MANAGER_CHAT_ID } from './audio/chatLookup.js';
 import { createSmartTurnDetector, type TurnDetector } from './audio/smartTurn.js';
@@ -521,7 +487,7 @@ async function startHost(
   const hostStateStore = new HostStateStore(config.patchHome, logger);
   const persistedHostState = hostStateStore.get();
   /** The host's shared settings: host.json, then each snapshot (hostSettings.ts). */
-  const settings = createHostSettings(hostStateStore, config.hostName);
+  const settings = createHostSettings(hostStateStore, config.hostName, logger);
   /** The ElevenLabs plan's credits as last read (after each ElevenLabs call, and when the voice list is read). */
   let elevenLabsPlan: PlanCredits | undefined;
   // Which provider keys this host holds. A surface configured onto a provider
@@ -600,93 +566,27 @@ async function startHost(
   const directCallChats = new Map<string, number>();
   let cleanupRan = false;
 
-  const effectiveToolsPrompt = (): string =>
-    settings.harnessToolsPrompt === undefined ? getPatchToolsPrompt() : settings.harnessToolsPrompt;
   const toolPromptDefaults = patchToolDescriptions();
-  // The MCP servers this host adds to every chat (Settings → MCP). A host
-  // that predates the list is seeded ONCE with the pair the old Browser tools
-  // toggle wired, enabled as that toggle was, and the seed is persisted so the
-  // list is the only authority from here on.
-  let harnessMcpServers: McpServerConfig[] =
-    persistedHostState.harnessMcpServers ??
-    seedMcpServers(persistedHostState.harnessBrowserToolsEnabled ?? false);
-  if (persistedHostState.harnessMcpServers === undefined) {
-    hostStateStore.update({ harnessMcpServers });
-    logger.info(
-      { harnessMcpServers: harnessMcpServers.map((s) => ({ name: s.name, enabled: s.enabled })) },
-      'MCP server list seeded from the Browser tools toggle',
-    );
-  }
-  // Patch's own tools server. On unless the user switched it off (Settings → MCP).
-  let patchMcpEnabled = persistedHostState.patchMcpEnabled ?? true;
-  let keepAwakeOnAc = persistedHostState.keepAwakeOnAc ?? true;
-  // The voice's tools (spec/07 § Voice tools): which of Patch's own tool groups
-  // are off for it, and what each MCP server offered when last read, for Settings.
-  let voiceToolGroupsOff: ToolGroup[] = persistedHostState.voiceToolGroupsOff ?? [];
-  // Patch's own tool groups off for every chat's agent: applied to each turn's disabled tools.
-  let agentToolGroupsOff: ToolGroup[] = persistedHostState.agentToolGroupsOff ?? [];
-  let mcpTools: Record<string, McpServerTools> = {};
-  const voiceToolbox = new VoiceToolbox({
+  const secretsStore: SecretsStore = createSecretsStore(config.patchHome);
+  const harness = createHarness({
     logger,
-    servers: () => harnessMcpServers,
-    groupsOff: () => voiceToolGroupsOff,
-    secrets: (key) => secretsStore.get(key),
-    onListed: (listed) => {
-      const next = { ...mcpTools, ...listed };
-      if (JSON.stringify(next) === JSON.stringify(mcpTools)) return;
-      mcpTools = next;
-      emit(describeHost());
-    },
+    settings,
+    secrets: secretsStore,
+    daemon: () => daemon,
+    announce: () => emit(describeHost()),
   });
-  lifecycle.own('voice MCP clients', 'edges', () => voiceToolbox.close());
-  /** Read every server turned on for the voice again, and drop what is no longer configured. */
-  const refreshMcpTools = async (): Promise<void> => {
-    const live = new Set(harnessMcpServers.map((s) => s.name));
-    mcpTools = Object.fromEntries(Object.entries(mcpTools).filter(([name]) => live.has(name)));
-    await voiceToolbox.describeAll();
-    emit(describeHost());
-  };
-  // The shipped Manager CLAUDE.md ALWAYS loads: its toggle
-  // was dropped from Settings ("pick it up automatically"). A `false` left in
-  // host.json, or sent by a surface that still shows the toggle, is ignored —
-  // said once in the log, so a host that "had it off" is not a mystery.
-  let claudeMdOffIgnoredLogged = false;
-  const ignoreClaudeMdOff = (source: 'host.json' | 'host.settings'): void => {
-    if (claudeMdOffIgnoredLogged) return;
-    claudeMdOffIgnoredLogged = true;
-    logger.warn(
-      { source },
-      'harnessClaudeMdEnabled: false ignored — the shipped special-thread CLAUDE.md always loads now',
-    );
-  };
-  if (persistedHostState.harnessClaudeMdEnabled === false) ignoreClaudeMdOff('host.json');
+  lifecycle.own('voice MCP clients', 'edges', () => harness.close());
+  if (persistedHostState.harnessClaudeMdEnabled === false) harness.ignoreClaudeMdOff('host.json');
   // MCP Apps (SEP-1865): the servers a chat's agent sees are the ones its UI
   // may talk to — this host's enabled list, then Claude Code's own for the folder
   // — and the ones the voice uses, whose tool calls a chat's tool boxes show too.
   const mcpApps = new McpApps({
     logger,
-    serversFor: (folder) => mcpAppServers(discoverClaudeMcpServers(folder), harnessMcpServers),
+    serversFor: (folder) =>
+      mcpAppServers(discoverClaudeMcpServers(folder), settings.harnessMcpServers),
     folderOf: (chatId) => daemon.chatState.get(chatId)?.folder,
     connect: mcpAppConnector(logger, (key) => secretsStore.get(key)),
   });
-  /**
-   * Rebuild the host's harness config from the current in-memory settings
-   * and push it in. Called on boot and after ANY of the harness fields
-   * changes, so a change to one never leaves another stale on the object the
-   * SDK actually reads.
-   */
-  const applyHarnessConfig = (): void => {
-    daemon.setHarnessConfig({
-      systemPrompt: settings.harnessSystemPrompt,
-      toolsPrompt: effectiveToolsPrompt(),
-      skills: settings.harnessSkills,
-      memoryEnabled: settings.harnessMemoryEnabled,
-      mcpServers: enabledMcpServers(harnessMcpServers),
-      patchMcpEnabled,
-      agentToolGroupsOff,
-    });
-  };
-
   const selfUpdate = new SelfUpdateService({
     serverUrl: config.serverUrl,
     patchHome: config.patchHome,
@@ -997,52 +897,18 @@ async function startHost(
       toolPromptDefaults,
       ...(settings.harnessSkills !== undefined ? { harnessSkills: settings.harnessSkills } : {}),
       harnessMemoryEnabled: settings.harnessMemoryEnabled,
-      harnessBrowserToolsEnabled: browserToolsEnabledOf(harnessMcpServers),
-      harnessMcpServers,
+      harnessBrowserToolsEnabled: browserToolsEnabledOf(settings.harnessMcpServers),
+      harnessMcpServers: settings.harnessMcpServers,
       unsupportedMcpEntries: unsupportedClaudeMcpEntries(),
-      patchMcpEnabled,
-      keepAwakeOnAc,
-      voiceToolGroupsOff,
-      agentToolGroupsOff,
-      mcpTools,
+      patchMcpEnabled: settings.patchMcpEnabled,
+      keepAwakeOnAc: settings.keepAwakeOnAc,
+      voiceToolGroupsOff: settings.voiceToolGroupsOff,
+      agentToolGroupsOff: settings.agentToolGroupsOff,
+      mcpTools: harness.mcpTools(),
       // Always true: kept on the report so a surface that still reads it
       // shows the (only) state rather than "unsupported".
       harnessClaudeMdEnabled: true,
     });
-
-  /**
-   * Refuse a credential frame naming a backend this host does not have
-   * (spec/03 § Host events — "a credential operation naming a backend that
-   * host does not have" is rejected with the offending value named).
-   *
-   * Returns true when the frame was refused, so the caller stops. A silent
-   * drop here is the failure mode this exists to prevent: the surface's
-   * Connect button would appear to work and the host would stay logged out,
-   * which is indistinguishable from a credential that did not take.
-   */
-  const refuseUnknownBackend = (
-    frameType:
-      | 'host.backend_connect'
-      | 'host.backend_disconnect'
-      | 'host.backend_add_account'
-      | 'host.backend_usage_refresh'
-      | 'host.backend_reorder_accounts'
-      | 'host.backend_install',
-    backendId: string,
-    send: (event: import('@patch/wire').WireEvent) => void,
-  ): boolean => {
-    const offered = describeHost().backends.map((b) => b.id);
-    if (offered.includes(backendId)) return false;
-    const message = `${frameType}: this host has no backend with id: ${backendId} (has: ${offered.join(', ')})`;
-    logger.warn({ backendId, offered }, message);
-    send({
-      type: 'chat.error',
-      chatId: 'pending-spawn',
-      error: { code: 'backend_not_found', message },
-      seq: OUT_OF_BAND_SEQ,
-    });
-    return true;
-  };
 
   /**
    * This host's last-used model (spec/02 § Agent backends). ABSENT until the
@@ -1072,88 +938,6 @@ async function startHost(
     publishHost();
   };
 
-  /**
-   * Each installed agent's own sign-in on this host, as its last probe found
-   * it (spec/10 § Signing in → an ACP agent). Only for an agent that runs on
-   * no API-key account here: a probe of one that does was given the key, and
-   * says nothing about the agent's own login.
-   */
-  const noteAcpLogins = (): void => {
-    for (const agent of acpRegistry.installed()) {
-      const usesKeys = agent.apiKeyEnv !== undefined && acpAccounts.forAgent(agent.id).length > 0;
-      const probe = acpRegistry.lastProbe(agent.id);
-      if (usesKeys || !probe) continue;
-      const known = acpAccounts.hostLogin(agent.id) !== undefined;
-      if (!known && !probe.loginMethods?.length) continue;
-      const label = `${agent.label} · signed in on ${settings.hostName} only`;
-      if (probe.state.state === 'ready' || probe.state.state === 'near_limit')
-        acpAccounts.setLogin(agent.id, label, true);
-      else if (probe.state.state === 'signed_out') acpAccounts.setLogin(agent.id, label, false);
-    }
-  };
-  /** ACP sign-ins running on this host, by login id; at most one per agent. */
-  const acpLogins = new Map<string, { agentId: string; login: AcpLogin }>();
-  const startAcpLogin = async (
-    req: AcpLoginRequestEvent,
-    send: (e: WireEvent) => void,
-  ): Promise<void> => {
-    const update = (
-      u: Omit<AcpLoginUpdateEvent, 'type' | 'hostId' | 'loginId' | 'agentId'>,
-    ): void =>
-      send({
-        type: 'acp.login_update',
-        hostId: selfHostId,
-        loginId: req.loginId,
-        agentId: req.agentId,
-        ...u,
-      });
-    const agent = acpRegistry.agent(req.agentId);
-    if (!agent || !acpRegistry.command(agent)) {
-      update({
-        status: 'failed',
-        message: `${agent?.label ?? req.agentId} is not installed on ${settings.hostName}`,
-      });
-      return;
-    }
-    if ([...acpLogins.values()].some((l) => l.agentId === agent.id)) {
-      update({
-        status: 'failed',
-        message: `A sign-in to ${agent.label} is already running on ${settings.hostName}`,
-      });
-      return;
-    }
-    let methods: { id: string }[];
-    try {
-      methods = await acpRegistry.loginMethods(agent);
-    } catch (err) {
-      update({ status: 'failed', message: `${agent.label}: ${(err as Error).message}` });
-      return;
-    }
-    if (!methods.some((m) => m.id === req.methodId)) {
-      update({
-        status: 'failed',
-        message: `${agent.label} offers no sign-in "${req.methodId}" (it offers: ${methods.map((m) => m.id).join(', ') || 'none'})`,
-      });
-      return;
-    }
-    const label = `${agent.label} · signed in on ${settings.hostName} only`;
-    const login = acpRegistry.login(agent, req.methodId, (u) => {
-      update({
-        status: u.status,
-        ...(u.url !== undefined ? { url: u.url } : {}),
-        ...(u.userCode !== undefined ? { userCode: u.userCode } : {}),
-        ...(u.loopback !== undefined ? { loopback: u.loopback } : {}),
-        ...(u.message !== undefined ? { message: u.message } : {}),
-      });
-      if (u.status === 'complete') acpAccounts.setLogin(agent.id, label, true);
-    });
-    acpLogins.set(req.loginId, { agentId: agent.id, login });
-    logger.info({ agentId: agent.id, methodId: req.methodId }, 'ACP sign-in started on this host');
-    void login.done.then((status) => {
-      acpLogins.delete(req.loginId);
-      logger.info({ agentId: agent.id, status }, 'ACP sign-in on this host ended');
-    });
-  };
   /** Re-publish this host's self-description to every surface. */
   const publishHost = (): void => {
     link.send(describeHost());
@@ -1200,8 +984,15 @@ async function startHost(
   };
   // An ACP agent's sign-in state or the configured list changed: Settings →
   // Hosts shows the fresh rows.
+  const acpLogins = createAcpLogins({
+    hostId: selfHostId,
+    hostName: () => settings.hostName,
+    registry: acpRegistry,
+    accounts: acpAccounts,
+    logger,
+  });
   onAcpChange = (): void => {
-    noteAcpLogins();
+    acpLogins.note();
     publishHost();
   };
   // A provider key an ACP agent reads changed: its next probe sees the new one.
@@ -1601,11 +1392,6 @@ async function startHost(
   // only run after full wiring. Publishes `folders.list` on connect and
   // `folders.updated` on change.
   let folderRegistry: FolderRegistry;
-  // Host-owned secret store (spec/15 § Secrets). The host owns the store
-  // (it injects secrets into chats); it publishes `secrets.list` on connect and
-  // `secrets.updated` after every mutation so every surface's editor reflects
-  // the current set. Loaded eagerly from `<patchHome>/secrets.json`.
-  const secretsStore: SecretsStore = createSecretsStore(config.patchHome);
   // Terminal sessions (spec/02 § Terminal sessions). Shells on the host,
   // driven from a surface's terminal drawer — the route by which a folder that
   // isn't on the host yet (a repo to clone) gets there. Its `emit` is bound to
@@ -1661,15 +1447,6 @@ async function startHost(
   });
   lifecycle.own('host searches', 'work', () => hostSearch.cancelAll());
 
-  const applySpecialThreadModel = (): void => {
-    if (settings.specialThreadModel === undefined || !settings.runsManager) return;
-    const model = settings.specialThreadModel;
-    daemon.settings.applySpecialThreadModel(model).then(
-      () => logger.info({ model }, 'special thread model applied'),
-      (err: unknown) =>
-        logger.warn({ model, err: (err as Error).message }, 'special thread model refused'),
-    );
-  };
   let endpointKeys: Record<string, string> | undefined;
 
   /**
@@ -1754,9 +1531,9 @@ async function startHost(
     applyEndpoints: (shared) => modelEndpoints.apply(shared.modelEndpoints, endpointKeys),
     acpRegistry,
     setDefaultModel,
-    applySpecialThreadModel,
-    applyManagerSettings,
-    applyHarnessConfig,
+    applySpecialThreadModel: () => specialThreads.applyModel(),
+    applyManagerSettings: () => specialThreads.applyManagerSettings(),
+    applyHarnessConfig: () => harness.apply(),
     applySpeechEngine: () => speech?.stt.repick(),
     logVoiceGaps,
   });
@@ -1967,7 +1744,7 @@ async function startHost(
   // short — work started now would only be cut off when the kernel kills something.
   const healthSampler = createHealthSampler();
   const sleepGuard = createSleepGuard({ logger });
-  if (keepAwakeOnAc) sleepGuard.holdWhilePluggedIn();
+  if (settings.keepAwakeOnAc) sleepGuard.holdWhilePluggedIn();
   lifecycle.own('sleep guard hold', 'work', () => sleepGuard.releasePluggedInHold());
   const reportHealth = async (): Promise<void> => {
     let sample: Awaited<ReturnType<typeof healthSampler.sample>>;
@@ -2172,7 +1949,7 @@ async function startHost(
     runOnAccountWithCredit: runOnAnyAccount,
     // The Manager's model is refused while there is no catalogue (no AI
     // connected yet); the first real read after a sign-in puts it on it.
-    onRefreshed: () => applySpecialThreadModel(),
+    onRefreshed: () => specialThreads.applyModel(),
   });
   // spec/08 § Recurrence — the job editor's natural-language schedule input.
   // Cheap one-shot Haiku, same gate as the title/status/digest generators.
@@ -2502,8 +2279,8 @@ async function startHost(
   });
   daemon.goals.setRefusalLimit(settings.goalRefusalLimit);
   // Apply persisted harness config (Task 3; spec/14 § Agent behavior) before hydrate.
-  applyHarnessConfig();
-  void refreshMcpTools();
+  harness.apply();
+  void harness.refreshMcpTools();
   daemon.startup.hydrate({ deferWorkUntilReconciled: true });
   // spec/04 § Folders: the host owns the folder registry. Its list is the
   // registered project roots first, then folders seen in recent chats. It
@@ -2551,62 +2328,16 @@ async function startHost(
     claudeSettingsSnapshot,
     logger,
   });
-  // The Manager are the account's and live on the host the server has running them
-  // (spec/06 § Where special threads run), so only that host creates them.
-  function createSpecialThreads(): void {
-    ensureSpecialThreads({
-      patchHome: hostCwd,
-      metaStore,
-      chatState: daemon.chatState,
-      now: () => Date.now(),
-      logger,
-      permissionModeDefault: daemon.permissionMode.default(),
-    });
-    applySpecialThreadModel();
-    applyManagerSettings();
-  }
-  /** The Manager's prompt and folder, onto the Manager chat if this host runs it. */
-  function applyManagerSettings(): void {
-    // A host that no longer runs the Manager leaves its copy where it was.
-    if (!settings.runsManager) return;
-    if (settings.managerPrompt !== undefined)
-      daemon.specialThread.setPrompt(settings.managerPrompt);
-    if (settings.managerFolder === undefined) return;
-    daemon.specialThread.setFolder(
-      settings.managerFolder === ''
-        ? specialThreadFolder(hostCwd, 'thread_manager')
-        : settings.managerFolder,
-    );
-  }
-  if (settings.runsManager) createSpecialThreads();
-  /** Tell the server about one chat: that it exists, and its current state. */
-  function announceSpecialThreads(): void {
-    for (const id of Object.values(SPECIAL_THREAD_IDS)) {
-      const state = daemon.chatState.get(id);
-      if (state) announceChat(state);
-    }
-  }
-
-  function announceChat(state: ReturnType<typeof daemon.chatState.list>[number]): void {
-    const parentName =
-      state.spawnedByChatId !== undefined
-        ? daemon.chatState.get(state.spawnedByChatId)?.name
-        : undefined;
-    forward({
-      type: 'chat.spawned',
-      chatId: state.chatId,
-      hostId: selfHostId,
-      folder: state.folder,
-      ...(state.spawnedByChatId !== undefined ? { parentChatId: state.spawnedByChatId } : {}),
-      ...(parentName ? { parentChatName: parentName } : {}),
-    });
-    // The full frame, not a hand-picked subset: the server's registry is rebuilt
-    // from this replay, and a field left out (model, context, background tasks)
-    // is forgotten there until something next changes it.
-    const stateEvent = daemon.stateEvent.build(state.chatId);
-    if (!stateEvent) throw new Error(`announceChat: no state for chat ${state.chatId}`);
-    forward(stateEvent);
-  }
+  const specialThreads = createSpecialThreadsHost({
+    hostId: selfHostId,
+    patchHome: hostCwd,
+    settings,
+    metaStore,
+    daemon: () => daemon,
+    forward,
+    logger,
+  });
+  if (settings.runsManager) specialThreads.create();
 
   // 5. UDS control HTTP.
   // Group 10 BLOCKER B.8: jobs DATA lives on the SERVER. The host's
@@ -2662,7 +2393,7 @@ async function startHost(
       acpAccounts.report(selfHostId, ACP_BACKEND_ID),
     ],
     daemon,
-    announceChat,
+    announceChat: specialThreads.announceChat,
     folderRegistry,
     hostStateStore,
     claudeSettingsSnapshot,
@@ -2680,6 +2411,24 @@ async function startHost(
         'artifact publish: host→server link dropped before the server answered',
       );
     },
+  });
+  const hostAdmin = createHostAdmin({
+    hostId: selfHostId,
+    logger,
+    settings,
+    hostState: hostStateStore,
+    describe: describeHost,
+    daemon: () => daemon,
+    specialThreads,
+    harness,
+    sleepGuard,
+    codexAccounts,
+    claudeAccounts,
+    claude,
+    components,
+    hostOps,
+    stage: stageAhead,
+    update: applyUpdateOnce,
   });
   router.attach({
     open: {
@@ -2912,8 +2661,8 @@ async function startHost(
           settings.set({ runsManager: nowHome });
           logger.info({ runsManager: settings.runsManager }, 'manager-host flag changed');
           if (nowHome) {
-            createSpecialThreads();
-            announceSpecialThreads();
+            specialThreads.create();
+            specialThreads.announce();
           }
         }
         sender(describeHost());
@@ -3014,54 +2763,8 @@ async function startHost(
       'settings.adopt.request': async (event, sender) => {
         sender(await answerAdopt(event));
       },
-      // Runs an ACP agent's own sign-in here.
-      'acp.login_request': async (event, sender) => {
-        await startAcpLogin(event, sender);
-      },
-      'acp.login_callback': async (event, sender) => {
-        const run = acpLogins.get(event.loginId);
-        const update = (message: string): void =>
-          sender({
-            type: 'acp.login_update',
-            hostId: selfHostId,
-            loginId: event.loginId,
-            agentId: run?.agentId ?? '',
-            status: 'waiting',
-            message,
-          });
-        if (!run) {
-          sender({
-            type: 'acp.login_update',
-            hostId: selfHostId,
-            loginId: event.loginId,
-            agentId: 'unknown',
-            status: 'failed',
-            message: 'That sign-in is not running on this host any more',
-          });
-          return;
-        }
-        try {
-          await run.login.replay(event.url);
-          update('Address received; finishing the sign-in…');
-        } catch (err) {
-          update((err as Error).message);
-        }
-      },
-      'acp.login_cancel': (event) => acpLogins.get(event.loginId)?.login.cancel(),
-      'host.claude_settings_set': (event, sender) => {
-        try {
-          hostOps.claude.setSettings(event.text, sender);
-        } catch (err) {
-          if (!(err instanceof InvalidSettingsJsonError)) throw err;
-          refuseHostOp(
-            sender,
-            logger,
-            event.type,
-            'claude_settings_invalid',
-            `${event.type}: ${selfHostId} — ${err.message}`,
-          );
-        }
-      },
+      ...acpLogins.frames,
+      ...hostAdmin,
       'patch.folders_check.request': (event, sender) =>
         sender(answerFoldersCheck(event, selfHostId)),
       'patch.chat_adopt.request': (event, sender) =>
@@ -3096,215 +2799,9 @@ async function startHost(
         );
       },
       'host.voice_catalog_refresh': (event) => void voiceCatalog.refresh(event.provider),
-      'host.rename': (event, sender) => {
-        // The server owns the entry; this keeps the host's self-description and CLI in step and persists the rename.
-        settings.set({ hostName: event.hostName });
-        logger.info({ hostName: settings.hostName }, 'host renamed');
-        sender(describeHost());
-      },
-      'host.manager_handover': (event) => {
-        // Acted on once per change; the epoch names a change and is not compared.
-        if (event.epoch === hostStateStore.get().managerEpoch) {
-          logger.info({ epoch: event.epoch }, 'manager: handover already acted on');
-          return;
-        }
-        hostStateStore.update({ managerEpoch: event.epoch });
-        if (!settings.runsManager) {
-          settings.set({ runsManager: true });
-        }
-        createSpecialThreads();
-        announceSpecialThreads();
-        // Every special thread continues from the server's high-water mark.
-        const MANAGER_THREAD: SpecialThreadId = 'thread_manager';
-        const nextSeqs = event.nextSeqs ?? { [MANAGER_THREAD]: event.nextSeq };
-        for (const [chatId, nextSeq] of Object.entries(nextSeqs)) {
-          if (chatId !== MANAGER_THREAD) daemon.specialThread.continueFrom(chatId, nextSeq);
-        }
-        daemon.specialThread
-          .handOver(MANAGER_THREAD, {
-            nextSeq: nextSeqs[MANAGER_THREAD] ?? event.nextSeq,
-            fromHostName: event.fromHostName,
-            toHostName: event.toHostName,
-            message: event.message,
-            ...(event.folderReset !== undefined ? { folderReset: event.folderReset } : {}),
-          })
-          .catch((err) => logger.error({ err }, 'manager: handover failed'));
-        logger.info({ epoch: event.epoch, nextSeqs }, 'manager: home moved here');
-      },
-      'host.settings': (event, sender) => {
-        // Only what stays with this host: its MCP servers.
-        if (event.harnessMcpServers !== undefined) {
-          // Already validated at decode.
-          harnessMcpServers = event.harnessMcpServers;
-          hostStateStore.update({ harnessMcpServers });
-          applyHarnessConfig();
-          logger.info(
-            {
-              harnessMcpServers: harnessMcpServers.map((s) => ({
-                name: s.name,
-                enabled: s.enabled,
-                voice: s.voice,
-                voiceOff: s.voiceOff.length,
-              })),
-            },
-            'MCP server list changed',
-          );
-          void refreshMcpTools();
-        } else if (event.harnessBrowserToolsEnabled !== undefined) {
-          // Legacy toggle: ignored when the frame carries the list.
-          harnessMcpServers = withBrowserToolsEnabled(
-            harnessMcpServers,
-            event.harnessBrowserToolsEnabled,
-          );
-          hostStateStore.update({ harnessMcpServers });
-          applyHarnessConfig();
-          logger.info(
-            { harnessBrowserToolsEnabled: event.harnessBrowserToolsEnabled },
-            'browser MCP servers toggled (legacy harnessBrowserToolsEnabled)',
-          );
-        }
-        if (event.patchMcpEnabled !== undefined) {
-          patchMcpEnabled = event.patchMcpEnabled;
-          hostStateStore.update({ patchMcpEnabled });
-          applyHarnessConfig();
-          logger.info({ patchMcpEnabled }, 'patch MCP server toggled');
-        }
-        if (event.keepAwakeOnAc !== undefined) {
-          keepAwakeOnAc = event.keepAwakeOnAc;
-          hostStateStore.update({ keepAwakeOnAc });
-          if (keepAwakeOnAc) sleepGuard.holdWhilePluggedIn();
-          else sleepGuard.releasePluggedInHold();
-          logger.info({ keepAwakeOnAc }, 'keep awake on AC toggled');
-        }
-        if (event.voiceToolGroupsOff !== undefined) {
-          voiceToolGroupsOff = event.voiceToolGroupsOff;
-          hostStateStore.update({ voiceToolGroupsOff });
-          logger.info({ voiceToolGroupsOff }, 'voice tool groups changed');
-        }
-        if (event.agentToolGroupsOff !== undefined) {
-          agentToolGroupsOff = event.agentToolGroupsOff;
-          hostStateStore.update({ agentToolGroupsOff });
-          applyHarnessConfig();
-          logger.info({ agentToolGroupsOff }, 'agent tool groups changed');
-        }
-        if (event.refreshMcpTools === true) void refreshMcpTools();
-        if (event.harnessClaudeMdEnabled === false) ignoreClaudeMdOff('host.settings');
-        sender(describeHost());
-      },
-      'host.backend_install': async (event, sender) => {
-        if (event.backendId === CODEX_BACKEND_ID) {
-          // Failures are reported on the backend entry by the runtime itself.
-          await codexAccounts.runtime.ensure().catch((err: unknown) => {
-            logger.error({ err }, 'codex-install: failed');
-          });
-        } else if (event.backendId === CLAUDE_BACKEND_ID) {
-          await claude.installOnRequest(event.reinstall === true);
-        } else {
-          refuseUnknownBackend(event.type, event.backendId, sender);
-        }
-      },
-      ...rows(['host.component_install', 'host.component_remove'], (event, sender) => {
-        try {
-          if (event.type === 'host.component_install') components.install(event.componentId);
-          else components.remove(event.componentId);
-        } catch (err) {
-          if (err instanceof ComponentNotOfferedError) {
-            logger.warn({ componentId: event.componentId }, err.message);
-            sender(chatErrorFrame('pending-spawn', 'component_not_offered', err.message));
-            return;
-          }
-          throw err;
-        }
-      }),
-      'host.stage': (event) => stageAhead(event.version),
-      'host.update': async (_event, sender) => {
-        // A successful apply restarts the process, so the frames below are reached only on refusal.
-        const result = await applyUpdateOnce();
-        if (result.deferred) {
-          // The button reads "Updating…" until the host reconnects.
-          logger.info({ result: result.message }, 'host.update deferred');
-          sender(describeHost());
-          return;
-        }
-        if (!result.applied) {
-          logger.warn({ reason: result.message }, 'host.update refused');
-          sender(
-            chatErrorFrame('pending-spawn', 'invalid_frame', describeUpdateRefusal(result.message)),
-          );
-          return;
-        }
-        logger.info({ result: result.message }, 'host.update applied');
-        sender(describeHost());
-      },
-      ...rows(['host.folder_add', 'host.folder_remove'], (event, sender) => {
-        try {
-          if (event.type === 'host.folder_add') {
-            hostOps.folders.add(event.path, sender, LINK_FOLDER_POLICY);
-          } else if (!hostOps.folders.remove(event.path, sender, LINK_FOLDER_POLICY)) {
-            throw new HostOpError(
-              'folder_invalid',
-              `host.folder_remove: ${selfHostId} has no project root: ${expandHome(event.path)}`,
-            );
-          }
-        } catch (err) {
-          if (!(err instanceof HostOpError)) throw err;
-          refuseHostOp(sender, logger, event.type, err.code, err.message);
-        }
-      }),
-      ...rows(['host.claude_memory_delete', 'host.claude_memory_set'], (event, sender) => {
-        try {
-          if (event.type === 'host.claude_memory_set') {
-            hostOps.claude.setMemory(event.project, event.file, event.body, sender);
-          } else hostOps.claude.deleteMemory(event.project, event.file, sender);
-        } catch (err) {
-          if (!(err instanceof InvalidMemoryRefError || err instanceof MemoryNotFoundError))
-            throw err;
-          refuseHostOp(
-            sender,
-            logger,
-            event.type,
-            'claude_settings_invalid',
-            `${event.type}: ${selfHostId} — ${err.message}`,
-          );
-        }
-      }),
       'patch.spawn': (event, sender) => handleCrossHostSpawn(event, spawnServices, sender),
-      'host.backend_add_account': async (event, sender) => {
-        // Only a ChatGPT sign-in runs on a host. A Claude account is added through the server, which holds the accounts.
-        if (event.backendId !== CODEX_BACKEND_ID) {
-          const message = `host.backend_add_account: ${event.backendId} accounts are added in Settings → Credit sources, not on a host`;
-          logger.warn({ backendId: event.backendId }, message);
-          sender(chatErrorFrame('pending-spawn', 'invalid_frame', message));
-          return;
-        }
-        await codexAccountAction(sender, () => codexAccounts.add(event));
-      },
-      'host.backend_usage_refresh': async (event, sender) => {
-        if (event.backendId === CODEX_BACKEND_ID) {
-          await codexAccountAction(sender, () => codexAccounts.refresh());
-          return;
-        }
-        if (refuseUnknownBackend(event.type, event.backendId, sender)) return;
-        // A person pressing Refresh asserts the situation changed, so a reading that
-        // comes back spendable on a spent account is acted on at once.
-        await claudeAccounts.refreshAndResume();
-        sender(claudeAccounts.buildReport());
-      },
     },
   });
-  const codexAccountAction = async (
-    sender: (e: WireEvent) => void,
-    run: () => Promise<unknown>,
-  ): Promise<void> => {
-    try {
-      await run();
-    } catch (error) {
-      sender({
-        ...codexAccounts.report(),
-        credentialError: { kind: 'rejected', message: (error as Error).message },
-      });
-    }
-  };
   // Dial OUT to the patch-server WebSocket AS EARLY as boot allows (spec/12
   // ## Surface connection state model: "the host should dial the server as
   // early as startup allows"). Everything the link genuinely needs is now
@@ -3520,7 +3017,7 @@ async function startHost(
     // The Local voice agent's Claude subscription models: Claude Code on the account gate, as chats run.
     claudeSubscription: { backend: rawSdkBackend, runOnAccountWithCredit, cwd: config.patchHome },
     managerVoice,
-    voiceToolbox,
+    voiceToolbox: harness.toolbox,
     providerLimits,
   });
 
