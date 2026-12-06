@@ -184,6 +184,15 @@ import {
 import { createSleepDetector } from './linkDropCause.js';
 import { createServerLink } from './serverLink.js';
 import { RecordImport } from './recordImport.js';
+import {
+  HostOpError,
+  LINK_FOLDER_POLICY,
+  LOCAL_FOLDER_POLICY,
+  collectModels,
+  createHostOps,
+  refuseHostOp,
+} from './link/hostOps.js';
+import { createChatCommands, runChatFrame } from './link/chatCommands.js';
 import { Outbox } from './outbox.js';
 import { InboxCursor } from './inboxCursor.js';
 import { createHealthSampler } from './healthReport.js';
@@ -234,14 +243,11 @@ import { ProviderKeyStore } from './providerKeys.js';
 import { createSecretsStore, InvalidSecretKeyError, type SecretsStore } from './secrets.js';
 import {
   claudeHomeFromProjectsRoot,
-  deleteClaudeMemory,
-  setClaudeMemory,
   InvalidMemoryRefError,
   InvalidSettingsJsonError,
   listClaudeMemories,
   MemoryNotFoundError,
   readClaudeSettingsJson,
-  writeClaudeSettingsJson,
 } from './claudeSettings.js';
 import { fileURLToPath } from 'node:url';
 import { ProviderLimits } from './audio/providerLimits.js';
@@ -2433,25 +2439,17 @@ async function startHost(
       if (event.type === 'host.claude_settings_set') {
         if (!isForThisHost(event.hostId, event.type)) return;
         try {
-          writeClaudeSettingsJson(claudeHome, event.text);
+          hostOps.claude.setSettings(event.text, sender);
         } catch (err) {
           if (!(err instanceof InvalidSettingsJsonError)) throw err;
-          const message = `host.claude_settings_set: ${selfHostId} — ${err.message}`;
-          logger.warn({ frameType: event.type }, message);
-          sender({
-            type: 'chat.error',
-            chatId: 'pending-spawn',
-            error: { code: 'claude_settings_invalid', message },
-            seq: OUT_OF_BAND_SEQ,
-          });
-          return;
+          refuseHostOp(
+            sender,
+            logger,
+            event.type,
+            'claude_settings_invalid',
+            `${event.type}: ${selfHostId} — ${err.message}`,
+          );
         }
-        logger.info('Claude Code settings.json edited');
-        sender({
-          type: 'claude_settings.updated',
-          hostId: selfHostId,
-          ...claudeSettingsSnapshot(),
-        });
         return;
       }
       if (event.type === 'patch.chat_move.request') {
@@ -2964,90 +2962,38 @@ async function startHost(
       }
       if (event.type === 'host.folder_add' || event.type === 'host.folder_remove') {
         if (!isForThisHost(event.hostId, event.type)) return;
-        const path = expandHome(event.path);
-        const refuse = (message: string): void => {
-          logger.warn({ path, frameType: event.type }, message);
-          sender({
-            type: 'chat.error',
-            chatId: 'pending-spawn',
-            error: { code: 'folder_invalid', message },
-            seq: OUT_OF_BAND_SEQ,
-          });
-        };
-        if (event.type === 'host.folder_add') {
-          // A designated project root has to BE a directory on this host —
-          // a path that does not exist would publish a picker entry whose every
-          // spawn fails with folder_not_found. NO FALLBACK.
-          let isDir = false;
-          try {
-            isDir = statSync(path).isDirectory();
-          } catch {
-            isDir = false;
+        try {
+          if (event.type === 'host.folder_add') {
+            hostOps.folders.add(event.path, sender, LINK_FOLDER_POLICY);
+          } else if (!hostOps.folders.remove(event.path, sender, LINK_FOLDER_POLICY)) {
+            throw new HostOpError(
+              'folder_invalid',
+              `host.folder_remove: ${selfHostId} has no project root: ${expandHome(event.path)}`,
+            );
           }
-          if (!isDir) {
-            refuse(`host.folder_add: no such directory on ${selfHostId}: ${path}`);
-            return;
-          }
-          folderRegistry.register(path);
-          logger.info({ path }, 'project root added');
-        } else {
-          if (!folderRegistry.unregister(path)) {
-            refuse(`host.folder_remove: ${selfHostId} has no project root: ${path}`);
-            return;
-          }
-          logger.info({ path }, 'project root removed');
+        } catch (err) {
+          if (!(err instanceof HostOpError)) throw err;
+          refuseHostOp(sender, logger, event.type, err.code, err.message);
         }
-        hostStateStore.update({ folderRoots: folderRegistry.roots() });
-        // The registry is a host-owned list: every edit republishes the
-        // COMPLETE list to every surface (spec/03 § Host events).
-        sender({ type: 'folders.updated', hostId: selfHostId, ...folderRegistry.snapshot() });
         return;
       }
       if (event.type === 'host.claude_memory_delete' || event.type === 'host.claude_memory_set') {
         if (!isForThisHost(event.hostId, event.type)) return;
-        const refuse = (message: string): void => {
-          logger.warn({ frameType: event.type }, message);
-          sender({
-            type: 'chat.error',
-            chatId: 'pending-spawn',
-            error: { code: 'claude_settings_invalid', message },
-            seq: OUT_OF_BAND_SEQ,
-          });
-        };
-        if (event.type === 'host.claude_memory_set') {
-          try {
-            setClaudeMemory(config.claudeProjectsRoot, event.project, event.file, event.body);
-          } catch (err) {
-            if (err instanceof InvalidMemoryRefError || err instanceof MemoryNotFoundError) {
-              refuse(`host.claude_memory_set: ${selfHostId} — ${err.message}`);
-              return;
-            }
+        try {
+          if (event.type === 'host.claude_memory_set') {
+            hostOps.claude.setMemory(event.project, event.file, event.body, sender);
+          } else hostOps.claude.deleteMemory(event.project, event.file, sender);
+        } catch (err) {
+          if (!(err instanceof InvalidMemoryRefError || err instanceof MemoryNotFoundError))
             throw err;
-          }
-          logger.info(
-            { project: event.project, file: event.file },
-            'Claude Code memory entry edited',
-          );
-        } else {
-          try {
-            deleteClaudeMemory(config.claudeProjectsRoot, event.project, event.file);
-          } catch (err) {
-            if (err instanceof InvalidMemoryRefError || err instanceof MemoryNotFoundError) {
-              refuse(`host.claude_memory_delete: ${selfHostId} — ${err.message}`);
-              return;
-            }
-            throw err;
-          }
-          logger.info(
-            { project: event.project, file: event.file },
-            'Claude Code memory entry deleted',
+          refuseHostOp(
+            sender,
+            logger,
+            event.type,
+            'claude_settings_invalid',
+            `${event.type}: ${selfHostId} — ${err.message}`,
           );
         }
-        sender({
-          type: 'claude_settings.updated',
-          hostId: selfHostId,
-          ...claudeSettingsSnapshot(),
-        });
         return;
       }
       if (event.type === 'patch.spawn') {
@@ -3333,7 +3279,7 @@ async function startHost(
         // Unlike `chat.settings` there is no "clear" reading: a chat is always
         // on some model, so the field is required and always means "switch".
         const { chatId, model, retry } = event;
-        void daemon.settings.setModel(chatId, model, retry ? { retry } : undefined).then(
+        void chatCommands.setModel(chatId, model, retry ? { retry } : undefined).then(
           () => {
             // The acknowledgement is the `chat.state` setChatModel emits, which
             // carries the new model — that is also what makes every OTHER
@@ -3407,7 +3353,7 @@ async function startHost(
         // spec/04 § Effort — run this chat at another thinking-effort level
         // from its NEXT turn, or clear the override with `effort: null`.
         const { chatId, effort } = event;
-        void daemon.settings.setEffort(chatId, effort).then(
+        void chatCommands.setEffort(chatId, effort).then(
           () => {
             // The acknowledgement is the `chat.state` setChatEffort emits,
             // which carries the new effort — that is also what makes every
@@ -3834,6 +3780,7 @@ async function startHost(
       logger: logger.child({ component: 'app-browser' }),
     }),
   });
+  const chatCommands = createChatCommands(daemon, logger);
   claudeAccounts.attach({
     hostId: selfHostId,
     daemon,
@@ -3960,6 +3907,15 @@ async function startHost(
       hostStateStore.update({ recentFolders: registry.recent.slice(0, 50) });
       link.send({ type: 'folders.updated', hostId: selfHostId, ...registry });
     },
+  });
+  const hostOps = createHostOps({
+    hostId: selfHostId,
+    folderRegistry,
+    hostStateStore,
+    claudeHome,
+    claudeProjectsRoot: config.claudeProjectsRoot,
+    claudeSettingsSnapshot,
+    logger,
   });
   // The Manager are the account's and live on the host the server has running them
   // (spec/06 § Where special threads run), so only that host creates them.
@@ -4104,67 +4060,25 @@ async function startHost(
       describe: () => describeHost(),
       folders: {
         snapshot: () => folderRegistry.split(),
-        add: (path) => {
-          folderRegistry.register(path);
-          emit({ type: 'folders.updated', hostId: selfHostId, ...folderRegistry.snapshot() });
-        },
-        remove: (path) => {
-          const removed = folderRegistry.unregister(path);
-          if (removed) {
-            emit({ type: 'folders.updated', hostId: selfHostId, ...folderRegistry.snapshot() });
-          }
-          return removed;
-        },
+        add: (path) => hostOps.folders.add(path, emit, LOCAL_FOLDER_POLICY),
+        remove: (path) => hostOps.folders.remove(path, emit, LOCAL_FOLDER_POLICY),
       },
       claudeSettings: {
         snapshot: claudeSettingsSnapshot,
-        set: (text) => {
-          writeClaudeSettingsJson(claudeHome, text);
-          emit({
-            type: 'claude_settings.updated',
-            hostId: selfHostId,
-            ...claudeSettingsSnapshot(),
-          });
-        },
-        deleteMemory: (project, file) => {
-          deleteClaudeMemory(config.claudeProjectsRoot, project, file);
-          emit({
-            type: 'claude_settings.updated',
-            hostId: selfHostId,
-            ...claudeSettingsSnapshot(),
-          });
-        },
+        set: (text) => hostOps.claude.setSettings(text, emit),
+        deleteMemory: (project, file) => hostOps.claude.deleteMemory(project, file, emit),
       },
       backends: {
         list: () => describeHost().backends,
         accounts: () => claudeAccounts.buildReport().accounts,
       },
-      models: async () => {
-        const outcomes = await Promise.allSettled([
-          modelCatalog.get().then((r) => r.models),
-          codexAccounts.models(),
-        ]);
-        return {
-          models: outcomes.flatMap((r, i) =>
-            r.status === 'fulfilled'
-              ? r.value.map((m) => ({
-                  ...m,
-                  backend: i === 0 ? CLAUDE_BACKEND_ID : CODEX_BACKEND_ID,
-                }))
-              : [],
-          ),
-          errors: outcomes.flatMap((r, i) =>
-            r.status === 'rejected'
-              ? [
-                  {
-                    backend: i === 0 ? CLAUDE_BACKEND_ID : CODEX_BACKEND_ID,
-                    message: String(r.reason),
-                  },
-                ]
-              : [],
-          ),
-        };
-      },
+      models: () =>
+        collectModels({
+          catalog: modelCatalog,
+          codex: codexAccounts,
+          endpoints: modelEndpoints,
+          acp: acpRegistry,
+        }),
       components: {
         install: (componentId) => {
           components.install(componentId);
@@ -4526,32 +4440,7 @@ export async function handleModelsRequest(
   // other's models (spec/02 § Model catalogue). NO FALLBACK: a failure is never
   // papered over with a hand-maintained list.
   if (codex) {
-    // Each model endpoint is listed under the harness it runs in, and one that
-    // cannot be reached is reported against that harness, naming it.
-    const sources: Array<{ backend: string; load: Promise<{ id: string; label: string }[]> }> = [
-      { backend: CLAUDE_BACKEND_ID, load: catalog.get().then((s) => s.models) },
-      { backend: CODEX_BACKEND_ID, load: codex.models() },
-      ...(endpoints?.list() ?? []).map((e) => ({
-        backend: e.api === 'openai' ? CODEX_BACKEND_ID : CLAUDE_BACKEND_ID,
-        load: endpoints!.models(e),
-      })),
-    ];
-    const outcomes = await Promise.allSettled(sources.map((src) => src.load));
-    const models: { id: string; label: string; backend: string }[] = [];
-    const errors: { backend: string; code: 'upstream'; message: string }[] = [];
-    outcomes.forEach((result, index) => {
-      const backend = sources[index]!.backend;
-      if (result.status === 'fulfilled')
-        models.push(...result.value.map((m) => ({ ...m, backend })));
-      else errors.push({ backend, code: 'upstream', message: String(result.reason) });
-    });
-    // Each installed ACP agent offers its models or says, against itself, why not.
-    if (acp) {
-      const offered = await acp.models();
-      models.push(...offered.models.map((m) => ({ ...m, backend: ACP_BACKEND_ID })));
-      for (const e of offered.errors)
-        errors.push({ backend: ACP_BACKEND_ID, code: 'upstream', message: e.message });
-    }
+    const { models, errors } = await collectModels({ catalog, codex, endpoints, acp });
     sender({
       type: 'patch.models.response',
       requestId: event.requestId,
@@ -5629,6 +5518,7 @@ export async function handleServerEvent(
       ? (event as { chatId: string }).chatId
       : undefined;
   try {
+    if (await runChatFrame(createChatCommands(daemon, logger), event)) return;
     switch (event.type) {
       case 'chat.spawn_request': {
         // A host with no usable backend credential cannot run the turn it is
@@ -5778,24 +5668,6 @@ export async function handleServerEvent(
         daemon.agentHooks.handleOutcome(event);
         return;
       }
-      case 'chat.stop_request': {
-        // spec/04 § Branching — a branch-addressed stop ends just that
-        // branch's turn; the plain (no branchId) form is "stop THE CHAT",
-        // which ends every branch's turn. Only where the provider declares
-        // interrupt (spec/02 § Provider adapters).
-        if (daemon.refusals.refuseUnlessCapable(event.chatId, 'interrupt')) return;
-        if (event.branchId !== undefined)
-          daemon.sideTurns.stop(event.chatId, event.branchId, 'user');
-        else await daemon.sideTurns.stopAll(event.chatId, 'user');
-        return;
-      }
-      case 'chat.continue_request': {
-        // spec/12 § Continue — the user pressed Continue on an interrupted turn
-        // (or the setting did it for them). A visible message, sent like any
-        // other.
-        await daemon.continueChat(event.chatId);
-        return;
-      }
       case 'chat.tool_cancel_request': {
         await daemon.toolRuns.cancelBash(event.chatId, event.callId);
         return;
@@ -5811,20 +5683,6 @@ export async function handleServerEvent(
         // spec/12 § Chat status — this host was away and is back: one quiet
         // line in the chat's record, written by the chat's own writer.
         daemon.chatEvents.hostOffline(event.chatId, event.hostName, event.from, event.to);
-        return;
-      }
-      case 'chat.resume_now_request': {
-        // spec/10 § Usage: stop waiting out the limit and try now. Logged
-        // either way — "I pressed it and nothing happened" has to be
-        // answerable from the log.
-        const resumed = daemon.parks.resumeNow(event.chatId);
-        logger.info({ chatId: event.chatId, resumed }, 'manual resume from a usage-limit pause');
-        return;
-      }
-      case 'chat.promote_request': {
-        // spec/04 ## Message queueing: interrupt the running turn so the server's
-        // queue starts handing over now. Does not reorder the queue.
-        await daemon.promoteInput(event.chatId);
         return;
       }
       case 'chat.fork_request': {
@@ -5880,10 +5738,6 @@ export async function handleServerEvent(
             seq: OUT_OF_BAND_SEQ,
           });
         }
-        return;
-      }
-      case 'chat.resume_request': {
-        await daemon.resumeChat(event.chatId);
         return;
       }
       case 'meeting.get_request': {
@@ -5974,18 +5828,6 @@ export async function handleServerEvent(
         daemon.permissions.noteQuestionActivity(event.chatId);
         return;
       }
-      case 'chat.pin_request': {
-        await daemon.lifecycle.setPinned(event.chatId, event.pinned);
-        return;
-      }
-      case 'chat.archive_request': {
-        await daemon.lifecycle.setArchived(event.chatId, event.archived);
-        return;
-      }
-      case 'chat.disable_request': {
-        await daemon.lifecycle.setDisabled(event.chatId, event.disabled);
-        return;
-      }
       case 'chat.rotate_request': {
         // Fire-and-forget from the server's scheduler (spec/06 § Session
         // rotation) — a refusal (mid-turn, no digest generator, digest
@@ -6009,73 +5851,6 @@ export async function handleServerEvent(
         // Fire-and-forget from the server (spec/06 § Finished chats) — the
         // result goes back over the SAME link, never blocking the sender.
         sender(await daemon.specialThread.deliverFinished(event));
-        return;
-      }
-      case 'chat.snooze_request': {
-        // spec/04 § Snooze — absolute wake time, or null to unsnooze.
-        await daemon.snooze.set(event.chatId, event.snoozedUntil, {
-          ...(event.setId !== undefined ? { setId: event.setId } : {}),
-          ...(event.waitForSet === true ? { waitForSet: true } : {}),
-        });
-        return;
-      }
-      case 'chat.snooze_back_clear_request': {
-        // spec/04 § Snooze → Back — the user opened a chat that came back.
-        daemon.snooze.clearBack(event.chatId);
-        return;
-      }
-      case 'chat.ask_done_request': {
-        // spec/04 § Current status — the user did what `patch_ask_human` asked.
-        await daemon.lifecycle.resolveAsk(event.chatId, 'user', event.rejected === true);
-        return;
-      }
-      case 'chat.hide_request': {
-        // spec/04 § Hidden — `false` is the Hidden section's Show.
-        await daemon.lifecycle.setHidden(event.chatId, event.hidden, { byUser: true });
-        return;
-      }
-      case 'chat.delete_request': {
-        await daemon.lifecycle.setDeleted(event.chatId, event.deleted);
-        return;
-      }
-      case 'chat.goal_request': {
-        await daemon.goals.setGoal(event.chatId, event.goal, {
-          ...(event.then !== undefined ? { then: event.then } : {}),
-          ...(event.remindEvery !== undefined ? { remindEvery: event.remindEvery } : {}),
-          ...(event.checkInEvery !== undefined ? { checkInEvery: event.checkInEvery } : {}),
-        });
-        return;
-      }
-      case 'chat.todos_request': {
-        // spec/02 § Task list — a surface rewrote the list; adopt it wholesale.
-        daemon.todos.set(event.chatId, event.todos);
-        return;
-      }
-      case 'chat.rename_request': {
-        // spec/04 § Name — a user-chosen name, or null to go back to derived.
-        await daemon.lifecycle.setName(event.chatId, event.name);
-        return;
-      }
-      case 'chat.reminder_request': {
-        await daemon.lifecycle.setReminder(event.chatId, event.reminder, event.every ?? null);
-        return;
-      }
-      case 'chat.loop_request': {
-        // spec/02 § Self-wake — a surface arming/stopping a loop reaches the
-        // SAME scheduler the agent's patch_loop/patch_cancel_wake tool calls
-        // do; `loop: null` cancels (one pending wake per chat, same as the
-        // agent path).
-        if (event.loop === null) {
-          daemon.wakes.cancel(event.chatId);
-        } else {
-          daemon.wakes.schedule(event.chatId, {
-            message: event.loop.message,
-            ...(event.loop.every !== undefined ? { every: event.loop.every } : {}),
-            ...(event.loop.at !== undefined ? { at: event.loop.at } : {}),
-            ...(event.loop.in !== undefined ? { in: event.loop.in } : {}),
-            ...(event.loop.notAfter !== undefined ? { notAfter: event.loop.notAfter } : {}),
-          });
-        }
         return;
       }
       case 'patch.browser_view.watch': {

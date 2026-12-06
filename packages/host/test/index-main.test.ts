@@ -5525,15 +5525,47 @@ describe('handleServerEvent', () => {
   // spec/04 ## Message queueing § Promote — the surface→host hop.
   it('chat.promote_request is routed to daemon.promoteInput', async () => {
     const { daemon } = makeHost();
+    const chatId = await daemon.spawner.spawn({ folder: makeFolder() });
     const spy = vi.spyOn(daemon, 'promoteInput').mockResolvedValue(undefined);
     const { sender, sent } = captureSender();
     await handleServerEvent(
-      { type: 'chat.promote_request', chatId: 'c-promote', localId: 'L7' },
+      { type: 'chat.promote_request', chatId, localId: 'L7' },
       daemon,
       sender,
       silent,
     );
-    expect(spy).toHaveBeenCalledWith('c-promote');
+    expect(spy).toHaveBeenCalledWith(chatId);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('a chat command for a chat this host does not have answers chat_not_found', async () => {
+    const { daemon } = makeHost();
+    const { sender, sent } = captureSender();
+    await handleServerEvent(
+      { type: 'chat.resume_now_request', chatId: 'no-such-chat' },
+      daemon,
+      sender,
+      silent,
+    );
+    expect(sent[0]).toMatchObject({
+      type: 'chat.error',
+      chatId: 'no-such-chat',
+      error: { code: 'chat_not_found' },
+    });
+  });
+
+  it('a chat command resolves a unique chat id prefix', async () => {
+    const { daemon } = makeHost();
+    const chatId = await daemon.spawner.spawn({ folder: makeFolder() });
+    const spy = vi.spyOn(daemon, 'promoteInput').mockResolvedValue(undefined);
+    const { sender, sent } = captureSender();
+    await handleServerEvent(
+      { type: 'chat.promote_request', chatId: chatId.slice(0, 12), localId: 'L8' },
+      daemon,
+      sender,
+      silent,
+    );
+    expect(spy).toHaveBeenCalledWith(chatId);
     expect(sent).toHaveLength(0);
   });
 
@@ -5687,19 +5719,20 @@ describe('handleServerEvent', () => {
 
   it('a non-Error thrown value falls back to String(err) in the catch mapping', async () => {
     const { daemon } = makeHost();
+    const chatId = await daemon.spawner.spawn({ folder: makeFolder() });
     vi.spyOn(daemon, 'promoteInput').mockImplementation(() => {
       throw 'a raw string, not an Error instance';
     });
     const { sender, sent } = captureSender();
     await handleServerEvent(
-      { type: 'chat.promote_request', chatId: 'c-does-not-matter', localId: 'l1' },
+      { type: 'chat.promote_request', chatId, localId: 'l1' },
       daemon,
       sender,
       silent,
     );
     expect(sent[0]).toMatchObject({
       type: 'chat.error',
-      chatId: 'c-does-not-matter',
+      chatId,
       error: { code: 'sdk_error', message: 'a raw string, not an Error instance' },
     });
   });
@@ -5786,19 +5819,20 @@ describe('handleServerEvent', () => {
 
   it('any other thrown error -> sdk_error, chatId taken from the event when present', async () => {
     const { daemon } = makeHost();
+    const chatId = await daemon.spawner.spawn({ folder: makeFolder() });
     vi.spyOn(daemon, 'promoteInput').mockImplementation(() => {
       throw new Error('boom');
     });
     const { sender, sent } = captureSender();
     await handleServerEvent(
-      { type: 'chat.promote_request', chatId: 'c-does-not-matter', localId: 'l1' },
+      { type: 'chat.promote_request', chatId, localId: 'l1' },
       daemon,
       sender,
       silent,
     );
     expect(sent[0]).toMatchObject({
       type: 'chat.error',
-      chatId: 'c-does-not-matter',
+      chatId,
       error: { code: 'sdk_error' },
     });
   });

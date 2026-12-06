@@ -54,6 +54,7 @@ import type { Daemon } from './chatRunner.js';
 import { type SpawnChatOptions } from './sendOptions.js';
 import { ChatNotFoundError, NoModelCatalogueError } from './chat/errors.js';
 import { ChatStateMap } from './chatState.js';
+import { createChatCommands } from './link/chatCommands.js';
 import {
   JobNotFoundError,
   JobCreate as JobCreateSchema,
@@ -1383,192 +1384,125 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     }
   });
 
-  app.post<{ Params: { id: string } }>('/chats/:id/stop', async (req, reply) => {
-    const auth = checkAuth(req);
-    if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-    if (!opts.daemon) return reply.code(503).send({ error: 'host not initialised' });
-    const state = opts.daemon.chatState.resolve(req.params.id);
-    if (!state) {
+  // Chat commands are the same ones the server link runs; this layer owns auth,
+  // body defaults, forwarding to the owning host, and the status mapping.
+  const chats = opts.daemon ? createChatCommands(opts.daemon, app.log) : undefined;
+
+  /** Auth and an initialised host, then the command; an unknown chat is a 404. */
+  const chatRoute = <B>(
+    path: string,
+    run: (
+      c: NonNullable<typeof chats>,
+      id: string,
+      body: B,
+      reply: FastifyReply,
+    ) => Promise<unknown>,
+  ): void => {
+    app.post<{ Params: { id: string }; Body: B }>(`/chats/:id/${path}`, async (req, reply) => {
+      const auth = checkAuth(req);
+      if (!auth.ok) return reply.code(401).send({ error: auth.reason });
+      if (!chats) return reply.code(503).send({ error: 'host not initialised' });
+      try {
+        return await run(chats, req.params.id, req.body as B, reply);
+      } catch (err) {
+        if (err instanceof ChatNotFoundError) return reply.code(404).send({ error: 'not found' });
+        throw err;
+      }
+    });
+  };
+
+  chatRoute<undefined>('stop', async (c, id, _body, reply) => {
+    if (c.find(id) === undefined) {
       // Not on this host: the owning one may be elsewhere. A full id only —
       // a prefix cannot be resolved without the owner's chat list.
-      if (opts.stopRemoteChat) {
-        try {
-          await opts.stopRemoteChat({ sourceChatId: 'cli', targetChatId: req.params.id });
-          return { ok: true };
-        } catch (err) {
-          const code = err instanceof RemoteRelayError ? err.code : 'sdk_error';
-          return reply.code(code === 'chat_not_found' ? 404 : 502).send({
-            error: code === 'chat_not_found' ? 'not found' : code,
-            message: err instanceof Error ? err.message : String(err),
-          });
-        }
+      if (!opts.stopRemoteChat) return reply.code(404).send({ error: 'not found' });
+      try {
+        await opts.stopRemoteChat({ sourceChatId: 'cli', targetChatId: id });
+        return { ok: true };
+      } catch (err) {
+        const code = err instanceof RemoteRelayError ? err.code : 'sdk_error';
+        return reply.code(code === 'chat_not_found' ? 404 : 502).send({
+          error: code === 'chat_not_found' ? 'not found' : code,
+          message: err instanceof Error ? err.message : String(err),
+        });
       }
-      return reply.code(404).send({ error: 'not found' });
     }
-    if (opts.daemon.refusals.refuseUnlessCapable(state.chatId, 'interrupt')) {
-      return reply.code(409).send(INTERRUPT_UNSUPPORTED);
-    }
-    await opts.daemon.stopChat(state.chatId, 'other');
+    if (!(await c.stop(id, { by: 'other' }))) return reply.code(409).send(INTERRUPT_UNSUPPORTED);
     return { ok: true };
   });
 
-  // POST /chats/:id/resume-now — stop waiting out a usage-limit pause and run
-  // the parked turn now (same effect as the card's button, spec/10 § Usage).
   // `resumed: false` means nothing was parked, so the caller can say so.
-  app.post<{ Params: { id: string } }>('/chats/:id/resume-now', async (req, reply) => {
-    const auth = checkAuth(req);
-    if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-    if (!opts.daemon) return reply.code(503).send({ error: 'host not initialised' });
-    const state = opts.daemon.chatState.resolve(req.params.id);
-    if (!state) return reply.code(404).send({ error: 'not found' });
-    const resumed = opts.daemon.parks.resumeNow(state.chatId);
-    return { ok: true, resumed };
-  });
+  chatRoute<undefined>('resume-now', async (c, id) => ({ ok: true, resumed: c.resumeNow(id) }));
 
-  // POST /chats/:id/continue-turn — Continue a cut-off turn (spec/12 § Continue),
-  // the same request a surface's button sends. `continued: false` means the
-  // chat was not interrupted or failed.
-  app.post<{ Params: { id: string } }>('/chats/:id/continue-turn', async (req, reply) => {
-    const auth = checkAuth(req);
-    if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-    if (!opts.daemon) return reply.code(503).send({ error: 'host not initialised' });
-    const state = opts.daemon.chatState.resolve(req.params.id);
-    if (!state) return reply.code(404).send({ error: 'not found' });
-    return { ok: true, continued: await opts.daemon.continueChat(state.chatId) };
-  });
+  // `continued: false` means the chat was not interrupted or failed.
+  chatRoute<undefined>('continue-turn', async (c, id) => ({
+    ok: true,
+    continued: await c.continueTurn(id),
+  }));
 
-  // POST /chats/:id/archive — archive/unarchive a chat over the local UDS.
-  // spec/17-cli.md: `patch chats archive <id>` is a primitive that MUST work on
-  // the default local transport (the host is the one backend). `setArchived`
-  // mutates host state + emits chat.state, which propagates to the server
-  // registry — same effect as the server's REST archive route. Body is
-  // optional `{archived?: boolean}` (defaults to true).
-  app.post<{ Params: { id: string }; Body: { archived?: boolean } | undefined }>(
-    '/chats/:id/archive',
-    async (req, reply) => {
-      const auth = checkAuth(req);
-      if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-      if (!opts.daemon) return reply.code(503).send({ error: 'host not initialised' });
-      const state = opts.daemon.chatState.resolve(req.params.id);
-      if (!state) {
-        // Not on this machine: the server knows the owner and forwards. A full
-        // id only — a prefix cannot be resolved without the owner's chat list.
-        if (opts.serverApi) {
-          try {
-            const ans = await opts.serverApi({
-              method: 'POST',
-              path: `/api/chats/${encodeURIComponent(req.params.id)}/archive`,
-              body: { archived: req.body?.archived ?? true },
-            });
-            return reply.code(ans.status).send(ans.body ?? '');
-          } catch (err) {
-            const code = err instanceof AccountsRpcError ? err.code : 'internal';
-            return reply
-              .code(code === 'link_offline' ? 503 : code === 'timeout' ? 504 : 500)
-              .send({ error: code, message: err instanceof Error ? err.message : String(err) });
-          }
-        }
-        return reply.code(404).send({ error: 'not found' });
-      }
-      const archived = req.body?.archived ?? true;
+  // Body `{archived?: boolean}`, default true.
+  chatRoute<{ archived?: boolean } | undefined>('archive', async (c, id, body, reply) => {
+    const archived = body?.archived ?? true;
+    if (c.find(id) === undefined && opts.serverApi) {
+      // Not on this machine: the server knows the owner and forwards. A full id only.
       try {
-        await opts.daemon.lifecycle.setArchived(state.chatId, archived);
+        const ans = await opts.serverApi({
+          method: 'POST',
+          path: `/api/chats/${encodeURIComponent(id)}/archive`,
+          body: { archived },
+        });
+        return reply.code(ans.status).send(ans.body ?? '');
       } catch (err) {
-        if (err instanceof ChatNotFoundError) {
-          return reply.code(404).send({ error: 'not found' });
-        }
-        throw err;
-      }
-      return { ok: true };
-    },
-  );
-
-  // POST /chats/:id/model — run an existing chat on another model from its
-  // NEXT turn (spec/04 § Model). Body `{model: string}`, required. A refused
-  // change (unknown model, no catalogue) is a 400 with the host's error code
-  // and leaves the chat on the model it had — NO FALLBACK.
-  app.post<{ Params: { id: string }; Body: { model?: unknown } | undefined }>(
-    '/chats/:id/model',
-    async (req, reply) => {
-      const auth = checkAuth(req);
-      if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-      if (!opts.daemon) return reply.code(503).send({ error: 'host not initialised' });
-      const model = req.body?.model;
-      if (typeof model !== 'string' || model.length === 0) {
-        return reply.code(400).send({ error: 'model is required' });
-      }
-      const state = opts.daemon.chatState.resolve(req.params.id);
-      if (!state) return reply.code(404).send({ error: 'not found' });
-      try {
-        await opts.daemon.settings.setModel(state.chatId, model);
-      } catch (err) {
-        if (err instanceof ChatNotFoundError) {
-          return reply.code(404).send({ error: 'not found' });
-        }
-        const code = (err as { code?: string }).code;
-        if (code === 'unknown_model' || code === 'no_model_catalogue') {
-          return reply.code(400).send({ error: code, message: (err as Error).message });
-        }
-        throw err;
-      }
-      return { ok: true, chatId: state.chatId, model };
-    },
-  );
-
-  // POST /chats/:id/disable — turn a special thread on/off over the local UDS.
-  // spec/06 § Disabled: the real "off" switch for Manager,
-  // since `setArchived` refuses them. Body `{disabled?: boolean}` (defaults
-  // to true, matching /archive's default-to-true shape).
-  app.post<{ Params: { id: string }; Body: { disabled?: boolean } | undefined }>(
-    '/chats/:id/disable',
-    async (req, reply) => {
-      const auth = checkAuth(req);
-      if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-      if (!opts.daemon) return reply.code(503).send({ error: 'host not initialised' });
-      const state = opts.daemon.chatState.resolve(req.params.id);
-      if (!state) return reply.code(404).send({ error: 'not found' });
-      const disabled = req.body?.disabled ?? true;
-      try {
-        await opts.daemon.lifecycle.setDisabled(state.chatId, disabled);
-      } catch (err) {
-        if (err instanceof ChatNotFoundError) {
-          return reply.code(404).send({ error: 'not found' });
-        }
-        throw err;
-      }
-      return { ok: true };
-    },
-  );
-
-  // POST /chats/:id/snooze — snooze/unsnooze a chat over the local UDS
-  // (spec/04 § Snooze). Body `{snoozedUntil: number | null}` — an ABSOLUTE ms
-  // epoch, or null to unsnooze. A past timestamp is a 400 (NO FALLBACK): the
-  // caller is never silently given "now".
-  app.post<{ Params: { id: string }; Body: { snoozedUntil?: number | null } | undefined }>(
-    '/chats/:id/snooze',
-    async (req, reply) => {
-      const auth = checkAuth(req);
-      if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-      if (!opts.daemon) return reply.code(503).send({ error: 'host not initialised' });
-      const snoozedUntil = req.body?.snoozedUntil;
-      if (snoozedUntil === undefined) {
+        const code = err instanceof AccountsRpcError ? err.code : 'internal';
         return reply
-          .code(400)
-          .send({ error: 'snoozedUntil is required (number ms epoch or null)' });
+          .code(code === 'link_offline' ? 503 : code === 'timeout' ? 504 : 500)
+          .send({ error: code, message: err instanceof Error ? err.message : String(err) });
       }
-      const state = opts.daemon.chatState.resolve(req.params.id);
-      if (!state) return reply.code(404).send({ error: 'not found' });
-      try {
-        await opts.daemon.snooze.set(state.chatId, snoozedUntil);
-      } catch (err) {
-        if (err instanceof ChatNotFoundError) {
-          return reply.code(404).send({ error: 'not found' });
-        }
-        return reply.code(400).send({ error: (err as Error).message });
+    }
+    await c.archive(id, archived);
+    return { ok: true };
+  });
+
+  // Body `{model: string}`. A refused change (unknown model, no catalogue) is a
+  // 400 with the host's code and leaves the chat on the model it had.
+  chatRoute<{ model?: unknown } | undefined>('model', async (c, id, body, reply) => {
+    const model = body?.model;
+    if (typeof model !== 'string' || model.length === 0) {
+      return reply.code(400).send({ error: 'model is required' });
+    }
+    try {
+      await c.setModel(id, model);
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      if (code === 'unknown_model' || code === 'no_model_catalogue') {
+        return reply.code(400).send({ error: code, message: (err as Error).message });
       }
-      return { ok: true };
-    },
-  );
+      throw err;
+    }
+    return { ok: true, chatId: c.find(id), model };
+  });
+
+  // Body `{disabled?: boolean}`, default true.
+  chatRoute<{ disabled?: boolean } | undefined>('disable', async (c, id, body) => {
+    await c.disable(id, body?.disabled ?? true);
+    return { ok: true };
+  });
+
+  // Body `{snoozedUntil: number | null}`: an absolute ms epoch, or null to
+  // unsnooze. A past timestamp is a 400; the caller is never given "now".
+  chatRoute<{ snoozedUntil?: number | null } | undefined>('snooze', async (c, id, body, reply) => {
+    const snoozedUntil = body?.snoozedUntil;
+    if (snoozedUntil === undefined) {
+      return reply.code(400).send({ error: 'snoozedUntil is required (number ms epoch or null)' });
+    }
+    try {
+      await c.snooze(id, snoozedUntil);
+    } catch (err) {
+      if (err instanceof ChatNotFoundError) throw err;
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+    return { ok: true };
+  });
 
   // --- Spec/02-host.md Control IPC table ----------------------------------
   // The canonical local-CLI control surface (`patch <subcommand>` on the
@@ -1634,7 +1568,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   app.post('/stop-chat', async (req, reply) => {
     const auth = checkAuth(req);
     if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-    if (!opts.daemon) return reply.code(503).send({ error: 'host not initialised' });
+    if (!chats) return reply.code(503).send({ error: 'host not initialised' });
     const parsed = z
       .object({ chatId: z.string().min(1) })
       .strict()
@@ -1643,10 +1577,9 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       return reply.code(400).send({ error: 'bad_request', detail: parsed.error.flatten() });
     }
     try {
-      if (opts.daemon.refusals.refuseUnlessCapable(parsed.data.chatId, 'interrupt')) {
+      if (!(await chats.stop(parsed.data.chatId, { by: 'other' }))) {
         return reply.code(409).send(INTERRUPT_UNSUPPORTED);
       }
-      await opts.daemon.stopChat(parsed.data.chatId, 'other');
       return { ok: true };
     } catch (err) {
       if (err instanceof ChatNotFoundError) {
