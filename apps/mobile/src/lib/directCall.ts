@@ -50,6 +50,7 @@ import { isRunning } from '../stores/types';
 import { useUiStore } from '../stores/uiStore';
 import { useVoiceStore } from '../stores/voiceStore';
 import { playCallSound } from './callSounds';
+import { useReadAloud } from './readAloud';
 import { startMicCapture, stopMicCapture } from './voiceMic';
 import { errorCopy } from '@patch/wire';
 
@@ -299,6 +300,9 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
     useUiStore.getState().pushError(errorCopy.title('cantCallDirect'), { detail: resolved.reason });
     return;
   }
+  // A reply the phone is already reading aloud is cut: the call reads from here on, and the
+  // clip's media session would hold the audio the call's own voice needs.
+  useReadAloud.getState().stop();
   const store = useVoiceStore.getState();
   store.setActive({ sessionId: '', chatId, audioUrl: '', startedAt: Date.now() });
   store.setCallMode('call');
