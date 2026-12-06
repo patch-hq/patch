@@ -19,6 +19,7 @@ import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/sdkBackend.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { asServerSees, lastOwed } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const NOW = 1_700_000_000_000;
 const RESETS_AT = NOW + 3 * 3_600_000;
@@ -62,14 +63,14 @@ function setup(opts: { autoResume?: boolean } = {}) {
     hostId: 'd1',
     metaStore,
     sdkBackend: failingBackend(runs),
-    resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+    accountService: fakeAccountService({
+      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      limitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
+    }),
     emit: (e) => events.push(e),
     logger: pino({ level: 'trace' }, { write: (s: string) => logs.push(s) }),
     now: () => NOW,
     generateChatId: () => 'chat-1',
-    accountService: {
-      limitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
-    },
   });
   daemon.parks.setLimitBehaviour(opts.autoResume === true ? 'other_account' : 'switch_provider');
   return { daemon, events, logs, folder, metaStore, runs };

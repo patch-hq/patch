@@ -18,6 +18,7 @@ import { buildControl, RemoteSpawnError } from '../src/control.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const LOCAL_KEY = 'local-secret';
 const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
@@ -32,7 +33,7 @@ function setup() {
     hostId: 'host-a',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'x',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,

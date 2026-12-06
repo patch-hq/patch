@@ -16,6 +16,7 @@ import { PERMISSION_STOPPED_MESSAGE } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -84,7 +85,7 @@ function setup(backend: SdkBackend, extra: Partial<HostOptions> = {}) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: backend,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -251,11 +252,13 @@ describe('message queueing (spec/04)', () => {
     const g = gatedBackend();
     let calls = 0;
     const { daemon, folder } = setup(g.backend, {
-      resolveOAuth: () => {
-        calls += 1;
-        if (calls >= 2) return { ok: false as const, reason: 'no credential' };
-        return { ok: true as const, accessToken: 'fake-token' };
-      },
+      accountService: fakeAccountService({
+        resolveCredential: async () => {
+          calls += 1;
+          if (calls >= 2) return { ok: false as const, reason: 'no credential' };
+          return { ok: true as const, accessToken: 'fake-token' };
+        },
+      }),
     });
     const chatId = await daemon.spawner.spawn({ folder });
 

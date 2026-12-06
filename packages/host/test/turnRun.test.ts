@@ -17,6 +17,7 @@ import type { ChatEvents } from '../src/chat/events.js';
 import { MAIN_TRACK_POLICY, TurnRun } from '../src/chat/turnRun.js';
 import { forkAt } from './forkPointFromLog.js';
 import { readBack } from './helpers/readBack.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
@@ -35,7 +36,7 @@ function setup(opts: { turnDelayMs?: number } = {}) {
       ...(opts.turnDelayMs !== undefined ? { turnDelayMs: opts.turnDelayMs } : {}),
     }),
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,

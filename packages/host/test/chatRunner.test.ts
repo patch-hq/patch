@@ -20,6 +20,7 @@ import { chatTranscriptPath } from '../src/claudeSessionStore.js';
 import { limitError } from './limitErrors.js';
 import { readBack } from './helpers/readBack.js';
 import { asServerSees, lastOwed } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -42,7 +43,7 @@ function setup(
     hostId: 'd1',
     metaStore,
     sdkBackend: sdk,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -460,7 +461,7 @@ describe('Host ChatRunner', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: sdk,
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
       generateChatId: () => `chat-${++id}`,
@@ -550,7 +551,7 @@ describe('Host ChatRunner', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: stubborn,
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -598,7 +599,7 @@ describe('Host ChatRunner', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: throwingBackend,
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -647,7 +648,7 @@ describe('Host ChatRunner', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: partialBackend,
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -811,7 +812,7 @@ describe('Host ChatRunner', () => {
       hostId: 'd1',
       metaStore,
       sdkBackend: createMockSdkBackend(),
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: () => {},
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -969,7 +970,7 @@ describe('Host ChatRunner', () => {
       sdkBackend: sdk,
       sdkBackendKind: 'real',
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -1027,7 +1028,7 @@ describe('Host ChatRunner', () => {
       sdkBackend: sdk,
       sdkBackendKind: 'real',
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -1069,7 +1070,7 @@ describe('Host ChatRunner', () => {
       sdkBackend: sdk,
       sdkBackendKind: 'real',
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -1223,7 +1224,7 @@ describe('Host ChatRunner', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend(),
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: () => undefined,
       logger: silent,
     });
@@ -1304,7 +1305,7 @@ describe('Host ChatRunner', () => {
         metaStore,
         sdkBackend: sdk,
         sessionProbe,
-        oauthAccessToken: 'fake-token',
+        accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -1368,7 +1369,7 @@ describe('Host ChatRunner', () => {
       hostId: 'd1',
       metaStore,
       sdkBackend: sdk,
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: () => undefined,
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -1398,7 +1399,7 @@ describe('Host ChatRunner', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: sdk,
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: () => undefined,
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -1432,7 +1433,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: sdk,
-        oauthAccessToken: 'fake-token',
+        accountService: fakeAccountService(),
         emit: (e) => events.push(e),
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -1507,7 +1508,7 @@ describe('Host ChatRunner', () => {
             yield { type: 'assistant', content: 'finally done', sessionId: 'sess-slow' };
           },
         },
-        oauthAccessToken: 'fake-token',
+        accountService: fakeAccountService(),
         emit: (e) => events.push(e),
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -1605,7 +1606,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore: createMetaStore(home),
         sdkBackend: sdk,
-        oauthAccessToken: 'fake-token',
+        accountService: fakeAccountService(),
         emit: () => {},
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -1649,7 +1650,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: sdk,
-        oauthAccessToken: 'fake-token',
+        accountService: fakeAccountService(),
         emit: (e) => events.push(e),
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -1785,7 +1786,7 @@ describe('Host ChatRunner', () => {
   });
 
   describe('constructor / options branches', () => {
-    it('constructs with resolveOAuth (not oauthAccessToken) and uses it for the OAuth gate', async () => {
+    it('runs every turn through the account service credential gate', async () => {
       const home = mkdtempSync(join(tmpdir(), 'patch-ctor-oauth-'));
       const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-ctor-oauth-folder-')));
       mkdirSync(folder, { recursive: true });
@@ -1796,10 +1797,12 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: sdk,
-        resolveOAuth: () => {
-          calls += 1;
-          return { ok: true, accessToken: 'tok-from-resolver' };
-        },
+        accountService: fakeAccountService({
+          resolveCredential: async () => {
+            calls += 1;
+            return { ok: true, accessToken: 'tok-from-resolver' };
+          },
+        }),
         emit: () => undefined,
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -1809,21 +1812,6 @@ describe('Host ChatRunner', () => {
       await daemon.spawner.spawn({ folder, prompt: 'hi' });
       await new Promise((r) => setTimeout(r, 20));
       expect(calls).toBeGreaterThan(0);
-    });
-
-    it('throws when neither resolveOAuth nor oauthAccessToken is supplied', () => {
-      const home = mkdtempSync(join(tmpdir(), 'patch-ctor-noauth-'));
-      const metaStore = createMetaStore(home);
-      expect(
-        () =>
-          new Daemon({
-            hostId: 'd1',
-            metaStore,
-            sdkBackend: createMockSdkBackend(),
-            emit: () => undefined,
-            logger: silent,
-          }),
-      ).toThrow(/one of resolveOAuth \/ oauthAccessToken is required/);
     });
 
     it('E3: shutdown() is idempotent and never auto-archives an idle chat', async () => {
@@ -1836,7 +1824,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: createMockSdkBackend(),
-        oauthAccessToken: 'tok',
+        accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
         now: () => clock,
@@ -1902,7 +1890,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: sdk,
-        oauthAccessToken: 'tok',
+        accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -1993,7 +1981,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: sdk,
-        oauthAccessToken: 'fake-token',
+        accountService: fakeAccountService(),
         emit: (e) => events.push(e),
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -2199,7 +2187,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: createMockSdkBackend(),
-        oauthAccessToken: 'tok',
+        accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
         now: () => clock,
@@ -2305,7 +2293,7 @@ describe('Host ChatRunner', () => {
         metaStore,
         sdkBackend: createMockSdkBackend(),
         sessionProbe,
-        oauthAccessToken: 'tok',
+        accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -2355,7 +2343,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: sdk,
-        oauthAccessToken: 'tok',
+        accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -2397,10 +2385,12 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: sdk,
-        resolveOAuth: async () => {
-          await gate;
-          return { ok: true, accessToken: 'tok' };
-        },
+        accountService: fakeAccountService({
+          resolveCredential: async () => {
+            await gate;
+            return { ok: true, accessToken: 'tok' };
+          },
+        }),
         emit: (e) => events.push(e),
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -2427,7 +2417,9 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: createMockSdkBackend(),
-        resolveOAuth: () => ({ ok: false, reason: 'no credential' }),
+        accountService: fakeAccountService({
+          resolveCredential: async () => ({ ok: false, reason: 'no credential' }),
+        }),
         emit: (e) => events.push(e),
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -2644,7 +2636,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: backend,
-        oauthAccessToken: 'tok',
+        accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -3032,7 +3024,7 @@ describe('Host ChatRunner', () => {
           hostId: 'd1',
           metaStore,
           sdkBackend: throwingBackend(c.err),
-          oauthAccessToken: 'tok',
+          accountService: fakeAccountService(),
           emit: (e) => events.push(e),
           logger: silent,
           now: () => 1_700_000_000_000,
@@ -3185,7 +3177,7 @@ describe('Host ChatRunner', () => {
         metaStore,
         sdkBackend: sdk,
         sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-        oauthAccessToken: 'fake-token',
+        accountService: fakeAccountService(),
         emit: (e) => events.push(e),
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -3376,7 +3368,7 @@ describe('Host ChatRunner', () => {
         metaStore: createMetaStore(home),
         sdkBackend: createMockSdkBackend({ claudeProjectsRoot: projectsRoot }),
         sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-        oauthAccessToken: 'fake-token',
+        accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -3484,7 +3476,7 @@ describe('Host ChatRunner', () => {
         metaStore,
         sdkBackend: createMockSdkBackend(),
         sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: folder }),
-        oauthAccessToken: 'tok',
+        accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -3526,7 +3518,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore: fakeMetaStore,
         sdkBackend: createMockSdkBackend(),
-        oauthAccessToken: 'tok',
+        accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -3615,7 +3607,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: backend,
-        oauthAccessToken: 'tok',
+        accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -3648,7 +3640,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: backend,
-        oauthAccessToken: 'tok',
+        accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -3680,7 +3672,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: backend,
-        oauthAccessToken: 'tok',
+        accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -3717,7 +3709,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: sdk,
-        oauthAccessToken: 'tok',
+        accountService: fakeAccountService(),
         emit: (e) => events.push(e),
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -3907,7 +3899,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: sdk,
-        oauthAccessToken: 'tok',
+        accountService: fakeAccountService(),
         emit: (e) => events.push(e),
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -4004,7 +3996,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: backend,
-        oauthAccessToken: 'tok',
+        accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -4050,7 +4042,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: backend,
-        oauthAccessToken: 'tok',
+        accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -4095,7 +4087,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: backend,
-        oauthAccessToken: 'tok',
+        accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -4279,7 +4271,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd-rl',
         metaStore,
         sdkBackend: backend,
-        oauthAccessToken: 'fake',
+        accountService: fakeAccountService(),
         emit: (e) => events.push(e),
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -4318,7 +4310,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd-rl2',
         metaStore: metaStore2,
         sdkBackend: backend2,
-        oauthAccessToken: 'fake',
+        accountService: fakeAccountService(),
         emit: (e) => events2.push(e),
         logger: silent,
         now: () => NOW,
@@ -4383,7 +4375,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd-rl3',
         metaStore: metaStore3,
         sdkBackend: backend3,
-        oauthAccessToken: 'fake',
+        accountService: fakeAccountService(),
         emit: (e) => events3.push(e),
         logger: silent,
         now: () => NOW,
@@ -4436,7 +4428,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd-rl3b',
         metaStore: metaStore3b,
         sdkBackend: backend3b,
-        oauthAccessToken: 'fake',
+        accountService: fakeAccountService(),
         emit: (e) => events3b.push(e),
         logger: silent,
         now: () => NOW,
@@ -4507,7 +4499,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd-rl3c',
         metaStore: metaStore3c,
         sdkBackend: backend3c,
-        oauthAccessToken: 'fake',
+        accountService: fakeAccountService(),
         emit: (e) => events3c.push(e),
         logger: silent,
         now: () => NOW,
@@ -4538,7 +4530,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd-rl4',
         metaStore: metaStore4,
         sdkBackend: backend4,
-        oauthAccessToken: 'fake',
+        accountService: fakeAccountService(),
         emit: (e) => events4.push(e),
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -4586,7 +4578,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd-rl5',
         metaStore: metaStore5,
         sdkBackend: backend5,
-        oauthAccessToken: 'fake',
+        accountService: fakeAccountService(),
         emit: (e) => events5.push(e),
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -4619,7 +4611,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: sdk,
-        oauthAccessToken: 'tok',
+        accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
         now: () => clock,
@@ -4649,7 +4641,7 @@ describe('Host ChatRunner', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: sdk,
-        oauthAccessToken: 'tok',
+        accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
         now: () => clock,

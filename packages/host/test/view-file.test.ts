@@ -29,6 +29,7 @@ import {
   MAX_VIEW_VIDEO_BYTES,
   MAX_VIEW_FILE_BYTES,
 } from '../src/artifacts.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const LOCAL_KEY = 'local-secret';
 const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
@@ -68,7 +69,7 @@ async function setup(opts: { publishFails?: boolean; noPublisher?: boolean } = {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'x',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,

@@ -11,6 +11,7 @@ import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const NOW = 1_700_000_000_000;
 
@@ -31,7 +32,7 @@ function setup() {
     hostId: 'd1',
     metaStore,
     sdkBackend: backend,
-    oauthAccessToken: 'x',
+    accountService: fakeAccountService(),
     emit: () => undefined,
     logger: pino({ level: 'silent' }),
     now: () => NOW,

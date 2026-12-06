@@ -20,6 +20,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { harnessTraitsForModel } from '../src/harnesses.js';
 import { fakeAgent } from './fixtures/acpFake.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const SPENT = 'spent-key-0000000000000000';
 const GOOD = 'good-key-00000000000000000';
@@ -203,11 +204,11 @@ function setup(
     },
     sessionProbe: { hasSession: (o: { sessionId: string }) => known.has(o.sessionId) },
     sessionStoreRoot: join(root, 'projects'),
-    resolveOAuth: async (_model, turn) => {
-      const a = accounts.resolve('fake', route(turn?.preferredAccountId), turn !== undefined);
-      return { ok: true as const, accessToken: '', ...(a ? { accountId: a.id } : {}) };
-    },
-    accountService: {
+    accountService: fakeAccountService({
+      resolveCredential: async (_model, turn) => {
+        const a = accounts.resolve('fake', route(turn?.preferredAccountId), turn !== undefined);
+        return { ok: true as const, accessToken: '', ...(a ? { accountId: a.id } : {}) };
+      },
       nextAfterExhausted: ({ chatId }, id, message) =>
         id !== undefined
           ? accounts.markLimited(
@@ -217,7 +218,8 @@ function setup(
             )
           : undefined,
       label: (_model, id) => accounts.get(id)?.label,
-    },
+    }),
+
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,

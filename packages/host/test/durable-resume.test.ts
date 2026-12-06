@@ -21,6 +21,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore, type MetaStore } from '../src/meta.js';
 import type { DurableTurnConfig } from '../src/durableTurn.js';
 import type { SdkBackend, SdkRunOptions } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 15): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -39,7 +40,7 @@ function host(
     hostId: 'd1',
     metaStore,
     sdkBackend: backend,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     durableTurns,
     emit: (e) => void events.push(e),
     logger,
@@ -434,7 +435,7 @@ describe('resuming a turn that outlived the host', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: backend,
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: () => undefined,
       logger: silent,
       now: () => 1,

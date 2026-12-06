@@ -18,6 +18,7 @@ import { buildControl } from '../src/control.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { ArtifactPublisher, ArtifactLinkOfflineError } from '../src/artifacts.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 // The control socket is gated as a whole (spec/02 § Control IPC): every
 // route but /healthz needs the host's local key.
@@ -44,7 +45,7 @@ async function setup(opts: { publishFails?: boolean } = {}) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: sdk,
-    oauthAccessToken: 'x',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -233,7 +234,7 @@ describe('POST /internal/artifact (patch_artifact)', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: sdk,
-      oauthAccessToken: 'x',
+      accountService: fakeAccountService(),
       emit: () => undefined,
       logger: silent,
     });

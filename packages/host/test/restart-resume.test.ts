@@ -27,6 +27,7 @@ import { entryText, transcriptFor } from './helpers/chatTranscript.js';
 import { createMockSdkBackend, TurnFailedError, type SdkBackend } from '../src/sdkBackend.js';
 import { readBack } from './helpers/readBack.js';
 import { asServerSees, lastFacts } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -70,18 +71,20 @@ function hostOver(home: string, backend: SdkBackend, accountId?: string, store?:
   let id = 0;
   const metaStore = store ?? createMetaStore(home);
   const daemon = new Daemon({
+    accountService: fakeAccountService(
+      accountId === undefined
+        ? {}
+        : {
+            resolveCredential: async () => ({
+              ok: true as const,
+              accessToken: 'fake-token',
+              accountId,
+            }),
+          },
+    ),
     hostId: 'd1',
     metaStore,
     sdkBackend: backend,
-    ...(accountId === undefined
-      ? { oauthAccessToken: 'fake-token' }
-      : {
-          resolveOAuth: () => ({
-            ok: true as const,
-            accessToken: 'fake-token',
-            accountId,
-          }),
-        }),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -437,14 +440,14 @@ describe('resuming turns a host restart interrupted', () => {
       hostId: 'd1',
       metaStore,
       sdkBackend: rateLimited,
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        limitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
+      }),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
       generateChatId: () => 'chat-1',
-      accountService: {
-        limitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
-      },
     });
     const chatId = await first.spawner.spawn({ folder });
     await first.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
@@ -488,7 +491,9 @@ describe('resuming turns a host restart interrupted', () => {
       hostId: 'd1',
       metaStore,
       sdkBackend: failed,
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      }),
       emit: () => {},
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -531,7 +536,9 @@ describe('resuming turns a host restart interrupted', () => {
       hostId: 'd1',
       metaStore,
       sdkBackend: flaky,
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      }),
       emit: () => {},
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -729,7 +736,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       hostId: 'd1',
       metaStore,
       sdkBackend: createMockSdkBackend(),
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -779,7 +786,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       hostId: 'd1',
       metaStore,
       sdkBackend: createMockSdkBackend(),
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -861,7 +868,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: backend,
-        oauthAccessToken: 'fake-token',
+        accountService: fakeAccountService(),
         emit: (e: WireEvent) => void events.push(e),
         logger: silent,
         now: () => 1_700_000_000_000,

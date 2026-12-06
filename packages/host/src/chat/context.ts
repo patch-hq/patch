@@ -136,7 +136,6 @@ export interface ChatContext {
     nextFromSeq?: number;
   };
   abandonTurnOnHistoryFailure(run: TurnRun, err: HistoryWriteError): void;
-  readonly resolveOAuth: NonNullable<HostOptions['resolveOAuth']>;
   readonly sessionProbe: SessionProbe;
   runQuery(req: TurnRequest): Promise<boolean>;
   reportHistoryFailure(chatId: string, err: HistoryWriteError, causeSeq: number | undefined): void;

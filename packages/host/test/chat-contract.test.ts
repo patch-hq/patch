@@ -29,6 +29,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -43,10 +44,12 @@ function setup(opts: { signedIn?: boolean } = {}) {
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
     // The gate under test: a host whose credential does not resolve.
-    resolveOAuth: () =>
-      opts.signedIn === false
-        ? { ok: false as const, reason: 'Refresh token expired' }
-        : { ok: true as const, accessToken: 'fake-token' },
+    accountService: fakeAccountService({
+      resolveCredential: async () =>
+        opts.signedIn === false
+          ? { ok: false as const, reason: 'Refresh token expired' }
+          : { ok: true as const, accessToken: 'fake-token' },
+    }),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,

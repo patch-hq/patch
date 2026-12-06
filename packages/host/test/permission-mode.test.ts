@@ -19,6 +19,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { chatStateFromMeta } from '../src/chatState.js';
+import { fakeAccountService, okCredential } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -39,7 +40,9 @@ function setup(
     hostId: 'd1',
     metaStore,
     sdkBackend: sdk,
-    oauthAccessToken: opts.token ?? 'fake-token',
+    accountService: fakeAccountService({
+      resolveCredential: okCredential(opts.token ?? 'fake-token'),
+    }),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -176,7 +179,7 @@ describe("permission mode: a chat's mode survives a host restart", () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend(),
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: () => {},
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -197,7 +200,7 @@ describe("permission mode: a chat's mode survives a host restart", () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend(),
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: () => {},
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -227,7 +230,7 @@ describe("permission mode: a chat's mode survives a host restart", () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend(),
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: () => {},
       logger: silent,
       now: () => 1_700_000_000_000,

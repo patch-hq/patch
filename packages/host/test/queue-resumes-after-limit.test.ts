@@ -17,6 +17,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = Date.UTC(2023, 10, 14, 12, 0, 0);
@@ -52,12 +53,14 @@ function setup() {
     hostId: 'd1',
     metaStore,
     sdkBackend,
-    resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+    accountService: fakeAccountService({
+      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      nextAfterExhausted: () => undefined,
+    }),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => Date.now(),
     generateChatId: () => 'chat-q',
-    accountService: { nextAfterExhausted: () => undefined },
   });
   daemon.parks.setLimitBehaviour('other_account');
   return { daemon, events, folder, metaStore, state };

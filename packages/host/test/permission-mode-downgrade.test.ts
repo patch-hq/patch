@@ -22,6 +22,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { PermissionModeDowngradedError } from '../src/sdkBackend.js';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -36,7 +37,9 @@ function setup(sdkBackend: SdkBackend) {
     hostId: 'd1',
     metaStore,
     sdkBackend,
-    resolveOAuth: () => ({ ok: true as const, accessToken: 'tok' }),
+    accountService: fakeAccountService({
+      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok' }),
+    }),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,

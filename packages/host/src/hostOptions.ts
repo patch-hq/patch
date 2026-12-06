@@ -158,50 +158,13 @@ export interface HostOptions {
   /** Reads the host's Secrets, for the token of an MCP server reached over HTTP. */
   secrets?: SecretLookup;
   /**
-   * OAuth gate (spec/10-auth.md "Claude OAuth — non-negotiable"). Called
-   * BEFORE every SDK `query()` — re-reads ~/.claude.json so a credential that
-   * expired or was deleted mid-run is caught. On a miss the host emits
-   * `host.unauthenticated` and refuses to start the query. Production wires
-   * this to a live re-read of the OAuth file; tests inject a stub.
-   *
-   * Exactly one of `resolveOAuth` / `oauthAccessToken` must be supplied.
-   * `resolveOAuth` takes precedence when both are present. It takes no
-   * account: which key a turn runs on is decided host-wide, first-with-credit
-   * in the stored order (spec/10 § Backend credentials — multiple accounts),
-   * and is reported back on the result rather than chosen by the caller.
+   * What the engine asks about accounts, across providers: the credential each
+   * turn runs under (the OAuth gate, spec/10-auth.md, run before every SDK
+   * `query()`), labels, which accounts are spent, where a turn that failed on a
+   * spent account moves next, the routing and limit state a blocked chat
+   * reports, and whether the host has anywhere left to run.
    */
-  resolveOAuth?: (
-    model?: string,
-    /**
-     * Present when a TURN is starting, naming its chat — so the host can put
-     * that chat's preferred account first and move a round-robin on. Absent for
-     * a check that runs nothing (a spawn's credential check), which must not
-     * spend a place in the rotation.
-     */
-    turn?: {
-      chatId: string;
-      preferredAccountId?: string;
-      sessionAccountId?: string;
-      anyAccount?: boolean;
-      /** Only asking where this chat would run (a spawn naming an account): nothing moves on. */
-      check?: boolean;
-    },
-  ) => OAuthCheckResult | Promise<OAuthCheckResult>;
-  /**
-   * What the engine asks about accounts, across providers: labels, which are
-   * spent, where a turn that failed on a spent account moves next, the routing
-   * and limit state a blocked chat reports, and whether the host has anywhere
-   * left to run. Absent (tests, hosts with no account store) means no
-   * failover, no labels, and nothing known about limits: `hostOutOfCredit`
-   * reads as `false`, and a block is reported with what the turn itself observed.
-   * Each member is optional for the same reason.
-   */
-  accountService?: Partial<AccountService>;
-  /**
-   * Static access token — convenience for tests that don't exercise the gate.
-   * When `resolveOAuth` is absent this is wrapped into an always-ok resolver.
-   */
-  oauthAccessToken?: string;
+  accountService: AccountService;
   /** Emit each fan-out event upstream + into observers. */
   emit: (event: WireEvent) => void;
   /**

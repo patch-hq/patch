@@ -21,6 +21,7 @@ import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { udsRequest } from '../src/mcp.js';
 import { ensureSpecialThreads } from '../src/specialThreads.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 // The socket is gated as a whole (spec/02 § Control IPC); the MCP child
 // presents the host's local key as a Bearer on every call.
@@ -68,7 +69,7 @@ async function startHost(): Promise<HostStack> {
         yield { type: 'result', sessionId: 'S1' };
       },
     },
-    oauthAccessToken: 'x',
+    accountService: fakeAccountService(),
     emit: (e) => upstream.push(e),
     logger: silent,
     now: () => Date.now(),
@@ -214,7 +215,7 @@ describe('TC3 [test-runner] special-thread first turn after a host RESTART (real
           yield { type: 'result', sessionId: 'sess-tg-1' };
         },
       },
-      oauthAccessToken: 'x',
+      accountService: fakeAccountService(),
       emit: (e) => upstream.push(e),
       logger: silent,
       now: () => Date.now(),

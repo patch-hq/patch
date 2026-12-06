@@ -20,6 +20,7 @@ import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/sdkBackend.js';
 import type { LimitFacts, SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { lastOwed } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const NOW = 1_700_000_000_000;
 const STATED_RESET = NOW + 3 * 3_600_000;
@@ -46,18 +47,18 @@ function setup(opts: { err: () => Error; accountResetsAt?: number }) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: alwaysFails(opts.err),
-    resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-    emit: (e) => events.push(e),
-    logger: pino({ level: 'silent' }),
-    now: () => NOW,
-    generateChatId: () => 'chat-1',
-    accountService: {
+    accountService: fakeAccountService({
+      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
       limitInfo: () => ({
         label: 'Default',
         scope: 'session' as const,
         ...(opts.accountResetsAt !== undefined ? { resetsAt: opts.accountResetsAt } : {}),
       }),
-    },
+    }),
+    emit: (e) => events.push(e),
+    logger: pino({ level: 'silent' }),
+    now: () => NOW,
+    generateChatId: () => 'chat-1',
   });
   daemon.parks.setLimitBehaviour('other_account');
   return { daemon, events, folder };

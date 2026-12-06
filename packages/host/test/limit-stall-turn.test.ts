@@ -12,6 +12,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { lastOwed } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const NOW = 1_700_000_000_000;
 const RESETS_AT = NOW + 3 * 3_600_000;
@@ -46,7 +47,9 @@ function setup(script: (n: number) => 'hang' | 'carry-on', autoResume = false) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: backend,
-    resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+    accountService: fakeAccountService({
+      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+    }),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     now: () => NOW,

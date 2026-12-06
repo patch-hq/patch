@@ -13,6 +13,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type SdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 describe('stop while a resumed turn is getting ready', () => {
   it('aborts the turn instead of letting it run', async () => {
@@ -34,16 +35,18 @@ describe('stop while a resumed turn is getting ready', () => {
     let releaseLoad!: () => void;
     const loadHeld = new Promise<void>((r) => (releaseLoad = r));
     const daemon = new Daemon({
-      resolveOAuth: async () => {
-        if (holdNext) await loadHeld;
-        return { ok: true as const, accessToken: 'tok' };
-      },
+      accountService: fakeAccountService({
+        resolveCredential: async () => {
+          if (holdNext) await loadHeld;
+          return { ok: true as const, accessToken: 'tok' };
+        },
+      }),
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: sdk,
       sdkBackendKind: 'real',
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-      oauthAccessToken: 'tok',
+
       emit: (e) => events.push(e),
       logger: pino({ level: 'silent' }),
       now: () => 1_700_000_000_000,

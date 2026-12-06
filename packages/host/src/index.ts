@@ -3609,7 +3609,6 @@ async function startHost(
     // exercise agent behaviour without a real `claude login`.
     // Routed through the account that has credit, so a spent account is not
     // something every chat has to discover by failing on it.
-    resolveOAuth: accountService.resolveCredential,
     accountService,
     // spec/04 § Name: summarise each chat's opening exchange into a short title
     // once, after the first response — a cheap one-shot Haiku call. Fired async

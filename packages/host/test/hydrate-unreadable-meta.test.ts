@@ -11,6 +11,7 @@ import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const idle: SdkBackend = {
   run: async function* () {
@@ -28,7 +29,7 @@ function hostAt(home: string, logs: Array<Record<string, unknown>> = []) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: idle,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: () => {},
     logger,
     now: () => 1_700_000_000_000,

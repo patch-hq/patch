@@ -18,6 +18,7 @@ import { CONTINUE_TEXT } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type MockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 /** A real, complete 1x1 PNG — so the IHDR parse has something true to read. */
 const PNG_1X1 =
@@ -574,7 +575,7 @@ function makeHost(
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: sdk,
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     ...extra,

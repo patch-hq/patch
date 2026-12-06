@@ -52,7 +52,6 @@ import {
 } from '../src/index.js';
 import type { MainTestHooks } from '../src/testing.js';
 import { Daemon } from '../src/chatRunner.js';
-import { type HostOptions } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { FolderRegistry } from '../src/folders.js';
@@ -84,6 +83,7 @@ vi.mock('../src/registration.js', async (importOriginal) => {
   return { ...actual, registerHost: vi.fn(actual.registerHost) };
 });
 import { registerHost } from '../src/registration.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 /**
  * The turn this test started has answered. A host sends no activity (the
@@ -153,7 +153,7 @@ const silent = pino({ level: 'silent' });
 process.setMaxListeners(0);
 
 /** Minimal real Host, same pattern as control-ipc.test.ts's setup(). */
-function makeHost(overrides: { resolveOAuth?: HostOptions['resolveOAuth'] } = {}): {
+function makeHost(): {
   daemon: Daemon;
   events: WireEvent[];
   home: string;
@@ -165,12 +165,11 @@ function makeHost(overrides: { resolveOAuth?: HostOptions['resolveOAuth'] } = {}
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
     generateChatId: () => `chat-${++id}`,
-    ...(overrides.resolveOAuth ? { resolveOAuth: overrides.resolveOAuth } : {}),
   });
   return { daemon, events, home };
 }

@@ -19,6 +19,7 @@ import { Outbox } from '../src/outbox.js';
 import { InboxCursor } from '../src/inboxCursor.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { sideAt } from './forkPointFromLog.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const dirs: string[] = [];
@@ -41,7 +42,7 @@ function setup() {
     metaStore: createMetaStore(tmp('record-branches-')),
     sdkBackend: sdk,
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     recordOnly: (e) => recorded.push(e),
     logger: silent,

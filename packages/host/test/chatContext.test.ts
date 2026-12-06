@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 describe('the Daemon as the chat modules’ context', () => {
   it('builds with every module in place and runs a chat through them', async () => {
@@ -20,7 +21,9 @@ describe('the Daemon as the chat modules’ context', () => {
           yield { type: 'result', sessionId: 's', content: '', raw: {} };
         },
       },
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      }),
       emit: () => undefined,
       logger: pino({ level: 'silent' }),
     });

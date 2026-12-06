@@ -11,6 +11,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/sdkBackend.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const NOW = 1_700_000_000_000;
 const RESETS_AT = NOW + 3 * 3_600_000;
@@ -47,17 +48,18 @@ describe('resume-now on a chat locked to a spent account', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: backend,
-      resolveOAuth: (_model, turn) => {
-        if (turn) asks.push(turn.anyAccount);
-        return { ok: true as const, accessToken: 'tok', accountId: 'default' };
-      },
+      accountService: fakeAccountService({
+        resolveCredential: async (_model, turn) => {
+          if (turn) asks.push(turn.anyAccount);
+          return { ok: true as const, accessToken: 'tok', accountId: 'default' };
+        },
+        limitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
+      }),
       emit: () => {},
       logger: pino({ level: 'silent' }),
       now: () => NOW,
       generateChatId: () => 'chat-1',
-      accountService: {
-        limitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
-      },
+
       discoverMcpServers: () => [],
     });
     daemon.parks.setLimitBehaviour('resume_at_reset');

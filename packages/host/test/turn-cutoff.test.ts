@@ -23,6 +23,7 @@ import {
   type DurableTurnConfig,
 } from '../src/durableTurn.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
@@ -101,7 +102,7 @@ function host(backend: SdkBackend, cfg: DurableTurnConfig): Daemon {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: backend,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     durableTurns: cfg,
     emit: (e) => void events.push(e),
     logger: silent,

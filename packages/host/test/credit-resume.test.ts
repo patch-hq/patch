@@ -22,6 +22,7 @@ import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError, type SdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
 import { lastOwed } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const HOUR = 3_600_000;
@@ -292,12 +293,8 @@ describe('the real turn path', () => {
           return gen();
         },
       },
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-      emit: () => undefined,
-      logger: silent,
-      now: () => Date.now(),
-      generateChatId: () => 'chat-tried',
-      accountService: {
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
         nextAfterExhausted: (_chatId, spent, message) => {
           if (spent !== undefined) rotation.markExhausted(spent, message.slice(0, 200), undefined);
           return rotation.usableAccount([
@@ -305,7 +302,11 @@ describe('the real turn path', () => {
             { id: 'a2', connected: true },
           ]);
         },
-      },
+      }),
+      emit: () => undefined,
+      logger: silent,
+      now: () => Date.now(),
+      generateChatId: () => 'chat-tried',
     });
     daemon.parks.setLimitBehaviour('other_account');
 
@@ -394,12 +395,8 @@ describe('the real turn path', () => {
       hostId: 'd-credit',
       metaStore: createMetaStore(home),
       sdkBackend: backend,
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-      emit: (e) => events.push(e),
-      logger: silent,
-      now: () => clock.t,
-      generateChatId: () => 'chat-credit',
-      accountService: {
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
         nextAfterExhausted: (_chatId, spent, message) => {
           if (spent !== undefined) {
             rotation.markExhausted(spent, message.slice(0, 200), undefined);
@@ -410,7 +407,11 @@ describe('the real turn path', () => {
             { id: 'a2', connected: true },
           ]);
         },
-      },
+      }),
+      emit: (e) => events.push(e),
+      logger: silent,
+      now: () => clock.t,
+      generateChatId: () => 'chat-credit',
     });
     daemon.parks.setLimitBehaviour('other_account');
 
@@ -475,13 +476,15 @@ describe('the idempotency guard must not eat the resume', () => {
           return gen();
         },
       },
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        nextAfterExhausted: () => undefined,
+      }),
       emit: () => undefined,
       logger: silent,
       now: () => Date.now(),
       generateChatId: () => 'chat-dedupe',
       // Nowhere to fail over to, so the turn parks rather than moving on.
-      accountService: { nextAfterExhausted: () => undefined },
     });
     daemon.parks.setLimitBehaviour('other_account');
 
@@ -573,12 +576,15 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
           return gen();
         },
       },
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        nextAfterExhausted: () => undefined,
+        hostOutOfCredit: () => true,
+      }),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => Date.now(),
       generateChatId: () => 'chat-d25',
-      accountService: { nextAfterExhausted: () => undefined, hostOutOfCredit: () => true },
     });
     daemon.parks.setLimitBehaviour(behaviour);
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
@@ -675,12 +681,19 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
             return gen();
           },
         },
-        resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        accountService: fakeAccountService({
+          resolveCredential: async () => ({
+            ok: true as const,
+            accessToken: 'tok',
+            accountId: 'a1',
+          }),
+          nextAfterExhausted: () => undefined,
+          hostOutOfCredit: () => true,
+        }),
         emit: () => undefined,
         logger: silent,
         now: () => Date.now(),
         generateChatId: () => 'chat-d25r',
-        accountService: { nextAfterExhausted: () => undefined, hostOutOfCredit: () => true },
       });
     const first = make();
     first.parks.setLimitBehaviour('other_account');

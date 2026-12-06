@@ -16,6 +16,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { type OAuthCheckResult } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -30,7 +31,7 @@ function setup(resolveOAuth: () => OAuthCheckResult) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: sdk,
-    resolveOAuth,
+    accountService: fakeAccountService({ resolveCredential: async () => resolveOAuth() }),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -124,7 +125,7 @@ function setupBackend(runImpl: () => AsyncGenerator<SdkEnvelope>): {
     sdkBackend: { run: () => runImpl() },
     // The gate PASSES: the credential is present and not locally expired. Only
     // the API knows it is dead.
-    oauthAccessToken: 'locally-valid-but-revoked',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -393,22 +394,5 @@ describe('C1 makeResolveOAuth — backend-aware gate', () => {
     const res = await resolve();
     expect(refreshCalled).toBe(false);
     expect(res.ok && res.accessToken).toBe('good-acc');
-  });
-});
-
-// Sanity: the host refuses construction if neither OAuth source is given.
-describe('C1 OAuth construction guard', () => {
-  it('throws when neither resolveOAuth nor oauthAccessToken is supplied', () => {
-    const home = mkdtempSync(join(tmpdir(), 'patch-oauth-guard-'));
-    expect(
-      () =>
-        new Daemon({
-          hostId: 'd1',
-          metaStore: createMetaStore(home),
-          sdkBackend: createMockSdkBackend(),
-          emit: () => undefined,
-          logger: silent,
-        }),
-    ).toThrow(/resolveOAuth \/ oauthAccessToken/);
   });
 });

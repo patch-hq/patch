@@ -19,6 +19,7 @@ import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/sdkBackend.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { lastOwed } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const NOW = 1_700_000_000_000;
 const RESETS_AT = NOW + 3 * 3_600_000;
@@ -39,7 +40,7 @@ function failingBackend(runs: { n: number }, err: () => Error): SdkBackend {
   };
 }
 
-function setup(opts: { err: () => Error; autoResume?: boolean }) {
+function setup(opts: { err: () => Error; autoResume?: boolean; accountBlocked?: boolean }) {
   const home = mkdtempSync(join(tmpdir(), 'patch-limitprose-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-limitprose-f-')));
   const metaStore = createMetaStore(home);
@@ -50,13 +51,13 @@ function setup(opts: { err: () => Error; autoResume?: boolean }) {
     hostId: 'd1',
     metaStore,
     sdkBackend: failingBackend(runs, opts.err),
-    resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-    emit: (e) => events.push(e),
-    logger: pino({ level: 'trace' }, { write: (s: string) => logs.push(s) }),
-    now: () => NOW,
-    generateChatId: () => 'chat-1',
-    accountService: {
-      limitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
+    accountService: fakeAccountService({
+      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      // The probe's reading of the account the turn ran on; absent when it is not blocked.
+      limitInfo: () =>
+        opts.accountBlocked === false
+          ? undefined
+          : { label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT },
       routing: () => ({
         strategy: 'round-robin' as const,
         accounts: 3,
@@ -64,7 +65,11 @@ function setup(opts: { err: () => Error; autoResume?: boolean }) {
         nextResetsAt: RESETS_AT,
         nextLabel: 'personal',
       }),
-    },
+    }),
+    emit: (e) => events.push(e),
+    logger: pino({ level: 'trace' }, { write: (s: string) => logs.push(s) }),
+    now: () => NOW,
+    generateChatId: () => 'chat-1',
   });
   daemon.parks.setLimitBehaviour(opts.autoResume === true ? 'other_account' : 'switch_provider');
   return { daemon, events, logs, folder, metaStore, runs };
@@ -110,7 +115,10 @@ describe('a failure that states its reset in wording patch does not list', () =>
 
 describe('a failure that falls through to the retry ladder', () => {
   it('logs the raw error and limit shape loudly', async () => {
-    const { daemon, folder, logs } = setup({ err: () => new Error('socket hang up') });
+    const { daemon, folder, logs } = setup({
+      err: () => new Error('socket hang up'),
+      accountBlocked: false,
+    });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
     const line = logs.map((l) => JSON.parse(l)).find((l) => /retry ladder/.test(l.msg));

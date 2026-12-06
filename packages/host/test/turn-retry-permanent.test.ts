@@ -25,6 +25,7 @@ import type { ChatMessageEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = 1_700_000_000_000;
@@ -54,7 +55,7 @@ function makeHost(backend: SdkBackend, tag: string) {
     hostId: `d-${tag}`,
     metaStore,
     sdkBackend: backend,
-    oauthAccessToken: 'fake',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => NOW,

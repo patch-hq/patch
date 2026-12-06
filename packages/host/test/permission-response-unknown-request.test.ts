@@ -14,6 +14,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 function setup(lines: Array<Record<string, unknown>> = []) {
   const home = mkdtempSync(join(tmpdir(), 'patch-unknown-resp-'));
@@ -24,7 +25,7 @@ function setup(lines: Array<Record<string, unknown>> = []) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: pino(
       { level: 'info' },
