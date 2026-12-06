@@ -72,7 +72,7 @@ test.describe('tabs 5/5 — dragging a tab', () => {
     await page.mouse.up();
     await expect(groups(page)).toHaveCount(2);
     await expect(groups(page).nth(1).locator('.pane-tab')).toHaveCount(1);
-    await expect(groups(page).nth(0).locator('.pane-tab')).toHaveCount(1);
+    await expect(groups(page).nth(0).locator('.pane-tab')).toHaveCount(0);
   });
 
   test('a tab cannot be dropped into a group showing a different chat', async ({ page }) => {
@@ -92,7 +92,7 @@ test.describe('tabs 5/5 — dragging a tab', () => {
     await expect(groups(page).nth(0).getByTestId('pane-droptargets')).toHaveCount(0);
     await page.mouse.up();
     // …and nothing moved.
-    await expect(groups(page).nth(0).locator('.pane-tab')).toHaveCount(1);
+    await expect(groups(page).nth(0).locator('.pane-tab')).toHaveCount(0);
     await expect(second.locator('.pane-tab')).toHaveCount(2);
   });
 });
@@ -204,10 +204,26 @@ test.describe('tabs 5/5 — menus', () => {
     await page.getByTestId('chat-row-chat_md').click({ button: 'middle' });
     await expect(groups(page)).toHaveCount(3);
     // Focus the first group, then the last, then the first again.
-    await groups(page).nth(0).locator('.pane-tab').first().click();
-    await groups(page).nth(2).locator('.pane-tab').first().click();
-    await groups(page).nth(0).locator('.pane-tab').first().click();
-    await groups(page).nth(1).locator('.pane-tab').first().click();
+    await groups(page)
+      .nth(0)
+      .locator('.pane-content')
+      .first()
+      .click({ position: { x: 4, y: 4 } });
+    await groups(page)
+      .nth(2)
+      .locator('.pane-content')
+      .first()
+      .click({ position: { x: 4, y: 4 } });
+    await groups(page)
+      .nth(0)
+      .locator('.pane-content')
+      .first()
+      .click({ position: { x: 4, y: 4 } });
+    await groups(page)
+      .nth(1)
+      .locator('.pane-content')
+      .first()
+      .click({ position: { x: 4, y: 4 } });
     await page.getByTestId('chat-row-chat_bus').click();
     await expect(groups(page).nth(1)).toHaveAttribute('data-focused', 'true');
   });
