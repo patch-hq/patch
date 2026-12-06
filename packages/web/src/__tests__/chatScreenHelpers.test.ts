@@ -1,13 +1,13 @@
 // Pins the pure helpers the chat-screen refactor moves between files. Only the
 // two import lines change when they move.
 import { describe, it, expect } from 'vitest';
+import { answerSeqsOf } from '../chat/timeline/TimelineEntry.js';
 import {
-  answerSeqsOf,
   formatMessageTime,
   midTurnPositionLabel,
   retriedLabel,
-  turnStartOf,
-} from '../routes/ChatRoute.js';
+} from '../chat/timeline/messageParts.js';
+import { turnStartOf } from '../chat/timeline/timelineShared.js';
 import { accountSwitchLine, type ChatEventEntry } from '../stores/chatStore.js';
 
 const NOW = new Date(2026, 11, 6, 15, 30).getTime();
