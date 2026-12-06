@@ -3414,8 +3414,8 @@ button.nav-row {
   display: none;
 }
 @media (max-width: 640px) {
-  .chat-title-open-window,
-  .chat-title-zen:not(.on) {
+  .chat-head .chat-title-open-window,
+  .chat-head .chat-title-zen:not(.on) {
     display: none;
   }
   .head-menu-phone-only {

@@ -58,14 +58,14 @@ test.describe('panes and tabs — opening', () => {
     page,
   }) => {
     await page.goto(HARNESS);
-    // The common case: one group, one pane, one tab — the tab row is drawn all the same.
-    await expect(paneTabs(page)).toHaveCount(1);
+    // The common case: one group, one pane, one chat tab — no tab row; the header names the chat.
+    await expect(paneTabs(page)).toHaveCount(0);
     await expect(page.locator('.group-card')).toHaveCount(1);
 
     await page.getByTestId('chat-row-chat_md').click();
     // Still one group and one tab — the click SWITCHED the group's chat, it did
     // not add a tab — and it's the chat just clicked, not the harness's own.
-    await expect(paneTabs(page)).toHaveCount(1);
+    await expect(paneTabs(page)).toHaveCount(0);
     await expect(page.locator('.chat-head-title .chat-title')).toHaveText('July Seasonal Food');
     // The row click also navigates the router; wait for that to land (the row
     // goes active) so its route effect can't run after the middle-click below
@@ -74,7 +74,7 @@ test.describe('panes and tabs — opening', () => {
 
     await page.getByTestId('chat-row-chat_table').click({ button: 'middle' });
     await expect(page.locator('.group-card')).toHaveCount(2);
-    await expect(paneTabs(page)).toHaveCount(2);
+    await expect(paneTabs(page)).toHaveCount(0);
   });
 
   test('a page opens as a tab: middle-click adds one, and a plain click on it again focuses it rather than duplicating', async ({
@@ -186,8 +186,8 @@ test.describe('panes and tabs — drag and drop', () => {
     });
 
     await expect(page.locator('.pane')).toHaveCount(2);
-    // One tab per pane now, each pane drawing its own tab row.
-    await expect(paneTabs(page)).toHaveCount(2);
+    // The page is now alone in its own group and keeps its tab row; the lone chat tab left behind has none.
+    await expect(paneTabs(page)).toHaveCount(1);
   });
 
   test('dragging a tab from a pane with several tabs onto another pane keeps every tab', async ({
@@ -248,7 +248,7 @@ test.describe('panes and tabs — keyboard', () => {
     await page.getByTestId('nav-jobs').click({ button: 'middle' });
     await expect(paneTabs(page)).toHaveCount(2);
     await page.keyboard.press('Meta+w');
-    await expect(paneTabs(page)).toHaveCount(1); // back to one tab, bar still drawn
+    await expect(paneTabs(page)).toHaveCount(0); // back to the lone chat tab, bar gone
   });
 
   test('⌘⌥→ switches to the next tab', async ({ page }) => {
