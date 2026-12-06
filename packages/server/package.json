@@ -46,6 +46,7 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
+    "@patch/host": "workspace:*",
     "@types/mustache": "^4.2.6",
     "@types/node-cron": "^3.0.11",
     "@types/qrcode-terminal": "^0.12.2",
