@@ -1,0 +1,136 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WireEvent } from '@patch/wire';
+import { createServerAsk } from '../src/serverAsk.js';
+
+class Refused extends Error {}
+
+function harness(online = true) {
+  const sent: WireEvent[] = [];
+  const ask = createServerAsk({
+    send: (e) => sent.push(e),
+    isOnline: () => online,
+    refusal: (m) => new Refused(m),
+  });
+  return { ask, sent };
+}
+
+const searchReply = (sourceChatId: string, tag: string): WireEvent =>
+  ({ type: 'patch.search_chats.response', sourceChatId, results: [], tag }) as unknown as WireEvent;
+
+describe('serverAsk', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('throws offline without sending', async () => {
+    const { ask, sent } = harness(false);
+    await expect(ask.searchChats('c1', 'q')).rejects.toThrow('server link is offline');
+    expect(sent).toEqual([]);
+  });
+
+  it('gives replies to the oldest pending ask for the same chat', async () => {
+    const { ask } = harness();
+    const first = ask.searchChats('c1', 'a');
+    const second = ask.searchChats('c1', 'b');
+    expect(ask.accept(searchReply('c1', 'one'))).toBe(true);
+    expect(ask.accept(searchReply('c1', 'two'))).toBe(true);
+    expect(await first).toMatchObject({ tag: 'one' });
+    expect(await second).toMatchObject({ tag: 'two' });
+  });
+
+  it('keeps chats and response types apart', async () => {
+    const { ask } = harness();
+    const p = ask.searchChats('c1', 'a');
+    ask.accept(searchReply('c2', 'other'));
+    const done = vi.fn();
+    void p.then(done);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).not.toHaveBeenCalled();
+    ask.accept(searchReply('c1', 'mine'));
+    expect(await p).toMatchObject({ tag: 'mine' });
+  });
+
+  it('times out only the ask that expired, with its own message', async () => {
+    const { ask } = harness();
+    const list = ask.accountChats('c1');
+    const listErr = expect(list).rejects.toThrow(
+      'listing chats: the server did not answer within 10s',
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    await listErr;
+    const act = ask.activity('c1', 0, 1);
+    const actErr = expect(act).rejects.toThrow(
+      'patch_activity: the server did not answer within 45s',
+    );
+    await vi.advanceTimersByTimeAsync(45_000);
+    await actErr;
+  });
+
+  it('a timed-out ask does not swallow the next reply', async () => {
+    const { ask } = harness();
+    const stale = ask.searchChats('c1', 'a');
+    const staleErr = expect(stale).rejects.toThrow('within 30s');
+    await vi.advanceTimersByTimeAsync(30_000);
+    await staleErr;
+    const fresh = ask.searchChats('c1', 'b');
+    ask.accept(searchReply('c1', 'fresh'));
+    expect(await fresh).toMatchObject({ tag: 'fresh' });
+  });
+
+  it('returns the chats of a list answer and ignores unrelated events', async () => {
+    const { ask, sent } = harness();
+    const p = ask.accountChats('c1', 'open');
+    expect(sent[0]).toMatchObject({
+      type: 'patch.list_chats.request',
+      sourceChatId: 'c1',
+      scope: 'open',
+    });
+    expect(ask.accept({ type: 'chat.stop' } as unknown as WireEvent)).toBe(false);
+    ask.accept({
+      type: 'patch.list_chats.response',
+      sourceChatId: 'c1',
+      chatCount: 0,
+      chats: [],
+    } as WireEvent);
+    expect(await p).toEqual([]);
+  });
+
+  it('matches timers answers by requestId and turns a refusal into the injected error', async () => {
+    const { ask, sent } = harness();
+    const ok = ask.timers({ action: 'list' } as never);
+    const refused = ask.timers({ action: 'list' } as never);
+    const [a, b] = sent as Array<{ requestId: string }>;
+    const refusedErr = expect(refused).rejects.toBeInstanceOf(Refused);
+    ask.accept({
+      type: 'timers.response',
+      requestId: b!.requestId,
+      ok: false,
+      message: 'no timer',
+    } as WireEvent);
+    ask.accept({
+      type: 'timers.response',
+      requestId: a!.requestId,
+      ok: true,
+      message: 'done',
+    } as WireEvent);
+    expect(await ok).toBe('done');
+    await refusedErr;
+  });
+
+  it('reports offline timers in the voice-facing wording', async () => {
+    const { ask } = harness(false);
+    await expect(ask.screens({} as never)).rejects.toThrow(
+      'The screens are kept by the server, and the link to it is offline.',
+    );
+  });
+
+  it('builds the activity request without unset optionals', () => {
+    const { ask, sent } = harness();
+    void ask.activity('c1', 1, 2, undefined, undefined, false).catch(() => undefined);
+    expect(sent[0]).toEqual({
+      type: 'patch.activity.request',
+      sourceChatId: 'c1',
+      since: 1,
+      until: 2,
+    });
+  });
+});

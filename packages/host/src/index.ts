@@ -74,10 +74,6 @@ import type {
   ToolGroup,
   WireEvent,
   RateLimitWindow,
-  PatchActivityResponseEvent,
-  PatchSearchChatsResponseEvent,
-  TimerRequest,
-  ScreenRequest,
   ProviderId,
   LimitBehaviour,
 } from '@patch/wire';
@@ -137,6 +133,7 @@ import {
   type RemoteSpawnRequest,
 } from './remote-spawn.js';
 import { createRemoteRelayCoordinator, RemoteRelayError } from './remote-relay.js';
+import { createServerAsk } from './serverAsk.js';
 import { createChatDelivery } from './chatDelivery.js';
 import { ArtifactAutoRepublisher, ArtifactPublisher } from './artifacts.js';
 import { PadClient } from './pads.js';
@@ -1806,179 +1803,11 @@ async function startHost(
    * to fail INSIDE the turn rather than buffer (spec/03 § Cross-chat tools).
    */
   const onlineHosts = new Set<string>();
-  /**
-   * In-flight `patch.list_chats.request` calls, keyed by the chat that asked.
-   * The server owns the account-wide chat list: only it sees every host's
-   * chats, and each entry it returns names the host that chat lives on.
-   */
-  type AccountChat = { chatId: string; hostId: string } & Record<string, unknown>;
-  const listChatsWaiters = new Map<string, Array<(chats: AccountChat[]) => void>>();
-  const resolveListChats = (event: { sourceChatId: string; chats: AccountChat[] }): void => {
-    const waiters = listChatsWaiters.get(event.sourceChatId);
-    if (!waiters || waiters.length === 0) return;
-    const next = waiters.shift();
-    if (waiters.length === 0) listChatsWaiters.delete(event.sourceChatId);
-    next?.(event.chats);
-  };
-  const LIST_CHATS_TIMEOUT_MS = 10_000;
-  /**
-   * Ask the server for every chat on the account with the host each lives
-   * on. NO FALLBACK to this host's own chats: a list that silently omits the
-   * other hosts' chats is worse than an error saying the link is down.
-   */
-  const requestAccountChats = async (
-    sourceChatId: string,
-    scope?: 'archived' | 'all' | 'open',
-  ): Promise<AccountChat[]> => {
-    if (!linkOnline) {
-      throw new Error('patch_list_chats: the server link is offline; cannot list other hosts');
-    }
-    return await new Promise((resolve, reject) => {
-      const waiters = listChatsWaiters.get(sourceChatId) ?? [];
-      const timer = setTimeout(() => {
-        const idx = waiters.indexOf(onResolve);
-        if (idx >= 0) waiters.splice(idx, 1);
-        reject(
-          new Error(
-            `listing chats: the server did not answer within ${LIST_CHATS_TIMEOUT_MS / 1000}s`,
-          ),
-        );
-      }, LIST_CHATS_TIMEOUT_MS);
-      timer.unref();
-      function onResolve(chats: AccountChat[]): void {
-        clearTimeout(timer);
-        resolve(chats);
-      }
-      waiters.push(onResolve);
-      listChatsWaiters.set(sourceChatId, waiters);
-      link.send({
-        type: 'patch.list_chats.request',
-        sourceChatId,
-        ...(scope !== undefined ? { scope } : {}),
-      });
-    });
-  };
-  /**
-   * Timers and screens: the server keeps the state; each ask is matched to its
-   * answer by requestId. A refusal ("no timer matches pasta") is an answer for
-   * the voice to say, not a host failure.
-   */
-  const serverWaiters = new Map<string, (event: { ok: boolean; message: string }) => void>();
-  const SERVER_ASK_TIMEOUT_MS = 15_000;
-  const askServer = async (
-    what: 'timers' | 'screens',
-    sendRequest: (requestId: string) => void,
-  ): Promise<string> => {
-    if (!linkOnline) {
-      throw new Error(`The ${what} are kept by the server, and the link to it is offline.`);
-    }
-    const requestId = `${what}-${randomUUID()}`;
-    const answer = await new Promise<{ ok: boolean; message: string }>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        serverWaiters.delete(requestId);
-        reject(new Error(`The server did not answer the ${what} request within 15 seconds.`));
-      }, SERVER_ASK_TIMEOUT_MS);
-      timer.unref();
-      serverWaiters.set(requestId, (event) => {
-        clearTimeout(timer);
-        resolve(event);
-      });
-      sendRequest(requestId);
-    });
-    if (!answer.ok) throw new ChatLookupError(answer.message);
-    return answer.message;
-  };
-  const requestTimers = (req: TimerRequest): Promise<string> =>
-    askServer('timers', (requestId) => link.send({ type: 'timers.request', requestId, ...req }));
-  const requestScreens = (req: ScreenRequest): Promise<string> =>
-    askServer('screens', (requestId) => link.send({ type: 'screens.request', requestId, ...req }));
-  /** `patch_search_chats`: one account-wide ask of the server, same waiter shape as the listing. */
-  const searchWaiters = new Map<string, Array<(event: PatchSearchChatsResponseEvent) => void>>();
-  const SEARCH_TIMEOUT_MS = 30_000;
-  const requestSearch = async (
-    sourceChatId: string,
-    query: string,
-    limit?: number,
-  ): Promise<PatchSearchChatsResponseEvent> => {
-    if (!linkOnline) {
-      throw new Error('patch_search_chats: the server link is offline; cannot search chats');
-    }
-    return await new Promise((resolve, reject) => {
-      const waiters = searchWaiters.get(sourceChatId) ?? [];
-      const timer = setTimeout(() => {
-        const idx = waiters.indexOf(onResolve);
-        if (idx >= 0) waiters.splice(idx, 1);
-        reject(new Error('patch_search_chats: the server did not answer within 30s'));
-      }, SEARCH_TIMEOUT_MS);
-      timer.unref();
-      function onResolve(event: PatchSearchChatsResponseEvent): void {
-        clearTimeout(timer);
-        resolve(event);
-      }
-      waiters.push(onResolve);
-      searchWaiters.set(sourceChatId, waiters);
-      link.send({
-        type: 'patch.search_chats.request',
-        sourceChatId,
-        query,
-        ...(limit !== undefined ? { limit } : {}),
-      });
-    });
-  };
-  /**
-   * `patch_activity` (spec/06 § Cross-chat toolset): the user's own messages
-   * are read through every host's chat logs, which only the server can
-   * gather, so this is a plain account-wide ask — same waiter-map shape as `requestAccountChats`, no
-   * per-chat host resolution needed.
-   */
-  const activityWaiters = new Map<string, Array<(event: PatchActivityResponseEvent) => void>>();
-  const resolveActivity = (event: PatchActivityResponseEvent): void => {
-    const waiters = activityWaiters.get(event.sourceChatId);
-    if (!waiters || waiters.length === 0) return;
-    const next = waiters.shift();
-    if (waiters.length === 0) activityWaiters.delete(event.sourceChatId);
-    next?.(event);
-  };
-  // Must outlast the server's own per-host retries (ACTIVITY_READ_ATTEMPTS x timeout).
-  const ACTIVITY_TIMEOUT_MS = 45_000;
-  const requestActivity = async (
-    sourceChatId: string,
-    since: number,
-    until: number,
-    messagesCursor?: number,
-    limit?: number,
-    includeSessions?: boolean,
-    sessionsCursor?: number,
-  ): Promise<PatchActivityResponseEvent> => {
-    if (!linkOnline) {
-      throw new Error('patch_activity: the server link is offline; cannot read activity');
-    }
-    return await new Promise((resolve, reject) => {
-      const waiters = activityWaiters.get(sourceChatId) ?? [];
-      const timer = setTimeout(() => {
-        const idx = waiters.indexOf(onResolve);
-        if (idx >= 0) waiters.splice(idx, 1);
-        reject(new Error('patch_activity: the server did not answer within 45s'));
-      }, ACTIVITY_TIMEOUT_MS);
-      timer.unref();
-      function onResolve(event: PatchActivityResponseEvent): void {
-        clearTimeout(timer);
-        resolve(event);
-      }
-      waiters.push(onResolve);
-      activityWaiters.set(sourceChatId, waiters);
-      link.send({
-        type: 'patch.activity.request',
-        sourceChatId,
-        since,
-        until,
-        ...(messagesCursor !== undefined ? { messagesCursor } : {}),
-        ...(includeSessions ? { includeSessions } : {}),
-        ...(sessionsCursor !== undefined ? { sessionsCursor } : {}),
-        ...(limit !== undefined ? { limit } : {}),
-      });
-    });
-  };
+  const serverAsk = createServerAsk({
+    send: (event) => link.send(event),
+    isOnline: () => linkOnline,
+    refusal: (message) => new ChatLookupError(message),
+  });
   /**
    * Cross-host `patch_spawn`: emits the request and waits for the NAMED
    * host's own `patch.spawn.response` (see remote-spawn.ts for why a
@@ -4142,30 +3971,7 @@ async function startHost(
         remoteSpawns.resolve(event);
         return;
       }
-      if (event.type === 'patch.list_chats.response') {
-        // The server answered this host's account-wide chat listing (only
-        // the server sees every host's chats).
-        resolveListChats(event);
-        return;
-      }
-      if (event.type === 'timers.response' || event.type === 'screens.response') {
-        const waiter = serverWaiters.get(event.requestId);
-        serverWaiters.delete(event.requestId);
-        waiter?.(event);
-        return;
-      }
-      if (event.type === 'patch.search_chats.response') {
-        const waiters = searchWaiters.get(event.sourceChatId);
-        const next = waiters?.shift();
-        if (waiters && waiters.length === 0) searchWaiters.delete(event.sourceChatId);
-        next?.(event);
-        return;
-      }
-      if (event.type === 'patch.activity.response') {
-        // The server answered this host's `patch_activity` ask.
-        resolveActivity(event);
-        return;
-      }
+      if (serverAsk.accept(event)) return;
       if (event.type === 'patch.browser_use.request') {
         // Settings → Computer use: report whether this host's agent browser
         // is driving it, or (action 'stop') close its windows and cancel it.
@@ -4510,7 +4316,7 @@ async function startHost(
   ): Promise<ChatEntry[]> => {
     // Every chat that is not deleted: a call finds and names hidden, snoozed and
     // archived chats like any other, labelled.
-    const account = await requestAccountChats(callerChatId, scope);
+    const account = await serverAsk.accountChats(callerChatId, scope);
     return account.map((e) => {
       const chatStatus = e['chatStatus'];
       const state =
@@ -4635,8 +4441,8 @@ async function startHost(
     voicePrompt: () => managerVoicePrompt,
     managerPrompt: () => managerPrompt,
     lookup: chatLookup,
-    timers: requestTimers,
-    screens: requestScreens,
+    timers: serverAsk.timers,
+    screens: serverAsk.screens,
     archiveChat: async (chatId) => {
       if (daemon.chatState.has(chatId)) {
         await daemon.lifecycle.setArchived(chatId, true);
@@ -6564,29 +6370,12 @@ async function startHost(
     // host's own answer, so a refusal there fails the tool call here.
     spawnOnRemoteHost,
     // The account-wide chat list (every host's chats, each naming its own).
-    listAccountChats: (sourceChatId, scope) => requestAccountChats(sourceChatId, scope),
-    searchAccountChats: (sourceChatId, query, limit) => requestSearch(sourceChatId, query, limit),
-    timers: requestTimers,
-    screens: requestScreens,
+    listAccountChats: serverAsk.accountChats,
+    searchAccountChats: serverAsk.searchChats,
+    timers: serverAsk.timers,
+    screens: serverAsk.screens,
     // `patch_activity` — the user's own messages (gathered by the server from every host's chat logs) and, on request, chat dwell sessions.
-    getActivity: (
-      sourceChatId,
-      since,
-      until,
-      messagesCursor,
-      limit,
-      includeSessions,
-      sessionsCursor,
-    ) =>
-      requestActivity(
-        sourceChatId,
-        since,
-        until,
-        messagesCursor,
-        limit,
-        includeSessions,
-        sessionsCursor,
-      ),
+    getActivity: serverAsk.activity,
     // spec/03 § Cross-chat tools — patch_peek/patch_history read the server's
     // record; send_to/stop to a chat on another host go to its owner.
     runsManager: () => runsManager,
