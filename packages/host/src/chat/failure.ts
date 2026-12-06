@@ -22,6 +22,7 @@ import type { ChatLastError } from '../chatState.js';
 import type { AccountRoute } from './accountRoute.js';
 import type { ChatHostCore } from './hostCore.js';
 import type { ParkRegistry } from './park.js';
+import { turnKey } from '../turnControl.js';
 import type { TurnRun } from './turnRun.js';
 
 /** A credit wait longer than this, or with no known end, is reported as an error row. */
@@ -158,6 +159,8 @@ export interface FailureHost extends ChatHostCore {
   hostOutOfCredit(chatId: string): boolean | undefined;
   /** The host ended the turn on purpose. */
   stopStated(chatId: string, track?: string): boolean;
+  /** Run a side turn again at the head of its branch's line once `delayMs` has passed. */
+  retryOnTrack(turn: TurnRun, delayMs: number): void;
   /** The host slept since `since`, or the failure says it did. */
   sleptThrough(errMsg: string, since: number): boolean;
   reportHistoryFailure(chatId: string, failure: Error, causeSeq: number | undefined): void;
@@ -216,6 +219,19 @@ export class FailureHandler {
     const message = history?.message ?? (err as Error).message ?? String(err);
     host.logger.error({ chatId, branchId: turn.track, err }, 'side branch turn failed');
     if (history) return { turnError: { code: 'history_write_failed', message } };
+    // A usage limit is the chat's to park; any other transient failure takes the retry ladder.
+    const limit = err instanceof TurnFailedError ? err.limit : undefined;
+    const transient =
+      statedLimitOf(limit, message) === undefined && classifyFailure(message).kind === 'transient';
+    const rung =
+      turn.policy.retries && transient
+        ? host.parks.nextRung(chatId, turnKey(chatId, turn.track), message)
+        : undefined;
+    if (rung) {
+      turn.events.notice(rung.notice);
+      host.retryOnTrack(turn, rung.delayMs);
+      return { turnError: { code: 'sdk_error', message } };
+    }
     turn.events.emit(this.emitError(turn, 'sdk_error', message));
     return { turnError: { code: 'sdk_error', message } };
   }
@@ -537,7 +553,7 @@ export class FailureHandler {
         limitNext: 'ask',
         ...(block ? { limit: block } : {}),
       });
-    } else if (turn.policy.parks && retry === 'ladder') {
+    } else if (turn.policy.retries && retry === 'ladder') {
       host.parks.scheduleRetry(chatId, turn.prompt, errMsg, turn.anchorSeq);
     }
     const detail = {

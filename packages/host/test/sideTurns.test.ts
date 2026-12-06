@@ -91,4 +91,17 @@ describe('SideTurns', () => {
     release();
     await done;
   });
+
+  it('a stop ends the wait of a retry, which then does not run', async () => {
+    const { sides, turnControl, ran, release } = setup();
+    const done = sides.send({ chatId: 'c', branchId: 'b1', message: 'one', localId: 'l1' });
+    await tick();
+    sides.retry({ chatId: 'c', track: 'b1', prompt: 'one', localId: 'l1' } as never, 60_000);
+    release();
+    await tick();
+    expect(turnControl.isRunning('c', 'b1')).toBe(true);
+    sides.stop('c', 'b1', 'user');
+    await done;
+    expect(ran).toHaveLength(1);
+  });
 });

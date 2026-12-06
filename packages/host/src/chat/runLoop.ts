@@ -1,4 +1,4 @@
-import type { TurnControl, TurnEnd } from '../turnControl.js';
+import { turnKey, type TurnControl, type TurnEnd } from '../turnControl.js';
 import { endAfterResult } from '../endAfterResult.js';
 import { withLimitStall } from '../limitStall.js';
 import type { SdkEnvelope } from '../sdkBackend.js';
@@ -19,7 +19,7 @@ import type { TurnRun } from './turnRun.js';
 
 export interface RunLoopHost extends ChatHostCore {
   readonly turnControl: TurnControl<TurnRun>;
-  readonly parks: Pick<ParkRegistry, 'settled' | 'admit'>;
+  readonly parks: Pick<ParkRegistry, 'settled' | 'admit' | 'endRetries'>;
   readonly permissions: Pick<ChatPermissions, 'hasPending'>;
   readonly turnOrigins: Pick<TurnOrigins, 'settle'>;
   readonly lifecycle: Pick<ChatLifecycle, 'clearAnsweredQuestion'>;
@@ -83,6 +83,7 @@ export async function runLoop(
     }
     run.naturalEnd = 'completed';
     if (policy.settlesChat) return settleChat(host, run);
+    host.parks.endRetries(turnKey(chatId, run.track));
     return true;
   } catch (err) {
     const outcome = host.failures.handle(chatId, err, run);

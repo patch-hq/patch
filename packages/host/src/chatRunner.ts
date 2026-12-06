@@ -498,6 +498,7 @@ export class Daemon {
       nextAccountAfterExhausted: options.nextAccountAfterExhausted,
       hostOutOfCredit: (chatId) => this.opts.hostOutOfCredit?.(chatId),
       stopStated: (chatId, track) => this.turnControl.stated(chatId, track) !== undefined,
+      retryOnTrack: (turn, delayMs) => this.sideTurns.retry(turn, delayMs),
       sleptThrough: (errMsg, since) => {
         this.opts.sleepWatch?.check();
         return /went to sleep/i.test(errMsg) || this.opts.sleepWatch?.sleptSince(since) === true;
