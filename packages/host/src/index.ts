@@ -36,7 +36,7 @@ import { startRelayBridgeFromEnv } from './relayBridge.js';
 import { acquireHomeLock, type HomeLock } from './homeLock.js';
 import { detachDurableTurns, type DurableTurnConfig } from './durableTurn.js';
 import { SHUTDOWN_DEADLINE_MS, shutdownThenExit } from './shutdownDeadline.js';
-import { createLifecycle, type StepReport } from './hostLifecycle.js';
+import { createLifecycle } from './hostLifecycle.js';
 import type { StepReport } from './shutdownSteps.js';
 import { linkLegacySocket, isNamedPipe } from './legacySocket.js';
 import {
