@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { approvedRunState } from '../routes/ChatRoute.js';
+import { approvedRunState } from '../chat/timeline/PermissionCard.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 
 const perm = {
