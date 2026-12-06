@@ -256,6 +256,20 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
     // A new-chat dictation preview has no chat yet: `draft:<hostId>`, voice-note
     // only, and the host must be connected (still no token for a garbage id).
     const draftHostId = draftDictationHostId(parsed.data.chatId);
+    // A draft whose host is away is not a garbage id: say so by name, as the
+    // rest of the server does, rather than reporting a chat that never existed.
+    if (
+      draftHostId !== null &&
+      parsed.data.role === 'voice-note' &&
+      !opts.isHostOnline(draftHostId)
+    ) {
+      opts.logger.warn({ hostId: draftHostId }, 'voice-token: rejected mint, host offline');
+      return reply.code(503).send({
+        error: 'host_offline',
+        message: `${opts.registry.hostLabel(draftHostId)} is offline`,
+        hostId: draftHostId,
+      });
+    }
     const chat =
       draftHostId !== null
         ? parsed.data.role === 'voice-note' && opts.isHostOnline(draftHostId)
