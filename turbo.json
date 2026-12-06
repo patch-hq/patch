@@ -22,6 +22,14 @@
     "test": {
       "dependsOn": ["^build"],
       "outputs": []
+    },
+    // The server tests import packages/host source directly (e2e harness,
+    // attach-replay), but host is not a server dependency, so turbo's default
+    // inputs ignore it and a host change replayed a stale cached pass.
+    "@patch/server#test": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "../host/src/**", "../host/package.json"],
+      "outputs": []
     }
   }
 }
