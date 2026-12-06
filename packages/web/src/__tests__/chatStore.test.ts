@@ -3653,3 +3653,36 @@ describe('spec/04 § Forking — branchable entries', () => {
     expect(tl.find((e) => e.seq === 2)?.branchable).toBe(true);
   });
 });
+
+describe('chatStore — paging earlier history', () => {
+  beforeEach(() => {
+    useChatStore.getState()._reset();
+    localStorage.removeItem('patch.readState.v1');
+  });
+
+  const message = (seq: number) =>
+    ({
+      type: 'chat.message',
+      chatId: 'c1',
+      role: seq % 2 === 0 ? 'user' : 'assistant',
+      content: `m${seq}`,
+      seq,
+    }) as const;
+  const seqs = (): number[] => (useChatStore.getState().timelines['c1'] ?? []).map((e) => e.seq);
+
+  it('an earlier page lands before the tail in seq order, and an overlapping page adds no duplicates', () => {
+    const s = useChatStore.getState();
+    s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
+    s.applyEvents([message(10), message(11), message(12)]);
+    expect(seqs()).toEqual([10, 11, 12]);
+
+    s.applyEvents([message(7), message(8), message(9)]);
+    expect(seqs()).toEqual([7, 8, 9, 10, 11, 12]);
+
+    // The next page overlaps what is already held.
+    s.applyEvents([message(5), message(6), message(7), message(8)]);
+    expect(seqs()).toEqual([5, 6, 7, 8, 9, 10, 11, 12]);
+    const contents = (useChatStore.getState().timelines['c1'] ?? []).map((e) => e.content);
+    expect(contents).toEqual(seqs().map((n) => `m${n}`));
+  });
+});
