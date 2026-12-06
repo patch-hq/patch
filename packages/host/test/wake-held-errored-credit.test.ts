@@ -12,6 +12,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -37,7 +38,9 @@ describe('wake into a chat errored on credit', () => {
       hostId: 'd-wake-err',
       metaStore: createMetaStore(home),
       sdkBackend: backend,
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      }),
       emit: () => undefined,
       logger: silent,
       now: () => Date.now(),

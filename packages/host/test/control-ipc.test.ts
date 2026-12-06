@@ -21,6 +21,7 @@ import { RateLimiter } from '../src/rate-limit.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { ChatStateMap, type ChatState } from '../src/chatState.js';
 import { memoryInbox, memoryOutbox } from './helpers/memoryOutbox.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 /**
  * A minimal Daemon-shaped test double for exercising control.ts's own
@@ -116,7 +117,7 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: sdk,
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -888,7 +889,7 @@ describe('control.ts error handler', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend(),
-      oauthAccessToken: 'tok',
+      accountService: fakeAccountService(),
       emit: () => undefined,
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -926,7 +927,7 @@ describe('control.ts error handler', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend(),
-      oauthAccessToken: 'tok',
+      accountService: fakeAccountService(),
       emit: () => undefined,
       logger: silent,
       now: () => 1_700_000_000_000,

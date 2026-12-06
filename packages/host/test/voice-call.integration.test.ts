@@ -39,6 +39,7 @@ import { createKokoro } from '../src/audio/kokoro.js';
 import { MockVad } from '../src/audio/vad.js';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { PASS_TO_AGENT_TOOL_NAME } from '../src/audio/voiceAgent.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const SECRET = 'integration-test-internal-token-aaaaaaa';
 const silent = pino({ level: 'silent' });
@@ -123,7 +124,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
         };
       },
     },
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => {
       events.push(e);
       observe(e);

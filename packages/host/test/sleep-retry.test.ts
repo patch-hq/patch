@@ -18,6 +18,7 @@ import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { createSleepWatch, type SleepWatch } from '../src/sleepWatch.js';
 import { asServerSees, lastFacts } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const SLEPT =
@@ -53,7 +54,7 @@ function makeHost(backend: SdkBackend, sleepWatch: SleepWatch, tag: string) {
     hostId: `d-${tag}`,
     metaStore: createMetaStore(home),
     sdkBackend: backend,
-    oauthAccessToken: 'fake',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => Date.now(),

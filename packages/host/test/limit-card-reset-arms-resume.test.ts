@@ -19,6 +19,7 @@ import { createMetaStore } from '../src/meta.js';
 import { limitError } from './limitErrors.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { lastOwed } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = Date.UTC(2023, 10, 14, 12, 0, 0);
@@ -44,16 +45,16 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: backend,
-    resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+    accountService: fakeAccountService({
+      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      nextAfterExhausted: () => undefined,
+      hostOutOfCredit: () => true,
+      limitInfo: () => ({ label: 'Default', scope: 'session', resetsAt: ACCOUNT_RESET }),
+    }),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => NOW,
     generateChatId: () => 'chat-card',
-    accountService: {
-      nextAfterExhausted: () => undefined,
-      hostOutOfCredit: () => true,
-      limitInfo: () => ({ label: 'Default', scope: 'session', resetsAt: ACCOUNT_RESET }),
-    },
   });
   daemon.parks.setLimitBehaviour('other_account');
   return { daemon, events, folder };

@@ -37,6 +37,7 @@ import { WatchScheduler } from '../src/watch.js';
 import { JobRuns } from '../src/jobExec.js';
 import { isAlive } from '../src/durableTurn.js';
 import type { WireEvent as Wire } from '@patch/wire';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
@@ -116,7 +117,7 @@ function host(backend: SdkBackend, cfg: DurableTurnConfig): Daemon {
     hostId: 'd1',
     metaStore,
     sdkBackend: backend,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     durableTurns: cfg,
     emit: (e) => void events.push(e),
     logger: silent,
@@ -396,7 +397,7 @@ describe('other ways a host goes away', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: fakeClaudeBackend(prompts, attached),
-        oauthAccessToken: 'fake-token',
+        accountService: fakeAccountService(),
         durableTurns: cfg,
         emit: (e) => void events.push(e),
         logger: silent,

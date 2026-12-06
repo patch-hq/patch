@@ -25,6 +25,7 @@ import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control.js';
 import { createMetaStore } from '../src/meta.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const logger = pino({ level: 'silent' });
 const PROMPTS = {
@@ -403,7 +404,7 @@ describe('POST /internal/meeting-notes', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend(),
-      oauthAccessToken: 'x',
+      accountService: fakeAccountService(),
       emit: () => undefined,
       logger,
       now: () => 1_700_000_000_000,

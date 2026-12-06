@@ -12,6 +12,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const T0 = 1_700_000_000_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -41,7 +42,7 @@ function setup(backend: SdkBackend = finishing, home?: string, clockRef?: { t: n
     hostId: 'd1',
     metaStore,
     sdkBackend: backend,
-    oauthAccessToken: 'x',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     now: () => clock.t,

@@ -18,6 +18,7 @@ import { runShutdownSteps } from '../src/shutdownSteps.js';
 import { buildControl } from '../src/control.js';
 import { createServerLink } from '../src/serverLink.js';
 import { memoryInbox, memoryOutbox } from './helpers/memoryOutbox.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const idle: SdkBackend = {
   run: async function* () {
@@ -37,7 +38,7 @@ describe('flushHistory writes only the chats that moved', () => {
         hostId: 'd1',
         metaStore: store,
         sdkBackend: idle,
-        oauthAccessToken: 'fake-token',
+        accountService: fakeAccountService(),
         emit: () => {},
         logger,
         now: () => 1_700_000_000_000,

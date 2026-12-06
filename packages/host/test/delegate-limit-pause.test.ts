@@ -11,6 +11,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/sdkBackend.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const NOW = 1_700_000_000_000;
 const RESETS_AT = NOW + 3 * 3_600_000;
@@ -51,14 +52,19 @@ describe.each([true, false])(
         hostId: 'd1',
         metaStore: createMetaStore(home),
         sdkBackend: backend,
-        resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        accountService: fakeAccountService({
+          resolveCredential: async () => ({
+            ok: true as const,
+            accessToken: 'tok',
+            accountId: 'a1',
+          }),
+          limitInfo: () => ({ label: 'Work', scope: 'week' as const, resetsAt: RESETS_AT }),
+        }),
         emit: (e) => events.push(e),
         logger: pino({ level: 'silent' }),
         now: () => NOW,
         generateChatId: () => `chat-${++n}`,
-        accountService: {
-          limitInfo: () => ({ label: 'Work', scope: 'week' as const, resetsAt: RESETS_AT }),
-        },
+
         discoverMcpServers: () => [],
       });
       daemon.parks.setLimitBehaviour(autoResume ? 'other_account' : 'switch_provider');

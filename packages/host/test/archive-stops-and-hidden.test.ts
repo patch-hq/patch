@@ -19,6 +19,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore, type MetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = 1_700_000_000_000;
@@ -55,7 +56,7 @@ function setup(home = mkdtempSync(join(tmpdir(), 'patch-archstop-'))) {
     hostId: 'd1',
     metaStore,
     sdkBackend: backend(prompts),
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => NOW,

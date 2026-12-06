@@ -13,6 +13,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { ChatMoveError } from '../src/chatMove.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const settle = () => new Promise((r) => setTimeout(r, 30));
@@ -29,7 +30,7 @@ function host(hostId: string) {
     hostId,
     metaStore,
     sdkBackend: sdk,
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,

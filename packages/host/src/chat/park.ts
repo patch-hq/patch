@@ -355,7 +355,7 @@ export class ParkRegistry {
       // asked; where it cannot, the provider is: a refusal parks the turn again.
       const hasCredit =
         !harnessTraitsForModel(this.host.chatState.get(chatId)?.model).hostCreditAggregate ||
-        this.host.opts.accountService?.hostOutOfCredit?.(chatId) !== true;
+        this.host.opts.accountService.hostOutOfCredit(chatId) !== true;
       if ((resetsAt !== undefined && resetsAt <= now) || hasCredit) {
         released.push(chatId);
         this.enqueue(chatId, () => this.release(chatId, 'acct'));

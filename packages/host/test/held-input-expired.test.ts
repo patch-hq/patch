@@ -11,6 +11,7 @@ import { OUT_OF_BAND_SEQ, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { handleServerEvent } from '../src/index.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -26,7 +27,9 @@ function setup() {
         yield { type: 'result', sessionId: 's', content: '', raw: {} };
       },
     },
-    resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+    accountService: fakeAccountService({
+      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+    }),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => Date.now(),

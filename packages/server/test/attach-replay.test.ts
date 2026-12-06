@@ -26,6 +26,7 @@ import { Registry } from '../src/registry.js';
 import type { HostLink } from '../src/host-link.js';
 // The REAL TUI transport — the exact code ChatView mounts behind.
 import { PatchWsClient } from '../../cli/src/transport/ws.js';
+import { fakeAccountService } from '../../host/src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -169,7 +170,7 @@ describe('G1-15: attach path renders the existing wire stream (real PatchWsClien
       hostId: 'd1',
       metaStore: createMetaStore(patchHome),
       sdkBackend: sdk,
-      oauthAccessToken: 'fake',
+      accountService: fakeAccountService(),
       emit: (e) => link.emit(e),
       logger: silent,
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: claudeRoot }),
@@ -273,7 +274,7 @@ describe('G1-15: attach path renders the existing wire stream (real PatchWsClien
         hostId: 'd1',
         metaStore: createMetaStore(patchHome),
         sdkBackend: createMockSdkBackend({ claudeProjectsRoot: claudeRoot }),
-        oauthAccessToken: 'fake',
+        accountService: fakeAccountService(),
         emit: (e) => link.emit(e),
         logger: silent,
         sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: claudeRoot }),

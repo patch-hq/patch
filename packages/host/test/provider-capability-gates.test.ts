@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { ProviderCapability, WireEvent } from '@patch/wire';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const WITHHELD: ReadonlySet<ProviderCapability> = new Set(['interrupt', 'steer', 'resume']);
 
@@ -39,7 +40,7 @@ function setup(extra: Partial<import('../src/chatRunner.js').HostOptions> = {}) 
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend({ claudeProjectsRoot: projectsRoot }),
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,

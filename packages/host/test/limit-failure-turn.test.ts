@@ -19,6 +19,7 @@ import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/sdkBackend.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { asServerSees, lastOwed } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const NOW = 1_700_000_000_000;
 const RESETS_AT = NOW + 3 * 3_600_000;
@@ -45,7 +46,7 @@ function failingBackend(runs: { n: number; prompts: string[] }, err: () => Error
   };
 }
 
-function setup(opts: { err: () => Error; autoResume?: boolean }) {
+function setup(opts: { err: () => Error; autoResume?: boolean; accountBlocked?: boolean }) {
   const home = mkdtempSync(join(tmpdir(), 'patch-limitprose-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-limitprose-f-')));
   const metaStore = createMetaStore(home);
@@ -56,14 +57,18 @@ function setup(opts: { err: () => Error; autoResume?: boolean }) {
     hostId: 'd1',
     metaStore,
     sdkBackend: failingBackend(runs, opts.err),
-    resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+    accountService: fakeAccountService({
+      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      // The probe's reading of the account the turn ran on; absent when it is not blocked.
+      limitInfo: () =>
+        opts.accountBlocked === false
+          ? undefined
+          : { label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT },
+    }),
     emit: (e) => events.push(e),
     logger: pino({ level: 'trace' }, { write: (s: string) => logs.push(s) }),
     now: () => NOW,
     generateChatId: () => 'chat-1',
-    accountService: {
-      limitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
-    },
   });
   daemon.parks.setLimitBehaviour(opts.autoResume === true ? 'other_account' : 'switch_provider');
   return { daemon, events, logs, folder, metaStore, runs };
@@ -203,6 +208,7 @@ describe('a failure patch has no structured account of', () => {
   it('keeps its real message, in full', async () => {
     const { daemon, events, folder } = setup({
       err: () => new Error('Error: socket hang up reading the SDK stream'),
+      accountBlocked: false,
     });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });

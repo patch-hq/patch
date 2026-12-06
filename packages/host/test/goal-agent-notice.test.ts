@@ -10,6 +10,7 @@ import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 function setup() {
   const prompts: string[] = [];
@@ -26,7 +27,7 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-goalnotice-'))),
     sdkBackend: backend,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: () => undefined,
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,

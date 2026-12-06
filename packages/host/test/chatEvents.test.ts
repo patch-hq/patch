@@ -7,6 +7,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 function makeHost() {
   const home = mkdtempSync(join(tmpdir(), 'patch-chatevents-'));
@@ -19,7 +20,7 @@ function makeHost() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: pino({ level: 'warn' }, { write: (l: string) => void lines.push(l) }),
     now: () => Date.now(),

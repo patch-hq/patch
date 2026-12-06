@@ -10,6 +10,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const NOW = 1_700_000_000_000;
 const backend: SdkBackend = {
@@ -31,7 +32,9 @@ describe('archive then restore', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: backend,
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      }),
       emit: (e) => events.push(e),
       logger: pino({ level: 'silent' }),
       now: () => NOW,

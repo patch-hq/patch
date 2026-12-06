@@ -13,6 +13,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { recordEntries, turnBoundaryOf } from '../src/recordEntries.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const dirs: string[] = [];
@@ -45,7 +46,7 @@ async function runOneTurn() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: sdk,
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
   });

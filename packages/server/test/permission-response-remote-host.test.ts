@@ -23,6 +23,7 @@ import { createServerLink, type ServerLink } from '../../host/src/serverLink.js'
 import { Outbox } from '../../host/src/outbox.js';
 import { InboxCursor } from '../../host/src/inboxCursor.js';
 import { handleServerEvent } from '../../host/src/index.js';
+import { fakeAccountService } from '../../host/src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -73,7 +74,7 @@ async function twoHosts() {
       hostId,
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend(),
-      oauthAccessToken: 'mock-token',
+      accountService: fakeAccountService(),
       emit: (e) => link.send(e),
       logger: silent,
     });

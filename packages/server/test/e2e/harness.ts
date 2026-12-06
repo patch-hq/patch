@@ -61,6 +61,7 @@ import {
 } from '../../../host/src/index.js';
 import { buildAll, type BuiltApp } from '../../src/app.js';
 import { Registry } from '../../src/registry.js';
+import { fakeAccountService } from '../../../host/src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -284,7 +285,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
       metaStore,
       sdkBackend: opts.wrapSdk && id === hostId ? opts.wrapSdk(hostSdk) : hostSdk,
       sdkBackendKind: 'mock',
-      oauthAccessToken: 'fake-oauth',
+      accountService: fakeAccountService(),
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: hostClaudeRoot }),
       emit,
       logger: silent,

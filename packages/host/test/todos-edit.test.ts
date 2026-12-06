@@ -19,6 +19,7 @@ import { createClaudeSessionProbe } from '../src/history.js';
 import { chatStateFromMeta } from '../src/chatState.js';
 import { buildTodoEditNote } from '../src/todos.js';
 import { asServerSees } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -44,7 +45,7 @@ function setup() {
         yield { type: 'assistant' as const, content: 'ok', sessionId: 'S1' };
       },
     },
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,

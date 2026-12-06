@@ -13,6 +13,7 @@ import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { forkAt, sideAt } from './forkPointFromLog.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 function setup() {
   const home = mkdtempSync(join(tmpdir(), 'patch-cap-'));
@@ -25,7 +26,7 @@ function setup() {
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend({ claudeProjectsRoot: projectsRoot }),
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,

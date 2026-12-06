@@ -222,8 +222,6 @@ export class Daemon implements ChatContext {
   readonly permissions: ChatPermissions;
   readonly permissionMode: ChatPermissionMode;
   readonly toolRuns: ToolRuns;
-  /** OAuth gate run before every query. See HostOptions.resolveOAuth. */
-  readonly resolveOAuth: NonNullable<HostOptions['resolveOAuth']>;
   /**
    * Per-chat record of the resume argument handed to the SDK on the MOST
    * RECENT query (spec/02 ## Host restart behaviour, spec/04 ## Resume).
@@ -248,17 +246,6 @@ export class Daemon implements ChatContext {
     };
     this.metaStore = options.metaStore;
     this.logger = options.logger;
-    // Build the OAuth gate. `resolveOAuth` wins; otherwise wrap the static
-    // token into an always-ok resolver (test convenience). NO FALLBACK:
-    // neither supplied is a programming error, surfaced loudly.
-    if (options.resolveOAuth) {
-      this.resolveOAuth = options.resolveOAuth;
-    } else if (options.oauthAccessToken !== undefined) {
-      const token = options.oauthAccessToken;
-      this.resolveOAuth = () => ({ ok: true, accessToken: token });
-    } else {
-      throw new Error('Daemon: one of resolveOAuth / oauthAccessToken is required');
-    }
     this.chatState = new ChatStateMap();
     this.turnOrigins = new TurnOrigins(this.chatState);
     // spec/02 § Chat loading: a chat nobody has asked for is not in memory;
@@ -1172,7 +1159,7 @@ export class Daemon implements ChatContext {
   async backendCredential(model?: string, preferredAccountId?: string): Promise<OAuthCheckResult> {
     // A chat that names an account is checked against that account: one with
     // `auto` off runs for the chat locked to it whatever the order holds.
-    return await this.resolveOAuth(
+    return await this.opts.accountService.resolveCredential(
       model ?? this.opts.defaultModel?.(),
       preferredAccountId !== undefined
         ? { chatId: 'pending-spawn', preferredAccountId, check: true }

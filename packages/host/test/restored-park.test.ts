@@ -23,6 +23,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const LIMIT = "Claude Code returned an error result: You've hit your session limit";
@@ -58,11 +59,8 @@ function host(
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: backend(p),
-    resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'work' }),
-    emit: (e) => events.push(e),
-    logger: silent,
-    generateChatId: () => 'chat-parked',
-    accountService: {
+    accountService: fakeAccountService({
+      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'work' }),
       nextAfterExhausted: () => undefined,
       hostOutOfCredit: opts.outOfCredit ?? (() => true),
       limitInfo: () => ({
@@ -70,7 +68,10 @@ function host(
         scope: 'session',
         ...(opts.resetsAt?.() !== undefined ? { resetsAt: opts.resetsAt()! } : {}),
       }),
-    },
+    }),
+    emit: (e) => events.push(e),
+    logger: silent,
+    generateChatId: () => 'chat-parked',
   });
   daemon.parks.setLimitBehaviour(opts.behaviour ?? 'other_account');
   const lastState = () =>

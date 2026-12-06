@@ -15,6 +15,7 @@ import type { SdkBackend } from '../src/sdkBackend.js';
 import { createVoiceReplyBridge } from '../src/audio/replyBridge.js';
 import { createChatVoice, type ChatVoice } from '../src/audio/chatVoice.js';
 import { createVoiceLedger } from '../src/audio/voiceLedger.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 15): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -45,7 +46,7 @@ function setup(backend: SdkBackend) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: backend,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => {
       events.push(e);
       bridge.observe(e);

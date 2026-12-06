@@ -23,6 +23,7 @@ import { TurnFailedError, type SdkEnvelope, type SdkRunOptions } from '../src/sd
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { fakeAgent } from './fixtures/acpFake.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
@@ -315,7 +316,7 @@ describe('a chat on an ACP model', () => {
         hasSession: (o: { sessionId: string }) => known.has(o.sessionId),
       },
       sessionStoreRoot: join(root, 'projects'),
-      oauthAccessToken: 'tok',
+      accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: pino({ level: 'silent' }),
       now: () => 1_700_000_000_000,

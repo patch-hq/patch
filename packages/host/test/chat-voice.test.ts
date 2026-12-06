@@ -25,6 +25,7 @@ import type { VoiceSessionLike } from '../src/audio/voice-session-like.js';
 import type { SessionInit } from '../src/audio/session.js';
 import { createChatLookup, type ChatEntry } from '../src/audio/chatLookup.js';
 import { costDirectCall, ZERO_TOKENS, type RealCharge } from '../src/audio/voiceCost.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -66,7 +67,7 @@ function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> }
         };
       },
     },
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => {
       events.push(e);
       observe(e);

@@ -20,6 +20,7 @@ import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/sdkBackend.js';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const SPEND_LIMIT =
@@ -51,7 +52,7 @@ function backendFailingFirst(runs: { n: number }): SdkBackend {
 
 function setup(opts: {
   nextAccount?: (spent: string | undefined, msg: string) => string | undefined;
-  /** Which key the host hands this turn, as `resolveOAuth` reports it. */
+  /** Which key the host hands this turn, as the credential gate reports it. */
   runsOn?: string;
 }) {
   const home = mkdtempSync(join(tmpdir(), 'patch-failover-'));
@@ -65,22 +66,20 @@ function setup(opts: {
     hostId: 'd1',
     metaStore,
     sdkBackend: backendFailingFirst(runs),
-    resolveOAuth: () => ({
-      ok: true as const,
-      accessToken: 'tok',
-      ...(opts.runsOn !== undefined ? { accountId: opts.runsOn } : {}),
+    accountService: fakeAccountService({
+      resolveCredential: async () => ({
+        ok: true as const,
+        accessToken: 'tok',
+        ...(opts.runsOn !== undefined ? { accountId: opts.runsOn } : {}),
+      }),
+      ...(opts.nextAccount
+        ? { nextAfterExhausted: (_chat, spent, msg) => opts.nextAccount!(spent, msg) }
+        : {}),
     }),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
     generateChatId: () => `chat-${++id}`,
-    ...(opts.nextAccount
-      ? {
-          accountService: {
-            nextAfterExhausted: (_chat, spent, msg) => opts.nextAccount!(spent, msg),
-          },
-        }
-      : {}),
   });
   return { daemon, events, folder, metaStore, runs };
 }
@@ -154,7 +153,13 @@ describe('a spent account moves the chat on and the turn runs again', () => {
           return gen();
         },
       },
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        nextAfterExhausted: () => {
+          asked += 1;
+          return 'a2';
+        },
+      }),
       emit: () => undefined,
       logger: silent,
       // A REAL clock, deliberately: the re-queued failover turn is keyed by a
@@ -164,12 +169,6 @@ describe('a spent account moves the chat on and the turn runs again', () => {
       generateChatId: () => 'chat-loop',
       // A rotation that has not learned a2 is spent either — exactly what the
       // real one did, because every failure was attributed to a1.
-      accountService: {
-        nextAfterExhausted: () => {
-          asked += 1;
-          return 'a2';
-        },
-      },
     });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
@@ -219,17 +218,17 @@ describe('a spent account moves the chat on and the turn runs again', () => {
           return gen();
         },
       },
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-      emit: () => undefined,
-      logger: silent,
-      now: () => 1_700_000_000_000,
-      generateChatId: () => 'chat-limit',
-      accountService: {
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
         nextAfterExhausted: (_chatId, _spent, _msg, limit) => {
           seen.push(limit);
           return undefined;
         },
-      },
+      }),
+      emit: () => undefined,
+      logger: silent,
+      now: () => 1_700_000_000_000,
+      generateChatId: () => 'chat-limit',
     });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
@@ -255,17 +254,16 @@ describe('a spent account moves the chat on and the turn runs again', () => {
           return gen();
         },
       },
-      oauthAccessToken: 'tok',
-      emit: () => undefined,
-      logger: silent,
-      now: () => 1_700_000_000_000,
-      generateChatId: () => 'chat-x',
-      accountService: {
+      accountService: fakeAccountService({
         nextAfterExhausted: () => {
           asked += 1;
           return 'a2';
         },
-      },
+      }),
+      emit: () => undefined,
+      logger: silent,
+      now: () => 1_700_000_000_000,
+      generateChatId: () => 'chat-x',
     });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
@@ -286,12 +284,12 @@ describe('which account a turn ran on is said (spec/10 § Backend credentials)',
       metaStore: createMetaStore(home),
       sdkBackend: backendFailingFirst(runs),
       // The first turn runs on a1; the re-run, a1 being spent, on a2.
-      resolveOAuth: (_model, turn) => {
-        turns.push(turn);
-        resolved += 1;
-        return { ok: true as const, accessToken: 'tok', accountId: resolved === 1 ? 'a1' : 'a2' };
-      },
-      accountService: {
+      accountService: fakeAccountService({
+        resolveCredential: async (_model, turn) => {
+          turns.push(turn);
+          resolved += 1;
+          return { ok: true as const, accessToken: 'tok', accountId: resolved === 1 ? 'a1' : 'a2' };
+        },
         label: (_model, id) => ({ a1: 'work', a2: 'personal' })[id],
         spent: (_model, id) =>
           opts.bothSpent
@@ -300,7 +298,8 @@ describe('which account a turn ran on is said (spec/10 § Backend credentials)',
               ? { spent: true, ...(opts.until ? { until: opts.until } : {}) }
               : { spent: false },
         nextAfterExhausted: () => 'a2',
-      },
+      }),
+
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -406,12 +405,18 @@ describe('an account switch resumes the same session (spec/10 § Limits)', () =>
           return gen();
         },
       },
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: account }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({
+          ok: true as const,
+          accessToken: 'tok',
+          accountId: account,
+        }),
+        nextAfterExhausted: () => 'a2',
+      }),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => Date.now(),
       generateChatId: () => `chat-${++id}`,
-      accountService: { nextAfterExhausted: () => 'a2' },
     });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
@@ -462,8 +467,8 @@ describe('a failure that is not about credit does not spend an account', () => {
           return gen();
         },
       },
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-      accountService: {
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
         limitInfo: () => ({
           scope: 'week' as const,
           utilization: 0.99,
@@ -474,7 +479,8 @@ describe('a failure that is not about credit does not spend an account', () => {
           asked.push(spent ?? '?');
           return undefined;
         },
-      },
+      }),
+
       emit: () => undefined,
       logger: silent,
       now: () => NOW,
@@ -504,14 +510,15 @@ describe('a failure that is not about credit does not spend an account', () => {
           return gen();
         },
       },
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-      accountService: {
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
         limitInfo: () => ({ scope: 'week' as const, resetsAt: NOW + 3_600_000 }),
         nextAfterExhausted: (_chatId, spent) => {
           asked.push(spent ?? '?');
           return undefined;
         },
-      },
+      }),
+
       emit: () => undefined,
       logger: silent,
       now: () => NOW,

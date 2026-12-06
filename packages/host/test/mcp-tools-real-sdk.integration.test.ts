@@ -51,6 +51,7 @@ import {
   assertToolsServerBuilt,
   liveChatIds,
 } from './helpers/live-state.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 /**
  * Tools that let a session act on the host outside its own host. The
@@ -179,10 +180,12 @@ maybe(
         metaStore: createMetaStore(home),
         sdkBackend: createRealSdkBackend(),
         // Real OAuth gate — re-reads the host credential per query, no API key.
-        resolveOAuth: () => {
-          const token = loadClaudeOAuth().accessToken;
-          return { ok: true, accessToken: token };
-        },
+        accountService: fakeAccountService({
+          resolveCredential: async () => {
+            const token = loadClaudeOAuth().accessToken;
+            return { ok: true, accessToken: token };
+          },
+        }),
         emit: (e) => {
           events.push(e);
           answerPermissionLikeASurface(daemon, e);

@@ -13,6 +13,7 @@ import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore, type MetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const idle: SdkBackend = {
   run: async function* () {
@@ -49,7 +50,7 @@ function setup() {
       hostId: 'd1',
       metaStore,
       sdkBackend: idle,
-      oauthAccessToken: 'tok',
+      accountService: fakeAccountService(),
       emit: () => {},
       logger: pino({ level: 'silent' }),
       now: () => NOW,

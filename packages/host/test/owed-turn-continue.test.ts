@@ -20,6 +20,7 @@ import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
 import { lastFacts } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = Date.UTC(2023, 10, 14, 12, 0, 0);
@@ -67,12 +68,14 @@ function setup(scripts: Script[]) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: backend,
-    resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+    accountService: fakeAccountService({
+      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      nextAfterExhausted: () => undefined,
+    }),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => NOW + clock++,
     generateChatId: () => 'chat-1',
-    accountService: { nextAfterExhausted: () => undefined },
   });
   daemon.parks.setLimitBehaviour('other_account');
   return { daemon, runs, events, folder, home };
@@ -292,7 +295,13 @@ describe('an owed turn after a host restart', () => {
             return gen();
           },
         },
-        resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        accountService: fakeAccountService({
+          resolveCredential: async () => ({
+            ok: true as const,
+            accessToken: 'tok',
+            accountId: 'a1',
+          }),
+        }),
         emit: (e) => events.push(e),
         logger: silent,
         now: () => NOW + 1_000_000 + clock++,

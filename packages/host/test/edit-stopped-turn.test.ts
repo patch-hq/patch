@@ -15,6 +15,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type SdkBackend, type SdkRunOptions } from '../src/sdkBackend.js';
 import { readBack } from './helpers/readBack.js';
 import { forkAt } from './forkPointFromLog.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -44,7 +45,7 @@ function setup() {
     metaStore: createMetaStore(home),
     sdkBackend: sdk,
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,

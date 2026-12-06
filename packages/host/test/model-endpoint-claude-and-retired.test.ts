@@ -18,6 +18,7 @@ import {
   createMockSdkBackend,
   type SdkRunOptions,
 } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const base = {
   prompt: 'p',
@@ -81,7 +82,7 @@ describe('a chat on the retired local-model loop', () => {
         },
       },
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-      oauthAccessToken: 'tok',
+      accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: pino({ level: 'silent' }),
       now: () => 1_700_000_000_000,

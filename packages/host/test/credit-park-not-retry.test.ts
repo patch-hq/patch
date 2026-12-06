@@ -31,6 +31,7 @@ import { createMetaStore } from '../src/meta.js';
 import { limitError } from './limitErrors.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { asServerSees, lastOwed } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 // Midday, so the 9pm reset the refusal states is still ahead — a weekly limit
@@ -75,19 +76,19 @@ function setup(opts: { failWith: string; hostOutOfCredit?: boolean; autoResume?:
     hostId: 'd1',
     metaStore,
     sdkBackend: alwaysFailing(opts.failWith, runs),
-    resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+    accountService: fakeAccountService({
+      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      nextAfterExhausted: () => undefined,
+      ...(opts.hostOutOfCredit !== undefined
+        ? { hostOutOfCredit: () => opts.hostOutOfCredit! }
+        : {}),
+    }),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => NOW,
     generateChatId: () => 'chat-credit',
     // Nowhere to fail over to: every key on this host is spent. This is the
     // answer the real rotation gave 48 times.
-    accountService: {
-      nextAfterExhausted: () => undefined,
-      ...(opts.hostOutOfCredit !== undefined
-        ? { hostOutOfCredit: () => opts.hostOutOfCredit! }
-        : {}),
-    },
   });
   // On, as it is on the hosts this happened to — it is what the Mac's
   // "scheduling auto-resume" line comes from. The runner defaults it off, so a

@@ -14,6 +14,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { type HostOptions } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -28,7 +29,7 @@ function setup(managerContextWindow: number | undefined) {
     hostId: 'd1',
     metaStore,
     sdkBackend: sdk,
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -185,7 +186,7 @@ describe('the Manager’s bounded context', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: sdk,
-      oauthAccessToken: 'tok',
+      accountService: fakeAccountService(),
       emit: () => {},
       logger: silent,
       now: () => 1_700_000_000_000,

@@ -11,6 +11,7 @@ import type { AdoptedChat, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { answerChatAdopt, answerFoldersCheck } from '../src/index.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -40,7 +41,7 @@ describe('taking over a replaced host’s chats', () => {
           yield { type: 'result', sessionId: 'S1' };
         },
       },
-      oauthAccessToken: 'x',
+      accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => Date.now(),

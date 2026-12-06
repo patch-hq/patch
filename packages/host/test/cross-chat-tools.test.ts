@@ -16,6 +16,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { RateLimiter } from '../src/rate-limit.js';
 import { RemoteRelayError } from '../src/remote-relay.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 // The control socket is gated as a whole (spec/02 § Control IPC): every
 // route but /healthz needs the host's local key.
@@ -34,7 +35,7 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: sdk,
-    oauthAccessToken: 'x',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -77,7 +78,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend({ turnDelayMs: 300 }),
-      oauthAccessToken: 'x',
+      accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
     });

@@ -24,6 +24,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { buildControl } from '../src/control.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const LOCAL_KEY = 'k'.repeat(64);
 const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
@@ -39,7 +40,7 @@ async function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,

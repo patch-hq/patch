@@ -37,6 +37,7 @@ import { createMockSdkBackend, type MockSdkBackend } from '../../host/src/sdkBac
 import { createServerLink, type ServerLink } from '../../host/src/serverLink.js';
 import { Outbox } from '../../host/src/outbox.js';
 import { InboxCursor } from '../../host/src/inboxCursor.js';
+import { fakeAccountService } from '../../host/src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const HOST_ID = 'td3-daemon';
@@ -129,7 +130,7 @@ async function startStack(): Promise<Stack> {
       hostId: HOST_ID,
       metaStore,
       sdkBackend: sdk,
-      oauthAccessToken: 'mock-token',
+      accountService: fakeAccountService(),
       emit,
       logger: silent,
     });

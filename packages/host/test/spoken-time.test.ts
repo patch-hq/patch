@@ -16,6 +16,7 @@ import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { setAccountTimeZone } from '../src/accountTime.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const MIN = 60_000;
 
@@ -54,7 +55,7 @@ describe('cross-chat MCP tools carry spoken times', () => {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: () => undefined,
     logger: pino({ level: 'silent' }),
   });
