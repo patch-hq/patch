@@ -4,6 +4,7 @@
 // timeout or a server refusal all raise with the server's own reason.
 
 import { randomUUID } from 'node:crypto';
+import type { LinkPort } from './linkPort.js';
 import type { WireEvent } from '@patch/wire';
 import { PatchAccountsResponseEvent, type ProviderBackendId } from '@patch/wire';
 
@@ -29,9 +30,7 @@ export class AccountsRpcError extends Error {
   }
 }
 
-export interface AccountsClientOptions {
-  emit: (event: WireEvent) => void;
-  isLinkOnline: () => boolean;
+export interface AccountsClientOptions extends Pick<LinkPort, 'emit' | 'isLinkOnline'> {
   requestTimeoutMs?: number;
   idGen?: () => string;
 }
@@ -141,9 +140,7 @@ export class ServerApiClient {
     { resolve: (v: ServerApiAnswer) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }
   >();
   constructor(
-    private readonly o: {
-      emit: (event: WireEvent) => void;
-      isLinkOnline: () => boolean;
+    private readonly o: Pick<LinkPort, 'emit' | 'isLinkOnline'> & {
       requestTimeoutMs?: number;
       idGen?: () => string;
     },

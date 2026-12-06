@@ -24,6 +24,7 @@ import {
   type JobPatchBody,
 } from '@patch/wire/jobs';
 import { PatchJobsResponseEvent, type PatchJobsOp, type WireEvent } from '@patch/wire';
+import type { LinkPort } from './linkPort.js';
 
 export {
   CronTrigger,
@@ -82,11 +83,7 @@ interface PendingRequest {
   timer: NodeJS.Timeout;
 }
 
-export interface RemoteJobsStoreOptions {
-  /** Push a wire event upstream to the server (host's existing `emit`). */
-  emit: (event: WireEvent) => void;
-  /** Returns true when the host-link is currently authenticated. */
-  isLinkOnline: () => boolean;
+export interface RemoteJobsStoreOptions extends Pick<LinkPort, 'emit' | 'isLinkOnline'> {
   /** Per-request timeout. Tests shorten. Default 10_000ms. */
   requestTimeoutMs?: number;
   /** Test hook: deterministic requestId. */

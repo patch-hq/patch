@@ -23,6 +23,7 @@ import type { MainTestHooks } from './testing.js';
 import { loadConfig, patchHomeFrom } from './config.js';
 import { buildControl } from './control.js';
 import { createServerAsk } from './serverAsk.js';
+import type { LinkPort } from './linkPort.js';
 import { ArtifactAutoRepublisher, ArtifactPublisher } from './artifacts.js';
 import { PadClient } from './pads.js';
 import { RemoteJobsStore } from './jobs-interface.js';
@@ -100,9 +101,6 @@ import { createChatVoiceWiring } from './chatVoiceWiring.js';
 import { ChatLookupError } from './audio/chatLookup.js';
 import { UnconfiguredWhisperBackend } from './audio/whisper.js';
 
-/** Chats on the retired local-model loop: history and search read it; nothing writes it. */
-
-/** The host's own engine name for each account speech-to-text choice. */
 export async function main(testHooks?: MainTestHooks): Promise<void> {
   // A host whose server is reachable only through a relay dials a loopback
   // listener that carries it there; it has to be up before anything dials.
@@ -159,12 +157,17 @@ async function startHost(
   const providerKeys = new ProviderKeyStore();
 
   const { selfHostId, daemonKey, localKey } = await pairHost(config, logger);
+  const port: LinkPort = {
+    emit,
+    send: (event) => link.send(event),
+    isLinkOnline: () => greeting.online,
+  };
   const { oauth, rawSdkBackend, sdkBackend, claudeAccounts } = bootClaude({
     config,
     logger,
     lifecycle,
     hostId: selfHostId,
-    emit: (event) => emit(event),
+    emit,
   });
   /** What a surface can change about this host, persisted so it outlives the process. */
   const hostStateStore = new HostStateStore(config.patchHome, logger);
@@ -197,7 +200,7 @@ async function startHost(
     logger,
     settings,
     providerKeys,
-    send: (event) => link.send(event),
+    send: port.send,
     onChange: () => publishHost(),
   });
   const {
@@ -219,8 +222,7 @@ async function startHost(
     providerKeys,
     hostId: selfHostId,
     publish: () => publishHost(),
-    emit: (event) => emit(event),
-    send: (event) => link.send(event),
+    ...port,
     ...(testHooks?.voiceCatalogFetch ? { catalogFetch: testHooks.voiceCatalogFetch } : {}),
   });
   const {
@@ -270,7 +272,7 @@ async function startHost(
     target: BUILD_TARGET,
     hostState: hostStateStore,
     autoUpdateHosts: () => settings.autoUpdateHosts,
-    isLinkOnline: () => greeting.online,
+    isLinkOnline: port.isLinkOnline,
     activeCalls: () => audioServer?.activeCount() ?? 0,
     announce: () => emit(describeHost()),
     send: emit,
@@ -323,16 +325,14 @@ async function startHost(
 
   const greeting = new LinkGreeting(selfHostId, config.patchHome, logger);
   const serverAsk = createServerAsk({
-    send: (event) => link.send(event),
-    isOnline: () => greeting.online,
+    ...port,
     refusal: (message) => new ChatLookupError(message),
   });
   const remote = createRemoteHost({
     hostId: selfHostId,
     serverUrl: config.serverUrl,
     logger,
-    emit: (event) => emit(event),
-    isOnline: () => greeting.online,
+    ...port,
   });
   const { webBotAuth, spawnOnRemoteHost, peekFromServer, historyFromServer, replyFromServer } =
     remote;
@@ -342,7 +342,7 @@ async function startHost(
   const audioRelayBridge = new AudioRelayBridge({
     logger: logger.child({ component: 'audio-relay-bridge' }),
     localAudioUrl: `ws://127.0.0.1:${config.audio.port}`,
-    sender: (event) => emit(event),
+    sender: emit,
   });
   lifecycle.own('audio relay bridge', 'work', () => audioRelayBridge.dispose());
   // Assigned once the audio WSS is up; frames that need it read it lazily.
@@ -357,7 +357,7 @@ async function startHost(
     logger,
     lifecycle,
     folderRegistry: () => folderRegistry,
-    send: (event) => link.send(event),
+    send: port.send,
   });
 
   const health = startHostHealth({
@@ -367,8 +367,7 @@ async function startHost(
     settings,
     claudeAccounts,
     codexAccounts,
-    isOnline: () => greeting.online,
-    send: (event) => link.send(event),
+    ...port,
   });
   const { sleepGuard } = health;
 
@@ -426,7 +425,7 @@ async function startHost(
 
   // `daemon` and `audioServer` are read lazily: both exist by the time a
   // voice session or a chat message reaches this.
-  const serverApiClient = new ServerApiClient({ emit, isLinkOnline: () => greeting.online });
+  const serverApiClient = new ServerApiClient(port);
   const voiceWiring = createChatVoiceWiring({
     settings,
     serverAsk,
@@ -529,7 +528,7 @@ async function startHost(
     runOnBackgroundAccount,
   });
   // spec/04 § Message queueing — the server-run queue's tool-boundary pull.
-  const queuePull = new QueuePullClient({ emit, isLinkOnline: () => greeting.online });
+  const queuePull = new QueuePullClient(port);
   const strayProcesses = new StrayProcessTracker();
   const sleepWatch = createSleepWatch({
     logger,
@@ -569,8 +568,7 @@ async function startHost(
     isDirectCall: (chatId) => voiceFrames.onDirectCall(chatId),
     peekFromServer,
     meetings: () => meetings,
-    emit,
-    send: (event) => link.send(event),
+    ...port,
   });
   claudeAccounts.attach({
     hostId: selfHostId,
@@ -579,8 +577,7 @@ async function startHost(
     settings,
     metaStore,
     usageHistory,
-    emit,
-    send: (event) => link.send(event),
+    ...port,
     onCredentialState: () => emit(describeHost()),
   });
   voiceWiring.attach(daemon);
@@ -589,7 +586,7 @@ async function startHost(
     patchHome: config.patchHome,
     logger,
     daemon,
-    send: (event) => link.send(event),
+    send: port.send,
     lifecycle,
   });
   daemon.watches.configureCheckIn({
@@ -700,21 +697,15 @@ async function startHost(
     daemon: () => daemon,
     onAcpChange: () => acp.changed(),
     noteSnapshotApplied: () => greeting.noteSnapshotApplied(),
-    send: (event) => link.send(event),
+    send: port.send,
     publish: () => publishHost(),
   });
 
   // Job data lives on the server; the host's job tools relay through this store.
-  const jobs = new RemoteJobsStore({
-    emit,
-    isLinkOnline: () => greeting.online,
-  });
+  const jobs = new RemoteJobsStore(port);
 
   // Published pages: the host owns the file, the server the public origin.
-  const artifactPublisher = new ArtifactPublisher({
-    emit,
-    isLinkOnline: () => greeting.online,
-  });
+  const artifactPublisher = new ArtifactPublisher(port);
   artifactAutoRepublisher = new ArtifactAutoRepublisher({
     folderOf: (chatId) => daemon.chatState.get(chatId)?.folder,
     publish: artifactPublisher.publish,
@@ -722,10 +713,10 @@ async function startHost(
     logger,
   });
   // patch_pad_* (spec/14 § Pads): the same round trip, for design spaces.
-  const padClient = new PadClient({ emit, isLinkOnline: () => greeting.online });
+  const padClient = new PadClient(port);
   // The shared accounts, asked of the server over the same link.
-  const accountsClient = new AccountsClient({ emit, isLinkOnline: () => greeting.online });
-  const serverEventsClient = new ServerEventsClient({ emit, isLinkOnline: () => greeting.online });
+  const accountsClient = new AccountsClient(port);
+  const serverEventsClient = new ServerEventsClient(port);
 
   const spawnServices = {
     daemon,
@@ -783,8 +774,7 @@ async function startHost(
     claude,
     components,
     hostOps,
-    stage: (version) => selfUpdate.stage(version),
-    update: () => selfUpdate.update(),
+    selfUpdate,
   });
   const voiceFrames = createVoiceFrames({
     hostId: selfHostId,
@@ -987,11 +977,7 @@ async function startHost(
     heldAccounts: accountService.heldAccounts,
     meetingAgentEdit: (chatId, edit) => meetings!.agentEdit(chatId, edit),
     // Live link diagnostics + spec/12 link-drop control on the control UDS.
-    serverLink: {
-      diagnostics: () => link.diagnostics(),
-      dropLink: () => link.dropLink(),
-      floodBuffer: (chatId, count) => link.floodBuffer(chatId, count),
-    },
+    serverLink: link,
     onShutdown: () => shutdownHook?.(),
     toolLogger: (entry) => {
       logger.info(entry, 'cross-chat tool call');
@@ -1035,7 +1021,7 @@ async function startHost(
     lifecycle,
     homeLock,
     daemon,
-    send: (event) => link.send(event),
+    send: port.send,
     stopHealth: () => health.stop(),
     noteShutdown,
     dispose: () => boot.dispose(),

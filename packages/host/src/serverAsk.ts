@@ -11,6 +11,7 @@ import type {
   ScreensResponseEvent,
   WireEvent,
 } from '@patch/wire';
+import type { LinkPort } from './linkPort.js';
 
 export type AccountChat = PatchListChatsResponseEvent['chats'][number];
 
@@ -27,9 +28,7 @@ type ServerAnswer =
   | TimersResponseEvent
   | ScreensResponseEvent;
 
-export interface ServerAskDeps {
-  send: (event: WireEvent) => void;
-  isOnline: () => boolean;
+export interface ServerAskDeps extends Pick<LinkPort, 'send' | 'isLinkOnline'> {
   /** Thrown when a timers/screens ask is answered with a refusal. */
   refusal: (message: string) => Error;
 }
@@ -45,7 +44,7 @@ export function createServerAsk(deps: ServerAskDeps) {
     timeoutMessage: string;
     request: WireEvent;
   }): Promise<T> => {
-    if (!deps.isOnline()) throw new Error(opts.offline);
+    if (!deps.isLinkOnline()) throw new Error(opts.offline);
     const slot = `${opts.response}:${opts.key}`;
     return await new Promise<T>((resolve, reject) => {
       const queue = waiters.get(slot) ?? [];

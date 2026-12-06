@@ -5,6 +5,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { WireEvent } from '@patch/wire';
+import type { LinkPort } from './linkPort.js';
 import { AccountsRpcError } from './accountsClient.js';
 
 export interface ServerEventsHandlers {
@@ -16,11 +17,7 @@ export interface ServerEventsHandlers {
 export class ServerEventsClient {
   private readonly subs = new Map<string, ServerEventsHandlers>();
   constructor(
-    private readonly o: {
-      emit: (event: WireEvent) => void;
-      isLinkOnline: () => boolean;
-      idGen?: () => string;
-    },
+    private readonly o: Pick<LinkPort, 'emit' | 'isLinkOnline'> & { idGen?: () => string },
   ) {}
 
   /** Start a stream. Returns the stop function. Throws if the link is offline. */

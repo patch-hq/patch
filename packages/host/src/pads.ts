@@ -13,6 +13,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { WireEvent } from '@patch/wire';
 import { PatchPadResponseEvent } from '@patch/wire';
 import { escapesFolder } from './pathEscape.js';
+import type { LinkPort } from './linkPort.js';
 
 export class PadInputError extends Error {
   override readonly name = 'PadInputError';
@@ -84,9 +85,7 @@ export interface PadRequestInput {
 /** What `control.ts` calls; resolves with the server's `result`. */
 export type PadRequest = (input: PadRequestInput) => Promise<unknown>;
 
-export interface PadClientOptions {
-  emit: (event: WireEvent) => void;
-  isLinkOnline: () => boolean;
+export interface PadClientOptions extends Pick<LinkPort, 'emit' | 'isLinkOnline'> {
   requestTimeoutMs?: number;
   idGen?: () => string;
 }

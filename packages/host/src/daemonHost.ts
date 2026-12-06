@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { Daemon } from './chatRunner.js';
 import { agentHeldSession, createClaudeSessionProbe, type SessionProbe } from './history.js';
-import type { WireEvent, ProviderId } from '@patch/wire';
+import type { ProviderId } from '@patch/wire';
 import { providerForSessionId } from '@patch/wire';
 import { QueuePullClient } from './queuePull.js';
 import { isRetiredLocalSessionId } from '@patch/wire';
@@ -27,6 +27,7 @@ import { createAiJobs } from './aiJobs.js';
 import { appBrowserLink } from './appBrowser.js';
 import { type SecretsStore } from './secrets.js';
 import { createVoiceReplyBridge } from './audio/replyBridge.js';
+import type { LinkPort } from './linkPort.js';
 import { MANAGER_CHAT_ID } from './audio/chatLookup.js';
 
 // The Daemon, built from the host's services: what it runs a chat on, how it names and judges one,
@@ -36,7 +37,7 @@ const retiredLocalHistoryDir = (patchHome: string): string => join(patchHome, 'l
 
 type DaemonOptions = ConstructorParameters<typeof Daemon>[0];
 
-export interface DaemonHostDeps {
+export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
   hostId: string;
   config: HostConfig;
   logger: Logger;
@@ -63,8 +64,6 @@ export interface DaemonHostDeps {
   isDirectCall: (chatId: string) => boolean;
   peekFromServer: DaemonOptions['peekRemoteChat'];
   meetings: () => Pick<MeetingManager, 'contextFor'> | undefined;
-  emit: (event: WireEvent) => void;
-  send: (event: WireEvent) => void;
 }
 
 export function createDaemon(d: DaemonHostDeps): Daemon {
