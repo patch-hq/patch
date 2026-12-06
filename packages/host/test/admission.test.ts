@@ -30,10 +30,8 @@ function setup(over: Partial<Record<string, unknown>> = {}) {
     lifecycle: { userTurnAccepted: vi.fn() },
     hostFacts: { emit: vi.fn(() => emitted.push('facts')) },
     turnControl: { releaseForMessage: () => 0 },
-    pumping: new Set<string>(),
-    runningTurn: new Map(),
+    pump: { pumping: new Set<string>(), runningTurn: new Map(), sendInput: async () => {} },
     startup: { awaitingRecovery: new Set<string>() },
-    sendInput: async () => {},
     ...over,
   } as unknown as AdmissionHost;
   return { admission: new Admission(host), host, emitted, wire, state };
@@ -66,13 +64,13 @@ describe('admission', () => {
 
   it('does not run an owed turn that is already running', () => {
     const { admission, state } = setup({
-      runningTurn: new Map([['c1', { localId: 'L1', message: 'x' }]]),
+      pump: { pumping: new Set(), runningTurn: new Map([['c1', { localId: 'L1', message: 'x' }]]) },
     });
     expect(admission.admit(req({ own: true }), state)).toBe(false);
   });
 
   it('sends a message back to the queue while the chat is busy, once', () => {
-    const { admission, wire } = setup({ pumping: new Set(['c1']) });
+    const { admission, wire } = setup({ pump: { pumping: new Set(['c1']) } });
     expect(admission.sendBack(req())).toBe('sent');
     expect(wire).toHaveLength(1);
     expect(admission.sentBack.has('c1')).toBe(true);
@@ -83,7 +81,7 @@ describe('admission', () => {
     const { admission, host, state } = setup();
     let finish!: () => void;
     const turn = new Promise<void>((r) => (finish = r));
-    (host as { sendInput: unknown }).sendInput = async (r: SendInputOptions) => {
+    (host.pump as { sendInput: unknown }).sendInput = async (r: SendInputOptions) => {
       admission.admit(r, state);
       await turn;
     };

@@ -41,7 +41,7 @@ async function setup() {
   mkdirSync(folder, { recursive: true });
   const events: WireEvent[] = [];
   const daemon = makeHost(home, events);
-  const chatId = await daemon.spawnChat({ folder });
+  const chatId = await daemon.spawner.spawn({ folder });
   await daemon.lifecycle.setArchived(chatId, true);
   return { home, folder, daemon, chatId, events };
 }
@@ -65,7 +65,7 @@ describe('a declared status survives what would erase a generated one', () => {
   it('is NOT cleared by a machine turn — the chat carrying on is not somebody reading it', async () => {
     const { daemon, chatId } = await setup();
     await daemon.lifecycle.declareStatus(chatId, 'question', 'sign the form');
-    await daemon.sendInput({
+    await daemon.pump.sendInput({
       chatId,
       message: '[wake] checking again',
       localId: 'm1',
@@ -83,7 +83,7 @@ describe('a declared status survives what would erase a generated one', () => {
       'report',
       'the backup has been failing since Tuesday',
     );
-    await daemon.sendInput({ chatId, message: 'ok, looking', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'ok, looking', localId: 'u1' });
     const state = daemon.chatState.get(chatId);
     expect(state?.declaredStatus).toBeNull();
     expect(state?.statusKind).toBeNull();
@@ -92,13 +92,13 @@ describe('a declared status survives what would erase a generated one', () => {
   it('a question is cleared when the turn a user message started settles, not at accept time', async () => {
     const { daemon, chatId } = await setup();
     await daemon.lifecycle.declareStatus(chatId, 'question', 'sign the form');
-    await daemon.sendInput({ chatId, message: 'side remark', localId: 'u2' });
+    await daemon.pump.sendInput({ chatId, message: 'side remark', localId: 'u2' });
     expect(daemon.chatState.get(chatId)?.declaredStatus).toBeNull();
   });
 
   it('a report on an already-active chat still lands, without an un-archive', async () => {
     const { daemon, folder } = await setup();
-    const activeChat = await daemon.spawnChat({ folder });
+    const activeChat = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.declareStatus(activeChat, 'report', 'found three duplicates');
     const state = daemon.chatState.get(activeChat);
     expect(state?.status).toBe('active');

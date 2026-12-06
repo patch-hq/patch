@@ -63,12 +63,12 @@ describe('delivery at a tool boundary (spec/04)', () => {
   it('hands waiting messages to the agent at the boundary and runs no extra turn', async () => {
     const b = boundaryBackend();
     const { daemon, events, folder } = setup(b.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
-    void daemon.sendInput({ chatId, message: 'two', localId: 'L2' });
-    void daemon.sendInput({ chatId, message: 'three', localId: 'L3' });
+    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
+    void daemon.pump.sendInput({ chatId, message: 'three', localId: 'L3' });
     await tick();
     // The host holds nothing: both went back to the server's queue.
     expect(events.filter((e) => e.type === 'host.queue_input')).toHaveLength(2);
@@ -108,12 +108,12 @@ describe('delivery at a tool boundary (spec/04)', () => {
   it('holds a "send, wait until agent finished" message for a turn of its own', async () => {
     const b = boundaryBackend();
     const { daemon, events, folder } = setup(b.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
-    void daemon.sendInput({ chatId, message: 'later', localId: 'L2', afterTurn: true });
-    void daemon.sendInput({ chatId, message: 'behind', localId: 'L3' });
+    void daemon.pump.sendInput({ chatId, message: 'later', localId: 'L2', afterTurn: true });
+    void daemon.pump.sendInput({ chatId, message: 'behind', localId: 'L3' });
     await tick();
 
     const sentBack = events.filter((e) => e.type === 'host.queue_input') as {
@@ -134,7 +134,7 @@ describe('delivery at a tool boundary (spec/04)', () => {
   it('a mid-turn message with an image carries structured refs, not the [Attachments] text', async () => {
     const b = boundaryBackend();
     const { daemon, events, folder } = setup(b.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.attachments.store({
       chatId,
       id: 'att1',
@@ -144,9 +144,9 @@ describe('delivery at a tool boundary (spec/04)', () => {
       bytes: Buffer.from([1, 2, 3]),
     });
 
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
-    void daemon.sendInput({
+    void daemon.pump.sendInput({
       chatId,
       message: 'also fix this',
       localId: 'L2',
@@ -169,9 +169,9 @@ describe('delivery at a tool boundary (spec/04)', () => {
   it('says nothing at the boundary when nothing is waiting', async () => {
     const b = boundaryBackend();
     const { daemon, folder } = setup(b.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
     b.releaseNext();
     await tick();
@@ -182,11 +182,16 @@ describe('delivery at a tool boundary (spec/04)', () => {
   it('labels an automatic message as automatic, not as the user', async () => {
     const b = boundaryBackend();
     const { daemon, folder } = setup(b.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
-    void daemon.sendInput({ chatId, message: 'still there?', localId: 'L2', origin: 'machine' });
+    void daemon.pump.sendInput({
+      chatId,
+      message: 'still there?',
+      localId: 'L2',
+      origin: 'machine',
+    });
     await tick();
     b.releaseNext();
     await tick();
@@ -231,9 +236,9 @@ describe('delivery of what the server holds (spec/04 server-run queue)', () => {
         return waiting.splice(0);
       },
     });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
     b.releaseNext();
     await tick(60);
@@ -268,9 +273,9 @@ describe('delivery of what the server holds (spec/04 server-run queue)', () => {
         { type: 'chat.input', chatId: 'chat-1', message: 'the one behind it', localId: 'S2' },
       ],
     });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
     b.releaseNext();
     await tick(60);
@@ -288,8 +293,8 @@ describe('delivery of what the server holds (spec/04 server-run queue)', () => {
   it('carries on with the turn when the server cannot be asked', async () => {
     const b = boundaryBackend();
     const { daemon, folder } = setup(b.backend, { pullQueued: async () => [] });
-    const chatId = await daemon.spawnChat({ folder });
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
     b.releaseNext();
     await tick(60);
@@ -310,7 +315,7 @@ describe("changing the Manager's home (spec/06 § Changing home)", () => {
   it('continues the numbering, marks the handover, and sends the approved summary as an ordinary message', async () => {
     const prompts: string[] = [];
     const { daemon, events, folder } = setup(okBackend(prompts));
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.specialThread.handOver(chatId, {
       nextSeq: 40,
       fromHostName: 'Laptop',
@@ -335,14 +340,14 @@ describe("changing the Manager's home (spec/06 § Changing home)", () => {
     expect(prompts[0]).not.toContain('<system-reminder>');
 
     // Nothing is carried into later messages.
-    await daemon.sendInput({ chatId, message: 'next', localId: 'L2' });
+    await daemon.pump.sendInput({ chatId, message: 'next', localId: 'L2' });
     expect(prompts[1]).not.toContain('Recent conversation');
   });
 
   it('sends no message when the user cleared the summary', async () => {
     const prompts: string[] = [];
     const { daemon, events, folder } = setup(okBackend(prompts));
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.specialThread.handOver(chatId, {
       nextSeq: 5,
       fromHostName: 'A',
@@ -357,8 +362,8 @@ describe("changing the Manager's home (spec/06 § Changing home)", () => {
 
   it('never lowers the numbering it already has', async () => {
     const { daemon, events, folder } = setup(okBackend([]));
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'a', localId: 'A' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'a', localId: 'A' });
     const maxSeq = (): number =>
       Math.max(
         ...events.filter((e) => e.type === 'chat.message').map((e) => (e as { seq: number }).seq),
@@ -384,8 +389,8 @@ describe('the host log and the server (spec/01 § Message log)', () => {
 
   it('says how far its own log reaches on every state frame', async () => {
     const { daemon, events, folder } = setup(echo);
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'a', localId: 'A' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'a', localId: 'A' });
     const states = asServerSees(events).filter((e) => e.type === 'chat.state') as Array<{
       lastSeq?: number;
     }>;
@@ -401,7 +406,7 @@ describe('a message from one chat to another (submitInput)', () => {
   it('returns once an idle target has taken it, not when its turn is over', async () => {
     const b = boundaryBackend();
     const { daemon, folder } = setup(b.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     let returned = false;
     const sending = daemon.admission
@@ -423,8 +428,8 @@ describe('a message from one chat to another (submitInput)', () => {
   it('returns at once for a busy target, and the message reaches the agent at its next tool boundary', async () => {
     const b = boundaryBackend();
     const { daemon, folder } = setup(b.backend);
-    const chatId = await daemon.spawnChat({ folder });
-    void daemon.sendInput({ chatId, message: 'work', localId: 'L1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    void daemon.pump.sendInput({ chatId, message: 'work', localId: 'L1' });
     await tick();
 
     await daemon.admission.submitInput({
@@ -456,7 +461,7 @@ describe('a message from one chat to another (submitInput)', () => {
   it('is answered again, not run again, for a localId it already took', async () => {
     const b = boundaryBackend();
     const { daemon, folder } = setup(b.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.admission.submitInput({
       chatId,
       message: 'once',
@@ -482,7 +487,7 @@ describe('a message from one chat to another (submitInput)', () => {
       },
     };
     const { daemon, folder } = setup(failing);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await expect(
       daemon.admission.submitInput({ chatId, message: 'x', localId: 'S1', origin: 'machine' }),
     ).resolves.toBeUndefined();

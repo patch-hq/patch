@@ -49,7 +49,7 @@ describe('e2e: a parked chat across a host restart', () => {
     for (let k = 0; k < 50 && !h.daemon.chatState.get(chatId); k++) {
       await new Promise((r) => setTimeout(r, 20));
     }
-    await h.daemon.sendInput({ chatId, message: 'the owed turn' });
+    await h.daemon.pump.sendInput({ chatId, message: 'the owed turn' });
     await until(() => status() === 'paused', 5000, 'paused');
     expect(h.built.chatRegistry.get(chatId)?.chatStatus?.resetsAt).toBe(resetsAt);
 

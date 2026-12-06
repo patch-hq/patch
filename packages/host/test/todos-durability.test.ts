@@ -80,8 +80,8 @@ describe('task list durability', () => {
         [],
       ]),
     );
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u-go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u-go' });
     await tick();
     // 'b' was fired and came back unfinished → promoted, and the promotion persisted
     const onDisk = [
@@ -105,8 +105,8 @@ describe('task list durability', () => {
       ]),
       { autoAdvanceTodos: true },
     );
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u-go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u-go' });
     await tick(80);
     expect(reloaded(chatId)?.todos).toEqual([
       { text: 'a', status: 'completed' },
@@ -118,10 +118,10 @@ describe('task list durability', () => {
     const { daemon, folder, reloaded } = setup(
       sequencedBackend([[todoWrite([['a', 'completed']])], [todoWriteArgs({ todos: [] })]]),
     );
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'one', localId: 'u-one' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'one', localId: 'u-one' });
     await tick();
-    await daemon.sendInput({ chatId, message: 'two', localId: 'u-two' });
+    await daemon.pump.sendInput({ chatId, message: 'two', localId: 'u-two' });
     await tick();
     expect(reloaded(chatId)?.todos).toEqual([]);
   });
@@ -138,10 +138,10 @@ describe('task list durability', () => {
       const { daemon, folder, reloaded, warnings } = setup(
         sequencedBackend([[todoWrite([['keep', 'completed']])], [todoWriteArgs(args)]]),
       );
-      const chatId = await daemon.spawnChat({ folder });
-      await daemon.sendInput({ chatId, message: 'one', localId: 'u-one' });
+      const chatId = await daemon.spawner.spawn({ folder });
+      await daemon.pump.sendInput({ chatId, message: 'one', localId: 'u-one' });
       await tick();
-      await daemon.sendInput({ chatId, message: 'two', localId: 'u-two' });
+      await daemon.pump.sendInput({ chatId, message: 'two', localId: 'u-two' });
       await tick();
       expect(reloaded(chatId)?.todos, JSON.stringify(args)).toEqual([
         { text: 'keep', status: 'completed' },
@@ -157,10 +157,10 @@ describe('task list durability', () => {
     const { daemon, folder, reloaded } = setup(
       sequencedBackend([[todoWrite([['read spec', 'completed']])]]),
     );
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.todos.set(chatId, [{ text: 'read spec', status: 'pending', attachments: att }]);
     expect(reloaded(chatId)?.todos?.[0]?.attachments).toEqual(att);
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u-go' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u-go' });
     await tick();
     const after = reloaded(chatId)?.todos;
     expect(after?.[0]).toMatchObject({ text: 'read spec', status: 'completed' });
@@ -171,8 +171,8 @@ describe('task list durability', () => {
     const { daemon, folder, reloaded } = setup(
       sequencedBackend([[todoWrite([['hard thing', 'pending']])], []]),
     );
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u-go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u-go' });
     await tick(120);
     expect(reloaded(chatId)?.todos).toEqual([{ text: 'hard thing', status: 'in_progress' }]);
   });
@@ -182,9 +182,9 @@ describe('task list durability', () => {
       sequencedBackend([[todoWrite([['a', 'pending']])]]),
       { autoAdvanceTodos: false },
     );
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.todos.set(chatId, [{ text: 'mine', status: 'pending' }]);
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u-go' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u-go' });
     await tick();
     expect(reloaded(chatId)?.todos).toEqual([{ text: 'mine', status: 'pending' }]);
   });
@@ -193,8 +193,8 @@ describe('task list durability', () => {
     const { daemon, folder, events, reloaded } = setup(
       sequencedBackend([[todoWrite([['a', 'completed']])]]),
     );
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u-go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u-go' });
     await tick();
     const last = [...events]
       .reverse()

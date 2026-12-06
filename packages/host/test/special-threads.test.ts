@@ -109,7 +109,7 @@ async function startHost(opts: { home?: string; cwd?: string } = {}): Promise<St
     // the ingress source, then sendInput.
     deliver: async (chatId, message, localId, source) => {
       const voicePrefix = voicePrefixForSource(source);
-      await daemon.sendInput({
+      await daemon.pump.sendInput({
         chatId,
         message,
         localId,

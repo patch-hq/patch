@@ -307,7 +307,7 @@ describe('the real turn path', () => {
     });
     daemon.parks.setLimitBehaviour('other_account');
 
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     const settle = async (): Promise<void> => {
       let last = -1;
       for (let i = 0; i < 20 && last !== runs.n; i++) {
@@ -410,7 +410,7 @@ describe('the real turn path', () => {
     });
     daemon.parks.setLimitBehaviour('other_account');
 
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 60));
 
     // Parked, not errored, and waiting on ITS OWN reset — tomorrow's 8pm UTC.
@@ -481,9 +481,9 @@ describe('the idempotency guard must not eat the resume', () => {
     });
     daemon.parks.setLimitBehaviour('other_account');
 
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     // The id a surface would have generated for this message.
-    await daemon.sendInput({ chatId, message: 'go', localId: 'surface-local-id-1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'surface-local-id-1' });
     const settle = async (): Promise<void> => {
       for (let i = 0; i < 40; i++) {
         await new Promise((r) => setTimeout(r, 25));
@@ -578,7 +578,7 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
       hostOutOfCredit: () => true,
     });
     daemon.parks.setLimitBehaviour(behaviour);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await settle();
     const lastState = () =>
       [...events].reverse().find((e) => e.type === 'chat.state' && e.chatId === chatId) as
@@ -682,7 +682,7 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
       });
     const first = make();
     first.parks.setLimitBehaviour('other_account');
-    const chatId = await first.spawnChat({ folder, prompt: 'go' });
+    const chatId = await first.spawner.spawn({ folder, prompt: 'go' });
     await settle();
     expect(meta.read(chatId)?.pendingTurn?.limitNext).toBe('ask');
     first.shutdown();

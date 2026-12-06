@@ -86,7 +86,7 @@ describe('taking over a replaced host’s chats', () => {
     // The server hears the chat's state from its new host.
     expect(events.some((e) => e.type === 'chat.state' && e.chatId === 'c1')).toBe(true);
     const before = events.length;
-    await daemon.sendInput({ chatId: 'c1', message: 'carry on', localId: 'l1' });
+    await daemon.pump.sendInput({ chatId: 'c1', message: 'carry on', localId: 'l1' });
     expect(Math.min(...seqsOf(events.slice(before), 'c1'))).toBe(40);
   });
 
@@ -94,7 +94,7 @@ describe('taking over a replaced host’s chats', () => {
     const first = host();
     first.daemon.specialThread.adopt(chat());
     const second = host(first.home);
-    await second.daemon.sendInput({ chatId: 'c1', message: 'after restart', localId: 'l2' });
+    await second.daemon.pump.sendInput({ chatId: 'c1', message: 'after restart', localId: 'l2' });
     expect(Math.min(...seqsOf(second.events, 'c1'))).toBe(40);
   });
 

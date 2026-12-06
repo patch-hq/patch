@@ -45,7 +45,7 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
 describe('patch_send_to returns a chat to the main view', () => {
   it('un-hides a hidden chat', async () => {
     const { daemon, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder, hidden: true });
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
     await daemon.admission.submitInput({
       chatId,
       message: 'hi',
@@ -60,7 +60,7 @@ describe('patch_send_to returns a chat to the main view', () => {
 
   it('ends a snooze', async () => {
     const { daemon, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(chatId, NOW + 3_600_000);
     await daemon.admission.submitInput({
       chatId,
@@ -77,7 +77,7 @@ describe('patch_send_to returns a chat to the main view', () => {
 
   it('un-archives and un-hides an archived hidden chat', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, hidden: true });
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
     await daemon.lifecycle.setArchived(chatId, true);
     await daemon.admission.submitInput({
       chatId,
@@ -93,9 +93,9 @@ describe('patch_send_to returns a chat to the main view', () => {
 
   it('a host send that is not an agent writing leaves hidden and snoozed alone', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, hidden: true });
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
     await daemon.snooze.set(chatId, NOW + 3_600_000);
-    await daemon.sendInput({ chatId, message: 'tick', localId: 'L1', origin: 'machine' });
+    await daemon.pump.sendInput({ chatId, message: 'tick', localId: 'L1', origin: 'machine' });
     await tick();
     expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
     expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(NOW + 3_600_000);

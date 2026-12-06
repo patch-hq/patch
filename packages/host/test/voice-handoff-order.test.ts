@@ -79,8 +79,8 @@ describe('a voice hand-off behind a running turn', () => {
   it('is written where it was made, once, with no pending chip', async () => {
     const g = gatedBackend();
     const { daemon, events, folder, bridge } = setup(g.backend);
-    const chatId = await daemon.spawnChat({ folder });
-    void daemon.sendInput({ chatId, message: 'busy work', localId: 'L1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    void daemon.pump.sendInput({ chatId, message: 'busy work', localId: 'L1' });
     await tick();
 
     const prefix = '[voice hand-off • web] ';
@@ -91,7 +91,7 @@ describe('a voice hand-off behind a running turn', () => {
       owed: false,
     });
     const reply = bridge.awaitReply(chatId, undefined, 'H1');
-    void daemon.sendInput({
+    void daemon.pump.sendInput({
       chatId,
       message: 'check the build',
       localId: 'H1',
@@ -161,8 +161,8 @@ describe('a voice hand-off made while the agent is mid-step', () => {
     const m = midStepBackend();
     const { daemon, events, folder, withGlue } = setup(m.backend);
     const glue = withGlue();
-    const chatId = await daemon.spawnChat({ folder });
-    void daemon.sendInput({ chatId, message: 'build it', localId: 'L1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    void daemon.pump.sendInput({ chatId, message: 'build it', localId: 'L1' });
     await tick();
 
     // The voice agent passes a request on while the agent is inside its step.

@@ -54,7 +54,7 @@ class WiredHostLink implements HostLink {
   private async handle(event: WireEvent): Promise<void> {
     switch (event.type) {
       case 'chat.spawn_request':
-        await this.daemon.spawnChat({
+        await this.daemon.spawner.spawn({
           folder: event.folder,
           ...(event.prompt !== undefined ? { prompt: event.prompt } : {}),
           ...(event.chatId !== undefined ? { chatId: event.chatId } : {}),
@@ -62,7 +62,7 @@ class WiredHostLink implements HostLink {
         });
         return;
       case 'chat.input':
-        await this.daemon.sendInput({
+        await this.daemon.pump.sendInput({
           chatId: event.chatId,
           message: event.message,
           localId: event.localId,

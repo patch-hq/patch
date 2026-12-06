@@ -106,8 +106,8 @@ const pendingOf = (metaStore: MetaStore, chatId: string) => {
 
 /** Spawn a chat and settle one turn, so it has a resumable claudeSessionId. */
 async function chatWithHistory(daemon: Daemon, folder: string, g: ReturnType<typeof gatedBackend>) {
-  const chatId = await daemon.spawnChat({ folder });
-  void daemon.sendInput({ chatId, message: 'first', localId: 'L0' });
+  const chatId = await daemon.spawner.spawn({ folder });
+  void daemon.pump.sendInput({ chatId, message: 'first', localId: 'L0' });
   await tick();
   g.releaseNext();
   await tick();
@@ -123,7 +123,7 @@ describe('resuming turns a host restart interrupted', () => {
     expect(first.metaStore.read(chatId)?.sessionAccountId).toBe('account-a');
 
     // Leave a genuinely running turn for restart recovery.
-    void first.daemon.sendInput({ chatId, message: 'running', localId: 'switch-L1' });
+    void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'switch-L1' });
     await tick();
 
     const seenResumeIds: Array<string | undefined> = [];
@@ -156,9 +156,9 @@ describe('resuming turns a host restart interrupted', () => {
     // A settled chat owes nothing.
     expect(pendingOf(metaStore, chatId)).toEqual([]);
 
-    void daemon.sendInput({ chatId, message: 'running', localId: 'L1' });
+    void daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
-    void daemon.sendInput({ chatId, message: 'queued-a', localId: 'L2' });
+    void daemon.pump.sendInput({ chatId, message: 'queued-a', localId: 'L2' });
     await tick();
 
     // Only the turn actually in the SDK is the host's to resend: what a kill right
@@ -181,7 +181,7 @@ describe('resuming turns a host restart interrupted', () => {
     const { daemon, metaStore } = hostOver(home, g.backend);
     const chatId = await chatWithHistory(daemon, folder, g);
 
-    void daemon.sendInput({ chatId, message: 'running', localId: 'L1' });
+    void daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
     // The kill lands after the record is cleared and before the turn's end is written.
     metaStore.update(chatId, (m) => ({ ...m, pendingTurn: undefined }));
@@ -226,7 +226,7 @@ describe('resuming turns a host restart interrupted', () => {
       };
       const daemon = hostOver(home, g.backend, undefined, dying).daemon;
       const chatId = await chatWithHistory(daemon, folder, g);
-      void daemon.sendInput({ chatId, message: 'done', localId: 'L1' });
+      void daemon.pump.sendInput({ chatId, message: 'done', localId: 'L1' });
       await tick();
       await g.drain();
       expect(dead).toBe(true);
@@ -271,7 +271,7 @@ describe('resuming turns a host restart interrupted', () => {
     const { daemon, metaStore } = hostOver(home, g.backend);
     const chatId = await chatWithHistory(daemon, folder, g);
 
-    void daemon.sendInput({ chatId, message: 'running', localId: 'L1' });
+    void daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
     g.releaseNext();
     await tick();
@@ -359,7 +359,7 @@ describe('resuming turns a host restart interrupted', () => {
     };
     const second = hostOver(home, slow);
     second.daemon.startup.hydrate({ deferWorkUntilReconciled: true });
-    void second.daemon.sendInput({ chatId, message: 'while waiting', localId: 'L5' });
+    void second.daemon.pump.sendInput({ chatId, message: 'while waiting', localId: 'L5' });
     await tick();
     expect(second.daemon.chatLog.openTurns(chatId)).toHaveLength(1);
 
@@ -381,7 +381,7 @@ describe('resuming turns a host restart interrupted', () => {
     const { home, folder } = setup();
     const first = hostOver(home, g.backend);
     const chatId = await chatWithHistory(first.daemon, folder, g);
-    void first.daemon.sendInput({ chatId, message: 'running', localId: 'L1' });
+    void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
     expect(pendingOf(first.metaStore, chatId)).toEqual([
       { message: 'running', localId: 'L1', retryOfSeq: 2 },
@@ -444,8 +444,8 @@ describe('resuming turns a host restart interrupted', () => {
       generateChatId: () => 'chat-1',
       accountLimitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
     });
-    const chatId = await first.spawnChat({ folder });
-    await first.sendInput({ chatId, message: 'go', localId: 'L1' });
+    const chatId = await first.spawner.spawn({ folder });
+    await first.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
     expect(pendingOf(metaStore, chatId).length).toBe(1);
     first.shutdown();
 
@@ -492,8 +492,8 @@ describe('resuming turns a host restart interrupted', () => {
       now: () => 1_700_000_000_000,
       generateChatId: () => 'chat-1',
     });
-    const chatId = await first.spawnChat({ folder });
-    await first.sendInput({ chatId, message: 'go', localId: 'L1' });
+    const chatId = await first.spawner.spawn({ folder });
+    await first.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
     first.shutdown();
 
     // Reproduce the on-disk shape written by an older daemon: it recorded the
@@ -535,8 +535,8 @@ describe('resuming turns a host restart interrupted', () => {
       now: () => 1_700_000_000_000,
       generateChatId: () => 'chat-1',
     });
-    const chatId = await first.spawnChat({ folder });
-    await first.sendInput({ chatId, message: 'go', localId: 'L1' });
+    const chatId = await first.spawner.spawn({ folder });
+    await first.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
     expect(pendingOf(metaStore, chatId)).toEqual([
       expect.objectContaining({ message: 'go', waitingFor: 'retry' }),
     ]);
@@ -557,9 +557,9 @@ describe('resuming turns a host restart interrupted', () => {
     const first = hostOver(home, g1.backend);
     const chatId = await chatWithHistory(first.daemon, folder, g1);
 
-    void first.daemon.sendInput({ chatId, message: 'running', localId: 'L1' });
+    void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
-    void first.daemon.sendInput({ chatId, message: 'queued-a', localId: 'L2' });
+    void first.daemon.pump.sendInput({ chatId, message: 'queued-a', localId: 'L2' });
     await tick();
 
     // …and the host is killed here — no finally, no drain, nothing cleared.
@@ -583,7 +583,7 @@ describe('resuming turns a host restart interrupted', () => {
     const { home, folder } = setup();
     const first = hostOver(home, g1.backend);
     const chatId = await chatWithHistory(first.daemon, folder, g1);
-    void first.daemon.sendInput({ chatId, message: 'running', localId: 'L1' });
+    void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
 
     const g2 = gatedBackend();
@@ -656,7 +656,7 @@ describe('resuming turns a host restart interrupted', () => {
     const { home, folder } = setup();
     const first = hostOver(home, g1.backend);
     const chatId = await chatWithHistory(first.daemon, folder, g1);
-    void first.daemon.sendInput({ chatId, message: 'running', localId: 'L1' });
+    void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
     // Deleting stops the chat's work, and this backend never honours an abort (it
     // models a host that dies mid-turn), so the stop is left pending: what the
@@ -678,7 +678,7 @@ describe('resuming turns a host restart interrupted', () => {
     const { home, folder } = setup();
     const first = hostOver(home, g1.backend);
     const chatId = await chatWithHistory(first.daemon, folder, g1);
-    void first.daemon.sendInput({ chatId, message: 'running', localId: 'L1' });
+    void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
     // The turn is open in the log but nothing records it as owed.
     first.metaStore.update(chatId, (m) => ({ ...m, pendingTurn: undefined }));
@@ -734,7 +734,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       generateChatId: () => `chat-${++id}`,
       permissionModeDefault: 'plan',
     });
-    const chatId = await first.spawnChat({ folder, prompt: '[[bash-permission]]' });
+    const chatId = await first.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
     await tick();
     expect(first.chatState.get(chatId)?.activity).toBe('awaiting-permission');
 
@@ -784,7 +784,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       generateChatId: () => `chat-${++id}`,
       permissionModeDefault: 'plan',
     });
-    const chatId = await first.spawnChat({ folder, prompt: '[[bash-permission]]' });
+    const chatId = await first.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
     await tick();
     const req = events.find((e) => e.type === 'chat.permission_request') as
       | { requestId: string }
@@ -875,8 +875,8 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       const r1 = recordingBackend(null);
       const { home, folder } = setup();
       const first = hostWith(home, r1.backend);
-      const chatId = await first.daemon.spawnChat({ folder });
-      void first.daemon.sendInput({
+      const chatId = await first.daemon.spawner.spawn({ folder });
+      void first.daemon.pump.sendInput({
         chatId,
         message: 'Autonomous job. Do not ask questions.',
         localId: 'L1',
@@ -904,8 +904,8 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       const r1 = recordingBackend(null);
       const { home, folder } = setup();
       const first = hostWith(home, r1.backend);
-      const chatId = await first.daemon.spawnChat({ folder });
-      void first.daemon.sendInput({ chatId, message: 'original ask', localId: 'L1' });
+      const chatId = await first.daemon.spawner.spawn({ folder });
+      void first.daemon.pump.sendInput({ chatId, message: 'original ask', localId: 'L1' });
       await tick();
 
       // Reboot 1 (no id yet): nothing is sent.
@@ -939,12 +939,12 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       const g1 = recordingBackend('sess-old');
       const { home, folder } = setup();
       const first = hostWith(home, g1.backend);
-      const chatId = await first.daemon.spawnChat({ folder });
-      void first.daemon.sendInput({ chatId, message: 'turn one', localId: 'L0' });
+      const chatId = await first.daemon.spawner.spawn({ folder });
+      void first.daemon.pump.sendInput({ chatId, message: 'turn one', localId: 'L0' });
       await tick();
       g1.release();
       await tick();
-      void first.daemon.sendInput({ chatId, message: 'turn two', localId: 'L1' });
+      void first.daemon.pump.sendInput({ chatId, message: 'turn two', localId: 'L1' });
       await tick();
       expect(first.daemon.chatState.get(chatId)?.sessionId).toBe('sess-old');
 
@@ -972,12 +972,12 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       const g1 = recordingBackend('sess-claude');
       const { home, folder } = setup();
       const first = hostWith(home, g1.backend);
-      const chatId = await first.daemon.spawnChat({ folder });
-      void first.daemon.sendInput({ chatId, message: 'turn one', localId: 'L0' });
+      const chatId = await first.daemon.spawner.spawn({ folder });
+      void first.daemon.pump.sendInput({ chatId, message: 'turn one', localId: 'L0' });
       await tick();
       g1.release();
       await tick();
-      void first.daemon.sendInput({ chatId, message: 'turn two', localId: 'L1' });
+      void first.daemon.pump.sendInput({ chatId, message: 'turn two', localId: 'L1' });
       await tick();
       // The model moved to another provider while the host was down.
       first.metaStore.update(chatId, (m) => ({ ...m, model: 'openai/gpt-5.5' }));
@@ -1005,7 +1005,7 @@ describe('a restart says so in the chat', () => {
     const { home, folder } = setup();
     const first = hostOver(home, g.backend);
     const chatId = await chatWithHistory(first.daemon, folder, g);
-    void first.daemon.sendInput({ chatId, message: 'running', localId: 'L1' });
+    void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
 
     const second = hostOver(home, createMockSdkBackend());
@@ -1026,7 +1026,7 @@ describe('a restart says so in the chat', () => {
     const { home, folder } = setup();
     const first = hostOver(home, g.backend);
     const chatId = await chatWithHistory(first.daemon, folder, g);
-    void first.daemon.sendInput({ chatId, message: 'running', localId: 'L1' });
+    void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
 
     const second = hostOver(home, createMockSdkBackend());

@@ -78,10 +78,9 @@ export type DelegatesHost = ChatPart<
   | 'startup'
   | 'turnControl'
   | 'runs'
-  | 'spawnChat'
-  | 'emitSpawned'
-  | 'sendInput'
-  | 'stopChat',
+  | 'spawner'
+  | 'stopChat'
+  | 'pump',
   | 'generateChatId'
   | 'agentDefaultModel'
   | 'accountLabel'
@@ -228,7 +227,7 @@ export class Delegates {
     const model = opts.model ?? this.host.opts.agentDefaultModel?.() ?? parent.model;
     const preferredAccountId = opts.preferredAccountId ?? parent.preferredAccountId;
     try {
-      await this.host.spawnChat({
+      await this.host.spawner.spawn({
         chatId,
         folder: opts.folder ?? parent.folder,
         ...(model !== undefined ? { model } : {}),
@@ -264,7 +263,7 @@ export class Delegates {
     const result = opts.wait ? this.wait(opts.id) : undefined;
     this.rearm(opts.id);
     try {
-      await this.host.sendInput({
+      await this.host.pump.sendInput({
         chatId: opts.id,
         message: opts.message,
         localId: randomUUID(),
@@ -320,7 +319,7 @@ export class Delegates {
     const sub = this.own(parentChatId, id);
     if (!sub || sub.outcome !== undefined || !sub.userPaused) return false;
     // Not awaited: the call settles with the turn it starts, the agent's whole next run.
-    void this.host
+    void this.host.pump
       .sendInput({
         chatId: id,
         message: 'You were paused. Carry on from where you stopped.',
@@ -356,7 +355,7 @@ export class Delegates {
       status: 'stopped',
       reply: 'The user spun this agent off into its own chat.',
     });
-    this.host.emitSpawned(id, parentChatId);
+    this.host.spawner.emitSpawned(id, parentChatId);
     this.host.emitState(id);
     this.emit(parentChatId, id, label, 'stopped', { spunOffChatId: id });
     this.host.emitState(parentChatId);
@@ -543,7 +542,7 @@ export class Delegates {
       );
       return;
     }
-    void this.host
+    void this.host.pump
       .sendInput({ chatId: parentChatId, message, localId: randomUUID(), origin: 'machine' })
       .catch((err: unknown) =>
         this.host.events.backgroundFailure(

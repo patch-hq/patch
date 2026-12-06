@@ -1,0 +1,148 @@
+import { existsSync, realpathSync, statSync } from 'node:fs';
+import { expandHome } from '../expandHome.js';
+import { chatStateFromMeta } from '../chatState.js';
+import type { ChatMeta } from '../meta.js';
+import type { SpawnChatOptions } from '../sendOptions.js';
+import type { ChatPart } from './context.js';
+import { FolderNotFoundError, NoModelCatalogueError } from './errors.js';
+
+export type ChatSpawnerHost = ChatPart<
+  'chatEvents' | 'permissionMode' | 'pump',
+  'defaultModel' | 'generateChatId' | 'hostId'
+>;
+
+/** Makes a chat: its folder and model resolved here, its first turn started in the background. */
+export class ChatSpawner {
+  /** Seen spawn-request localIds → returned chatId, for spawn idempotency. */
+  private readonly seenLocalIds = new Map<string, string>();
+
+  constructor(private readonly host: ChatSpawnerHost) {}
+
+  async spawn(req: SpawnChatOptions): Promise<string> {
+    const { host } = this;
+    // The "type a path" field (new chat, job editor) is typed the way a shell
+    // accepts paths — `~/projects/x` — but `req.folder` never goes through a
+    // shell, so expand it here before it reaches any fs call.
+    const requestedFolder = expandHome(req.folder);
+    if (!existsSync(requestedFolder) || !statSync(requestedFolder).isDirectory()) {
+      throw new FolderNotFoundError(req.folder);
+    }
+    // Canonicalise the folder to its realpath. The Claude Agent SDK runs the
+    // query with this path as `cwd` and encodes ITS realpath into the
+    // `~/.claude/projects/<encoded>` transcript dir (e.g. macOS `/tmp` →
+    // `/private/tmp`). The host's HistoryReader encodes the STORED folder, so
+    // unless we store the same canonical path, history/replay can't find the
+    // transcript the real SDK just wrote. Resolving here keeps both in lockstep
+    // (a no-op on Linux where there's no symlink divergence).
+    const folder = realpathSync(requestedFolder);
+    // Spawn-request idempotency on localId.
+    if (req.localId !== undefined) {
+      const existing = this.seenLocalIds.get(req.localId);
+      if (existing !== undefined) {
+        host.logger.info(
+          { localId: req.localId, chatId: existing },
+          'spawnChat: duplicate localId, returning existing chatId',
+        );
+        return existing;
+      }
+    }
+    const chatId = req.chatId ?? host.opts.generateChatId();
+    if (host.chatState.has(chatId)) {
+      throw new Error(`spawnChat: chatId ${chatId} already exists`);
+    }
+    const now = host.now();
+    // A spawn is always active: it exists to run, and archived means stopped
+    // (spec/04 § Lifecycle). A job whose runs are background noise spawns them
+    // HIDDEN instead (spec/08 ## Action), which keeps them out of the inbox
+    // until one needs the user.
+    const status = 'active';
+    const archivedAt = null;
+    const hidden = req.hidden === true;
+    // spec/04 § Spawn — model is optional at every spawn site and resolves ON
+    // THE HOST: the model named, else the account default mirrored here. A
+    // host with neither refuses the spawn saying so.
+    //
+    // Nothing is written BACK from here. The resolved model used to be recorded
+    // as the host's last-used, which made the next model-less spawn inherit
+    // it — so the default drifted with whatever anyone last ran, and every
+    // unattended job drifted with it.
+    let model = req.model;
+    if (host.opts.defaultModel) {
+      model = req.model ?? host.opts.defaultModel();
+      if (model === undefined) {
+        throw new NoModelCatalogueError(host.opts.hostId);
+      }
+    }
+    // spec/02 § Permission mode — a chat is STAMPED with a mode at creation and
+    // keeps it. The stamp is the spawn request's mode where it named one (a job
+    // decides its own), otherwise the host default in force right now. It is not
+    // re-derived later: a chat created today under `auto` stays on `auto` when
+    // the host default is raised tomorrow.
+    const permissionMode = req.permissionMode ?? host.permissionMode.defaultFor(model);
+    const meta: ChatMeta = {
+      chatId,
+      folder,
+      name: req.name ?? null,
+      nextSeq: 0,
+      pinned: false,
+      pinnedAt: null,
+      disabled: false,
+      status,
+      archivedAt,
+      ...(hidden ? { hidden } : {}),
+      // Persisted so the chat is still on this model after a host restart
+      // (spec/04 § Model) — rehydrated by `chatStateFromMeta`.
+      ...(model !== undefined ? { model } : {}),
+      permissionMode,
+      ...(req.preferredAccountId !== undefined
+        ? { preferredAccountId: req.preferredAccountId }
+        : {}),
+      ...(req.subagent ? { subagent: { ...req.subagent } } : {}),
+      ...(req.spawnedByChatId !== undefined ? { spawnedByChatId: req.spawnedByChatId } : {}),
+      createdAt: now,
+      updatedAt: now,
+      lastUserActivity: now,
+    };
+    host.metaStore.write(meta);
+    host.chatState.set(chatStateFromMeta(meta, now));
+
+    if (req.localId !== undefined) {
+      this.seenLocalIds.set(req.localId, chatId);
+    }
+
+    this.emitSpawned(chatId, req.spawnedByChatId);
+    // Emit initial chat.state so surfaces have full sidebar info immediately.
+    host.emitState(chatId);
+
+    if (req.prompt !== undefined && req.prompt.length > 0) {
+      // Kick off the first SDK run in the background; surface errors via
+      // chat.error rather than rejecting spawnChat (the chat exists either way).
+      // Routed through the pump so input arriving DURING the spawn turn queues
+      // behind it instead of hitting the "already running" guard (spec/04).
+      void host.pump
+        .runTurnsFrom({ chatId, message: req.prompt })
+        .catch((err: unknown) =>
+          host.chatEvents.backgroundFailure(chatId, 'spawn-prompt run failed', err),
+        );
+    }
+
+    return chatId;
+  }
+
+  /** `chat.spawned` for a chat this host just made (or just made independent of its parent). */
+  emitSpawned(chatId: string, parentChatId?: string): void {
+    const { host } = this;
+    const state = host.chatState.get(chatId)!;
+    const parentName =
+      parentChatId === undefined ? undefined : host.chatState.get(parentChatId)?.name;
+    host.chatEvents.emit({
+      type: 'chat.spawned',
+      chatId,
+      hostId: host.opts.hostId,
+      folder: state.folder,
+      ...(parentChatId !== undefined ? { parentChatId } : {}),
+      ...(parentName ? { parentChatName: parentName } : {}),
+      ...(state.model !== undefined ? { model: state.model } : {}),
+    });
+  }
+}

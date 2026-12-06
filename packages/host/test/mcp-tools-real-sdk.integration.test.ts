@@ -233,7 +233,7 @@ maybe(
         join(targetFolder, 'CLAUDE.md'),
         'When you receive any message, reply with exactly the single word OK and stop. Do not call any tools.',
       );
-      const targetChatId = await daemon.spawnChat({ folder: targetFolder, name: 'target' });
+      const targetChatId = await daemon.spawner.spawn({ folder: targetFolder, name: 'target' });
 
       const chatsBefore = daemon.chatState.list().length;
 
@@ -258,7 +258,7 @@ maybe(
           'available, reply with the single word UNAVAILABLE and stop.',
         ].join('\n'),
       );
-      const callerChatId = await daemon.spawnChat({ folder: callerFolder, name: 'caller' });
+      const callerChatId = await daemon.spawner.spawn({ folder: callerFolder, name: 'caller' });
 
       // Drive one real turn. sendInput blocks until the SDK turn completes,
       // which includes the model's tool calls round-tripping through the MCP
@@ -267,7 +267,7 @@ maybe(
       // agent that cannot find the tool it was told to call will reach for the
       // `patch` CLI. Removing the shell removes that route entirely, so the only
       // host this session can act on is the one under test.
-      await daemon.sendInput({
+      await daemon.pump.sendInput({
         chatId: callerChatId,
         message: 'Begin.',
         localId: 'real-mcp-1',

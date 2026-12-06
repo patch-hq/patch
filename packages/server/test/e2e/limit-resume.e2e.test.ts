@@ -68,7 +68,7 @@ describe('e2e: released turns after a limit', () => {
       for (let k = 0; k < 50 && !h.daemon.chatState.get(id); k++) {
         await new Promise((r) => setTimeout(r, 20));
       }
-      await h.daemon.sendInput({ chatId: id, message: `chat-${i}` });
+      await h.daemon.pump.sendInput({ chatId: id, message: `chat-${i}` });
     }
     await until(() => ids.every((id) => status(id) === 'paused'), 5000, 'all three paused');
 

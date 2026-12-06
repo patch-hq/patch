@@ -40,14 +40,14 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const MARK = 'Reminder set on this chat by the user';
 
 async function send(daemon: Daemon, chatId: string, n: number) {
-  await daemon.sendInput({ chatId, message: `m${n}`, localId: `L${n}`, origin: 'machine' });
+  await daemon.pump.sendInput({ chatId, message: `m${n}`, localId: `L${n}`, origin: 'machine' });
   await tick();
 }
 
 describe('periodic reminder injection', () => {
   it('turn based: injects on every Nth turn and not between', async () => {
     const { daemon, prompts, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setReminder(chatId, 'Hold to the principles', { unit: 'turns', n: 3 });
     for (let i = 1; i <= 7; i++) await send(daemon, chatId, i);
     const has = prompts.map((p) => p.includes(MARK));
@@ -57,7 +57,7 @@ describe('periodic reminder injection', () => {
 
   it('time based: injects once the interval has passed, then restarts the clock', async () => {
     const { daemon, prompts, folder, advance } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setReminder(chatId, 'Principles', { unit: 'minutes', n: 10 });
     await send(daemon, chatId, 1);
     advance(9 * 60_000);
@@ -70,7 +70,7 @@ describe('periodic reminder injection', () => {
 
   it('a plain reminder (no cadence) is never injected', async () => {
     const { daemon, prompts, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setReminder(chatId, 'banner only');
     for (let i = 1; i <= 12; i++) await send(daemon, chatId, i);
     expect(prompts.some((p) => p.includes(MARK))).toBe(false);
@@ -78,7 +78,7 @@ describe('periodic reminder injection', () => {
 
   it('clearing stops injection and drops the cadence; the cadence persists to meta', async () => {
     const { daemon, prompts, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setReminder(chatId, 'x', { unit: 'turns', n: 1 });
     expect(metaStore.read(chatId)?.reminderEvery).toEqual({ unit: 'turns', n: 1 });
     await send(daemon, chatId, 1);

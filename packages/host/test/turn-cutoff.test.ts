@@ -133,7 +133,7 @@ describe('a turn whose runner died with its machine', () => {
     const prompts: string[] = [];
 
     const first = host(fakeClaudeBackend(prompts), cfg);
-    const chatId = await first.spawnChat({ folder, prompt: PROMPT });
+    const chatId = await first.spawner.spawn({ folder, prompt: PROMPT });
     await until(() => inspectTurn(cfg, chatId)?.state === 'live', 'the turn to be running');
     await until(() => agentPidFor(cfg, chatId) !== undefined, 'claude to start');
     const agent = agentPidFor(cfg, chatId)!;

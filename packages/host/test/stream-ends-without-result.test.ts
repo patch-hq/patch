@@ -47,7 +47,7 @@ describe('a stream that ends without a result', () => {
       },
     };
     const { daemon, folder, events } = makeHost(backend);
-    await daemon.spawnChat({ folder, prompt: 'x' });
+    await daemon.spawner.spawn({ folder, prompt: 'x' });
     await vi.advanceTimersByTimeAsync(400_000);
     expect(errors(events)[0]?.error.message).toMatch(/ended before the turn finished/);
     expect(calls).toBeGreaterThan(1);
@@ -62,7 +62,7 @@ describe('a stream that ends without a result', () => {
       },
     };
     const { daemon, folder, events } = makeHost(backend);
-    await daemon.spawnChat({ folder, prompt: 'x' });
+    await daemon.spawner.spawn({ folder, prompt: 'x' });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(errors(events)).toHaveLength(0);
     daemon.shutdown();

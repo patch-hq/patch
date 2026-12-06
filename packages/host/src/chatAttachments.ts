@@ -142,8 +142,9 @@ export function parseAttachmentBlock(content: string): {
 }
 
 import type { ChatPart } from './chat/context.js';
+import { patchHomeOf } from './meta.js';
 
-export type ChatAttachmentsHost = ChatPart<'patchHome'>;
+export type ChatAttachmentsHost = ChatPart;
 
 /** Composer attachments: stored under the host's own state dir, never the user's project folder. */
 export class ChatAttachments {
@@ -152,7 +153,7 @@ export class ChatAttachments {
   private dirFor(chatId: string): string {
     const state = this.host.chatState.get(chatId);
     if (!state) throw new AttachmentChatNotFoundError(`chat not found: ${chatId}`);
-    return attachmentsDirFor(join(this.host.patchHome(), 'attachments'), state.folder);
+    return attachmentsDirFor(join(patchHomeOf(this.host.metaStore), 'attachments'), state.folder);
   }
 
   /**

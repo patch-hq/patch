@@ -11,8 +11,8 @@ import pino from 'pino';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { WireTestClient } from '@patch/wire/test-client';
 import { OUT_OF_BAND_SEQ, type WireEvent, type ChatErrorCode } from '@patch/wire';
-import { Daemon, FolderNotFoundError } from '../../host/src/chatRunner.js';
-import { ChatNotFoundError } from '../../host/src/chat/errors.js';
+import { Daemon } from '../../host/src/chatRunner.js';
+import { ChatNotFoundError, FolderNotFoundError } from '../../host/src/chat/errors.js';
 import { createMetaStore } from '../../host/src/meta.js';
 import { createMockSdkBackend } from '../../host/src/sdkBackend.js';
 import { createClaudeSessionProbe } from '../../host/src/history.js';
@@ -53,7 +53,7 @@ class WiredHostLink implements HostLink {
     try {
       switch (event.type) {
         case 'chat.spawn_request':
-          await this.daemon.spawnChat({
+          await this.daemon.spawner.spawn({
             folder: event.folder,
             ...(event.prompt !== undefined ? { prompt: event.prompt } : {}),
             ...(event.chatId !== undefined ? { chatId: event.chatId } : {}),
@@ -61,7 +61,7 @@ class WiredHostLink implements HostLink {
           });
           return;
         case 'chat.input':
-          await this.daemon.sendInput({
+          await this.daemon.pump.sendInput({
             chatId: event.chatId,
             message: event.message,
             localId: event.localId,

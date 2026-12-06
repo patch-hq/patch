@@ -37,8 +37,8 @@ describe('a finished reply settles the chat', () => {
       generateChatId: () => `chat-${++id}`,
       discoverClaudeMcpServers: () => [],
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'hi', localId: 'L1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'L1' });
     const idle = () =>
       asServerSees(events).some(
         (e) =>

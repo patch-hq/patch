@@ -30,8 +30,8 @@ import pino from 'pino';
 import { generateUserKeypair, mintSurfaceCredential, mintDaemonKey } from '@patch/auth';
 import { WireTestClient } from '@patch/wire/test-client';
 import type { WireEvent, ChatErrorCode, ChatMessageEvent, ChatErrorEvent } from '@patch/wire';
-import { Daemon, FolderNotFoundError } from '../../../host/src/chatRunner.js';
-import { ChatNotFoundError } from '../../../host/src/chat/errors.js';
+import { Daemon } from '../../../host/src/chatRunner.js';
+import { ChatNotFoundError, FolderNotFoundError } from '../../../host/src/chat/errors.js';
 import { AttachmentChatNotFoundError } from '../../../host/src/chatAttachments.js';
 import { createMetaStore } from '../../../host/src/meta.js';
 import type { BrowserManager } from '../../../host/src/browser.js';
@@ -163,7 +163,7 @@ export interface E2EHarness {
   /**
    * Simulate an in-transit LOSS of the next inbound `chat.input` carrying this
    * `localId` — the frame reaches the host's serverLink but is swallowed
-   * before `daemon.sendInput`, so the host never records or runs it. Models
+   * before `daemon.pump.sendInput`, so the host never records or runs it. Models
    * the two holes spec/12 § Guaranteed input delivery closes: a link FLAP (a
    * frame handed to a socket that dies before the host reads it — never
    * buffered) and a SERVER RESTART (the buffered copy flushed to the host but
@@ -565,7 +565,7 @@ async function handleServerEvent(
   try {
     switch (event.type) {
       case 'chat.spawn_request':
-        await daemon.spawnChat({
+        await daemon.spawner.spawn({
           folder: event.folder,
           ...(event.prompt !== undefined ? { prompt: event.prompt } : {}),
           ...(event.name !== undefined ? { name: event.name } : {}),
@@ -577,7 +577,7 @@ async function handleServerEvent(
         });
         return;
       case 'chat.input':
-        await daemon.sendInput({
+        await daemon.pump.sendInput({
           chatId: event.chatId,
           message: event.message,
           localId: event.localId,

@@ -14,14 +14,14 @@ interface PermissionAsk {
 
 export type SdkOptionsHost = ChatPart<
   | 'permissions'
-  | 'sendInput'
   | 'harnessConfig'
   | 'mcpServerFor'
   | 'extraMcpServers'
   | 'disabledTools'
   | 'durableTurnFor'
   | 'appendedPromptFor'
-  | 'chatEvents',
+  | 'chatEvents'
+  | 'pump',
   'pullQueued'
 >;
 
@@ -46,7 +46,7 @@ function toolBoundary(host: SdkOptionsHost, run: TurnRun): () => Promise<string 
     const delivered: string[] = [];
     for (const waiting of (await host.opts.pullQueued?.(chatId)) ?? []) {
       try {
-        await host.sendInput({
+        await host.pump.sendInput({
           ...chatInputToSendOptions(waiting),
           deliver: (text) => delivered.push(text),
         });

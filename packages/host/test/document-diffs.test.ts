@@ -53,11 +53,11 @@ function setup() {
 describe('document editor — diff-since-last-seen (spec/14 § Document editor)', () => {
   it("prefixes the chat's next turn with a note holding the diff of the edited document", async () => {
     const { daemon, folder, capturedPrompts } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'notes.md'), '# Title\n\nOriginal line.\n');
 
     daemon.files.write(chatId, 'notes.md', '# Title\n\nEdited line.\n');
-    await daemon.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
 
     const prompt = capturedPrompts.at(-1) ?? '';
     expect(prompt).toContain('[Note: Document edited]');
@@ -72,12 +72,12 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
 
   it('records the diff as its own chat.note entry, not inlined into the message', async () => {
     const { daemon, folder, events } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'notes.md'), 'before\n');
     daemon.files.write(chatId, 'notes.md', 'after\n');
     events.length = 0;
 
-    await daemon.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
 
     const userMsg = events.find(
       (e) => e.type === 'chat.message' && 'role' in e && e.role === 'user',
@@ -93,12 +93,12 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
 
   it('sends that reminder once, not on every later turn', async () => {
     const { daemon, folder, capturedPrompts } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'notes.md'), 'before\n');
     daemon.files.write(chatId, 'notes.md', 'after\n');
 
-    await daemon.sendInput({ chatId, message: 'first', localId: randomUUID() });
-    await daemon.sendInput({ chatId, message: 'second', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'first', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'second', localId: randomUUID() });
 
     expect(capturedPrompts[0]).toContain('[Note: ');
     expect(capturedPrompts[1]).not.toContain('[Note: ');
@@ -107,12 +107,12 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
 
   it('diffs start-to-latest across a run of saves, not just the final keystroke', async () => {
     const { daemon, folder, capturedPrompts } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'notes.md'), 'start\n');
 
     daemon.files.write(chatId, 'notes.md', 'middle\n');
     daemon.files.write(chatId, 'notes.md', 'final\n');
-    await daemon.sendInput({ chatId, message: 'go', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: randomUUID() });
 
     const prompt = capturedPrompts.at(-1) ?? '';
     expect(prompt).toContain('-start');
@@ -122,32 +122,32 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
 
   it('reports nothing when the file is saved back to exactly what it was', async () => {
     const { daemon, folder, capturedPrompts } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'notes.md'), 'same\n');
 
     daemon.files.write(chatId, 'notes.md', 'changed\n');
     daemon.files.write(chatId, 'notes.md', 'same\n');
-    await daemon.sendInput({ chatId, message: 'go', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: randomUUID() });
 
     expect(capturedPrompts.at(-1)).toBe('go');
   });
 
   it('does not track a non-markdown file', async () => {
     const { daemon, folder, capturedPrompts } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'notes.ts'), 'const x = 1;\n');
 
     daemon.files.write(chatId, 'notes.ts', 'const x = 2;\n');
-    await daemon.sendInput({ chatId, message: 'go', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: randomUUID() });
 
     expect(capturedPrompts.at(-1)).toBe('go');
   });
 
   it('leaves an unedited chat’s turns untouched', async () => {
     const { daemon, folder, capturedPrompts } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
-    await daemon.sendInput({ chatId, message: 'hello', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'hello', localId: randomUUID() });
 
     expect(capturedPrompts.at(-1)).toBe('hello');
   });
@@ -181,11 +181,11 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
       }),
       preprocessInput: () => 'a wholly different prompt',
     });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'notes.md'), 'before\n');
     daemon.files.write(chatId, 'notes.md', 'after\n');
 
-    await daemon.sendInput({ chatId, message: 'go', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: randomUUID() });
 
     const prompt = capturedPrompts.at(-1) ?? '';
     expect(prompt).toContain('[Note: ');
@@ -194,10 +194,10 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
 
   it('a brand-new document diffs against an empty baseline', async () => {
     const { daemon, folder, capturedPrompts } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     daemon.files.write(chatId, 'new.md', '# New\n');
-    await daemon.sendInput({ chatId, message: 'go', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: randomUUID() });
 
     const prompt = capturedPrompts.at(-1) ?? '';
     expect(prompt).toContain('new.md');

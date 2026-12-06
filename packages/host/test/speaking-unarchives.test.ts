@@ -48,7 +48,7 @@ async function setup() {
   const jobs = new MemoryJobsStore({ now: () => 1_700_000_000_000 });
   // A hidden job's chat: spawned straight into Archived because its runs are
   // ordinarily noise.
-  const chatId = await daemon.spawnChat({ folder });
+  const chatId = await daemon.spawner.spawn({ folder });
   await daemon.lifecycle.setArchived(chatId, true);
   const app = await buildControl({
     daemon,

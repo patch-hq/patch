@@ -60,12 +60,12 @@ function states(events: WireEvent[]): ChatStateEvent[] {
 describe('a chat model change takes effect on the next turn', () => {
   it('the next turn reaches the SDK on the newly chosen model', async () => {
     const { daemon, sdk, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-sonnet-4-6', prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6', prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.model).toBe('claude-sonnet-4-6');
 
-    await daemon.setChatModel(chatId, 'claude-opus-4-1');
-    await daemon.sendInput({ chatId, message: 'again', localId: 'L1' });
+    await daemon.settings.setModel(chatId, 'claude-opus-4-1');
+    await daemon.pump.sendInput({ chatId, message: 'again', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.model).toBe('claude-opus-4-1');
   });
@@ -90,9 +90,9 @@ describe('a chat model change takes effect on the next turn', () => {
       knownModelIds: async () => new Set(CATALOGUE),
       onModelChosen: (m) => chosen.push(m),
     });
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-sonnet-4-6' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
     chosen.length = 0;
-    await daemon.setChatModel(chatId, 'claude-opus-4-1');
+    await daemon.settings.setModel(chatId, 'claude-opus-4-1');
     expect(chosen).toEqual([]);
   });
 });
@@ -100,15 +100,17 @@ describe('a chat model change takes effect on the next turn', () => {
 describe('a chat model change is refused rather than approximated', () => {
   it('rejects a model this host does not offer, naming it', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-sonnet-4-6' });
-    await expect(daemon.setChatModel(chatId, 'gpt-9')).rejects.toBeInstanceOf(UnknownModelError);
-    await expect(daemon.setChatModel(chatId, 'gpt-9')).rejects.toThrow(/gpt-9/);
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
+    await expect(daemon.settings.setModel(chatId, 'gpt-9')).rejects.toBeInstanceOf(
+      UnknownModelError,
+    );
+    await expect(daemon.settings.setModel(chatId, 'gpt-9')).rejects.toThrow(/gpt-9/);
   });
 
   it('leaves the chat on the model it was already running after a refusal', async () => {
     const { daemon, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-sonnet-4-6' });
-    await daemon.setChatModel(chatId, 'gpt-9').catch(() => {});
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
+    await daemon.settings.setModel(chatId, 'gpt-9').catch(() => {});
     expect(metaStore.read(chatId)?.model).toBe('claude-sonnet-4-6');
   });
 
@@ -118,33 +120,33 @@ describe('a chat model change is refused rather than approximated', () => {
     const { daemon, folder } = setup({
       knownModelIds: () => Promise.reject(new Error('anthropic said 401')),
     });
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-sonnet-4-6' });
-    await expect(daemon.setChatModel(chatId, 'claude-opus-4-1')).rejects.toBeInstanceOf(
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
+    await expect(daemon.settings.setModel(chatId, 'claude-opus-4-1')).rejects.toBeInstanceOf(
       NoModelCatalogueError,
     );
-    await expect(daemon.setChatModel(chatId, 'claude-opus-4-1')).rejects.toThrow(
+    await expect(daemon.settings.setModel(chatId, 'claude-opus-4-1')).rejects.toThrow(
       /anthropic said 401/,
     );
   });
 
   it('rejects a model change for a chat this host does not have', async () => {
     const { daemon } = setup();
-    await expect(daemon.setChatModel('nope', 'claude-opus-4-1')).rejects.toThrow(/nope/);
+    await expect(daemon.settings.setModel('nope', 'claude-opus-4-1')).rejects.toThrow(/nope/);
   });
 });
 
 describe('a chat model change survives a host restart', () => {
   it('writes the new model to the chat meta', async () => {
     const { daemon, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-sonnet-4-6' });
-    await daemon.setChatModel(chatId, 'claude-opus-4-1');
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
+    await daemon.settings.setModel(chatId, 'claude-opus-4-1');
     expect(metaStore.read(chatId)?.model).toBe('claude-opus-4-1');
   });
 
   it('a restarted host runs the next turn on the changed model', async () => {
     const { daemon, folder, home } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-sonnet-4-6' });
-    await daemon.setChatModel(chatId, 'claude-opus-4-1');
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
+    await daemon.settings.setModel(chatId, 'claude-opus-4-1');
 
     // A second host over the SAME patch home is a restart.
     const sdk = createMockSdkBackend();
@@ -160,7 +162,7 @@ describe('a chat model change survives a host restart', () => {
       knownModelIds: async () => new Set(CATALOGUE),
     });
     restarted.startup.hydrate();
-    await restarted.sendInput({ chatId, message: 'again', localId: 'L1' });
+    await restarted.pump.sendInput({ chatId, message: 'again', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.model).toBe('claude-opus-4-1');
   });
@@ -194,9 +196,9 @@ describe('a chat model change survives a host restart', () => {
 describe('a chat model change reaches every surface holding the chat', () => {
   it('emits a chat.state carrying the new model', async () => {
     const { daemon, folder, events } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-sonnet-4-6' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
     events.length = 0;
-    await daemon.setChatModel(chatId, 'claude-opus-4-1');
+    await daemon.settings.setModel(chatId, 'claude-opus-4-1');
     const emitted = states(events);
     expect(emitted.length).toBeGreaterThan(0);
     expect(emitted.at(-1)?.model).toBe('claude-opus-4-1');
@@ -206,7 +208,7 @@ describe('a chat model change reaches every surface holding the chat', () => {
     // A surface that opened the chat later (or reconnected) has to converge on
     // the model too, and it only ever sees ordinary state emits.
     const { daemon, folder, events } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-sonnet-4-6' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
     events.length = 0;
     await daemon.lifecycle.setPinned(chatId, true);
     expect(states(events).at(-1)?.model).toBe('claude-sonnet-4-6');
@@ -214,7 +216,7 @@ describe('a chat model change reaches every surface holding the chat', () => {
 
   it('omits the model for a chat that has none, rather than inventing one', async () => {
     const { daemon, folder, events } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
     await daemon.lifecycle.setPinned(chatId, true);
     expect(states(events).at(-1)?.model).toBeUndefined();
@@ -226,14 +228,14 @@ describe('a chat keeps one provider for its life (spec/04 § Provider switches)'
     const { daemon, events, folder, metaStore } = setup({
       knownModelIds: async () => new Set([...CATALOGUE, 'claude-opus-5', 'openai/gpt-5']),
     });
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-opus-5', prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-opus-5', prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
     daemon.permissionMode.set(chatId, 'auto');
     events.length = 0;
-    await expect(daemon.setChatModel(chatId, 'openai/gpt-5')).rejects.toBeInstanceOf(
+    await expect(daemon.settings.setModel(chatId, 'openai/gpt-5')).rejects.toBeInstanceOf(
       ProviderSwitchNeedsNewChatError,
     );
-    await expect(daemon.setChatModel(chatId, 'openai/gpt-5')).rejects.toMatchObject({
+    await expect(daemon.settings.setModel(chatId, 'openai/gpt-5')).rejects.toMatchObject({
       code: 'provider_switch_needs_new_chat',
     });
     expect(states(events)).toHaveLength(0);
@@ -245,9 +247,9 @@ describe('a chat keeps one provider for its life (spec/04 § Provider switches)'
     const { daemon, events, folder } = setup({
       knownModelIds: async () => new Set([...CATALOGUE, 'claude-opus-5', 'openai/gpt-5']),
     });
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-opus-5', prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-opus-5', prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
-    await daemon.setChatModel(chatId, 'claude-sonnet-4-6');
+    await daemon.settings.setModel(chatId, 'claude-sonnet-4-6');
     expect(states(events).at(-1)?.model).toBe('claude-sonnet-4-6');
   });
 });
@@ -255,9 +257,9 @@ describe('a chat keeps one provider for its life (spec/04 § Provider switches)'
 describe('the state a host announces on (re)connect carries the chat model', () => {
   it('a restarted host announces the model the chat was on, so a rebuilt server registry keeps it', async () => {
     const { daemon, home, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-sonnet-4-6', prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6', prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
-    await daemon.setChatModel(chatId, 'claude-opus-4-1');
+    await daemon.settings.setModel(chatId, 'claude-opus-4-1');
 
     const restarted = new Daemon({
       hostId: 'd1',

@@ -72,7 +72,7 @@ describe('G3 file.write — host enforcement', () => {
     const { daemon, events, folder } = setup();
     const outside = mkdtempSync(join(tmpdir(), 'patch-fw-outside-'));
     symlinkSync(outside, join(folder, 'link'));
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     daemon.files.write(chatId, 'link/pwned.txt', 'x');
 
@@ -84,7 +84,7 @@ describe('G3 file.write — host enforcement', () => {
     const { daemon, events, folder } = setup();
     const outside = mkdtempSync(join(tmpdir(), 'patch-fw-outside2-'));
     symlinkSync(join(outside, 'new.txt'), join(folder, 'dangling.txt'));
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     daemon.files.write(chatId, 'dangling.txt', 'x');
 
@@ -94,7 +94,7 @@ describe('G3 file.write — host enforcement', () => {
 
   it('commits a write to disk while the chat is idle (G3-4)', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     // chat is idle after spawn
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
 
@@ -108,7 +108,7 @@ describe('G3 file.write — host enforcement', () => {
 
   it('overwrites an existing file the agent created, idle (G3-4)', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'a.ts'), 'export const a = 1;\n');
 
     daemon.files.write(chatId, 'a.ts', 'export const a = 2;\n');
@@ -118,7 +118,7 @@ describe('G3 file.write — host enforcement', () => {
 
   it('commits a write while the chat is running', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'a.ts'), 'ORIGINAL\n');
     daemon.chatState.setActivity(chatId, 'running');
 
@@ -130,7 +130,7 @@ describe('G3 file.write — host enforcement', () => {
 
   it('commits a write while awaiting-permission', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.chatState.setActivity(chatId, 'awaiting-permission');
 
     daemon.files.write(chatId, 'x.txt', 'saved anyway');
@@ -141,7 +141,7 @@ describe('G3 file.write — host enforcement', () => {
 
   it('commits a write in every activity state', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     for (const activity of ['idle', 'running', 'awaiting-permission', 'errored'] as const) {
       daemon.chatState.setActivity(chatId, activity);
@@ -153,7 +153,7 @@ describe('G3 file.write — host enforcement', () => {
 
   it('replaces the file atomically, so a concurrent reader never sees a torn write', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'big.txt'), 'OLD\n');
     daemon.chatState.setActivity(chatId, 'running');
 
@@ -171,7 +171,7 @@ describe('G3 file.write — host enforcement', () => {
 
   it('rejects an ABSOLUTE path instead of rebasing it onto the chat folder (G3-4)', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     // The diff editor used to send the file's absolute path; the old code
     // stripped the leading slash and joined it onto the chat folder, committing
     // to a WRONG nested path (e.g. <folder>/private/tmp/.../sample.txt) and
@@ -191,7 +191,7 @@ describe('G3 file.write — host enforcement', () => {
 
   it('refuses a path that escapes the chat folder with a chat.error', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     daemon.files.write(chatId, '../escape.txt', 'pwned');
 
@@ -207,7 +207,7 @@ describe('G3 file.write — host enforcement', () => {
 
   it('emits chat.error (file_write_rejected) when the disk write itself fails', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     // Create a FILE at a path segment, so mkdirSync(dirname(target)) fails
     // (ENOTDIR: can't create a directory where a file already exists).
     writeFileSync(join(folder, 'blocker'), 'im-a-file');
@@ -225,7 +225,7 @@ describe('G3 file.write — host enforcement', () => {
   describe('patch.file_changed broadcast', () => {
     it('fires with {chatId, path} on a successful write', async () => {
       const { daemon, events, folder } = setup();
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
 
       daemon.files.write(chatId, 'notes.txt', 'hello');
 
@@ -236,7 +236,7 @@ describe('G3 file.write — host enforcement', () => {
 
     it('does NOT fire when the write is rejected (unknown chat, escaped path, or a disk failure)', async () => {
       const { daemon, events, folder } = setup();
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       writeFileSync(join(folder, 'blocker'), 'im-a-file');
 
       daemon.files.write('does-not-exist', 'x.txt', 'y');

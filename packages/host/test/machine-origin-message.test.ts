@@ -62,10 +62,10 @@ describe('machine-origin turn (spec/09 § Whose turn it was)', () => {
   it('an ordinary composer turn carries no origin', async () => {
     const { backend } = recordingBackend();
     const { daemon, folder, events } = setup(backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    await daemon.sendInput({ chatId, message: 'plan the veg beds', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'plan the veg beds', localId: 'u1' });
     await tick();
 
     expect(userMessages(events, chatId).map((m) => m.origin)).toEqual([undefined]);
@@ -74,16 +74,16 @@ describe('machine-origin turn (spec/09 § Whose turn it was)', () => {
   it("the host's own turn (self-wake, sweep nudge/wake, delegate relay, todo advance) carries origin: 'machine'", async () => {
     const { backend } = recordingBackend();
     const { daemon, folder, events } = setup(backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
     // Turn 1: the user's own message — the chat is not fresh.
-    await daemon.sendInput({ chatId, message: 'watch this for me', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'watch this for me', localId: 'u1' });
     await tick();
     // Turn 2: the host firing into the SAME chat on its own behalf — exactly
     // what deliverWake/deliverSweepMessage/deliverToParent/the todo
     // auto-advance all do via this same option.
-    await daemon.sendInput({
+    await daemon.pump.sendInput({
       chatId,
       message: 'Checking in — still working?',
       localId: 'm1',
@@ -110,12 +110,12 @@ describe('machine-origin turn (spec/09 § Whose turn it was)', () => {
       },
     };
     const { daemon, folder, events } = setup(backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    const first = daemon.sendInput({ chatId, message: 'from Tom', localId: 'u1' });
+    const first = daemon.pump.sendInput({ chatId, message: 'from Tom', localId: 'u1' });
     await tick();
-    const second = daemon.sendInput({
+    const second = daemon.pump.sendInput({
       chatId,
       message: 'Carry on.',
       localId: 'm1',
@@ -137,10 +137,10 @@ describe('machine-origin turn (spec/09 § Whose turn it was)', () => {
   it("a job's fire (jobTrigger) is NOT also a machine-origin turn — it counts as the user's own turn (spec/09)", async () => {
     const { backend } = recordingBackend();
     const { daemon, folder, events } = setup(backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    await daemon.sendInput({
+    await daemon.pump.sendInput({
       chatId,
       message: '{"route":"36","etaMinutes":4}',
       localId: 'j1',

@@ -114,8 +114,8 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 describe('spec/04 § Branching — parallel branches', () => {
   it('two side branches run genuinely concurrently, not serially', async () => {
     const { daemon, sdk, events, folder } = setup({ turnDelayMs: 120 });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
 
     // Count the turns in flight at once, rather than timing them: "faster than
@@ -157,8 +157,8 @@ describe('spec/04 § Branching — parallel branches', () => {
 
   it("a side branch's own question routes to it, tagged with its branchId — the active branch is unaffected", async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
 
     events.length = 0;
@@ -184,7 +184,7 @@ describe('spec/04 § Branching — parallel branches', () => {
     // ...but the ACTIVE branch's own turn was never touched — nothing is
     // running on it, and answering the side branch's question must not be
     // required for the main track to keep working.
-    await daemon.sendInput({ chatId, message: 'meanwhile, on main', localId: 'main-1' });
+    await daemon.pump.sendInput({ chatId, message: 'meanwhile, on main', localId: 'main-1' });
     expect(userMessages(replay(daemon, chatId)).map((m) => m.content)).toContain(
       'meanwhile, on main',
     );
@@ -197,8 +197,8 @@ describe('spec/04 § Branching — parallel branches', () => {
 
   it('archiving the chat stops every branch, not just the active one', async () => {
     const { daemon, events, folder, metaStore } = setup({ turnDelayMs: 200 });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
 
     const sidePromise = sideAt(daemon, {
@@ -221,8 +221,8 @@ describe('spec/04 § Branching — parallel branches', () => {
 
   it('the sidebar status aggregates: a side branch working shows the chat as a whole working', async () => {
     const { daemon, events, folder } = setup({ turnDelayMs: 150 });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
 
     // The active branch is idle; only a side branch is working.
@@ -245,8 +245,8 @@ describe('spec/04 § Branching — parallel branches', () => {
     const { daemon, events, folder } = setup({
       generateTitle: async ({ firstUserMessage }) => `Re: ${firstUserMessage.slice(0, 20)}`,
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
 
     await sideAt(daemon, {
@@ -265,8 +265,8 @@ describe('spec/04 § Branching — parallel branches', () => {
 
   it('a side branch has `running: true` on chat.branches while its turn is in flight, cleared once it settles', async () => {
     const { daemon, events, folder } = setup({ turnDelayMs: 100 });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
 
     const sidePromise = sideAt(daemon, {
@@ -291,8 +291,8 @@ describe('spec/04 § Branching — parallel branches', () => {
 
   it('a side thread can branch again off a message inside another side thread, parented to it (not to the active branch)', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
 
     await sideAt(daemon, {
@@ -332,8 +332,8 @@ describe('spec/04 § Branching — parallel branches', () => {
 
   it('nesting a side thread off an unknown branch is refused (branch_not_found), creating nothing', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
 
     events.length = 0;
@@ -355,8 +355,8 @@ describe('spec/04 § Branching — parallel branches', () => {
     const { daemon, folder, metaStore } = setup({
       generateTitle: async () => 'Generated Name',
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
     await sideAt(daemon, { chatId, seq: firstTurn.seq, message: 'hi', localId: 's1' });
     const sideBranchId = metaStore.read(chatId)!.branches![1]!.branchId;
@@ -379,8 +379,8 @@ describe('spec/04 § Branching — parallel branches', () => {
       prompts.push(o.toolsPrompt);
       return realRun(o);
     }) as typeof sdk.run;
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
     await sideAt(daemon, { chatId, seq: firstTurn.seq, message: 'side work', localId: 's1' });
 
@@ -390,8 +390,8 @@ describe('spec/04 § Branching — parallel branches', () => {
 
   it('a side turn that fails permanently is not retried: the error is on its own track and the chat is as it was', async () => {
     const { daemon, sdk, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
     let attempts = 0;
     const realRun = sdk.run.bind(sdk);
@@ -424,8 +424,8 @@ describe('spec/04 § Branching — parallel branches', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       const { daemon, sdk, events, folder } = setup();
-      const chatId = await daemon.spawnChat({ folder });
-      await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+      const chatId = await daemon.spawner.spawn({ folder });
+      await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
       const firstTurn = replies(replay(daemon, chatId))[0]!;
       let attempts = 0;
       const realRun = sdk.run.bind(sdk);
@@ -468,13 +468,13 @@ describe('spec/04 § Branching — parallel branches', () => {
 
   it('a branch stays running across the messages queued behind its turn, and is cleared once', async () => {
     const { daemon, events, folder } = setup({ turnDelayMs: 60 });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
     const sideRun = sideAt(daemon, { chatId, seq: firstTurn.seq, message: 'one', localId: 's1' });
     await sleep(15);
     const sideBranchId = lastBranches(events).branches[1]!.branchId;
-    await daemon.sendInput({ chatId, branchId: sideBranchId, message: 'two', localId: 's2' });
+    await daemon.pump.sendInput({ chatId, branchId: sideBranchId, message: 'two', localId: 's2' });
     await sideRun;
 
     const flags = events
@@ -500,8 +500,8 @@ describe('spec/04 § Send back summary switch', () => {
         return 'A summary';
       },
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
     await sideAt(daemon, { chatId, seq: firstTurn.seq, message: 'look', localId: 's1' });
     const sideBranchId = lastBranches(events).branches[1]!.branchId;
@@ -518,8 +518,8 @@ describe('spec/04 § Send back summary switch', () => {
       },
     });
     daemon.setAutoJobs({ ...DEFAULT_AUTO_JOBS, sendBackSummary: true });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
     await sideAt(daemon, { chatId, seq: firstTurn.seq, message: 'look', localId: 's1' });
     const sideBranchId = lastBranches(events).branches[1]!.branchId;
@@ -531,8 +531,8 @@ describe('spec/04 § Send back summary switch', () => {
 describe('spec/04 § Send back', () => {
   it("a side branch's conclusion posts into its parent as a quiet row, and the parent's NEXT turn receives it", async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
 
     await sideAt(daemon, {
@@ -564,7 +564,7 @@ describe('spec/04 § Send back', () => {
     // context — visibly, as its own chat.note entry ahead of the turn — rather
     // than invisibly (principles.md § no invisible injection).
     events.length = 0;
-    await daemon.sendInput({ chatId, message: 'what happened?', localId: 'main-2' });
+    await daemon.pump.sendInput({ chatId, message: 'what happened?', localId: 'main-2' });
     const persistedUserTurn = events.find(
       (e): e is ChatMessageEvent =>
         e.type === 'chat.message' && e.role === 'user' && e.content === 'what happened?',
@@ -588,8 +588,8 @@ describe('spec/04 § Send back', () => {
 
   it('the root branch has no parent to send back to', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'hello', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'hello', localId: 'l1' });
     const rootBranchId = daemon.branches.event(chatId).branches[0]!.branchId;
 
     const result = await daemon.branches.sendBackToParent(chatId, rootBranchId);
@@ -600,8 +600,8 @@ describe('spec/04 § Send back', () => {
 describe('spec/04 § Branching — edit forks are unchanged', () => {
   it('an edit fork still switches the active branch, exactly as before parallel branches existed', async () => {
     const { daemon, events, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = userMessages(replay(daemon, chatId))[0]!;
     const mainSessionId = metaStore.read(chatId)!.sessionId;
 

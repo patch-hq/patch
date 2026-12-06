@@ -18,7 +18,6 @@ export type StartupHost = ChatPart<
   | 'owed'
   | 'pending'
   | 'turnControl'
-  | 'pumping'
   | 'runs'
   | 'permissionMode'
   | 'snooze'
@@ -27,7 +26,8 @@ export type StartupHost = ChatPart<
   | 'goals'
   | 'hostFacts'
   | 'refusals'
-  | 'readHistory',
+  | 'readHistory'
+  | 'pump',
   'hostId' | 'durableTurns' | 'recordOnly'
 >;
 
@@ -229,7 +229,7 @@ export class Startup {
 
   /** Is this chat holding work the host must keep an eye on? */
   private hasLiveWork(chatId: string): boolean {
-    if (this.host.turnControl.isRunning(chatId) || this.host.pumping.has(chatId)) return true;
+    if (this.host.turnControl.isRunning(chatId) || this.host.pump.pumping.has(chatId)) return true;
     if (this.host.owed.isOwed(chatId)) return true;
     const meta = this.readMetaForOpen(chatId);
     if (!meta) return false;
@@ -429,7 +429,7 @@ export class Startup {
           }),
         );
       },
-      turnUnderway: (chatId) => this.host.pumping.has(chatId) || this.host.runs.has(chatId),
+      turnUnderway: (chatId) => this.host.pump.pumping.has(chatId) || this.host.runs.has(chatId),
       hasOpenTurn: (chatId) => this.host.chatLog.leftOpenTurns(chatId).length > 0,
       turnFinished: (chatId, localId) => this.host.chatLog.turnFinished(chatId, localId),
     };

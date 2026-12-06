@@ -83,8 +83,8 @@ const statesIn = (events: WireEvent[]): ChatStateEvent[] =>
 describe('a limit failure nobody parked', () => {
   it('reports it in patch’s words, not the provider’s', async () => {
     const { daemon, events, folder } = setup({ err: statedLimit });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     const errs = errorsIn(events);
     expect(errs).toHaveLength(1);
     expect(errs[0]?.error.code).toBe('sdk_error');
@@ -100,8 +100,8 @@ describe('a limit failure nobody parked', () => {
     // bug: the bubble is the whole reason the sentence is not needed, and it
     // used to be gated on a resume time that this path never sets.
     const { daemon, events, folder } = setup({ err: statedLimit });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     const last = lastOwed(events);
     expect(last?.resumeAt).toBeUndefined();
     expect(last?.scope).toBe('week');
@@ -114,8 +114,8 @@ describe('a limit failure nobody parked', () => {
 
   it('keeps the provider’s sentence out of what a restart reads back', async () => {
     const { daemon, folder, metaStore, logs } = setup({ err: statedLimit });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     const stored = metaStore.read(chatId)?.lastError;
     expect(stored?.message).not.toMatch(/spend limit/i);
     expect(stored?.message).toMatch(/usage limit reached/i);
@@ -129,8 +129,8 @@ describe('a limit failure nobody parked', () => {
     // Three attempts a minute apart at a window that resets in hours only fail
     // three more times, each one reporting itself everywhere again.
     const { daemon, folder, metaStore, logs, runs } = setup({ err: statedLimit });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(logs.join('\n')).not.toContain('scheduling retry');
     expect(runs.n).toBe(1);
     expect(metaStore.read(chatId)?.pendingTurn?.message).toBe('go');
@@ -139,8 +139,8 @@ describe('a limit failure nobody parked', () => {
 
   it('runs the owed turn when the reader presses Try now', async () => {
     const { daemon, folder, runs } = setup({ err: statedLimit });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(daemon.parks.resumeNow(chatId)).toBe(true);
     for (let i = 0; i < 20 && runs.n < 2; i++) await new Promise((r) => setTimeout(r, 20));
     expect(runs.n).toBe(2);
@@ -149,9 +149,9 @@ describe('a limit failure nobody parked', () => {
 
   it('runs the owed turn on the new model when the model is changed with retry', async () => {
     const { daemon, folder, runs } = setup({ err: statedLimit });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
-    await daemon.setChatModel(chatId, 'openai/gpt-5', { retry: true });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
+    await daemon.settings.setModel(chatId, 'openai/gpt-5', { retry: true });
     for (let i = 0; i < 20 && runs.n < 2; i++) await new Promise((r) => setTimeout(r, 20));
     expect(runs.n).toBe(2);
     expect(daemon.chatState.get(chatId)?.model).toBe('openai/gpt-5');
@@ -162,9 +162,9 @@ describe('a limit failure nobody parked', () => {
     // The limit refused the turn before the provider took it, so the new model
     // is given the message itself — under the entry the chat already shows.
     const { daemon, folder, runs } = setup({ err: statedLimit });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
-    await daemon.setChatModel(chatId, 'openai/gpt-5', { retry: true });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
+    await daemon.settings.setModel(chatId, 'openai/gpt-5', { retry: true });
     for (let i = 0; i < 20 && runs.n < 2; i++) await new Promise((r) => setTimeout(r, 20));
     expect(runs.prompts[1]).toBe('go');
     daemon.shutdown();
@@ -172,8 +172,8 @@ describe('a limit failure nobody parked', () => {
 
   it('re-sends the bare message on Try now, which changes no model', async () => {
     const { daemon, folder, runs } = setup({ err: statedLimit });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     daemon.parks.resumeNow(chatId);
     for (let i = 0; i < 20 && runs.n < 2; i++) await new Promise((r) => setTimeout(r, 20));
     expect(runs.prompts[1]).toBe('go');
@@ -182,9 +182,9 @@ describe('a limit failure nobody parked', () => {
 
   it('does not run the owed turn when the model is changed without retry', async () => {
     const { daemon, folder, runs } = setup({ err: statedLimit });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
-    await daemon.setChatModel(chatId, 'openai/gpt-5');
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
+    await daemon.settings.setModel(chatId, 'openai/gpt-5');
     await new Promise((r) => setTimeout(r, 100));
     expect(runs.n).toBe(1);
     daemon.shutdown();
@@ -202,8 +202,8 @@ describe('a failure patch has no structured account of', () => {
     const { daemon, events, folder } = setup({
       err: () => new Error('Error: socket hang up reading the SDK stream'),
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     const errs = errorsIn(events);
     expect(errs).toHaveLength(1);
     expect(errs[0]?.error.message).toContain('socket hang up');
@@ -215,8 +215,8 @@ describe('a failure patch has no structured account of', () => {
 describe('a limit failure that IS parked', () => {
   it('still emits no error at all — the pause is the report', async () => {
     const { daemon, events, folder } = setup({ err: statedLimit, autoResume: true });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(errorsIn(events)).toHaveLength(0);
     const last = lastOwed(events);
     expect(last?.resumeAt).toBe(RESETS_AT);
@@ -228,8 +228,8 @@ describe('a limit failure that IS parked', () => {
 describe('a limit failure that WAS parked for auto-resume', () => {
   it('shows as errored, not idle, so the badge is a triangle and the notification a failure', async () => {
     const { daemon, events, folder } = setup({ err: statedLimit, autoResume: true });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(lastOwed(events)?.resumeAt).toBe(RESETS_AT);
     expect(statesIn(events).at(-1)?.turnRetrying).not.toBe(true);
     // The host states the turn's end and the provider's words; the server

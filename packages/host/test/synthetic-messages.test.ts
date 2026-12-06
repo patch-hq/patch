@@ -78,7 +78,7 @@ describe('synthetic assistant messages', () => {
         raw: SYNTHETIC_RAW,
       },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'go' });
+    await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
 
     expect(assistantTexts(events)).not.toContain('No response requested.');
@@ -97,7 +97,7 @@ describe('synthetic assistant messages', () => {
         raw: SYNTHETIC_RAW,
       },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'go' });
+    await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
 
     const notices = events.filter(
@@ -119,7 +119,7 @@ describe('synthetic assistant messages', () => {
       { type: 'result', sessionId: 'sess' },
       { type: 'assistant', content: 'here you go', sessionId: 'sess', raw: REAL_RAW },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'go' });
+    await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
 
     expect(assistantTexts(events)).toContain('here you go');
@@ -134,7 +134,7 @@ describe('synthetic assistant messages', () => {
       { type: 'result', sessionId: 'sess' },
       { type: 'assistant', content: 'plain reply', sessionId: 'sess' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'go' });
+    await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
 
     expect(assistantTexts(events)).toContain('plain reply');

@@ -62,7 +62,7 @@ describe('chat.state carries the running patch_watch count', () => {
       { type: 'result', sessionId: 'sess-A' },
       { type: 'assistant', content: 'hello', sessionId: 'sess-A' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'hi' });
+    await daemon.spawner.spawn({ folder, prompt: 'hi' });
     await new Promise((r) => setTimeout(r, 30));
     for (const s of states(events)) expect(s.backgroundTasks).toBe(0);
     expect(states(events).length).toBeGreaterThan(0);
@@ -74,10 +74,10 @@ describe('chat.state carries the running patch_watch count', () => {
       { type: 'result', sessionId: 'sess-A' },
       { type: 'assistant', content: 'kicked it off', sessionId: 'sess-A' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'build it in the background' });
+    await daemon.spawner.spawn({ folder, prompt: 'build it in the background' });
     events.length = 0;
 
-    daemon.startWatch('chat-1', {
+    daemon.watches.start('chat-1', {
       command: 'sleep 5',
       description: 'a slow build',
       timeoutSec: 600,
@@ -85,7 +85,7 @@ describe('chat.state carries the running patch_watch count', () => {
     const after = states(events).at(-1);
     expect(after?.backgroundTasks).toBe(1);
 
-    daemon.stopWatch('chat-1', daemon.listWatch('chat-1')[0]!.taskId);
+    daemon.watches.stop('chat-1', daemon.watches.list('chat-1')[0]!.taskId);
   });
 
   it('drops back to 0 the moment stopWatch actually kills something, without waiting for the poll', async () => {
@@ -94,16 +94,18 @@ describe('chat.state carries the running patch_watch count', () => {
       { type: 'result', sessionId: 'sess-A' },
       { type: 'assistant', content: 'kicked it off', sessionId: 'sess-A' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'build it in the background' });
-    const rec = daemon.startWatch('chat-1', {
+    await daemon.spawner.spawn({ folder, prompt: 'build it in the background' });
+    const rec = daemon.watches.start('chat-1', {
       command: 'sleep 5',
       description: 'a slow build',
       timeoutSec: 600,
     });
-    expect(daemon.listWatch('chat-1').find((r) => r.taskId === rec.taskId)?.status).toBe('running');
+    expect(daemon.watches.list('chat-1').find((r) => r.taskId === rec.taskId)?.status).toBe(
+      'running',
+    );
 
     events.length = 0;
-    const stopped = daemon.stopWatch('chat-1', rec.taskId);
+    const stopped = daemon.watches.stop('chat-1', rec.taskId);
     expect(stopped).toBe(true);
     expect(states(events).at(-1)?.backgroundTasks).toBe(0);
   });
@@ -114,14 +116,14 @@ describe('chat.state carries the running patch_watch count', () => {
       { type: 'result', sessionId: 'sess-A' },
       { type: 'assistant', content: 'kicked it off', sessionId: 'sess-A' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'build it in the background' });
-    const rec = daemon.startWatch('chat-1', {
+    await daemon.spawner.spawn({ folder, prompt: 'build it in the background' });
+    const rec = daemon.watches.start('chat-1', {
       command: 'sleep 5',
       description: 'a slow build',
       timeoutSec: 600,
     });
-    daemon.stopWatch('chat-1', rec.taskId);
-    expect(daemon.stopWatch('chat-1', rec.taskId)).toBe(false);
+    daemon.watches.stop('chat-1', rec.taskId);
+    expect(daemon.watches.stop('chat-1', rec.taskId)).toBe(false);
   });
 
   it('counts each chat independently', async () => {
@@ -130,23 +132,23 @@ describe('chat.state carries the running patch_watch count', () => {
       { type: 'result', sessionId: 'sess-A' },
       { type: 'assistant', content: 'kicked it off', sessionId: 'sess-A' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'build A' });
+    await daemon.spawner.spawn({ folder, prompt: 'build A' });
     sdk.enqueue([
       { type: 'result', sessionId: 'sess-B' },
       { type: 'assistant', content: 'kicked it off', sessionId: 'sess-B' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'build B' });
+    await daemon.spawner.spawn({ folder, prompt: 'build B' });
 
-    daemon.startWatch('chat-1', { command: 'sleep 5', description: 'a', timeoutSec: 600 });
-    daemon.startWatch('chat-2', { command: 'sleep 5', description: 'b1', timeoutSec: 600 });
-    daemon.startWatch('chat-2', { command: 'sleep 5', description: 'b2', timeoutSec: 600 });
+    daemon.watches.start('chat-1', { command: 'sleep 5', description: 'a', timeoutSec: 600 });
+    daemon.watches.start('chat-2', { command: 'sleep 5', description: 'b1', timeoutSec: 600 });
+    daemon.watches.start('chat-2', { command: 'sleep 5', description: 'b2', timeoutSec: 600 });
 
     const chat1State = [...states(events)].reverse().find((s) => s.chatId === 'chat-1');
     const chat2State = [...states(events)].reverse().find((s) => s.chatId === 'chat-2');
     expect(chat1State?.backgroundTasks).toBe(1);
     expect(chat2State?.backgroundTasks).toBe(2);
 
-    for (const rec of daemon.listWatch('chat-1')) daemon.stopWatch('chat-1', rec.taskId);
-    for (const rec of daemon.listWatch('chat-2')) daemon.stopWatch('chat-2', rec.taskId);
+    for (const rec of daemon.watches.list('chat-1')) daemon.watches.stop('chat-1', rec.taskId);
+    for (const rec of daemon.watches.list('chat-2')) daemon.watches.stop('chat-2', rec.taskId);
   });
 });

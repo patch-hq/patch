@@ -1,14 +1,7 @@
 import type { ChatPart } from './context.js';
 
 export type PendingWorkHost = ChatPart<
-  | 'watch'
-  | 'wake'
-  | 'delegates'
-  | 'owed'
-  | 'turnControl'
-  | 'aggregateActivity'
-  | 'pumping'
-  | 'goals'
+  'watch' | 'wake' | 'delegates' | 'owed' | 'turnControl' | 'stateEvent' | 'goals' | 'pump'
 >;
 
 /** Every question about what a chat is still waiting on is answered here. */
@@ -41,7 +34,7 @@ export class PendingWork {
   /** A turn is running, owed, cut off and waiting for Continue, or in a retry. */
   turnPending(chatId: string): boolean {
     return (
-      this.host.aggregateActivity(chatId) === 'running' ||
+      this.host.stateEvent.aggregateActivity(chatId) === 'running' ||
       this.host.turnControl.isRunning(chatId) ||
       this.host.owed.isOwed(chatId) ||
       this.host.owed.isInterrupted(chatId) ||
@@ -62,8 +55,8 @@ export class PendingWork {
   isStranded(chatId: string): boolean {
     return (
       this.hasGoal(chatId) &&
-      this.host.aggregateActivity(chatId) === 'idle' &&
-      !this.host.pumping.has(chatId) &&
+      this.host.stateEvent.aggregateActivity(chatId) === 'idle' &&
+      !this.host.pump.pumping.has(chatId) &&
       !this.turnPending(chatId) &&
       !this.host.goals.workArmed(chatId) &&
       !this.hasScheduledWork(chatId) &&

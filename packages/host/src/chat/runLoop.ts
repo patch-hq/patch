@@ -22,10 +22,10 @@ export type RunLoopHost = ChatPart<
   | 'envelopes'
   | 'forgetRun'
   | 'closeTurnInHistory'
-  | 'persistPendingTurn'
   | 'finalisePartialReply'
   | 'stampTurnSummary'
-  | 'maybeGenerateTitle',
+  | 'titles'
+  | 'pump',
   'durableTurns' | 'limitStallGraceMs' | 'checkAgentResponseHooks'
 >;
 
@@ -88,7 +88,7 @@ export async function runLoop(
     const end = host.turnControl.settle(chatId, run.naturalEnd, run.track);
     host.closeTurnInHistory(run, end);
     if (policy.durable) {
-      host.persistPendingTurn(chatId);
+      host.pump.persistPendingTurn(chatId);
       if (host.opts.durableTurns) removeFinishedTurn(host.opts.durableTurns, chatId, run.localId);
     }
     // A refusal has parked the chat again by now, and the resume line holds on that.
@@ -131,7 +131,7 @@ function settleChat(host: RunLoopHost, run: TurnRun): boolean {
   host.chatState.setActivity(chatId, 'idle');
   if (policy.broadcast) host.emitState(chatId);
   // A first title that failed every attempt cleared its guard; the settled turn is the next chance.
-  host.maybeGenerateTitle(chatId, run.prompt);
+  host.titles.generate(chatId, run.prompt);
   // Only once settled idle: the next todo, the response hooks and the goal check each start more work.
   host.todos.advance(chatId);
   if (host.opts.checkAgentResponseHooks === true) host.agentHooks.check(chatId);

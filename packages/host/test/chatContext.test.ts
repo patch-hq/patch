@@ -24,10 +24,10 @@ describe('the Daemon as the chat modules’ context', () => {
       emit: () => undefined,
       logger: pino({ level: 'silent' }),
     });
-    const chatId = await daemon.spawnChat({
+    const chatId = await daemon.spawner.spawn({
       folder: realpathSync(mkdtempSync(join(tmpdir(), 'patch-ctx-f-'))),
     });
-    await daemon.sendInput({ chatId, message: 'hi', localId: 'l1' });
+    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'l1' });
     expect(daemon.chatState.require(chatId).activity).toBe('idle');
     daemon.shutdown();
   });

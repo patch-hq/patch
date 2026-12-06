@@ -26,13 +26,7 @@ interface SendBack {
 }
 
 export type BranchGraphHost = ChatPart<
-  | 'chatLog'
-  | 'turnControl'
-  | 'sideTurns'
-  | 'autoJobs'
-  | 'harnessOf'
-  | 'refuseUnlessCapable'
-  | 'sendInput',
+  'chatLog' | 'turnControl' | 'sideTurns' | 'autoJobs' | 'refusals' | 'pump',
   'generateTitle' | 'summarizeBranchSendBack'
 >;
 
@@ -130,7 +124,7 @@ export class BranchGraph {
     resumable: string | undefined,
     forked: boolean,
   ): { promptId: string; newSessionId?: string; ref: NativeRef } | undefined {
-    const harness = this.host.harnessOf(chatId);
+    const harness = this.host.chatState.harnessOf(chatId);
     if (!providerDescriptor(harness).branching.userTurnIds) return undefined;
     const promptId = randomUUID();
     const newSessionId = forked || resumable === undefined ? randomUUID() : undefined;
@@ -158,7 +152,7 @@ export class BranchGraph {
   }): Promise<void> {
     const { chatId } = req;
     this.host.chatState.require(chatId);
-    if (this.host.refuseUnlessCapable(chatId, 'editAtMessage')) return;
+    if (this.host.refusals.refuseUnlessCapable(chatId, 'editAtMessage')) return;
     if (req.message.trim().length === 0 && (req.attachments ?? []).length === 0) {
       return this.refuse(
         chatId,
@@ -190,7 +184,7 @@ export class BranchGraph {
     );
     this.host.events.forgetBranch(chatId);
     this.emit(chatId);
-    await this.host.sendInput({
+    await this.host.pump.sendInput({
       chatId,
       message: req.message,
       localId: req.localId,
@@ -217,7 +211,7 @@ export class BranchGraph {
   }): Promise<void> {
     const { chatId } = req;
     this.host.chatState.require(chatId);
-    if (this.host.refuseUnlessCapable(chatId, 'branchAtTurn')) return;
+    if (this.host.refusals.refuseUnlessCapable(chatId, 'branchAtTurn')) return;
     const graph = this.graph(chatId);
     const fromBranchId = req.branchId ?? graph.activeBranchId;
     if (!graph.branches.some((b) => b.branchId === fromBranchId)) {

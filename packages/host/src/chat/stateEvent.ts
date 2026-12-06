@@ -12,7 +12,6 @@ import type { WakeRecord } from '../wake.js';
 
 export type StateEventHost = ChatPart<
   | 'chatLog'
-  | 'aggregateActivity'
   | 'accounts'
   | 'turnControl'
   | 'owed'
@@ -21,7 +20,7 @@ export type StateEventHost = ChatPart<
   | 'permissionMode'
   | 'delegates'
   | 'specialThread'
-  | 'waitingForWakeSince',
+  | 'pump',
   'hostId' | 'accountLabel'
 >;
 
@@ -53,6 +52,37 @@ export class StateEventBuilder {
 
   constructor(private readonly host: StateEventHost) {}
 
+  /**
+   * Status in the sidebar as a WHOLE (spec/04 § Branching — "working if any
+   * branch is working, needs-you if any branch needs you"). The active
+   * branch's own activity is the floor — unchanged from before branches could
+   * run in parallel — raised by any OTHER branch currently running or
+   * awaiting permission. `errored` never raises past what the active branch
+   * itself reports: a side branch failing silently is not something the
+   * sidebar escalates on its own.
+   */
+  aggregateActivity(chatId: string): ChatActivity {
+    const state = this.host.chatState.get(chatId);
+    if (!state) return 'idle';
+    // `awaiting-permission` outranks `running`: it is the more specific,
+    // more actionable state (the single-branch model never shows both at
+    // once for the same turn — a question always wins), so a side branch
+    // blocked on one must not be masked by another branch merely running.
+    const rank: Record<ChatActivity, number> = {
+      'awaiting-permission': 3,
+      running: 2,
+      errored: 1,
+      idle: 0,
+    };
+    let best = state.activity;
+    if (this.host.turnControl.sideTurnRunning(chatId) && rank.running > rank[best])
+      best = 'running';
+    // Whatever the turn is parked on (an approval, a question, a hand-off) is the
+    // same "waiting on you" to the sidebar and the notifier alike.
+    if (this.host.turnControl.blockers(chatId).length > 0) best = 'awaiting-permission';
+    return best;
+  }
+
   isRunning(chatId: string): boolean {
     return this.host.chatState.get(chatId)?.activity === 'running';
   }
@@ -64,7 +94,7 @@ export class StateEventBuilder {
 
   /** Note the running edge a state emit is about to show. */
   observe(chatId: string): void {
-    if (this.host.aggregateActivity(chatId) === 'running') {
+    if (this.aggregateActivity(chatId) === 'running') {
       if (!this.runningSince.has(chatId)) this.runningSince.set(chatId, this.host.now());
     } else {
       this.runningSince.delete(chatId);
@@ -170,7 +200,7 @@ export class StateEventBuilder {
     const agents = this.host.delegates.running(chatId).length;
     return {
       pendingWake: toPendingWake(this.host.wake.peek(chatId)),
-      waitingForWakeSince: this.host.waitingForWakeSince.get(chatId) ?? null,
+      waitingForWakeSince: this.host.pump.waitingForWakeSince.get(chatId) ?? null,
       backgroundTasks: this.host.watch.count(chatId) + agents,
       runningAgents: agents,
     };

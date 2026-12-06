@@ -62,7 +62,7 @@ describe('chat.state.context', () => {
   it('is null on a chat that has not been measured', async () => {
     const { daemon, sdk, events, folder } = setup();
     sdk.enqueue([{ type: 'result', sessionId: 'sess-A' }]);
-    await daemon.spawnChat({ folder, prompt: 'hi' });
+    await daemon.spawner.spawn({ folder, prompt: 'hi' });
     await new Promise((r) => setTimeout(r, 30));
     expect(states(events).length).toBeGreaterThan(0);
     for (const s of states(events)) expect(s.context).toBeNull();
@@ -75,7 +75,7 @@ describe('chat.state.context', () => {
       { type: 'assistant', content: 'more', sessionId: 'sess-A', raw: assistantRaw(52_000) },
       { type: 'result', sessionId: 'sess-A', raw: resultRaw },
     ]);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'hi' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
     await new Promise((r) => setTimeout(r, 30));
 
     const readings = states(events)

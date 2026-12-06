@@ -6087,7 +6087,7 @@ export type ChatReminderRequestEvent = z.infer<typeof ChatReminderRequestEvent>;
  * surface instead of from the model — unlike `/goal`/`/remind`, which are pure
  * user-owned banner state with no agent-tool equivalent, a loop needs to land
  * on the real `WakeScheduler` record, so this carries through to
- * `daemon.scheduleWake`/`cancelWake` exactly like the MCP path.
+ * `daemon.wakes.schedule`/`cancel` exactly like the MCP path.
  * `loop: null` cancels the chat's pending wake (loop or plain one-shot — same
  * one-record-per-chat slot, `02-host.md` § Self-wake); otherwise `every` is
  * the recurring interval in duration-string form (`"10m"`, `"1h30m"`, seconds

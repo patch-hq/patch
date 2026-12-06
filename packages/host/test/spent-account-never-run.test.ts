@@ -133,8 +133,8 @@ describe('a turn with nowhere to run does not start', () => {
       reason: spentRefusal('B', 'limit', resetsAt),
       limit: { accountId: 'b', resetsAt },
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(calls.n).toBe(0);
     // The limit is blamed on the account it waits on.
     expect(asked).toEqual(['b']);
@@ -150,8 +150,8 @@ describe('a turn with nowhere to run does not start', () => {
       reason: spentRefusal('A', 'out', undefined),
       limit: { accountId: 'a', kind: 'out' },
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(calls.n).toBe(0);
     expect(daemon.chatState.get(chatId)?.activity).not.toBe('running');
     expect(lastOwed(events, chatId)?.resumeAt).toBeUndefined();

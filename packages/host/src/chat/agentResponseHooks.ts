@@ -8,7 +8,7 @@ import type { ChatPart } from './context.js';
 const BLOCK_LOOP_LIMIT = 3;
 const BLOCK_PREFIX = '[hook: blocked]';
 
-export type AgentResponseHooksHost = ChatPart<'lifecycle' | 'sendInput', 'hostId'>;
+export type AgentResponseHooksHost = ChatPart<'lifecycle' | 'pump', 'hostId'>;
 
 /**
  * Hooks on the agent's response (spec/20-hooks.md): at every settle the server is asked which hooks
@@ -116,7 +116,7 @@ export class AgentResponseHooks {
 
     state.consecutiveHookBlocks += 1;
     state.turnWasHookResubmit = true;
-    void this.host
+    void this.host.pump
       .sendInput({
         chatId: event.chatId,
         message: buildBlockMessage(blocking),

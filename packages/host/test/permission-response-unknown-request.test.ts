@@ -71,7 +71,7 @@ describe('a permission response for a request the host no longer holds', () => {
 
   it('re-sends the ORIGINAL outcome for a redelivered answer, never flipping it to deny', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
     const req = events.find((e) => e.type === 'chat.permission_request') as unknown as {
       requestId: string;
@@ -95,7 +95,7 @@ describe('a permission response for a request the host no longer holds', () => {
   it('logs each answer in arrival order, so an approve landing after a sweep is traceable', async () => {
     const lines: Array<Record<string, unknown>> = [];
     const { daemon, events, folder } = setup(lines);
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
     const req = events.find((e) => e.type === 'chat.permission_request') as unknown as {
       requestId: string;

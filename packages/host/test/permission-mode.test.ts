@@ -54,7 +54,7 @@ function setup(
 describe('permission mode: a chat is stamped at creation and keeps it', () => {
   it('a chat created on a host with no default is stamped auto', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     expect(daemon.permissionMode.of(chatId)).toBe('auto');
   });
 
@@ -65,16 +65,16 @@ describe('permission mode: a chat is stamped at creation and keeps it', () => {
 
   it('a chat takes the host default in force when it is created', async () => {
     const { daemon, folder } = setup({ permissionModeDefault: 'plan' });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     expect(daemon.permissionMode.of(chatId)).toBe('plan');
   });
 
   it('a provider with its own default is stamped with it; others keep the host default', async () => {
     const { daemon, folder } = setup({ permissionModeDefault: 'auto' });
     daemon.permissionMode.setProviderDefaults({ codex: 'bypassPermissions' });
-    const codex = await daemon.spawnChat({ folder, model: 'openai/gpt-5' });
+    const codex = await daemon.spawner.spawn({ folder, model: 'openai/gpt-5' });
     expect(daemon.permissionMode.of(codex)).toBe('bypassPermissions');
-    const claude = await daemon.spawnChat({ folder });
+    const claude = await daemon.spawner.spawn({ folder });
     expect(daemon.permissionMode.of(claude)).toBe('auto');
   });
 
@@ -85,20 +85,20 @@ describe('permission mode: a chat is stamped at creation and keeps it', () => {
 
   it('a spawn naming a mode is stamped with that, not the host default', async () => {
     const { daemon, folder } = setup({ permissionModeDefault: 'plan' });
-    const chatId = await daemon.spawnChat({ folder, permissionMode: 'bypassPermissions' });
+    const chatId = await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
     expect(daemon.permissionMode.of(chatId)).toBe('bypassPermissions');
   });
 
   it('setting the chat replaces its mode', async () => {
     const { daemon, folder } = setup({ permissionModeDefault: 'plan' });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.permissionMode.set(chatId, 'bypassPermissions');
     expect(daemon.permissionMode.of(chatId)).toBe('bypassPermissions');
   });
 
   it('changing the host default LATER leaves an existing chat where it was', async () => {
     const { daemon, folder, metaStore } = setup({ permissionModeDefault: 'auto' });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     expect(daemon.permissionMode.of(chatId)).toBe('auto');
 
     daemon.permissionMode.setDefault('bypassPermissions');
@@ -107,13 +107,13 @@ describe('permission mode: a chat is stamped at creation and keeps it', () => {
     expect(daemon.permissionMode.of(chatId)).toBe('auto');
     expect(metaStore.read(chatId)?.permissionMode).toBe('auto');
     // ...and the NEXT chat takes the new default.
-    const later = await daemon.spawnChat({ folder });
+    const later = await daemon.spawner.spawn({ folder });
     expect(daemon.permissionMode.of(later)).toBe('bypassPermissions');
   });
 
   it('changing the host default does not disturb a chat that set its own mode', async () => {
     const { daemon, folder } = setup({ permissionModeDefault: 'auto' });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.permissionMode.set(chatId, 'plan');
     daemon.permissionMode.setDefault('bypassPermissions');
     expect(daemon.permissionMode.of(chatId)).toBe('plan');
@@ -126,27 +126,27 @@ describe('permission mode: a chat is stamped at creation and keeps it', () => {
 
   it('auto reaches the SDK as the permissionMode for a turn', async () => {
     const { daemon, sdk, folder } = setup();
-    await daemon.spawnChat({ folder, prompt: 'go' });
+    await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.permissionMode).toBe('auto');
   });
 
   it("a chat's own mode reaches the SDK for the next turn", async () => {
     const { daemon, sdk, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
     daemon.permissionMode.set(chatId, 'plan');
-    await daemon.sendInput({ chatId, message: 'again', localId: 'L1' });
+    await daemon.pump.sendInput({ chatId, message: 'again', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.permissionMode).toBe('plan');
   });
 
   it('a host default raised after the chat started does NOT reach the SDK', async () => {
     const { daemon, sdk, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
     daemon.permissionMode.setDefault('bypassPermissions');
-    await daemon.sendInput({ chatId, message: 'again', localId: 'L1' });
+    await daemon.pump.sendInput({ chatId, message: 'again', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.permissionMode).toBe('auto');
   });
@@ -155,20 +155,20 @@ describe('permission mode: a chat is stamped at creation and keeps it', () => {
 describe("permission mode: a chat's mode survives a host restart", () => {
   it('spawnChat writes the stamped mode to the chat meta', async () => {
     const { daemon, folder, metaStore } = setup({ permissionModeDefault: 'acceptEdits' });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     expect(metaStore.read(chatId)?.permissionMode).toBe('acceptEdits');
   });
 
   it('setChatPermissionMode writes the new mode to the chat meta', async () => {
     const { daemon, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.permissionMode.set(chatId, 'bypassPermissions');
     expect(metaStore.read(chatId)?.permissionMode).toBe('bypassPermissions');
   });
 
   it('a restarted host still reports the persisted mode', async () => {
     const { daemon, folder, metaStore, home } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.permissionMode.set(chatId, 'bypassPermissions');
 
     // A second host over the SAME patch home is a restart.
@@ -185,13 +185,13 @@ describe("permission mode: a chat's mode survives a host restart", () => {
     restarted.startup.hydrate();
 
     expect(restarted.permissionMode.of(chatId)).toBe('bypassPermissions');
-    expect(restarted.permissionOverrideCount()).toBe(1);
+    expect(restarted.settings.permissionOverrideCount()).toBe(1);
     expect(metaStore.read(chatId)?.permissionMode).toBe('bypassPermissions');
   });
 
   it('a restart under a NEW host default leaves the persisted mode alone', async () => {
     const { daemon, folder, metaStore, home } = setup({ permissionModeDefault: 'auto' });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     const restarted = new Daemon({
       hostId: 'd1',
@@ -215,7 +215,7 @@ describe("permission mode: a chat's mode survives a host restart", () => {
     // adopt the default in force the first time a host loads them, and that
     // adoption is WRITTEN — a later change to the host default leaves them be.
     const { daemon, folder, metaStore, home } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     metaStore.update(chatId, (m) => {
       const next = { ...m };
       delete next.permissionMode;
@@ -290,8 +290,8 @@ describe('permission mode: degraded to fit the model, out loud', () => {
 
   it('runs `auto` on a model that cannot, as `default`, and says which', async () => {
     const { daemon, folder, events } = setup({ permissionModeDefault: 'auto' });
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-haiku-4-5-20251001' });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-haiku-4-5-20251001' });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     const notice = systemMessages(events).find((c) => c.includes('Permission mode'));
     expect(notice).toBeDefined();
     expect(notice).toContain("'auto'");
@@ -301,17 +301,17 @@ describe('permission mode: degraded to fit the model, out loud', () => {
 
   it('says it ONCE, not on every turn of a long chat', async () => {
     const { daemon, folder, events } = setup({ permissionModeDefault: 'auto' });
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-haiku-4-5-20251001' });
-    await daemon.sendInput({ chatId, message: 'one' });
-    await daemon.sendInput({ chatId, message: 'two' });
-    await daemon.sendInput({ chatId, message: 'three' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-haiku-4-5-20251001' });
+    await daemon.pump.sendInput({ chatId, message: 'one' });
+    await daemon.pump.sendInput({ chatId, message: 'two' });
+    await daemon.pump.sendInput({ chatId, message: 'three' });
     expect(systemMessages(events).filter((c) => c.includes('Permission mode'))).toHaveLength(1);
   });
 
   it('says nothing when the model can honour the mode', async () => {
     const { daemon, folder, events } = setup({ permissionModeDefault: 'auto' });
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-opus-5' });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-opus-5' });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(systemMessages(events).filter((c) => c.includes('Permission mode'))).toHaveLength(0);
   });
 
@@ -319,8 +319,8 @@ describe('permission mode: degraded to fit the model, out loud', () => {
     // What the user chose is still what the chat says it is, so moving it to a
     // capable model starts honouring `auto` without them setting it again.
     const { daemon, folder } = setup({ permissionModeDefault: 'auto' });
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-haiku-4-5-20251001' });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-haiku-4-5-20251001' });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(daemon.permissionMode.of(chatId)).toBe('auto');
   });
 
@@ -329,8 +329,8 @@ describe('permission mode: degraded to fit the model, out loud', () => {
       permissionModeDefault: 'auto',
       token: 'sk-ant-api03-test',
     });
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-opus-5' });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-opus-5' });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(sdk.lastOptions()?.permissionMode).toBe('default');
     const notice = systemMessages(events).find((c) => c.includes('API-key'));
     expect(notice).toBeDefined();

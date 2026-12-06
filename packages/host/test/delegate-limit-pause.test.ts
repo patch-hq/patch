@@ -60,7 +60,7 @@ describe.each([true, false])(
         discoverMcpServers: () => [],
       });
       daemon.parks.setLimitBehaviour(autoResume ? 'other_account' : 'switch_provider');
-      const parentChatId = await daemon.spawnChat({ folder });
+      const parentChatId = await daemon.spawner.spawn({ folder });
       const { id } = await daemon.delegates.create({ parentChatId, prompt: 'work' });
 
       const fromAgent = () =>

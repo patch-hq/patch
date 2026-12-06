@@ -47,7 +47,7 @@ function setup() {
 describe('UDS internal endpoints — patch_send_to', () => {
   it('queues input + emits patch.send_to wire event when callerChatId given', async () => {
     const { daemon, jobs, folder, upstream } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({
       localKey: LOCAL_KEY,
       daemon,
@@ -81,7 +81,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
       emit: (e) => events.push(e),
       logger: silent,
     });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({
       localKey: LOCAL_KEY,
       daemon,
@@ -125,8 +125,8 @@ describe('UDS internal endpoints — patch_send_to', () => {
 
   it('tags the delivered turn with the sending chat, so the recipient knows who to answer', async () => {
     const { daemon, jobs, folder, events } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    const callerChatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
+    const callerChatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setName(callerChatId, 'Release notes');
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
@@ -177,7 +177,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
 
   it('refuses to send to an archived target until the sender confirms', async () => {
     const { daemon, jobs, folder, upstream } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setArchived(chatId, true);
     const app = await buildControl({
       localKey: LOCAL_KEY,
@@ -202,7 +202,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
 
   it('un-archives an archived target and tells the sender it was archived', async () => {
     const { daemon, jobs, folder, upstream } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setArchived(chatId, true);
     const app = await buildControl({
       localKey: LOCAL_KEY,
@@ -262,7 +262,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
   it('two send_to with same localId only deliver once (group 10 BLOCKER B2)', async () => {
     const { daemon, jobs, folder, sdk } = setup();
     sdk.enqueue([{ type: 'assistant', content: 'ack', sessionId: 'S1' }]);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await new Promise((r) => setTimeout(r, 20));
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
@@ -290,7 +290,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
 
   it('rate-limits the 61st call from the same caller', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     let t = 0;
     const limiter = new RateLimiter({ windowMs: 60_000, max: 60, now: () => t });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter });
@@ -349,7 +349,7 @@ describe('UDS internal endpoints — patch_spawn', () => {
 describe('agents cannot start agents', () => {
   it('refuses patch_spawn and patch_delegate from a subagent, allows them from an ordinary chat', async () => {
     const { daemon, jobs, folder } = setup();
-    const parent = await daemon.spawnChat({ folder, prompt: 'hi' });
+    const parent = await daemon.spawner.spawn({ folder, prompt: 'hi' });
     const { id: sub } = await daemon.delegates.create({ parentChatId: parent, prompt: 'work' });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
@@ -397,7 +397,7 @@ describe('patch_spawn records the chat that launched the new one', () => {
       expect(daemon.chatState.get(chatId)?.spawnedByChatId).toBe('caller-chat');
 
       // A chat nobody spawned carries no parent.
-      const plain = await daemon.spawnChat({ folder });
+      const plain = await daemon.spawner.spawn({ folder });
       const plainSpawned = events.find((e) => e.type === 'chat.spawned' && e.chatId === plain);
       expect(plainSpawned).not.toHaveProperty('parentChatId');
     } finally {
@@ -409,7 +409,7 @@ describe('patch_spawn records the chat that launched the new one', () => {
 describe('UDS internal endpoints — patch_stop', () => {
   it('stops a known chat; 404 on unknown', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
       const ok = await app.inject({

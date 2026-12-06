@@ -50,8 +50,8 @@ describe('Snooze until complete across an account failover', () => {
       generateChatId: () => `chat-${++id}`,
       nextAccountAfterExhausted: () => 'b',
     });
-    const chat = await daemon.spawnChat({ folder });
-    void daemon.sendInput({ chatId: chat, message: 'go', localId: 'L1', origin: 'user' });
+    const chat = await daemon.spawner.spawn({ folder });
+    void daemon.pump.sendInput({ chatId: chat, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(20);
     await daemon.snooze.set(chat, SNOOZE_UNTIL_COMPLETE);
 

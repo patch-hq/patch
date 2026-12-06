@@ -45,9 +45,9 @@ describe('flushHistory writes only the chats that moved', () => {
       });
     const first = make();
     const ids: string[] = [];
-    for (let i = 0; i < 40; i += 1) ids.push(await first.spawnChat({ folder }));
+    for (let i = 0; i < 40; i += 1) ids.push(await first.spawner.spawn({ folder }));
     // Only chats with live work load at start; a pending wake keeps all 40 loaded.
-    for (const id of ids) first.scheduleWake(id, { in: '2h', message: 'later' });
+    for (const id of ids) first.wakes.schedule(id, { in: '2h', message: 'later' });
     first.shutdown();
 
     // A fresh host loads all 40 from disk and then goes down without touching any.

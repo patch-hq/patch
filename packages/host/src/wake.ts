@@ -34,6 +34,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
+import { parseDelayMs } from '@patch/wire';
 import { z } from 'zod';
 import { prefixKeepingCommandFirst } from './leadCommand.js';
 
@@ -409,3 +410,79 @@ export class WakeScheduler {
 }
 
 export { parseDelayMs } from '@patch/wire';
+
+/** What an agent asks of `patch_wake_me` / `patch_loop`. */
+export interface WakeRequest {
+  in?: string | number;
+  at?: string;
+  every?: string | number;
+  message: string;
+  notAfter?: string;
+}
+
+/**
+ * The wake a request asks for, or the loop already armed when the request only repeats it. `every`
+ * makes a LOOP (spec/02 § Self-wake): the host re-arms `fireAt = now + every` on each fire. It may be
+ * given alone (first fire one interval out) or with `in`/`at` (an explicit first fire, then that
+ * cadence). A `notAfter` past the fire time drops the fire.
+ */
+export function planWake(
+  chatId: string,
+  req: WakeRequest,
+  now: number,
+  prior: WakeRecord | undefined,
+): { rec: WakeRecord } | { unchanged: WakeRecord } {
+  const message = req.message.trim();
+  if (!message) throw new Error('scheduleWake: message is required');
+  const hasIn = req.in !== undefined && req.in !== '';
+  const hasAt = req.at !== undefined && req.at !== '';
+  const hasEvery = req.every !== undefined && req.every !== '';
+  if ((hasIn && hasAt) || (!hasIn && !hasAt && !hasEvery)) {
+    throw new Error("scheduleWake: provide exactly one of 'in' or 'at'");
+  }
+  const every = hasEvery ? parseDelayMs(req.every!) : undefined;
+  // A loop needs an interval. Zero (or a fraction that rounds to it) is not one: its record fails its
+  // own schema when the timer reads it back, and the loop is dropped without ever firing.
+  if (every !== undefined && every <= 0) {
+    throw new Error(`scheduleWake: 'every' must be longer than zero, got ${String(req.every)}`);
+  }
+  let fireAt: number;
+  if (hasIn) {
+    fireAt = now + parseDelayMs(req.in!);
+  } else if (hasAt) {
+    fireAt = Date.parse(req.at!);
+    if (Number.isNaN(fireAt)) throw new Error(`scheduleWake: invalid 'at' timestamp: ${req.at}`);
+  } else {
+    fireAt = now + every!;
+  }
+  let notAfter: number | undefined;
+  if (req.notAfter !== undefined && req.notAfter !== '') {
+    notAfter = Date.parse(req.notAfter);
+    if (Number.isNaN(notAfter)) {
+      throw new Error(`scheduleWake: invalid 'notAfter': ${req.notAfter}`);
+    }
+  }
+  // Re-arming the identical loop (same message, cadence, cutoff; no explicit first fire) must not push
+  // the next fire forward — an agent that re-arms to "confirm" would otherwise starve it for ever.
+  if (
+    prior &&
+    every !== undefined &&
+    !hasIn &&
+    !hasAt &&
+    prior.every === every &&
+    prior.message === message &&
+    prior.notAfter === notAfter
+  ) {
+    return { unchanged: prior };
+  }
+  return {
+    rec: {
+      chatId,
+      message,
+      fireAt,
+      createdAt: now,
+      ...(notAfter !== undefined ? { notAfter } : {}),
+      ...(every !== undefined ? { every } : {}),
+    },
+  };
+}

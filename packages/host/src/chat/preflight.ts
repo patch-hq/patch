@@ -15,6 +15,7 @@ import { harnessOfModel, harnessOfSessionId, harnessTraitsForModel } from '../ha
 import { persistedUserContent } from '../history.js';
 import type { OAuthCheckResult } from '../hostOptions.js';
 import { extractNotes, noteBlock } from '../notes.js';
+import { chatDirOf } from '../meta.js';
 import type { ChatContext, ChatPart } from './context.js';
 import { makePreviewSnippet } from './prompt.js';
 import type { TurnRun } from './turnRun.js';
@@ -35,17 +36,15 @@ export type PreflightHost = ChatPart<
   | 'startup'
   | 'turnControl'
   | 'turnOrigins'
-  | 'runningTurn'
   | 'resolveOAuth'
   | 'sessionProbe'
-  | 'chatDirFor'
-  | 'holdUntilFullyAwake'
-  | 'sayAccountSwitch'
-  | 'maybeGenerateTitle'
-  | 'persistPendingTurn'
+  | 'titles'
   | 'chatEvents'
-  | 'abandonTurnOnHistoryFailure',
+  | 'abandonTurnOnHistoryFailure'
+  | 'pump',
   | 'hostId'
+  | 'accountSpent'
+  | 'accountLabel'
   | 'durableTurns'
   | 'sdkBackendKind'
   | 'sleepWatch'
@@ -119,7 +118,7 @@ export class Preflight {
     }
 
     if (policy.settlesChat && host.opts.sleepWatch?.isFullyAwake() === false) {
-      await host.holdUntilFullyAwake(chatId, host.opts.sleepWatch, run.abort.signal);
+      await host.pump.holdUntilFullyAwake(chatId, host.opts.sleepWatch, run.abort.signal);
     }
 
     // OAuth gate (spec/10-auth.md): none is a refusal, never an API-key fallback, and the chat stays idle, not errored.
@@ -155,7 +154,7 @@ export class Preflight {
         oauth.accountId !== undefined &&
         previous !== oauth.accountId
       ) {
-        host.sayAccountSwitch(chatId, state.model, previous, oauth.accountId);
+        this.sayAccountSwitch(chatId, state.model, previous, oauth.accountId);
       }
     }
     if (run.abort.signal.aborted) {
@@ -206,7 +205,7 @@ export class Preflight {
       }
     }
 
-    host.maybeGenerateTitle(chatId, run.prompt);
+    host.titles.generate(chatId, run.prompt);
   }
 
   /** The Manager's session carries a bounded window; past it a fresh one starts, with the recent conversation as a note (spec/06). */
@@ -272,7 +271,7 @@ export class Preflight {
       !host.sessionProbe.hasSession({
         folder: state.folder,
         sessionId: state.sessionId,
-        chatDir: host.chatDirFor(chatId),
+        chatDir: chatDirOf(host.metaStore, chatId),
       })
     ) {
       host.logger.warn(
@@ -323,7 +322,7 @@ export class Preflight {
     const { host } = this;
     const { chatId, fork, localId, req } = run;
     host.owed.turnStarted(chatId);
-    host.runningTurn.set(chatId, {
+    host.pump.runningTurn.set(chatId, {
       message: run.prompt,
       ...(localId !== undefined ? { localId } : {}),
       ...(fork ? { fork: { throughNativeId: fork.throughNativeId } } : {}),
@@ -331,7 +330,7 @@ export class Preflight {
       ...(run.anchorSeq !== undefined ? { retryOfSeq: run.anchorSeq } : {}),
       ...(req.jobTrigger ? { jobTrigger: req.jobTrigger } : {}),
     });
-    host.persistPendingTurn(chatId);
+    host.pump.persistPendingTurn(chatId);
   }
 
   start(
@@ -437,10 +436,10 @@ export class Preflight {
       if (retryOfSeq === undefined) {
         // First attempt: the turn now has a bubble, so re-persist the crash marker with it or a restart draws a second one.
         run.anchorSeq = raw.seq;
-        const running = host.runningTurn.get(chatId);
+        const running = host.pump.runningTurn.get(chatId);
         if (run.policy.durable && running !== undefined) {
-          host.runningTurn.set(chatId, { ...running, retryOfSeq: raw.seq });
-          host.persistPendingTurn(chatId);
+          host.pump.runningTurn.set(chatId, { ...running, retryOfSeq: raw.seq });
+          host.pump.persistPendingTurn(chatId);
         }
       }
     }
@@ -466,5 +465,36 @@ export class Preflight {
       code: ChatErrorCode.parse(providerDescriptor(harnessOfModel(state.model)).loginRequiredCode),
       message: traits.signedOutMessage(host.opts.hostId, reason),
     });
+  }
+
+  /**
+   * Say in the chat that this turn runs on a different account because the
+   * last one ran out (spec/10 § Backend credentials). Emitted as a system line,
+   * so it is logged and replayed like every other message.
+   */
+  private sayAccountSwitch(
+    chatId: string,
+    model: string | undefined,
+    fromId: string,
+    toId: string,
+  ): void {
+    const { host } = this;
+    const reason = host.opts.accountSpent?.(model, fromId);
+    if (!reason?.spent) return;
+    // Both accounts spent (a shared pool, or a rotation walking a spent host):
+    // nothing has credit to move to, so "switched" would be a false claim that
+    // flips back and forth every turn. The turn fails with its own limit message.
+    if (host.opts.accountSpent?.(model, toId)?.spent) return;
+    const from = host.opts.accountLabel?.(model, fromId) ?? fromId;
+    const to = host.opts.accountLabel?.(model, toId) ?? toId;
+    host.chatEvents.emit({
+      type: 'chat.message',
+      chatId,
+      role: 'system',
+      content: `Switched from ${from} to ${to} — ${from} is out of credit`,
+      seq: host.chatEvents.nextSeq(chatId),
+      accountSwitch: { from, to, ...(reason.until !== undefined ? { until: reason.until } : {}) },
+    });
+    host.emitState(chatId);
   }
 }

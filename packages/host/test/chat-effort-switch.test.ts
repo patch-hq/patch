@@ -51,22 +51,22 @@ function states(events: WireEvent[]): ChatStateEvent[] {
 describe('a chat effort change takes effect on the next turn', () => {
   it('the next turn reaches the SDK carrying the newly chosen effort', async () => {
     const { daemon, sdk, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-sonnet-4-6', prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6', prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.effort).toBeUndefined();
 
-    await daemon.setChatEffort(chatId, 'high');
-    await daemon.sendInput({ chatId, message: 'again', localId: 'L1' });
+    await daemon.settings.setEffort(chatId, 'high');
+    await daemon.pump.sendInput({ chatId, message: 'again', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.effort).toBe('high');
   });
 
   it('clears the override with effort: null, read as "no effort" by the next turn', async () => {
     const { daemon, sdk, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-sonnet-4-6' });
-    await daemon.setChatEffort(chatId, 'low');
-    await daemon.setChatEffort(chatId, null);
-    await daemon.sendInput({ chatId, message: 'go', localId: 'L1' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
+    await daemon.settings.setEffort(chatId, 'low');
+    await daemon.settings.setEffort(chatId, null);
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.effort).toBeUndefined();
   });
@@ -75,34 +75,34 @@ describe('a chat effort change takes effect on the next turn', () => {
 describe('a chat effort change is refused on a non-Claude backend', () => {
   it('rejects the change for a chat on the Codex backend', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'openai/gpt-5-codex' });
-    await expect(daemon.setChatEffort(chatId, 'high')).rejects.toBeInstanceOf(
+    const chatId = await daemon.spawner.spawn({ folder, model: 'openai/gpt-5-codex' });
+    await expect(daemon.settings.setEffort(chatId, 'high')).rejects.toBeInstanceOf(
       EffortNotSupportedError,
     );
   });
 
   it('leaves the chat with no effort override after a refusal', async () => {
     const { daemon, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'openai/gpt-5-codex' });
-    await daemon.setChatEffort(chatId, 'high').catch(() => {});
+    const chatId = await daemon.spawner.spawn({ folder, model: 'openai/gpt-5-codex' });
+    await daemon.settings.setEffort(chatId, 'high').catch(() => {});
     expect(metaStore.read(chatId)?.effort).toBeUndefined();
   });
 
   it('rejects an effort change for a chat this host does not have', async () => {
     const { daemon } = setup();
-    await expect(daemon.setChatEffort('nope', 'high')).rejects.toThrow(/nope/);
+    await expect(daemon.settings.setEffort('nope', 'high')).rejects.toThrow(/nope/);
   });
 });
 
 describe('a chat effort override survives a model change', () => {
   it('stays stored across a change of model within the provider', async () => {
     const { daemon, sdk, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-sonnet-4-6' });
-    await daemon.setChatEffort(chatId, 'max');
-    await daemon.setChatModel(chatId, 'claude-opus-4-1');
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
+    await daemon.settings.setEffort(chatId, 'max');
+    await daemon.settings.setModel(chatId, 'claude-opus-4-1');
     // A model change does not silently drop a choice the user made about effort.
     expect(metaStore.read(chatId)?.effort).toBe('max');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.effort).toBe('max');
   });
@@ -111,15 +111,15 @@ describe('a chat effort override survives a model change', () => {
 describe('a chat effort change survives a daemon restart', () => {
   it('writes the new effort to the chat meta', async () => {
     const { daemon, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-sonnet-4-6' });
-    await daemon.setChatEffort(chatId, 'max');
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
+    await daemon.settings.setEffort(chatId, 'max');
     expect(metaStore.read(chatId)?.effort).toBe('max');
   });
 
   it('a restarted daemon runs the next turn carrying the changed effort', async () => {
     const { daemon, folder, home } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-sonnet-4-6' });
-    await daemon.setChatEffort(chatId, 'max');
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
+    await daemon.settings.setEffort(chatId, 'max');
 
     const sdk = createMockSdkBackend();
     const restarted = new Daemon({
@@ -133,7 +133,7 @@ describe('a chat effort change survives a daemon restart', () => {
       generateChatId: () => 'unused',
     });
     restarted.startup.hydrate();
-    await restarted.sendInput({ chatId, message: 'again', localId: 'L1' });
+    await restarted.pump.sendInput({ chatId, message: 'again', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.effort).toBe('max');
   });
@@ -167,9 +167,9 @@ describe('a chat effort change survives a daemon restart', () => {
 describe('a chat effort change reaches every surface holding the chat', () => {
   it('emits a chat.state carrying the new effort', async () => {
     const { daemon, folder, events } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-sonnet-4-6' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
     events.length = 0;
-    await daemon.setChatEffort(chatId, 'medium');
+    await daemon.settings.setEffort(chatId, 'medium');
     const emitted = states(events);
     expect(emitted.length).toBeGreaterThan(0);
     expect(emitted.at(-1)?.effort).toBe('medium');
@@ -177,7 +177,7 @@ describe('a chat effort change reaches every surface holding the chat', () => {
 
   it('carries effort:null on every chat.state for a Claude chat with no override set', async () => {
     const { daemon, folder, events } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'claude-sonnet-4-6' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
     events.length = 0;
     await daemon.lifecycle.setPinned(chatId, true);
     expect(states(events).at(-1)?.effort).toBeNull();
@@ -185,7 +185,7 @@ describe('a chat effort change reaches every surface holding the chat', () => {
 
   it('omits the effort field entirely for a chat on the Codex backend', async () => {
     const { daemon, folder, events } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'openai/gpt-5-codex' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'openai/gpt-5-codex' });
     events.length = 0;
     await daemon.lifecycle.setPinned(chatId, true);
     expect(states(events).at(-1)?.effort).toBeUndefined();

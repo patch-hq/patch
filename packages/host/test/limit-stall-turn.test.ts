@@ -63,9 +63,9 @@ const errorsIn = (e: WireEvent[]): ChatErrorEvent[] =>
 describe('a turn that goes quiet after the provider rejects the window', () => {
   it('ends as a limit failure within the grace period instead of hanging', async () => {
     const { daemon, events, folder } = setup(() => 'hang');
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const started = Date.now();
-    await daemon.sendInput({ chatId, message: 'go' });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(Date.now() - started).toBeLessThan(GRACE + 2000);
     const errs = errorsIn(events);
     expect(errs).toHaveLength(1);
@@ -76,8 +76,8 @@ describe('a turn that goes quiet after the provider rejects the window', () => {
 
   it('parks the turn until the reset when auto-resume is on', async () => {
     const { daemon, events, folder, runs } = setup(() => 'hang', true);
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(errorsIn(events)).toHaveLength(0);
     expect(lastOwed(events)?.resumeAt).toBe(RESETS_AT);
     expect(runs.n).toBe(1);
@@ -86,8 +86,8 @@ describe('a turn that goes quiet after the provider rejects the window', () => {
 
   it('leaves a turn alone that carries on after the rejection', async () => {
     const { daemon, events, folder } = setup(() => 'carry-on');
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(errorsIn(events)).toHaveLength(0);
     daemon.shutdown();
   });

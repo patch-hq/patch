@@ -40,11 +40,11 @@ function setup() {
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,
   });
-  const realSpawn = daemon.spawnChat.bind(daemon);
-  daemon.spawnChat = ((req) => {
+  const realSpawn = daemon.spawner.spawn.bind(daemon.spawner);
+  daemon.spawner.spawn = ((req) => {
     spawned.push(req);
     return realSpawn(req);
-  }) as typeof daemon.spawnChat;
+  }) as typeof daemon.spawner.spawn;
   return { daemon, jobs: new MemoryJobsStore({ now: () => 1_700_000_000_000 }), folder, spawned };
 }
 

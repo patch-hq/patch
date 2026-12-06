@@ -15,6 +15,7 @@
 import type { VoiceBridge } from '../chat/voiceBridge.js';
 import type { StateEventBuilder } from '../chat/stateEvent.js';
 import type { ChatPermissions } from '../chat/permissions.js';
+import type { TurnPump } from '../chat/turnPump.js';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import type { ChatVoiceHandoffEvent, VoiceRelayInstructions, WireEvent } from '@patch/wire';
@@ -88,14 +89,7 @@ export interface ChatVoiceHost {
   >;
   stateEvent: Pick<StateEventBuilder, 'activity'>;
   /** Queue a turn for the chat's agent; rejects when it could not be given to the agent. */
-  sendInput(req: {
-    chatId: string;
-    message: string;
-    localId: string;
-    voicePrefix: string;
-    fromUser: true;
-    deliverDrawn: number;
-  }): Promise<void>;
+  pump: Pick<TurnPump, 'sendInput'>;
   /** The permission the chat is waiting on, and the way to answer it. */
   permissions: Pick<ChatPermissions, 'pendingFor' | 'respond'>;
 }
@@ -444,7 +438,7 @@ export function createChatVoice(deps: {
       content: `${voicePrefix}${req.message}`,
       owed: false,
     });
-    const done = daemon.sendInput({
+    const done = daemon.pump.sendInput({
       chatId: req.chatId,
       message: req.message,
       localId,

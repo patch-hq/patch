@@ -43,7 +43,7 @@ function setup(): { daemon: Daemon; sdk: MockSdkBackend; folder: string; home: s
 describe('composer attachments — host', () => {
   it('stores a file under the chat dir and folds its path into the prompt', async () => {
     const { daemon, sdk, folder, home } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     const stored = daemon.attachments.store({
       chatId,
@@ -76,7 +76,7 @@ describe('composer attachments — host', () => {
     const attachments: AttachmentRef[] = [
       { id: '01ARZ3NDEKTSV4RRFFQ69G5FAV', name: 'shot.png', mimeType: 'image/png', kind: 'image' },
     ];
-    await daemon.sendInput({ chatId, message: 'what is this?', localId: 'l1', attachments });
+    await daemon.pump.sendInput({ chatId, message: 'what is this?', localId: 'l1', attachments });
 
     const prompt = sdk.lastOptions()?.prompt ?? '';
     expect(prompt).toContain('what is this?');
@@ -87,18 +87,18 @@ describe('composer attachments — host', () => {
 
   it('fails the turn loudly when a ref has no stored file (NO FALLBACK)', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const attachments: AttachmentRef[] = [
       { id: 'MISSINGID', name: 'ghost.png', mimeType: 'image/png', kind: 'image' },
     ];
     await expect(
-      daemon.sendInput({ chatId, message: 'hi', localId: 'l2', attachments }),
+      daemon.pump.sendInput({ chatId, message: 'hi', localId: 'l2', attachments }),
     ).rejects.toThrow(/attachment not found on disk/);
   });
 
   it('re-emits attachment refs on replay and strips the [Attachments] block from the text', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     daemon.attachments.store({
       chatId,
@@ -111,7 +111,7 @@ describe('composer attachments — host', () => {
     const attachments: AttachmentRef[] = [
       { id: '01ARZ3NDEKTSV4RRFFQ69G5FAV', name: 'shot.png', mimeType: 'image/png', kind: 'image' },
     ];
-    await daemon.sendInput({ chatId, message: 'what is this?', localId: 'l1', attachments });
+    await daemon.pump.sendInput({ chatId, message: 'what is this?', localId: 'l1', attachments });
 
     // Replay (the leave-and-return path): the persisted transcript carries the
     // prompt with the appended [Attachments] block. The host must reconstruct
@@ -135,7 +135,7 @@ describe('composer attachments — host', () => {
     // `[Attachments]` path text leaked into the bubble and the image vanished
     // on leave-and-return (patch/todo.md — "image being passed along properly").
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     daemon.attachments.store({
       chatId,
@@ -153,7 +153,7 @@ describe('composer attachments — host', () => {
         kind: 'image',
       },
     ];
-    await daemon.sendInput({ chatId, message: 'what is this?', localId: 'l1', attachments });
+    await daemon.pump.sendInput({ chatId, message: 'what is this?', localId: 'l1', attachments });
 
     const { events } = daemon.readHistory({ chatId });
     const userMsg = events.find(
@@ -172,7 +172,7 @@ describe('composer attachments — host', () => {
     // A pre-manifest chat: the name comes from the `(<name>)` on the block
     // line, which must not be split at the name's own " (".
     const { daemon, folder, home } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     daemon.attachments.store({
       chatId,
@@ -190,7 +190,7 @@ describe('composer attachments — host', () => {
     const attachments: AttachmentRef[] = [
       { id: '01ABC', name: 'photo (1).jpg', mimeType: 'image/jpeg', kind: 'image' },
     ];
-    await daemon.sendInput({ chatId, message: 'what is this?', localId: 'l1', attachments });
+    await daemon.pump.sendInput({ chatId, message: 'what is this?', localId: 'l1', attachments });
 
     const { events } = daemon.readHistory({ chatId });
     const userMsg = events.find(
@@ -205,7 +205,7 @@ describe('composer attachments — host', () => {
 
   it('a corrupt manifest.json does not affect a chat reading from its own log', async () => {
     const { daemon, folder, home } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     daemon.attachments.store({
       chatId,
@@ -220,7 +220,7 @@ describe('composer attachments — host', () => {
     ];
     // Attachment-only turn (no typed text) — also exercises the
     // message.length===0 branch that folds the block in without a separator.
-    await daemon.sendInput({ chatId, message: '', localId: 'l1', attachments });
+    await daemon.pump.sendInput({ chatId, message: '', localId: 'l1', attachments });
 
     // Corrupt the manifest AFTER storeAttachment already wrote it validly.
     const manifestPath = join(
@@ -245,7 +245,7 @@ describe('composer attachments — host', () => {
 
   it('a manifest.json that parses to valid JSON but not an object does not affect a chat reading from its own log', async () => {
     const { daemon, folder, home } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     daemon.attachments.store({
       chatId,
@@ -258,7 +258,7 @@ describe('composer attachments — host', () => {
     const attachments: AttachmentRef[] = [
       { id: '01XYZ', name: 'note.pdf', mimeType: 'application/pdf', kind: 'file' },
     ];
-    await daemon.sendInput({ chatId, message: 'a doc', localId: 'l1', attachments });
+    await daemon.pump.sendInput({ chatId, message: 'a doc', localId: 'l1', attachments });
 
     // Valid JSON, but a top-level number rather than an object.
     const manifestPath = join(
@@ -294,7 +294,7 @@ describe('composer attachments — host', () => {
   describe('deleteAttachment', () => {
     it('removes the stored file and its manifest entry', async () => {
       const { daemon, folder } = setup();
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       const stored = daemon.attachments.store({
         chatId,
         id: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
@@ -322,7 +322,7 @@ describe('composer attachments — host', () => {
 
     it('a re-sent attachment survives an unrelated id being deleted', async () => {
       const { daemon, folder } = setup();
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       daemon.attachments.store({
         chatId,
         id: 'keep-me',
@@ -349,7 +349,7 @@ describe('composer attachments — host', () => {
 
     it('deleting an id that was never stored is a harmless no-op', async () => {
       const { daemon, folder } = setup();
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       expect(() =>
         daemon.attachments.remove({ chatId, id: 'never-existed', name: 'ghost.png' }),
       ).not.toThrow();

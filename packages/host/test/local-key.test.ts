@@ -204,7 +204,7 @@ describe('the control socket is gated as a whole', () => {
       listAccountChats: async () => [],
     });
     try {
-      await daemon.spawnChat({ folder });
+      await daemon.spawner.spawn({ folder });
       const res = await app.inject({
         method: 'GET',
         url: '/internal/chats',

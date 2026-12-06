@@ -109,10 +109,10 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
       ],
     });
     const { daemon, folder, events } = setup(backend, { autoAdvanceTodos: true });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    await daemon.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
     // The host worked the list one focused turn at a time, in order.
     await vi.waitFor(() => expect(todoPrompts(prompts)).toEqual(['[todo] sweep', '[todo] mop']));
     await tick(50);
@@ -134,9 +134,9 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
       '[todo] sweep': [['sweep', 'completed']],
     });
     const { daemon, folder } = setup(backend, { autoAdvanceTodos: true });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    await daemon.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
     await tick(120);
 
     const fired = prompts.find((p) => withoutReminder(p).startsWith('[todo]'));
@@ -156,9 +156,9 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
       '[todo] sweep': [['sweep', 'completed']],
     });
     const { daemon, folder, events } = setup(backend, { autoAdvanceTodos: true });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    await daemon.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
     await tick(120);
 
     const firedMsg = events.find(
@@ -196,9 +196,9 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
       // The fired turn runs and never touches TodoWrite (no script entry).
     });
     const { daemon, folder, events } = setup(backend, { autoAdvanceTodos: true });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    await daemon.sendInput({ chatId, message: 'help me', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'help me', localId: 'u1' });
     await tick(120);
 
     expect(todoPrompts(prompts)).toEqual(['[todo] decide the colour']);
@@ -218,10 +218,10 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
       '[todo] decide the colour': [['decide the colour', 'pending']],
     });
     const { daemon, folder } = setup(backend, { autoAdvanceTodos: true });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    await daemon.sendInput({ chatId, message: 'help me', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'help me', localId: 'u1' });
     await tick(120);
 
     expect(todoPrompts(prompts)).toEqual(['[todo] decide the colour']);
@@ -240,10 +240,10 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
       ],
     });
     const { daemon, folder, events } = setup(backend, { autoAdvanceTodos: true });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    await daemon.sendInput({ chatId, message: 'plan it', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'plan it', localId: 'u1' });
     await tick(120);
 
     const withTodos = asServerSees(events).filter(
@@ -269,10 +269,10 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
       ],
     });
     const { daemon, folder } = setup(backend); // flag defaults off
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    await daemon.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
     await tick(120);
 
     expect(todoPrompts(prompts)).toEqual([]);

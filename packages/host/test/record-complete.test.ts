@@ -64,8 +64,8 @@ async function runOneTurn() {
     { type: 'assistant', content: 'the answer', nativeId: 'u-1' },
     { type: 'result', sessionId: 'S1', raw: { type: 'result' } },
   ]);
-  await daemon.spawnChat({ folder, chatId: 'dc' });
-  await daemon.sendInput({ chatId: 'dc', message: 'question', localId: 'L1' });
+  await daemon.spawner.spawn({ folder, chatId: 'dc' });
+  await daemon.pump.sendInput({ chatId: 'dc', message: 'question', localId: 'L1' });
   await new Promise((r) => setTimeout(r, 30));
   return { daemon, events, home };
 }
@@ -104,7 +104,7 @@ describe('a turn on the host', () => {
 
   it('gives the import the same record, every tool result whole', async () => {
     const { daemon, events } = await runOneTurn();
-    const record = daemon.recordForImport('dc');
+    const record = daemon.chatEvents.recordForImport('dc');
     daemon.shutdown();
     const live = events.filter((e) => isOutboxEvent(e) && e.chatId === 'dc');
     const key = (e: WireEvent) =>

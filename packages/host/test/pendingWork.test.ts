@@ -27,9 +27,9 @@ function make(
     delegates: { running: () => (o.delegates ? [{}] : []) },
     owed: { isOwed: () => o.owed, isInterrupted: () => false, retrying: () => false },
     turnControl: { isRunning: () => false },
-    aggregateActivity: () => o.activity as 'idle' | 'running',
+    stateEvent: { aggregateActivity: () => o.activity as 'idle' | 'running' },
     chatState: { get: () => (o.goal ? { goal: 'g' } : { goal: null }) },
-    pumping: new Set<string>(),
+    pump: { pumping: new Set<string>() },
     goals: { workArmed: () => false },
   } as unknown as PendingWorkHost;
   return new PendingWork(host);

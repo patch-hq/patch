@@ -26,7 +26,7 @@ async function setup(answer: Verdict, judge?: (input: unknown) => Verdict) {
     generateChatId: () => `chat-${++id}`,
     evaluateGoal: (async (input: unknown) => (judge ? judge(input) : answer)) as never,
   });
-  const chatId = await daemon.spawnChat({ folder });
+  const chatId = await daemon.spawner.spawn({ folder });
   await daemon.goals.setGoal(chatId, 'Ship it');
   return { daemon, chatId };
 }

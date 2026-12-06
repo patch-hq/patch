@@ -118,8 +118,8 @@ describe('message queueing (spec/04)', () => {
   it('idle input still runs immediately and is NOT announced as queued', async () => {
     const g = gatedBackend();
     const { daemon, events, folder } = setup(g.backend);
-    const chatId = await daemon.spawnChat({ folder });
-    void daemon.sendInput({ chatId, message: 'solo', localId: 'L1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    void daemon.pump.sendInput({ chatId, message: 'solo', localId: 'L1' });
     await tick();
     expect(g.prompts).toEqual(['solo']);
     expect(events.filter((e) => e.type === 'host.queue_input')).toHaveLength(0);
@@ -136,9 +136,9 @@ describe('message queueing (spec/04)', () => {
   it('a bare stop settles idle carrying turnStopped, and announces the stop after it', async () => {
     const g = abortableGatedBackend();
     const { daemon, events, folder } = setup(g.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
     const mark = events.length;
     await daemon.stopChat(chatId, 'user');
@@ -169,14 +169,14 @@ describe('message queueing (spec/04)', () => {
     for (const awaitStop of [true, false]) {
       const g = abortableGatedBackend();
       const { daemon, folder } = setup(g.backend);
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
 
-      void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
+      void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
       await tick();
       const stopping = daemon.stopChat(chatId, 'user');
       if (awaitStop) await stopping;
-      void daemon.sendInput({ chatId, message: 'two', localId: 'L2' });
-      void daemon.sendInput({ chatId, message: 'three', localId: 'L3' });
+      void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
+      void daemon.pump.sendInput({ chatId, message: 'three', localId: 'L3' });
       await waitFor(() => g.prompts.length >= 2);
       expect(g.prompts[1]).toBe('two');
       g.releaseNext(); // stale gate of the aborted turn
@@ -196,7 +196,7 @@ describe('message queueing (spec/04)', () => {
   it('stop on a chat that is already idle re-reports idle, so a server queue behind it can release', async () => {
     const g = gatedBackend();
     const { daemon, events, folder } = setup(g.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
 
     const mark = events.length;
@@ -212,9 +212,9 @@ describe('message queueing (spec/04)', () => {
   it('still announces the stop when there is no queue to drain', async () => {
     const g = abortableGatedBackend();
     const { daemon, events, folder } = setup(g.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
     await daemon.stopChat(chatId, 'user');
     await tick();
@@ -229,9 +229,9 @@ describe('message queueing (spec/04)', () => {
   it('a user stop still settles the chat to idle', async () => {
     const g = abortableGatedBackend();
     const { daemon, events, folder } = setup(g.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
     await daemon.stopChat(chatId, 'user');
     await tick();
@@ -257,12 +257,12 @@ describe('message queueing (spec/04)', () => {
         return { ok: true as const, accessToken: 'fake-token' };
       },
     });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
-    void daemon.sendInput({ chatId, message: 'two', localId: 'L2' }); // queued
-    void daemon.sendInput({ chatId, message: 'three', localId: 'L3' }); // queued
+    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' }); // queued
+    void daemon.pump.sendInput({ chatId, message: 'three', localId: 'L3' }); // queued
     await tick();
 
     g.releaseNext(); // turn 1 settles holding `running`; turn 2 is refused
@@ -295,12 +295,12 @@ describe('a stop keeps the queue (spec/04 ## Message queueing)', () => {
     const g = abortableGatedBackend();
     const releaseStale = g.releaseNext;
     const { daemon, events, folder } = setup(g.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' }); // runs, blocks
+    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' }); // runs, blocks
     await tick();
-    void daemon.sendInput({ chatId, message: 'two', localId: 'L2' }); // queued
-    void daemon.sendInput({ chatId, message: 'three', localId: 'L3' }); // queued
+    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' }); // queued
+    void daemon.pump.sendInput({ chatId, message: 'three', localId: 'L3' }); // queued
     await waitFor(() => events.filter((e) => e.type === 'host.queue_input').length === 2);
     expect(g.prompts).toEqual(['one']);
 
@@ -323,17 +323,17 @@ describe('a stop keeps the queue (spec/04 ## Message queueing)', () => {
     const g = abortableGatedBackend();
     const releaseStale = g.releaseNext;
     const { daemon, events, folder } = setup(g.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
-    void daemon.sendInput({ chatId, message: 'two', localId: 'L2' }); // queued
+    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' }); // queued
     await waitFor(() => events.some((e) => e.type === 'host.queue_input'));
 
     await daemon.stopChat(chatId, 'user');
     // 'two' is now the running turn; queue a third behind it.
     await waitFor(() => g.prompts.length === 2);
-    void daemon.sendInput({ chatId, message: 'three', localId: 'L3' });
+    void daemon.pump.sendInput({ chatId, message: 'three', localId: 'L3' });
     await waitFor(() => events.filter((e) => e.type === 'host.queue_input').length === 2);
 
     releaseStale(); // the aborted 'one' gate
@@ -348,12 +348,12 @@ describe('a stop keeps the queue (spec/04 ## Message queueing)', () => {
     // Stop pressed twice over one drain — each stop takes exactly one turn.
     const g = abortableGatedBackend();
     const { daemon, events, folder } = setup(g.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
-    void daemon.sendInput({ chatId, message: 'two', localId: 'L2' });
-    void daemon.sendInput({ chatId, message: 'three', localId: 'L3' });
+    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
+    void daemon.pump.sendInput({ chatId, message: 'three', localId: 'L3' });
     await waitFor(() => events.filter((e) => e.type === 'host.queue_input').length === 2);
 
     await daemon.stopChat(chatId, 'user'); // kills 'one'
@@ -406,12 +406,12 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
 
   it('stops a turn parked on a QUESTION, and the queued message then goes through', async () => {
     const { daemon, events, folder } = setupMock();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await waitFor(() => events.some((e) => e.type === 'chat.permission_request'));
     expect(daemon.chatState.get(chatId)?.activity).toBe('awaiting-permission');
 
     // Queued behind the parked turn, the way type-ahead always is.
-    void daemon.sendInput({ chatId, message: 'carry on then', localId: 'L2' });
+    void daemon.pump.sendInput({ chatId, message: 'carry on then', localId: 'L2' });
     await waitFor(() => events.some((e) => e.type === 'host.queue_input'));
 
     // Must RESOLVE — it hung here, which is why Stop read as doing nothing.
@@ -429,10 +429,10 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
     // whole turn, so whatever it was paused on goes with it. Left pending, this
     // one held the queue for the approval's full hour.
     const { daemon, events, folder } = setupMock();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[bash-permission]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
     await waitFor(() => events.some((e) => e.type === 'chat.permission_request'));
 
-    void daemon.sendInput({ chatId, message: 'never mind', localId: 'L2' });
+    void daemon.pump.sendInput({ chatId, message: 'never mind', localId: 'L2' });
     await waitFor(() => events.some((e) => e.type === 'host.queue_input'));
 
     await daemon.stopChat(chatId, 'user');
@@ -445,7 +445,7 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
 
   it('tells the AGENT the turn was stopped, not that the call was refused', async () => {
     const { daemon, events, folder } = setupMock();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[bash-permission]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
     await waitFor(() => events.some((e) => e.type === 'chat.permission_request'));
 
     await daemon.stopChat(chatId, 'user');
@@ -457,7 +457,7 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
 
   it('a BARE stop on a parked turn still settles the chat and clears the card', async () => {
     const { daemon, events, folder } = setupMock();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await waitFor(() => events.some((e) => e.type === 'chat.permission_request'));
 
     await daemon.stopChat(chatId, 'user');
@@ -473,10 +473,10 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
     // question swallowed the promote exactly as it swallowed a stop, and the
     // queued turn the user was pushing sat there doing nothing.
     const { daemon, events, folder } = setupMock();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await waitFor(() => events.some((e) => e.type === 'chat.permission_request'));
 
-    void daemon.sendInput({ chatId, message: 'do this instead', localId: 'L2' });
+    void daemon.pump.sendInput({ chatId, message: 'do this instead', localId: 'L2' });
     await waitFor(() => events.some((e) => e.type === 'host.queue_input'));
 
     await daemon.promoteInput(chatId, 'L2');
@@ -488,7 +488,7 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
 
   it('a stop on a chat with nothing pending resolves no permission at all', async () => {
     const { daemon, events, folder } = setupMock();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
 
     await daemon.stopChat(chatId, 'user'); // idle: a complete no-op
@@ -501,10 +501,10 @@ describe('a busy host hands a message back instead of queueing it', () => {
   it('sends it to the server as host.queue_input and does not run it', async () => {
     const g = gatedBackend();
     const { daemon, events, folder } = setup(g.backend, {});
-    const chatId = await daemon.spawnChat({ folder });
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
-    void daemon.sendInput({ chatId, message: 'two', localId: 'L2' });
+    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
     await waitFor(() => events.some((e) => e.type === 'host.queue_input'));
     expect(g.prompts).toEqual(['one']);
     expect(events.some((e) => e.type === 'chat.queued')).toBe(false);
@@ -513,11 +513,11 @@ describe('a busy host hands a message back instead of queueing it', () => {
   it('runs what the server hands over one at a time, in order', async () => {
     const g = gatedBackend();
     const { daemon, folder } = setup(g.backend, {});
-    const chatId = await daemon.spawnChat({ folder });
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
-    void daemon.sendInput({ chatId, message: 'two', localId: 'L2' });
-    void daemon.sendInput({ chatId, message: 'three', localId: 'L3' });
+    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
+    void daemon.pump.sendInput({ chatId, message: 'three', localId: 'L3' });
     await tick(50);
     expect(g.prompts).toEqual(['one']);
     g.releaseNext();
@@ -532,10 +532,10 @@ describe('a busy host hands a message back instead of queueing it', () => {
   it('promoteInput interrupts the running turn so the next one can run', async () => {
     const g = abortableGatedBackend();
     const { daemon, events, folder } = setup(g.backend, {});
-    const chatId = await daemon.spawnChat({ folder });
-    void daemon.sendInput({ chatId, message: 'one', localId: 'L1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
-    void daemon.sendInput({ chatId, message: 'two', localId: 'L2' });
+    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
     await waitFor(() => events.some((e) => e.type === 'host.queue_input'));
     await daemon.promoteInput(chatId);
     await waitFor(() => g.prompts.length === 2);

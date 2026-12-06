@@ -3826,7 +3826,7 @@ describe('src/index.ts main() — cross-host patch_send_to', () => {
       await boot.fakeServer.waitForHello();
       boot.fakeServer.authNow();
       const folder = makeFolder();
-      const chatId = await boot.ready.daemon.spawnChat({
+      const chatId = await boot.ready.daemon.spawner.spawn({
         folder,
         model: 'claude-3-5-haiku-20241022',
       });
@@ -4248,7 +4248,7 @@ describe('handleAttachmentStore', () => {
   it('success -> ok + path', async () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { sender, sent } = captureSender();
     handleAttachmentStore(
       {
@@ -4272,7 +4272,7 @@ describe('handleAttachmentStore', () => {
   it('an unexpected (non-AttachmentChatNotFoundError) failure -> internal', async () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     vi.spyOn(daemon.attachments, 'store').mockImplementation(() => {
       throw new Error('disk full');
     });
@@ -4318,7 +4318,7 @@ describe('handleAttachmentDelete', () => {
   it('success -> ok, and the stored file is gone', async () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const stored = daemon.attachments.store({
       chatId,
       id: 'att-1',
@@ -4348,7 +4348,7 @@ describe('handleAttachmentDelete', () => {
   it('an unexpected (non-AttachmentChatNotFoundError) failure -> internal', async () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     vi.spyOn(daemon.attachments, 'remove').mockImplementation(() => {
       throw new Error('disk full');
     });
@@ -4937,7 +4937,7 @@ describe('handleFilesRequest', () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
     writeFileSync(join(folder, 'a.txt'), '');
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { sender, sent } = captureSender();
     await handleFilesRequest(
       { type: 'patch.files.request', requestId: 'f1b', chatId } as unknown as Parameters<
@@ -4955,7 +4955,7 @@ describe('handleFilesRequest', () => {
   it('path escaping the chat folder -> path_escape', async () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { sender, sent } = captureSender();
     await handleFilesRequest(
       { type: 'patch.files.request', requestId: 'f2', chatId, path: '../../../etc' },
@@ -4978,7 +4978,7 @@ describe('handleFilesRequest', () => {
     execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: folder });
     writeFileSync(join(folder, 'committed.txt'), 'v2 (dirty)');
     mkdirSync(join(folder, 'subdir'));
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { sender, sent } = captureSender();
     await handleFilesRequest(
       { type: 'patch.files.request', requestId: 'f3', chatId, path: '' },
@@ -5009,7 +5009,7 @@ describe('handleFilesRequest', () => {
     writeFileSync(join(folder, '.env.local'), 'SECRET=1');
     writeFileSync(join(folder, 'a.txt'), 'hi');
     mkdirSync(join(folder, '.config'));
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { sender, sent } = captureSender();
     await handleFilesRequest(
       { type: 'patch.files.request', requestId: 'f3b', chatId, path: '' },
@@ -5028,7 +5028,7 @@ describe('handleFilesRequest', () => {
   it('default listing: readdir ENOENT -> not_found; other errors -> internal', async () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     rmSync(folder, { recursive: true, force: true });
     const { sender, sent } = captureSender();
     await handleFilesRequest(
@@ -5043,7 +5043,7 @@ describe('handleFilesRequest', () => {
   it('default listing: a permission error -> internal', async () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     chmodSync(folder, 0o000);
     const { sender, sent } = captureSender();
     try {
@@ -5063,7 +5063,7 @@ describe('handleFilesRequest', () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
     mkdirSync(join(folder, 'subdir'));
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { sender, sent } = captureSender();
     await handleFilesRequest(
       { type: 'patch.files.request', requestId: 'f5', chatId, path: 'subdir', content: true },
@@ -5077,7 +5077,7 @@ describe('handleFilesRequest', () => {
   it('content:true on a missing file -> not_found', async () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { sender, sent } = captureSender();
     await handleFilesRequest(
       {
@@ -5098,7 +5098,7 @@ describe('handleFilesRequest', () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
     writeFileSync(join(folder, 'a.txt'), 'hello world');
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { sender, sent } = captureSender();
     await handleFilesRequest(
       { type: 'patch.files.request', requestId: 'f7', chatId, path: 'a.txt', content: true },
@@ -5114,7 +5114,7 @@ describe('handleFilesRequest', () => {
     const folder = makeFolder();
     writeFileSync(join(folder, 'a.txt'), 'hello world');
     chmodSync(join(folder, 'a.txt'), 0o000);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { sender, sent } = captureSender();
     try {
       await handleFilesRequest(
@@ -5133,7 +5133,7 @@ describe('handleFilesRequest', () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
     writeFileSync(join(folder, 'a.txt'), 'hi');
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { sender, sent } = captureSender();
     await handleFilesRequest(
       {
@@ -5161,7 +5161,7 @@ describe('handleFilesRequest', () => {
     execFileSync('git', ['add', '.'], { cwd: folder });
     execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: folder });
     writeFileSync(join(folder, 'untracked.txt'), 'new file');
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { sender, sent } = captureSender();
     await handleFilesRequest(
       {
@@ -5189,7 +5189,7 @@ describe('handleFilesRequest', () => {
     execFileSync('git', ['add', '.'], { cwd: folder });
     execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: folder });
     writeFileSync(join(folder, 'committed.txt'), 'working-tree edit');
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { sender, sent } = captureSender();
     await handleFilesRequest(
       {
@@ -5219,7 +5219,7 @@ describe('handleFilesRequest', () => {
     execFileSync('git', ['add', '.'], { cwd: repo });
     execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: repo });
     writeFileSync(join(folder, 'a.txt'), 'working-tree edit');
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { sender, sent } = captureSender();
     await handleFilesRequest(
       {
@@ -5255,7 +5255,7 @@ describe('handleFilesRequest', () => {
     mkdirSync(unreadableDir);
     writeFileSync(join(unreadableDir, 'secret.txt'), '');
     chmodSync(unreadableDir, 0o000);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { sender, sent } = captureSender();
     try {
       await handleFilesRequest(
@@ -5338,7 +5338,7 @@ describe('handleFilesRequest', () => {
     execFileSync('git', ['add', '.'], { cwd: folder });
     execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: folder });
     writeFileSync(join(folder, 'src', 'committed.ts'), 'v2 (dirty)');
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { sender, sent } = captureSender();
     await handleFilesRequest(
       { type: 'patch.files.request', requestId: 'f14', chatId, path: '', recursive: true },
@@ -5360,7 +5360,7 @@ describe('handleFilesRequest', () => {
     const folder = makeFolder();
     const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff]);
     writeFileSync(join(folder, 'pic.png'), bytes);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { sender, sent } = captureSender();
     await handleFilesRequest(
       {
@@ -5439,11 +5439,11 @@ describe('handleServerEvent', () => {
 
   // spec/02 § Self-wake — a surface (not the agent) arming/cancelling a loop
   // reaches the SAME scheduler as patch_loop/patch_cancel_wake.
-  it('chat.loop_request with a loop object arms a recurring wake via daemon.scheduleWake', async () => {
+  it('chat.loop_request with a loop object arms a recurring wake via daemon.wakes.schedule', async () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
-    const chatId = await daemon.spawnChat({ folder });
-    const spy = vi.spyOn(daemon, 'scheduleWake');
+    const chatId = await daemon.spawner.spawn({ folder });
+    const spy = vi.spyOn(daemon.wakes, 'schedule');
     const { sender, sent } = captureSender();
     await handleServerEvent(
       {
@@ -5460,13 +5460,13 @@ describe('handleServerEvent', () => {
     expect(sent).toHaveLength(0);
   });
 
-  it('chat.loop_request with `loop: null` cancels the pending wake via daemon.cancelWake', async () => {
+  it('chat.loop_request with `loop: null` cancels the pending wake via daemon.wakes.cancel', async () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
-    const chatId = await daemon.spawnChat({ folder });
-    daemon.scheduleWake(chatId, { every: '5m', message: 'looping' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    daemon.wakes.schedule(chatId, { every: '5m', message: 'looping' });
     expect(daemon.wake.peek(chatId)).not.toBeNull();
-    const spy = vi.spyOn(daemon, 'cancelWake');
+    const spy = vi.spyOn(daemon.wakes, 'cancel');
     const { sender, sent } = captureSender();
     await handleServerEvent(
       { type: 'chat.loop_request', chatId, loop: null },
@@ -5498,7 +5498,7 @@ describe('handleServerEvent', () => {
   it('chat.spawn_request with every optional field omitted -> the FALSE side of every `!== undefined` spread', async () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
-    const spy = vi.spyOn(daemon, 'spawnChat');
+    const spy = vi.spyOn(daemon.spawner, 'spawn');
     const { sender, sent } = captureSender();
     // Every OTHER chat.spawn_request in this file sets localId (and usually
     // name/chatId/prompt/archived/model/permissionMode too) — this is the
@@ -5568,7 +5568,7 @@ describe('handleServerEvent', () => {
   it('chat.resume_request success -> no error emitted (the happy-path return)', async () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { sender, sent } = captureSender();
     await handleServerEvent({ type: 'chat.resume_request', chatId }, daemon, sender, silent);
     expect(sent).toHaveLength(0);
@@ -5721,7 +5721,7 @@ describe('src/index.ts main() — cross-host patch_stop', () => {
     try {
       await boot.fakeServer.waitForHello();
       boot.fakeServer.authNow();
-      const chatId = await boot.ready.daemon.spawnChat({
+      const chatId = await boot.ready.daemon.spawner.spawn({
         folder: makeFolder(),
         model: 'claude-3-5-haiku-20241022',
       });

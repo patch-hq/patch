@@ -78,7 +78,7 @@ describe('patch_peek — read from the server, whichever host owns the chat', ()
     const folder = mkdtempSync(join(tmpdir(), 'patch-relay-folder-'));
     mkdirSync(folder, { recursive: true });
     const { daemon, jobs } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: 'hi' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
     const asked: string[] = [];
     const app = await buildControl({
       localKey: LOCAL_KEY,
