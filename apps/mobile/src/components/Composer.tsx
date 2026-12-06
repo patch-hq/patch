@@ -129,6 +129,9 @@ import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { AnchoredMenu } from './AnchoredMenu';
 import { ImageAnnotatorModal, type AnnotatedImage } from './ImageAnnotatorModal';
 import { ZoomableImageViewer } from './chat/timeline/ZoomableImageViewer';
+import { Waveform } from './CallStrip';
+import { useNow } from './CallParts';
+import { formatElapsed } from '../lib/callStatus';
 import { apiUrl } from '../config';
 import { ModelPicker } from './ModelPicker';
 import { AccountMenu } from './AccountMenu';
@@ -186,7 +189,6 @@ import { insertDictation } from '../lib/dictationInsert';
 import { dictationEngineFor } from '../lib/dictationEngine';
 import { startDictationMode, type DictationModeHandle } from '../lib/dictationMode';
 import { markDictatedSend } from '../lib/dictatedSends';
-import { useMicLevelStore } from '../stores/micLevelStore';
 import { ensureDictationReady } from '../lib/voiceReadiness';
 import { usePresenceStore } from '../stores/presenceStore';
 import { accountsOutage } from '../lib/usage';
@@ -2269,7 +2271,7 @@ export function Composer({
         </View>
       ) : null}
 
-      {micState === 'recording' || dictModeOn ? <DictationLevelBar color={colors.red} /> : null}
+      {micState === 'recording' || dictModeOn ? <DictationWave color={colors.red} /> : null}
 
       {/* Listening strip (spec/15 § Composer): with the keyboard away, this is
           what says the mic is live — a pulsing dot, the state named, and how
@@ -2924,31 +2926,35 @@ export function Composer({
   );
 }
 
-/** Thin live meter of the mic level while dictating, so the composer feels live as you speak. */
-function DictationLevelBar({ color }: { color: string }): React.ReactElement {
-  const level = useMicLevelStore((s) => s.level);
+/**
+ * While dictating: a red dot, how long it has run, and the mic as a rolling
+ * waveform, newest on the right — so the composer feels live as you speak.
+ */
+function DictationWave({ color }: { color: string }): React.ReactElement {
   const colors = useTheme();
+  const [startedAt] = React.useState(() => Date.now());
+  const now = useNow(true);
   return (
     <View
       testID="dictation-level"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={{
-        height: 4,
-        borderRadius: 2,
-        backgroundColor: colors.divider,
-        overflow: 'hidden',
-        marginHorizontal: space.xs,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: space.sm,
+        marginHorizontal: space.xs + 2,
+        height: 26,
       }}
     >
-      <View
-        testID="dictation-level-fill"
-        style={{
-          height: 4,
-          width: `${Math.round(level * 100)}%`,
-          backgroundColor: color,
-        }}
-      />
+      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color }} />
+      <Text
+        testID="dictation-elapsed"
+        style={{ color: colors.ink3, fontSize: textMin, fontVariant: ['tabular-nums'] }}
+      >
+        {formatElapsed(now - startedAt)}
+      </Text>
+      <Waveform active color={color} />
     </View>
   );
 }

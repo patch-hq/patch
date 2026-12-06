@@ -725,7 +725,7 @@ describe('chat voice glue', () => {
       }),
     );
     expect(messages(events).map((m) => [m.role, m.content])).toEqual([
-      ['system', '[call] Call ended · 1:05 · Groq Whisper → Android · $0.00022'],
+      ['system', '[call] Call ended · 1:05 · Groq Whisper · Android voice · $0.00022'],
     ]);
     expect(ledger.totals(Date.UTC(2026, 9, 10)).monthCalls).toBe(1);
     expect(onCosted).toHaveBeenCalledTimes(1);

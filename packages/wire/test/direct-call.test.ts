@@ -70,7 +70,7 @@ describe('resolveDirectCall', () => {
   it('one cloud setup runs the same on every device', () => {
     for (const report of [desktop, phone, browser]) {
       const r = resolveDirectCall(report, CLOUD, {});
-      expect(r.ok && directCallSummary(r.call)).toBe('Groq Whisper → ElevenLabs');
+      expect(r.ok && directCallSummary(r.call)).toBe('Groq Whisper · ElevenLabs voice');
     }
   });
 
@@ -83,10 +83,10 @@ describe('resolveDirectCall', () => {
     });
     expect(mac.ok && mac.call.tts).toMatchObject({ engine: 'kokoro', voice: 'af_heart' });
     const p = resolveDirectCall(phone, ON_DEVICE, {});
-    expect(p.ok && directCallSummary(p.call)).toBe('Android → Android');
+    expect(p.ok && directCallSummary(p.call)).toBe('Android · Android voice');
     // Mixed: hear on device, speak in the cloud.
     const m = resolveDirectCall(phone, { stt: { engine: 'device' }, tts: CLOUD.tts }, {});
-    expect(m.ok && directCallSummary(m.call)).toBe('Android → ElevenLabs');
+    expect(m.ok && directCallSummary(m.call)).toBe('Android · ElevenLabs voice');
   });
 
   it('On device on a device with none of its own is refused with the fix, never swapped', () => {
@@ -291,7 +291,7 @@ describe('Settings steps (directCallSteps / changeDirectCall)', () => {
   });
 
   it('says what this device runs, or why it cannot', () => {
-    expect(directCallSteps(phone, ON_DEVICE, {}).summary).toBe('Android → Android');
+    expect(directCallSteps(phone, ON_DEVICE, {}).summary).toBe('Android · Android voice');
     const b = directCallSteps(browser, ON_DEVICE, {});
     expect(b.summary).toBe('Set up');
     expect(b.problem).toMatch(/own speech to text, and none is installed here/);
