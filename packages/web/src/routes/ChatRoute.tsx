@@ -2,23 +2,16 @@
 //
 // Renders header + event stream + composer. Real diff viewer + file browser
 // land in group 19 (the Monaco editor right-rail).
-import { isDictatedSend, markDictatedSend } from '../lib/dictatedSends.js';
+import { isDictatedSend } from '../lib/dictatedSends.js';
 import { useViewPositionStore } from '../stores/viewPositionStore.js';
 import type { JSX } from 'react';
 import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react';
 import { useMarkChatNotificationsRead } from '../stores/notificationsStore.js';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { railMarkers, nextFarState, isFar, type FarState } from '../lib/scrollRail.js';
-import {
-  SPECIAL_THREAD_IDS,
-  modelHasCapability,
-  modelSupportsEffort,
-  errorCopy,
-} from '@patch/wire';
-import { harnessForModel, isReservedSpecialThread } from '@patch/wire';
-import { draftLinkedChat, linkedChatError } from '../lib/linkedChat.js';
+import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy } from '@patch/wire';
 import { sendToCall } from '@patch/wire';
 import { SnoozeDivider } from '../components/SnoozeDivider.js';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
@@ -41,17 +34,8 @@ import { ManagerBar } from '../components/ManagerBar.js';
 import { WakeBar } from '../components/WakeBar.js';
 import { JobTickBar } from '../components/JobTickBar.js';
 import { api } from '../api/rest.js';
-import { parseGoalCommand } from '../lib/goalCommand.js';
-import { parseJobCommand, matchJob } from '../lib/jobCommand.js';
-import { parseReminderCommand } from '../lib/reminderCommand.js';
-import { parseLoopCommand, resolveStartAt } from '../lib/loopCommand.js';
-import { parseClearCommand } from '../lib/clearCommand.js';
-import { parseModelCommand, matchModel } from '../lib/modelCommand.js';
-import { parseEffortCommand } from '../lib/effortCommand.js';
-import { getModelCatalog } from '../lib/models.js';
 import { Composer, type ComposerHandle } from '../components/Composer.js';
 import { HookBlockCard } from '../components/HookBlockCard.js';
-import type { HookRunResult } from '@patch/wire/hooks';
 import { useWholeChatDrop } from '../lib/wholeChatDrop.js';
 import { ClaudeDisconnectedBanner } from '../components/ClaudeDisconnectedBanner.js';
 import { ChatSignInBanner } from '../components/ChatSignInBanner.js';
@@ -63,7 +47,7 @@ import { EmptyChat } from '../components/EmptyChat.js';
 import { ChatNotFound } from '../components/ChatNotFound.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { addToTodoList } from '../lib/addToTodo.js';
-import { cancelHeld, releaseHeld, sendMessage, type OutgoingFile } from '../lib/sendQueue.js';
+import type { OutgoingFile } from '../lib/sendQueue.js';
 import type { PatchWs } from '../api/ws.js';
 import { MeetingLayout } from '../components/MeetingPanel.js';
 import { isMeetingShown, useMeetingStore } from '../stores/meetingStore.js';
@@ -73,7 +57,6 @@ import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
 import { SignInCard } from '../components/SignInCard.js';
 import { ArtifactBar } from '../components/ArtifactBar.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
-import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { turnEndLine, turnEndOffersContinue } from '@patch/wire';
 import { attemptPaging, liveAttemptSelection, type AttemptSelection } from '../lib/turnAttempts.js';
 import { isQuestionRowCoveredByCard } from '../lib/askUserQuestion.js';
@@ -83,6 +66,7 @@ import { useReadAloudOfFresh } from '../chat/useReadAloudOfFresh.js';
 import { useChatOpen } from '../chat/useChatOpen.js';
 import { useChatActions } from '../chat/useChatActions.js';
 import { useTurnActions } from '../chat/useTurnActions.js';
+import { useSend } from '../chat/useSend.js';
 import { isRunning } from '../stores/types.js';
 import { mcpAppCards } from '../chat/timeline/MessageAttachments.js';
 import { SentToCard } from '../chat/timeline/NoticeLines.js';
@@ -228,7 +212,6 @@ function ChatScreen({
   initialSeq: number | null;
   onSeqConsumed?: () => void;
 }): JSX.Element {
-  const navigate = useNavigate();
   // `?seq=N` — a search result opens the chat AT that message. In pane/tab mode
   // the jump rides on the tab instead of the URL, which belongs to the focused pane.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -239,9 +222,6 @@ function ChatScreen({
       : String(initialSeq);
   useMarkChatNotificationsRead(chatId);
   const row = useChatStore((s) => s.chats[chatId]);
-  const setGoal = useChatStore((s) => s.setGoal);
-  const setReminder = useChatStore((s) => s.setReminder);
-  const clearTimeline = useChatStore((s) => s.clearTimeline);
   // spec/04 § Branching — the chat's track graph (undefined until the host
   // publishes one; a single-root graph shows no switcher).
   const timeline = useChatStore((s) => s.timelines[chatId] ?? EMPTY_TIMELINE);
@@ -963,335 +943,17 @@ function ChatScreen({
   const handleAttemptAt = useCallback((seq: number, idx: number, lastSeq: number) => {
     setAttemptSel((m) => new Map(m).set(seq, { idx, lastSeq }));
   }, []);
-  // spec/20-hooks.md § On the user's message — `checking` drives the
-  // composer's "Checking…" state; `hookBlock` is the pending send a `block`
-  // (or a failed/timed-out hook) held, shown as a card above the composer
-  // until the user picks Use suggestion / Edit / Send anyway.
-  const [hookChecking, setHookChecking] = useState(false);
-  const [hookBlock, setHookBlock] = useState<{
-    message: string;
-    files: OutgoingFile[];
-    results: HookRunResult[];
-    afterTurn: boolean;
-    interrupt: boolean;
-  } | null>(null);
+  const {
+    handleSend,
+    hookChecking,
+    hookBlock,
+    handleHookSendAnyway,
+    handleHookEdit,
+    handleHookUseSuggestion,
+  } = useSend({ chatId, ws, row, turnEdit, handleFork, endTurnEdit, handlePromote });
 
   if (!row) {
     return <ChatNotFound chatId={chatId} />;
-  }
-
-  async function handleSend(
-    message: string,
-    files?: OutgoingFile[],
-    _chatId?: string,
-    sendOpts?: { afterTurn?: boolean; interrupt?: boolean; dictated?: boolean },
-  ): Promise<boolean | void> {
-    if (turnEdit) {
-      const ok = await handleFork(turnEdit.seq, message.trim(), files ?? []);
-      if (!ok) return false;
-      endTurnEdit();
-      return;
-    }
-    const afterTurn = sendOpts?.afterTurn === true;
-    const interrupt = sendOpts?.interrupt === true;
-    // patch/todo.md — `/goal <text>` sets the chat's goal INSTEAD of sending a
-    // chat turn (a bare `/goal` clears it). It's a REST mutation (no WS needed),
-    // handled before the connection check so it works even while a turn's WS is
-    // down. Optimistic set, reverting + surfacing a toast on failure (NO FALLBACK).
-    // `/clear` clears the visible chat transcript from the UI without touching
-    // server-side history. The host still has the full history; the surface
-    // just starts with a blank screen so the chat feels fresh.
-    if (parseClearCommand(message)) {
-      clearTimeline(chatId);
-      return;
-    }
-    // spec/04 § Goals — `/goal <condition>` sets the goal AND starts a turn
-    // with `condition` as the directive, exactly as typing it yourself would
-    // (Claude Code's own `/goal`). A bare `/goal` (goal: null) clears it and
-    // sends nothing — there is no condition to act on. Either way the set is
-    // a REST mutation (no WS needed), optimistic, reverting + toasting on
-    // failure (NO FALLBACK).
-    const parsedGoal = parseGoalCommand(message);
-    if (parsedGoal.isGoal) {
-      const prev = row?.goal ?? null;
-      setGoal(chatId, parsedGoal.goal);
-      void api.setGoal(chatId, parsedGoal.goal).catch((err) => {
-        setGoal(chatId, prev);
-        pushError(errorCopy.failed('set goal'), { detail: (err as Error).message });
-      });
-      if (parsedGoal.message === '') return;
-      message = parsedGoal.message;
-    }
-    // `/job <name>` fires that job once, now (the Jobs page's "Run now"),
-    // instead of sending a chat turn. REST only; every failure is surfaced.
-    const parsedJob = parseJobCommand(message);
-    if (parsedJob.isJob) {
-      if (parsedJob.query === null) {
-        pushError(errorCopy.title('invalidCommand'), { detail: 'Usage: /job <name>' });
-        return;
-      }
-      const query = parsedJob.query;
-      void (async () => {
-        try {
-          const { jobs } = (await api.listJobs()) as { jobs: { id: string; name: string }[] };
-          const m = matchJob(jobs, query);
-          if (m.kind === 'none') {
-            pushError(errorCopy.title('notFoundMatch'), { detail: query });
-          } else if (m.kind === 'many') {
-            pushError(errorCopy.title('severalMatches'), {
-              detail: `${query}: ${m.names.join(', ')}`,
-            });
-          } else {
-            await api.runJob(m.id);
-          }
-        } catch (err) {
-          pushError(errorCopy.title('jobNotRun'), { detail: (err as Error).message });
-        }
-      })();
-      return;
-    }
-    // patch/todo.md — `/remind <text>` sets the chat's reminder INSTEAD of
-    // sending a chat turn (a bare `/remind` clears it). REST mutation (no WS),
-    // optimistic set, reverting + surfacing a toast on failure (NO FALLBACK).
-    const parsedReminder = parseReminderCommand(message);
-    if (parsedReminder.isReminder) {
-      if (parsedReminder.error !== undefined) {
-        pushError(errorCopy.failed('set reminder'), { detail: parsedReminder.error });
-        return;
-      }
-      const prev = row?.reminder ?? null;
-      const prevEvery = row?.reminderEvery ?? null;
-      setReminder(chatId, parsedReminder.reminder, parsedReminder.every);
-      void api.setReminder(chatId, parsedReminder.reminder, parsedReminder.every).catch((err) => {
-        setReminder(chatId, prev, prevEvery);
-        pushError(errorCopy.failed('set reminder'), { detail: (err as Error).message });
-      });
-      return;
-    }
-    // 02-host.md § Self-wake — `/loop <interval> <message>` arms a durable
-    // recurring self-wake INSTEAD of sending a chat turn; a bare `/loop`
-    // cancels it. Unlike `/goal`/`/remind` this is not local banner state — it
-    // is a REST call straight through to the host's WakeScheduler (the same
-    // one `patch_loop` reaches), so there is nothing to set optimistically
-    // here: the wake bar picks it up off the `chat.state` echo, same as an
-    // agent-armed wake already does today.
-    const parsedLoop = parseLoopCommand(message);
-    if (parsedLoop.isLoop) {
-      if (parsedLoop.every === null) {
-        void api.setLoop(chatId, null).catch((err) => {
-          pushError(errorCopy.failed('stop loop'), { detail: (err as Error).message });
-        });
-      } else if (parsedLoop.message === null) {
-        pushError(errorCopy.title('invalidCommand'), {
-          detail: 'Usage: /loop <interval> [--in <delay> | --at <HH:MM>] <message>',
-        });
-      } else if (parsedLoop.startIn !== undefined && parsedLoop.startAt !== undefined) {
-        pushError(errorCopy.title('invalidCommand'), {
-          detail: '/loop takes --in or --at, not both',
-        });
-      } else {
-        let startAt: string | undefined;
-        if (parsedLoop.startAt !== undefined) {
-          const iso = resolveStartAt(parsedLoop.startAt);
-          if (iso === null) {
-            pushError(errorCopy.title('invalidCommand'), {
-              detail: `Can’t read --at ${parsedLoop.startAt}. Use HH:MM or a date.`,
-            });
-            return;
-          }
-          startAt = iso;
-        }
-        void api
-          .setLoop(chatId, {
-            every: parsedLoop.every,
-            message: parsedLoop.message,
-            ...(parsedLoop.startIn !== undefined ? { in: parsedLoop.startIn } : {}),
-            ...(startAt !== undefined ? { at: startAt } : {}),
-          })
-          .catch((err) => {
-            pushError(errorCopy.failed('start loop'), { detail: (err as Error).message });
-          });
-      }
-      return;
-    }
-    // spec/04-chats-and-folders.md § Model — `/model <name>` changes the
-    // chat's model INSTEAD of sending a chat turn, the same way the picker
-    // does (`chat.model_request` on the live socket), matched against the
-    // host's catalogue by id/label. A bare `/model`, or a query matching zero
-    // or more than one catalogue entry, is a usage error and sends nothing —
-    // never rounded to a near match (spec/04 § Model).
-    const parsedModel = parseModelCommand(message);
-    if (parsedModel.isModel) {
-      if (parsedModel.query === null) {
-        pushError(errorCopy.title('invalidCommand'), { detail: 'Usage: /model <name>' });
-        return;
-      }
-      const catalog = getModelCatalog();
-      const result = matchModel(parsedModel.query, catalog.models);
-      if (result.status === 'not_found') {
-        pushError(errorCopy.title('modelNotFound'), { detail: parsedModel.query });
-        return;
-      }
-      if (result.status === 'ambiguous') {
-        pushError(errorCopy.title('severalMatches'), {
-          detail: `${parsedModel.query}: ${result.candidates.join(', ')}`,
-        });
-        return;
-      }
-      if (result.modelId === row?.model) return;
-      // Another provider's model opens the provider switch, as the picker does:
-      // a new linked chat (spec/04 § Provider switches).
-      if (
-        row?.model != null &&
-        harnessForModel(result.modelId) !== harnessForModel(row.model) &&
-        !isReservedSpecialThread(chatId)
-      ) {
-        draftLinkedChat(chatId, result.modelId).then(
-          (path) => navigate(path),
-          (err: unknown) =>
-            pushError(errorCopy.title('linkedChatFailed'), { detail: linkedChatError(err) }),
-        );
-        return;
-      }
-      if (!ws) {
-        pushError(errorCopy.title('notConnected'));
-        return;
-      }
-      ws.send({ type: 'chat.model_request', chatId, model: result.modelId });
-      return;
-    }
-    // spec/04-chats-and-folders.md § Effort — `/effort <level>` changes the
-    // chat's thinking-effort override INSTEAD of sending a chat turn, the same
-    // way the picker does (`chat.effort_request` on the live socket). A bare
-    // `/effort` clears the override; an unrecognised level is a usage error
-    // and sends nothing.
-    const parsedEffort = parseEffortCommand(message);
-    if (parsedEffort.isEffort) {
-      if (parsedEffort.unknown !== null) {
-        pushError(errorCopy.title('unknownLevel'), { detail: parsedEffort.unknown });
-        return;
-      }
-      if (row?.model !== undefined && row.model !== null && !modelSupportsEffort(row.model)) {
-        pushError(errorCopy.title('effortUnavailable'));
-        return;
-      }
-      if (parsedEffort.effort === row?.effort) return;
-      if (!ws) {
-        pushError(errorCopy.title('notConnected'));
-        return;
-      }
-      ws.send({ type: 'chat.effort_request', chatId, effort: parsedEffort.effort });
-      return;
-    }
-    if (!ws) {
-      pushError(errorCopy.title('notConnected'));
-      return;
-    }
-    // spec/20-hooks.md § Checking a message — every ordinary send is checked
-    // before it is handed to delivery. "Send anyway" (the block card) bypasses
-    // this and calls `doSend` directly with the hooks it already has results
-    // for, rather than asking the server to check the same message twice.
-    // The turn is echoed into the stream NOW and held back from delivery
-    // until the check lands — a check is a server round trip, and Send must
-    // not feel like it waits on one. A block withdraws the echo again.
-    setHookChecking(true);
-    const localId = echoTurn(message, files ?? [], afterTurn, interrupt, true);
-    if (sendOpts?.dictated === true) markDictatedSend(localId);
-    let check: Awaited<ReturnType<typeof api.checkHooks>>;
-    try {
-      check = await api.checkHooks(chatId, message, files ?? []);
-    } finally {
-      setHookChecking(false);
-    }
-    if (check.decision === 'block') {
-      cancelHeld(chatId, localId);
-      setHookBlock({ message, files: files ?? [], results: check.results, afterTurn, interrupt });
-      return false;
-    }
-    attachAdvise(localId, check.results);
-    releaseHeld(chatId, localId);
-  }
-
-  /**
-   * Echo a turn into the stream and queue it for delivery (see lib/sendQueue.ts,
-   * spec/15 § Composer → Attachments). `hold` keeps it from delivery until
-   * `releaseHeld` / `cancelHeld`. Returns the turn's localId.
-   */
-  function echoTurn(
-    message: string,
-    files: OutgoingFile[],
-    afterTurn: boolean,
-    interrupt: boolean,
-    hold: boolean,
-  ): string {
-    if (!ws) throw new Error('not connected');
-    // Optimistically render the user's own message immediately — the host
-    // streams back only the assistant reply, never a live echo of the input.
-    // A message with attachments shows its local files, uploading, and goes
-    // out once they have all landed; turns reach delivery in send order. From
-    // there the tracker holds it pending, redelivers on a flap/restart, and
-    // marks it "not delivered — tap to retry" if it stays unacked (spec/12).
-    // The per-chat Tools panel OFF set is captured at send time.
-    return sendMessage(chatId, message, files, {
-      send: (e) => ws.send(e),
-      ...(afterTurn ? { afterTurn: true } : {}),
-      ...(interrupt ? { onDelivered: handlePromote } : {}),
-      ...(hold ? { hold: true } : {}),
-    });
-  }
-
-  function attachAdvise(localId: string, results: HookRunResult[]): void {
-    const advise = (Array.isArray(results) ? results : []).filter(
-      (r) => r.status !== 'ok' || r.decision === 'advise',
-    );
-    if (advise.length === 0) return;
-    useChatStore.getState().patchLocalMessage(chatId, localId, {
-      hookAdvise: advise.map((r) => ({
-        hookId: r.hookId,
-        hookName: r.hookName,
-        ...(r.status !== 'ok'
-          ? { analysis: `Hook failed: ${r.error ?? r.status}` }
-          : r.analysis !== undefined
-            ? { analysis: r.analysis }
-            : {}),
-      })),
-    });
-  }
-
-  /** The send proper, past every hook check ("Send anyway"). */
-  function doSend(
-    message: string,
-    files: OutgoingFile[],
-    results: HookRunResult[],
-    afterTurn = false,
-    interrupt = false,
-  ): void {
-    if (!ws) {
-      pushError(errorCopy.title('notConnected'));
-      return;
-    }
-    attachAdvise(echoTurn(message, files, afterTurn, interrupt, false), results);
-  }
-
-  function handleHookSendAnyway(): void {
-    if (!hookBlock) return;
-    doSend(
-      hookBlock.message,
-      hookBlock.files,
-      hookBlock.results,
-      hookBlock.afterTurn,
-      hookBlock.interrupt,
-    );
-    setHookBlock(null);
-  }
-
-  function handleHookEdit(): void {
-    setHookBlock(null);
-  }
-
-  function handleHookUseSuggestion(suggestion: string): void {
-    useComposerDraftStore.getState().replaceDraft(chatId, suggestion);
-    setHookBlock(null);
   }
 
   async function handleAddToTodo(message: string, files: OutgoingFile[]): Promise<boolean> {
