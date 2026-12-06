@@ -2,6 +2,7 @@
 // strip is pinned to the top of EVERY screen:
 //
 //   On call · 1:23 · ▏▎▍▌▍▎▏▎▍ (live waveform) · [mute] [pause] [end]
+//   $0.02 · Groq → ElevenLabs           (cost and direct setup, second line)
 //   On call · 1:23 · Paused · [resume] [end]
 //
 // Tapping the strip returns to the call's chat. The chat's own message stream
@@ -145,7 +146,14 @@ export function CallStrip(): React.ReactElement | null {
           onPress={() => router.navigate(`/chats/${session.chatId}`)}
           accessibilityRole="button"
           accessibilityLabel={`${headLabel} — return to the call`}
-          style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm }}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            overflow: 'hidden',
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: space.sm,
+          }}
         >
           <Text
             testID="call-phase"
@@ -167,14 +175,6 @@ export function CallStrip(): React.ReactElement | null {
                   pausedMs,
                 }),
               )}
-            </Text>
-          ) : null}
-          {cost !== null && !failed ? (
-            <Text
-              testID="call-cost"
-              style={{ color: fixed.stripText, fontSize: 14, fontVariant: ['tabular-nums'] }}
-            >
-              {formatCallCost(cost)}
             </Text>
           ) : null}
           {paused ? (
@@ -347,14 +347,29 @@ export function CallStrip(): React.ReactElement | null {
           <PhoneOff size={16} color={fixed.stripOn} />
         </Pressable>
       </View>
-      {direct ? (
-        <Text
-          testID="call-direct-setup"
-          numberOfLines={1}
-          style={{ color: fixed.stripText, fontSize: textMin }}
+      {!failed && (cost !== null || direct) ? (
+        <View
+          testID="call-details"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}
         >
-          {direct.setup}
-        </Text>
+          {cost !== null ? (
+            <Text
+              testID="call-cost"
+              style={{ color: fixed.stripText, fontSize: textMin, fontVariant: ['tabular-nums'] }}
+            >
+              {formatCallCost(cost)}
+            </Text>
+          ) : null}
+          {direct ? (
+            <Text
+              testID="call-direct-setup"
+              numberOfLines={1}
+              style={{ flex: 1, color: fixed.stripText, fontSize: textMin }}
+            >
+              {direct.setup}
+            </Text>
+          ) : null}
+        </View>
       ) : null}
       {failed ? (
         <Text testID="call-error" style={{ color: fixed.stripOn, fontSize: textMin }}>
