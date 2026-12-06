@@ -85,15 +85,21 @@ const until = async (done: () => boolean, ms = 3000): Promise<void> => {
   for (let i = 0; i < ms / 20 && !done(); i++) await new Promise((r) => setTimeout(r, 20));
 };
 
-/** Park a chat on a limit whose reset is `resetsAt`, then stop that host. */
+/**
+ * Park a chat on a limit whose reset is `resetsAt`, then stop that host. A number is an absolute
+ * time; a function is given the moment of parking, so a reset meant to be "a little ahead" is
+ * measured from the park and not from before the (load-dependent) work of getting there.
+ */
 async function parkThenRestart(
-  resetsAt: number,
+  reset: number | ((parkedAt: number) => number),
   behaviour: 'other_account' | 'switch_provider' = 'other_account',
 ) {
+  let resetsAt = typeof reset === 'number' ? reset : 0;
   const home = mkdtempSync(join(tmpdir(), 'patch-restored-park-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-restored-park-f-')));
   const p: Provider = { limited: true, ran: [] };
   const first = host(home, p, { resetsAt: () => resetsAt, behaviour });
+  if (typeof reset === 'function') resetsAt = reset(Date.now());
   const chatId = await first.daemon.spawner.spawn({ folder });
   await first.daemon.pump.sendInput({ chatId, message: 'the owed turn', localId: 'l1' });
   expect(first.owed(chatId)).toMatchObject({
@@ -103,7 +109,7 @@ async function parkThenRestart(
   });
   first.daemon.shutdown();
   p.ran.length = 0;
-  return { home, chatId, p };
+  return { home, chatId, p, resetsAt };
 }
 
 describe('a park carried across a restart', () => {
@@ -154,8 +160,7 @@ describe('a park carried across a restart', () => {
   });
 
   it('with no credit and its reset ahead, re-arms the reset and is released at it', async () => {
-    const resetsAt = Date.now() + 600;
-    const { home, chatId, p } = await parkThenRestart(resetsAt);
+    const { home, chatId, p, resetsAt } = await parkThenRestart((at) => at + 2000);
     p.limited = false;
     const second = host(home, p, { outOfCredit: () => true });
     second.daemon.startup.hydrate();
@@ -164,7 +169,7 @@ describe('a park carried across a restart', () => {
     expect(second.owed(chatId)?.resumeAt).toBe(resetsAt);
     await new Promise((r) => setTimeout(r, 200));
     expect(p.ran).toEqual([]);
-    await until(() => p.ran.length > 0, 3000);
+    await until(() => p.ran.length > 0, 6000);
     expect(p.ran).toEqual(['the owed turn']);
     second.daemon.shutdown();
   });
