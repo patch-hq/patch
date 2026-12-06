@@ -136,8 +136,8 @@ describe('C1 sequence durability', () => {
       await daemon.spawnChat({ folder, prompt: 'first', chatId: 'log-chat' });
       await new Promise((r) => setTimeout(r, 30));
       // Seqs handed out outside a turn are mirrored nowhere but the log.
-      daemon.allocErrorSeq('log-chat');
-      daemon.allocErrorSeq('log-chat');
+      daemon.events.allocErrorSeq('log-chat');
+      daemon.events.allocErrorSeq('log-chat');
     }
     // No shutdown: meta.json still says 3.
     const metaStore = createMetaStore(home);

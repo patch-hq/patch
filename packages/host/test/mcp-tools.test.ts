@@ -216,7 +216,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
     const setRes = JSON.parse(set.content[0]!.text) as { ok: boolean; fireAt: number };
     expect(setRes.ok).toBe(true);
     expect(typeof setRes.fireAt).toBe('number');
-    expect(daemon.peekWake('caller-1')?.message).toBe('go to bed');
+    expect(daemon.wake.peek('caller-1')?.message).toBe('go to bed');
 
     const cancel = (await client.callTool({
       name: 'patch_cancel_wake',
@@ -224,7 +224,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
     })) as { content: { text: string }[] };
     const cancelRes = JSON.parse(cancel.content[0]!.text) as { ok: boolean; cancelled: boolean };
     expect(cancelRes).toEqual({ ok: true, cancelled: true });
-    expect(daemon.peekWake('caller-1')).toBeNull();
+    expect(daemon.wake.peek('caller-1')).toBeNull();
   });
 
   it('patch_loop arms a recurring wake that patch_cancel_wake stops (same underlying timer)', async () => {
@@ -242,7 +242,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
     })) as { content: { text: string }[] };
     const setRes = JSON.parse(set.content[0]!.text) as { ok: boolean; fireAt: number };
     expect(setRes.ok).toBe(true);
-    const rec = daemon.peekWake('caller-1');
+    const rec = daemon.wake.peek('caller-1');
     expect(rec?.message).toBe('check on the build');
     expect(rec?.every).toBe(5 * 60_000);
 
@@ -253,7 +253,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
     })) as { content: { text: string }[] };
     const cancelRes = JSON.parse(cancel.content[0]!.text) as { ok: boolean; cancelled: boolean };
     expect(cancelRes).toEqual({ ok: true, cancelled: true });
-    expect(daemon.peekWake('caller-1')).toBeNull();
+    expect(daemon.wake.peek('caller-1')).toBeNull();
   });
 
   it('re-arming an identical loop keeps the schedule; a different one reports the replacement; patch_wake_status reads it', async () => {

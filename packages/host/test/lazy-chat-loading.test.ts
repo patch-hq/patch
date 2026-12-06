@@ -68,7 +68,7 @@ describe('start-up loads only chats with live or owed work', () => {
     const second = host();
     second.startup.hydrate();
     expect(second.chatState.loaded(idleChat)).toBeUndefined();
-    expect(second.list().map((c) => c.chatId)).not.toContain(idleChat);
+    expect(second.chatState.list().map((c) => c.chatId)).not.toContain(idleChat);
     // Reading it is what opens it.
     expect(second.chatState.get(idleChat)?.chatId).toBe(idleChat);
     expect(second.chatState.loaded(idleChat)).toBeDefined();

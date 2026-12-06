@@ -1251,7 +1251,7 @@ describe('src/index.ts main() — full host boot', () => {
       // --- reconnect: drop the link (onDisconnected fires), let the
       //     serverLink back off + auto-redial on the same fake-server port,
       //     and prove onAuthed's "replay every known chat" loop runs again
-      //     with BOTH chats now in daemon.list(). ---
+      //     with BOTH chats now in daemon.chatState.list(). ---
       const beforeReconnect = boot.fakeServer.received.length;
       boot.fakeServer.dropClient();
       // waitForAuthed() = waitForHello() + authNow() against whichever
@@ -2631,7 +2631,9 @@ describe('src/index.ts main() — full host boot', () => {
       });
       expect((err as { error: { message: string } }).error.message).toContain('some-other-host');
       // …and no chat was created for it.
-      expect(boot.ready.daemon.list().map((c) => c.chatId)).not.toContain('chat-misrouted-1');
+      expect(boot.ready.daemon.chatState.list().map((c) => c.chatId)).not.toContain(
+        'chat-misrouted-1',
+      );
       // The same spawn naming THIS host goes through, proving the guard
       // discriminates rather than blanket-refusing.
       boot.fakeServer.send({
@@ -5454,7 +5456,7 @@ describe('handleServerEvent', () => {
       silent,
     );
     expect(spy).toHaveBeenCalledWith(chatId, { message: 'check on the build', every: '5m' });
-    expect(daemon.peekWake(chatId)?.every).toBe(5 * 60_000);
+    expect(daemon.wake.peek(chatId)?.every).toBe(5 * 60_000);
     expect(sent).toHaveLength(0);
   });
 
@@ -5463,7 +5465,7 @@ describe('handleServerEvent', () => {
     const folder = makeFolder();
     const chatId = await daemon.spawnChat({ folder });
     daemon.scheduleWake(chatId, { every: '5m', message: 'looping' });
-    expect(daemon.peekWake(chatId)).not.toBeNull();
+    expect(daemon.wake.peek(chatId)).not.toBeNull();
     const spy = vi.spyOn(daemon, 'cancelWake');
     const { sender, sent } = captureSender();
     await handleServerEvent(
@@ -5473,7 +5475,7 @@ describe('handleServerEvent', () => {
       silent,
     );
     expect(spy).toHaveBeenCalledWith(chatId);
-    expect(daemon.peekWake(chatId)).toBeNull();
+    expect(daemon.wake.peek(chatId)).toBeNull();
     expect(sent).toHaveLength(0);
   });
 

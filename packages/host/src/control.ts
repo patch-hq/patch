@@ -2086,7 +2086,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   // the restart-resume guarantee (D3-6) be OBSERVED on the running app.
   app.get<{ Params: { id: string } }>('/internal/diag/resume/:id', async (req, reply) => {
     if (require503(reply)) return;
-    const diag = opts.daemon!.lastQueryDiagnostics(req.params.id);
+    const diag = opts.daemon!.lastQuery.get(req.params.id);
     if (!diag) {
       return reply
         .code(404)
@@ -2568,7 +2568,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
     }
-    const rec = opts.daemon!.peekWake(parsed.data.chatId);
+    const rec = opts.daemon!.wake.peek(parsed.data.chatId);
     return { ok: true, pending: rec ? wakeSummary(rec) : null };
   });
 
@@ -2779,7 +2779,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
           .send({ error: 'invalid_input', message: 'tail must be a non-negative integer' });
       }
       try {
-        const output = opts.daemon!.watchOutput(chatId, req.params.taskId, tail);
+        const output = opts.daemon!.watch.output(chatId, req.params.taskId, tail);
         return { output };
       } catch (err) {
         return reply.code(404).send({

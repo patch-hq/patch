@@ -1211,8 +1211,8 @@ describe('Host ChatRunner', () => {
     });
     daemon.startup.hydrate();
     // First control-path error takes the hydrated nextSeq, NOT a colliding 0.
-    const a = daemon.allocErrorSeq('known-chat');
-    const b = daemon.allocErrorSeq('known-chat');
+    const a = daemon.events.allocErrorSeq('known-chat');
+    const b = daemon.events.allocErrorSeq('known-chat');
     expect(a).toBe(5);
     expect(b).toBe(6);
     // Persisted: the history log holds both seqs, so a fresh host resumes
@@ -1230,13 +1230,13 @@ describe('Host ChatRunner', () => {
     // Rewind the mirror, as a crash before shutdown would have left it.
     metaStore.write({ ...metaStore.read('known-chat')!, nextSeq: 5 });
     next.startup.hydrate();
-    expect(next.allocErrorSeq('known-chat')).toBe(7);
+    expect(next.events.allocErrorSeq('known-chat')).toBe(7);
     next.shutdown();
   });
 
   it('F4: allocErrorSeq returns OUT_OF_BAND_SEQ for an unknown chat', () => {
     const { daemon } = setup();
-    expect(daemon.allocErrorSeq('never-heard-of-it')).toBe(OUT_OF_BAND_SEQ);
+    expect(daemon.events.allocErrorSeq('never-heard-of-it')).toBe(OUT_OF_BAND_SEQ);
     expect(OUT_OF_BAND_SEQ).toBe(-1);
   });
 
@@ -1319,9 +1319,9 @@ describe('Host ChatRunner', () => {
       // Push the canonical seq counter AHEAD of the JSONL line count: three
       // control-path errors consume canonical seqs and are never persisted to
       // the transcript.
-      daemon.allocErrorSeq(chatId);
-      daemon.allocErrorSeq(chatId);
-      daemon.allocErrorSeq(chatId);
+      daemon.events.allocErrorSeq(chatId);
+      daemon.events.allocErrorSeq(chatId);
+      daemon.events.allocErrorSeq(chatId);
       sdk.enqueue([{ type: 'assistant', content: 'second reply', sessionId: 'sess-dup' }]);
       await daemon.sendInput({ chatId, message: 'again', localId: 'l2' });
       await new Promise((r) => setTimeout(r, 40));
@@ -2290,7 +2290,7 @@ describe('Host ChatRunner', () => {
     it('list() returns the chat_state list', async () => {
       const { daemon, folder } = setup();
       const chatId = await daemon.spawnChat({ folder });
-      expect(daemon.list().map((s) => s.chatId)).toContain(chatId);
+      expect(daemon.chatState.list().map((s) => s.chatId)).toContain(chatId);
     });
 
     it('cleanStaleChats: chats with no session id, or a resumable session, are left untouched', async () => {
@@ -2922,11 +2922,11 @@ describe('Host ChatRunner', () => {
   describe('lastQueryDiagnostics', () => {
     it('lastQueryDiagnostics: undefined before any query, then records the resume argument used', async () => {
       const { daemon, sdk, folder } = setup();
-      expect(daemon.lastQueryDiagnostics('no-such-chat')).toBeUndefined();
+      expect(daemon.lastQuery.get('no-such-chat')).toBeUndefined();
       sdk.enqueue([{ type: 'result', sessionId: 'sess-diag' }]);
       const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
       await new Promise((r) => setTimeout(r, 20));
-      const diag = daemon.lastQueryDiagnostics(chatId);
+      const diag = daemon.lastQuery.get(chatId);
       expect(diag?.resumeSessionId).toBeUndefined();
       expect(typeof diag?.at).toBe('number');
     });
@@ -3099,10 +3099,10 @@ describe('Host ChatRunner', () => {
       const chatId = await daemon.spawnChat({ folder });
       const { fireAt } = daemon.scheduleWake(chatId, { in: '10s', message: 'check on it' });
       expect(fireAt).toBe(1_700_000_000_000 + 10_000);
-      const rec = daemon.peekWake(chatId);
+      const rec = daemon.wake.peek(chatId);
       expect(rec?.message).toBe('check on it');
       expect(daemon.cancelWake(chatId)).toBe(true);
-      expect(daemon.peekWake(chatId)).toBeNull();
+      expect(daemon.wake.peek(chatId)).toBeNull();
       expect(daemon.cancelWake(chatId)).toBe(false); // already gone
     });
 
