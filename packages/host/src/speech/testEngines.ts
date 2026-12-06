@@ -1,6 +1,4 @@
-// The speech-to-text engine the host's test fixture runs: `speechBackend: mock`
-// in host.json. It is an engine like any other in the registry (sttEngines.ts);
-// everything that is special about a test host is what this one answers.
+// The test fixture's engine (`speechBackend: mock`), registered like any other in sttEngines.ts.
 
 import type { VoiceHostFacts } from '@patch/wire/audio';
 import { createWhisper, type WhisperBackend } from '../audio/whisper.js';

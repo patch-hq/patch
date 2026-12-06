@@ -1,6 +1,4 @@
-// The host's audio server (voice sessions on :3003/audio/<sessionId>): what it
-// reads from the host's settings, the speech stack it runs on, and the chats
-// and tools a call reaches.
+// The host's audio server (voice sessions on :3003/audio/<sessionId>).
 
 import { join } from 'node:path';
 import type { Logger } from 'pino';
@@ -60,28 +58,17 @@ export async function startAudioHost(deps: AudioHostDeps): Promise<AudioServerHa
     port: config.audio.port,
     logger: deps.logger.child({ component: 'audio' }),
     internalToken: config.internalToken,
-    // Forwards to whichever engine is current, so installing the speech model
-    // reaches voice sessions too, without a restart.
     whisper: speech.stt.whisper,
-    // Every place that speaks goes through this: calls, house speakers and
-    // announcements take whichever engine Settings chose.
     tts: speech.tts.router,
     makeVad: speech.vad.makeVad,
     maxConcurrentSessions: config.audio.maxConcurrentSessions,
-    // A voice session must bind to a chat that exists: live, or resumable from
-    // disk. A special thread exists only on the host that runs it (spec/06 §
-    // Where special threads run): another host's leftover copy takes no session.
+    // A voice session binds to a chat that is live or resumable here; another host's special thread takes none.
     chatExists: (chatId) =>
       (settings.runsManager || !isReservedSpecialThread(chatId)) &&
       (daemon.chatState.has(chatId) || deps.metaStore.read(chatId) !== undefined),
-    // A voice-device session opening or closing drives the "mid-session" pill on
-    // every surface. Devices are known to the server, not to hosts, so the pill
-    // names the device by its id.
     onDeviceSession: (deviceId, active) => {
       emit({ type: 'device.session', deviceId, name: deviceId, active });
     },
-    // A call can move between devices: every surface learns a call is live on
-    // this chat and can offer to take it.
     onCallSession: (info) => {
       emit({ type: 'voice.call', ...info, surfaceKind: String(info.surfaceKind) });
     },
@@ -117,8 +104,6 @@ export async function startAudioHost(deps: AudioHostDeps): Promise<AudioServerHa
       join(config.patchHome, 'elevenlabs-agents.json'),
       deps.logger,
     ),
-    // The voice agent's tools the host answers and the chat's start context, the
-    // same for every provider.
     voiceAgentLink: chatVoice.link,
     getVoiceInstructions: () => settings.voiceInstructions,
     getVideoSharpness: () => settings.videoSharpness,

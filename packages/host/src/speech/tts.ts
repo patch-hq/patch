@@ -1,5 +1,4 @@
-// Text to speech: Kokoro, the on-host engine, and the one router every place
-// that speaks goes through. Settings → Voice's choice picks the engine.
+// Text to speech: Kokoro and the one router every place that speaks goes through.
 
 import type { Logger } from 'pino';
 import {
@@ -18,11 +17,7 @@ import { sidecarSpawn } from '../sidecar.js';
 import { createFollowingKokoro, createKokoro } from '../audio/kokoro.js';
 import { createTtsRouter, type TtsBackend } from '../audio/tts.js';
 
-/**
- * How often to re-warm Kokoro while the host is idle: well inside the window
- * over which an idle model gets paged out on a busy box. Without it the first
- * call after a quiet hour pays the whole model load again.
- */
+/** How often to re-warm Kokoro while idle, so the first call after a quiet hour skips a full model load. */
 const KEEP_WARM_MS = 8 * 60_000;
 
 export interface TtsDeps {
@@ -57,8 +52,7 @@ export function createTts(deps: TtsDeps): Tts {
   let firstChunkMs: number | undefined;
   const voices: HostTtsVoices = {};
 
-  // Installing Kokoro (weights verified and its runtime built) turns it on
-  // unless KOKORO_BACKEND says otherwise: `mock` for tests, `off` to hold a host quiet.
+  // Installing Kokoro turns it on unless KOKORO_BACKEND says otherwise (`mock`, `off`).
   const kind = (): 'off' | 'real' | 'mock' =>
     process.env['KOKORO_BACKEND'] === undefined &&
     components.describe().find((c) => c.id === 'kokoro')?.state === 'installed'
@@ -134,8 +128,7 @@ export function createTts(deps: TtsDeps): Tts {
       void chunk;
     }
   };
-  // Never blocks host readiness, and a failure is non-fatal: the lazy spawn on
-  // the first real synth still works.
+  // Never blocks readiness; the lazy spawn on first synth still works.
   const prewarm = (): void => {
     void warm().then(
       () => logger.info({ component: 'kokoro' }, 'kokoro sidecar pre-warmed'),

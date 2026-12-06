@@ -1,7 +1,4 @@
-// The speech-to-text engines a host can run, by the id its host.json keeps
-// (`speechBackend`). Each says how it is built, which engine the account's
-// choice maps to on this host, which backend reads a turn-based call for a
-// given engine, and what it reports to surfaces.
+// The speech-to-text engines a host can run, keyed by `speechBackend` in host.json.
 
 import { join, resolve } from 'node:path';
 import type { Logger } from 'pino';
@@ -99,8 +96,6 @@ function buildProduct(id: Exclude<HostSpeechBackend, 'mock'>, host: SttHost): Wh
       ? { localSidecarUrl: audio.whisperLocalSidecarUrl }
       : {}),
     ...(audio.whisperModelPath !== undefined ? { localModelPath: audio.whisperModelPath } : {}),
-    // A self-hosted local engine (no external URL) spawns the faster-whisper
-    // sidecar from its package dir; WHISPER_SIDECAR_CWD overrides for docker.
     ...(id === 'local' && audio.whisperLocalSidecarUrl === undefined
       ? {
           localSidecarCwd:

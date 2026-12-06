@@ -1,6 +1,4 @@
-// Voice activity detection: a fresh Vad per session. Silero loads its
-// onnxruntime session once and every session reuses it; a load failure
-// aborts boot.
+// Voice activity detection: a fresh Vad per session over one shared Silero session; a load failure aborts boot.
 
 import type { Logger } from 'pino';
 import type { HostConfig } from '../config.js';
@@ -21,10 +19,7 @@ export async function createVad(deps: {
 }): Promise<VadHost> {
   const { config, voice, logger } = deps;
   const { vadBackend, vadModelPath } = config.audio;
-  // On an installed host with no VAD_MODEL_PATH, the model and onnxruntime come
-  // from the voice component: loaded at boot when it is installed, and again
-  // when an install settles. Until then a session that needs VAD is refused by
-  // name (VoiceComponentMissingError), never run without.
+  // Installed hosts load the model from the voice component; until then a session needing VAD is refused by name.
   const fromComponent = vadBackend === 'silero' && voice.isArtifact && vadModelPath === undefined;
   let component: (() => Vad) | undefined;
   const load = async (): Promise<void> => {
