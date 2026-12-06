@@ -1,5 +1,4 @@
-// Claude on this host at boot: its credential, the backend that runs a turn (real or the test
-// mock), the accounts a turn can run on, and the Bedrock spend every run reports.
+// Claude at boot: credential, backend (real or mock), accounts, and Bedrock spend.
 
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -33,9 +32,7 @@ export function bootClaude(d: BootClaudeDeps) {
     storePath: join(config.patchHome, 'claude-oauth.json'),
     ...(config.claudeCredentialsPath !== undefined ? { path: config.claudeCredentialsPath } : {}),
   };
-  // First boot only: adopt whatever Claude Code left on this host, so the credential is something
-  // patch can revoke from Settings. A no-op once the store exists, even when deliberately empty,
-  // which is what makes a disconnect survive a restart.
+  // First boot only: adopt Claude Code's credential so patch can revoke it; a no-op once the store exists.
   try {
     if (seedPatchStore(oauthOpts)) {
       logger.info({}, 'patch-daemon: seeded credential store from host credential');
@@ -75,8 +72,6 @@ export function bootClaude(d: BootClaudeDeps) {
     claudeCredentialsPath: config.claudeCredentialsPath,
     credentialOk: oauth.error === undefined,
   });
-  // Every run on a Bedrock account reports what it cost; the server keeps the month's spend, and
-  // the spend still owed counts against the cap so the next turn does not start past it.
   const sdkBackend: SdkBackend = withBedrockSpend(
     rawSdkBackend,
     (accountId, costUsd) => {

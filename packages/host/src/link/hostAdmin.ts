@@ -1,5 +1,4 @@
-// The frames a surface sends to administer this host: rename, Manager handover, its MCP and
-// tool settings, backend installs and accounts, components, folders, Claude memory, updates.
+// Frames a surface sends to administer this host: rename, handover, settings, installs, accounts, components, folders, updates.
 
 import type { HostInfoEvent, WireEvent } from '@patch/wire';
 import { OUT_OF_BAND_SEQ } from '@patch/wire';

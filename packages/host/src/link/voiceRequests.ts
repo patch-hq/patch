@@ -28,10 +28,7 @@ export async function handleVoiceNoteTranscribe(
   try {
     audio = Buffer.from(event.audioBase64, 'base64');
     /* v8 ignore start -- same reasoning as handleAttachmentStore's identical
-     * catch above: Buffer.from(str, 'base64') never throws for malformed
-     * base64 content, only for a non-string argument, which `audioBase64:
-     * string` rules out at the wire boundary. Defensive NO FALLBACK net, not
-     * a coverage gap. */
+     * Defensive catch: `Buffer.from(str, 'base64')` only throws for non-string input, which the wire schema rules out. */
   } catch (err) {
     sender({
       type: 'patch.voice_note.transcribe_response',

@@ -1,7 +1,4 @@
-// What each setting in the account's snapshot does on this host: the value it
-// takes, what has to happen when it changes, and what is said about it. One
-// entry per setting (or per group that changes together); the order is the
-// order they are applied in.
+// What each snapshot setting does on this host: its value, what happens on change, what is said. Order is application order.
 
 import { TtsBackendId, TTS_VOICE_SETTING, type SharedSettings } from '@patch/wire';
 import type { Logger } from 'pino';
