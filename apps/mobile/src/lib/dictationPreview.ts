@@ -6,7 +6,7 @@
 
 import { decodeAudio, type AudioEvent } from '@patch/wire/audio';
 import { answerHeartbeat } from './audioHeartbeat';
-import { api } from '../api/rest';
+import { api, ApiError } from '../api/rest';
 import { audioWsUrl } from '../config';
 
 const SAMPLE_RATE = 16000;
@@ -52,7 +52,12 @@ export function startDictationPreview(
   void (async () => {
     try {
       const me = await api.me();
-      const tok = await api.voiceToken(chatId, 'voice-note');
+      const tok = await api.voiceToken(chatId, 'voice-note').catch((e: unknown) => {
+        // The server names an away host in `message`; the bare code is no use to read.
+        const body = e instanceof ApiError ? (e.body as { message?: unknown } | null) : null;
+        if (typeof body?.message === 'string') throw new Error(body.message);
+        throw e;
+      });
       if (stopped) return;
       const socket = new WebSocket(audioWsUrl(tok.audioUrl));
       ws = socket;

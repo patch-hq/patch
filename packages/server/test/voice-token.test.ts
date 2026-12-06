@@ -296,7 +296,10 @@ describe('POST /api/voice/token', () => {
           headers: { authorization: `Bearer ${credential}` },
           payload: { chatId, role, surfaceKind: 'mobile' },
         });
-      expect((await mint('draft:zz', 'voice-note')).statusCode).toBe(404);
+      const away = await mint('draft:zz', 'voice-note');
+      expect(away.statusCode).toBe(503);
+      expect(away.json()).toMatchObject({ error: 'host_offline', hostId: 'zz' });
+      expect((away.json() as { message: string }).message).toMatch(/is offline$/);
       const ok = await mint('draft:d1', 'voice-note');
       expect(ok.statusCode).toBe(200);
       const body = ok.json() as { token: string };
