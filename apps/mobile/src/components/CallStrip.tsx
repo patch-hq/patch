@@ -177,11 +177,6 @@ export function CallStrip(): React.ReactElement | null {
               {formatCallCost(cost)}
             </Text>
           ) : null}
-          {direct ? (
-            <Text testID="call-direct-setup" style={{ color: fixed.stripText, fontSize: textMin }}>
-              {direct.setup}
-            </Text>
-          ) : null}
           {paused ? (
             <Text testID="call-paused" style={{ color: fixed.stripText, fontSize: 14 }}>
               {pauseReason === 'held' ? 'On hold' : 'Paused'}
@@ -352,6 +347,15 @@ export function CallStrip(): React.ReactElement | null {
           <PhoneOff size={16} color={fixed.stripOn} />
         </Pressable>
       </View>
+      {direct ? (
+        <Text
+          testID="call-direct-setup"
+          numberOfLines={1}
+          style={{ color: fixed.stripText, fontSize: textMin }}
+        >
+          {direct.setup}
+        </Text>
+      ) : null}
       {failed ? (
         <Text testID="call-error" style={{ color: fixed.stripOn, fontSize: textMin }}>
           {error}
