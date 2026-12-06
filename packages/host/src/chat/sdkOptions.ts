@@ -1,8 +1,8 @@
-import { modelHasCapability, type ChatInputEvent, type HarnessId } from '@patch/wire';
+import { modelHasCapability, type HarnessId } from '@patch/wire';
 import type { ChatState } from '../chatState.js';
 import { sdkCredential, type BedrockRun, type SdkRunOptions } from '../sdkBackend.js';
-import type { ChatHostCore } from './hostCore.js';
-import type { PermissionResult } from './permissions.js';
+import type { ChatPart } from './context.js';
+import { chatInputToSendOptions } from '../sendOptions.js';
 import type { TurnRun } from './turnRun.js';
 
 interface PermissionAsk {
@@ -12,37 +12,18 @@ interface PermissionAsk {
   decisionReason?: string;
 }
 
-export interface SdkOptionsHost extends ChatHostCore {
-  /** The patch tools server for one turn of a chat, or of one of its side branches. */
-  mcpServerFor(
-    chatId: string,
-    model: string | undefined,
-    branchId?: string,
-  ): SdkRunOptions['mcpServer'];
-  /** The host's harness configuration that rides on every turn. */
-  harness(): Pick<SdkRunOptions, 'systemPrompt' | 'skills' | 'memoryEnabled'> & {
-    patchMcpEnabled?: boolean;
-  };
-  /** The MCP servers this folder's turns get: the host's own and the ones the user's agent config names. */
-  extraMcpServers(folder: string): Promise<NonNullable<SdkRunOptions['extraMcpServers']>>;
-  disabledTools(chatId: string, chatOff: string[] | undefined): string[] | undefined;
-  durableTurnFor(
-    chatId: string,
-    harness: HarnessId,
-    localId: string | undefined,
-  ): Pick<SdkRunOptions, 'durableTurn'>;
-  appendedPromptFor(chatId: string): { toolsPrompt?: string };
-  requestPermission(
-    chatId: string,
-    ask: PermissionAsk,
-    branchId?: string,
-  ): Promise<PermissionResult>;
-  announceReapRefused(chatId: string, message: string): void;
-  /** What the server's queue holds for the chat, if this host has one. */
-  pullQueued(chatId: string): Promise<ChatInputEvent[]> | undefined;
-  /** Take a queued message into the running turn; `deliver` receives its text. */
-  takeQueued(event: ChatInputEvent, deliver: (text: string) => void): Promise<unknown>;
-}
+export type SdkOptionsHost = ChatPart<
+  | 'permissions'
+  | 'sendInput'
+  | 'harnessConfig'
+  | 'mcpServerFor'
+  | 'extraMcpServers'
+  | 'disabledTools'
+  | 'durableTurnFor'
+  | 'appendedPromptFor'
+  | 'chatEvents',
+  'pullQueued'
+>;
 
 export interface TurnSdkInputs {
   state: ChatState;
@@ -63,9 +44,12 @@ function toolBoundary(host: SdkOptionsHost, run: TurnRun): () => Promise<string 
     // The server let go of each message as it answered, so one this host cannot take is refused
     // by name and the rest still go through: a throw here would lose them all without a word.
     const delivered: string[] = [];
-    for (const waiting of (await host.pullQueued(chatId)) ?? []) {
+    for (const waiting of (await host.opts.pullQueued?.(chatId)) ?? []) {
       try {
-        await host.takeQueued(waiting, (text) => delivered.push(text));
+        await host.sendInput({
+          ...chatInputToSendOptions(waiting),
+          deliver: (text) => delivered.push(text),
+        });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         host.logger.error(
@@ -94,7 +78,7 @@ export async function buildSdkOptions(
   const { chatId, fork } = run;
   const { state, oauth, turnIds } = i;
   const mcpServer = host.mcpServerFor(chatId, state.model, run.track);
-  const harness = host.harness();
+  const harness = host.harnessConfig;
   return {
     prompt: run.prompt,
     cwd: state.folder,
@@ -117,8 +101,16 @@ export async function buildSdkOptions(
     ...(run.policy.durable ? host.durableTurnFor(chatId, i.harness, run.localId) : {}),
     // Wired for every mode: the SDK can still escalate a safety check under `auto` or
     // `bypassPermissions`, and with nowhere to go the turn hung.
-    onPermissionRequest: (ask: PermissionAsk) => host.requestPermission(chatId, ask, run.track),
-    onReapRefused: (message: string) => host.announceReapRefused(chatId, message),
+    onPermissionRequest: (ask: PermissionAsk) =>
+      host.permissions.request(
+        chatId,
+        ask.tool,
+        ask.args,
+        ask.description,
+        run.track,
+        ask.decisionReason,
+      ),
+    onReapRefused: (message: string) => host.chatEvents.reapRefused(chatId, message),
     // The chat's queue is the chat's own turn's.
     ...(run.policy.settlesChat ? { onToolBoundary: toolBoundary(host, run) } : {}),
     ...(harness.systemPrompt ? { systemPrompt: harness.systemPrompt } : {}),

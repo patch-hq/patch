@@ -14,14 +14,10 @@ import {
   type HarnessTraits,
 } from '../harnesses.js';
 import { limitFailureMessage, statedLimitOf } from '../limitFailure.js';
-import type { OwedTurns } from '../owedTurn.js';
 import { PermissionModeDowngradedError, TurnFailedError, type LimitFacts } from '../sdkBackend.js';
-import type { HostOptions } from '../hostOptions.js';
 import { HistoryWriteError } from '../chatLog.js';
 import type { ChatLastError } from '../chatState.js';
-import type { AccountRoute } from './accountRoute.js';
-import type { ChatHostCore } from './hostCore.js';
-import type { ParkRegistry } from './park.js';
+import type { ChatPart } from './context.js';
 import { turnKey } from '../turnControl.js';
 import type { TurnRun } from './turnRun.js';
 
@@ -148,27 +144,23 @@ export function decideFailure(err: unknown, f: FailureFacts): FailurePlan {
   return withTried({ kind: 'fail', sessionInvalid, blockedOnCredit, hostOutOfCredit, retry });
 }
 
-export interface FailureHost extends ChatHostCore {
-  readonly hostId: string;
-  readonly owed: OwedTurns;
-  readonly accounts: AccountRoute;
-  readonly parks: ParkRegistry;
-  readonly accountLimitInfo: HostOptions['accountLimitInfo'];
-  readonly accountRouting: HostOptions['accountRouting'];
-  readonly nextAccountAfterExhausted: HostOptions['nextAccountAfterExhausted'];
-  hostOutOfCredit(chatId: string): boolean | undefined;
-  /** The host ended the turn on purpose. */
-  stopStated(chatId: string, track?: string): boolean;
-  /** Run a side turn again at the head of its branch's line once `delayMs` has passed. */
-  retryOnTrack(turn: TurnRun, delayMs: number): void;
-  /** The host slept since `since`, or the failure says it did. */
-  sleptThrough(errMsg: string, since: number): boolean;
-  reportHistoryFailure(chatId: string, failure: Error, causeSeq: number | undefined): void;
-  /** The provider could not resume the chat's session: forget it. */
-  retireLostSession(chatId: string): void;
-  /** The re-run never started: nothing is pending, so a snooze may end. */
-  failoverRerunFailed(chatId: string): void;
-}
+export type FailureHost = ChatPart<
+  | 'owed'
+  | 'accounts'
+  | 'parks'
+  | 'turnControl'
+  | 'sideTurns'
+  | 'startup'
+  | 'specialThread'
+  | 'snooze'
+  | 'reportHistoryFailure',
+  | 'hostId'
+  | 'hostOutOfCredit'
+  | 'sleepWatch'
+  | 'accountLimitInfo'
+  | 'accountRouting'
+  | 'nextAccountAfterExhausted'
+>;
 
 type LastError = ChatLastError;
 
@@ -194,14 +186,14 @@ export class FailureHandler {
     const rejection = traits.credentialRejection!;
     host.events.emit({
       type: 'host.unauthenticated',
-      hostId: host.hostId,
+      hostId: host.opts.hostId,
       backendId: traits.backendId,
       reason: rejection.reason(rawMessage),
     });
     host.events.emit({
       type: 'chat.error',
       chatId,
-      error: { code: rejection.code, message: rejection.message(host.hostId) },
+      error: { code: rejection.code, message: rejection.message(host.opts.hostId) },
       seq: host.events.nextSeq(chatId),
       ...(causeSeq !== undefined ? { causeSeq } : {}),
     });
@@ -214,7 +206,7 @@ export class FailureHandler {
   /** A side track's turn failed: said on its own track, never on the chat's status, and nothing is parked, failed over or retried for it. */
   private failOnTrack(chatId: string, err: unknown, turn: TurnRun): FailureOutcome {
     const { host } = this;
-    if (host.stopStated(chatId, turn.track)) return { turnError: undefined };
+    if (host.turnControl.stated(chatId, turn.track) !== undefined) return { turnError: undefined };
     const history = host.events.historyFailure(chatId, turn.track);
     const message = history?.message ?? (err as Error).message ?? String(err);
     host.logger.error({ chatId, branchId: turn.track, err }, 'side branch turn failed');
@@ -229,7 +221,7 @@ export class FailureHandler {
         : undefined;
     if (rung) {
       turn.events.notice(rung.notice);
-      host.retryOnTrack(turn, rung.delayMs);
+      host.sideTurns.retry(turn, rung.delayMs);
       return { turnError: { code: 'sdk_error', message } };
     }
     turn.events.emit(this.emitError(turn, 'sdk_error', message));
@@ -245,18 +237,18 @@ export class FailureHandler {
     const limit = err instanceof TurnFailedError ? err.limit : undefined;
     const failed = host.accounts.ranOn.get(chatId);
     const scopes = host.parks.scopeResetsOf(chatId);
-    const rotation = host.nextAccountAfterExhausted;
+    const rotation = host.opts.nextAccountAfterExhausted;
     const plan = decideFailure(err, {
       errMsg,
       traits,
       historyFailure:
         host.events.historyFailure(chatId) ?? (err instanceof HistoryWriteError ? err : undefined),
-      stopStated: host.stopStated(chatId),
-      sleptThrough: () => host.sleptThrough(errMsg, turn.startedAt),
+      stopStated: host.turnControl.stated(chatId) !== undefined,
+      sleptThrough: () => this.sleptThrough(errMsg, turn.startedAt),
       limit,
       now: host.now(),
       limitBehaviour: host.parks.limitBehaviour,
-      hostOutOfCredit: traits.hostCreditAggregate && host.hostOutOfCredit(chatId) === true,
+      hostOutOfCredit: traits.hostCreditAggregate && host.opts.hostOutOfCredit?.(chatId) === true,
       accountOutOfCredit: this.accountOutOfCredit(chatId, limit),
       ...(rotation
         ? {
@@ -267,7 +259,7 @@ export class FailureHandler {
             },
           }
         : {}),
-      knownResets: [scopes?.session, scopes?.week, host.accountLimitInfo?.(failed)?.resetsAt],
+      knownResets: [scopes?.session, scopes?.week, host.opts.accountLimitInfo?.(failed)?.resetsAt],
       credentialRejected: this.credentialRejection(chatId, errMsg) !== undefined,
     });
     if (plan.tried) host.accounts.setTried(chatId, plan.tried);
@@ -289,7 +281,7 @@ export class FailureHandler {
     };
     switch (action.kind) {
       case 'history':
-        host.reportHistoryFailure(chatId, action.failure, turn.userMessageSeq);
+        host.reportHistoryFailure(chatId, action.failure as HistoryWriteError, turn.userMessageSeq);
         return { turnError: { code: 'history_write_failed', message: action.failure.message } };
       case 'stopped':
         idle();
@@ -317,7 +309,7 @@ export class FailureHandler {
             ...(origin === 'machine' ? { origin } : {}),
           })
           ?.catch((e: unknown) => {
-            host.failoverRerunFailed(chatId);
+            host.snooze.wakeIfComplete(chatId);
             host.logger.error({ chatId, err: e }, 'account failover re-run failed to start');
           });
         idle();
@@ -353,13 +345,13 @@ export class FailureHandler {
   ): TurnLimit {
     const { host } = this;
     const ranOn = host.accounts.ranOn.get(chatId);
-    const info = host.accountLimitInfo?.(ranOn);
+    const info = host.opts.accountLimitInfo?.(ranOn);
     // The probe's reset is the window's own figure. A non-positive value is no reset at all.
     const positive = (v: number | undefined): number | undefined =>
       v !== undefined && v > 0 ? v : undefined;
     const resetsAt =
       positive(info?.resetsAt) ?? positive(limit?.resetsAt) ?? positive(statedResetsAt);
-    const routing = host.accountRouting?.(host.chatState.get(chatId)?.model);
+    const routing = host.opts.accountRouting?.(host.chatState.get(chatId)?.model);
     return {
       ...(routing !== undefined ? { routing } : {}),
       ...(ranOn !== undefined ? { accountId: ranOn } : {}),
@@ -374,8 +366,14 @@ export class FailureHandler {
   }
 
   /** Is the account this turn ran on out of credit? The backend's structured limit first, then the host's usage probe. */
+  private sleptThrough(errMsg: string, since: number): boolean {
+    const watch = this.host.opts.sleepWatch;
+    watch?.check();
+    return /went to sleep/i.test(errMsg) || watch?.sleptSince(since) === true;
+  }
+
   private accountOutOfCredit(chatId: string, limit: LimitFacts | undefined): boolean {
-    const info = this.host.accountLimitInfo?.(this.host.accounts.ranOn.get(chatId));
+    const info = this.host.opts.accountLimitInfo?.(this.host.accounts.ranOn.get(chatId));
     const probeBlocked =
       info?.scope !== undefined &&
       info.estimated !== true &&
@@ -527,7 +525,12 @@ export class FailureHandler {
           };
         });
       }
-      host.retireLostSession(chatId);
+      // A hydrated chat is pinned to RESUME-only (F1 guard); with no session id that would reject every
+      // future turn, so the recovery turn must be treated as a legitimate first turn (spec/04 line 46).
+      host.startup.hydratedFromDisk.delete(chatId);
+      host.specialThread.retireSession(chatId, {
+        why: 'the provider could not resume its session',
+      });
     }
     // A failure that stated nothing, on a host with no credit anywhere, is still a turn blocked on
     // credit and is RECORDED as one: the stored `lastError` is the only evidence the credit-return

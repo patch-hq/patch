@@ -1,15 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { isReservedSpecialThread, type ReminderEvery } from '@patch/wire';
-import type { StopActor } from '../turnControl.js';
-import type { BrowserService } from '../browserService.js';
 import type { ChatState } from '../chatState.js';
 import type { ChatMeta } from '../meta.js';
-import type { WakeScheduler } from '../wake.js';
-import type { WatchScheduler } from '../watch.js';
-import { assertOrdinaryThread, ChatNotFoundError } from './errors.js';
-import type { ChatHostCore } from './hostCore.js';
+import { assertOrdinaryThread } from './errors.js';
+import type { ChatPart } from './context.js';
 import { isAskingQuestion } from './hostFacts.js';
-import type { ChatSnooze } from './snooze.js';
 
 export function sameEvery(a: ReminderEvery | null, b: ReminderEvery | null): boolean {
   return a === b || (a !== null && b !== null && a.unit === b.unit && a.n === b.n);
@@ -17,26 +12,21 @@ export function sameEvery(a: ReminderEvery | null, b: ReminderEvery | null): boo
 
 export type StateChange = (state: ChatState, now: number) => Partial<ChatMeta> | null;
 
-export interface LifecycleHost extends ChatHostCore {
-  readonly snooze: ChatSnooze;
-  readonly watch: Pick<WatchScheduler, 'list'>;
-  readonly wake: Pick<WakeScheduler, 'peek'>;
-  readonly browser: Pick<BrowserService, 'closeForChat'>;
-  /** What stops when the chat is archived or deleted, in the order it must stop (after the turn itself). */
-  readonly stoppers: ReadonlyArray<(chatId: string) => void | Promise<void>>;
-  changeChat(chatId: string, change: StateChange, o?: { touch?: boolean; emit?: boolean }): boolean;
-  stopChat(chatId: string, by: StopActor): Promise<void>;
-  sendInput(req: {
-    chatId: string;
-    message: string;
-    localId: string;
-    origin: 'machine';
-  }): Promise<void>;
-  /** The ask the chat's goal was held on has been dealt with. */
-  askResolved(chatId: string): void;
-}
+export type LifecycleHost = ChatPart<
+  | 'snooze'
+  | 'watch'
+  | 'wake'
+  | 'browser'
+  | 'parks'
+  | 'goals'
+  | 'owed'
+  | 'sideTurns'
+  | 'changeChat'
+  | 'stopChat'
+  | 'sendInput'
+  | 'persistPendingTurn'
+>;
 
-/** Where a chat sits (pinned, archived, hidden, deleted) and what it has declared to the user. */
 export class ChatLifecycle {
   /** Chats a permission prompt took out of Hidden, to put back if nobody answers. */
   private readonly rehideOnExpiry = new Set<string>();
@@ -55,7 +45,7 @@ export class ChatLifecycle {
 
   /** A name that is only whitespace clears it. The summariser never overwrites a set name. */
   async setName(chatId: string, name: string | null): Promise<void> {
-    if (!this.host.chatState.get(chatId)) throw new ChatNotFoundError(chatId);
+    this.host.chatState.require(chatId);
     assertOrdinaryThread(chatId, 'setName', 'renamed');
     const trimmed = name === null || name.trim() === '' ? null : name.trim();
     this.host.changeChat(chatId, (state) => {
@@ -83,7 +73,7 @@ export class ChatLifecycle {
 
   /** The real "off" switch for special threads, which archive refuses. */
   async setDisabled(chatId: string, disabled: boolean): Promise<void> {
-    if (!this.host.chatState.get(chatId)) throw new ChatNotFoundError(chatId);
+    this.host.chatState.require(chatId);
     if (!isReservedSpecialThread(chatId))
       throw new Error(`setDisabled: ${chatId} is not a special thread`);
     this.host.changeChat(chatId, (state) => {
@@ -95,7 +85,7 @@ export class ChatLifecycle {
 
   /** Archived means stopped: status first, so anything racing the stop already sees it. */
   async setArchived(chatId: string, archived: boolean): Promise<void> {
-    if (!this.host.chatState.get(chatId)) throw new ChatNotFoundError(chatId);
+    this.host.chatState.require(chatId);
     if (archived) {
       assertOrdinaryThread(chatId, 'setArchived', 'archived');
       this.host.snooze.clearBack(chatId);
@@ -140,8 +130,7 @@ export class ChatLifecycle {
 
   /** A hidden chat is running, so only an active ordinary chat can be hidden. */
   async setHidden(chatId: string, hidden: boolean, opts: { byUser?: boolean } = {}): Promise<void> {
-    const state = this.host.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
+    const state = this.host.chatState.require(chatId);
     if (hidden) assertOrdinaryThread(chatId, 'setHidden', 'hidden');
     if (hidden && state.status !== 'active') {
       throw new Error(
@@ -166,7 +155,16 @@ export class ChatLifecycle {
 
   async stopAllWork(chatId: string): Promise<void> {
     await this.host.stopChat(chatId, 'other');
-    for (const stop of this.host.stoppers) await stop(chatId);
+    const { host } = this;
+    host.wake.cancel(chatId);
+    for (const rec of host.watch.list(chatId)) {
+      if (rec.status === 'running') host.watch.stop(chatId, rec.taskId);
+    }
+    host.parks.clear(chatId);
+    host.goals.stop(chatId);
+    host.owed.unpark(chatId);
+    host.persistPendingTurn(chatId);
+    host.sideTurns.cancelAll(chatId);
   }
 
   private workToStop(chatId: string): string[] {
@@ -204,8 +202,7 @@ export class ChatLifecycle {
     text: string,
     opts: { quietIfSnoozed?: boolean } = {},
   ): Promise<void> {
-    const state = this.host.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
+    const state = this.host.chatState.require(chatId);
     const quiet = opts.quietIfSnoozed === true && state.snoozedUntil !== null;
     const at = this.host.now();
     const declared = { kind, text, at };
@@ -234,14 +231,13 @@ export class ChatLifecycle {
    * `agent` saw it itself and is already running. Throws when nothing is outstanding.
    */
   async resolveAsk(chatId: string, by: 'user' | 'agent', rejected = false): Promise<void> {
-    const state = this.host.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
+    const state = this.host.chatState.require(chatId);
     if (!isAskingQuestion(state) || state.declaredStatus === null) {
       throw new Error(`resolveAsk: ${chatId} is not waiting on an action`);
     }
     const task = state.declaredStatus.text;
     const restore = this.host.snooze.restoreTarget(chatId);
-    this.host.askResolved(chatId);
+    this.host.goals.releaseUserHold(chatId);
     this.clearDeclared(chatId, state, true);
     this.host.emitState(chatId);
     if (by === 'user') {

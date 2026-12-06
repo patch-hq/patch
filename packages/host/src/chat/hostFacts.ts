@@ -1,34 +1,11 @@
-import type { HostChatFacts, HostChatFactsEvent, LimitBehaviour, WireEvent } from '@patch/wire';
-import type { ChatLog } from '../chatLog.js';
-import type { ChatState, ChatStateMap } from '../chatState.js';
-import type { OwedTurns } from '../owedTurn.js';
-import type { TurnControl } from '../turnControl.js';
+import type { HostChatFacts, HostChatFactsEvent } from '@patch/wire';
+import type { ChatPart } from './context.js';
+import type { ChatState } from '../chatState.js';
 
-export interface HostFactsHost {
-  readonly hostId: string;
-  readonly chatLog: ChatLog;
-  readonly chatState: ChatStateMap;
-  readonly turnControl: Pick<
-    TurnControl<{ readonly toolsInFlight: ReadonlyMap<string, number> }>,
-    'blockers' | 'lastEnd' | 'runOf'
-  >;
-  readonly owed: Pick<
-    OwedTurns,
-    | 'parkedOnCredit'
-    | 'parked'
-    | 'parkState'
-    | 'isSending'
-    | 'retrying'
-    | 'retryAt'
-    | 'isInterrupted'
-  >;
-  /** What a parked turn does next when its own limit says nothing. */
-  limitBehaviour(): LimitBehaviour;
-  /** The refusal that stopped each chat's last turn. */
-  readonly refused: ReadonlyMap<string, { code: string; message: string }>;
-  readonly runningOnAccount: ReadonlyMap<string, string>;
-  send(event: WireEvent): void;
-}
+export type HostFactsHost = ChatPart<
+  'chatLog' | 'turnControl' | 'owed' | 'refusals' | 'accounts' | 'parks',
+  'hostId' | 'emit'
+>;
 
 /** A chat the host holds nothing for: the server reads one it is not told of the same way. */
 function isAtRest(f: HostChatFacts): boolean {
@@ -62,7 +39,7 @@ export class HostFacts {
     const json = JSON.stringify(facts);
     if (!again && this.sent.get(chatId) === json) return;
     this.sent.set(chatId, json);
-    this.host.send({ type: 'host.chat_facts', hostId: this.host.hostId, chats: [facts] });
+    this.host.opts.emit({ type: 'host.chat_facts', hostId: this.host.opts.hostId, chats: [facts] });
   }
 
   /** The facts of every chat this host holds work for, on attach: a chat not named is at rest. */
@@ -75,7 +52,7 @@ export class HostFacts {
       this.sent.set(chatId, JSON.stringify(facts));
       chats.push(facts);
     }
-    return { type: 'host.chat_facts', hostId: this.host.hostId, chats, complete: true };
+    return { type: 'host.chat_facts', hostId: this.host.opts.hostId, chats, complete: true };
   }
 
   private oldestToolInFlight(chatId: string): number | null {
@@ -113,7 +90,7 @@ export class HostFacts {
       owed: park
         ? {
             ...(park.limit ?? { scope: 'unknown', message: '' }),
-            next: park.limitNext ?? this.host.limitBehaviour(),
+            next: park.limitNext ?? this.host.parks.limitBehaviour,
             ...owed.parkState(chatId),
           }
         : null,
@@ -122,11 +99,11 @@ export class HostFacts {
       declaredQuestion: s.statusKind === 'question' && s.declaredStatus !== null,
       toolSince: this.oldestToolInFlight(chatId),
       failed:
-        this.host.refused.get(chatId) ??
+        this.host.refusals.refused.get(chatId) ??
         (s.activity === 'errored' && s.lastError
           ? { code: s.lastError.code, message: s.lastError.message }
           : null),
-      accountId: this.host.runningOnAccount.get(chatId) ?? null,
+      accountId: this.host.accounts.ranOn.get(chatId) ?? null,
     };
   }
 }

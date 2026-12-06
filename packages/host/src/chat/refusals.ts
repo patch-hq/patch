@@ -1,14 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { OUT_OF_BAND_SEQ, type ChatErrorCode, type HarnessId } from '@patch/wire';
-import type { ChatLog } from '../chatLog.js';
-import type { ChatHostCore } from './hostCore.js';
+import { OUT_OF_BAND_SEQ, type ChatErrorCode } from '@patch/wire';
+import type { ChatPart } from './context.js';
 
 export type Refusal = { code: ChatErrorCode; message: string };
 
-export interface RefusalHost extends ChatHostCore {
-  readonly chatLog: ChatLog;
-  harnessOf(chatId: string): HarnessId;
-}
+export type RefusalHost = ChatPart<'chatLog' | 'harnessOf'>;
 
 /**
  * A turn refused before it could start (signed out, folder gone, session gone) is still an

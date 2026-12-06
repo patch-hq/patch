@@ -2,12 +2,10 @@ import { randomUUID } from 'node:crypto';
 import type { ChatDelegateUpdateEvent } from '@patch/wire';
 import { formatAgentReturn, spokenTime } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
-import type { SendInputOptions, SpawnChatOptions } from '../sendOptions.js';
 import type { ChatState, ChatSubagentInfo } from '../chatState.js';
 import { lastAssistantMessage } from '../chatState.js';
-import type { OwedTurns } from '../owedTurn.js';
-import { ChatNotFoundError } from './errors.js';
-import type { ChatHostCore } from './hostCore.js';
+import type { ChatPart } from './context.js';
+import { makePreviewSnippet } from './prompt.js';
 import { KeyedTimers } from './keyedTimers.js';
 
 /** `patch_delegate`'s live/settled state (spec/06 § Cross-chat tools). */
@@ -68,36 +66,29 @@ const DISALLOWED_PATCH_TOOLS = [
 export const SUBAGENT_REPLY_INSTRUCTION =
   'Your final reply is delivered to the chat that started you automatically.';
 
-export interface DelegateIntervals {
-  orphanSweepMs: number;
-  idleNoticeMs: number;
-  activityRefreshMs: number;
-}
+const ORPHAN_SWEEP_MS = 60_000;
+const IDLE_NOTICE_MS = 30 * 60_000;
+const ACTIVITY_REFRESH_MS = 15_000;
 
-export interface DelegatesHost extends ChatHostCore {
-  readonly owed: OwedTurns;
-  readonly intervals: DelegateIntervals;
-  generateChatId(): string;
-  agentDefaultModel(): string | undefined;
-  /** A short label from a prompt, or null when it has no words. */
-  snippet(prompt: string): string | null;
-  spawnChat(req: SpawnChatOptions): Promise<string>;
-  emitSpawned(chatId: string, parentChatId: string): void;
-  sendInput(req: SendInputOptions): Promise<unknown>;
-  stopChat(chatId: string): Promise<void>;
-  /** The chat in memory, loading it from disk when it is not. */
-  ensureLoaded(chatId: string): boolean;
-  wasUserEnded(chatId: string): boolean;
-  /** A turn is running or queued for the chat. */
-  hasRun(chatId: string): boolean;
-  hasScheduledWork(chatId: string): boolean;
-  /** An SDK-error retry is armed for the chat. */
-  retryArmed(chatId: string): boolean;
-  /** The turn engine has a turn running for the chat. */
-  turnRunning(chatId: string): boolean;
-  /** Label of the account the chat's last turn ran on. */
-  accountOf(chatId: string): string | undefined;
-}
+export type DelegatesHost = ChatPart<
+  | 'owed'
+  | 'accounts'
+  | 'parks'
+  | 'pending'
+  | 'startup'
+  | 'turnControl'
+  | 'runs'
+  | 'spawnChat'
+  | 'emitSpawned'
+  | 'sendInput'
+  | 'stopChat',
+  | 'generateChatId'
+  | 'agentDefaultModel'
+  | 'accountLabel'
+  | 'delegateOrphanSweepMs'
+  | 'delegateIdleNoticeMs'
+  | 'delegateActivityRefreshMs'
+>;
 
 /**
  * Durable subagents (spec/06 § Cross-chat tools — patch_delegate). A subagent is
@@ -122,13 +113,28 @@ export class Delegates {
   private readonly idleNoticed = new Set<string>();
   private readonly sweeps = new KeyedTimers<'orphan' | 'activity'>();
 
+  private readonly orphanSweepMs: number;
+  private readonly idleNoticeMs: number;
+
   constructor(private readonly host: DelegatesHost) {
-    this.sweeps.every('activity', host.intervals.activityRefreshMs, () => this.refreshActivity());
-    this.sweeps.every('orphan', host.intervals.orphanSweepMs, () => this.sweepOrphans());
+    const { opts } = host;
+    this.orphanSweepMs = opts.delegateOrphanSweepMs ?? ORPHAN_SWEEP_MS;
+    this.idleNoticeMs = opts.delegateIdleNoticeMs ?? IDLE_NOTICE_MS;
+    this.sweeps.every('activity', opts.delegateActivityRefreshMs ?? ACTIVITY_REFRESH_MS, () =>
+      this.refreshActivity(),
+    );
+    this.sweeps.every('orphan', this.orphanSweepMs, () => this.sweepOrphans());
   }
 
   dispose(): void {
     this.sweeps.dispose();
+  }
+
+  private accountOf(chatId: string): string | undefined {
+    const ranOn = this.host.accounts.ranOn.get(chatId);
+    return ranOn === undefined
+      ? undefined
+      : (this.host.opts.accountLabel?.(this.host.chatState.get(chatId)?.model, ranOn) ?? ranOn);
   }
 
   isDelegate(chatId: string): boolean {
@@ -177,7 +183,7 @@ export class Delegates {
         // started): an errored chat that is not retrying or parked is over.
         const stranded =
           sub.outcome === undefined &&
-          !this.host.turnRunning(s.chatId) &&
+          !this.host.turnControl.isRunning(s.chatId) &&
           !owed.parkedOnCredit(s.chatId) &&
           s.activity === 'errored' &&
           !owed.retrying(s.chatId);
@@ -214,13 +220,12 @@ export class Delegates {
     /** The caller blocks for the result: `result` resolves when the subagent settles and the host does not also deliver it as a `[from]` turn. */
     wait?: boolean;
   }): Promise<{ id: string; label: string; result?: Promise<DelegateResult> }> {
-    const parent = this.host.chatState.get(opts.parentChatId);
-    if (!parent) throw new ChatNotFoundError(opts.parentChatId);
-    const label = opts.title?.trim() || (this.host.snippet(opts.prompt) ?? 'subagent');
+    const parent = this.host.chatState.require(opts.parentChatId);
+    const label = opts.title?.trim() || (makePreviewSnippet(opts.prompt) ?? 'subagent');
     // Allocated here so the waiter is registered before the first turn can settle.
-    const chatId = this.host.generateChatId();
+    const chatId = this.host.opts.generateChatId();
     const result = opts.wait ? this.wait(chatId) : undefined;
-    const model = opts.model ?? this.host.agentDefaultModel() ?? parent.model;
+    const model = opts.model ?? this.host.opts.agentDefaultModel?.() ?? parent.model;
     const preferredAccountId = opts.preferredAccountId ?? parent.preferredAccountId;
     try {
       await this.host.spawnChat({
@@ -281,7 +286,7 @@ export class Delegates {
   async stop(parentChatId: string, id: string): Promise<boolean> {
     const sub = this.own(parentChatId, id);
     if (!sub || sub.outcome !== undefined) return false;
-    await this.host.stopChat(id);
+    await this.host.stopChat(id, 'other');
     this.finish(id, 'stopped');
     return true;
   }
@@ -294,7 +299,7 @@ export class Delegates {
     await Promise.all(
       children.map(async (meta) => {
         if (!this.host.chatState.has(meta.chatId)) this.host.chatState.hydrate([meta]);
-        await this.host.stopChat(meta.chatId);
+        await this.host.stopChat(meta.chatId, 'other');
         this.finish(meta.chatId, 'stopped');
       }),
     );
@@ -306,7 +311,7 @@ export class Delegates {
     if (!sub || sub.outcome !== undefined) return false;
     if (sub.userPaused) return true;
     this.patch(id, ({ userPaused: _u, ...rest }) => ({ ...rest, userPaused: true }));
-    await this.host.stopChat(id);
+    await this.host.stopChat(id, 'other');
     this.announce(id, 'running');
     return true;
   }
@@ -422,12 +427,12 @@ export class Delegates {
     if (sub.userPaused) {
       // The stop that ended this turn is not a settle: it stays alive and unreported.
       this.announce(chatId, 'running');
-    } else if (this.host.wasUserEnded(chatId)) {
+    } else if (this.host.turnControl.wasUserEnded(chatId)) {
       this.finish(chatId, 'stopped');
     } else if (state.activity === 'idle') {
       // A turn that ends with its own watch or wake pending is a progress note,
       // not the result; settling would hand the parent the note as the report.
-      if (this.host.hasScheduledWork(chatId)) this.announce(chatId, 'running');
+      if (this.host.pending.hasScheduledWork(chatId)) this.announce(chatId, 'running');
       else this.finish(chatId, 'done');
     } else if (state.activity === 'errored' && !owed.retrying(chatId)) {
       // Out of credit is a state, not an error: the chat settles later.
@@ -488,7 +493,7 @@ export class Delegates {
         : outcome === 'failed'
           ? `FAILED — ${failure ?? state.lastError?.message ?? 'the turn ended in error'}`
           : 'stopped';
-    const account = this.host.accountOf(chatId);
+    const account = this.accountOf(chatId);
     // A blocked caller gets the result as its tool result, so it is not also delivered as a turn.
     const waited = this.settleWaiters(chatId, {
       status: outcome,
@@ -531,7 +536,7 @@ export class Delegates {
 
   /** Deliver a host message into the parent; dropped when the parent is gone. */
   private deliver(parentChatId: string, message: string): void {
-    if (!this.host.ensureLoaded(parentChatId)) {
+    if (!this.host.startup.ensureLoaded(parentChatId)) {
       this.host.logger.warn(
         { parentChatId },
         'patch_delegate: parent chat gone, dropping delivery',
@@ -637,7 +642,7 @@ export class Delegates {
   private sweepOrphans(): void {
     const { chatState, owed } = this.host;
     const nowMs = this.host.now();
-    const every = this.host.intervals.orphanSweepMs;
+    const every = this.orphanSweepMs;
     const last = this.orphanSweepLastAt;
     this.orphanSweepLastAt = nowMs;
     if (last !== null && nowMs - last > every * 3) {
@@ -653,18 +658,22 @@ export class Delegates {
     for (const state of chatState.list()) {
       const chatId = state.chatId;
       if (!state.subagent || state.subagent.outcome !== undefined) continue;
-      if (this.host.hasRun(chatId)) {
+      if (this.host.runs.has(chatId)) {
         this.idlePendingSince.delete(chatId);
         this.idleNoticed.delete(chatId);
         continue;
       }
       if (state.activity === 'awaiting-permission') continue;
-      if (this.host.hasScheduledWork(chatId)) {
+      if (this.host.pending.hasScheduledWork(chatId)) {
         this.noticeIdle(chatId, state);
         continue;
       }
       this.idlePendingSince.delete(chatId);
-      if (owed.parkedOnCredit(chatId) || this.host.retryArmed(chatId) || owed.retrying(chatId)) {
+      if (
+        owed.parkedOnCredit(chatId) ||
+        this.host.parks.retryArmed(chatId) ||
+        owed.retrying(chatId)
+      ) {
         continue;
       }
       if (this.orphanSeen.has(chatId)) {
@@ -690,7 +699,7 @@ export class Delegates {
       this.idlePendingSince.set(chatId, now);
       return;
     }
-    if (now - since < this.host.intervals.idleNoticeMs) return;
+    if (now - since < this.idleNoticeMs) return;
     this.idleNoticed.add(chatId);
     const last = lastAssistantMessage(state)?.content.trim() || '(no message)';
     this.host.logger.warn(

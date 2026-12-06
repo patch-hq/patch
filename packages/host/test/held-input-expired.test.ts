@@ -64,7 +64,7 @@ describe('a held message that expired is recorded in its chat', () => {
 
   it('writes nothing for a chat this host does not have', () => {
     const { daemon, events } = setup();
-    daemon.recordHeldInputExpired('no-such-chat', 'x', 'Studio Mac');
+    daemon.chatEvents.heldInputExpired('no-such-chat', 'x', 'Studio Mac');
     expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
     daemon.shutdown();
   });

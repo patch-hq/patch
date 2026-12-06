@@ -10,7 +10,7 @@ function setup() {
   const ran: TurnRequest[] = [];
   let release: (() => void) | undefined;
   const host = {
-    chatState: { get: () => ({}) },
+    chatState: { require: () => ({}) },
     metaStore: {
       read: () => ({ activeBranchId: 'b0', branches: [{ branchId: 'b0' }, { branchId: 'b1' }] }),
     },
@@ -25,7 +25,7 @@ function setup() {
       generateName: vi.fn(),
     },
     browser: { closeForChat: () => log.push('browser.close') },
-    runTurn: async (req: TurnRequest) => {
+    runQuery: async (req: TurnRequest) => {
       ran.push(req);
       log.push(`turn:${req.message}:lane=${turnControl.isRunning('c', 'b1')}`);
       await new Promise<void>((r) => (release = r));

@@ -1,26 +1,22 @@
-import type { WireEvent } from '@patch/wire';
 import type { ChatState } from '../chatState.js';
-import type { PendingTurn } from '../restartResume.js';
 import { sendOptionsToChatInput, type SendInputOptions } from '../sendOptions.js';
-import type { ChatHostCore } from './hostCore.js';
-import type { ChatModules } from './hostModules.js';
+import type { ChatPart } from './context.js';
 import { isPersonsMessage } from './turnRequest.js';
 
-export interface AdmissionHost
-  extends
-    ChatHostCore,
-    Pick<
-      ChatModules,
-      'chatLog' | 'delegates' | 'hostFacts' | 'lifecycle' | 'owed' | 'parks' | 'turnControl'
-    > {
-  readonly hostId: string;
-  readonly pumping: ReadonlySet<string>;
-  readonly runningTurn: ReadonlyMap<string, PendingTurn>;
-  /** The chat is being recovered after a restart, so a turn cannot start yet. */
-  awaitingRecovery(chatId: string): boolean;
-  emit(event: WireEvent): void;
-  sendInput(req: SendInputOptions): Promise<void>;
-}
+export type AdmissionHost = ChatPart<
+  | 'chatLog'
+  | 'delegates'
+  | 'hostFacts'
+  | 'lifecycle'
+  | 'owed'
+  | 'parks'
+  | 'turnControl'
+  | 'startup'
+  | 'pumping'
+  | 'runningTurn'
+  | 'sendInput',
+  'hostId' | 'emit'
+>;
 
 /** Whether a message is taken now, sent back to the server's queue, or recognised as one already held. */
 export class Admission {
@@ -58,13 +54,15 @@ export class Admission {
         )
       : 0;
     const busy =
-      host.pumping.has(chatId) || host.owed.parkedOnCredit(chatId) || host.awaitingRecovery(chatId);
+      host.pumping.has(chatId) ||
+      host.owed.parkedOnCredit(chatId) ||
+      host.startup.awaitingRecovery.has(chatId);
     if (!busy || this.seen(chatId).has(req.localId)) return false;
     if (req.fork) this.forkWaiting.add(chatId);
     this.sentBack.add(chatId);
-    host.emit({
+    host.opts.emit({
       type: 'host.queue_input',
-      hostId: host.hostId,
+      hostId: host.opts.hostId,
       event: sendOptionsToChatInput(req),
     });
     this.acceptWaiters.get(this.key(chatId, req.localId))?.();

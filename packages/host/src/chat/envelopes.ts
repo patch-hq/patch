@@ -3,15 +3,11 @@ import type {
   ChatMessageDeltaEvent,
   ChatMessageEvent,
   ChatProviderContextEvent,
-  HarnessId,
 } from '@patch/wire';
 import type { SdkPermissionMode } from '../chatState.js';
 import { assistantContextTokens, resultContextWindow } from '../contextUsage.js';
-import type { HostOptions } from '../hostOptions.js';
-import type { RepeatTrip } from '../repeatFailureGuard.js';
 import { isModelOutput, type SdkEnvelope } from '../sdkBackend.js';
-import type { ChatHostCore } from './hostCore.js';
-import type { ChatModules } from './hostModules.js';
+import type { ChatPart } from './context.js';
 import type { TurnRun } from './turnRun.js';
 
 /** What a Claude Code `result` message says the turn cost, for its `turn.end`. */
@@ -34,28 +30,23 @@ function rawUuid(raw: unknown): string | undefined {
   return typeof uuid === 'string' ? uuid : undefined;
 }
 
-export interface EnvelopeHost
-  extends
-    ChatHostCore,
-    Pick<
-      ChatModules,
-      | 'accounts'
-      | 'branches'
-      | 'chatLog'
-      | 'failures'
-      | 'files'
-      | 'goalJudge'
-      | 'hostFacts'
-      | 'parks'
-      | 'permissionMode'
-      | 'permissions'
-      | 'repeatFailures'
-      | 'todos'
-    > {
-  readonly onRateLimit: HostOptions['onRateLimit'];
-  harnessOf(chatId: string): HarnessId;
-  stopRepeatingChat(chatId: string, loop: RepeatTrip): void;
-}
+export type EnvelopeHost = ChatPart<
+  | 'accounts'
+  | 'branches'
+  | 'chatLog'
+  | 'failures'
+  | 'files'
+  | 'goalJudge'
+  | 'hostFacts'
+  | 'parks'
+  | 'permissionMode'
+  | 'permissions'
+  | 'repeatFailures'
+  | 'todos'
+  | 'harnessOf'
+  | 'stopRepeatingChat',
+  'onRateLimit'
+>;
 
 /** Turns what the harness streams into the chat's events, and runs the side jobs each envelope sets off. */
 export class EnvelopeHandler {
@@ -264,7 +255,7 @@ export class EnvelopeHandler {
 
     // Carries no chat-visible content: reported, then falls through to the switch where it no-ops.
     if (env.rateLimit) {
-      host.onRateLimit?.(chatId, env.rateLimit.scope, env.rateLimit.window);
+      host.opts.onRateLimit?.(chatId, env.rateLimit.scope, env.rateLimit.window);
       // Auto-resume takes the soonest window: a 5-hour limit must not park the retry for the 7-day week's reset.
       if (env.rateLimit.window.resetsAt !== undefined) {
         host.parks.noteScopeReset(chatId, env.rateLimit.scope, env.rateLimit.window.resetsAt);

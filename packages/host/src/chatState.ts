@@ -19,6 +19,7 @@ import type {
   TurnOrigin,
 } from '@patch/wire';
 import type { ChatMeta } from './meta.js';
+import { ChatNotFoundError } from './chat/errors.js';
 import type { TodoRef } from './todos.js';
 
 export const DEFAULT_LAST_MESSAGES = 20;
@@ -521,6 +522,13 @@ export class ChatStateMap {
     const loaded = this.states.get(chatId);
     if (loaded || !this.loader) return loaded;
     return this.loader(chatId);
+  }
+
+  /** A chat, or ChatNotFoundError when there is none. */
+  require(chatId: string): ChatState {
+    const state = this.get(chatId);
+    if (!state) throw new ChatNotFoundError(chatId);
+    return state;
   }
 
   /** Only what is in memory: the chats this host is holding. */

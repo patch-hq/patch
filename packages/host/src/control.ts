@@ -3697,7 +3697,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         .send({ error: 'artifact_publish_failed', message } satisfies ErrorEnvelope);
     }
 
-    opts.daemon!.emitArtifact(callerChatId, {
+    opts.daemon!.chatEvents.artifact(callerChatId, {
       artifactId,
       title: resolvedTitle,
       url,
@@ -3774,7 +3774,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     // A collect's evidence is the [Pad] message it delivers, as an editor Send's is.
     if (op === 'create' || op === 'update' || op === 'reply') {
       const pad = result as { id: string; name: string };
-      opts.daemon!.emitArtifact(callerChatId, {
+      opts.daemon!.chatEvents.artifact(callerChatId, {
         artifactId: `pad-${pad.id}`,
         title: pad.name,
         url: `/pads/${pad.id}`,
