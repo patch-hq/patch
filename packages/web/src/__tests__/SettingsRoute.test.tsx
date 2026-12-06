@@ -831,7 +831,8 @@ describe('Settings → Dictation and Voice', () => {
       // The phone is in the other devices, folded until they are opened.
       expect(screen.getByTestId('dictation-others-summary')).toHaveTextContent('1 active');
       expect(screen.queryByTestId('dictation-device-mob-7')).toBeNull();
-      fireEvent.click(screen.getByTestId('dictation-others-toggle'));
+      // The count and chevron on the right open it too, not only the title.
+      fireEvent.click(screen.getByTestId('dictation-others-summary'));
       expect(await screen.findByTestId('dictation-device-mob-7-engine-device')).toHaveTextContent(
         'Built-in speech',
       );

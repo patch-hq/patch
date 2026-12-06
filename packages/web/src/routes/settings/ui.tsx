@@ -202,36 +202,40 @@ export function Disclosure({
   return (
     <>
       <div className="set-row vs-more" data-testid={testid}>
+        {/* The whole row opens it — the count and the chevron on the right are
+            where a click lands, not only the title. */}
         <button
           type="button"
-          className="set-row-text set-row-open"
+          className="set-row-open vs-more-btn"
           aria-expanded={open}
           data-testid={`${testid}-toggle`}
           onClick={() => setOpen(!open)}
         >
-          <span className="set-row-title">{title}</span>
+          <span className="set-row-text">
+            <span className="set-row-title">{title}</span>
+          </span>
+          <span className="set-row-ctrl">
+            {summary !== undefined && summary !== '' ? (
+              <span className="set-sub" data-testid={`${testid}-summary`}>
+                {summary}
+              </span>
+            ) : null}
+            <svg
+              className="vs-chev"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d={open ? 'm6 9 6 6 6-6' : 'm9 18 6-6-6-6'} />
+            </svg>
+          </span>
         </button>
-        <div className="set-row-ctrl">
-          {summary !== undefined && summary !== '' ? (
-            <span className="set-sub" data-testid={`${testid}-summary`}>
-              {summary}
-            </span>
-          ) : null}
-          <svg
-            className="vs-chev"
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d={open ? 'm6 9 6 6 6-6' : 'm9 18 6-6-6-6'} />
-          </svg>
-        </div>
       </div>
       {open ? <div className="vs-kids">{children}</div> : null}
     </>
