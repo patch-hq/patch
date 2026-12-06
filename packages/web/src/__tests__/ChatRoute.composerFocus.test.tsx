@@ -250,10 +250,7 @@ describe('ChatRoute — composer focus on chat open', () => {
       expect(screen.queryByTestId('composer-edit-banner')).toBeNull();
     });
 
-    // KNOWN BUG (found by this characterization): the banner clears but the
-    // edited text of A's turn is still handed to B's composer. Flip to it()
-    // when the edit state is owned per chat.
-    it.fails("KNOWN BUG: a turn edit open in A puts its text in B's composer", () => {
+    it("a turn edit open in A leaves B's composer empty", () => {
       seed(['c-a', 'c-b'], {
         'c-a': [msg(2), msg(3)],
         'c-b': [msg(1, { content: 'b one' }), msg(2, { content: 'b two' })],
@@ -264,11 +261,7 @@ describe('ChatRoute — composer focus on chat open', () => {
       expect(composer()).toHaveValue('');
     });
 
-    // KNOWN BUG (found by this characterization): the route's "queued message
-    // left the queue" effect runs on the timeline change of the switch, before
-    // the chatId reset clears the open queued edit, so A's edit text lands in
-    // B's composer. Flip to it() when the edit state is owned per chat.
-    it.fails("KNOWN BUG: a queued edit open in A drops its text into B's composer", () => {
+    it("a queued edit open in A leaves B's composer empty", () => {
       seed(['c-a', 'c-b'], {
         'c-a': [msg(2), msg(3, { queued: true, localId: 'Q1', role: 'user' })],
         'c-b': [msg(1, { content: 'b one' }), msg(2, { content: 'b two' })],
