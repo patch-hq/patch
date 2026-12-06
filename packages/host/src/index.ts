@@ -1,8 +1,6 @@
-import { cutoffMs } from './cleanup.js';
 import { removeRetiredNativeCopies } from './retiredNativeCopies.js';
 import { removeRetiredTelegramFolder } from './retiredTelegramThread.js';
 import { removeRetiredSpeakersFolder } from './retiredSpeakersThread.js';
-import { applyOwnSettings, ownConfigFile, type OwnConfigFile } from './providerSettings.js';
 import { AccountsClient, ServerApiClient } from './accountsClient.js';
 import { ServerEventsClient } from './serverEventsClient.js';
 import { adapterForModel, type ProviderAdapters } from './providerAdapters.js';
@@ -14,7 +12,6 @@ import { createSleepGuard } from './sleepGuard.js';
 import { createSleepWatch } from './sleepWatch.js';
 import { CodexBackend } from './codexBackend.js';
 import { CodexSessions } from './codexSessions.js';
-import { setMcpOAuthCredentials } from './mcpClient.js';
 import { discoverClaudeMcpServers, unsupportedClaudeMcpEntries } from './claudeConfigMcp.js';
 import { ModelEndpointRegistry } from './modelEndpoints.js';
 import { startRelayBridgeFromEnv } from './relayBridge.js';
@@ -34,21 +31,6 @@ import { ChatNotFoundError } from './chat/errors.js';
 import { agentHeldSession, createClaudeSessionProbe, type SessionProbe } from './history.js';
 import type { WireEvent, RateLimitWindow, ProviderId } from '@patch/wire';
 import { providerForSessionId } from '@patch/wire';
-import {
-  type SettingsAdoptRequestEvent,
-  type SettingsAdoptResponseEvent,
-  type SettingsSnapshotEvent,
-  type OwnSetting,
-  PROVIDERS,
-  type ProviderDescriptor,
-  type HarnessId,
-  acpSettingsId,
-  type SharedSecrets,
-  type ProviderAccountsKey,
-  ACCOUNT_PROVIDERS,
-  type SharedSettings,
-  type SharedSettingsPatch,
-} from '@patch/wire';
 import { randomUUID } from 'node:crypto';
 import { loadConfig, patchHomeFrom } from './config.js';
 import { buildControl } from './control.js';
@@ -131,10 +113,10 @@ import { createSpecialThreadsHost } from './specialThreadsHost.js';
 import { createAcpLogins } from './acpLogins.js';
 import { createHostAdmin } from './link/hostAdmin.js';
 import { listenOnSocket, localHostControls } from './controlHost.js';
+import { createSnapshotHost } from './snapshotHost.js';
 import { createVoiceHost } from './speech/voiceHost.js';
 import { createHostDescription } from './hostDescription.js';
 import { createHostSettings } from './hostSettings.js';
-import { createSharedSettingsApplier } from './sharedSettingsTable.js';
 import { AudioRelayBridge } from './audio-relay-bridge.js';
 import { webBotAuthFromServer } from './webBotAuth.js';
 import { appBrowserLink } from './appBrowser.js';
@@ -163,7 +145,6 @@ import { createChatVoiceWiring } from './chatVoiceWiring.js';
 import { ChatLookupError, MANAGER_CHAT_ID } from './audio/chatLookup.js';
 import { UnconfiguredWhisperBackend } from './audio/whisper.js';
 import { handleDirectSpeak, handleDirectTranscribe } from './audio/direct-speech.js';
-import { TTS_VOICE_SETTING, TtsBackendId } from '@patch/wire';
 import { costDirectCall } from './audio/voiceCost.js';
 import { dictationEngineFor, type DictationEngine } from '@patch/wire/audio';
 import {
@@ -452,7 +433,6 @@ async function startHost(
     ledger: voiceLedger,
     limits: providerLimits,
     notePlan: notePlanCredits,
-    logGaps: logVoiceGaps,
     facts: voiceHostFacts,
     local: voiceLocal,
   } = voice;
@@ -466,7 +446,6 @@ async function startHost(
   ];
   /** Chats a device is on a direct call to, from `patch.voice.direct_call_start` / `_end`. */
   const directCallChats = new Map<string, number>();
-  let cleanupRan = false;
 
   const secretsStore: SecretsStore = createSecretsStore(config.patchHome);
   const harness = createHarness({
@@ -559,10 +538,6 @@ async function startHost(
   };
   // A provider key an ACP agent reads changed: its next probe sees the new one.
   providerKeys.onChange(() => publishHost());
-  // What this host cannot run is said once the account's settings and keys have
-  // arrived (the first snapshot): before that it knows neither, and would blame a
-  // key the account holds.
-  let voiceGapsLogged = false;
 
   const greeting = new LinkGreeting(selfHostId, config.patchHome, logger);
   const serverAsk = createServerAsk({
@@ -827,278 +802,6 @@ async function startHost(
     logger,
   });
   lifecycle.own('host searches', 'work', () => hostSearch.cancelAll());
-
-  let endpointKeys: Record<string, string> | undefined;
-
-  /**
-   * Apply one `settings.snapshot`. Each part is applied on its own: a part that
-   * cannot be applied is named in the returned error, and the rest still take
-   * effect, so one refused key does not leave every other setting stale.
-   */
-  const warmModelCatalog = (when: string): void => {
-    void modelCatalog.get().catch((err: unknown) => {
-      logger.warn(
-        { err: (err as Error).message },
-        `model catalogue read failed on ${when}; pickers open empty until it succeeds`,
-      );
-    });
-  };
-  /**
-   * Where each provider's shared accounts go on this host, keyed like the shared
-   * settings' lists (`accountsKey`). Adding a provider with accounts is one entry.
-   */
-  const sharedAccountStores: {
-    [K in ProviderAccountsKey]: (accounts: SharedSecrets[K]) => void | Promise<void>;
-  } = {
-    claude: (accounts) => claudeAccounts.applyShared(accounts),
-    codex: (accounts) => codexAccounts.applyShared(accounts),
-  };
-  /**
-   * spec/10 § Provider settings: write what the user chose for each provider's
-   * own settings into its own files on this host, and each installed ACP
-   * agent's into the file it declares. Nothing chosen, nothing written. Throws
-   * naming every file that could not be written, after writing the rest.
-   */
-  const applyProviderOwnSettings = (shared: SharedSettings): void => {
-    const failed: string[] = [];
-    const apply = (
-      label: string,
-      files: OwnConfigFile[],
-      format: 'json' | 'toml',
-      settings: readonly OwnSetting[],
-      chosen: Record<string, number> | undefined,
-    ): void => {
-      try {
-        const written = applyOwnSettings(files, format, settings, chosen).filter(
-          (w) => w.written.length > 0,
-        );
-        if (written.length > 0)
-          logger.info({ written }, `${label}'s own settings written from Settings`);
-      } catch (err) {
-        failed.push(`${label}: ${(err as Error).message}`);
-      }
-    };
-    for (const provider of PROVIDERS as readonly ProviderDescriptor[]) {
-      if (provider.ownConfigFormat === undefined || provider.settings.length === 0) continue;
-      apply(
-        provider.label,
-        providerAdapters[provider.id as HarnessId].ownConfigs(),
-        provider.ownConfigFormat,
-        provider.settings,
-        shared.providerSettings[provider.id],
-      );
-    }
-    for (const agent of acpRegistry.installed()) {
-      const own = agent.ownSettings;
-      if (!own) continue;
-      const home = (own.homeEnv !== undefined ? process.env[own.homeEnv] : undefined) || homedir();
-      apply(
-        agent.label,
-        [ownConfigFile(join(home, own.file))],
-        'json',
-        own.settings,
-        shared.providerSettings[acpSettingsId(agent.id)],
-      );
-    }
-    if (failed.length > 0) throw new Error(`could not be written: ${failed.join('; ')}`);
-  };
-  const applySharedHostSettings = createSharedSettingsApplier({
-    settings,
-    logger,
-    store: hostStateStore,
-    daemon: () => daemon,
-    webBotAuth,
-    useWhisperModel: (model) => voice.speech()?.stt.current().useModel?.(model),
-    applyEndpoints: (shared) => modelEndpoints.apply(shared.modelEndpoints, endpointKeys),
-    acpRegistry,
-    setDefaultModel,
-    applySpecialThreadModel: () => specialThreads.applyModel(),
-    applyManagerSettings: () => specialThreads.applyManagerSettings(),
-    applyHarnessConfig: () => harness.apply(),
-    applySpeechEngine: () => voice.speech()?.stt.repick(),
-    logVoiceGaps,
-  });
-  // Once per host start, on the first settings snapshot (which carries the period).
-  const runStartupCleanup = (cleanupPeriodDays: number): void => {
-    if (cleanupPeriodDays === 0) {
-      logger.info('startup cleanup off: cleanupPeriodDays is 0 (never)');
-      return;
-    }
-    if (!Number.isInteger(cleanupPeriodDays) || cleanupPeriodDays < 1) {
-      logger.error(
-        { period: cleanupPeriodDays },
-        'startup cleanup skipped: server sent no valid cleanupPeriodDays',
-      );
-      return;
-    }
-    void daemon.cleanup
-      .cleanupOldData(cutoffMs(Date.now(), cleanupPeriodDays))
-      .then((r) =>
-        logger.info(
-          {
-            chats: r.chats.length,
-            worktrees: r.worktrees.removed.length,
-            kept: r.worktrees.kept.length,
-          },
-          'startup cleanup done',
-        ),
-      )
-      .catch((err) => logger.error({ err }, 'startup cleanup failed'));
-  };
-  const applySnapshot = async (snapshot: SettingsSnapshotEvent): Promise<string | undefined> => {
-    const errors: string[] = [];
-    const part = async (name: string, run: () => void | Promise<void>): Promise<void> => {
-      try {
-        await run();
-      } catch (err) {
-        errors.push(`${name}: ${(err as Error).message}`);
-        logger.error(
-          { part: name, err: (err as Error).message },
-          'shared settings: part not applied',
-        );
-      }
-    };
-    // Provider keys go first: a speech engine named in the settings is checked
-    // against the keys this snapshot carries, so they must already be held.
-    await part('provider keys', () =>
-      providerKeys.replaceAll(snapshot.secrets.providerKeys, snapshot.secrets.anthropicWorkspaceId),
-    );
-    // Before the settings, which apply the endpoints the keys belong to.
-    await part('model endpoint keys', () => {
-      endpointKeys = snapshot.secrets.endpointKeys;
-    });
-    await part('MCP sign-ins', () => {
-      setMcpOAuthCredentials(snapshot.secrets.mcpOAuth ?? {});
-    });
-    await part('ACP accounts', () => {
-      if (acpAccounts.apply(snapshot.secrets.acp ?? [])) onAcpChange();
-    });
-    await part('settings', () => applySharedHostSettings(snapshot.settings));
-    if (!cleanupRan) {
-      cleanupRan = true;
-      await part('startup cleanup', () => runStartupCleanup(snapshot.settings.cleanupPeriodDays));
-    }
-    claudeAccounts.noteHeldElsewhere(snapshot.claudeHeldElsewhere);
-    // Each provider with accounts takes its own list, through its entry in
-    // `sharedAccountStores`; the loop names no provider.
-    const applyAccounts = <K extends ProviderAccountsKey>(key: K): void | Promise<void> =>
-      sharedAccountStores[key](snapshot.secrets[key]);
-    for (const provider of ACCOUNT_PROVIDERS) {
-      await part(`${provider.label} accounts`, () => applyAccounts(provider.accountsKey));
-    }
-    // After the accounts: a provider's own files include each account's. A file
-    // that cannot be written is reported back in `settings.applied`.
-    await part('provider settings', () => applyProviderOwnSettings(snapshot.settings));
-    link.send(claudeAccounts.buildReport());
-    publishHost();
-    if (greeting.noteSnapshotApplied()) {
-      // The accounts are known now: a park the restart carried over is released
-      // where it may run, and its reset re-armed where it is still ahead
-      // (spec/10 § Limits). Nothing else would wake it: no timer survived the
-      // restart, and a usage reading may never come.
-      daemon.parks.releaseRestored();
-      // The first account and key sync is in: only now is a missing credential
-      // or an unreadable catalogue a real fault rather than a host still starting.
-      const result = await claudeAccounts.resolveOAuth();
-      if (!result.ok) {
-        logger.error(
-          { err: result.reason },
-          'patch-daemon: Claude OAuth not ready after the first account sync',
-        );
-      }
-      warmModelCatalog('first sync');
-    }
-    logger.info({ version: snapshot.version, errors }, 'shared settings: snapshot applied');
-    if (!voiceGapsLogged) {
-      voiceGapsLogged = true;
-      logVoiceGaps();
-    }
-    return errors.length ? errors.join('; ') : undefined;
-  };
-
-  /**
-   * Send a value this host holds up to the server (spec/01 § Settings —
-   * values that start on a host). `import` is everything held before settings
-   * were shared, asked once per host.
-   */
-  const answerAdopt = async (
-    request: SettingsAdoptRequestEvent,
-  ): Promise<SettingsAdoptResponseEvent> => {
-    const base = {
-      type: 'settings.adopt.response' as const,
-      requestId: request.requestId,
-      hostId: selfHostId,
-    };
-    try {
-      switch (request.kind) {
-        case 'import': {
-          const state = hostStateStore.get();
-          const imported: SharedSettingsPatch = {
-            ...(state.permissionModeDefault
-              ? { permissionModeDefault: state.permissionModeDefault }
-              : {}),
-            ...(state.ttsBackend ? { ttsBackend: state.ttsBackend } : {}),
-            ...Object.fromEntries(
-              TtsBackendId.options.flatMap((id) => {
-                const v = state[TTS_VOICE_SETTING[id]];
-                return v ? [[TTS_VOICE_SETTING[id], v]] : [];
-              }),
-            ),
-            ...(state.elevenLabsModel ? { elevenLabsModel: state.elevenLabsModel } : {}),
-            chatNameInterval: settings.chatNameInterval,
-            autoJobs: settings.autoJobs,
-            autoResumeRateLimit: settings.autoResumeRateLimit,
-            limitBehaviour: settings.limitBehaviour,
-            questionExpiry: settings.questionExpiry,
-            questionExpirySeconds: settings.questionExpirySeconds,
-            questionExpiredPrompt: settings.questionExpiredPrompt,
-            harnessSystemPrompt: settings.harnessSystemPrompt ?? '',
-            harnessToolsPrompt: settings.harnessToolsPrompt ?? null,
-            harnessSkills: settings.harnessSkills ?? null,
-            harnessMemoryEnabled: settings.harnessMemoryEnabled,
-          };
-          return {
-            ...base,
-            ok: true,
-            result: {
-              kind: 'import',
-              import: {
-                settings: imported,
-                secrets: {
-                  claude: claudeAccounts.exportAccounts(),
-                  codex: codexAccounts.exportAll(),
-                  providerKeys: {},
-                },
-              },
-            },
-          };
-        }
-        case 'claude-login':
-          return {
-            ...base,
-            ok: true,
-            result: {
-              kind: 'claude-login',
-              account: claudeAccounts.exportHostLogin(settings.hostName),
-            },
-          };
-        case 'codex-login':
-          return {
-            ...base,
-            ok: true,
-            result: { kind: 'codex-login', account: await codexAccounts.exportHostLogin() },
-          };
-        case 'codex-signin':
-          throw new Error('a ChatGPT sign-in is started with host.backend_add_account');
-      }
-    } catch (err) {
-      logger.warn(
-        { kind: request.kind, err: (err as Error).message },
-        'shared settings: nothing to send up',
-      );
-      return { ...base, ok: false, error: (err as Error).message };
-    }
-  };
 
   /**
    * Credentials refreshed on this host while running turns go to the server,
@@ -1719,6 +1422,31 @@ async function startHost(
     logger,
   });
   if (settings.runsManager) specialThreads.create();
+
+  const { applySnapshot, answerAdopt, warmModelCatalog } = createSnapshotHost({
+    hostId: selfHostId,
+    logger,
+    settings,
+    hostStateStore,
+    providerKeys,
+    acpAccounts,
+    acpRegistry,
+    claudeAccounts,
+    codexAccounts,
+    modelCatalog,
+    modelEndpoints,
+    providerAdapters,
+    webBotAuth,
+    setDefaultModel,
+    specialThreads,
+    harness,
+    voice,
+    daemon: () => daemon,
+    onAcpChange: () => onAcpChange(),
+    noteSnapshotApplied: () => greeting.noteSnapshotApplied(),
+    send: (event) => link.send(event),
+    publish: () => publishHost(),
+  });
 
   // 5. UDS control HTTP.
   // Group 10 BLOCKER B.8: jobs DATA lives on the SERVER. The host's
