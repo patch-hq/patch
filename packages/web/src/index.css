@@ -6278,6 +6278,19 @@ button.view-file-download {
   margin: 0 auto;
   z-index: 20;
 }
+/* Phone width has no room beside the list: the preview stacks above it. */
+@media (max-width: 640px) {
+  .composer-skill-popover {
+    width: auto;
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .composer-skill-menu,
+  .composer-skill-preview {
+    flex: 0 1 auto;
+    max-height: 160px;
+  }
+}
 .composer-skill-menu {
   display: flex;
   flex-direction: column;
@@ -15964,19 +15977,6 @@ select.permission-mode.is-pending {
   /* Not `.fixed`: Tailwind's utility of that name is position: fixed, which lifts the word out of the line. */
   border-bottom: 1px dotted var(--accent);
 }
-/* Something at the start of the composer's input box. */
-.composer-input-wrap.has-leading .composer-input,
-.composer-input-wrap.has-leading .composer-live-preview,
-.composer-input-wrap.has-leading .composer-chip-mirror {
-  padding-left: 124px;
-}
-.composer-leading {
-  position: absolute;
-  left: 10px;
-  top: 7px;
-  z-index: 1;
-}
-
 /* Meeting permissions popover on the Meeting button (components/MeetingSetup.tsx). */
 .mm-setup-anchor {
   position: relative;

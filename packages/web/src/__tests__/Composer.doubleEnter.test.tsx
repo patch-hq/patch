@@ -47,7 +47,7 @@ describe('Composer — ⏎ pressed twice quickly', () => {
   });
 
   async function setup(onSend: (m: string) => Promise<boolean>) {
-    render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} />);
+    render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
     const fileInput = screen.getByTestId('composer-file-input') as HTMLInputElement;
     fireEvent.change(fileInput, {
       target: { files: [new File(['b'], 'shot.png', { type: 'image/png' })] },

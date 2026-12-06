@@ -27,7 +27,7 @@ import {
   resetSettingsState,
 } from './settingsHarness.js';
 import { loadShared } from './sharedHelpers.js';
-import { PERMISSION_MODES } from '../components/Composer.js';
+import { PERMISSION_MODES } from '../lib/approvalModes.js';
 import { toastText } from './helpers/errorTitle.js';
 
 /** Each page's own testid, so a test can say which page is showing. */

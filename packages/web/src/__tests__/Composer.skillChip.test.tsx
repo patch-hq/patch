@@ -68,15 +68,7 @@ describe('Composer — skill chips', () => {
     model?: string,
   ): HTMLTextAreaElement {
     seedChat('/proj', model);
-    render(
-      <Composer
-        chatId="c1"
-        hostId="d1"
-        folder="/proj"
-        onSend={onSend}
-        onStartVoiceNote={() => {}}
-      />,
-    );
+    render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={onSend} />);
     return screen.getByTestId('composer-input') as HTMLTextAreaElement;
   }
 
@@ -230,7 +222,6 @@ describe('Composer — skill chips', () => {
           hostId="d1"
           folder="/proj"
           onSend={() => {}}
-          onStartVoiceNote={() => {}}
           initialValue="please run /plant today"
         />
       </StrictMode>,
@@ -247,7 +238,6 @@ describe('Composer — skill chips', () => {
         hostId="d1"
         folder="/proj"
         onSend={() => {}}
-        onStartVoiceNote={() => {}}
         initialValue="please run /plant today"
       />,
     );

@@ -10,11 +10,8 @@
 import type { RefObject } from 'react';
 import { useState } from 'react';
 import { getDesktopBridge } from './desktopBridge.js';
-import {
-  dragHasFiles,
-  filesFromDataTransfer,
-  type ComposerHandle,
-} from '../components/Composer.js';
+import type { ComposerHandle } from '../components/Composer.js';
+import { dragHasFiles, filesFromDataTransfer } from './dropFiles.js';
 
 export interface WholeChatDropZone {
   dragActive: boolean;

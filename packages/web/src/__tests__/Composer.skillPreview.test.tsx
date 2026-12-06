@@ -58,15 +58,7 @@ describe('Composer — skill preview panel', () => {
 
   function renderComposer(folder = '/proj'): void {
     seedChat(folder);
-    render(
-      <Composer
-        chatId="c1"
-        hostId="d1"
-        folder={folder}
-        onSend={() => {}}
-        onStartVoiceNote={() => {}}
-      />,
-    );
+    render(<Composer chatId="c1" hostId="d1" folder={folder} onSend={() => {}} />);
   }
 
   it('shows a second, muted description line on a skill row, not just a built-in', async () => {

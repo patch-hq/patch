@@ -2,9 +2,43 @@
 import { useJobDraftStore } from '../stores/jobDraftStore.js';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, vi } from 'vitest';
+import { useState } from 'react';
 import { cleanup, configure } from '@testing-library/react';
 import { useUiStore } from '../stores/uiStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
+
+// Components read server data through react-query; every render gets a provider unless the test supplies its own.
+vi.mock('@testing-library/react', async (importOriginal) => {
+  const rtl = await importOriginal<typeof import('@testing-library/react')>();
+  const { createElement } = await import('react');
+  const { QueryClient, QueryClientProvider, useQueryClient } =
+    await import('@tanstack/react-query');
+  function EnsureQueryClient({ children }: { children?: React.ReactNode }): React.ReactNode {
+    const [client] = useState(
+      () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    );
+    let supplied = true;
+    try {
+      useQueryClient();
+    } catch {
+      supplied = false;
+    }
+    return supplied ? children : createElement(QueryClientProvider, { client }, children);
+  }
+  return {
+    ...rtl,
+    render: (ui: React.ReactElement, options?: Parameters<typeof rtl.render>[1]) =>
+      rtl.render(ui, {
+        ...options,
+        wrapper: ({ children }: { children?: React.ReactNode }) =>
+          createElement(
+            EnsureQueryClient,
+            null,
+            options?.wrapper ? createElement(options.wrapper, null, children) : children,
+          ),
+      }),
+  };
+});
 
 // The call's sounds need browser audio that jsdom does not have. Tests of a call
 // run without them; callSound.test.ts unmocks this to test the player itself.
