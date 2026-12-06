@@ -19,7 +19,7 @@ import type { AsyncJobsInterface, Job } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { RateLimiter } from '../src/rate-limit.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
-import { ChatStateMap } from '../src/chatState.js';
+import { ChatStateMap, type ChatState } from '../src/chatState.js';
 import { memoryInbox, memoryOutbox } from './helpers/memoryOutbox.js';
 
 /**
@@ -44,25 +44,7 @@ function fakeHost(overrides: Record<string, unknown>): Daemon {
 function chatStateWith(...chatIds: string[]): ChatStateMap {
   const chatState = new ChatStateMap();
   for (const chatId of chatIds) {
-    chatState.set({
-      chatId,
-      name: null,
-      preview: null,
-      folder: '/tmp',
-      activity: 'idle',
-      lastMessages: [],
-      lastUpdated: 1,
-      sessionId: undefined,
-      model: undefined,
-      permissionMode: undefined,
-      nextSeq: 0,
-      pinned: false,
-      pinnedAt: null,
-      status: 'active',
-      archivedAt: null,
-      createdAt: 1,
-      lastError: null,
-    });
+    chatState.set({ chatId, folder: '/tmp', status: 'active' } as unknown as ChatState);
   }
   return chatState;
 }
