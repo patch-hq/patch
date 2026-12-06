@@ -20,12 +20,16 @@ export function writeDraftText({ chatId, newChatDraftId }: DraftTextKey, text: s
   else useComposerDraftStore.getState().setDraft(chatId, text);
 }
 
+/** `words` after whatever is already in `cur`, space-separated. */
+export function appendWords(cur: string, words: string): string {
+  return cur.trim().length > 0 ? `${cur.trimEnd()} ${words}` : words;
+}
+
 /** False when the new-chat draft the words were meant for no longer exists. */
 export function appendToDraft(key: DraftTextKey, words: string): boolean {
   if (key.newChatDraftId !== undefined && !useDraftStore.getState().drafts[key.newChatDraftId]) {
     return false;
   }
-  const cur = readDraftText(key);
-  writeDraftText(key, cur.trim().length > 0 ? `${cur.trimEnd()} ${words}` : words);
+  writeDraftText(key, appendWords(readDraftText(key), words));
   return true;
 }
