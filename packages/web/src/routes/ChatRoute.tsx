@@ -113,7 +113,7 @@ import { AgentRunningBar } from '../components/AgentRunningBar.js';
 import { DelegateStrip } from '../components/DelegateStrip.js';
 
 /** What the Manager is, said where a newcomer first meets it: its empty chat. */
-export const MANAGER_EMPTY_LINE = 'Ask about any of your chats, or have it message them for you.';
+const MANAGER_EMPTY_LINE = 'Ask about any of your chats, or have it message them for you.';
 
 // Per-chat scroll memory (spec/14 § Main chat panel — open on the latest
 // message, or restore the user's last position if they had scrolled up in that
