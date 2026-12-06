@@ -697,7 +697,7 @@ export interface ToastAction {
 
 /** What can ride with an error title: the raw message, a Retry, or a named next step. */
 export interface PushErrorOptions {
-  /** The original code or message. Collapsed to one line; the full text is the hover title. */
+  /** The original code or message, or why. Wrapped under the title (up to six lines); the full text is the hover title. */
   detail?: string | undefined;
   /** Re-run the failed thing: drawn as the toast's action, labelled Retry. */
   retry?: (() => void) | undefined;

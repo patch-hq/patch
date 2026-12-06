@@ -93,14 +93,25 @@ describe('resolveDirectCall', () => {
     const r = resolveDirectCall(browser, ON_DEVICE, {});
     expect(r).toEqual({
       ok: false,
-      reason: expect.stringMatching(/hear you on device, and this device has no speech to text/),
+      reason: expect.stringMatching(
+        /hear you with this device's own speech to text, and none is installed here\. This device can use Groq Whisper\./,
+      ),
       settings: true,
     });
   });
 
+  it('a desktop without its own voice names the voices it can use instead', () => {
+    const r = resolveDirectCall(browser, { stt: CLOUD.stt, tts: { engine: 'device' } }, {});
+    expect(!r.ok && r.reason).toBe(
+      "Direct calls are set to speak with this device's own voice, and none is installed here. This device can use ElevenLabs. Change it in Settings → Voice calls → Direct calls.",
+    );
+  });
+
   it('a cloud engine no host has a key for is refused, naming it', () => {
     const r = resolveDirectCall({ stt: desktop.stt, tts: [desktop.tts[1]!] }, CLOUD, {});
-    expect(!r.ok && r.reason).toMatch(/speak with ElevenLabs, which has no key on any host/);
+    expect(!r.ok && r.reason).toMatch(
+      /speak with ElevenLabs, and no host has a key for it\. This device can use Kokoro\./,
+    );
   });
 
   it('runs the saved setup: the engine’s controls, stored or default, and the voice’s tone', () => {
@@ -283,7 +294,7 @@ describe('Settings steps (directCallSteps / changeDirectCall)', () => {
     expect(directCallSteps(phone, ON_DEVICE, {}).summary).toBe('Android → Android');
     const b = directCallSteps(browser, ON_DEVICE, {});
     expect(b.summary).toBe('Set up');
-    expect(b.problem).toMatch(/no speech to text of its own/);
+    expect(b.problem).toMatch(/own speech to text, and none is installed here/);
   });
 
   it('a cloud step offers its provider’s models and voices; On device offers none', () => {

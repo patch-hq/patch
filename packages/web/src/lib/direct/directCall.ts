@@ -99,21 +99,22 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
     // Nothing starts, and the reason is said where the user is. Navigating
     // away would clear the toast with the route change, leaving a Settings page
     // and no explanation, so a choice to make in Settings is an action on it.
-    if (resolved.settings) {
-      useUiStore.getState().pushNotice(
-        'Can’t call direct',
-        {
-          label: 'Voice settings',
-          run: () => {
-            useUiStore.getState().requestSettingsPage('voice');
-            useLayoutStore.getState().openTab({ kind: 'page', page: 'settings' });
-          },
-        },
-        resolved.reason,
-      );
-      return;
-    }
-    useUiStore.getState().pushError(errorCopy.title('cantCallDirect'), { detail: resolved.reason });
+    // It is an error, not a notice: it stays until dismissed, so the reason is
+    // there to be read.
+    useUiStore.getState().pushError(errorCopy.title('cantCallDirect'), {
+      detail: resolved.reason,
+      ...(resolved.settings
+        ? {
+            action: {
+              label: 'Voice settings',
+              run: () => {
+                useUiStore.getState().requestSettingsPage('voice');
+                useLayoutStore.getState().openTab({ kind: 'page', page: 'settings' });
+              },
+            },
+          }
+        : {}),
+    });
     return;
   }
   voice.endNote();
