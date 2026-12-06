@@ -1,7 +1,4 @@
-// Speech to text: the engine this host transcribes with, the dictation
-// transcribers built on it, the streaming recognizer, and the resolver for a
-// call's own engine choice. One owner holds the current engine; every change
-// of engine goes through `swap`, one at a time.
+// Speech to text: the current engine, the transcribers built on it, and the per-call resolver. Engine changes go through `swap`.
 
 import type { Logger } from 'pino';
 import type { SpeechToTextEngine, VoiceHostFacts } from '@patch/wire/audio';
@@ -34,12 +31,7 @@ export interface Stt {
   readonly liveRecognizer: ParakeetLiveRecognizer | undefined;
   /** The backend that reads a turn-based call for the account's engine choice. */
   resolve: (engine: SpeechToTextEngine) => WhisperBackend;
-  /**
-   * Run the engine the account's setting names, when this host can. One it
-   * cannot run (no key, no model yet) is not started and says so; whatever
-   * needs it is refused by name rather than run on another engine. Run again
-   * when a key is added or a component settles.
-   */
+  /** Run the engine the account's setting names, when this host can; otherwise say why, and refuse by name. Rerun on a new key or component. */
   repick(): void;
   /** The engine's own account of what this host can do, over `f`. */
   facts(f: VoiceHostFacts): VoiceHostFacts;
@@ -64,9 +56,7 @@ export async function createStt(deps: SttDeps): Promise<Stt> {
   };
   install(sttEngineFor(engineId).build(deps));
 
-  // The new engine is in use at once. What follows runs one swap at a time: the
-  // engine it replaced closes only after its own warm-up has finished, so an
-  // engine is never closed while it is still being brought up.
+  // The new engine is in use at once; the replaced one closes after its own warm-up finishes.
   let swaps: Promise<void> = Promise.resolve();
   const swap = (id: HostSpeechBackend): void => {
     const previous = current;
@@ -102,9 +92,7 @@ export async function createStt(deps: SttDeps): Promise<Stt> {
     build: (engine) => sttEngineFor(engineId).resolve(engine, { host: deps, current, own }),
   });
 
-  // The on-host model loads now: a broken install aborts the boot rather than
-  // failing the first word someone says. An installed host without the voice
-  // component boots anyway; Parakeet then names the missing component on first use.
+  // Load the on-host model now so a broken install aborts boot; without the voice component, Parakeet names it on first use.
   const voiceReady = !voice.isArtifact || voice.installed();
   if (engineId === 'parakeet' && voiceReady) await (current as ParakeetWhisperBackend).warm();
   let liveRecognizer: ParakeetLiveRecognizer | undefined;

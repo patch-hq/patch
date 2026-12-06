@@ -1,13 +1,4 @@
-// The host's account-wide asks of the Patch server: only the server sees every
-// host's chats, logs, timers and screens, so the host emits a request and waits
-// for the matching `.response` on the link.
-//
-// A reply is matched by (response type, key). `patch.list_chats`, `search_chats`
-// and `activity` carry no requestId, so their key is `sourceChatId` and the
-// oldest pending ask for that chat takes the reply. `timers` and `screens`
-// carry a requestId, which is unique, so their queue only ever holds one.
-//
-// NO FALLBACK: offline and unanswered asks throw; nothing is answered locally.
+// The host's account-wide asks of the Patch server: emit a request, wait for the matching `.response` on the link, keyed by (type, key). Offline or unanswered asks throw.
 
 import { randomUUID } from 'node:crypto';
 import type {
@@ -94,10 +85,7 @@ export function createServerAsk(deps: ServerAskDeps) {
   };
 
   return {
-    /**
-     * Feed an inbound link event in. Returns true when it was a reply to one of
-     * these asks (a reply nobody is waiting for is dropped).
-     */
+    /** Feed an inbound link event in; true when it answered one of these asks. */
     accept(event: WireEvent): boolean {
       let key: string;
       switch (event.type) {

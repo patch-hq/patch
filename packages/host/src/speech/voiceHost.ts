@@ -1,6 +1,4 @@
-// What the host knows and does about voice: which engines and keys it has, each provider's
-// credits and catalog, the hosted speech engines, the optional components the engines wait
-// on, and the speech stack that runs on top of them.
+// What the host knows about voice: engines, keys, credits, catalogs, hosted engines, components, and the speech stack.
 
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -70,8 +68,6 @@ export function createVoiceHost(d: VoiceHostDeps) {
   });
   const ledger = createVoiceLedger(join(config.patchHome, 'voice-usage.jsonl'));
 
-  // Where voice's native pieces are: the voice component on an installed host, the workspace
-  // dependencies from a source checkout.
   const voiceDir = voiceComponentDir(config.patchHome);
   const isArtifact = bundledBuildInfo() !== undefined;
   const loc = (): ReturnType<typeof voiceLocations> => voiceLocations(voiceDir, isArtifact);
@@ -93,9 +89,6 @@ export function createVoiceHost(d: VoiceHostDeps) {
       publish();
       speech?.settle();
     },
-    // A voice component's weights are useless without the Python sidecar that reads them, and
-    // the artifact carries that sidecar's source and none of its wheels: installing the
-    // component is where the runtime gets built.
     provisionRuntime: async (spec, onProgress) => {
       const runtime = spec.runtime;
       /* v8 ignore next -- only called for a spec that declares a runtime. */

@@ -1,6 +1,4 @@
-// The host's speech stack: speech to text, text to speech and voice activity
-// detection. Started once components and provider keys exist; the audio server
-// (audioHost.ts) runs on top of it.
+// The host's speech stack: STT, TTS and VAD. The audio server (audioHost.ts) runs on top of it.
 
 import type { VoiceHostFacts } from '@patch/wire/audio';
 import { createStt, type Stt, type SttDeps } from './stt.js';

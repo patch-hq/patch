@@ -1,23 +1,8 @@
-// What the host owns, and the order it lets go (spec/02 § Restarting the host).
-//
-// A service registers its dispose with `own` where it is built, naming the
-// stage it belongs to. `close` runs the stages in order; the disposers inside a
-// stage run together, each with its own budget (shutdownSteps.ts), and the next
-// stage starts when the slowest of them is done or abandoned. The stage is the
-// dependency: whatever uses a service closes in an earlier stage than the
-// service itself.
+// What the host owns and the order it lets go: `own` registers a dispose in a stage, `close` runs stages in order, disposers within a stage together.
 
 import { runShutdownSteps, type StepReport } from './shutdownSteps.js';
 
-/**
- * Closing order:
- *  - work: timers, watchers and in-flight work with no dependents.
- *  - edges: what serves people and runners, and so calls into the engines
- *    (terminals, the audio server, voice tools, account sign-ins).
- *  - engines: speech and voice engines the edges call into.
- *  - transport: the server link and the control socket, last so the server
- *    hears everything above finish.
- */
+/** Closing order: work, edges (serve people, call into engines), engines, transport (last, so the server hears the rest finish). */
 export const LIFECYCLE_STAGES = ['work', 'edges', 'engines', 'transport'] as const;
 export type LifecycleStage = (typeof LIFECYCLE_STAGES)[number];
 

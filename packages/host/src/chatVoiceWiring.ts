@@ -1,7 +1,4 @@
-// How a voice call reaches the account's chats (spec/07 § The voice agent and
-// the chat's agent): one chat lookup for every call, one delivery path, the
-// per-call chat voice and the Manager's voice tools. The Daemon is built after
-// these, so it is given once with `attach`.
+// How a voice call reaches the account's chats: one lookup, one delivery path, per-call voice, the Manager's voice tools. The Daemon is attached later.
 
 import type { PlanCredits } from './audio/elevenlabs-usage.js';
 import {
@@ -74,9 +71,7 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
     return server;
   };
 
-  // The whole account, as patch_list_chats lists it: a list missing other
-  // hosts' chats would read as "there is no such chat". Every chat that is not
-  // deleted, labelled; the status is the server's (spec/12 § Chat status).
+  // The whole account, as patch_list_chats lists it: every undeleted chat, with the server's status.
   const accountChatEntries = async (
     callerChatId: string,
     scope: 'all' | 'open',
@@ -103,8 +98,6 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
     });
   };
 
-  // One lookup for every call, the Manager's and an ordinary chat's. The one
-  // list of open chats is the server registry's `open` scope.
   const lookup = createChatLookup({
     listChats: (callerChatId) => accountChatEntries(callerChatId, 'all'),
     listOpenChats: (callerChatId) => accountChatEntries(callerChatId, 'open'),
@@ -113,8 +106,6 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
         .chat_state as never,
   });
 
-  // Every call sends to other chats as `patch_send_to` does and reads the
-  // replies from the server's record, so a chat on any host answers into it.
   const deliver = createChatDelivery({
     daemon: {
       admission: { submitInput: (req) => daemon().admission.submitInput(req) },

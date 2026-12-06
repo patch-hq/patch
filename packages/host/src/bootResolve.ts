@@ -1,8 +1,4 @@
-// The child processes the host launches (spec/02 § MCP server, § Turns outlive
-// the host), resolved beside this module: the built `.js` in a built host, the
-// `.ts` source through the host's own tsx loader when running from source. A
-// missing file or a child that cannot start stops the boot; there is no
-// fallback, because the alternative is every chat silently losing its tools.
+// The child processes the host launches, resolved beside this module (built `.js`, or `.ts` through tsx). A missing file stops the boot.
 
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -18,11 +14,7 @@ export interface ChildCommand {
   args: string[];
 }
 
-/**
- * Where `bin/<name>` is. The loader is an absolute file: URL, not the bare
- * specifier `tsx`: the SDK spawns children with the chat folder as cwd, where a
- * bare specifier does not resolve.
- */
+/** Where `bin/<name>` is; the loader is an absolute file: URL since children run with the chat folder as cwd. */
 export function resolveChild(name: string): ChildCommand {
   const here = dirname(fileURLToPath(import.meta.url));
   const built = resolve(here, 'bin', `${name}.js`);
@@ -47,10 +39,7 @@ export function resolveDurableTurns(config: {
   return { turnsDir: join(config.patchHome, 'turns'), runner: resolveChild('turn-runner') };
 }
 
-/**
- * Proves the MCP child starts from an arbitrary cwd: `--probe` builds the
- * server in memory, prints its tools and exits 0. Synchronous, and a boot gate.
- */
+/** Proves the MCP child starts from an arbitrary cwd (`--probe`); a synchronous boot gate. */
 export function resolveMcpServer(logger: Logger): ChildCommand {
   const bin = resolveChild('patch-tools-server');
   const cwd = homedir();

@@ -1,10 +1,4 @@
-// Whether this host has the Claude Code its turns run (spec/02 § Agent
-// backends), and getting it there. A host with none installs it with Claude
-// Code's own installer when a surface asks or a Claude turn finds it missing,
-// and a failed install tries again by itself on a widening delay. A host that
-// has it checks the CLI for an update hourly: the CLI only self-updates from an
-// interactive session, which a host that exists to run jobs never has. A mock
-// SDK backend runs no Claude Code, so it provisions none.
+// Whether this host has the Claude Code its turns run, and getting it there: install on request or when a turn finds it missing (retrying on a widening delay), and an hourly update check. A mock SDK backend provisions none.
 
 import type { Logger } from 'pino';
 import { updateClaudeCli } from './claudeCliUpdate.js';
@@ -53,10 +47,7 @@ export class ClaudeProvision {
     return this.current;
   }
 
-  /**
-   * Check for an update now and hourly, install the CLI before a Claude turn
-   * that finds none, and stop the timers on shutdown.
-   */
+  /** Check for an update now and hourly, install before a turn that finds none, stop timers on shutdown. */
   start(): void {
     const { logger, lifecycle } = this.deps;
     setClaudeEnsure(async () => {
@@ -80,11 +71,7 @@ export class ClaudeProvision {
     lifecycle.own('claude install retry timer', 'work', () => clearTimeout(this.retryTimer));
   }
 
-  /**
-   * A surface's request, once the user has picked Claude: a host never installs
-   * a provider nobody chose. Without one, an absent CLI stays absent and is
-   * reported so.
-   */
+  /** A surface's request, once the user has picked Claude; an absent CLI otherwise stays absent and is reported. */
   async installOnRequest(reinstall = false): Promise<void> {
     if (reinstall && this.deps.sdkBackend !== 'mock') {
       await this.refresh(true, true);

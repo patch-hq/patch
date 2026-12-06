@@ -1,8 +1,4 @@
-// Meeting mode (meeting.ts). Local Whisper unless the account's meeting engine
-// setting (Settings → Dictation) picks a paid one: a meeting is hours of audio,
-// so a paid STT backend is never picked just because a key exists. A hosted
-// engine is chosen explicitly, never as a fallback: a missing key or a failed
-// request fails the clip, and its usage goes on the voice ledger.
+// Meeting mode (meeting.ts): local Whisper unless the account's meeting engine setting picks a hosted one, never chosen just because a key exists.
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -66,8 +62,6 @@ export interface MeetingSetupDeps {
 export function createMeetings(deps: MeetingSetupDeps): MeetingManager {
   const { patchHome, settings, components, providerKeys, voiceLedger } = deps;
   const { sdkBackend, runOnAccountWithCredit, daemon, emit, logger } = deps;
-  // Starts (or re-tries, at most once a minute after a failure) the Whisper
-  // component download and returns the notice a meeting clip shows meanwhile.
   let lastSpeechModelTry = 0;
   const preparingSpeechModel = (): MeetingNotice => {
     const c = components.describe().find((x) => x.id === 'whisper');
@@ -88,8 +82,7 @@ export function createMeetings(deps: MeetingSetupDeps): MeetingManager {
     );
   };
   const scribeVoiceMaps = new Map<string, ScribeVoiceMap>();
-  // One Vad for the meeting gate, built lazily from the audio stack's factory
-  // (`makeVad`, defined once the audio server starts). Clips run one at a time.
+  // One Vad for the meeting gate, built lazily; clips run one at a time.
   let gateVad: Vad | undefined;
   const meetingVad = (): Vad => (gateVad ??= deps.makeVad());
   const deepgramMeeting = new DeepgramMeetingBackend({
@@ -107,9 +100,7 @@ export function createMeetings(deps: MeetingSetupDeps): MeetingManager {
     transcribe: async (wav) => {
       const dictation = deps.dictationTranscribers();
       if (!dictation) throw new Error('host audio stack not ready — whisper unavailable');
-      // A meeting needs no setup: on a machine with no speech model and no
-      // engine chosen, the first clip fetches the model. Until it lands each
-      // clip says so (it is not transcribed — never a made-up transcript).
+      // With no speech model and no engine chosen, the first clip fetches the model; until then each clip says so.
       if (
         deps.whisper() instanceof UnconfiguredWhisperBackend &&
         settings.voiceConfig.speechToText === 'whisper'
@@ -118,12 +109,7 @@ export function createMeetings(deps: MeetingSetupDeps): MeetingManager {
       }
       return dictation.local.transcribeClip(wav, 'wav');
     },
-    // Who transcribes a meeting is the account's `voiceConfig.meeting` setting,
-    // read per clip. `local` separates voices with the local sidecar's speaker
-    // model when DIARISE_MODEL_PATH is set; a hosted engine (ElevenLabs, Deepgram,
-    // AssemblyAI) does its own diarisation. Chosen explicitly, never as a
-    // fallback: a missing key or a failed request fails the clip. Usage goes on
-    // the voice ledger.
+    // The account's `voiceConfig.meeting`, read per clip; a missing key or failed request fails the clip, usage goes on the voice ledger.
     transcribeVoicesFor: (chosen) => {
       const engine = chosen ?? settings.voiceConfig.meeting;
       if (engine === 'local') {
