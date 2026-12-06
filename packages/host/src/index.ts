@@ -28,13 +28,12 @@ import { mkdirSync, existsSync, statSync, realpathSync, readlinkSync } from 'nod
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { startBootInfra, pairHost } from './bootInfra.js';
-import { runProcess, uvCandidates } from './sidecar.js';
 import type { MainTestHooks } from './testing.js';
 import { Daemon } from './chatRunner.js';
 import { ChatNotFoundError } from './chat/errors.js';
 import { agentHeldSession, createClaudeSessionProbe, type SessionProbe } from './history.js';
 import type { WireEvent, RateLimitWindow, ProviderId } from '@patch/wire';
-import { providerForSessionId, providerLimitMessage } from '@patch/wire';
+import { providerForSessionId } from '@patch/wire';
 import {
   type SettingsAdoptRequestEvent,
   type SettingsAdoptResponseEvent,
@@ -132,6 +131,7 @@ import { createSpecialThreadsHost } from './specialThreadsHost.js';
 import { createAcpLogins } from './acpLogins.js';
 import { createHostAdmin } from './link/hostAdmin.js';
 import { listenOnSocket, localHostControls } from './controlHost.js';
+import { createVoiceHost } from './speech/voiceHost.js';
 import { createHostDescription } from './hostDescription.js';
 import { createHostSettings } from './hostSettings.js';
 import { createSharedSettingsApplier } from './sharedSettingsTable.js';
@@ -139,16 +139,10 @@ import { AudioRelayBridge } from './audio-relay-bridge.js';
 import { webBotAuthFromServer } from './webBotAuth.js';
 import { appBrowserLink } from './appBrowser.js';
 import { mcpAppServers } from './mcpServers.js';
-import { patchToolDescriptions } from './mcp.js';
-import { ComponentManager, componentRuntimeDir } from './components.js';
-import { provisionSidecarRuntime, resolveUv } from './audio/sidecarRuntime.js';
-import { bundledBuildInfo, bundledSidecarDir } from './installPaths.js';
-import { voiceComponentDir, voiceComponentInstalled, voiceLocations } from './voiceComponent.js';
 import { TerminalSessions } from './terminal.js';
 import { handleHostFilesRequest } from './hostFiles.js';
 import { McpApps, mcpAppConnector } from './mcpApps.js';
 import { handleVoiceprintRequest } from './voiceprints.js';
-import { RecentVoices, SpeakerId, speakerModelPath } from './audio/speakerId.js';
 import { HostSearchManager } from './hostSearch.js';
 import { handleBlobRequest } from './blobFetch.js';
 import { handleTtsRequest } from './ttsClip.js';
@@ -162,39 +156,16 @@ import {
   readClaudeSettingsJson,
 } from './claudeSettings.js';
 import { fileURLToPath } from 'node:url';
-import { ProviderLimits } from './audio/providerLimits.js';
 import type { AudioServerHandle } from './audio/server.js';
 import { startAudioHost } from './audioHost.js';
-import { startSpeech, type Speech } from './speech/index.js';
-import { sttEngineFor } from './speech/sttEngines.js';
 import { createVoiceReplyBridge } from './audio/replyBridge.js';
 import { createChatVoiceWiring } from './chatVoiceWiring.js';
 import { ChatLookupError, MANAGER_CHAT_ID } from './audio/chatLookup.js';
-import { createSmartTurnDetector, type TurnDetector } from './audio/smartTurn.js';
-import { fetchPlanCredits, type PlanCredits } from './audio/elevenlabs-usage.js';
-import { createVoiceLedger } from './audio/voiceLedger.js';
 import { UnconfiguredWhisperBackend } from './audio/whisper.js';
 import { handleDirectSpeak, handleDirectTranscribe } from './audio/direct-speech.js';
-import { createElevenLabs } from './audio/elevenlabs.js';
-import { createOpenAiTts } from './audio/openai-tts.js';
-import { createGeminiTts } from './audio/gemini-tts.js';
-import { createDeepgramTts } from './audio/deepgram-tts.js';
-import { createDeepInfraTts, DEEPINFRA_MODELS } from './audio/deepinfra-tts.js';
-import { createCartesiaTts } from './audio/cartesia-tts.js';
-import { createGoogleTts } from './audio/google-tts.js';
-import type { TtsBackend } from './audio/tts.js';
 import { TTS_VOICE_SETTING, TtsBackendId } from '@patch/wire';
-import { costDirectCall, type SpeechUsage } from './audio/voiceCost.js';
-import {
-  hostGaps,
-  refusalMessage,
-  type VoiceHostFacts,
-  type VoiceSetup,
-  dictationEngineFor,
-  type DictationEngine,
-  type VoiceKeys,
-} from '@patch/wire/audio';
-import { VoiceCatalogStore } from './audio/voiceCatalog.js';
+import { costDirectCall } from './audio/voiceCost.js';
+import { dictationEngineFor, type DictationEngine } from '@patch/wire/audio';
 import {
   handleSkillsRequest,
   handleModelsRequest,
@@ -216,11 +187,7 @@ import {
   handleDocConvertRequest,
   handleDocExportRequest,
 } from './link/files.js';
-import {
-  handleVoiceNoteTranscribe,
-  TurnModelUnavailableError,
-  handleTurnCheck,
-} from './link/voiceRequests.js';
+import { handleVoiceNoteTranscribe, handleTurnCheck } from './link/voiceRequests.js';
 
 /**
  * Where chats on the retired local-model loop kept their history (Codex's
@@ -463,72 +430,32 @@ async function startHost(
   const persistedHostState = hostStateStore.get();
   /** The host's shared settings: host.json, then each snapshot (hostSettings.ts). */
   const settings = createHostSettings(hostStateStore, config.hostName, logger);
-  /** The ElevenLabs plan's credits as last read (after each ElevenLabs call, and when the voice list is read). */
-  let elevenLabsPlan: PlanCredits | undefined;
-  // Which provider keys this host holds. A surface configured onto a provider
-  // whose key is missing does NOT stop the host — voice is one setting, and
-  // every chat on this host would go down with it. Instead its sessions are
-  // refused with `voice_key_missing` (audio/server.ts, the voice-note RPC),
-  // and this logs it now, on every config change and on every key change.
-  // Read live from the provider-key store, so a key set or revoked in
-  // Settings → Connected services shows here at once.
-  const voiceKeys = (): VoiceKeys => providerKeys.held();
-  // The on-device speech engines this host has installed, reported with the
-  // keys (`host.host.voiceLocal`): everything a surface needs to tell, before
-  // the user starts a voice feature, whether this host can run it.
-  const voiceLocal = (): VoiceHostFacts['localEngines'] => {
-    const kokoroInstalled =
-      components.describe().find((c) => c.id === 'kokoro')?.state === 'installed';
-    const whisperInstalled =
-      components.describe().find((c) => c.id === 'whisper')?.state === 'installed' &&
-      existsSync(join(config.patchHome, 'components', 'whisper', 'model.bin'));
-    const dir = config.audio.parakeetModelDir;
-    return {
-      whisper: whisperInstalled,
-      parakeet: dir !== undefined && existsSync(dir),
-      // Installing Kokoro turns it on unless KOKORO_BACKEND says otherwise.
-      kokoro:
-        process.env['KOKORO_BACKEND'] === undefined
-          ? kokoroInstalled
-          : config.audio.kokoroBackend !== 'off',
-    };
-  };
-  const voiceHostFacts = (): VoiceHostFacts => {
-    // The speech-to-text engine this host runs says what it can do and which keys it needs.
-    return sttEngineFor(hostStateStore.get().speechBackend ?? 'off').facts({
-      hostName: settings.hostName,
-      voiceKeys: voiceKeys(),
-      localEngines: voiceLocal(),
-    });
-  };
-  const voiceSetup = (): VoiceSetup => ({
-    config: settings.voiceConfig,
-    agent: settings.voiceAgent,
-    callMode: settings.callMode,
-    ttsBackend: settings.ttsBackend,
+  const voice = createVoiceHost({
+    config,
+    logger,
+    lifecycle,
+    settings,
+    hostState: hostStateStore,
+    providerKeys,
+    hostId: selfHostId,
+    publish: () => publishHost(),
+    emit: (event) => emit(event),
+    send: (event) => link.send(event),
+    ...(testHooks?.voiceCatalogFetch ? { catalogFetch: testHooks.voiceCatalogFetch } : {}),
   });
-  const logVoiceGaps = (): void => {
-    for (const { feature, gap } of hostGaps(voiceSetup(), voiceHostFacts())) {
-      logger.error(
-        { feature: feature.feature, need: gap.need },
-        `voice: ${refusalMessage(gap)} Its sessions will be refused.`,
-      );
-    }
-  };
-  // spec/07 § The voice agent — each provider's models and voices, read with
-  // this host's key for Settings → Voice calls; again on a key change and on
-  // Refresh (`host.voice_catalog_refresh`). Its reads finish asynchronously,
-  // so `publishHost` is defined by the time it is called.
-  const voiceCatalog = new VoiceCatalogStore({
-    ...(testHooks?.voiceCatalogFetch ? { fetchImpl: testHooks.voiceCatalogFetch } : {}),
-    key: (provider) => providerKeys.get(provider),
-    anthropicWorkspace: () => providerKeys.anthropicWorkspace(),
-    onChange: () => publishHost(),
-    onError: (provider, message) =>
-      logger.error({ provider, err: message }, 'voice: could not read the provider catalog'),
-  });
-  // spec/07 § Call cost — every costed call, and this host's totals.
-  const voiceLedger = createVoiceLedger(join(config.patchHome, 'voice-usage.jsonl'));
+  const {
+    components,
+    speakerId,
+    recentVoices,
+    loadTurnDetector,
+    catalog: voiceCatalog,
+    ledger: voiceLedger,
+    limits: providerLimits,
+    notePlan: notePlanCredits,
+    logGaps: logVoiceGaps,
+    facts: voiceHostFacts,
+    local: voiceLocal,
+  } = voice;
   // What the host's own AI jobs have used (autoJobUsage.ts), reported with the host's info.
   const autoJobLog = createAutoJobLog(join(config.patchHome, 'auto-job-usage.jsonl'), () =>
     publishHost(),
@@ -541,7 +468,6 @@ async function startHost(
   const directCallChats = new Map<string, number>();
   let cleanupRan = false;
 
-  const toolPromptDefaults = patchToolDescriptions();
   const secretsStore: SecretsStore = createSecretsStore(config.patchHome);
   const harness = createHarness({
     logger,
@@ -601,11 +527,11 @@ async function startHost(
     components,
     selfUpdate,
     harness,
-    speech: () => speech,
+    speech: voice.speech,
     voiceLocal,
     voiceCatalog,
     voiceLedger,
-    elevenLabsPlan: () => elevenLabsPlan,
+    elevenLabsPlan: voice.plan,
     providerLimits,
     autoJobRows,
   }));
@@ -618,46 +544,6 @@ async function startHost(
     publishHost();
   };
 
-  // spec/07 § A provider that is out of credits — what this host has found, told to every
-  // surface in the host report, and once to the user when a provider first goes out.
-  const providerLimits: ProviderLimits = new ProviderLimits({
-    onChange: () => publishHost(),
-    onLimited: (limit, chatId) => {
-      // A limit found by a call is told on that call's chat; one read from the plan, on the Manager.
-      emit({
-        type: 'notify',
-        chatId: chatId ?? 'thread_manager',
-        message: providerLimitMessage(limit),
-        priority: 'urgent',
-        needsYou: true,
-      });
-      // ElevenLabs states when credits renew; the others do not.
-      const apiKey = limit.provider === 'elevenlabs' ? providerKeys.get('elevenlabs') : undefined;
-      if (apiKey && limit.resetsAt === undefined) {
-        void fetchPlanCredits({ apiKey })
-          .then((plan) => notePlanCredits(plan))
-          .catch((err: Error) =>
-            logger.warn(
-              { err: err.message },
-              'voice: could not read when ElevenLabs credits renew',
-            ),
-          );
-      }
-    },
-  });
-  /** ElevenLabs' plan as just read: kept for Settings, and what it says about credits is recorded. */
-  const notePlanCredits = (plan: PlanCredits): void => {
-    elevenLabsPlan = plan;
-    if (plan.left <= 0 && !plan.usageBilled) {
-      providerLimits.record({
-        provider: 'elevenlabs',
-        ...(plan.resetsAt !== undefined ? { resetsAt: plan.resetsAt } : {}),
-      });
-      if (plan.resetsAt !== undefined) providerLimits.setReset('elevenlabs', plan.resetsAt);
-    } else {
-      providerLimits.clear('elevenlabs');
-    }
-  };
   // An ACP agent's sign-in state or the configured list changed: Settings →
   // Hosts shows the fresh rows.
   const acpLogins = createAcpLogins({
@@ -673,155 +559,6 @@ async function startHost(
   };
   // A provider key an ACP agent reads changed: its next probe sees the new one.
   providerKeys.onChange(() => publishHost());
-  // A provider key set or revoked from Settings: every surface's Keys block and
-  // Settings → Voice's "not configured" line follow from the fresh report, and
-  // the log says which configured surfaces are now without a key.
-  // ElevenLabs speech out. One backend serves every place Patch speaks (see
-  // `tts` below); the host also lists the account's voices for Settings, and says
-  // so loudly when it cannot.
-  const elevenlabs = createElevenLabs({
-    apiKey: () => providerKeys.get('elevenlabs'),
-    getModel: () => settings.elevenLabsModel,
-    getSpeechModel: () => settings.elevenLabsSpeechModel,
-    logger: logger.child({ component: 'elevenlabs' }),
-    onUsage: (usage) => {
-      voiceLedger.recordSpeech(usage);
-      publishHost();
-    },
-  });
-  const openaiTts = createOpenAiTts({
-    apiKey: () => providerKeys.get('openai'),
-    logger: logger.child({ component: 'openai-tts' }),
-    onUsage: (usage) => {
-      voiceLedger.recordSpeech(usage);
-      publishHost();
-    },
-  });
-  const geminiTts = createGeminiTts({
-    apiKey: () => providerKeys.get('gemini'),
-    logger: logger.child({ component: 'gemini-tts' }),
-    onUsage: (usage) => {
-      voiceLedger.recordSpeech(usage);
-      publishHost();
-    },
-  });
-  const deepgramTts = createDeepgramTts({
-    apiKey: () => providerKeys.get('deepgram'),
-    logger: logger.child({ component: 'deepgram-tts' }),
-    onUsage: (usage) => {
-      voiceLedger.recordSpeech(usage);
-      publishHost();
-    },
-  });
-  const speechUsage = (usage: SpeechUsage): void => {
-    voiceLedger.recordSpeech(usage);
-    publishHost();
-  };
-  const deepinfraTts = (id: keyof typeof DEEPINFRA_MODELS): TtsBackend =>
-    createDeepInfraTts({
-      model: DEEPINFRA_MODELS[id],
-      apiKey: () => providerKeys.get('deepinfra'),
-      logger: logger.child({ component: id }),
-      onUsage: speechUsage,
-    });
-  const cartesiaTts = createCartesiaTts({
-    apiKey: () => providerKeys.get('cartesia'),
-    logger: logger.child({ component: 'cartesia-tts' }),
-    onUsage: speechUsage,
-  });
-  const googleTts = (id: 'google-neural2' | 'google-chirp3'): TtsBackend =>
-    createGoogleTts({
-      id,
-      apiKey: () => providerKeys.get('googlecloud'),
-      logger: logger.child({ component: id }),
-      onUsage: speechUsage,
-    });
-  const refreshElevenLabsPlan = (): void => {
-    if (!providerKeys.has('elevenlabs')) {
-      elevenLabsPlan = undefined;
-      publishHost();
-      return;
-    }
-    const apiKey = providerKeys.get('elevenlabs');
-    if (apiKey) {
-      void fetchPlanCredits({ apiKey })
-        .then((plan) => notePlanCredits(plan))
-        .catch((err: Error) =>
-          logger.error(
-            { component: 'elevenlabs', err: err.message },
-            'elevenlabs: could not read the plan credits',
-          ),
-        )
-        .finally(publishHost);
-    }
-  };
-  // The voice agent catalog's first read; again on a key change below.
-  void voiceCatalog.refreshAll();
-  providerKeys.onChange(() => {
-    logVoiceGaps();
-    publishHost();
-    void voiceCatalog.refreshAll();
-    refreshElevenLabsPlan();
-    speech?.keysChanged();
-  });
-  if (providerKeys.has('elevenlabs')) refreshElevenLabsPlan();
-
-  /**
-   * Optional components (spec/02 § Optional components) — real downloads onto
-   * this host's disk, with live progress.
-   */
-  // Where voice's native pieces are: the voice component on an installed host
-  // (throws VoiceComponentMissingError when it is not installed), the workspace
-  // dependencies from a source checkout.
-  const voiceDir = voiceComponentDir(config.patchHome);
-  const isArtifact = bundledBuildInfo() !== undefined;
-  const voiceLoc = (): ReturnType<typeof voiceLocations> => voiceLocations(voiceDir, isArtifact);
-  // spec/16 § Who is speaking — voiceprints, from the `speaker` component's model
-  // and the voice component's sherpa-onnx; the voices devices heard lately.
-  const speakerId = new SpeakerId({
-    logger: logger.child({ component: 'speaker-id' }),
-    modelPath: () => speakerModelPath(join(config.patchHome, 'components')),
-    sherpaEntry: () => voiceLoc().sherpaEntry,
-  });
-  lifecycle.own('speaker id', 'work', () => speakerId.close());
-  const recentVoices = new RecentVoices();
-  const components = new ComponentManager({
-    root: join(config.patchHome, 'components'),
-    hostId: selfHostId,
-    serverUrl: config.serverUrl,
-    ...(BUILD_TARGET !== undefined ? { target: BUILD_TARGET } : {}),
-    emit: (event) => link.send(event),
-    logger: logger.child({ component: 'components' }),
-    onSettled: () => {
-      publishHost();
-      speech?.settle();
-    },
-    // spec/02 § Optional components: a voice component's weights are useless
-    // without the Python sidecar that reads them, and the artifact carries that
-    // sidecar's source and none of its wheels. Installing the component is where
-    // the runtime gets built — on demand, per host, never in the host
-    // install itself.
-    provisionRuntime: async (spec, onProgress) => {
-      const runtime = spec.runtime;
-      /* v8 ignore next -- only called for a spec that declares a runtime. */
-      if (runtime === undefined) return;
-      const sourceDir = bundledSidecarDir(runtime.sidecar);
-      await provisionSidecarRuntime({
-        sourceDir,
-        venvDir: componentRuntimeDir(join(config.patchHome, 'components'), spec.id),
-        run: runProcess,
-        resolveUv: () =>
-          resolveUv({
-            candidates: uvCandidates(config.patchHome),
-            installDir: join(config.patchHome, 'tools'),
-            run: runProcess,
-            onProgress,
-          }),
-        onProgress,
-        ...(runtime.extraWheels ? { extraWheels: runtime.extraWheels } : {}),
-      });
-    },
-  });
   // What this host cannot run is said once the account's settings and keys have
   // arrived (the first snapshot): before that it knows neither, and would blame a
   // key the account holds.
@@ -1028,38 +765,6 @@ async function startHost(
   // voice session for focus-follow (spec/07 ## Focus-follow). Assigned once the
   // audio WSS is up at step 8.
   let audioServer: AudioServerHandle | undefined;
-  // The speech stack, started at step 8 once components and provider keys exist.
-  // A request that arrives before it is up is reported, not silently dropped.
-  let speech: Speech | undefined;
-  const readySpeech = (): Speech => {
-    if (speech === undefined) throw new Error('host audio stack not ready');
-    return speech;
-  };
-  // Smart Turn loads on the first turn check, not at boot: most hosts never
-  // see dictation mode. A failed load is not remembered, so the next check
-  // tries again and reports its own error.
-  let turnDetector: Promise<TurnDetector> | null = null;
-  const loadTurnDetector = (): Promise<TurnDetector> => {
-    let loc: ReturnType<typeof voiceLocations>;
-    try {
-      loc = voiceLoc();
-    } catch (err) {
-      return Promise.reject(new TurnModelUnavailableError((err as Error).message));
-    }
-    const path = config.audio.turnModelPath ?? loc.turnModel;
-    if (path === undefined) {
-      return Promise.reject(
-        new TurnModelUnavailableError(
-          'this host has no Smart Turn model (smart_turn.onnx); set TURN_MODEL_PATH',
-        ),
-      );
-    }
-    turnDetector ??= createSmartTurnDetector(path, loc.nativeDir).catch((err: Error) => {
-      turnDetector = null;
-      throw new TurnModelUnavailableError(err.message);
-    });
-    return turnDetector;
-  };
   // Meeting mode (meeting.ts). Built once the Host exists; the link handler and
   // the preprocessInput hook below only run after full wiring.
   let meetings: MeetingManager | undefined;
@@ -1203,14 +908,14 @@ async function startHost(
     store: hostStateStore,
     daemon: () => daemon,
     webBotAuth,
-    useWhisperModel: (model) => speech?.stt.current().useModel?.(model),
+    useWhisperModel: (model) => voice.speech()?.stt.current().useModel?.(model),
     applyEndpoints: (shared) => modelEndpoints.apply(shared.modelEndpoints, endpointKeys),
     acpRegistry,
     setDefaultModel,
     applySpecialThreadModel: () => specialThreads.applyModel(),
     applyManagerSettings: () => specialThreads.applyManagerSettings(),
     applyHarnessConfig: () => harness.apply(),
-    applySpeechEngine: () => speech?.stt.repick(),
+    applySpeechEngine: () => voice.speech()?.stt.repick(),
     logVoiceGaps,
   });
   // Once per host start, on the first settings snapshot (which carries the period).
@@ -1936,9 +1641,9 @@ async function startHost(
     voiceLedger,
     sdkBackend,
     runOnAccountWithCredit,
-    whisper: () => speech?.stt.current(),
-    dictationTranscribers: () => speech?.stt.dictation(),
-    makeVad: () => readySpeech().vad.makeVad(),
+    whisper: () => voice.speech()?.stt.current(),
+    dictationTranscribers: () => voice.speech()?.stt.dictation(),
+    makeVad: () => voice.ready().vad.makeVad(),
     daemon,
     emit,
     logger,
@@ -2219,7 +1924,7 @@ async function startHost(
           recent: recentVoices,
         }),
       'patch.tts.request': (event, sender) =>
-        void handleTtsRequest(event, readySpeech().tts.router, sender, logger, selfHostId),
+        void handleTtsRequest(event, voice.ready().tts.router, sender, logger, selfHostId),
       'patch.blob.request': (event, sender) =>
         handleBlobRequest(event, daemon, sender, logger, selfHostId),
       ...rows(
@@ -2304,7 +2009,13 @@ async function startHost(
           });
           return;
         }
-        void handleVoiceNoteTranscribe(event, speech?.stt.dictation(), engine, sender, logger);
+        void handleVoiceNoteTranscribe(
+          event,
+          voice.speech()?.stt.dictation(),
+          engine,
+          sender,
+          logger,
+        );
       },
       'patch.attachment.store_request': (event, sender) =>
         handleAttachmentStore(event, daemon, sender, logger),
@@ -2414,7 +2125,8 @@ async function startHost(
           meetings,
           speechSetUp: () =>
             settings.voiceConfig.meeting !== 'local' ||
-            (speech !== undefined && !(speech.stt.current() instanceof UnconfiguredWhisperBackend)),
+            (voice.speech() !== undefined &&
+              !(voice.speech()?.stt.current() instanceof UnconfiguredWhisperBackend)),
         }),
       ),
       ...chatSettingsFrames({
@@ -2599,30 +2311,7 @@ async function startHost(
   //    :3003/audio/<sessionId>. (The server-link dial happens earlier — right
   //    after the host graph is wired — so surfaces connect promptly rather than
   //    waiting on this stack.)
-  speech = await startSpeech({
-    config,
-    components,
-    providerKeys,
-    hostState: hostStateStore,
-    settings,
-    lifecycle,
-    logger,
-    voice: { isArtifact, installed: () => voiceComponentInstalled(voiceDir), loc: voiceLoc },
-    publishHost,
-    hosted: {
-      elevenlabs,
-      openai: openaiTts,
-      gemini: geminiTts,
-      deepgram: deepgramTts,
-      'deepinfra-kokoro': deepinfraTts('deepinfra-kokoro'),
-      'deepinfra-chatterbox': deepinfraTts('deepinfra-chatterbox'),
-      'deepinfra-orpheus': deepinfraTts('deepinfra-orpheus'),
-      'deepinfra-inworld': deepinfraTts('deepinfra-inworld'),
-      cartesia: cartesiaTts,
-      'google-neural2': googleTts('google-neural2'),
-      'google-chirp3': googleTts('google-chirp3'),
-    },
-  });
+  const speech = await voice.start();
   audioServer = await startAudioHost({
     config,
     logger,
