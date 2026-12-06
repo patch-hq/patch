@@ -41,6 +41,32 @@ function fakeHost(overrides: Record<string, unknown>): Daemon {
   } as unknown as Daemon;
 }
 
+function chatStateWith(...chatIds: string[]): ChatStateMap {
+  const chatState = new ChatStateMap();
+  for (const chatId of chatIds) {
+    chatState.set({
+      chatId,
+      name: null,
+      preview: null,
+      folder: '/tmp',
+      activity: 'idle',
+      lastMessages: [],
+      lastUpdated: 1,
+      sessionId: undefined,
+      model: undefined,
+      permissionMode: undefined,
+      nextSeq: 0,
+      pinned: false,
+      pinnedAt: null,
+      status: 'active',
+      archivedAt: null,
+      createdAt: 1,
+      lastError: null,
+    });
+  }
+  return chatState;
+}
+
 function makeJob(overrides: Partial<Job> = {}): Job {
   return {
     id: 'j_fixed',
@@ -1414,6 +1440,7 @@ describe('C1 Control IPC: POST /stop-chat — guards + error mapping', () => {
   it('refuses a stop with 409 capability_unsupported where the provider lacks interrupt', async () => {
     let stopped = false;
     const daemon = fakeHost({
+      chatState: chatStateWith('c1'),
       refusals: {
         refuseUnlessCapable: (_chatId: string, capability: string) => capability === 'interrupt',
       },
@@ -1462,6 +1489,7 @@ describe('C1 Control IPC: POST /stop-chat — guards + error mapping', () => {
 
   it('rethrows a non-ChatNotFoundError from stopChat uncaught (500)', async () => {
     const daemon = fakeHost({
+      chatState: chatStateWith('x'),
       stopChat: async () => {
         throw new Error('boom');
       },

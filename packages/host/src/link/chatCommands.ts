@@ -1,0 +1,154 @@
+import type { WireEvent } from '@patch/wire';
+import { ChatNotFoundError } from '../chat/errors.js';
+import type { Daemon } from '../chatRunner.js';
+import type { StopActor } from '../turnControl.js';
+
+type Wake = Parameters<Daemon['wakes']['schedule']>[1];
+
+export interface StopOptions {
+  by: StopActor;
+  /** Stop just this side branch's turn. */
+  branchId?: string;
+  /** Stop every side branch's turn along with the chat's own. */
+  withBranches?: boolean;
+}
+
+/**
+ * The chat commands every transport shares: the server link's `chat.*` frames
+ * and the local control API. Each takes a chat id or a unique prefix of one and
+ * throws ChatNotFoundError for a chat this host does not have, so the
+ * transports only map errors to their own shape.
+ */
+export function createChatCommands(
+  daemon: Daemon,
+  logger: { info: (obj: object, msg: string) => void },
+) {
+  const target = (idOrPrefix: string): string => {
+    const state = daemon.chatState.resolve(idOrPrefix);
+    if (!state) throw new ChatNotFoundError(idOrPrefix);
+    return state.chatId;
+  };
+  return {
+    /** The chat id for an id or prefix, or undefined when this host has no such chat. */
+    find: (idOrPrefix: string): string | undefined => daemon.chatState.resolve(idOrPrefix)?.chatId,
+
+    /** False when the chat's provider cannot interrupt: the refusal is already on the chat. */
+    async stop(id: string, opts: StopOptions): Promise<boolean> {
+      const chatId = target(id);
+      if (daemon.refusals.refuseUnlessCapable(chatId, 'interrupt')) return false;
+      if (opts.branchId !== undefined) daemon.sideTurns.stop(chatId, opts.branchId, opts.by);
+      else if (opts.withBranches) await daemon.sideTurns.stopAll(chatId, opts.by);
+      else await daemon.stopChat(chatId, opts.by);
+      return true;
+    },
+    /** True when a usage-limit pause was waiting. Logged either way, so "I pressed it and nothing happened" is answerable. */
+    resumeNow(id: string): boolean {
+      const chatId = target(id);
+      const resumed = daemon.parks.resumeNow(chatId);
+      logger.info({ chatId, resumed }, 'manual resume from a usage-limit pause');
+      return resumed;
+    },
+    /** True when the chat had an interrupted or failed turn to continue. */
+    continueTurn: (id: string): Promise<boolean> => daemon.continueChat(target(id)),
+    resume: (id: string) => daemon.resumeChat(target(id)),
+    promote: (id: string) => daemon.promoteInput(target(id)),
+
+    archive: (id: string, archived: boolean) => daemon.lifecycle.setArchived(target(id), archived),
+    disable: (id: string, disabled: boolean) => daemon.lifecycle.setDisabled(target(id), disabled),
+    pin: (id: string, pinned: boolean) => daemon.lifecycle.setPinned(target(id), pinned),
+    hide: (id: string, hidden: boolean) =>
+      daemon.lifecycle.setHidden(target(id), hidden, { byUser: true }),
+    remove: (id: string, deleted: boolean) => daemon.lifecycle.setDeleted(target(id), deleted),
+    rename: (id: string, name: string | null) => daemon.lifecycle.setName(target(id), name),
+    reminder: (
+      id: string,
+      reminder: string | null,
+      every: Parameters<Daemon['lifecycle']['setReminder']>[2],
+    ) => daemon.lifecycle.setReminder(target(id), reminder, every),
+    askDone: (id: string, rejected: boolean) =>
+      daemon.lifecycle.resolveAsk(target(id), 'user', rejected),
+
+    snooze: (id: string, until: number | null, opts?: { setId?: string; waitForSet?: boolean }) =>
+      daemon.snooze.set(target(id), until, opts),
+    clearSnoozeBack: (id: string) => daemon.snooze.clearBack(target(id)),
+
+    goal: (id: string, goal: string | null, opts?: Parameters<Daemon['goals']['setGoal']>[2]) =>
+      daemon.goals.setGoal(target(id), goal, opts),
+    todos: (id: string, todos: Parameters<Daemon['todos']['set']>[1]) =>
+      daemon.todos.set(target(id), todos),
+    /** `null` cancels the chat's pending wake. */
+    loop: (id: string, wake: Wake | null) => {
+      const chatId = target(id);
+      if (wake === null) daemon.wakes.cancel(chatId);
+      else daemon.wakes.schedule(chatId, wake);
+    },
+
+    setModel: async (id: string, model: string, opts?: { retry?: boolean }) =>
+      daemon.settings.setModel(target(id), model, opts),
+    setEffort: async (id: string, effort: Parameters<Daemon['settings']['setEffort']>[1]) =>
+      daemon.settings.setEffort(target(id), effort),
+  };
+}
+
+export type ChatCommands = ReturnType<typeof createChatCommands>;
+
+type FrameType = WireEvent['type'];
+type Row<T extends FrameType> = (
+  chats: ChatCommands,
+  event: Extract<WireEvent, { type: T }>,
+) => unknown;
+
+/** The `chat.*` frames that are one command each. */
+const chatFrames = {
+  'chat.stop_request': (c, e) =>
+    c.stop(e.chatId, {
+      by: 'user',
+      ...(e.branchId !== undefined ? { branchId: e.branchId } : { withBranches: true }),
+    }),
+  'chat.continue_request': (c, e) => c.continueTurn(e.chatId),
+  'chat.resume_now_request': (c, e) => c.resumeNow(e.chatId),
+  'chat.promote_request': (c, e) => c.promote(e.chatId),
+  'chat.resume_request': (c, e) => c.resume(e.chatId),
+  'chat.pin_request': (c, e) => c.pin(e.chatId, e.pinned),
+  'chat.archive_request': (c, e) => c.archive(e.chatId, e.archived),
+  'chat.disable_request': (c, e) => c.disable(e.chatId, e.disabled),
+  'chat.hide_request': (c, e) => c.hide(e.chatId, e.hidden),
+  'chat.delete_request': (c, e) => c.remove(e.chatId, e.deleted),
+  'chat.rename_request': (c, e) => c.rename(e.chatId, e.name),
+  'chat.reminder_request': (c, e) => c.reminder(e.chatId, e.reminder, e.every ?? null),
+  'chat.ask_done_request': (c, e) => c.askDone(e.chatId, e.rejected === true),
+  'chat.snooze_request': (c, e) =>
+    c.snooze(e.chatId, e.snoozedUntil, {
+      ...(e.setId !== undefined ? { setId: e.setId } : {}),
+      ...(e.waitForSet === true ? { waitForSet: true } : {}),
+    }),
+  'chat.snooze_back_clear_request': (c, e) => c.clearSnoozeBack(e.chatId),
+  'chat.goal_request': (c, e) =>
+    c.goal(e.chatId, e.goal, {
+      ...(e.then !== undefined ? { then: e.then } : {}),
+      ...(e.remindEvery !== undefined ? { remindEvery: e.remindEvery } : {}),
+      ...(e.checkInEvery !== undefined ? { checkInEvery: e.checkInEvery } : {}),
+    }),
+  'chat.todos_request': (c, e) => c.todos(e.chatId, e.todos),
+  'chat.loop_request': (c, e) =>
+    c.loop(
+      e.chatId,
+      e.loop === null
+        ? null
+        : {
+            message: e.loop.message,
+            ...(e.loop.every !== undefined ? { every: e.loop.every } : {}),
+            ...(e.loop.at !== undefined ? { at: e.loop.at } : {}),
+            ...(e.loop.in !== undefined ? { in: e.loop.in } : {}),
+            ...(e.loop.notAfter !== undefined ? { notAfter: e.loop.notAfter } : {}),
+          },
+    ),
+} satisfies { [T in FrameType]?: Row<T> };
+
+/** Runs the frame's chat command; false when the frame is not one of them. */
+export async function runChatFrame(chats: ChatCommands, event: WireEvent): Promise<boolean> {
+  const row = (chatFrames as Partial<Record<FrameType, Row<FrameType>>>)[event.type];
+  if (!row) return false;
+  await row(chats, event as never);
+  return true;
+}
