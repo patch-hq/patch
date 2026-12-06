@@ -32,20 +32,13 @@ import type {
   ChatStoppedEvent,
   AutoJobSettings,
   HarnessId,
-  LoggedEvent,
   LogRecord,
-  NativeRef,
   McpServerConfig,
   EffortLevel,
 } from '@patch/wire';
 
 import { ChatMeta, type UnreadableChat } from './meta.js';
-import {
-  sdkCredential,
-  type ExtraMcpServer,
-  type SdkEnvelope,
-  type SdkRunOptions,
-} from './sdkBackend.js';
+import { type ExtraMcpServer, type SdkEnvelope, type SdkRunOptions } from './sdkBackend.js';
 import { persistedUserContent, type SessionProbe } from './history.js';
 import { extractNotes, type NoteItem } from './notes.js';
 import { randomUUID } from 'node:crypto';
@@ -56,7 +49,7 @@ import {
   type ChatState,
   type ChatLastError,
 } from './chatState.js';
-import { ChatEvents, nativeDedupeKey, stoppedByField, type EmitContext } from './chat/events.js';
+import { ChatEvents, nativeDedupeKey, type EmitContext } from './chat/events.js';
 import { ChatPermissions } from './chat/permissions.js';
 import type { ChatHostCore } from './chat/hostCore.js';
 import { ChatLifecycle } from './chat/lifecycle.js';
@@ -70,6 +63,7 @@ import { WakeScheduler, parseDelayMs, type WakeRecord } from './wake.js';
 import { LiveChats, metaHasLiveWork } from './liveChats.js';
 import { type PendingTurn } from './restartResume.js';
 import { BranchGraph } from './chat/branchGraph.js';
+import { SideTurns } from './chat/sideTurns.js';
 import { Delegates } from './chat/delegates.js';
 import { SpecialThread } from './chat/specialThread.js';
 import { OwedTurns, type ProviderRecord } from './owedTurn.js';
@@ -256,7 +250,6 @@ import { readTrack, readTrackRecords } from './readTrack.js';
 import { recordEntries, turnBoundaryOf } from './recordEntries.js';
 import { ChatMoveError, setAsideMovedChat, type ChatMovePaths } from './chatMove.js';
 import { cutAt } from './textClean.js';
-import { untilAborted } from './untilAborted.js';
 import {
   TurnControl,
   loggedStoppedBy,
@@ -291,7 +284,11 @@ export class Daemon {
    * The running turn's end and what it is parked on (spec/02 § Turn control):
    * the abort, the stated cause, and every approval, question and hand-off.
    */
-  private readonly turnControl = new TurnControl<TurnRun>();
+  private readonly turnControl = new TurnControl<TurnRun>(undefined, (chatId) => {
+    this.emitState(chatId);
+    this.branches.emit(chatId);
+  });
+  readonly sideTurns: SideTurns;
   /**
    * Chats with an active serial pump — a turn is running OR its queue is
    * draining. This is the SINGLE guard that gates "enqueue behind the running
@@ -444,8 +441,8 @@ export class Daemon {
       logger: options.logger,
       now: () => this.opts.now(),
       send: (event) => this.opts.emit(event),
-      turnRunning: (chatId) => this.turnControl.isRunning(chatId),
-      failTurn: (chatId) => this.turnControl.end(chatId, { cause: 'failed' }),
+      turnRunning: (chatId, track) => this.turnControl.runOf(chatId, track) !== undefined,
+      failTurn: (chatId, track) => this.turnControl.end(chatId, { cause: 'failed' }, track),
       onSubagentActivity: (chatId) => this.delegates.noteActivity(chatId),
       beforeLog: (event) => this.permissions.noteEcho(event),
       afterSend: (event, { skipHistory, subagent }) => {
@@ -500,7 +497,7 @@ export class Daemon {
       accountRouting: options.accountRouting,
       nextAccountAfterExhausted: options.nextAccountAfterExhausted,
       hostOutOfCredit: (chatId) => this.opts.hostOutOfCredit?.(chatId),
-      stopStated: (chatId) => this.turnControl.stated(chatId) !== undefined,
+      stopStated: (chatId, track) => this.turnControl.stated(chatId, track) !== undefined,
       sleptThrough: (errMsg, since) => {
         this.opts.sleepWatch?.check();
         return /went to sleep/i.test(errMsg) || this.opts.sleepWatch?.sleptSince(since) === true;
@@ -569,8 +566,9 @@ export class Daemon {
       harnessOf: (chatId) => this.harnessOf(chatId),
       refuseUnlessCapable: (chatId, capability) => this.refuseUnlessCapable(chatId, capability),
       sendInput: (req) => this.sendInput(req),
-      sendToBranch: (req) => this.sendToBranch(req),
+      sendToBranch: (req) => this.sideTurns.send(req),
       turnRunning: (chatId) => this.turnControl.isRunning(chatId),
+      turnControl: this.turnControl,
     });
     this.voice = new VoiceBridge({
       chatLog: this.chatLog,
@@ -700,6 +698,14 @@ export class Daemon {
         ...(options.computerUse ? { computerUse: options.computerUse } : {}),
       },
     );
+    this.sideTurns = new SideTurns({
+      ...core,
+      turnControl: this.turnControl,
+      branches: this.branches,
+      browser: this.browser,
+      runTurn: (req) => this.runQuery(req),
+      stopChat: (chatId, by) => this.stopChat(chatId, by),
+    });
     this.attachments = new ChatAttachments({
       chatState: this.chatState,
       logger: options.logger,
@@ -757,7 +763,7 @@ export class Daemon {
           this.owed.unpark(chatId);
           this.persistPendingTurn(chatId);
         },
-        (chatId) => this.stopSideBranches(chatId),
+        (chatId) => this.sideTurns.cancelAll(chatId),
       ],
       changeChat: (chatId, change, o) => this.changeChat(chatId, change, o),
       stopChat: (chatId, by) => this.stopChat(chatId, by),
@@ -896,7 +902,7 @@ export class Daemon {
       limitStallGraceMs: options.limitStallGraceMs,
       checkAgentResponseHooks: options.checkAgentResponseHooks === true,
       handleEnvelope: (run, env) => this.envelopes.handle(run, env),
-      forgetRun: (chatId) => this.forgetRun(chatId),
+      forgetRun: (run) => this.forgetRun(run),
       closeTurnInHistory: (run, end) => this.closeTurnInHistory(run, end),
       persistPendingTurn: (chatId) => this.persistPendingTurn(chatId),
       finalisePartialReply: (run) => this.finalisePartialReply(run),
@@ -905,7 +911,7 @@ export class Daemon {
     };
     this.sdkOptionsHost = {
       ...core,
-      mcpServerFor: (chatId, model) => this.mcpServerFor(chatId, model),
+      mcpServerFor: (chatId, model, branchId) => this.mcpServerFor(chatId, model, branchId),
       harness: () => this.harnessConfig,
       extraMcpServers: (folder) =>
         this.shareMcp(
@@ -916,15 +922,16 @@ export class Daemon {
         this.delegates.disabledTools(chatId, this.effectiveDisabledTools(chatOff)),
       durableTurnFor: (chatId, harness, localId) => this.durableTurnFor(chatId, harness, localId),
       appendedPromptFor: (chatId) => this.appendedPromptFor(chatId),
-      requestPermission: (chatId, ask) =>
+      requestPermission: (chatId, ask, branchId) =>
         this.permissions.request(
           chatId,
           ask.tool,
           ask.args,
           ask.description,
-          undefined,
+          branchId,
           ask.decisionReason,
         ),
+      announceReapRefused: (chatId, message) => this.announceReapRefused(chatId, message),
       pullQueued: (chatId) => this.opts.pullQueued?.(chatId),
       takeQueued: (event, deliver) => this.sendInput({ ...chatInputToSendOptions(event), deliver }),
     };
@@ -934,9 +941,9 @@ export class Daemon {
   private readonly sdkOptionsHost: SdkOptionsHost;
 
   /** The run is over: it is no longer in flight, and no longer owed. */
-  private forgetRun(chatId: string): void {
-    this.runs.delete(chatId);
-    this.runningTurn.delete(chatId);
+  private forgetRun(run: TurnRun): void {
+    if (run.policy.settlesChat) this.runs.delete(run.chatId);
+    if (run.policy.durable) this.runningTurn.delete(run.chatId);
   }
 
   /** The patch tools server for one chat's (or side branch's) turn. */
@@ -1798,7 +1805,7 @@ export class Daemon {
         if (!meta?.branches?.some((b) => b.branchId === req.branchId)) {
           throw new Error(`sendInput: chat ${req.chatId} has no branch ${req.branchId}`);
         }
-        await this.sendToBranch({
+        await this.sideTurns.send({
           chatId: req.chatId,
           branchId: req.branchId,
           message: req.message,
@@ -2148,24 +2155,6 @@ export class Daemon {
     this.announceStopped(chatId);
   }
 
-  /** Stopping a chat stops all its branches: every other branch's own pump, queue and all. */
-  private stopSideBranches(chatId: string): void {
-    const meta = this.opts.metaStore.read(chatId);
-    for (const b of meta?.branches ?? []) {
-      if (b.branchId === meta?.activeBranchId) continue;
-      const queued = this.sideBranchQueues.get(this.branchKey(chatId, b.branchId))?.splice(0) ?? [];
-      for (const item of queued) {
-        this.events.emit({
-          type: 'chat.dequeued',
-          chatId,
-          localId: item.localId,
-          reason: 'cancelled',
-        });
-      }
-      this.stopBranch(chatId, b.branchId, 'other');
-    }
-  }
-
   /**
    * Finalise a reply that was still streaming when its turn ended (stopped or
    * failed) as a durable `chat.message` at the seq its deltas reserved, so the
@@ -2226,97 +2215,6 @@ export class Daemon {
       ...(end.stoppedBy !== undefined ? { stoppedBy: end.stoppedBy } : {}),
     };
     this.events.emit(stopped);
-  }
-
-  // -------------------------------------------------------------------------
-  // Parallel branches (spec/04 § Branching): a side branch never becomes
-  // `activeBranchId`, so it runs on this smaller independent pump (own queue,
-  // abort controller and session) beside the active branch. It has no retry
-  // ladder, compaction or provider switching, and its content is persisted to
-  // its own track but not broadcast live; only `chat.state` and branch-tagged
-  // permission requests reach surfaces.
-
-  private branchKey(chatId: string, branchId: string): string {
-    return `${chatId}::${branchId}`;
-  }
-
-  /** A side branch's queued messages, keyed by `branchKey`. */
-  private readonly sideBranchQueues = new Map<
-    string,
-    Array<{ message: string; localId: string }>
-  >();
-  /**
-   * Send input to a SPECIFIC branch (spec/04 § Branching). Mirrors
-   * `sendInput`'s accept/queue shape, scoped to this one branch's own pump
-   * rather than the chat's: a turn already running on a DIFFERENT branch of
-   * the same chat never blocks or is blocked by this.
-   */
-  async sendToBranch(req: {
-    chatId: string;
-    branchId: string;
-    message: string;
-    localId: string;
-    fork?: ForkRun;
-  }): Promise<void> {
-    const state = this.chatState.get(req.chatId);
-    if (!state) throw new ChatNotFoundError(req.chatId);
-    const graph = this.branches.graph(req.chatId);
-    const branch = graph.branches.find((b) => b.branchId === req.branchId);
-    if (!branch) {
-      throw new Error(`sendToBranch: chat ${req.chatId} has no branch ${req.branchId}`);
-    }
-    this.events.emit({ type: 'chat.input_ack', chatId: req.chatId, localId: req.localId });
-    const key = this.branchKey(req.chatId, req.branchId);
-    if (this.branches.isRunning(req.chatId, req.branchId)) {
-      const queue = this.sideBranchQueues.get(key) ?? [];
-      queue.push({ message: req.message, localId: req.localId });
-      this.sideBranchQueues.set(key, queue);
-      this.events.emit({
-        type: 'chat.queued',
-        chatId: req.chatId,
-        localId: req.localId,
-        message: req.message,
-        queueSeq: queue.length,
-        ownTurn: true,
-      });
-      return;
-    }
-    await this.runBranchTurns(req.chatId, req.branchId, req.message, req.localId, req.fork);
-  }
-
-  /** Own this branch's own serial pump: run one turn, then drain its own queue. */
-  private async runBranchTurns(
-    chatId: string,
-    branchId: string,
-    firstMessage: string,
-    localId: string,
-    fork?: ForkRun,
-  ): Promise<void> {
-    const key = this.branchKey(chatId, branchId);
-    this.branches.setRunning(chatId, branchId, true);
-    this.emitState(chatId);
-    // spec/14 § Side threads panel — the tab's status dot reads this branch's
-    // own `running`, not just the chat's aggregate activity.
-    this.branches.emit(chatId);
-    try {
-      await this.runBranchQuery(chatId, branchId, firstMessage, localId, fork);
-      for (;;) {
-        const next = this.sideBranchQueues.get(key)?.shift();
-        if (!next) break;
-        this.events.emit({
-          type: 'chat.dequeued',
-          chatId,
-          localId: next.localId,
-          reason: 'running',
-        });
-        await this.runBranchQuery(chatId, branchId, next.message, next.localId);
-      }
-    } finally {
-      this.branches.setRunning(chatId, branchId, false);
-      this.sideBranchQueues.delete(key);
-      this.emitState(chatId);
-      this.branches.emit(chatId);
-    }
   }
 
   /** Command text of each chat's Bash calls that have not returned, by callId. */
@@ -2383,322 +2281,6 @@ export class Daemon {
     return true;
   }
 
-  /** Stop a specific branch's running turn, or no-op if it has none. */
-  stopBranch(chatId: string, branchId: string, by: StopActor): void {
-    this.turnControl.end(chatId, statedEndOf(by), branchId);
-  }
-
-  /**
-   * Stop EVERY branch of this chat (spec/04 § Branching — "Archiving/stopping
-   * the chat stops all its branches"). The active branch goes through the
-   * ordinary `stopChat`; every other branch through `stopBranch`.
-   */
-  async stopAllBranches(chatId: string, by: StopActor): Promise<void> {
-    // Side branches are aborted first: `stopChat` waits for the active turn to
-    // wind down, and a side turn must not keep running meanwhile (or for ever,
-    // if that wait throws).
-    const meta = this.opts.metaStore.read(chatId);
-    for (const b of meta?.branches ?? []) {
-      if (b.branchId !== meta?.activeBranchId) this.stopBranch(chatId, b.branchId, by);
-    }
-    await this.stopChat(chatId, by);
-  }
-
-  /**
-   * One turn on a side branch: resolve credentials, persist the user turn
-   * onto the branch's OWN track, run the SDK, persist what comes back. NO
-   * FALLBACK on a credential failure — the branch just stays idle, exactly
-   * like the active branch's own turn does.
-   */
-  private async runBranchQuery(
-    chatId: string,
-    branchId: string,
-    prompt: string,
-    localId: string,
-    fork?: ForkRun,
-  ): Promise<void> {
-    const state = this.chatState.get(chatId);
-    if (!state) return;
-    this.branches.noteFirstMessage(chatId, branchId, prompt);
-
-    const abortController = new AbortController();
-    this.turnControl.begin(chatId, abortController, branchId);
-
-    const oauth = await this.resolveOAuth(state.model);
-    if (abortController.signal.aborted) {
-      this.turnControl.settle(chatId, 'completed', branchId);
-      return;
-    }
-    if (!oauth.ok) {
-      this.turnControl.abandon(chatId, branchId);
-      this.events.emit({
-        type: 'host.unauthenticated',
-        hostId: this.opts.hostId,
-        backendId: harnessTraitsForModel(state.model).backendId,
-        reason: oauth.reason,
-      });
-      return;
-    }
-
-    const turnId = randomUUID();
-    this.turnControl.bindTurn(chatId, turnId, branchId);
-    const reminder = this.branches.consumeSendBacks(chatId, branchId);
-    const composedPrompt = reminder + prompt;
-    const userContent = persistedUserContent(composedPrompt) ?? '';
-    this.emitNotes(chatId, extractNotes(composedPrompt));
-    const userSeq = this.events.nextSeq(chatId);
-    const userEvent: ChatMessageEvent = {
-      type: 'chat.message',
-      chatId,
-      role: 'user',
-      content: userContent,
-      seq: userSeq,
-      localId,
-      createdAt: this.opts.now(),
-    };
-    // The session this turn resumes: a fork's is the one its kept entry was
-    // written in; otherwise the branch's own, or the chat's before the branch
-    // has run.
-    const branch = (this.opts.metaStore.read(chatId)?.branches ?? []).find(
-      (b) => b.branchId === branchId,
-    );
-    const ownSession = branch?.sessionId;
-    const sideResumeId =
-      fork?.throughNativeId === null
-        ? undefined
-        : (fork?.fromSessionId ?? ownSession ?? state.sessionId);
-    const sideIds = this.branches.userTurnIds(chatId, sideResumeId, fork !== undefined);
-    try {
-      // The side branch's turn opens in the log like any other, so the server
-      // sees it start as well as end (spec/12 § Chat status).
-      this.chatLog.append(
-        chatId,
-        {
-          k: 'turn.start',
-          harness: this.harnessOf(chatId),
-          model: state.model ?? null,
-          origin: 'user',
-          ...(branch0SessionId(this.opts.metaStore.read(chatId), branchId) !== undefined
-            ? { sessionId: branch0SessionId(this.opts.metaStore.read(chatId), branchId)! }
-            : {}),
-        },
-        { branchId, sync: true },
-        turnId,
-      );
-      this.chatLog.append(
-        chatId,
-        { k: 'event', event: userEvent },
-        { branchId, sync: true, ...(sideIds ? { nativeRef: sideIds.ref } : {}) },
-        turnId,
-      );
-    } catch (err) {
-      this.turnControl.abandon(chatId, branchId);
-      this.opts.logger.error(
-        { chatId, branchId, err },
-        'side branch: could not record its user turn',
-      );
-      return;
-    }
-
-    const mcpServer = this.mcpServerFor(chatId, state.model, branchId);
-    const sideSession = await this.readySession(chatId, this.harnessOf(chatId), sideResumeId);
-    const sdkOpts: SdkRunOptions = {
-      prompt: composedPrompt,
-      cwd: state.folder,
-      resumeSessionId: sideResumeId,
-      ...sideSession,
-      ...(fork ? { fork } : {}),
-      ...(sideIds ? { promptId: sideIds.promptId } : {}),
-      ...(sideIds?.newSessionId !== undefined ? { newSessionId: sideIds.newSessionId } : {}),
-      abortController,
-      ...sdkCredential(oauth),
-      ...(oauth.accountId ? { accountId: oauth.accountId } : {}),
-      ...(mcpServer ? { mcpServer } : {}),
-      ...(state.model !== undefined ? { model: state.model } : {}),
-      ...(state.effort !== undefined ? { effort: state.effort } : {}),
-      permissionMode: this.permissionMode.of(chatId),
-      disabledTools: this.effectiveDisabledTools(state.disabledTools),
-      onReapRefused: (message: string) => this.announceReapRefused(chatId, message),
-      onPermissionRequest: (req: {
-        tool: string;
-        args: Record<string, unknown>;
-        description?: string;
-        decisionReason?: string;
-      }) =>
-        this.permissions.request(
-          chatId,
-          req.tool,
-          req.args,
-          req.description,
-          branchId,
-          req.decisionReason,
-        ),
-      extraMcpServers: await this.shareMcp(
-        this.opts.discoverMcpServers(state.folder),
-        state.folder,
-      ),
-      ...(this.harnessConfig.patchMcpEnabled === false ? { patchMcpOff: true } : {}),
-    };
-
-    let newSessionId: string | undefined;
-    let naturalEnd: 'completed' | 'failed' = 'completed';
-    try {
-      for await (const env of untilAborted(
-        this.opts.sdkBackend.run(sdkOpts),
-        abortController.signal,
-        (env) => env.type === 'tool_result',
-      )) {
-        if (env.sessionId !== undefined) newSessionId = env.sessionId;
-        const r = this.handleBranchEnvelope(chatId, branchId, turnId, env, newSessionId);
-        if (r.sessionId !== undefined) newSessionId = r.sessionId;
-      }
-    } catch (err) {
-      naturalEnd = 'failed';
-      this.opts.logger.error({ chatId, branchId, err }, 'side branch turn failed');
-    }
-    const end = this.turnControl.settle(chatId, naturalEnd, branchId);
-
-    if (newSessionId !== undefined) {
-      this.opts.metaStore.update(chatId, (m) => ({
-        ...m,
-        branches: (m.branches ?? []).map((b) =>
-          b.branchId === branchId ? { ...b, sessionId: newSessionId } : b,
-        ),
-        updatedAt: this.opts.now(),
-      }));
-    }
-    try {
-      this.chatLog.append(
-        chatId,
-        {
-          k: 'turn.end',
-          outcome: outcomeOfEnd(end.cause),
-          ...stoppedByField(loggedStoppedBy(end)),
-        },
-        { branchId, sync: true },
-        turnId,
-      );
-    } catch (err) {
-      this.opts.logger.error({ chatId, branchId, err }, 'side branch: could not close its turn');
-    }
-    this.emitState(chatId);
-    try {
-      this.events.mirrorSeq(chatId);
-    } catch (err) {
-      this.opts.logger.error(
-        { chatId, branchId, err },
-        'could not mirror seq to meta after a side branch turn',
-      );
-    }
-    if (!this.runs.has(chatId) && !this.turnControl.sideTurnRunning(chatId)) {
-      this.browser.closeForChat(chatId);
-    }
-    if (branch && !branch.name) this.branches.generateName(chatId, branchId, prompt);
-  }
-
-  /**
-   * Fold one SDK envelope into a side branch's OWN track. Deliberately
-   * smaller than `handleEnvelopeInner`: logs what happened for later replay,
-   * but does not broadcast it live (see § Parallel branches, above) and skips
-   * everything the active branch's runner does that a side branch does not
-   * need for step 1 (file-browser dirty tracking, plan-mode restore, context
-   * ring). Permission envelopes (the mock backend's non-blocking trigger, the
-   * only path that yields one here — a blocking `canUseTool` request arrives
-   * via `onPermissionRequest` above instead) route through the same
-   * `permissions.raise` the active branch uses, branch-tagged.
-   */
-  private handleBranchEnvelope(
-    chatId: string,
-    branchId: string,
-    turnId: string,
-    env: SdkEnvelope,
-    /** The session this envelope belongs to, for the entries' `nativeRef`. */
-    sessionId: string | undefined,
-  ): { sessionId?: string } {
-    if (env.permission) {
-      this.permissions.raise(chatId, env.permission, branchId);
-      return { sessionId: env.sessionId };
-    }
-    // The provider's id rides on each entry, as on the active branch, so a
-    // side thread can itself be branched from (spec/04 § Side threads).
-    const nativeRef: NativeRef | undefined =
-      env.nativeId !== undefined && sessionId
-        ? { harness: this.harnessOf(chatId), sessionId, id: env.nativeId }
-        : undefined;
-    const append = (event: LoggedEvent): void => {
-      try {
-        this.chatLog.append(
-          chatId,
-          { k: 'event', event },
-          { branchId, ...(nativeRef ? { nativeRef } : {}) },
-          turnId,
-        );
-      } catch (err) {
-        this.opts.logger.error({ chatId, branchId, err }, 'side branch: could not record an event');
-      }
-    };
-    switch (env.type) {
-      case 'tool_use':
-        if (env.tool) {
-          append({
-            type: 'chat.tool_call',
-            chatId,
-            tool: env.tool.name,
-            args: env.tool.args,
-            callId: env.tool.callId,
-            seq: this.events.nextSeq(chatId),
-            startedAt: Date.now(),
-          });
-        }
-        break;
-      case 'tool_result':
-        if (env.toolResult) {
-          append({
-            type: 'chat.tool_result',
-            chatId,
-            tool: env.toolResult.name,
-            callId: env.toolResult.callId,
-            result: env.toolResult.result,
-            ...(env.toolResult.isError !== undefined ? { isError: env.toolResult.isError } : {}),
-            seq: this.events.nextSeq(chatId),
-          });
-        }
-        break;
-      case 'assistant':
-      case 'user':
-      case 'system':
-        if (env.content) {
-          if (env.type === 'assistant')
-            this.branches.noteReply(chatId, branchId, env.content, false);
-          const seq = this.events.nextSeq(chatId);
-          const msgEvent: ChatMessageEvent = {
-            type: 'chat.message',
-            chatId,
-            role: env.type,
-            content: env.content,
-            seq,
-            createdAt: this.opts.now(),
-          };
-          append(msgEvent);
-        }
-        break;
-      case 'assistant_delta':
-        if (env.content) {
-          this.branches.noteReply(chatId, branchId, env.content, true);
-        }
-        break;
-      case 'error':
-        this.opts.logger.warn(
-          { chatId, branchId, err: env.errorMessage },
-          'side branch turn: SDK error envelope',
-        );
-        break;
-      default:
-        break;
-    }
-    return { sessionId: env.sessionId };
-  }
-
   /**
    * Record each note a turn carries as its own `chat.note` entry (spec/04 §
    * Notes to the agent), ahead of the message it went with. The text is what
@@ -2742,7 +2324,7 @@ export class Daemon {
       idle: 0,
     };
     let best = state.activity;
-    if (this.branches.anyRunning(chatId) && rank.running > rank[best]) best = 'running';
+    if (this.turnControl.sideTurnRunning(chatId) && rank.running > rank[best]) best = 'running';
     // Whatever the turn is parked on (an approval, a question, a hand-off) is the
     // same "waiting on you" to the sidebar and the notifier alike.
     if (this.turnControl.blockers(chatId).length > 0) best = 'awaiting-permission';
@@ -2959,16 +2541,16 @@ export class Daemon {
       const reason = err instanceof Error ? err.message : String(err);
       this.opts.logger.error({ chatId, err }, 'a turn threw while starting');
       const end = this.turnControl.settle(chatId, 'failed', run.track);
-      this.forgetRun(chatId);
-      this.persistPendingTurn(chatId);
-      const turnOpen = this.chatLog.currentTurnId(chatId) !== undefined;
+      this.forgetRun(run);
+      if (run.policy.durable) this.persistPendingTurn(chatId);
+      const turnOpen = run.turnId !== undefined;
       const message = `The turn could not be started: ${reason}`;
-      this.refusals.fail(chatId, 'sdk_error', message);
+      this.preflight.fail(run, 'sdk_error', message);
       if (turnOpen) {
         run.error = { code: 'sdk_error', message };
         this.closeTurnInHistory(run, end);
       }
-      this.delegates.onTurnSettled(chatId);
+      if (run.policy.settlesChat) this.delegates.onTurnSettled(chatId);
       // Still thrown: the pump ends here and settles whatever was queued behind
       // this turn (`runTurnsFrom`), as it does for any turn that throws.
       throw err;
@@ -2976,7 +2558,7 @@ export class Daemon {
   }
 
   private async runQueryFrom(run: TurnRun): Promise<boolean> {
-    const { chatId, fork } = run;
+    const { chatId, fork, policy } = run;
     const cleared = await this.preflight.check(run);
     if (cleared === false) return false;
     const { state, oauth, refusedAtLimit, deliverDrawn } = cleared;
@@ -2987,13 +2569,18 @@ export class Daemon {
 
     const permissionMode = this.permissionMode.forTurn(chatId, state.model, oauth.accessToken);
     const targetHarness = this.harnessOf(chatId);
-    if (chatId === SPECIAL_THREAD_IDS.manager && !modelHasCapability(state.model, 'systemPrompt')) {
-      this.specialThread.noteNotApplied(chatId, state.model);
-    }
-    // Patch never carries one provider's session into another's (spec/04 § Provider switches).
-    const sessionHarness: HarnessId | undefined = harnessOfSessionId(state.sessionId);
-    if (sessionHarness !== undefined && sessionHarness !== targetHarness && !fork) {
-      this.specialThread.retireSession(chatId, { why: 'it was made by another provider' });
+    if (policy.settlesChat) {
+      if (
+        chatId === SPECIAL_THREAD_IDS.manager &&
+        !modelHasCapability(state.model, 'systemPrompt')
+      ) {
+        this.specialThread.noteNotApplied(chatId, state.model);
+      }
+      // Patch never carries one provider's session into another's (spec/04 § Provider switches).
+      const sessionHarness: HarnessId | undefined = harnessOfSessionId(state.sessionId);
+      if (sessionHarness !== undefined && sessionHarness !== targetHarness && !fork) {
+        this.specialThread.retireSession(chatId, { why: 'it was made by another provider' });
+      }
     }
     const resumeId: string | undefined =
       fork?.throughNativeId === null
@@ -3001,7 +2588,7 @@ export class Daemon {
           // nothing to resume. Resuming the parent would carry the original
           // message and everything after it into the new track.
           undefined
-        : (fork?.fromSessionId ?? state.sessionId);
+        : (fork?.fromSessionId ?? this.branches.sessionOf(chatId, run.track));
     const session = await this.readySession(chatId, targetHarness, resumeId);
     // Resume is a capability: refused, never replaced with a fresh session (spec/02 § Provider adapters).
     if (resumeId !== undefined && !modelHasCapability(state.model, 'resume')) {
@@ -3017,10 +2604,9 @@ export class Daemon {
       harness: targetHarness,
     });
     // Observable on the live host (`lastQueryDiagnostics`, `patch doctor`): the restart-resume guarantee.
-    this.lastQuery.set(chatId, {
-      resumeSessionId: state.sessionId,
-      at: this.opts.now(),
-    });
+    if (policy.settlesChat) {
+      this.lastQuery.set(chatId, { resumeSessionId: state.sessionId, at: this.opts.now() });
+    }
     this.opts.logger.info(
       {
         chatId,
@@ -3042,7 +2628,7 @@ export class Daemon {
           : this.opts.sdkBackend.run(sdkOpts),
       state.subagent !== undefined,
     );
-    this.runs.set(chatId, loop);
+    if (policy.settlesChat) this.runs.set(chatId, loop);
     return loop;
   }
 
@@ -3292,7 +2878,7 @@ export class Daemon {
    */
   private closeTurnInHistory(run: TurnRun, end: TurnEnd): void {
     const { chatId } = run;
-    this.toolRuns.close(chatId);
+    if (run.policy.settlesChat) this.toolRuns.close(chatId);
     run.events.closeTurn(outcomeOfEnd(end.cause), run.error, loggedStoppedBy(end));
     // The chat's state once more, after the end: the last frame of a turn is read
     // against the status the end gave it, never against a turn still held open.
@@ -3309,9 +2895,11 @@ export class Daemon {
   private abandonTurnOnHistoryFailure(run: TurnRun, err: HistoryWriteError): void {
     const { chatId } = run;
     const end = this.turnControl.settle(chatId, 'failed', run.track);
-    this.runningTurn.delete(chatId);
-    this.persistPendingTurn(chatId);
-    this.reportHistoryFailure(chatId, err, undefined);
+    if (run.policy.durable) {
+      this.runningTurn.delete(chatId);
+      this.persistPendingTurn(chatId);
+    }
+    if (run.policy.settlesChat) this.reportHistoryFailure(chatId, err, undefined);
     run.error = { code: 'history_write_failed', message: err.message };
     this.closeTurnInHistory(run, end);
   }
@@ -3758,12 +3346,4 @@ function toTurnSummary(raw: string): string | null {
 function mcpArgsOmitting(args: string[], model: string | undefined): string[] {
   const omitted = patchToolsOmittedFor(model);
   return omitted.length > 0 ? [...args, `--omit-tools=${omitted.join(',')}`] : args;
-}
-
-/** The provider session a side branch runs in, when it has one yet. */
-function branch0SessionId(
-  meta: { branches?: Array<{ branchId: string; sessionId?: string }> } | null | undefined,
-  branchId: string,
-): string | undefined {
-  return meta?.branches?.find((b) => b.branchId === branchId)?.sessionId;
 }

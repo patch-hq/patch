@@ -9049,8 +9049,9 @@ export async function handleServerEvent(
         // which ends every branch's turn. Only where the provider declares
         // interrupt (spec/02 § Provider adapters).
         if (daemon.refuseUnlessCapable(event.chatId, 'interrupt')) return;
-        if (event.branchId !== undefined) daemon.stopBranch(event.chatId, event.branchId, 'user');
-        else await daemon.stopAllBranches(event.chatId, 'user');
+        if (event.branchId !== undefined)
+          daemon.sideTurns.stop(event.chatId, event.branchId, 'user');
+        else await daemon.sideTurns.stopAll(event.chatId, 'user');
         return;
       }
       case 'chat.continue_request': {

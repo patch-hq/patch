@@ -12,6 +12,7 @@ import {
 } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 import type { ChatLog } from '../chatLog.js';
+import type { TurnControl } from '../turnControl.js';
 import type { HostOptions } from '../hostOptions.js';
 import type { SendInputOptions } from '../sendOptions.js';
 import type { ForkRun } from './turnRequest.js';
@@ -27,17 +28,6 @@ interface SendBack {
   fromBranchName: string | null;
   summary: string;
   at: number;
-}
-
-/** What the host keeps of one side branch while the process lives. */
-interface SideBranch {
-  running: boolean;
-  /** The branch's first message, for naming and the send-back summary. */
-  first: string | undefined;
-  /** Its last assistant text, for the send-back summary. */
-  last: string;
-  /** Send-backs owed to the next turn that runs on this branch as a parent. */
-  owed: SendBack[];
 }
 
 export interface BranchGraphHost extends ChatHostCore {
@@ -57,15 +47,17 @@ export interface BranchGraphHost extends ChatHostCore {
     fork?: ForkRun;
   }): Promise<void>;
   turnRunning(chatId: string): boolean;
+  readonly turnControl: Pick<TurnControl, 'isRunning'>;
 }
 
 /**
  * A chat is a graph of tracks, not a line (spec/04 § Branching). The graph
  * itself lives in `meta.branches`; this module reads and changes it, and owns
- * what the host remembers about side branches while it runs.
+ * the send-backs a branch is owed while the host runs.
  */
 export class BranchGraph {
-  private readonly side = new Map<string, Map<string, SideBranch>>();
+  /** Send-backs owed to the next turn that runs on a branch as a parent, by chat and branch. */
+  private readonly owed = new Map<string, Map<string, SendBack[]>>();
 
   constructor(private readonly host: BranchGraphHost) {}
 
@@ -104,7 +96,7 @@ export class BranchGraph {
       activeBranchId,
       // The native session behind a track is daemon-internal: surfaces switch by branchId.
       branches: branches.map(({ sessionId: _s, harnessSessions: _h, ...b }) =>
-        this.isRunning(chatId, b.branchId) ? { ...b, running: true as const } : b,
+        this.host.turnControl.isRunning(chatId, b.branchId) ? { ...b, running: true as const } : b,
       ),
     };
   }
@@ -113,33 +105,32 @@ export class BranchGraph {
     this.host.events.emit(this.event(chatId));
   }
 
-  isRunning(chatId: string, branchId: string): boolean {
-    return this.side.get(chatId)?.get(branchId)?.running === true;
-  }
-
-  setRunning(chatId: string, branchId: string, running: boolean): void {
-    this.sideOf(chatId, branchId).running = running;
-  }
-
-  /** Some side branch of the chat has a turn running. */
-  anyRunning(chatId: string): boolean {
-    return [...(this.side.get(chatId)?.values() ?? [])].some((b) => b.running);
-  }
-
-  noteFirstMessage(chatId: string, branchId: string, prompt: string): void {
-    const branch = this.sideOf(chatId, branchId);
-    branch.first ??= prompt;
-  }
-
-  /** A side branch's assistant text: `append` adds a streamed delta, otherwise the whole message replaces it. */
-  noteReply(chatId: string, branchId: string, text: string, append: boolean): void {
-    const branch = this.sideOf(chatId, branchId);
-    branch.last = append ? branch.last + text : text;
-  }
-
   /** The chat is gone from this host: nothing is remembered about its branches. */
   forget(chatId: string): void {
-    this.side.delete(chatId);
+    this.owed.delete(chatId);
+  }
+
+  /** The provider session a track resumes: a side branch's own, else (before it has run, and for the main track) the chat's. */
+  sessionOf(chatId: string, branchId?: string): string | undefined {
+    const own = branchId === undefined ? undefined : this.find(chatId, branchId)?.sessionId;
+    return own ?? this.host.chatState.get(chatId)?.sessionId;
+  }
+
+  noteSession(chatId: string, branchId: string, sessionId: string): void {
+    if (this.find(chatId, branchId)?.sessionId === sessionId) return;
+    this.patchBranch(chatId, branchId, { sessionId });
+  }
+
+  /** What a branch's own track says of it: its first user message and its last assistant text. */
+  trackText(chatId: string, branchId: string): { first: string; last: string } {
+    let first: string | undefined;
+    let last = '';
+    for (const { branchId: on, rec } of this.host.chatLog.read(chatId)) {
+      if (on !== branchId || rec.k !== 'event' || rec.event.type !== 'chat.message') continue;
+      if (rec.event.role === 'user') first ??= rec.event.content;
+      else if (rec.event.role === 'assistant') last = rec.event.content;
+    }
+    return { first: first ?? '', last };
   }
 
   /**
@@ -343,9 +334,8 @@ export class BranchGraph {
 
   /** What side branches have sent back to this branch, as a leading note for the turn about to run on it; they are owed only once. */
   consumeSendBacks(chatId: string, branchId: string): string {
-    const branch = this.side.get(chatId)?.get(branchId);
-    const owed = branch?.owed ?? [];
-    if (branch) branch.owed = [];
+    const owed = this.owed.get(chatId)?.get(branchId) ?? [];
+    this.owed.get(chatId)?.delete(branchId);
     const now = this.host.now();
     return owed
       .map((sb) =>
@@ -378,7 +368,7 @@ export class BranchGraph {
     const state = host.chatState.get(chatId);
     if (!state) return { ok: false, error: `chat ${chatId} not found` };
     const parentBranchId = branch.parentBranchId;
-    const { first = '', last } = this.sideOf(chatId, branchId);
+    const { first, last } = this.trackText(chatId, branchId);
     let summary: string;
     const summarize = host.summarizeSendBack();
     if (summarize) {
@@ -400,7 +390,7 @@ export class BranchGraph {
     this.emit(chatId);
 
     const fromBranchName = branch.name ?? null;
-    this.sideOf(chatId, parentBranchId).owed.push({
+    this.owedTo(chatId, parentBranchId).push({
       fromBranchId: branchId,
       fromBranchName,
       summary,
@@ -430,14 +420,12 @@ export class BranchGraph {
     return { ok: true };
   }
 
-  private sideOf(chatId: string, branchId: string): SideBranch {
-    let branches = this.side.get(chatId);
-    if (!branches) this.side.set(chatId, (branches = new Map()));
-    let branch = branches.get(branchId);
-    if (!branch) {
-      branches.set(branchId, (branch = { running: false, first: undefined, last: '', owed: [] }));
-    }
-    return branch;
+  private owedTo(chatId: string, branchId: string): SendBack[] {
+    let branches = this.owed.get(chatId);
+    if (!branches) this.owed.set(chatId, (branches = new Map()));
+    let owed = branches.get(branchId);
+    if (!owed) branches.set(branchId, (owed = []));
+    return owed;
   }
 
   private find(chatId: string, branchId: string): PersistedBranch | undefined {

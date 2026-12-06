@@ -106,6 +106,12 @@ export interface TurnEnd {
   stoppedBy?: StoppedBy;
 }
 
+/** A message waiting its turn on a side branch. */
+export interface QueuedTurn {
+  message: string;
+  localId: string;
+}
+
 interface Running<Run> {
   chatId: string;
   branchId?: string;
@@ -143,7 +149,13 @@ export class TurnControl<Run = unknown> {
   /** A bare stop, held until the next turn starts: the chat's goal waits for the person. */
   private readonly stopHeld = new Set<string>();
 
-  constructor(private readonly onBlockersChanged: (chatId: string) => void = () => undefined) {}
+  /** A side branch's own line: it is running from its first turn being taken until nothing is left in it, the turns still waiting in order. */
+  private readonly lanes = new Map<string, QueuedTurn[]>();
+
+  constructor(
+    private readonly onBlockersChanged: (chatId: string) => void = () => undefined,
+    private readonly onLaneChanged: (chatId: string) => void = () => undefined,
+  ) {}
 
   // ---- the running turn ----------------------------------------------------
 
@@ -176,16 +188,46 @@ export class TurnControl<Run = unknown> {
     return this.running.get(turnKey(chatId, branchId))?.run;
   }
 
+  /** A side branch is running while its line is open, even between two of its turns. */
   isRunning(chatId: string, branchId?: string): boolean {
-    return this.running.has(turnKey(chatId, branchId));
+    const key = turnKey(chatId, branchId);
+    return this.running.has(key) || this.lanes.has(key);
   }
 
-  /** Whether any side branch of the chat has a turn running. */
+  /** Whether any side branch of the chat is running. */
   sideTurnRunning(chatId: string): boolean {
     for (const turn of this.running.values()) {
       if (turn.chatId === chatId && turn.branchId !== undefined) return true;
     }
+    for (const key of this.lanes.keys()) if (key.startsWith(`${chatId}::`)) return true;
     return false;
+  }
+
+  // ---- a side branch's line ------------------------------------------------
+
+  openLane(chatId: string, branchId: string): void {
+    this.lanes.set(turnKey(chatId, branchId), []);
+    this.onLaneChanged(chatId);
+  }
+
+  /** Queue a message behind the running turn of a side branch; says how many wait. */
+  enqueue(chatId: string, branchId: string, turn: QueuedTurn): number {
+    return this.lanes.get(turnKey(chatId, branchId))!.push(turn);
+  }
+
+  nextQueued(chatId: string, branchId: string): QueuedTurn | undefined {
+    return this.lanes.get(turnKey(chatId, branchId))?.shift();
+  }
+
+  /** The line has nothing left to run. */
+  closeLane(chatId: string, branchId: string): void {
+    this.lanes.delete(turnKey(chatId, branchId));
+    this.onLaneChanged(chatId);
+  }
+
+  /** Take what waits on the branch's line, leaving it open. */
+  drainQueued(chatId: string, branchId: string): QueuedTurn[] {
+    return this.lanes.get(turnKey(chatId, branchId))?.splice(0) ?? [];
   }
 
   /** The cause stated for the running turn, if one has been. */
@@ -323,6 +365,7 @@ export class TurnControl<Run = unknown> {
   /** The chat is gone (deleted): nothing of it is remembered. */
   forget(chatId: string): void {
     for (const [key, turn] of this.running) if (turn.chatId === chatId) this.running.delete(key);
+    for (const key of this.lanes.keys()) if (key.startsWith(`${chatId}::`)) this.lanes.delete(key);
     this.blockerMap.delete(chatId);
     this.announce.delete(chatId);
     this.ended.delete(chatId);

@@ -286,7 +286,7 @@ export interface SendInputOptions {
   /**
    * Address this input at a specific branch (spec/04 § Branching). Absent
    * means the chat's active branch — today's behaviour, unchanged. Naming a
-   * non-active branch routes to `sendToBranch`'s own independent pump.
+   * non-active branch runs on its own line (`SideTurns`).
    */
   branchId?: string;
 }

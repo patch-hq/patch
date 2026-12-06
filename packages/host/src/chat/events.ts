@@ -23,8 +23,8 @@ export interface ChatEventsHost {
   readonly logger: Logger;
   now(): number;
   send(event: WireEvent): void;
-  turnRunning(chatId: string): boolean;
-  failTurn(chatId: string): void;
+  turnRunning(chatId: string, track?: string): boolean;
+  failTurn(chatId: string, track?: string): void;
   onSubagentActivity(chatId: string): void;
   beforeLog(event: WireEvent): void;
   afterSend(event: WireEvent, ctx: { skipHistory: boolean; subagent: boolean }): void;
@@ -59,12 +59,23 @@ type RecordOptions = {
   nativeRef?: NativeRef;
   dedupeKey?: string;
   branchId?: string;
+  turnId?: string;
 };
 
 /** What the caller knows of where an event belongs; without it the chat's active track and no harness message. */
 export interface EmitContext {
   branchId?: string;
+  /** The turn the event belongs to, when more than one of the chat's turns is open. */
+  turnId?: string;
+  /** The side branch the turn runs on, when it is not the chat's own turn. */
+  track?: string;
+  /** Logged, not sent: a side branch reaches surfaces through the log's record of it. */
+  quiet?: boolean;
   ref?: NativeRef;
+}
+
+function trackKey(chatId: string, track: string | undefined): string {
+  return track === undefined ? chatId : `${chatId}::${track}`;
 }
 
 /** What a module needs of the chat's events. */
@@ -148,24 +159,25 @@ export class ChatEvents {
     this.branchIds.delete(chatId);
   }
 
-  historyFailure(chatId: string): HistoryWriteError | undefined {
-    return this.historyFailures.get(chatId);
+  historyFailure(chatId: string, track?: string): HistoryWriteError | undefined {
+    return this.historyFailures.get(trackKey(chatId, track));
   }
 
-  record(chatId: string, body: RecordBody, o: RecordOptions = {}): boolean {
+  record(chatId: string, body: RecordBody, o: RecordOptions = {}, track?: string): boolean {
     try {
       return this.host.chatLog.append(chatId, body, { branchId: this.branchIdFor(chatId), ...o });
     } catch (err) {
-      if (err instanceof HistoryWriteError) this.noteHistoryFailure(chatId, err);
+      if (err instanceof HistoryWriteError) this.noteHistoryFailure(chatId, err, track);
       throw err;
     }
   }
 
-  private noteHistoryFailure(chatId: string, err: HistoryWriteError): void {
+  private noteHistoryFailure(chatId: string, err: HistoryWriteError, track?: string): void {
     this.host.logger.error({ chatId, err: err.message }, 'history log append failed');
-    if (this.host.turnRunning(chatId) && !this.historyFailures.has(chatId)) {
-      this.historyFailures.set(chatId, err);
-      this.host.failTurn(chatId);
+    const key = trackKey(chatId, track);
+    if (this.host.turnRunning(chatId, track) && !this.historyFailures.has(key)) {
+      this.historyFailures.set(key, err);
+      this.host.failTurn(chatId, track);
     }
   }
 
@@ -178,7 +190,7 @@ export class ChatEvents {
     stoppedBy?: StoppedBy,
     ctx?: EmitContext,
   ): void {
-    this.historyFailures.delete(chatId);
+    this.historyFailures.delete(trackKey(chatId, ctx?.track));
     try {
       this.host.chatLog.append(
         chatId,
@@ -189,7 +201,11 @@ export class ChatEvents {
           ...(error !== undefined ? { error } : {}),
           ...(usage !== undefined ? { usage } : {}),
         },
-        { branchId: ctx?.branchId ?? this.branchIdFor(chatId), sync: true },
+        {
+          branchId: ctx?.branchId ?? this.branchIdFor(chatId),
+          sync: true,
+          ...(ctx?.turnId !== undefined ? { turnId: ctx.turnId } : {}),
+        },
       );
     } catch (err) {
       this.host.logger.error(
@@ -197,7 +213,7 @@ export class ChatEvents {
         'history log: could not record the end of a turn',
       );
     }
-    this.host.chatLog.endTurn(chatId);
+    this.host.chatLog.endTurn(chatId, ctx?.turnId);
   }
 
   /** Show on the chat that something done in the background failed, and log it. */
@@ -221,7 +237,10 @@ export class ChatEvents {
     seq: number,
     ctx: EmitContext | undefined,
   ): false | { nativeRef?: NativeRef; branchId?: string } {
-    const track = ctx?.branchId !== undefined ? { branchId: ctx.branchId } : {};
+    const where = {
+      ...(ctx?.branchId !== undefined ? { branchId: ctx.branchId } : {}),
+      ...(ctx?.turnId !== undefined ? { turnId: ctx.turnId } : {}),
+    };
     if (isLoggedEvent(event)) {
       const ref = event.type === 'chat.tool_run_summary' ? undefined : ctx?.ref;
       const logged = this.record(
@@ -229,11 +248,12 @@ export class ChatEvents {
         { k: 'event', event: stripSurfaceId(event) },
         {
           seq,
-          ...track,
+          ...where,
           // A person's message is the one thing that cannot be regenerated.
           sync: event.type === 'chat.message' && event.role === 'user',
           ...(ref !== undefined ? { nativeRef: ref, dedupeKey: nativeDedupeKey(ref, event) } : {}),
         },
+        ctx?.track,
       );
       if (!logged) return false;
       const branchId = ctx?.branchId ?? this.branchIdFor(chatId);
@@ -252,11 +272,12 @@ export class ChatEvents {
             : {}),
           ...(event.expiry !== undefined ? { expiresAt: event.expiry.at } : {}),
         },
-        { seq, ...track },
+        { seq, ...where },
+        ctx?.track,
       );
       return {};
     }
-    this.record(chatId, { k: 'seq.reserve' }, { seq, ...track });
+    this.record(chatId, { k: 'seq.reserve' }, { seq, ...where }, ctx?.track);
     return {};
   }
 
@@ -307,6 +328,7 @@ export class ChatEvents {
       nativeRef = logged.nativeRef;
       branchId = logged.branchId;
     }
+    if (o.ctx?.quiet) return;
     const stamped = (e: WireEvent): WireEvent =>
       ({
         ...e,
