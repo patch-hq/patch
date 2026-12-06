@@ -62,6 +62,7 @@ function setup(backend: SdkBackend) {
   // The voice glue, as main() wires it: it sees every event and every hand-off's start.
   const withGlue = (): ChatVoice => {
     glue = createChatVoice({
+      replies: createVoiceReplyBridge(),
       relayInstructions: () => relayFrom(DEFAULT_SHARED_SETTINGS),
       daemon,
       sessionsOnChat: () => [],
