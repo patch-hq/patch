@@ -136,6 +136,20 @@ describe('Composer — the dictation engine follows the account setting', () => 
   });
 });
 
+describe('Composer — attaching while dictating', () => {
+  it('keeps the + attach button usable mid-dictation, with Cancel beside it', async () => {
+    const { factory } = makeFactory();
+    const r = renderRN(<Composer chatId="c1" dictationFactory={factory} />);
+    expect(queryHost(r.root, byTestId('dictation-cancel'))).toBeNull();
+    await actAsync(() => mic(r)['onPress']!());
+    expect(findHost(r.root, byTestId('dictation-cancel'))).toBeTruthy();
+    const add = findHost(r.root, byTestId('composer-add'));
+    expect(add.props.disabled).toBeFalsy();
+    await actAsync(() => add.props.onPress());
+    expect(findHost(r.root, byTestId('add-menu-image'))).toBeTruthy();
+  });
+});
+
 describe('Composer — starting a dictation puts the keyboard away', () => {
   it('a tap-started dictation dismisses the keyboard', async () => {
     const { factory } = makeFactory();
