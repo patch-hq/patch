@@ -36,9 +36,7 @@ const NOT_CALLED = new Set(['/api/webhooks']);
 const SERVED_BY_PARAMETER = new Set(['/api/accounts/claude-code']);
 
 const REFUSED_BY_DESIGN = new Set([
-  '/api/auth/daemon/pair/start', // hosts add: a host cannot mint registration codes
   '/api/auth/revoke', // hosts revoke / surfaces revoke
-  '/api/daemon/install-command', // hosts add, after the pairing code
 ]);
 
 function sourceFiles(dir: string): string[] {

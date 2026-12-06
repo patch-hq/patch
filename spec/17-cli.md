@@ -27,7 +27,7 @@ patch --folder <path> [--host H] [--model M] [--no-status]   # start a chat ther
 
 patch hosts list                          # every registered host: name, status, version, components
 patch hosts get [--host H]                # one host (platform, backends and their versions, components, permission mode)
-patch hosts add                           # server-minted registration nonce as a QR + short code, for the new host's installer to redeem, plus the server's install command for the target OS
+patch hosts add                           # server-minted join code plus the server's one-line install command; works from a host machine too (relayed)
 patch hosts rename <name> [--host H]
 patch hosts folders [--host H]            # that host's project-folder registry
 patch hosts folders add <path> [--host H]
