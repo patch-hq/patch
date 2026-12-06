@@ -75,7 +75,10 @@ export async function handleVoiceNoteTranscribe(
     return;
   }
   try {
-    const transcript = await whisper.transcribeClip(audio, event.format);
+    const transcript = await transcribeWithRetry(
+      () => whisper.transcribeClip(audio, event.format),
+      logger,
+    );
     sender({
       type: 'patch.voice_note.transcribe_response',
       requestId: event.requestId,
@@ -95,6 +98,51 @@ export async function handleVoiceNoteTranscribe(
       ok: false,
       error: { code, message: (err as Error).message },
     });
+  }
+}
+
+/** Waits before each retry of a request that never reached the engine. */
+export const TRANSCRIBE_RETRY_DELAYS_MS = [400, 1200];
+
+/**
+ * A request that failed before the engine answered (the connection dropped,
+ * DNS blipped): nothing was transcribed or billed, so the same engine is asked
+ * again. An answer from the engine, even a refusal, is never retried.
+ */
+export function isConnectionFailure(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const code = (err as { cause?: { code?: unknown } }).cause?.code;
+  return (
+    (err instanceof TypeError && err.message === 'fetch failed') ||
+    (typeof code === 'string' &&
+      [
+        'ECONNRESET',
+        'ETIMEDOUT',
+        'ENOTFOUND',
+        'EAI_AGAIN',
+        'ECONNREFUSED',
+        'UND_ERR_SOCKET',
+      ].includes(code))
+  );
+}
+
+export async function transcribeWithRetry(
+  run: () => Promise<string>,
+  logger: Logger,
+  delays: readonly number[] = TRANSCRIBE_RETRY_DELAYS_MS,
+): Promise<string> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await run();
+    } catch (err) {
+      const wait = delays[attempt];
+      if (wait === undefined || !isConnectionFailure(err)) throw err;
+      logger.warn(
+        { err: (err as Error).message, attempt: attempt + 1 },
+        'patch.voice_note.transcribe_request: connection failed, asking again',
+      );
+      await new Promise((r) => setTimeout(r, wait));
+    }
   }
 }
 

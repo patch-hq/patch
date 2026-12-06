@@ -342,12 +342,12 @@ export type DirectCallResolution =
   | { ok: true; call: ResolvedDirectCall }
   | { ok: false; reason: string; settings: boolean };
 
-/** The one-line summary Settings and the call bar show (`Parakeet → Kokoro`). */
+/** The one-line summary Settings and the call bar show (`Parakeet · Kokoro voice`). */
 export function directCallSummary(call: {
   stt: { engine: DirectSttEngine };
   tts: { engine: DirectTtsEngine };
 }): string {
-  return `${STT_ENGINE_LABEL[call.stt.engine]} → ${TTS_ENGINE_LABEL[call.tts.engine]}`;
+  return `${STT_ENGINE_LABEL[call.stt.engine]} · ${TTS_ENGINE_LABEL[call.tts.engine]} voice`;
 }
 
 /**

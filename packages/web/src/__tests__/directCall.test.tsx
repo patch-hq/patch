@@ -211,7 +211,7 @@ describe('direct call', () => {
     expect(sounds.cues).toContain('connected');
     expect(sounds.loops.get('connecting')).toBe(false);
     expect(screen.getByTestId('voice-bar-head')).toHaveTextContent('On call · direct');
-    expect(screen.getByTestId('voice-bar-setup')).toHaveTextContent('Groq Whisper → OpenAI');
+    expect(screen.getByTestId('voice-bar-setup')).toHaveTextContent('Groq Whisper · OpenAI voice');
     expect(screen.queryByTestId('voice-bar-mode')).toBeNull();
 
     mic.speak(200, false);
