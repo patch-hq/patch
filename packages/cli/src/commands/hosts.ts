@@ -164,8 +164,8 @@ export function registerHostsCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (folderPath: string, opts: HostsOpts) => {
       await run(opts, async () => {
-        const { t, path } = await hostRoute(opts, '/folders/add', () => '/api/folders/add');
-        emitJson(await t.post<unknown>(path, { path: folderPath }));
+        const { t, path, hostId } = await hostRoute(opts, '/folders/add', () => '/api/folders/add');
+        emitJson(await t.post<unknown>(path, withHost({ path: folderPath }, hostId)));
       });
     });
 
@@ -176,8 +176,8 @@ export function registerHostsCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (folderPath: string, opts: HostsOpts) => {
       await run(opts, async () => {
-        const { t, path } = await hostRoute(opts, '/folders/remove', () => '/api/folders/remove');
-        emitJson(await t.post<unknown>(path, { path: folderPath }));
+        const { t, path, hostId } = await hostRoute(opts, '/folders/remove', () => '/api/folders/remove');
+        emitJson(await t.post<unknown>(path, withHost({ path: folderPath }, hostId)));
       });
     });
 
