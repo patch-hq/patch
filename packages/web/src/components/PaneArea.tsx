@@ -49,6 +49,7 @@ import {
   findPane,
   firstLeaf,
   isTabDirty,
+  isTabWindow,
   lastClosedChatId,
   showsOnlyChatlessPages,
   takeEmptiedByClose,
@@ -153,7 +154,8 @@ function tabTitle(
   const d = tab.descriptor;
   switch (d.kind) {
     case 'chat':
-      return chatTitle(d.chatId, chatName);
+      // A detached window has no header to name the chat.
+      return isTabWindow() ? chatTitle(d.chatId, chatName) : 'Chat';
     case 'terminal':
       return `Terminal — ${chatTitle(d.chatId, chatName)}`;
     case 'browser':
@@ -661,6 +663,13 @@ function Pane({ pane }: { pane: LeafPane }): JSX.Element {
   }, [onContentDragOver, onContentDragLeave, onContentDrop]);
 
   const activeTab = pane.tabs.find((t) => t.id === pane.activeTabId) ?? null;
+  // The header names the chat, so a pane holding only that chat needs no
+  // strip. Splits (close ×) and detached windows (the titlebar) keep theirs.
+  const loneChat =
+    pane.tabs.length === 1 &&
+    activeTab?.descriptor.kind === 'chat' &&
+    group.root.type === 'leaf' &&
+    !isTabWindow();
   // The pane in the window's top-left corner: its tab bar is the row the
   // desktop shell's window controls float over (spec/05 § Window chrome).
   const isOrigin = useLayoutStore(
@@ -675,7 +684,7 @@ function Pane({ pane }: { pane: LeafPane }): JSX.Element {
         if (!focused) setActivePane(pane.id);
       }}
     >
-      <TabBar pane={pane} focused={focused} />
+      {loneChat ? null : <TabBar pane={pane} focused={focused} />}
       <div ref={contentRef} className="pane-content" data-testid={`pane-content-${pane.id}`}>
         {offerDrop ? (
           <div className="pane-droptargets" data-testid="pane-droptargets" aria-hidden>

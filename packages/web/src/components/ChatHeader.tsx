@@ -521,7 +521,7 @@ export function ChatHeader({
             </button>
             <button
               type="button"
-              className="head-action chat-title-zen"
+              className={`head-action chat-title-zen${zen ? ' on' : ''}`}
               data-testid="action-zen"
               aria-label={zen ? 'Leave zen mode' : 'Zen mode'}
               title={zen ? 'Leave zen mode (Esc)' : 'Zen mode'}
@@ -870,6 +870,32 @@ export function ChatHeader({
                     </button>
                   </>
                 ) : null}
+                <button
+                  type="button"
+                  className="head-menu-item head-menu-phone-only"
+                  data-testid="hamburger-open-window"
+                  role="menuitem"
+                  onClick={() => {
+                    setHamburgerOpen(false);
+                    openChatInNewWindow(row.chatId, location.search);
+                  }}
+                >
+                  <ExternalLink size={14} aria-hidden />
+                  Open in new window
+                </button>
+                <button
+                  type="button"
+                  className="head-menu-item head-menu-phone-only"
+                  data-testid="hamburger-zen"
+                  role="menuitem"
+                  onClick={() => {
+                    setHamburgerOpen(false);
+                    setZenMode(!zen);
+                  }}
+                >
+                  <Maximize2 size={14} aria-hidden />
+                  Zen mode
+                </button>
                 <button
                   type="button"
                   className="head-menu-item"
