@@ -2571,7 +2571,7 @@ async function startHost(
       if (event.type === 'hook.check_request') {
         // spec/20-hooks.md — a user-message hook's check. `routedBackend` and
         // the model-aware OAuth resolution below mirror the real chat-turn
-        // path (`resolveOAuth` in the host deps further down this file) so a
+        // path (`accountService.resolveCredential`, passed to the host below) so a
         // prompt hook runs on whichever backend its model belongs to, on the
         // same credential gate a real turn uses — never a separate paid call.
         void handleHookCheck(event, sender, {
