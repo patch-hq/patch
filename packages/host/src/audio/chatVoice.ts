@@ -19,7 +19,8 @@ import type { TurnPump } from '../chat/turnPump.js';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import type { ChatVoiceHandoffEvent, VoiceRelayInstructions, WireEvent } from '@patch/wire';
-import { parseYesNo, type SessionInit, type VoiceTurnSource } from './session.js';
+import { parseYesNo, type SessionDeps, type SessionInit, type VoiceTurnSource } from './session.js';
+import type { VoiceReplyBridge } from './replyBridge.js';
 import type { VoiceSessionLike, VoiceTimeline } from './voice-session-like.js';
 import {
   callSummaryLine,
@@ -98,6 +99,8 @@ export interface ChatVoice {
   makeTimeline(init: SessionInit): VoiceTimeline;
   /** The voice agent's tools that the host answers. */
   link: VoiceAgentLink;
+  /** A call's transcribed turn, sent to its chat; resolves with the agent's spoken reply. */
+  submitUserTurn: SessionDeps['submitUserTurn'];
   /** A hand-off's own turn has started on its chat (the chat's agent took it). */
   handoffStarted(info: { chatId: string; handoffId: string }): void;
   /** Feed every outbound wire event through here. */
@@ -154,6 +157,8 @@ export function createChatVoice(deps: {
   /** The user's relay instructions (Settings → Voice calls), read for each push. */
   relayInstructions: () => VoiceRelayInstructions;
   daemon: ChatVoiceHost;
+  /** Where the reply to a spoken turn is read from as the chat's turn runs. */
+  replies: Pick<VoiceReplyBridge, 'awaitReply' | 'abandon'>;
   /** The open sessions on a chat; empty before the audio server is up. */
   sessionsOnChat: (chatId: string) => VoiceSessionLike[];
   /** One open session by id; undefined once it has closed. */
@@ -707,6 +712,31 @@ export function createChatVoice(deps: {
 
   return {
     link,
+
+    async submitUserTurn({ chatId, message, source, onReplyText }) {
+      // Tagged by ingress: a device names the room the agent is hearing, an app
+      // surface names its kind. The audio WSS streams the reply's TTS back to
+      // the originating session.
+      const voicePrefix = voiceTag(source, false);
+      // Unique per turn: the reply bridge recognises this turn's own message by it.
+      const localId = voiceLocalId(source);
+      // Registered BEFORE the input is sent, so the bridge sees this turn's very
+      // first message and every delta after it. Armed by that message only: the
+      // chat may be running another turn, with this one queued behind it.
+      const replyPromise = deps.replies.awaitReply(chatId, onReplyText, localId);
+      // A newer turn can supersede (reject) it before the await below attaches a
+      // handler; unobserved, Node would exit the daemon. The `await` still sees it.
+      replyPromise.catch(() => {});
+      // `sendInput` awaits the whole turn. If it THROWS the turn never ran: fail
+      // the waiter loudly rather than leave the session waiting forever.
+      try {
+        await daemon.pump.sendInput({ chatId, message, localId, voicePrefix, fromUser: true });
+      } catch (err) {
+        deps.replies.abandon(chatId, err as Error);
+        throw err;
+      }
+      return (await replyPromise).text;
+    },
 
     handoffStarted({ chatId, handoffId }) {
       const h = handoffs.get(handoffId);

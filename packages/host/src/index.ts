@@ -47,7 +47,7 @@ import {
   realpathSync,
   readlinkSync,
 } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { startBootInfra, pairHost } from './bootInfra.js';
@@ -78,14 +78,12 @@ import {
   BACKGROUND_ACCOUNT_AUTO,
   bedrockCapResetsAt,
   bedrockSpentThisMonth,
-  isReservedSpecialThread,
   providerForSessionId,
   providerLimitMessage,
 } from '@patch/wire';
 import {
   isHostAddressedSurfaceEvent,
   OUT_OF_BAND_SEQ,
-  providerKeyInfo,
   type SettingsAdoptRequestEvent,
   type SettingsAdoptResponseEvent,
   type SettingsSnapshotEvent,
@@ -108,7 +106,7 @@ import {
 } from '@patch/wire';
 import type { Logger } from 'pino';
 import { randomUUID } from 'node:crypto';
-import { loadConfig, patchHomeFrom, type HostSpeechBackend } from './config.js';
+import { loadConfig, patchHomeFrom } from './config.js';
 import { buildControl } from './control.js';
 import {
   createRemoteSpawnCoordinator,
@@ -263,12 +261,7 @@ import { patchToolDescriptions } from './mcp.js';
 import { ComponentManager, ComponentNotOfferedError, componentRuntimeDir } from './components.js';
 import { provisionSidecarRuntime, resolveUv } from './audio/sidecarRuntime.js';
 import { bundledBuildInfo, bundledSidecarDir } from './installPaths.js';
-import {
-  VoiceComponentMissingError,
-  voiceComponentDir,
-  voiceComponentInstalled,
-  voiceLocations,
-} from './voiceComponent.js';
+import { voiceComponentDir, voiceComponentInstalled, voiceLocations } from './voiceComponent.js';
 import { TerminalSessions } from './terminal.js';
 import { handleHostFilesRequest } from './hostFiles.js';
 import { McpApps, mcpAppConnector } from './mcpApps.js';
@@ -294,30 +287,22 @@ import {
 } from './claudeSettings.js';
 import { fileURLToPath } from 'node:url';
 import { ProviderLimits } from './audio/providerLimits.js';
-import { startAudioServer, type AudioServerHandle } from './audio/server.js';
+import type { AudioServerHandle } from './audio/server.js';
+import { startAudioHost } from './audioHost.js';
+import { startSpeech, type Speech } from './speech/index.js';
+import { sttEngineFor } from './speech/sttEngines.js';
 import { createVoiceReplyBridge } from './audio/replyBridge.js';
 import { VoiceToolbox } from './audio/voiceTools.js';
 import { createChatVoiceWiring } from './chatVoiceWiring.js';
 import { ChatLookupError, MANAGER_CHAT_ID } from './audio/chatLookup.js';
 import { createSmartTurnDetector, pcmFromWav, type TurnDetector } from './audio/smartTurn.js';
-import { voiceLocalId, voiceTag } from './audio/chatVoice.js';
 import { fetchPlanCredits, type PlanCredits } from './audio/elevenlabs-usage.js';
-import { ElevenLabsAgentRegistry } from './audio/elevenlabs-registry.js';
 import { createVoiceLedger } from './audio/voiceLedger.js';
 import {
-  createWhisper,
-  validateWhisperCredentials,
   UnsupportedClipFormatError,
-  LocalWhisperBackend,
-  GroqWhisperBackend,
   UnconfiguredWhisperBackend,
-  type WhisperBackend,
 } from './audio/whisper.js';
-import { ParakeetWhisperBackend } from './audio/parakeet.js';
-import { createSpeechToTextResolver } from './audio/stt-engines.js';
 import { handleDirectSpeak, handleDirectTranscribe } from './audio/direct-speech.js';
-import { ParakeetLiveRecognizer } from './audio/parakeet-live.js';
-import { createFollowingKokoro, createKokoro } from './audio/kokoro.js';
 import { createElevenLabs } from './audio/elevenlabs.js';
 import { createOpenAiTts } from './audio/openai-tts.js';
 import { createGeminiTts } from './audio/gemini-tts.js';
@@ -325,50 +310,22 @@ import { createDeepgramTts } from './audio/deepgram-tts.js';
 import { createDeepInfraTts, DEEPINFRA_MODELS } from './audio/deepinfra-tts.js';
 import { createCartesiaTts } from './audio/cartesia-tts.js';
 import { createGoogleTts } from './audio/google-tts.js';
-import { createTtsRouter, type TtsBackend } from './audio/tts.js';
-import {
-  TTS_BACKEND_PROVIDER,
-  TTS_VOICE_SETTING,
-  TtsBackendId,
-  type HostTtsVoices,
-} from '@patch/wire';
-import {
-  createDictationTranscribers,
-  pickDictationTranscriber,
-  type DictationTranscribers,
-} from './audio/hosted-stt.js';
-import { ElevenLabsScribeBackend } from './audio/elevenlabs-stt.js';
+import type { TtsBackend } from './audio/tts.js';
+import { TTS_VOICE_SETTING, TtsBackendId } from '@patch/wire';
+import { pickDictationTranscriber, type DictationTranscribers } from './audio/hosted-stt.js';
 import { costDirectCall, type SpeechUsage } from './audio/voiceCost.js';
-import { createSileroVadFactory, MockVad, type Vad } from './audio/vad.js';
 import {
-  CALL_SWITCHED_LINE,
   hostGaps,
   refusalMessage,
   type VoiceHostFacts,
   type VoiceSetup,
   dictationEngineFor,
   type DictationEngine,
-  type SpeechToTextEngine,
   type VoiceKeys,
-  defaultTtsVoice,
 } from '@patch/wire/audio';
 import { VoiceCatalogStore } from './audio/voiceCatalog.js';
 
-/**
- * How often to re-warm Kokoro while the host is idle (spec/07 § Latency —
- * "Kokoro pre-warm at boot"). Well inside the window over which an idle model
- * gets paged out on a busy box.
- */
-const KOKORO_KEEP_WARM_MS = 8 * 60_000;
-
 /** The host's own engine name for each account speech-to-text choice. */
-const HOST_SPEECH_BACKEND: Record<SpeechToTextEngine, HostSpeechBackend> = {
-  groq: 'groq',
-  whisper: 'local',
-  parakeet: 'parakeet',
-  elevenlabs: 'elevenlabs',
-};
-
 export async function main(testHooks?: MainTestHooks): Promise<void> {
   // A host whose server is reachable only through a relay dials a loopback
   // listener that carries it there; it has to be up before anything dials.
@@ -616,12 +573,8 @@ async function startHost(
   const persistedHostState = hostStateStore.get();
   /** The host's shared settings: host.json, then each snapshot (hostSettings.ts). */
   const settings = createHostSettings(hostStateStore, config.hostName);
-  /** Latest Kokoro time-to-first-audio; a CPU-only box shows up here as tens of seconds. */
-  let kokoroFirstChunkMs: number | undefined;
   /** The ElevenLabs plan's credits as last read (after each ElevenLabs call, and when the voice list is read). */
   let elevenLabsPlan: PlanCredits | undefined;
-  /** What each speech engine's API offered, or why the read failed (`host.host.ttsVoices`). */
-  const ttsVoices: HostTtsVoices = {};
   // Which provider keys this host holds. A surface configured onto a provider
   // whose key is missing does NOT stop the host — voice is one setting, and
   // every chat on this host would go down with it. Instead its sessions are
@@ -634,7 +587,6 @@ async function startHost(
   // keys (`host.host.voiceLocal`): everything a surface needs to tell, before
   // the user starts a voice feature, whether this host can run it.
   const voiceLocal = (): VoiceHostFacts['localEngines'] => {
-    const mock = config.audio.whisperBackend === 'mock';
     const kokoroInstalled =
       components.describe().find((c) => c.id === 'kokoro')?.state === 'installed';
     const whisperInstalled =
@@ -642,8 +594,8 @@ async function startHost(
       existsSync(join(config.patchHome, 'components', 'whisper', 'model.bin'));
     const dir = config.audio.parakeetModelDir;
     return {
-      whisper: mock || whisperInstalled,
-      parakeet: mock || (dir !== undefined && existsSync(dir)),
+      whisper: whisperInstalled,
+      parakeet: dir !== undefined && existsSync(dir),
       // Installing Kokoro turns it on unless KOKORO_BACKEND says otherwise.
       kokoro:
         process.env['KOKORO_BACKEND'] === undefined
@@ -652,15 +604,12 @@ async function startHost(
     };
   };
   const voiceHostFacts = (): VoiceHostFacts => {
-    const keys = voiceKeys();
-    // WHISPER_BACKEND=mock is the test host: its one canned reader stands in
-    // for every speech-to-text engine, so none of them needs its key.
-    const mock = config.audio.whisperBackend === 'mock';
-    return {
+    // The speech-to-text engine this host runs says what it can do and which keys it needs.
+    return sttEngineFor(hostStateStore.get().speechBackend ?? 'off').facts({
       hostName: settings.hostName,
-      voiceKeys: mock ? { ...keys, groq: true, elevenlabs: true } : keys,
+      voiceKeys: voiceKeys(),
       localEngines: voiceLocal(),
-    };
+    });
   };
   const voiceSetup = (): VoiceSetup => ({
     config: settings.voiceConfig,
@@ -1223,7 +1172,9 @@ async function startHost(
       ],
       components: components.describe(),
       ttsBackend: settings.ttsBackend,
-      ...(kokoroFirstChunkMs !== undefined ? { kokoroFirstChunkMs } : {}),
+      ...(speech?.tts.firstChunkMs() !== undefined
+        ? { kokoroFirstChunkMs: speech.tts.firstChunkMs() }
+        : {}),
       ...Object.fromEntries(
         TtsBackendId.options.flatMap((id) =>
           settings[TTS_VOICE_SETTING[id]] !== undefined
@@ -1237,7 +1188,7 @@ async function startHost(
       ...(settings.elevenLabsSpeechModel !== undefined
         ? { elevenLabsSpeechModel: settings.elevenLabsSpeechModel }
         : {}),
-      ttsVoices: { ...ttsVoices },
+      ttsVoices: { ...speech?.tts.voices() },
       voiceLocal: voiceLocal(),
       voiceCatalog: voiceCatalog.snapshot(),
       voiceUsage: {
@@ -1563,9 +1514,8 @@ async function startHost(
     logVoiceGaps();
     publishHost();
     void voiceCatalog.refreshAll();
-    refreshTtsVoices();
     refreshElevenLabsPlan();
-    onSpeechKeysChanged();
+    speech?.keysChanged();
   });
   if (providerKeys.has('elevenlabs')) refreshElevenLabsPlan();
 
@@ -1588,13 +1538,6 @@ async function startHost(
   });
   lifecycle.own('speaker id', 'work', () => speakerId.close());
   const recentVoices = new RecentVoices();
-  /** Set once the audio stack exists (step 8): re-picks the STT engine when a component settles. */
-  let onComponentsSettled = (): void => {};
-  // Re-picks the speech engine when a speech key is added or removed.
-  let onSpeechKeysChanged = (): void => {};
-  let applySpeechEngine = (): void => {};
-  /** Set once the speech stack is up: swap the engine for the one the setting now names. */
-  let onSpeechBackendChanged = (): void => {};
   const components = new ComponentManager({
     root: join(config.patchHome, 'components'),
     hostId: selfHostId,
@@ -1604,7 +1547,7 @@ async function startHost(
     logger: logger.child({ component: 'components' }),
     onSettled: () => {
       publishHost();
-      onComponentsSettled();
+      speech?.settle();
     },
     // spec/02 § Optional components: a voice component's weights are useless
     // without the Python sidecar that reads them, and the artifact carries that
@@ -1845,17 +1788,13 @@ async function startHost(
   // voice session for focus-follow (spec/07 ## Focus-follow). Assigned once the
   // audio WSS is up at step 8.
   let audioServer: AudioServerHandle | undefined;
-  // Forward-declared so the onFrame closure (constructed below, before the
-  // whisper backend is built at step 8) can service the server's
-  // `patch.voice_note.transcribe_request` RPC (spec/07 § End-to-end voice
-  // transport — the mobile voice-note upload path). Assigned once the whisper
-  // backend is created at step 8.
-  let whisper: WhisperBackend | undefined;
-  let liveRecognizer: ParakeetLiveRecognizer | undefined;
-  // The dictation surface's transcribers, one per backend this host has a key
-  // for (hosted-stt.ts). Assigned alongside `whisper` at step 8; the
-  // transcribe RPC below picks from them by `voiceConfig.dictation.backend`.
-  let dictationTranscribers: DictationTranscribers | undefined;
+  // The speech stack, started at step 8 once components and provider keys exist.
+  // A request that arrives before it is up is reported, not silently dropped.
+  let speech: Speech | undefined;
+  const readySpeech = (): Speech => {
+    if (speech === undefined) throw new Error('host audio stack not ready');
+    return speech;
+  };
   // Smart Turn loads on the first turn check, not at boot: most hosts never
   // see dictation mode. A failed load is not remembered, so the next check
   // tries again and reports its own error.
@@ -2129,14 +2068,14 @@ async function startHost(
     store: hostStateStore,
     daemon: () => daemon,
     webBotAuth,
-    useWhisperModel: (model) => whisper?.useModel?.(model),
+    useWhisperModel: (model) => speech?.stt.current().useModel?.(model),
     applyEndpoints: (shared) => modelEndpoints.apply(shared.modelEndpoints, endpointKeys),
     acpRegistry,
     setDefaultModel,
     applySpecialThreadModel,
     applyManagerSettings,
     applyHarnessConfig,
-    applySpeechEngine: () => applySpeechEngine(),
+    applySpeechEngine: () => speech?.stt.repick(),
     logVoiceGaps,
   });
   // Once per host start, on the first settings snapshot (which carries the period).
@@ -2943,7 +2882,7 @@ async function startHost(
       }
       if (event.type === 'patch.tts.request') {
         // Read aloud on a phone: the host's own voice engine speaks the text.
-        void handleTtsRequest(event, ttsRouter, sender, logger, selfHostId);
+        void handleTtsRequest(event, readySpeech().tts.router, sender, logger, selfHostId);
         return;
       }
       if (event.type === 'patch.blob.request') {
@@ -3067,7 +3006,7 @@ async function startHost(
           });
           return;
         }
-        void handleVoiceNoteTranscribe(event, dictationTranscribers, engine, sender, logger);
+        void handleVoiceNoteTranscribe(event, speech?.stt.dictation(), engine, sender, logger);
         return;
       }
       if (event.type === 'patch.attachment.store_request') {
@@ -3860,7 +3799,7 @@ async function startHost(
         meetings,
         speechSetUp: () =>
           settings.voiceConfig.meeting !== 'local' ||
-          (whisper !== undefined && !(whisper instanceof UnconfiguredWhisperBackend)),
+          (speech !== undefined && !(speech.stt.current() instanceof UnconfiguredWhisperBackend)),
       });
     },
     onDisconnected: () => {
@@ -3898,6 +3837,7 @@ async function startHost(
     replyFromServer,
     sendToRemoteChat,
     emit,
+    replies: voiceReplies,
     audioServer: () => audioServer,
     voiceLedger,
     providerKeys,
@@ -5005,9 +4945,9 @@ async function startHost(
     voiceLedger,
     sdkBackend,
     runOnAccountWithCredit,
-    whisper: () => whisper,
-    dictationTranscribers: () => dictationTranscribers,
-    makeVad: () => makeVad(),
+    whisper: () => speech?.stt.current(),
+    dictationTranscribers: () => speech?.stt.dictation(),
+    makeVad: () => readySpeech().vad.makeVad(),
     daemon,
     emit,
     logger,
@@ -5460,598 +5400,57 @@ async function startHost(
   logger.info({ socket: config.socketPath }, 'patch-daemon control listening on UDS');
   linkLegacySocket(config.socketPath);
 
-  // 8. Voice infrastructure (group 13): audio WSS at :3003/audio/<sessionId>.
-  //    (The server-link dial happens earlier — right after the host graph is
-  //    wired — so surfaces connect promptly rather than waiting on this stack.)
-  const whisperLog = logger.child({ component: 'whisper' });
-  // spec/02 § Optional components: a machine that has the Whisper component
-  // (weights verified, runtime built) runs the `whisper` engine with it.
-  const whisperFromComponent = (engine: HostSpeechBackend = config.audio.whisperBackend): boolean =>
-    engine === 'local' &&
-    components.describe().find((c) => c.id === 'whisper')?.state === 'installed';
-  const buildWhisper = (): WhisperBackend => {
-    if (config.audio.whisperBackend === 'elevenlabs') {
-      return new ElevenLabsScribeBackend({
-        logger: whisperLog,
-        apiKey: () => providerKeys.get('elevenlabs'),
-      });
-    }
-    if (whisperFromComponent()) {
-      logger.info(
-        { component: 'whisper' },
-        'STT enabled: the Whisper component is installed on this machine',
-      );
-      const sidecarDir = process.env['WHISPER_SIDECAR_CWD'] ?? bundledSidecarDir('whisper');
-      return createWhisper({
-        backend: 'local',
-        logger: whisperLog,
-        localModelPath: join(config.patchHome, 'components', 'whisper'),
-        localSidecarCwd: sidecarDir,
-        localSidecarEnv: {
-          UV_PROJECT_ENVIRONMENT: components.runtimeDir('whisper'),
-          // Import the sidecar from THIS host version's source (see the Kokoro
-          // note below: an update prunes the folder the venv was built from).
-          PYTHONPATH: join(sidecarDir, 'src'),
-        },
-        uvPath: uvCandidates(config.patchHome).find((p) => existsSync(p)) ?? 'uv',
-      });
-    }
-    return createWhisper({
-      backend: config.audio.whisperBackend,
-      logger: whisperLog,
-      groqApiKey: () => providerKeys.get('groq'),
-      ...(config.audio.parakeetModelDir !== undefined
-        ? { parakeetModelDir: config.audio.parakeetModelDir }
-        : {}),
-      sherpaEntry: () => voiceLoc().sherpaEntry,
-      ...(config.audio.whisperLocalSidecarUrl !== undefined
-        ? { localSidecarUrl: config.audio.whisperLocalSidecarUrl }
-        : {}),
-      ...(config.audio.whisperModelPath !== undefined
-        ? { localModelPath: config.audio.whisperModelPath }
-        : {}),
-      // Spawn the faster-whisper sidecar from its package dir when local mode is
-      // self-hosted (no external URL). WHISPER_SIDECAR_CWD overrides for docker.
-      ...(config.audio.whisperBackend === 'local' &&
-      config.audio.whisperLocalSidecarUrl === undefined
-        ? {
-            localSidecarCwd:
-              process.env['WHISPER_SIDECAR_CWD'] ??
-              resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'whisper-sidecar'),
-          }
-        : {}),
-    });
-  };
-  const installWhisper = (next: WhisperBackend): void => {
-    whisper = next;
-    if (settings.meetingTranscriptionModel !== '')
-      next.useModel?.(settings.meetingTranscriptionModel);
-    dictationTranscribers = createDictationTranscribers({
-      logger: logger.child({ component: 'hosted-stt' }),
-      local: next,
-      deepgramApiKey: () => providerKeys.get('deepgram'),
-      elevenlabsApiKey: () => providerKeys.get('elevenlabs'),
-    });
-  };
-  installWhisper(buildWhisper());
-  lifecycle.own('whisper', 'engines', () => whisper?.close());
-  // The account's `speechToText` choice (spec/07 § Speech to text): what reads
-  // speech on a turn-based call. Each engine is this host's own or it is
-  // refused by name — never swapped for the one WHISPER_BACKEND started with.
-  // Backends this resolver created itself (each opens connections or a sidecar,
-  // so one per engine); the host's own `whisper` is reused when it is that engine.
-  const ownStt = new Map<string, WhisperBackend>();
-  lifecycle.own('speech-to-text backends', 'engines', () =>
-    Promise.all([...ownStt.values()].map((b) => b.close())),
-  );
-  const own = (engine: string, make: () => WhisperBackend): WhisperBackend => {
-    let b = ownStt.get(engine);
-    if (!b) {
-      b = make();
-      ownStt.set(engine, b);
-    }
-    return b;
-  };
-  const sttEngineResolver = createSpeechToTextResolver({
-    build: (engine) => {
-      // WHISPER_BACKEND=mock is the test host: its one canned reader stands in
-      // for whichever engine the account picked, so no engine needs a key or model.
-      if (config.audio.whisperBackend === 'mock' && whisper !== undefined) return whisper;
-      if (engine === 'groq') {
-        return whisper instanceof GroqWhisperBackend
-          ? whisper
-          : own('groq', () =>
-              createWhisper({
-                backend: 'groq',
-                logger: whisperLog,
-                groqApiKey: () => providerKeys.get('groq'),
-              }),
-            );
-      }
-      if (engine === 'elevenlabs') {
-        return whisper instanceof ElevenLabsScribeBackend
-          ? whisper
-          : own(
-              'elevenlabs',
-              () =>
-                new ElevenLabsScribeBackend({
-                  logger: whisperLog,
-                  apiKey: () => providerKeys.get('elevenlabs'),
-                }),
-            );
-      }
-      if (engine === 'parakeet') {
-        const dir = config.audio.parakeetModelDir;
-        if (dir === undefined) throw new Error('Parakeet is not installed on this host');
-        return whisper instanceof ParakeetWhisperBackend
-          ? whisper
-          : own('parakeet', () =>
-              createWhisper({ backend: 'parakeet', logger: whisperLog, parakeetModelDir: dir }),
-            );
-      }
-      // engine === 'whisper'
-      if (whisper instanceof LocalWhisperBackend) return whisper;
-      const modelDir = join(config.patchHome, 'components', 'whisper');
-      const sidecarDir = process.env['WHISPER_SIDECAR_CWD'] ?? bundledSidecarDir('whisper');
-      return own('whisper', () =>
-        createWhisper({
-          backend: 'local',
-          logger: whisperLog,
-          localModelPath: modelDir,
-          localSidecarCwd: sidecarDir,
-          localSidecarEnv: {
-            UV_PROJECT_ENVIRONMENT: components.runtimeDir('whisper'),
-            PYTHONPATH: join(sidecarDir, 'src'),
-          },
-          uvPath: uvCandidates(config.patchHome).find((p) => existsSync(p)) ?? 'uv',
-        }),
-      );
+  // 8. Voice infrastructure: the speech stack, then the audio WSS at
+  //    :3003/audio/<sessionId>. (The server-link dial happens earlier — right
+  //    after the host graph is wired — so surfaces connect promptly rather than
+  //    waiting on this stack.)
+  speech = await startSpeech({
+    config,
+    components,
+    providerKeys,
+    hostState: hostStateStore,
+    settings,
+    lifecycle,
+    logger,
+    voice: { isArtifact, installed: () => voiceComponentInstalled(voiceDir), loc: voiceLoc },
+    publishHost,
+    hosted: {
+      elevenlabs,
+      openai: openaiTts,
+      gemini: geminiTts,
+      deepgram: deepgramTts,
+      'deepinfra-kokoro': deepinfraTts('deepinfra-kokoro'),
+      'deepinfra-chatterbox': deepinfraTts('deepinfra-chatterbox'),
+      'deepinfra-orpheus': deepinfraTts('deepinfra-orpheus'),
+      'deepinfra-inworld': deepinfraTts('deepinfra-inworld'),
+      cartesia: cartesiaTts,
+      'google-neural2': googleTts('google-neural2'),
+      'google-chirp3': googleTts('google-chirp3'),
     },
   });
-  // The on-host model loads now: a broken install aborts the boot rather
-  // than failing the first word someone says.
-  // An installed host without the voice component boots anyway; Parakeet then
-  // names the missing component on first use rather than at boot.
-  if (
-    config.audio.whisperBackend === 'parakeet' &&
-    (!isArtifact || voiceComponentInstalled(voiceDir))
-  ) {
-    await (whisper as ParakeetWhisperBackend).warm();
-  }
-  // The streaming model for dictation on the `host` engine loads now too.
-  if (config.audio.parakeetStreamingModelDir !== undefined) {
-    liveRecognizer = new ParakeetLiveRecognizer({
-      logger: logger.child({ component: 'parakeet-live' }),
-      modelDir: config.audio.parakeetStreamingModelDir,
-      sherpaEntry: () => voiceLoc().sherpaEntry,
-    });
-    lifecycle.own('live recognizer', 'engines', () => liveRecognizer?.close());
-    if (!isArtifact || voiceComponentInstalled(voiceDir)) await liveRecognizer.warm();
-  }
-  // The account's one speech-to-text setting is what this host transcribes
-  // with. An engine this host cannot run (no key, no model yet) is not started
-  // and says so; every feature that needs it is refused by name (spec/07 §
-  // Readiness) rather than quietly run on another engine. Run again when a
-  // key is added or a component settles, so the engine starts once it can.
-  const repickWhisper = (): void => {
-    // A host whose own state says `mock` is a test fixture: no setting moves it.
-    if (hostStateStore.get().speechBackend === 'mock') return;
-    const named: HostSpeechBackend = HOST_SPEECH_BACKEND[settings.voiceConfig.speechToText];
-    let speech: HostSpeechBackend = named;
-    try {
-      if (!whisperFromComponent(named)) {
-        validateWhisperCredentials({ ...config.audio, whisperBackend: named });
-        // A hosted engine runs on the account's key, which arrives with the snapshot.
-        const keyId = named === 'groq' || named === 'elevenlabs' ? named : undefined;
-        if (keyId !== undefined && !providerKeys.has(keyId)) {
-          throw new Error(
-            `The account has no ${providerKeyInfo(keyId).label} key. Add it in Settings → Connected services.`,
-          );
-        }
-      }
-    } catch (err) {
-      logger.error(
-        { err: String(err), speechToText: settings.voiceConfig.speechToText },
-        'speech engine cannot run on this host',
-      );
-      speech = 'off';
-    }
-    if (speech === hostStateStore.get().speechBackend) return;
-    hostStateStore.update({ speechBackend: speech });
-    config.audio.whisperBackend = speech;
-    logger.info(
-      { speechToText: settings.voiceConfig.speechToText, speech },
-      'speech engine changed',
-    );
-    onSpeechBackendChanged();
-  };
-  onSpeechBackendChanged = (): void => {
-    const current = whisper;
-    if (current === undefined) return;
-    installWhisper(buildWhisper());
-    void current.close().catch(() => undefined);
-    if (config.audio.whisperBackend === 'parakeet') {
-      void (whisper as ParakeetWhisperBackend).warm().catch((err: unknown) => {
-        logger.error({ err: String(err) }, 'speech engine parakeet failed to load');
-      });
-    }
-  };
-  applySpeechEngine = repickWhisper;
-  onComponentsSettled = repickWhisper;
-  onSpeechKeysChanged = repickWhisper;
-  // spec/02 § Optional components: voice is a component the user installs on a
-  // host, and installing it is what turns it ON. A host that has installed
-  // Kokoro — weights verified AND its Python runtime built — can speak, whether
-  // or not anything set KOKORO_BACKEND, because the install IS the explicit
-  // choice the env var otherwise stands for. (An env var still wins: `mock` for
-  // tests, `off` to hold a host quiet.) This is what the docker image gets
-  // from baking the venv at build time; an artifact-installed host now gets it
-  // from having been asked for it.
-  // `installed` already requires the runtime stamp (components.ts settledState).
-  const kokoroKind = (): 'off' | 'real' | 'mock' =>
-    process.env['KOKORO_BACKEND'] === undefined &&
-    components.describe().find((c) => c.id === 'kokoro')?.state === 'installed'
-      ? 'real'
-      : config.audio.kokoroBackend;
-  if (kokoroKind() !== config.audio.kokoroBackend) {
-    logger.info(
-      { component: 'kokoro' },
-      'TTS enabled: the Kokoro component is installed on this host',
-    );
-  }
-  const buildKokoro = (kokoroBackend: 'off' | 'real' | 'mock'): TtsBackend =>
-    createKokoro({
-      backend: kokoroBackend,
-      logger: logger.child({ component: 'kokoro' }),
-      onFirstChunk: (ms) => {
-        const slowBefore = (kokoroFirstChunkMs ?? 0) > 5000;
-        kokoroFirstChunkMs = ms;
-        if (slowBefore !== ms > 5000) publishHost();
-      },
-      ...(config.audio.kokoroSidecarUrl !== undefined
-        ? { sidecarUrl: config.audio.kokoroSidecarUrl }
-        : {}),
-      ...(config.audio.kokoroModelPath !== undefined
-        ? { modelPath: config.audio.kokoroModelPath }
-        : {}),
-      // When no external KOKORO_SIDECAR_URL is set, the host spawns the
-      // `patch_kokoro_sidecar` itself; run `uv run` in the sidecar package dir
-      // so the module resolves. KOKORO_SIDECAR_CWD overrides for non-standard
-      // layouts (e.g. docker images that vendor the sidecar elsewhere).
-      //
-      // The `??` fallback below is deliberately never exercised: the boot test
-      // for this branch (KOKORO_BACKEND=real with no sidecar URL) always sets
-      // KOKORO_SIDECAR_CWD to a throwaway temp path, on purpose. Falling
-      // through to this default resolves to the REAL `packages/kokoro-sidecar`
-      // directory in this repo, and the kokoro prewarm that immediately
-      // follows would `uv run` a genuine subprocess there (real venv, real
-      // `patch_kokoro_sidecar` module) — the same class of "test accidentally
-      // does something real" risk this session already hit once for real (see
-      // the `~/.claude.json` CLAUDE_CONFIG_PATH comment in bootMain). The
-      // expression itself is a trivial two-segment `resolve()` path join with
-      // no branching of its own.
-      ...(kokoroBackend === 'real' && config.audio.kokoroSidecarUrl === undefined
-        ? {
-            /* v8 ignore next 3 */
-            sidecarCwd: process.env['KOKORO_SIDECAR_CWD'] ?? bundledSidecarDir('kokoro'),
-            // The venv the component install built for this host. `uv run
-            // --no-sync` uses it as-is; without it, `uv` would resolve a fresh
-            // environment inside the artifact — read-only on some installs, and
-            // several GB of wheels the host already has.
-            sidecarEnv: {
-              UV_PROJECT_ENVIRONMENT: components.runtimeDir('kokoro'),
-              // Import the sidecar from THIS host version's source. The venv's
-              // own install is an editable link to whichever version folder built
-              // it, and an update prunes that folder: on 2026-09-25 every spawn
-              // died with "No module named patch_kokoro_sidecar" after 0.1.1064
-              // was removed, while the venv still counted as provisioned.
-              /* v8 ignore next */
-              PYTHONPATH: join(
-                process.env['KOKORO_SIDECAR_CWD'] ?? bundledSidecarDir('kokoro'),
-                'src',
-              ),
-            },
-            // A host that had no `uv` got one during the install, in the patch
-            // home rather than on PATH — so name it rather than hoping.
-            uvPath: uvCandidates(config.patchHome).find((p) => existsSync(p)) ?? 'uv',
-          }
-        : {}),
-    });
-  // The engine follows the component, as Whisper does: installing or removing
-  // Kokoro takes effect at once, not at the next restart.
-  const kokoro = createFollowingKokoro({ wanted: kokoroKind, build: buildKokoro });
-  lifecycle.own('kokoro', 'engines', () => kokoro.close());
-  // Every engine behind the one interface; Settings → Voice's choice picks one.
-  const ttsBackends: Record<TtsBackendId, TtsBackend> = {
-    kokoro,
-    elevenlabs,
-    openai: openaiTts,
-    gemini: geminiTts,
-    deepgram: deepgramTts,
-    'deepinfra-kokoro': deepinfraTts('deepinfra-kokoro'),
-    'deepinfra-chatterbox': deepinfraTts('deepinfra-chatterbox'),
-    'deepinfra-orpheus': deepinfraTts('deepinfra-orpheus'),
-    'deepinfra-inworld': deepinfraTts('deepinfra-inworld'),
-    cartesia: cartesiaTts,
-    'google-neural2': googleTts('google-neural2'),
-    'google-chirp3': googleTts('google-chirp3'),
-  };
-  /**
-   * The voice an engine speaks in for the account: the one chosen in Settings,
-   * else the first its provider lists, which is its default (spec/07 § Speech
-   * engines for everything outside a call).
-   */
-  const accountVoice = (id: TtsBackendId): string | undefined => {
-    const chosen = settings[TTS_VOICE_SETTING[id]];
-    if (chosen !== undefined) return chosen;
-    const list = ttsVoices[id];
-    return list !== undefined && 'voices' in list ? defaultTtsVoice(list.voices)?.id : undefined;
-  };
-  // Every place that speaks goes through this one router.
-  const ttsRouter = createTtsRouter(ttsBackends, () => settings.ttsBackend, accountVoice);
-  /** Read each engine's voices from its provider; an engine with no key here has none to list. */
-  const refreshTtsVoices = (): void => {
-    for (const id of TtsBackendId.options) {
-      const provider = id === 'kokoro' ? undefined : TTS_BACKEND_PROVIDER[id];
-      if (provider !== undefined && !providerKeys.has(provider)) {
-        if (ttsVoices[id] !== undefined) {
-          delete ttsVoices[id];
-          publishHost();
-        }
-        continue;
-      }
-      void ttsBackends[id]
-        .listVoices()
-        .then((voices) => {
-          ttsVoices[id] = { voices };
-        })
-        .catch((err: Error) => {
-          ttsVoices[id] = { error: err.message };
-          logger.error(
-            { component: 'tts', engine: id, err: err.message },
-            'tts: voice list failed',
-          );
-        })
-        .finally(publishHost);
-    }
-  };
-  refreshTtsVoices();
-  // Pre-warm the Kokoro sidecar at boot (real backend only) so the model load
-  // (~327 MB weights + spaCy, several seconds) happens off the FIRST voice
-  // call's critical path. Fire-and-forget: never blocks host readiness, and a
-  // warm failure is non-fatal (the lazy spawn on first real synth still works).
-  /**
-   * Synthesise a throwaway phrase and discard it, so the model is resident and
-   * hot when a real reply needs speaking. Drains the iterator — the point is
-   * the work, not the audio.
-   */
-  const warmKokoro = async (): Promise<void> => {
-    const warm = await kokoro.synthesize('Ready.');
-    for await (const chunk of warm.iterator) {
-      void chunk; // drain + discard — we only want the model resident in the sidecar.
-    }
-  };
-  const prewarmKokoro = (): void => {
-    void (async () => {
-      try {
-        await warmKokoro();
-        logger.info({ component: 'kokoro' }, 'kokoro sidecar pre-warmed');
-      } catch (err) {
-        logger.warn(
-          { component: 'kokoro', err: (err as Error).message },
-          'kokoro pre-warm failed (non-fatal)',
-        );
-      }
-    })();
-  };
-  if (kokoro.kind === 'real') prewarmKokoro();
-  // KEEP it warm, don't just start it warm. The boot pre-warm alone left the
-  // first call after a quiet hour paying the whole model load again —
-  // measured at 19s to first audio, against a ~200ms budget — because the
-  // weights get paged out while the box does something else. By then the user
-  // has hung up, which reads as "the call doesn't speak". A short synthesis on
-  // a slow timer keeps the weights resident for the cost of a few hundred ms
-  // of CPU an interval.
-  const keepWarm = setInterval(() => {
-    if (kokoro.kind !== 'real') return;
-    void warmKokoro().catch((err: Error) => {
-      logger.warn({ component: 'kokoro', err: err.message }, 'kokoro keep-warm failed');
-    });
-  }, KOKORO_KEEP_WARM_MS);
-  keepWarm.unref();
-  lifecycle.own('kokoro keep-warm timer', 'work', () => clearInterval(keepWarm));
-  const settlePrevKokoro = onComponentsSettled;
-  onComponentsSettled = (): void => {
-    settlePrevKokoro();
-    const changed = kokoro.refresh();
-    if (changed === undefined) return;
-    logger.info({ component: 'kokoro', backend: changed }, 'kokoro backend follows its component');
-    if (changed === 'real') prewarmKokoro();
-  };
-  // VAD factory: with VAD_BACKEND=silero load the real onnxruntime session once
-  // (validated at boot above) and build a fresh per-session Vad reusing it; the
-  // mock backend stays the docker-compose/test default. NO silent fallback —
-  // a silero load failure throws and aborts boot.
-  // Installed host, no VAD_MODEL_PATH: the model and onnxruntime come from the
-  // voice component. Loaded at boot when it is installed, and again when an
-  // install settles; until then a session that needs VAD is refused by name
-  // (VoiceComponentMissingError → `voice_component_missing`), never run without.
-  let componentVad: (() => Vad) | undefined;
-  const loadComponentVad = async (): Promise<void> => {
-    const loc = voiceLoc();
-    componentVad = await createSileroVadFactory({
-      modelPath: loc.vadModel as string,
-      nativeDir: loc.nativeDir,
-    });
-  };
-  const useComponentVad =
-    config.audio.vadBackend === 'silero' && isArtifact && config.audio.vadModelPath === undefined;
-  if (useComponentVad && voiceComponentInstalled(voiceDir)) await loadComponentVad();
-  const settleRepickWhisper = onComponentsSettled;
-  onComponentsSettled = (): void => {
-    settleRepickWhisper();
-    if (!useComponentVad) return;
-    if (!voiceComponentInstalled(voiceDir)) {
-      componentVad = undefined;
-    } else if (componentVad === undefined) {
-      void loadComponentVad().catch((err: unknown) => {
-        logger.error({ err: String(err) }, 'voice component installed but VAD failed to load');
-      });
-    }
-  };
-  const makeVad: () => Vad =
-    config.audio.vadBackend !== 'silero'
-      ? (): Vad => new MockVad()
-      : useComponentVad
-        ? (): Vad => {
-            if (componentVad === undefined) throw new VoiceComponentMissingError();
-            return componentVad();
-          }
-        : config.audio.vadModelPath !== undefined
-          ? await createSileroVadFactory({
-              modelPath: config.audio.vadModelPath,
-              nativeDir: voiceLoc().nativeDir,
-            })
-          : (): Vad => new MockVad();
-
-  audioServer = await startAudioServer({
+  audioServer = await startAudioHost({
+    config,
+    logger,
+    settings,
+    speech,
+    daemon,
+    metaStore,
+    providerKeys,
+    voiceCatalog,
+    chatVoice,
+    speakerId,
+    recentVoices,
+    emit,
+    lifecycle,
     ...(testHooks?.geminiWsCtor ? { geminiWsCtor: testHooks.geminiWsCtor } : {}),
-    host: config.audio.host,
-    port: config.audio.port,
-    logger: logger.child({ component: 'audio' }),
-    internalToken: config.internalToken,
-    // Forwards to whichever engine is current, so installing the speech model
-    // reaches voice sessions too, without a restart.
-    whisper: new Proxy({} as WhisperBackend, {
-      get: (_t, key) => {
-        const cur = whisper as unknown as Record<PropertyKey, unknown>;
-        const v = cur[key];
-        return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(cur) : v;
-      },
-    }),
-    // Every place that speaks goes through this: the voice session (calls, house
-    // speakers, announcements) takes whichever engine Settings chose.
-    tts: ttsRouter,
-    makeVad,
-    maxConcurrentSessions: config.audio.maxConcurrentSessions,
-    // E1-d3: a voice session must bind to a chat that exists. Check live
-    // chat state first, then fall back to the on-disk meta store (a chat
-    // resumable from disk still exists, even if not currently hydrated).
-    // A special thread exists only on the host that runs it (spec/06 § Where
-    // special threads run): another host's leftover copy takes no session.
-    chatExists: (chatId: string): boolean =>
-      (settings.runsManager || !isReservedSpecialThread(chatId)) &&
-      (daemon.chatState.has(chatId) || metaStore.read(chatId) !== undefined),
-    // spec/14 ## Sidebar + spec/16 — a voice-device session opening or
-    // closing drives the "mid-session" pill across all surfaces.
-    // `device.session` is account-scoped (no chatId) so the server fans it out
-    // to every connected surface. Devices are known to the server, not to
-    // hosts, so the pill names the device by its id.
-    onDeviceSession: (deviceId, active) => {
-      emit({ type: 'device.session', deviceId, name: deviceId, active });
-    },
-    // spec/07 § A call can move between devices — account-scoped, so every
-    // surface learns a call is live on this chat and can offer to take it.
-    onCallSession: (info) => {
-      emit({ type: 'voice.call', ...info, surfaceKind: String(info.surfaceKind) });
-    },
-    submitUserTurn: async ({ chatId, message, source, onReplyText }) => {
-      // Tag the turn by its ingress. Physical voice devices get
-      // `[voice • device:<deviceId>]` so the
-      // agent knows which room it's hearing; app surfaces get
-      // `[voice • <surfaceKind>]`. The same audio WSS streams the reply's TTS
-      // back to the originating session, which IS the originating device.
-      const voicePrefix = voiceTag(source, false);
-      // Unique per turn: the reply bridge recognises this turn's own message by it.
-      const localId = voiceLocalId(source);
-      // Register BEFORE the input is sent, so the bridge sees this turn's very
-      // first message and every delta after it. Armed by that message only: the chat
-      // may be running some other turn right now, with this one queued behind it.
-      const replyPromise = voiceReplies.awaitReply(chatId, onReplyText, localId);
-      // The promise is awaited only after `sendInput` returns. A newer turn can supersede
-      // (reject) it before then, with nothing attached yet: Node would treat that as an
-      // unhandled rejection and exit the whole daemon. Mark it observed here; the real
-      // handling is still the `await replyPromise` below, which sees the same rejection.
-      replyPromise.catch(() => {});
-      // `sendInput` awaits the whole turn (and any turns that queue behind it),
-      // so by the time it returns the bridge has normally already settled. If
-      // it THROWS, the turn never ran — fail the waiter loudly instead of
-      // leaving the session waiting on a promise nothing will ever resolve.
-      try {
-        await daemon.pump.sendInput({ chatId, message, localId, voicePrefix, fromUser: true });
-      } catch (err) {
-        voiceReplies.abandon(chatId, err as Error);
-        throw err;
-      }
-      return (await replyPromise).text;
-    },
-    // spec/07 ## Permission prompts during voice — a spoken yes/no mid-call
-    // resolves the focused chat's outstanding permission via the STT path.
-    getPendingPermission: (chatId: string) => daemon.permissions.pendingFor(chatId),
-    resolvePermission: (requestId: string, approve: boolean) =>
-      daemon.permissions.respond({ requestId, decision: approve ? 'approve' : 'deny' }),
-    // The voice for whichever engine is chosen, read per utterance so a settings
-    // change takes effect on the next one without restarting an open session.
-    getTtsVoice: () => accountVoice(settings.ttsBackend),
-    // spec/07 § Voice — live read, same pattern as getKokoroVoice above.
-    getVoiceConfig: () => settings.voiceConfig,
-    resolveSpeechToText: sttEngineResolver,
-    getCallMode: () => settings.callMode,
     voiceFacts: voiceHostFacts,
-    getTtsBackend: () => settings.ttsBackend,
-    ttsFor: (id) => ttsBackends[id],
     loadTurnDetector,
-    getVoiceAgent: () => settings.voiceAgent,
-    getVoiceTones: () => settings.voiceTones,
-    getVoiceCatalog: (provider) => voiceCatalog.entry(provider),
-    getDeviceDictation: () => settings.deviceDictation,
-    geminiApiKey: () => providerKeys.get('gemini'),
-    groqApiKey: () => providerKeys.get('groq'),
-    anthropicApiKey: () => providerKeys.get('anthropic'),
-    anthropicWorkspaceId: () => providerKeys.anthropicWorkspace(),
     // The Local voice agent's Claude subscription models: Claude Code on the account gate, as chats run.
-    claudeSubscription: {
-      backend: rawSdkBackend,
-      runOnAccountWithCredit,
-      cwd: config.patchHome,
-    },
-    deepgramApiKey: () => providerKeys.get('deepgram'),
-    elevenlabsApiKey: () => providerKeys.get('elevenlabs'),
-    ...(liveRecognizer ? { liveRecognizer } : {}),
-    openaiApiKey: () => providerKeys.get('openai'),
-    elevenLabsApiKey: () => providerKeys.get('elevenlabs'),
-    elevenLabsAgents: new ElevenLabsAgentRegistry(
-      join(config.patchHome, 'elevenlabs-agents.json'),
-      logger,
-    ),
-    // spec/07 § The voice agent and the chat's agent — the voice agent's tools the host
-    // answers and the chat's start context, the same for every provider.
-    voiceAgentLink: chatVoice.link,
-    getVoiceInstructions: () => settings.voiceInstructions,
-    getVideoSharpness: () => settings.videoSharpness,
-    getCallCostLimits: () => settings.callCostLimits,
+    claudeSubscription: { backend: rawSdkBackend, runOnAccountWithCredit, cwd: config.patchHome },
     managerVoice,
     voiceToolbox,
-    // spec/16 § Who is speaking — a device is heard by whoever is in the room.
-    deviceVoice: () => ({
-      profiles: () => settings.voiceProfiles,
-      guestPrompt: () => settings.voiceGuestPrompt,
-      threshold: () => settings.voiceMatchThreshold,
-      ...(speakerId.available()
-        ? { embed: (pcm: Int16Array) => speakerId.embed(pcm), warm: () => speakerId.warm() }
-        : {}),
-      recent: recentVoices,
-    }),
-    people: () => ({ profiles: settings.voiceProfiles, guestPrompt: settings.voiceGuestPrompt }),
-    makeTimeline: (init) => chatVoice.makeTimeline(init),
-    onCallStarted: (init) => chatVoice.callStarted(init),
-    onProviderSessionSwitched: (info) => chatVoice.providerSessionSwitched(info),
-    onCallEnded: (info) => chatVoice.callEnded(info),
     providerLimits,
-    onCallRefused: (info) => chatVoice.callRefused(info),
-    onCallSwitched: (chatId) => daemon.voice.recordCallNote(chatId, CALL_SWITCHED_LINE),
   });
-  lifecycle.own('audio server', 'edges', () => audioServer?.close());
 
   if (config.sdkBackend === 'real') void codexAccounts.start();
 

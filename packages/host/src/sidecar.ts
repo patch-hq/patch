@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { bundledSidecarDir } from './installPaths.js';
 
 /**
  * Run a command to completion, capturing its output. Backs the on-demand
@@ -40,4 +42,32 @@ export function uvCandidates(patchHome: string): string[] {
     '/opt/homebrew/bin/uv',
     '/usr/bin/uv',
   ];
+}
+
+/**
+ * How the host spawns a voice component's sidecar: the sidecar's source dir
+ * (`<ID>_SIDECAR_CWD` overrides it, for docker images and tests), the venv the
+ * component install built, this host version's own source on PYTHONPATH (an
+ * update prunes the folder the venv's editable install points at), and the
+ * `uv` to run it with (an install may have put it outside PATH).
+ */
+export function sidecarSpawn(
+  componentId: 'whisper' | 'kokoro',
+  patchHome: string,
+  components: { runtimeDir(id: string): string },
+): {
+  cwd: string;
+  env: { UV_PROJECT_ENVIRONMENT: string; PYTHONPATH: string };
+  uvPath: string;
+} {
+  const cwd =
+    process.env[`${componentId.toUpperCase()}_SIDECAR_CWD`] ?? bundledSidecarDir(componentId);
+  return {
+    cwd,
+    env: {
+      UV_PROJECT_ENVIRONMENT: components.runtimeDir(componentId),
+      PYTHONPATH: join(cwd, 'src'),
+    },
+    uvPath: uvCandidates(patchHome).find((p) => existsSync(p)) ?? 'uv',
+  };
 }
