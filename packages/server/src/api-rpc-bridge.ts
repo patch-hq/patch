@@ -44,6 +44,8 @@ export function isRelayablePath(path: string): boolean {
   if (!path.startsWith('/api/') || path.includes('..') || path.includes('//')) return false;
   const bare = path.split('?')[0]!;
   if (bare === '/api/auth/me') return true;
+  // `patch hosts add` from a host machine: the same join code the app's Add host mints.
+  if (bare === '/api/auth/daemon/join/start') return true;
   // A chat on another machine is archived, hidden, moved, renamed or pinned
   // through the server, which forwards to its owner: the chat ops a host's CLI
   // relays (stop/send have their own host-to-host path). The account-wide chat
