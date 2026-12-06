@@ -37,8 +37,7 @@ import { createSharedSettingsApplier } from './sharedSettingsTable.js';
 import { ProviderKeyStore } from './providerKeys.js';
 import { TTS_VOICE_SETTING, TtsBackendId } from '@patch/wire';
 
-// Applying the account's settings snapshot, and answering what the server asks this host to
-// adopt: the host-side half of shared settings (sharedSettingsTable.ts holds the table).
+// Applying the account's settings snapshot and answering server adoption asks (the table is sharedSettingsTable.ts).
 
 export interface SnapshotHostDeps {
   hostId: string;
@@ -74,11 +73,7 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
   let cleanupRan = false;
   let voiceGapsLogged = false;
 
-  /**
-   * Apply one `settings.snapshot`. Each part is applied on its own: a part that
-   * cannot be applied is named in the returned error, and the rest still take
-   * effect, so one refused key does not leave every other setting stale.
-   */
+  /** Apply one `settings.snapshot`: each part on its own, failures named in the returned error. */
   const warmModelCatalog = (when: string): void => {
     void modelCatalog.get().catch((err: unknown) => {
       logger.warn(
@@ -87,22 +82,14 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
       );
     });
   };
-  /**
-   * Where each provider's shared accounts go on this host, keyed like the shared
-   * settings' lists (`accountsKey`). Adding a provider with accounts is one entry.
-   */
+  // Where each provider's shared accounts go, keyed like the shared settings' lists (`accountsKey`).
   const sharedAccountStores: {
     [K in ProviderAccountsKey]: (accounts: SharedSecrets[K]) => void | Promise<void>;
   } = {
     claude: (accounts) => claudeAccounts.applyShared(accounts),
     codex: (accounts) => codexAccounts.applyShared(accounts),
   };
-  /**
-   * spec/10 § Provider settings: write what the user chose for each provider's
-   * own settings into its own files on this host, and each installed ACP
-   * agent's into the file it declares. Nothing chosen, nothing written. Throws
-   * naming every file that could not be written, after writing the rest.
-   */
+  /** Write each provider's chosen settings into its own files; throws naming every file that failed, after writing the rest. */
   const applyProviderOwnSettings = (shared: SharedSettings): void => {
     const failed: string[] = [];
     const apply = (
@@ -224,23 +211,16 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
       await part('startup cleanup', () => runStartupCleanup(snapshot.settings.cleanupPeriodDays));
     }
     claudeAccounts.noteHeldElsewhere(snapshot.claudeHeldElsewhere);
-    // Each provider with accounts takes its own list, through its entry in
-    // `sharedAccountStores`; the loop names no provider.
     const applyAccounts = <K extends ProviderAccountsKey>(key: K): void | Promise<void> =>
       sharedAccountStores[key](snapshot.secrets[key]);
     for (const provider of ACCOUNT_PROVIDERS) {
       await part(`${provider.label} accounts`, () => applyAccounts(provider.accountsKey));
     }
-    // After the accounts: a provider's own files include each account's. A file
-    // that cannot be written is reported back in `settings.applied`.
     await part('provider settings', () => applyProviderOwnSettings(snapshot.settings));
     d.send(claudeAccounts.buildReport());
     d.publish();
     if (d.noteSnapshotApplied()) {
-      // The accounts are known now: a park the restart carried over is released
-      // where it may run, and its reset re-armed where it is still ahead
-      // (spec/10 § Limits). Nothing else would wake it: no timer survived the
-      // restart, and a usage reading may never come.
+      // The accounts are known: release parks the restart carried over and re-arm resets still ahead.
       d.daemon().parks.releaseRestored();
       // The first account and key sync is in: only now is a missing credential
       // or an unreadable catalogue a real fault rather than a host still starting.
@@ -261,11 +241,7 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     return errors.length ? errors.join('; ') : undefined;
   };
 
-  /**
-   * Send a value this host holds up to the server (spec/01 § Settings —
-   * values that start on a host). `import` is everything held before settings
-   * were shared, asked once per host.
-   */
+  /** Send a value this host holds up to the server; `import` is everything held before settings were shared. */
   const answerAdopt = async (
     request: SettingsAdoptRequestEvent,
   ): Promise<SettingsAdoptResponseEvent> => {

@@ -65,13 +65,7 @@ export interface BootInfra {
   dispose: () => void;
 }
 
-/**
- * Everything that must hold before the host touches shared state. The port is
- * the single-instance lock: a second host (launchd respawning while a survivor
- * still runs) dies here with EADDRINUSE, not after it has hydrated chats,
- * dialled the server and unlinked the live control socket, which would
- * interrupt the running turns on every failed respawn.
- */
+/** Single-instance lock first: a second host dies here with EADDRINUSE before touching shared state. */
 export async function startBootInfra(
   config: HostConfig,
   opts: { logStream?: MainTestHooks['logStream'] },
@@ -213,17 +207,11 @@ export interface HostIdentity {
   localKey: string;
 }
 
-/**
- * Reads this host's `daemon.key`, running the QR pairing flow
- * (spec/10-auth.md "Host registration") when there is none, and mints the
- * local control key (spec/02 § Control IPC).
- */
+/** Read `daemon.key`, running the QR pairing flow when there is none, and mint the local control key. */
 export async function pairHost(config: HostConfig, logger: Logger): Promise<HostIdentity> {
   let daemonKey = readDaemonKey(config.patchHome);
   if (daemonKey === undefined) {
     logger.warn('patch-daemon: no daemon.key found — starting QR registration');
-    // `patch host start --pair <code>` (or PATCH_PAIR_NONCE) carries a nonce
-    // pre-issued by the linked web Settings "add-daemon QR".
     const prePairedNonce = process.env['PATCH_PAIR_NONCE'];
     const reg = await registerHost({
       serverUrl: config.serverUrl,
@@ -239,8 +227,6 @@ export async function pairHost(config: HostConfig, logger: Logger): Promise<Host
   const localKey = mintLocalKey(config.patchHome);
   logger.info({ path: localKeyPath(config.patchHome) }, 'patch-daemon: local control key minted');
 
-  // The key is an EdDSA-JWT whose `sub` is the account public key. Only the
-  // claims are read here; the device JWT itself is signature-verified against it.
   const seg = daemonKey.split('.')[1];
   if (seg === undefined) throw new Error('daemon.key: malformed JWT (no payload segment)');
   const payload = JSON.parse(Buffer.from(seg, 'base64url').toString('utf8')) as {

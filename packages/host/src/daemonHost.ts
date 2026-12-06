@@ -78,14 +78,9 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     pullQueued: (chatId) => d.queuePull.pull(chatId),
     hostId: hostId,
     hostName: () => settings.hostName,
-    // spec/04 § Spawn — a spawn naming no model takes THIS host's last-used
-    // model, and every spawn that names one sets it.
     defaultModel: () => settings.defaultModel,
     agentDefaultModel: () => settings.agentDefaultModel,
-    // spec/04 § Model — a mid-chat model change is checked against the model
-    // list THIS host actually offers, so an id it cannot run is refused
-    // naming it rather than handed to the backend to fail obscurely later. The
-    // catalogue is cached (6h TTL), so this is a memory read in the normal case.
+    // A mid-chat model change is checked against the model list this host offers.
     knownModelIds: async () => {
       const results = await Promise.allSettled([
         modelCatalog.get().then((r) => r.models),
@@ -100,23 +95,14 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
         );
       return new Set(models.map((m) => m.id));
     },
-    // This host's DEFAULT permission mode, as last set from a surface
-    // (`host.settings`). Persisted, so the setting is not silently undone by a
-    // restart.
     ...(hostState.get().permissionModeDefault !== undefined
       ? { permissionModeDefault: hostState.get().permissionModeDefault }
       : {}),
     metaStore,
     sdkBackend: routedBackend,
     sdkBackendKind: config.sdkBackend,
-    // Whether a chat's provider session can still be resumed, asked of the
-    // chat's own provider. Claude's probe looks at the SAME root the SDK backend
-    // writes to (real: ~/.claude/projects; mock: an isolated per-home dir).
-    // Where Claude Code keeps sessions shared across chats: the SAME root the
-    // SDK backend writes to (real: ~/.claude/projects; mock: per-home dir).
+    // Whether a chat's provider session can still be resumed, asked of its provider.
     sessionStoreRoot: config.claudeProjectsRoot,
-    // The user's own MCP servers for a folder, from Claude Code's config,
-    // shared into every chat's turns whatever its provider.
     discoverMcpServers: (folder) => {
       for (const u of unsupportedClaudeMcpEntries(folder)) {
         logger.warn({ server: u.name, reason: u.reason }, 'Claude MCP entry not loaded by Patch');
@@ -130,8 +116,6 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
         codex: codexSessions,
         acp: agentHeldSession,
       };
-      // A chat on the retired local-model loop keeps the session it had, so
-      // host cleanup never takes it for lost; it cannot run another turn.
       const retiredLocal: SessionProbe = {
         hasSession: ({ sessionId }) =>
           existsSync(join(retiredLocalHistoryDir(config.patchHome), `${sessionId}.jsonl`)),
@@ -144,26 +128,15 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
           ).hasSession(o),
       };
     })(),
-    // OAuth gate (spec/10-auth.md): the gate protects the real SDK path only;
-    // under SDK_BACKEND=mock it is a no-op so local-dev / the test stack can
-    // exercise agent behaviour without a real `claude login`.
-    // Routed through the account that has credit, so a spent account is not
-    // something every chat has to discover by failing on it.
+    // OAuth gate: a no-op under SDK_BACKEND=mock; routed through the account with credit.
     accountService,
     generateTitle: aiJobs.generateTitle,
     evaluateGoal: aiJobs.evaluateGoal,
     draftGoal: aiJobs.draftGoal,
     summarizeToolRun: aiJobs.summarizeToolRun,
     summarizeBranchSendBack: aiJobs.summarizeBranchSendBack,
-    // spec/06 § Session rotation — the handoff digest a scheduled rotation
-    // asks the outgoing special-thread session to write for itself before
-    // it's retired.
-    // spec/06 § Finished chats — a finished chat on another host is read
-    // through the same relay `patch_peek` uses.
     peekRemoteChat: d.peekFromServer,
     emit: d.emit,
-    // A side branch's entries go to the server's record only: never through the
-    // observers above (spec/04 § Parallel branches).
     recordOnly: d.send,
     logger,
     mcpServer: {
@@ -172,22 +145,11 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
       env: {
         PATCH_HOST_SOCKET: config.socketPath,
         PATCH_DAEMON_SOCKET: config.socketPath,
-        // The child presents this as a Bearer on every socket call (spec/02
-        // § MCP server). It is handed over in the environment the host sets,
-        // which is also how the host knows the child is one it started —
-        // identity is plumbing, not the key.
         PATCH_DAEMON_LOCAL_KEY: localKey,
-        // The child outlives a host restart (which rotates the key), so it
-        // re-reads the current key from here on every call.
         PATCH_DAEMON_LOCAL_KEY_FILE: localKeyPath(config.patchHome),
-        // PATCH_CHAT_ID is injected per-query in chatRunner.runQuery —
-        // the MCP child needs the *current* chatId, not a static one.
-        // See group 10 BLOCKER A.2.
       },
     },
     preprocessInput: (req) => {
-      // Meeting mode: the panel and any transcript the model has not seen ride in
-      // front of the user's turn as a note, its own entry in the record.
       const meetingBlock = d.meetings()?.contextFor(req.chatId);
       if (meetingBlock !== undefined) {
         return meetingBlock + (req.voicePrefix ? `${req.voicePrefix}${req.message}` : req.message);
@@ -200,13 +162,8 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
       d.voiceReplies.turnStarted(chatId, localId);
       d.chatVoice.handoffStarted({ chatId, handoffId: localId });
     },
-    // patch/todo.md § Features to add — "todo list": mirror each chat's native
-    // TodoWrite list onto chat state and, when a turn settles with items still
-    // pending, fire the next one back as a fresh `[todo]` turn so the agent works
-    // its list one focused item at a time instead of getting distracted.
+    // Mirror each chat's TodoWrite list onto chat state; pending items fire as a fresh `[todo]` turn.
     autoAdvanceTodos: true,
-    // spec/20-hooks.md § On the agent's response — check `agent_response`
-    // hooks after every turn settles.
     checkAgentResponseHooks: true,
     // spec/06 § Bounded context — persisted global preference.
     managerContextWindow: settings.managerContextWindow,
@@ -225,8 +182,6 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
       alwaysAllowed: () => hostState.get().computerUseAlwaysAllowed === true,
       setAlwaysAllowed: () => hostState.update({ computerUseAlwaysAllowed: true }),
     },
-    // spec/02 § Browser — In the Patch app: when the app is installed on this
-    // host, the agent's browser lives in it.
     appBrowser: appBrowserLink({
       home: homedir(),
       logger: logger.child({ component: 'app-browser' }),

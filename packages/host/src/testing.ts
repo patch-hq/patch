@@ -5,16 +5,7 @@ import type { SecretsStore } from './secrets.js';
 import type { SdkBackend } from './sdkBackend.js';
 import type { ClaudeTokenValidator } from './registration.js';
 
-/**
- * Test-only boot hook (mirrors the `enableTestHooks` convention in
- * serverLink.ts). Never populated by the real CLI entry at the bottom of this
- * file — `main()` is called there with no arguments, so `testHooks` is always
- * `undefined` in production and every line below that reads it is a no-op.
- * Exists solely so an in-process integration test can (a) obtain the real
- * `shutdown()` closure to tear the host down cleanly instead of going
- * through the `process.exit`-calling control-IPC path, and (b) obtain the
- * live `daemon`/`folderRegistry`/`secretsStore` graph to assert against.
- */
+/** Test-only boot hook; `main()` is called with none in production, so every read of it is a no-op. */
 export interface MainTestHooks {
   onReady?: (handle: {
     shutdown: () => Promise<void>;
@@ -23,25 +14,12 @@ export interface MainTestHooks {
     secretsStore: SecretsStore;
     /** The control-IPC Fastify app — lets a test `app.inject(...)` directly. */
     app: FastifyInstance;
-    /**
-     * The SDK backend this host is running against — under `SDK_BACKEND=mock`
-     * (every test boot) this is a `MockSdkBackend`, letting a test `enqueue()`
-     * a scripted envelope (e.g. a `rateLimit` report) ahead of a chat turn.
-     */
+    /** The SDK backend in use (a `MockSdkBackend` under SDK_BACKEND=mock). */
     sdkBackend: SdkBackend;
   }) => void;
-  /**
-   * Replaces the Anthropic call that checks a submitted token (spec/10 §
-   * Validating a pasted token). Present ONLY so a test can drive both outcomes
-   * without a network — a test must never reach the real API with a real
-   * credential. Undefined in production, where the real check runs.
-   */
+  /** Replaces the call that checks a submitted token, so tests never reach the real API. */
   validateClaudeToken?: ClaudeTokenValidator;
-  /**
-   * Replaces running Claude Code's installer on a host that has none (spec/02 §
-   * Agent backends). Present ONLY so a test that boots a real backend never
-   * downloads and installs Claude Code onto the machine running the tests.
-   */
+  /** Replaces running Claude Code's installer, so tests never install it. */
   installClaudeCode?: (home: string) => Promise<import('./claudeInstall.js').ClaudeInstallResult>;
   /** Shortens the wait between automatic Claude Code install retries. */
   claudeRetryDelaysMs?: number[];
