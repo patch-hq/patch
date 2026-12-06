@@ -598,7 +598,9 @@ export function replyStartSeq(list: readonly ReplyEntry[] | undefined, running: 
     const e = list[i]!;
     if (e.kind === 'message' && e.role === 'user') return e.seq;
   }
-  return 0;
+  // No turn being answered is on the timeline, so the reply in flight is not
+  // one this call can attribute to anyone: skip it like an idle chat would.
+  return list[list.length - 1]!.seq;
 }
 
 /**
