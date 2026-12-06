@@ -32,23 +32,24 @@ export function AttachmentChips({ att }: { att: ComposerAttachments }): JSX.Elem
               ) : (
                 <FileText size={18} aria-hidden />
               )}
-              <span className="att-name">{a.name}</span>
-              {a.status === 'failed' ? (
-                <>
+              <span className="att-text">
+                <span className="att-name">{a.name}</span>
+                {a.status === 'failed' ? (
                   <span className="att-status" data-testid="composer-attachment-not-uploaded">
                     Not uploaded
                   </span>
-                  <button
-                    type="button"
-                    className="att-retry"
-                    data-testid="composer-attachment-retry"
-                    aria-label={`retry ${a.name}`}
-                    title="Retry"
-                    onClick={() => att.retry(a.key)}
-                  >
-                    Retry
-                  </button>
-                </>
+                ) : null}
+              </span>
+              {a.status === 'failed' ? (
+                <button
+                  type="button"
+                  className="att-retry"
+                  data-testid="composer-attachment-retry"
+                  aria-label={`retry ${a.name}`}
+                  onClick={() => att.retry(a.key)}
+                >
+                  Retry
+                </button>
               ) : null}
               {a.kind === 'image' && a.file ? (
                 <button

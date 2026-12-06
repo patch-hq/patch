@@ -284,13 +284,7 @@ export function Composer({
           {att.blocked ? 'Can’t attach right now' : 'Drop to attach'}
         </div>
       ) : null}
-      {skills.menu ? (
-        <SkillMenu
-          menu={skills.menu}
-          providerLabel={skills.providerLabel}
-          skillData={skills.skillData}
-        />
-      ) : null}
+      {skills.menu ? <SkillMenu menu={skills.menu} providerLabel={skills.providerLabel} /> : null}
       {jobs.menu ? <JobMenu menu={jobs.menu} /> : null}
       <AttachmentChips att={att} />
       <DictationStatus dictation={dictation} />

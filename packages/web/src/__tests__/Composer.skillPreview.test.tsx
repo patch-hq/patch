@@ -1,6 +1,7 @@
-// spec/14 § Skill autocomplete — the highlighted row's preview panel: full
-// description, the rest of the frontmatter, an Edit link, and the "no filler
-// text" rules for a skill with no description or no frontmatter at all.
+// spec/14 § Skill autocomplete — the `/` list's description line, and the skill
+// preview a chip's hover opens: full description, the rest of the frontmatter,
+// an Edit link, and the "no filler text" rules for a skill with no description
+// or no frontmatter at all.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render as rtlRender, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
@@ -41,7 +42,7 @@ function seedChat(folder = '/proj'): void {
   ]);
 }
 
-describe('Composer — skill preview panel', () => {
+describe('Composer — skill list and chip preview', () => {
   beforeEach(() => {
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
@@ -61,6 +62,14 @@ describe('Composer — skill preview panel', () => {
     render(<Composer chatId="c1" hostId="d1" folder={folder} onSend={() => {}} />);
   }
 
+  /** Types `see /<name> ` so the skill becomes a chip, then hovers it to open the preview. */
+  async function hoverChip(name: string): Promise<HTMLElement> {
+    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: `see /${name} ` } });
+    fireEvent.mouseEnter(await screen.findByTestId('composer-chip'));
+    return screen.findByTestId('composer-skill-preview');
+  }
+
   it('shows a second, muted description line on a skill row, not just a built-in', async () => {
     vi.spyOn(api, 'skills').mockResolvedValue({
       skills: ['plant'],
@@ -75,39 +84,6 @@ describe('Composer — skill preview panel', () => {
     const option = await screen.findByTestId('composer-skill-option-plant');
     const desc = option.querySelector('.composer-skill-desc');
     expect(desc?.textContent).toBe('Sow what is in season.');
-  });
-
-  it('the preview panel follows the highlighted row on ↑/↓', async () => {
-    vi.spyOn(api, 'skills').mockResolvedValue({
-      skills: ['plant', 'plan-travel'],
-      paths: {
-        plant: '/proj/.claude/skills/plant/SKILL.md',
-        'plan-travel': '/proj/.claude/skills/plan-travel/SKILL.md',
-      },
-      descriptions: { plant: 'Sow what is in season.', 'plan-travel': 'Plan a trip.' },
-      frontmatter: {
-        plant: { description: 'Sow what is in season.' },
-        'plan-travel': { description: 'Plan a trip.' },
-      },
-    });
-    renderComposer();
-    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-    // `/pla` matches both skills and no built-in, so the built-ins-lead rule
-    // (spec/14 § Skill autocomplete) doesn't put `/clear` in front of them.
-    fireEvent.change(input, { target: { value: '/pla' } });
-    await screen.findByTestId('composer-skill-option-plant');
-
-    // plant sorts first, so it's highlighted by default.
-    await waitFor(() => {
-      expect(screen.getByTestId('composer-skill-preview-desc').textContent).toBe(
-        'Sow what is in season.',
-      );
-    });
-
-    fireEvent.keyDown(input, { key: 'ArrowDown' });
-    await waitFor(() => {
-      expect(screen.getByTestId('composer-skill-preview-desc').textContent).toBe('Plan a trip.');
-    });
   });
 
   it('scrolls the highlighted row into view on ↑/↓', async () => {
@@ -132,7 +108,7 @@ describe('Composer — skill preview panel', () => {
     expect(spy).toHaveBeenLastCalledWith({ block: 'nearest' });
   });
 
-  it('shows the rest of the frontmatter beyond the description', async () => {
+  it('the chip preview shows the rest of the frontmatter beyond the description', async () => {
     vi.spyOn(api, 'skills').mockResolvedValue({
       skills: ['sync'],
       paths: { sync: '/proj/.claude/skills/sync/SKILL.md' },
@@ -142,19 +118,16 @@ describe('Composer — skill preview panel', () => {
       },
     });
     renderComposer();
-    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '/sync' } });
-    await screen.findByTestId('composer-skill-option-sync');
+    await hoverChip('sync');
 
     const fields = await screen.findByTestId('composer-skill-preview-fields');
-    // `name` is excluded (shown as the row's own name already); `description`
-    // is excluded too (shown as its own line above).
+    // `name` and `description` are shown on their own lines, so not repeated here.
     expect(fields.textContent).toContain('user-invocable');
     expect(fields.textContent).toContain('true');
     expect(fields.textContent).not.toContain('sync');
   });
 
-  it('a skill with no description shows just its name in the row and the panel — no filler text', async () => {
+  it('a skill with no description shows just its name in the row and the preview — no filler text', async () => {
     vi.spyOn(api, 'skills').mockResolvedValue({
       skills: ['bare'],
       paths: { bare: '/proj/.claude/skills/bare/SKILL.md' },
@@ -163,26 +136,23 @@ describe('Composer — skill preview panel', () => {
     renderComposer();
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: '/bare' } });
-
     const option = await screen.findByTestId('composer-skill-option-bare');
     expect(option.querySelector('.composer-skill-desc')).toBeNull();
+    expect(screen.queryByTestId('composer-skill-preview')).toBeNull();
 
-    const panel = await screen.findByTestId('composer-skill-preview');
+    const panel = await hoverChip('bare');
     expect(screen.queryByTestId('composer-skill-preview-desc')).toBeNull();
     expect(panel.textContent).toContain('bare');
     expect(panel.textContent).toContain('user-invocable');
   });
 
-  it('a skill with no frontmatter at all shows no preview panel beyond its name and Edit link', async () => {
+  it('a skill with no frontmatter at all shows nothing in its chip preview beyond its name and Edit link', async () => {
     vi.spyOn(api, 'skills').mockResolvedValue({
       skills: ['plain'],
       paths: { plain: '/proj/.claude/skills/plain/SKILL.md' },
     });
     renderComposer();
-    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '/plain' } });
-
-    const panel = await screen.findByTestId('composer-skill-preview');
+    const panel = await hoverChip('plain');
     expect(screen.queryByTestId('composer-skill-preview-desc')).toBeNull();
     expect(screen.queryByTestId('composer-skill-preview-fields')).toBeNull();
     expect(panel.textContent).toContain('plain');
@@ -194,9 +164,9 @@ describe('Composer — skill preview panel', () => {
     renderComposer();
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: '/cl' } });
-
     await screen.findByTestId('composer-skill-option-clear');
-    const panel = await screen.findByTestId('composer-skill-preview');
+
+    const panel = await hoverChip('clear');
     expect(panel.textContent).toContain('clear');
     expect(screen.queryByTestId('composer-skill-preview-edit')).toBeNull();
     expect(screen.queryByTestId('composer-skill-preview-fields')).toBeNull();
@@ -207,11 +177,8 @@ describe('Composer — skill preview panel', () => {
     renderComposer();
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: '/go' } });
-
-    await screen.findByTestId('composer-skill-option-goal');
-    const panel = await screen.findByTestId('composer-skill-preview');
-    expect(panel.textContent).toContain('goal');
-    expect(screen.queryByTestId('composer-skill-preview-edit')).toBeNull();
+    const option = await screen.findByTestId('composer-skill-option-goal');
+    expect(option.querySelector('.composer-skill-desc')?.textContent).toBeTruthy();
   });
 
   it('the Edit link opens the skill file through the chat on its folder', async () => {
@@ -221,8 +188,7 @@ describe('Composer — skill preview panel', () => {
       descriptions: { plant: 'Sow what is in season.' },
     });
     renderComposer();
-    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '/plant' } });
+    await hoverChip('plant');
 
     const edit = await screen.findByTestId('composer-skill-preview-edit');
     edit.click();
@@ -245,10 +211,7 @@ describe('Composer — skill preview panel', () => {
       // no `frontmatter` field at all — an older host.
     });
     renderComposer();
-    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '/plant' } });
-
-    const panel = await screen.findByTestId('composer-skill-preview');
+    const panel = await hoverChip('plant');
     expect(screen.getByTestId('composer-skill-preview-desc').textContent).toBe(
       'Sow what is in season.',
     );
