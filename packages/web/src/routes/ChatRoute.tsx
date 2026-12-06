@@ -282,7 +282,6 @@ function ChatScreen({
           it cannot tell you that the other twenty are stuck too. */}
       <OutOfUsageBanner hostId={row.hostId} model={row.model ?? undefined} chatId={chatId} />
       <MeetingLayout chatId={chatId}>
-        <ChatHostBanner row={row} />
         <BlobChatIdContext.Provider value={chatId}>
           <PendingApprovalCountContext.Provider value={pendingApprovalCount}>
             <section
@@ -346,9 +345,12 @@ function ChatScreen({
         </BlobChatIdContext.Provider>
         <TaskBar key={`tasks-${row.chatId}`} row={row} />
         {composerBlocked ? (
-          <div className="composer-readonly" data-testid="composer-readonly">
-            Disabled. Re-enable from the header to use it again.
-          </div>
+          <>
+            <ChatHostBanner row={row} />
+            <div className="composer-readonly" data-testid="composer-readonly">
+              Disabled. Re-enable from the header to use it again.
+            </div>
+          </>
         ) : (
           // Keyed so one chat's typed-but-unsent text never leaks into another on a chat switch.
           <>
@@ -364,6 +366,7 @@ function ChatScreen({
             ) : null}
             <NeedsYouBar chatId={chatId} />
             <AgentRunningBar chatId={chatId} />
+            <ChatHostBanner row={row} />
             <Composer
               key={chatId}
               chatId={chatId}
