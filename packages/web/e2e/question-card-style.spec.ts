@@ -127,11 +127,16 @@ async function assertOutlinedNotFilled(page: Page): Promise<void> {
     .evaluate((el) => getComputedStyle(el).opacity);
   expect(Number(answeredOpacity)).toBeLessThan(1);
 
-  // 8. A question the app could not read is outlined as the problem it is,
-  //    rather than inheriting the pending card's amber or the old fill.
+  // 8. A question the app could not read is not waiting on you: neutral border
+  //    (not the pending amber), with its message in the danger colour.
   const danger = await token(page, '--danger');
   await expect(page.locator(BROKEN_QUESTION)).toBeVisible();
-  expect((await borderOf(page, BROKEN_QUESTION)).color).toBe(danger);
+  expect((await borderOf(page, BROKEN_QUESTION)).color).toBe(answeredBorder.color);
+  expect(
+    await page
+      .locator(`${BROKEN_QUESTION} [role="alert"]`)
+      .evaluate((el) => getComputedStyle(el).color),
+  ).toBe(danger);
   expect(await bg(page, BROKEN_QUESTION)).not.toBe(waitingTint);
 }
 

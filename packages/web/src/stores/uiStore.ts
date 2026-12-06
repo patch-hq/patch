@@ -219,12 +219,6 @@ const BACKGROUND_TASKS_COLLAPSED_KEY = 'patch.chat.backgroundTasksCollapsed';
 // finished is the answer to a question the reader has to ask.
 const BACKGROUND_TASKS_SHOW_ALL_KEY = 'patch.chat.backgroundTasksShowAll';
 
-// The Agents group under the chat header (spec/14 § Main chat panel — Status
-// list): opened to one row per running agent, and whether finished agents are
-// listed too. Same kind of per-user preference as the task stack; folded and
-// hiding the done ones by default, because a chat can have dozens.
-const DELEGATES_OPEN_KEY = 'patch.chat.delegatesOpen';
-const DELEGATES_SHOW_DONE_KEY = 'patch.chat.delegatesShowDone';
 const ARTIFACTS_OPEN_KEY = 'patch.chat.artifactsOpen';
 
 function loadWidth(key: string, fallback: number): number {
@@ -878,10 +872,6 @@ interface UiState {
   backgroundTasksCollapsed: boolean;
   /** Background-task stack also listing this chat's ended tasks? */
   backgroundTasksShowAll: boolean;
-  /** Agents group opened to one row per agent? */
-  delegatesOpen: boolean;
-  /** Agents group also listing finished agents? */
-  delegatesShowDone: boolean;
   /** Artifacts group opened to one row per artifact? */
   artifactsOpen: boolean;
   /**
@@ -1011,8 +1001,6 @@ interface UiState {
   /** Fold the chat's background-task bars to one summary line, or unfold (persisted). */
   setBackgroundTasksCollapsed(v: boolean): void;
   setBackgroundTasksShowAll(v: boolean): void;
-  setDelegatesOpen(v: boolean): void;
-  setDelegatesShowDone(v: boolean): void;
   setArtifactsOpen(v: boolean): void;
   /** Record a pending permission diff for `d.chatId`. */
   setPendingDiff(d: PendingDiff): void;
@@ -1162,8 +1150,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   browseTreeCollapsed: loadBool(BROWSE_TREE_COLLAPSED_KEY),
   backgroundTasksCollapsed: loadBool(BACKGROUND_TASKS_COLLAPSED_KEY),
   backgroundTasksShowAll: loadBool(BACKGROUND_TASKS_SHOW_ALL_KEY),
-  delegatesOpen: loadBool(DELEGATES_OPEN_KEY),
-  delegatesShowDone: loadBool(DELEGATES_SHOW_DONE_KEY),
   artifactsOpen: loadBool(ARTIFACTS_OPEN_KEY),
   pendingDiffByChat: {},
   fileDiff: null,
@@ -1345,14 +1331,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   setBackgroundTasksShowAll(v) {
     persistBool(BACKGROUND_TASKS_SHOW_ALL_KEY, v);
     set({ backgroundTasksShowAll: v });
-  },
-  setDelegatesOpen(v) {
-    persistBool(DELEGATES_OPEN_KEY, v);
-    set({ delegatesOpen: v });
-  },
-  setDelegatesShowDone(v) {
-    persistBool(DELEGATES_SHOW_DONE_KEY, v);
-    set({ delegatesShowDone: v });
   },
   setArtifactsOpen(v) {
     persistBool(ARTIFACTS_OPEN_KEY, v);

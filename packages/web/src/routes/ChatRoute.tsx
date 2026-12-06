@@ -69,8 +69,6 @@ import {
   PendingApprovalCountContext,
 } from '../chat/timeline/timelineShared.js';
 import { BlobChatIdContext } from '../chat/timeline/tools/blobs.js';
-import { AgentRunningBar } from '../components/AgentRunningBar.js';
-import { DelegateStrip } from '../components/DelegateStrip.js';
 
 /** What the Manager is, said where a newcomer first meets it: its empty chat. */
 const MANAGER_EMPTY_LINE = 'Ask about any of your chats, or have it message them for you.';
@@ -262,7 +260,6 @@ function ChatScreen({
         />
         <BackgroundTaskBar chatId={chatId} />
         <StrayProcessBar chatId={chatId} />
-        <DelegateStrip chatId={chatId} />
         <ArtifactBar chatId={chatId} />
       </div>
       {chatId === SPECIAL_THREAD_IDS.manager ? <ManagerBar row={row} /> : null}
@@ -365,7 +362,6 @@ function ChatScreen({
               />
             ) : null}
             <NeedsYouBar chatId={chatId} />
-            <AgentRunningBar chatId={chatId} />
             <ChatHostBanner row={row} />
             <Composer
               key={chatId}

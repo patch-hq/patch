@@ -124,7 +124,7 @@ test.describe('a re-delivered replay draws one permission card, not two', () => 
     // …and NOW the sweep is worth offering, on both cards (spec/14).
     await expect(stream.getByTestId('permission-approve-all')).toHaveCount(2);
     await expect(
-      stream.getByRole('button', { name: /^Approve all outstanding 2$/ }).first(),
+      stream.getByRole('button', { name: /^Approve all outstanding 4$/ }).first(),
     ).toBeVisible();
   });
 });

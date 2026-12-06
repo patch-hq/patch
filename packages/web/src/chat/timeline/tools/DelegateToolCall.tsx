@@ -1,5 +1,8 @@
 import type { JSX } from 'react';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { MessageSquareShare, Pause, Play, Square } from 'lucide-react';
 import { useChatStore } from '../../../stores/chatStore.js';
 import { api } from '../../../api/rest.js';
 import type { ChatEventEntry, DelegateUpdateInfo } from '../../../stores/chatStore.js';
@@ -10,8 +13,67 @@ import { ToolFields } from './toolResult.js';
 import {
   DELEGATE_STATUS_LABEL,
   NO_DELEGATES,
+  isLiveDelegate,
   liveDelegateForCall,
 } from '../../../lib/delegates.js';
+
+type DelegateAction = 'pause' | 'resume' | 'stop' | 'spin-off';
+
+/** Pause / stop / open-as-chat for a running delegate, drawn on its card. */
+function DelegateControls({
+  chatId,
+  delegateId,
+  delegate,
+}: {
+  chatId: string;
+  delegateId: string;
+  delegate: DelegateUpdateInfo;
+}): JSX.Element {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (action: DelegateAction): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.delegateControl(chatId, delegateId, action);
+      if (action === 'spin-off' && res.spunOffChatId) navigate(`/chats/${res.spunOffChatId}`);
+    } catch (e) {
+      setError(`Could not ${action.replace('-', ' ')}: ${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const btn = (action: DelegateAction, label: string, icon: JSX.Element): JSX.Element => (
+    <button
+      type="button"
+      className="delegate-action"
+      data-testid={`agent-${action}`}
+      aria-label={`${label} ${delegate.label}`}
+      title={label}
+      disabled={busy}
+      onClick={() => void run(action)}
+    >
+      {icon}
+    </button>
+  );
+  return (
+    <>
+      <div className="delegate-actions">
+        {delegate.paused
+          ? btn('resume', 'Resume', <Play size={14} aria-hidden />)
+          : btn('pause', 'Pause', <Pause size={14} aria-hidden />)}
+        {btn('stop', 'Stop', <Square size={14} aria-hidden />)}
+        {btn('spin-off', 'Open as its own chat', <MessageSquareShare size={14} aria-hidden />)}
+      </div>
+      {error ? (
+        <div className="delegate-action-error" data-testid="delegate-action-error">
+          {error}
+        </div>
+      ) : null}
+    </>
+  );
+}
 
 /** Delegate tool row: a `patch_delegate` call is a collapsible row INSIDE the parent transcript. */
 export function DelegateToolCall({
@@ -56,25 +118,30 @@ export function DelegateToolCall({
   }
 
   const status = live?.status ?? 'running';
-  // Once the call has its result the card records the spawn and nothing more.
-  const spawned = resultAck !== null;
-  const stateLabel = spawned ? 'Started' : DELEGATE_STATUS_LABEL[status];
+  // A waiting call that has returned only records the spawn, unless the delegate is still live.
+  const running = live !== undefined ? isLiveDelegate(live) : resultAck === null;
+  const stateLabel = running
+    ? live?.paused
+      ? 'Paused'
+      : DELEGATE_STATUS_LABEL[status]
+    : resultAck !== null
+      ? 'Started'
+      : DELEGATE_STATUS_LABEL[status];
 
   return (
     <ToolDisclosure
       testid="tool-call"
       variant="tool-call-delegate"
-      state={
-        !spawned && (status === 'running' || status === 'awaiting-permission')
-          ? 'working'
-          : status === 'failed' && !spawned
-            ? 'failed'
-            : 'done'
-      }
+      state={running ? 'working' : status === 'failed' && resultAck === null ? 'failed' : 'done'}
       summary={summary}
       source={`Agents · ${stateLabel}`}
       time={time}
       attrs={{ 'data-delegate': 'true', 'data-agent-spawn-id': ack.id }}
+      extra={
+        running && live ? (
+          <DelegateControls chatId={chatId} delegateId={ack.id} delegate={live} />
+        ) : undefined
+      }
       detail={<DelegateTranscript parentId={chatId} delegateId={ack.id} status={status} />}
     />
   );

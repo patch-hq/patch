@@ -4239,10 +4239,11 @@ button.nav-row {
 }
 .msg-user.queued:not(.queued-editing) .msg-content-row {
   min-width: 0;
-  max-width: calc(100% - 100px);
+  max-width: calc(100% - 150px);
 }
 .queued-tools {
   display: inline-flex;
+  gap: 4px;
   align-items: center;
   order: -1;
   flex: none;
@@ -4251,30 +4252,21 @@ button.nav-row {
 .queued-icon {
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--ink-faint);
-  opacity: 0.55;
+  border-radius: 10px;
+  background: var(--bg-soft);
+  color: var(--ink-2);
   cursor: pointer;
   transition:
-    opacity 0.12s,
     background 0.12s,
     color 0.12s;
 }
 .queued-icon:hover,
-.queued-icon:focus-visible,
-.queued-tools:hover .queued-icon,
-.queued-tools:focus-within .queued-icon {
-  opacity: 1;
-  color: var(--ink-2);
-}
-.queued-icon:hover,
 .queued-icon:focus-visible {
-  background: var(--bg-soft);
+  background: var(--line-soft);
   color: var(--ink);
 }
 .queued-promote:hover,
@@ -4288,14 +4280,6 @@ button.nav-row {
 .queued-icon:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
-}
-/* No hover on touch: the controls stay legible and get bigger hit targets. */
-@media (hover: none), (max-width: 760px) {
-  .queued-icon {
-    opacity: 0.8;
-    width: 36px;
-    height: 36px;
-  }
 }
 /* Hovering or focusing ↑: the messages Send now would send are outlined, the ones
    that would stay queued fade. */
@@ -5120,6 +5104,28 @@ button.nav-row {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* Phone: the time drops under the title so the title gets the full width and wraps to two lines. */
+@media (max-width: 760px) {
+  .tool-summary {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .tool-text {
+    flex-basis: calc(100% - 40px);
+  }
+  .tool-summary-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+  .tool-time {
+    order: 1;
+    flex-basis: 100%;
+    margin-left: 0;
+    padding-left: 40px;
+  }
+}
 /* The icon is the state: green tick done, orange dot working, red alert failed. */
 .tool-icon {
   flex: none;
@@ -5747,9 +5753,37 @@ button.view-file-download {
   white-space: pre-wrap;
   word-break: break-word;
 }
+.diff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 0 8px;
+}
 .diff-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: var(--text-min);
   color: var(--ink-3);
-  margin-bottom: 4px;
+}
+.diff-open-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font: inherit;
+  font-family: 'Figtree Variable', system-ui, sans-serif;
+  cursor: pointer;
+}
+.diff-open-btn:hover {
+  background: var(--bg-soft);
 }
 .diff-line {
   padding: 0 4px;
@@ -5778,10 +5812,18 @@ button.view-file-download {
    `--waiting-tint` slab; Tom: "ugly"). Only Approve is a filled button. */
 .permission {
   background: var(--bg-elevated);
-  border: 1px solid var(--waiting);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 12px;
   margin: 12px 0;
+}
+/* Only a card waiting on you is orange; resolved and error cards are neutral. */
+.permission:not(.resolved):not(.question-card-broken) {
+  border-color: var(--waiting);
+}
+.permission:focus,
+.permission:focus-visible {
+  outline: none;
 }
 .permission-command {
   margin: 6px 0;
@@ -5856,11 +5898,26 @@ button.view-file-download {
 }
 .permission-outcome {
   margin: 6px 0 0;
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
-  font-size: var(--text-min);
+  font-size: 15px;
+  font-weight: 600;
   color: var(--ink-3);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+}
+.permission-outcome[data-state='ok'] {
+  color: var(--accent-strong);
+}
+@media (max-width: 760px) {
+  .permission-buttons {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .permission-buttons button {
+    width: 100%;
+    min-height: 44px;
+    text-align: left;
+  }
+  .permission-buttons button.permission-bypass-escape {
+    margin-left: 0;
+  }
 }
 /* spec/14 § Main chat panel — Question prompts. The agent's question, not an
    approval: the question leads and each option carries the trade-off the agent
@@ -5885,7 +5942,6 @@ button.view-file-download {
    `e2e/question-card-style.spec.ts` in both themes. */
 .question-card {
   background: var(--bg-panel);
-  border: 1px solid var(--waiting);
   /* The countdown ring's anchor. Without it the ring escapes to the nearest
      positioned ancestor, which is the scrolling transcript. */
   position: relative;
@@ -5934,17 +5990,9 @@ button.view-file-download {
 .question-countdown[data-expired='true'] .question-countdown-fill {
   stroke: var(--line);
 }
-/* An answered card kept `.permission.resolved`'s panel background — which is
-   now the PENDING card's background too, so the fade alone would have left the
-   two nearly identical. Losing the amber border is the visible half of
-   "answered": the card stops asking for anything. */
-.question-card.resolved {
-  border-color: var(--line);
-}
-/* A question this app could not read is not a pending question and must not
-   wear its colour — it is a dead end whose only way out is Cancel. */
-.question-card-broken {
-  border-color: var(--danger);
+/* A question this app could not read is a dead end whose only way out is Cancel. */
+.question-card-broken [role='alert'] {
+  color: var(--danger);
 }
 .question-block + .question-block {
   margin-top: 16px;
@@ -7193,10 +7241,25 @@ button.view-file-download {
   filter: brightness(0.92);
 }
 .kbd-hint {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
-  color: var(--accent-soft);
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: 22px;
+  height: 22px;
+  line-height: 20px;
+  padding: 0 5px;
+  margin-left: 10px;
+  text-align: center;
   font-size: var(--text-min);
-  margin-left: 6px;
+  font-weight: 600;
+  color: inherit;
+  opacity: 0.8;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+}
+@media (max-width: 760px), (hover: none) {
+  .kbd-hint {
+    display: none;
+  }
 }
 
 /* ---------- Editor right rail ---------- */
@@ -18700,9 +18763,6 @@ select.permission-mode.is-pending {
   border-radius: 6px;
   overflow: auto;
 }
-.status-names {
-  color: var(--ink-3);
-}
 .status-checkin {
   cursor: pointer;
 }
@@ -19723,108 +19783,41 @@ a.drop-target,
     justify-content: flex-end;
   }
 }
-.agent-running-bar-wrap {
+.delegate-actions {
+  position: absolute;
+  right: 8px;
+  top: 8px;
   display: flex;
-  justify-content: center;
-  padding: 0 20px;
-  margin-bottom: -6px;
 }
-.agent-running-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  max-width: 780px;
-  box-sizing: border-box;
-  padding: 4px 10px 4px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg-elevated);
-  color: var(--ink-2);
-  font-size: var(--text-min);
-  line-height: 1.4;
+.tool-call-delegate {
+  position: relative;
 }
-.agent-running-bar-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
+.tool-call-delegate .tool-summary-text {
+  padding-right: 120px;
 }
-.agent-running-bar-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.agent-running-bar-time {
-  flex: none;
-  color: var(--ink-3);
-  font-size: var(--text-min);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.agent-running-bar-controls {
-  display: flex;
-  gap: 2px;
-  margin-left: auto;
-}
-.agent-running-bar-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 22px;
+.delegate-action {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: inherit;
+  color: var(--ink-2);
   cursor: pointer;
 }
-.agent-running-bar-btn:hover:not(:disabled) {
+.delegate-action:hover:not(:disabled) {
   background: var(--bg-soft);
   color: var(--ink);
 }
-.agent-running-bar-btn:disabled {
+.delegate-action:disabled {
   opacity: 0.5;
   cursor: default;
 }
-.agent-running-bar-icon {
-  flex: none;
-  color: var(--waiting);
-  filter: drop-shadow(0 0 4px var(--waiting));
-  animation: agent-glow 2s ease-in-out infinite;
-}
-.agent-running-bar-icon-paused {
-  animation: none;
-  filter: none;
-}
-@keyframes agent-glow {
-  0%,
-  100% {
-    filter: drop-shadow(0 0 2px var(--waiting));
-  }
-  50% {
-    filter: drop-shadow(0 0 6px var(--waiting));
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .agent-running-bar-icon {
-    animation: none;
-  }
-}
-.agent-chevron-open {
-  transform: rotate(180deg);
-}
-.agent-running-bar-error {
+.delegate-action-error {
+  padding: 0 14px 10px;
+  font-size: var(--text-min);
   color: var(--danger);
-}
-@media (max-width: 640px) {
-  /* Same slim gutter as the composer, so the pill stays flush with the input. */
-  .agent-running-bar-wrap {
-    padding-left: 8px;
-    padding-right: 8px;
-  }
 }
 
 .new-chat-make-default {
