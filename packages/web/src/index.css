@@ -3408,6 +3408,20 @@ button.nav-row {
   height: 24px;
   flex-shrink: 0;
 }
+/* Phone: the title takes the width; open-in-window and zen move into the
+   header menu. Zen's button stays while zen is on, as the way out. */
+.head-menu-phone-only {
+  display: none;
+}
+@media (max-width: 640px) {
+  .chat-title-open-window,
+  .chat-title-zen:not(.on) {
+    display: none;
+  }
+  .head-menu-phone-only {
+    display: flex;
+  }
+}
 /* The chat header's `waiting on you` pill is the SAME state as the sidebar's
    `permission` badge, so it carries the same hue — left on `--waiting` it would
    give one state two different colours on two surfaces of the same screen. */

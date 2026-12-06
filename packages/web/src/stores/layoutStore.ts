@@ -417,7 +417,7 @@ interface LayoutState {
  * only by `lib/newWindow.ts`'s `openTabInNewWindow`) opts that one window out
  * of both sides of persistence entirely.
  */
-function isTabWindow(): boolean {
+export function isTabWindow(): boolean {
   /* v8 ignore next -- jsdom's default location has no search string; exercised via explicit URLSearchParams construction in tests instead of navigating jsdom's location. */
   if (typeof location === 'undefined') return false;
   return new URLSearchParams(location.search).get('tabWindow') === '1';

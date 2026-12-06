@@ -114,14 +114,33 @@ describe('PaneArea — close pane', () => {
 });
 
 describe('PaneArea — single pane, single tab', () => {
-  it('always draws the tab row, so a lone chat tab can still be dragged', () => {
+  it('draws no tab row for a lone chat tab: the header names the chat', () => {
     seedChats(['c1']);
     useLayoutStore.getState().openTab({ kind: 'chat', chatId: 'c1' });
     renderPanes();
-    const bar = screen.getByRole('tablist', { name: 'Tabs' });
-    expect(bar.querySelectorAll('[role="tab"]')).toHaveLength(1);
-    expect(bar.querySelector('[role="tab"]')).toHaveAttribute('draggable', 'true');
+    expect(screen.queryByRole('tablist', { name: 'Tabs' })).not.toBeInTheDocument();
     expect(screen.getByTestId('chat-main')).toBeInTheDocument();
+  });
+
+  it('keeps the tab row for a lone tab that is not a chat', () => {
+    seedChats(['c1']);
+    const layout = useLayoutStore.getState();
+    layout.openTab({ kind: 'chat', chatId: 'c1' });
+    layout.openTab({ kind: 'browser', chatId: 'c1' }, { placement: 'tab' });
+    const pane = useLayoutStore.getState().root as LeafPane;
+    layout.closeTab(pane.id, pane.tabs[0]!.id);
+    renderPanes();
+    const bar = screen.getByRole('tablist', { name: 'Tabs' });
+    expect(bar.querySelector('[role="tab"]')).toHaveAttribute('draggable', 'true');
+  });
+
+  it('reads "Chat" on the chat tab once a second tab brings the row back', () => {
+    seedChats(['c1']);
+    const layout = useLayoutStore.getState();
+    layout.openTab({ kind: 'chat', chatId: 'c1' });
+    layout.openTab({ kind: 'browser', chatId: 'c1' }, { placement: 'tab' });
+    renderPanes();
+    expect(screen.getAllByRole('tab')[0]).toHaveTextContent('Chat');
   });
 });
 
@@ -265,13 +284,13 @@ describe('PaneArea — regressions found using it', () => {
     seedChats(['c1', 'c2']);
     const layout = useLayoutStore.getState();
     layout.openTab({ kind: 'chat', chatId: 'c1' }, { placement: 'tab' });
-    layout.openTab({ kind: 'chat', chatId: 'c2' }, { placement: 'tab' });
+    layout.openTab({ kind: 'terminal', chatId: 'c1' }, { placement: 'tab' });
     renderPanes();
-    expect(screen.getAllByRole('tab')[0]).toHaveTextContent('c1');
+    expect(screen.getAllByRole('tab')[1]).toHaveTextContent('Terminal — c1');
     act(() => {
       useChatStore.getState().patchRow('c1', { name: 'Renamed' });
     });
-    expect(screen.getAllByRole('tab')[0]).toHaveTextContent('Renamed');
+    expect(screen.getAllByRole('tab')[1]).toHaveTextContent('Terminal — Renamed');
   });
 
   it('a tab is not a button wrapping another button', () => {

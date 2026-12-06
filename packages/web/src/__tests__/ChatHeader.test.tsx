@@ -723,12 +723,13 @@ describe('ChatHeader', () => {
       expect(screen.getByTestId('hamburger-archive')).toHaveTextContent('Archive');
       expect(screen.getByTestId('hamburger-move')).toHaveTextContent('Move to…');
       expect(screen.getByTestId('hamburger-delete')).toHaveTextContent('Delete');
-      // New chat, Call and Pin are gone from the header entirely; Open in new
-      // window sits beside the title now, not in this mirrored list.
+      // New chat, Call and Pin are gone from the header entirely. Open in new
+      // window and Zen sit beside the title, and here for the phone.
+      expect(screen.getByTestId('hamburger-open-window')).toHaveTextContent('Open in new window');
+      expect(screen.getByTestId('hamburger-zen')).toHaveTextContent('Zen mode');
       expect(screen.queryByTestId('hamburger-new-chat')).not.toBeInTheDocument();
       expect(screen.queryByTestId('hamburger-call')).not.toBeInTheDocument();
       expect(screen.queryByTestId('hamburger-pin')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('hamburger-open-window')).not.toBeInTheDocument();
     });
 
     it('closes on Escape and on a click off it', async () => {
