@@ -2,15 +2,11 @@
 //
 // Renders header + event stream + composer. Real diff viewer + file browser
 // land in group 19 (the Monaco editor right-rail).
-import { isDictatedSend } from '../lib/dictatedSends.js';
-import { useViewPositionStore } from '../stores/viewPositionStore.js';
 import type { JSX } from 'react';
-import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useMarkChatNotificationsRead } from '../stores/notificationsStore.js';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
-import { useVoiceStore } from '../stores/voiceStore.js';
-import { railMarkers, nextFarState, isFar, type FarState } from '../lib/scrollRail.js';
 import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy } from '@patch/wire';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
@@ -55,12 +51,13 @@ import { SignInCard } from '../components/SignInCard.js';
 import { ArtifactBar } from '../components/ArtifactBar.js';
 import { type AttemptSelection } from '../lib/turnAttempts.js';
 import { NeedsYouBar } from '../components/NeedsYouBar.js';
-import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useReadAloudOfFresh } from '../chat/useReadAloudOfFresh.js';
 import { useChatOpen } from '../chat/useChatOpen.js';
 import { useChatActions } from '../chat/useChatActions.js';
 import { useTurnActions } from '../chat/useTurnActions.js';
 import { useSend } from '../chat/useSend.js';
+import { useTranscriptScroll } from '../chat/useTranscriptScroll.js';
+import { ScrollControls } from '../chat/ScrollControls.js';
 import { renderPlan, type TranscriptView } from '../chat/TranscriptRows.js';
 import { deriveTranscript, newPlanState, planRows } from '../chat/derive/transcriptPlan.js';
 import { answerSeqsOf } from '../chat/timeline/TimelineEntry.js';
@@ -77,80 +74,6 @@ import { DelegateStrip } from '../components/DelegateStrip.js';
 
 /** What the Manager is, said where a newcomer first meets it: its empty chat. */
 const MANAGER_EMPTY_LINE = 'Ask about any of your chats, or have it message them for you.';
-
-// Per-chat scroll memory (spec/14 § Main chat panel — open on the latest
-// message, or restore the user's last position if they had scrolled up in that
-// chat). Module-level so a chat's position survives navigating away and back
-// within a session. We store the last offset AND whether it was pinned to the
-// bottom, so reopening either re-pins (the common case) or restores the read
-// position.
-//
-// `offset` is a raw pixel fallback for when no message straddles the saved
-// position (an empty/near-empty transcript); whenever one does, `anchor`
-// pins to THAT message instead of a bare pixel count. A raw offset is only
-// ever right if the content above it lays out identically both times, which
-// async markdown/code-block measurement, image loads and late-arriving
-// messages routinely break — restoring 3000px into a transcript whose above-
-// the-fold content just got taller lands short of where the user actually
-// was (Todoist: "switching chat puts you in a different position when you
-// come back"). Anchoring to a message and re-applying it through the
-// content's own settle window (below) keeps that message in place instead.
-const chatScrollMemory = new Map<
-  string,
-  { offset: number; atBottom: boolean; anchor: ScrollAnchor | null }
->();
-
-// Jump-to (`?seq=N`, opened from a sidebar search result): how long an open
-// waits for the named message to appear before giving up and leaving the chat
-// at its normal position; how long after landing the jump keeps re-centring
-// through the transcript's own late layout; and how long the ring stays.
-const JUMP_WAIT_MS = 5000;
-const JUMP_SETTLE_MS = 1000;
-// The scroll rail stays this long after the reader stops scrolling.
-const RAIL_IDLE_MS = 4000;
-const JUMP_HIGHLIGHT_MS = 2000;
-
-// How long a restored (non-bottom) open keeps re-pinning to its anchor
-// message as the transcript's own late layout (async markdown measurement,
-// image loads, a permission card resolving) shifts height above it. Same
-// order of magnitude as JUMP_SETTLE_MS — the cause is identical, just for an
-// implicit restore rather than an explicit `?seq=` jump.
-const RESTORE_SETTLE_MS = 1500;
-
-// How long a restore waits for its anchor message to render at all — returning
-// to a chat whose transcript is still being fetched has nothing to anchor to on
-// the first layout pass, and must not spend the memory on that pass.
-const RESTORE_WAIT_MS = 5000;
-
-/** A message seq plus the pixel offset already scrolled past its top. */
-interface ScrollAnchor {
-  seq: number;
-  delta: number;
-}
-
-/** A pending or just-applied jump to one message of one chat. */
-interface JumpTarget {
-  chatId: string;
-  seq: number;
-  found: boolean;
-  /** Until when layout changes re-centre the target (set once found). */
-  settleUntil: number;
-  /** When a target that never appeared is dropped. */
-  expireAt: number;
-}
-
-// How far a finger must travel DOWN the screen before the drag counts as
-// scrolling the transcript up. Small enough to feel instant, large enough that
-// the jitter of a finger landing on a tap target isn't a scroll.
-const TOUCH_SCROLL_UP_SLOP = 2;
-
-// spec/14 § Main chat panel — opening a chat paints only its newest entries; the
-// rest are mounted as the reader scrolls toward them. Mounting a whole long
-// transcript at once is what made a chat open slow and fill in from the top.
-const TAIL_ENTRIES = 60;
-const TAIL_CHUNK = 60;
-// Scrolled within this many px of the top of what is mounted → mount an older chunk.
-const TAIL_NEAR_TOP_PX = 800;
 
 export function ChatRoute(props: {
   ws: PatchWs | null;
@@ -196,21 +119,11 @@ function ChatScreen({
   initialSeq: number | null;
   onSeqConsumed?: () => void;
 }): JSX.Element {
-  // `?seq=N` — a search result opens the chat AT that message. In pane/tab mode
-  // the jump rides on the tab instead of the URL, which belongs to the focused pane.
-  const [searchParams, setSearchParams] = useSearchParams();
-  const seqParam = !inPane
-    ? searchParams.get('seq')
-    : initialSeq === null
-      ? null
-      : String(initialSeq);
   useMarkChatNotificationsRead(chatId);
   const row = useChatStore((s) => s.chats[chatId]);
   // spec/04 § Branching — the chat's track graph (undefined until the host
   // publishes one; a single-root graph shows no switcher).
   const timeline = useChatStore((s) => s.timelines[chatId] ?? EMPTY_TIMELINE);
-  const timelineRef = useRef(timeline);
-  timelineRef.current = timeline;
   const turnEnds = useChatStore((s) => s.turnEnds[chatId]);
   // spec/14 § Main chat panel — Hand-off rows: each hand-off's state, by its own message's seq.
   const voiceHandoffs = useChatStore((s) => s.voiceHandoffs[chatId] ?? EMPTY_HANDOFFS);
@@ -223,674 +136,21 @@ function ChatScreen({
   // server's status for this chat says which (spec/05 § Chat status), never presence.
   const hostOnline = !useChatStore((st) => isHostAway(st.chats[chatId]?.chatStatus));
 
-  // spec/06 § Disabled — a turned-off Speakers thread loses its composer: there
-  // is nothing to type into a thread whose ingress has been told to stop.
-  // The Manager's flag is "Auto manager off" (ManagerBar): its chat stays usable.
+  // A turned-off Speakers thread loses its composer (spec/06); the Manager's flag leaves its chat usable.
   const disabledThread: boolean = (row?.disabled ?? false) && chatId !== SPECIAL_THREAD_IDS.manager;
   const composerBlocked: boolean = disabledThread;
 
   const { editedToBranchRef } = useChatOpen(chatId, ws, focused, row?.snoozeRecords);
+  const scroll = useTranscriptScroll({ chatId, timeline, inPane, initialSeq, onSeqConsumed });
+  const { streamRef, contentRef, windowStart, expandTo } = scroll;
 
-  // spec/14 ## Main chat panel — the stream is a transcript: opening a chat
-  // lands you on the LATEST message (bottom), and a new message/reply scrolls
-  // into view. Without this the .chat-stream stays pinned at scrollTop 0 (the
-  // oldest message) on load, and freshly-sent turns land off-screen below.
-  const streamRef = useRef<HTMLElement>(null);
-  // Mirrors `followRef` for the floating down arrow (spec/14 § Main chat panel).
-  const [showScrollDown, setShowScrollDown] = useState(false);
-  // A call is on in this chat, from this surface or another (spec/14 § Main
-  // chat panel — Scroll position): its live turns are the point of the view.
-  const callOn = useVoiceStore(
-    (s) =>
-      s.call?.chatId === chatId || Object.values(s.remoteCalls).some((c) => c.chatId === chatId),
-  );
-  // The up arrow above it: jump straight to the first message of a long chat.
-  const [showScrollUp, setShowScrollUp] = useState(false);
-  const railPoints = useMemo(() => railMarkers(timeline), [timeline]);
-  const showScrollUpRef = useRef(false);
-  showScrollUpRef.current = showScrollUp;
-  // The scroll rail (up arrow + dated dots) is for someone heading a long way
-  // up: it opens after a sustained upward burst, not whenever the chat is long,
-  // and goes away again once the reader stops scrolling.
-  const farRef = useRef<FarState>({ up: 0, lastAt: 0 });
-  const railHideRef = useRef<number | null>(null);
-  const railHoverRef = useRef(false);
-  const armRailHide = (): void => {
-    if (railHideRef.current !== null) window.clearTimeout(railHideRef.current);
-    railHideRef.current = window.setTimeout(() => {
-      railHideRef.current = null;
-      if (railHoverRef.current) armRailHide();
-      else setShowScrollUp(false);
-    }, RAIL_IDLE_MS);
-  };
-  function noteFarScroll(el: HTMLElement, delta: number): void {
-    farRef.current = nextFarState(farRef.current, delta, Date.now());
-    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 50;
-    if (atBottom) {
-      setShowScrollUp(false);
-      return;
-    }
-    if (timelineRef.current.length > TAIL_ENTRIES && isFar(farRef.current, el.clientHeight)) {
-      setShowScrollUp(true);
-    }
-    if (showScrollUpRef.current || isFar(farRef.current, el.clientHeight)) armRailHide();
-  }
-  function railJump(seq: number | undefined, first: boolean): void {
-    if (seq === undefined) return;
-    followRef.current = false;
-    setShowScrollDown(true);
-    restoreAnchorRef.current = null;
-    jumpRef.current = {
-      chatId,
-      seq: first ? (timelineRef.current[0]?.seq ?? seq) : seq,
-      found: false,
-      settleUntil: 0,
-      expireAt: Date.now() + JUMP_WAIT_MS,
-    };
-    tryJump();
-    armRailHide();
-  }
-  useEffect(
-    () => () => {
-      if (railHideRef.current !== null) window.clearTimeout(railHideRef.current);
-    },
-    [],
-  );
-  const contentRef = useRef<HTMLDivElement>(null);
-  // Index of the oldest mounted entry. `null` = the newest TAIL_ENTRIES, tracking
-  // the tail as it grows. Keyed to the chat so a chat switch starts at the tail.
-  const [windowState, setWindowState] = useState<{ chatId: string; from: number } | null>(null);
-  const windowFrom =
-    windowState !== null && windowState.chatId === chatId ? windowState.from : null;
-  const windowStart = Math.min(
-    windowFrom ?? Math.max(0, timeline.length - TAIL_ENTRIES),
-    timeline.length,
-  );
-  const windowStartRef = useRef(windowStart);
-  windowStartRef.current = windowStart;
-  // Scroll position taken just before older entries mount, so the reader stays on
-  // the same message once they are above it.
-  const expandHoldRef = useRef<{ height: number; top: number } | null>(null);
-  // Where the window began at the last layout, to tell the tail sliding forward from an open.
-  const slidFromRef = useRef(windowStart);
-  function expandTo(index: number, holdPosition: boolean): void {
-    const el = streamRef.current;
-    if (holdPosition && el) expandHoldRef.current = { height: el.scrollHeight, top: el.scrollTop };
-    setWindowState({ chatId, from: Math.max(0, index) });
-  }
-  // A message that is not mounted (a jump target, a remembered anchor) is mounted on demand.
-  function ensureSeqMounted(seq: number): void {
-    const idx = timelineRef.current.findIndex((e) => e.seq === seq);
-    if (idx >= 0 && idx < windowStartRef.current) expandTo(idx - 5, false);
-  }
-  useLayoutEffect(() => {
-    const el = streamRef.current;
-    if (!el) return;
-    const hold = expandHoldRef.current;
-    if (hold !== null) {
-      expandHoldRef.current = null;
-      setSelfScrollTop(el, hold.top + (el.scrollHeight - hold.height));
-      return;
-    }
-    // The window slides with the tail: a new entry mounts below as the oldest
-    // unmounts above, and the browser keeps the view still by moving scrollTop
-    // up by the height removed. The scroll handler would read that as the user
-    // scrolling up (it only discounts the NET shrink), so while following, land
-    // on the bottom now — before the scroll event — and it arrives as our own.
-    const slid = windowStart > slidFromRef.current;
-    slidFromRef.current = windowStart;
-    if (slid && followRef.current) scrollToBottom();
-    // Still shorter than two screens with older entries unmounted: no scroll to trigger more.
-    if (windowStart > 0 && el.scrollHeight > 0 && el.scrollHeight < el.clientHeight * 2) {
-      expandTo(windowStart - TAIL_CHUNK, true);
-    }
-  }, [windowStart, timeline.length]);
-  // spec/14 § Composer — dropping a file anywhere over the chat panel (header,
-  // banners, transcript) attaches it, same as dropping onto the composer
-  // strip itself. `composerRef` is how the whole-panel zone below reaches the
-  // composer's own attachment state, which it doesn't otherwise have access to.
+  // Dropping a file anywhere over the chat panel attaches it; `composerRef` reaches the composer's attachments.
   const composerRef = useRef<ComposerHandle>(null);
   const meeting = useMeetingStore((s) => s.byChat[chatId]);
   const meetingFolded = useMeetingStore((s) => s.folded[chatId] === true);
   const meetingShown = isMeetingShown(meeting, meetingFolded);
   const chatDrop = useWholeChatDrop(composerRef);
   const groupDrawsHeader = useGroupDrawsHeaderFor(chatId);
-  // Follow mode: while true we keep the latest message pinned in view. A fresh
-  // open starts in follow mode; the user scrolling UP to read history turns it
-  // off; scrolling back to the bottom turns it on again. Programmatic scrolls
-  // we issue must NOT be mistaken for the user scrolling away.
-  const followRef = useRef(true);
-  // Remembers the exact scrollTop value WE last set programmatically, so the
-  // scroll handler can recognise the browser's own echo of it and ignore that
-  // event (Todoist: "when sending a message, does not reliably scroll all the
-  // way to the bottom, still have to scroll down a bit further"). This used
-  // to be a boolean cleared on a fixed one-frame timer, on the assumption
-  // that the echo always arrives before that timer fires — which isn't
-  // guaranteed (main thread busy right after a send), so a late echo got
-  // misread as the user scrolling away and permanently disengaged follow.
-  // Comparing against the value we actually set instead of racing a timer
-  // holds regardless of how late the echo is dispatched: we never animate
-  // scrollTop, so any value that doesn't match it is a genuine user scroll.
-  const selfScrollTopRef = useRef<number | null>(null);
-  // The last scroll geometry we know about, from ANY source — our own
-  // programmatic pins as well as the browser's scroll events. A position test
-  // ("are we within 50px of the bottom?") cannot answer "is the user scrolling
-  // up" while the transcript is streaming, because the content grows under
-  // them: a small wheel up still measures as at-bottom, follow stays on, and
-  // the next pin yanks them back down. A MOVEMENT test can — we only ever
-  // scroll DOWN (to the bottom), so any drop in scrollTop beyond what a
-  // shrinking scroll range accounts for is the user going up.
-  const lastScrollRef = useRef({ top: 0, maxTop: 0 });
-  // Where the current touch drag started, so a finger dragged DOWN the screen
-  // (which scrolls the transcript UP) reads as scroll-up intent.
-  const touchStartYRef = useRef<number | null>(null);
-  // The initial restore/scroll-to-end runs once per open, on the first content
-  // measurement — the timeline hydrates a frame or two after mount.
-  const restoredRef = useRef(false);
-  // Every optimistic-echo localId this open has ever seen. A send is an echo
-  // APPEARING, so the effect below re-pins on a localId that is not in here,
-  // which is once per send (spec/14 § Main chat panel).
-  //
-  // The whole set, not just the newest: echoes lose their localId one at a
-  // time as the host's persisted copies reconcile (chatStore § chat.message),
-  // so with two sends in flight the newer one reconciling first makes the OLDER
-  // one the newest still-pending echo again. Against a single remembered
-  // localId that reads as a fresh send and yanks the stream for a turn sent
-  // minutes ago; against a set of everything seen, it is correctly nothing.
-  //
-  // `null` means "not seeded for this open yet": an echo already in the
-  // transcript when the chat opens was sent before this open, so the first run
-  // records it WITHOUT scrolling — the open's own restore-or-pin owns where
-  // that lands.
-  const seenLocalIdsRef = useRef<Set<string> | null>(null);
-  // Whether a send has re-pinned since this chat was opened.
-  const repinnedForSendRef = useRef(false);
-  // Reply pin (see the effect below): how many user / assistant messages the
-  // transcript held last time (null until seeded for this open), and whether
-  // the user has scrolled UP since their latest message.
-  const turnCountsRef = useRef<{ user: number; assistant: number } | null>(null);
-  const scrolledUpSinceUserMsgRef = useRef(false);
-  // The message a `?seq=` open is heading for. Held in a ref, not read from the
-  // URL, because the param is cleared as soon as it is taken — so a later
-  // re-render (or reopening the chat) never jumps again.
-  const jumpRef = useRef<JumpTarget | null>(null);
-  // A restore-to-remembered-position that landed on an anchor message: kept
-  // here so the ResizeObserver can keep re-pinning to that message (not a bare
-  // pixel offset) for RESTORE_SETTLE_MS after open, the same way `jumpRef`
-  // keeps a `?seq=` jump re-centred through the transcript's late layout.
-  // `null` once settled, cleared, or overtaken by a genuine user scroll.
-  const restoreAnchorRef = useRef<{
-    chatId: string;
-    anchor: ScrollAnchor;
-    /** The anchor message has rendered and been put back in place. */
-    found: boolean;
-    settleUntil: number;
-    /** When an anchor message that never rendered is given up on. */
-    expireAt: number;
-  } | null>(null);
-
-  function setSelfScrollTop(el: HTMLElement, value: number): void {
-    el.scrollTop = value;
-    // Read back the (possibly clamped) applied value, not `value` itself.
-    selfScrollTopRef.current = el.scrollTop;
-    // Our own pin is the new "last known position": without this, a user wheel
-    // that lands before the browser has dispatched the pin's own scroll event
-    // would be measured against a position two pins old and read as downward.
-    lastScrollRef.current = { top: el.scrollTop, maxTop: el.scrollHeight - el.clientHeight };
-  }
-
-  // The user has asked to go UP. Stop following immediately and unconditionally
-  // (spec/14 § Main chat panel): a re-pin scheduled for this same frame must not
-  // land, and no position test gets a say, because during streaming the content
-  // grows under the user and a small scroll up still measures as "at bottom".
-  // Only when there is somewhere above to go — a wheel against a stream already
-  // at its top scrolls nothing, so it is not a scroll at all.
-  function cancelFollow(): void {
-    const el = streamRef.current;
-    if (!el || el.scrollTop <= 0) return;
-    followRef.current = false;
-    scrolledUpSinceUserMsgRef.current = true;
-  }
-
-  // Wheel/trackpad up.
-  function onStreamWheel(e: React.WheelEvent<HTMLElement>): void {
-    if (e.deltaY < 0) cancelFollow();
-  }
-
-  // A touch drag: the finger moving DOWN the screen scrolls the transcript UP.
-  function onStreamTouchStart(e: React.TouchEvent<HTMLElement>): void {
-    touchStartYRef.current = e.touches[0]?.clientY ?? null;
-  }
-
-  function onStreamTouchMove(e: React.TouchEvent<HTMLElement>): void {
-    const startY = touchStartYRef.current;
-    const y = e.touches[0]?.clientY;
-    if (startY === null || y === undefined) return;
-    if (y > startY + TOUCH_SCROLL_UP_SLOP) cancelFollow();
-  }
-
-  function onStreamTouchEnd(): void {
-    touchStartYRef.current = null;
-  }
-
-  // The keys that scroll a scrollport up. Shift+Space is Space's reverse.
-  function onStreamKeyDown(e: React.KeyboardEvent<HTMLElement>): void {
-    const k = e.key;
-    if (k === 'ArrowUp' || k === 'PageUp' || k === 'Home' || (k === ' ' && e.shiftKey)) {
-      cancelFollow();
-    }
-  }
-
-  function scrollToBottom(): void {
-    const el = streamRef.current;
-    if (!el) return;
-    setSelfScrollTop(el, el.scrollHeight);
-  }
-
-  // The message currently straddling the stream's top edge, and how far
-  // scrolled past its top — the anchor a remembered position is really
-  // about, rather than the pixel count that happened to land there. `null`
-  // when nothing renders yet (an empty transcript, or the stream itself not
-  // mounted), in which case the caller falls back to the raw offset.
-  function captureScrollAnchor(el: HTMLElement): ScrollAnchor | null {
-    const box = el.getBoundingClientRect();
-    const msgs = el.querySelectorAll<HTMLElement>('[data-testid="msg"][data-seq]');
-    for (const m of msgs) {
-      const r = m.getBoundingClientRect();
-      if (r.bottom <= box.top) continue;
-      const seq = Number(m.dataset.seq);
-      if (!Number.isFinite(seq)) return null;
-      return { seq, delta: box.top - r.top };
-    }
-    return null;
-  }
-
-  // Put `anchor`'s message back at the same offset past its top that it was
-  // at when the anchor was captured. Returns false if the message hasn't
-  // rendered (yet) — the caller keeps the raw-offset restore, or (during the
-  // settle window) simply tries again on the next layout pass.
-  function applyScrollAnchor(el: HTMLElement, anchor: ScrollAnchor): boolean {
-    const target = el.querySelector<HTMLElement>(
-      `[data-testid="msg"][data-seq="${String(anchor.seq)}"]`,
-    );
-    if (target === null) {
-      ensureSeqMounted(anchor.seq);
-      return false;
-    }
-    const box = el.getBoundingClientRect();
-    const t = target.getBoundingClientRect();
-    const top = el.scrollTop + (t.top - box.top) + anchor.delta;
-    setSelfScrollTop(el, Math.max(0, top));
-    return true;
-  }
-
-  // Centre the jump target in the stream if it is on screen yet. Returns true
-  // when it positioned something. The first landing turns follow mode off (the
-  // user asked to read HERE, not at the latest message) and rings the message
-  // briefly. Positioned through `setSelfScrollTop`, so the scroll handler reads
-  // it as ours rather than as the user scrolling away.
-  function tryJump(): boolean {
-    const jump = jumpRef.current;
-    const el = streamRef.current;
-    if (jump === null || jump.chatId !== chatId || el === null) return false;
-    if (!jump.found && Date.now() > jump.expireAt) {
-      jumpRef.current = null;
-      return false;
-    }
-    const target = el.querySelector<HTMLElement>(
-      `[data-testid="msg"][data-seq="${String(jump.seq)}"]`,
-    );
-    if (target === null) {
-      ensureSeqMounted(jump.seq);
-      return false;
-    }
-    const box = el.getBoundingClientRect();
-    const t = target.getBoundingClientRect();
-    const offset = el.scrollTop + (t.top - box.top);
-    // A message taller than the stream can't be centred; show its start.
-    const top =
-      t.height > el.clientHeight ? offset - 16 : offset - (el.clientHeight - t.height) / 2;
-    followRef.current = false;
-    scrolledUpSinceUserMsgRef.current = true;
-    setSelfScrollTop(el, Math.max(0, top));
-    if (!jump.found) {
-      jump.found = true;
-      jump.settleUntil = Date.now() + JUMP_SETTLE_MS;
-      target.classList.add('msg-jump-target');
-      window.setTimeout(() => target.classList.remove('msg-jump-target'), JUMP_HIGHLIGHT_MS);
-    }
-    return true;
-  }
-
-  // Initial position for an open: restore the remembered position if the user
-  // had scrolled up in this chat, otherwise pin to the latest message. The
-  // remembered position restores by ANCHOR (the message that was at the top
-  // edge, held in place) when one was captured; that also arms the settle
-  // window the ResizeObserver re-applies it through, below. Only a chat with
-  // no anchor (nothing had rendered under the saved position yet) falls back
-  // to the bare pixel offset, which has no settle correction.
-  function applyInitialScroll(): void {
-    const el = streamRef.current;
-    if (!el) return;
-    const saved = chatScrollMemory.get(chatId);
-    if (saved && !saved.atBottom) {
-      if (saved.anchor) {
-        const found = applyScrollAnchor(el, saved.anchor);
-        // Not rendered yet: hold the raw offset for now and keep the restore
-        // pending so the ResizeObserver lands it once the message appears.
-        if (!found) setSelfScrollTop(el, saved.offset);
-        restoreAnchorRef.current = {
-          chatId,
-          anchor: saved.anchor,
-          found,
-          settleUntil: Date.now() + RESTORE_SETTLE_MS,
-          expireAt: Date.now() + RESTORE_WAIT_MS,
-        };
-      } else {
-        setSelfScrollTop(el, saved.offset);
-      }
-    } else {
-      scrollToBottom();
-    }
-  }
-
-  // A chatId change is a fresh open: seed follow mode from the remembered
-  // position (re-pin unless the user had scrolled up) and re-arm the restore.
-  // The authoritative positioning happens on the first ResizeObserver fire once
-  // the content has laid out; this best-effort pass covers an already-cached
-  // timeline and avoids a flash at the top.
-  useEffect(() => {
-    const saved = chatScrollMemory.get(chatId);
-    followRef.current = saved ? saved.atBottom : true;
-    restoredRef.current = false;
-    restoreAnchorRef.current = null;
-    // Declared BEFORE the send-re-pin effect on purpose: within the commit that
-    // changes chatId this runs first, so that effect re-seeds against the chat
-    // now on screen rather than carrying the last one's echoes over.
-    seenLocalIdsRef.current = null;
-    repinnedForSendRef.current = false;
-    turnCountsRef.current = null;
-    // Reopened away from the bottom: the user's earlier scroll-up still stands.
-    scrolledUpSinceUserMsgRef.current = saved ? !saved.atBottom : false;
-    lastScrollRef.current = { top: 0, maxTop: 0 };
-    touchStartYRef.current = null;
-    applyInitialScroll();
-  }, [chatId]);
-
-  // Take a `?seq=` jump. Declared AFTER the open effect above so, in the commit
-  // that opens a chat at a message, the open's own restore-or-pin runs first
-  // and this then overrides it. The param is removed straight away (a replace,
-  // so Back doesn't return to it); the target lives on in `jumpRef`. A target
-  // that is not on screen yet is retried as the timeline hydrates (below) and on
-  // every layout change (the ResizeObserver); until it appears the chat sits at
-  // its normal position, and if it never does it simply stays there.
-  useEffect(() => {
-    if (seqParam === null) {
-      if (jumpRef.current !== null && jumpRef.current.chatId !== chatId) jumpRef.current = null;
-      return;
-    }
-    if (!inPane) {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          next.delete('seq');
-          return next;
-        },
-        { replace: true },
-      );
-    } else {
-      onSeqConsumed?.();
-    }
-    const seq = Number(seqParam);
-    if (!Number.isInteger(seq) || seq < 0) {
-      jumpRef.current = null;
-      return;
-    }
-    jumpRef.current = {
-      chatId,
-      seq,
-      found: false,
-      settleUntil: 0,
-      expireAt: Date.now() + JUMP_WAIT_MS,
-    };
-    tryJump();
-  }, [chatId, seqParam, inPane, setSearchParams, onSeqConsumed]);
-
-  // The timeline hydrates over several frames after an open; retry a jump
-  // whose message has not rendered yet each time it grows.
-  useEffect(() => {
-    const jump = jumpRef.current;
-    if (jump === null || jump.found) return;
-    tryJump();
-  }, [timeline]);
-
-  // While in follow mode, keep the latest message in view after every timeline
-  // change (new turn, streaming token, tool block). rAF so the DOM has settled
-  // its height for this paint before we measure scrollHeight.
-  useEffect(() => {
-    if (!followRef.current) return;
-    requestAnimationFrame(() => {
-      if (followRef.current) scrollToBottom();
-    });
-  }, [timeline]);
-
-  // A call starting in this chat re-pins to the bottom, like a send: the spoken
-  // turns arrive below the fold otherwise. From then on follow mode carries them
-  // (the ResizeObserver, so a turn growing in place counts as well as a new one)
-  // until the user scrolls up.
-  useEffect(() => {
-    if (!callOn) return;
-    followRef.current = true;
-    jumpRef.current = null;
-    restoreAnchorRef.current = null;
-    setShowScrollDown(false);
-    requestAnimationFrame(() => scrollToBottom());
-  }, [callOn]);
-
-  // Sending a message re-pins to the bottom (spec/14 § Main chat panel): even if
-  // the user had scrolled up to read history, their new turn — and the reply
-  // that follows — must be in view. The freshly-sent turn is the optimistic user
-  // message (it carries a `localId`), so a NEW localId anywhere in the timeline
-  // is a send: re-engage follow and scroll.
-  //
-  // "Anywhere", not "at the end". The echo is the last entry at the instant it
-  // is appended, but only then: anything the turn emits next — a
-  // permission-mode marker, a permission card, the first tool call, an error —
-  // lands after it, and a test that only ever reads `timeline[length - 1]`
-  // silently stops re-pinning the moment a send and one of those share a
-  // commit. Identity is the localId, not the position. Matches mobile's
-  // `app/chats/[chatId].tsx`.
-  useEffect(() => {
-    const seen = seenLocalIdsRef.current;
-    const pending = new Set<string>();
-    let newest: string | undefined;
-    for (const e of timeline) {
-      if (e.kind === 'message' && e.role === 'user' && e.localId !== undefined) {
-        pending.add(e.localId);
-        newest = e.localId;
-      }
-    }
-    // Union, never a replacement: a localId that has reconciled away must not
-    // be able to look new if an older pending echo puts it back in play.
-    seenLocalIdsRef.current = seen === null ? pending : new Set([...seen, ...pending]);
-    if (seen === null) return;
-    if (newest === undefined || seen.has(newest)) return;
-    // Dictation mode sends by itself while the user may be reading: leave the
-    // scroll where it is (follow mode, if on, still carries the new turn).
-    if (isDictatedSend(newest)) return;
-    repinnedForSendRef.current = true;
-    followRef.current = true;
-    // A send outranks a still-landing `?seq=` jump and a still-settling
-    // restore, and both of those RETURN EARLY from the ResizeObserver before
-    // it reaches the follow-mode pin. Leaving them armed meant the one pin
-    // below was the only one a send ever got: fine for a text message, which
-    // changes no heights afterwards, but a message carrying a SCREENSHOT grows
-    // the transcript again when the image decodes, and the next observer fire
-    // re-applied the anchor (or did nothing) instead of re-pinning — the chat
-    // came to rest short of the bottom. Clearing them here is the same thing
-    // `onStreamScroll` does when the USER takes over: a send is the user
-    // saying where they want to be, more recently than either of these.
-    jumpRef.current = null;
-    restoreAnchorRef.current = null;
-    requestAnimationFrame(() => scrollToBottom());
-  }, [timeline]);
-
-  // A reply landing after the user's own latest message pins to the bottom
-  // unless the user has scrolled up since sending. The send re-pin above only
-  // sees optimistic echoes, so a message sent from the phone or by voice (which
-  // arrives as a persisted user message, no localId) never re-armed follow, and
-  // a follow flag dropped by any stray scroll left the reply below the fold
-  // with only the scroll-to-bottom arrow. Counts, not seqs: an echo
-  // reconciling into its persisted copy changes the seq but not the count.
-  useEffect(() => {
-    let user = 0;
-    let assistant = 0;
-    for (const e of timeline) {
-      if (e.kind !== 'message') continue;
-      if (e.role === 'user') user++;
-      else if (e.role === 'assistant') assistant++;
-    }
-    const prev = turnCountsRef.current;
-    turnCountsRef.current = { user, assistant };
-    if (prev === null) return;
-    if (user > prev.user) scrolledUpSinceUserMsgRef.current = false;
-    if (assistant <= prev.assistant || user === 0) return;
-    if (scrolledUpSinceUserMsgRef.current) return;
-    followRef.current = true;
-    setShowScrollDown(false);
-    requestAnimationFrame(() => scrollToBottom());
-  }, [timeline]);
-
-  // The timeline hydrates and streams in over several frames AFTER the first
-  // render — markdown/diff/tool blocks measure and grow the scrollHeight long
-  // after the effects above ran, which would otherwise strand us mid-history.
-  // A ResizeObserver on the content re-pins through every post-mount height
-  // change for as long as we're in follow mode; it self-disengages the moment
-  // the user scrolls up (followRef flips false).
-  //
-  // Also observes the STREAM (the scrollport itself, not just its content):
-  // opening the mobile keyboard shrinks `.chat-stream`'s own height (the
-  // viewport meta's `interactive-widget=resizes-content` — index.html — makes
-  // the browser resize the layout instead of panning the page over it), which
-  // is a resize of the container, not the content, so it would otherwise never
-  // reach this callback. Reusing the exact same callback means the outcome
-  // matches what follow mode already dictates: still following → the newest
-  // message re-pins into the now-shorter view (same as mobile's
-  // `keyboardDidShow` re-pin in `app/chats/[chatId].tsx`); reading history →
-  // `followRef.current` is false, scrollTop is untouched, and whatever was on
-  // screen stays exactly where it was.
-  useEffect(() => {
-    const content = contentRef.current;
-    const stream = streamRef.current;
-    if (!content || !stream) return;
-    const ro = new ResizeObserver(() => {
-      // A jump target outranks both the restore-or-pin and follow: while it is
-      // still landing (or settling through late layout), re-centre on it. Not
-      // found yet → fall through to the normal position until it appears.
-      const jump = jumpRef.current;
-      if (
-        jump !== null &&
-        jump.chatId === chatId &&
-        (!jump.found || Date.now() < jump.settleUntil) &&
-        tryJump()
-      ) {
-        restoredRef.current = true;
-        return;
-      }
-      /* v8 ignore next 7 -- unreachable under jsdom: the test-suite's ResizeObserver shim (src/__tests__/setup.ts) has no-op observe()/disconnect() and never actually invokes this callback (jsdom has no layout engine to trigger a real resize). The equivalent restore-or-pin behavior IS exercised directly via `applyInitialScroll`/`scrollToBottom` in the mount-time and follow-mode effects above; only the ResizeObserver wiring itself is unverifiable here. */
-      // First measurement after an open: do the authoritative restore-or-pin.
-      // A send that has already happened this open outranks the remembered
-      // position — the user has said where they want to be more recently than
-      // the memory has — so pin to the bottom instead of undoing it.
-      if (!restoredRef.current) {
-        restoredRef.current = true;
-        if (repinnedForSendRef.current) scrollToBottom();
-        else applyInitialScroll();
-        return;
-      }
-      // A restore that landed on an anchor message keeps re-pinning to it
-      // for RESTORE_SETTLE_MS: the same late layout that needs `follow` mode
-      // re-pinned to the bottom on every fire (above) also moves an anchored
-      // message that isn't at the bottom, and nothing else corrects it — see
-      // the block comment above `chatScrollMemory`.
-      /* v8 ignore start -- unreachable under jsdom, same as the ignore above: this only runs on a LATER ResizeObserver fire, which the test-suite's no-op shim never produces. The anchor math itself IS exercised directly via `applyInitialScroll` → `applyScrollAnchor` in ChatRoute.test.tsx's "restores by anchoring…" case; only this re-firing wiring is unverifiable here. */
-      const restore = restoreAnchorRef.current;
-      if (restore !== null && restore.chatId === chatId) {
-        const el = streamRef.current;
-        if (!restore.found && Date.now() < restore.expireAt) {
-          if (el && applyScrollAnchor(el, restore.anchor)) {
-            restore.found = true;
-            restore.settleUntil = Date.now() + RESTORE_SETTLE_MS;
-          }
-          return;
-        }
-        if (restore.found && Date.now() < restore.settleUntil) {
-          if (el) applyScrollAnchor(el, restore.anchor);
-          return;
-        }
-        restoreAnchorRef.current = null;
-      }
-      /* v8 ignore stop */
-      if (followRef.current) scrollToBottom();
-    });
-    ro.observe(content);
-    ro.observe(stream);
-    return () => ro.disconnect();
-  }, [chatId]);
-
-  function onStreamScroll(e: React.UIEvent<HTMLElement>): void {
-    const el = e.currentTarget;
-    const maxTop = el.scrollHeight - el.clientHeight;
-    const prev = lastScrollRef.current;
-    lastScrollRef.current = { top: el.scrollTop, maxTop };
-    if (el.scrollTop < TAIL_NEAR_TOP_PX && windowStartRef.current > 0) {
-      expandTo(windowStartRef.current - TAIL_CHUNK, true);
-    }
-    // Ignore the scroll event our own scrollToBottom()/restore just produced
-    // — only a genuine USER scroll should toggle follow mode. Otherwise the
-    // progressive height growth during load would flip follow off mid-pin.
-    // Value-based, not timing-based: see `selfScrollTopRef`'s comment.
-    if (
-      selfScrollTopRef.current !== null &&
-      Math.abs(el.scrollTop - selfScrollTopRef.current) < 2
-    ) {
-      selfScrollTopRef.current = null;
-      return;
-    }
-    selfScrollTopRef.current = null;
-    // The user has taken over: a jump still landing or settling must not pull
-    // them back, and neither must a still-settling restore (above).
-    jumpRef.current = null;
-    restoreAnchorRef.current = null;
-    noteFarScroll(el, el.scrollTop - prev.top);
-    // A shrinking scroll range (a tool block collapsing, a placeholder being
-    // replaced) drops scrollTop by exactly the amount the range lost, with no
-    // input from anyone — subtract it before reading the rest as intent.
-    const shrank = Math.max(0, prev.maxTop - maxTop);
-    const movedUp = el.scrollTop < prev.top - shrank - 1;
-    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 50;
-    // Moving up wins over the position test: mid-stream the bottom is moving
-    // away from the user faster than they are scrolling, so "still within 50px
-    // of the bottom" is true for the first few wheel notches of a deliberate
-    // scroll up — and re-engaging follow there is exactly the yank.
-    // Already following and not moving up: stay following, whatever the
-    // position says. A pin of ours can be overtaken by late layout (an
-    // attachment image decoding) before its scroll event is dispatched, so
-    // the event reports a position short of the grown bottom. Reading that
-    // as "scrolled away" dropped follow and stranded the chat short of it.
-    if (movedUp) scrolledUpSinceUserMsgRef.current = true;
-    followRef.current = movedUp ? false : followRef.current || atBottom;
-    setShowScrollDown(!followRef.current);
-    // Remember this chat's position so reopening restores it (spec/14 § Main
-    // chat panel) — anchored to whichever message is at the top edge rather
-    // than the bare pixel offset, so it survives that message's own content
-    // laying out differently between now and the reopen.
-    const anchor = followRef.current ? null : captureScrollAnchor(el);
-    chatScrollMemory.set(chatId, { offset: el.scrollTop, atBottom: followRef.current, anchor });
-    // Handover (spec/05): the same position, for the other surfaces to open at.
-    useViewPositionStore.getState().setScroll(chatId, anchor?.seq ?? null);
-  }
-
   const actions = useChatActions(chatId, ws, timeline);
   const turns = useTurnActions(chatId, ws, timeline, row?.model, editedToBranchRef);
   const { handlePromote, promoteHover, pendingApprovalCount } = actions;
@@ -926,9 +186,7 @@ function ChatScreen({
   }
 
   function handleStop(): void {
-    // Parity with Claude Code's interrupt: stop the in-flight turn. The host
-    // closes the SDK query (interrupts tool calls + the model turn) and settles
-    // the chat back to idle; queued turns then drain as normal.
+    // Interrupt the in-flight turn; queued turns then drain as normal.
     if (!ws) {
       pushError(errorCopy.title('notConnected'));
       return;
@@ -1033,12 +291,7 @@ function ChatScreen({
               className="chat-stream"
               data-testid="chat-stream"
               ref={streamRef}
-              onScroll={onStreamScroll}
-              onWheel={onStreamWheel}
-              onTouchStart={onStreamTouchStart}
-              onTouchMove={onStreamTouchMove}
-              onTouchEnd={onStreamTouchEnd}
-              onKeyDown={onStreamKeyDown}
+              {...scroll.streamProps}
             >
               <div className="chat-stream-content" ref={contentRef}>
                 {timeline.length === 0 && !showThinking ? (
@@ -1089,65 +342,7 @@ function ChatScreen({
                   </div>
                 ) : null}
               </div>
-              {showScrollUp && railPoints.length > 0 ? (
-                <div className="scroll-down-anchor scroll-up-anchor">
-                  <nav
-                    className="scroll-rail"
-                    data-testid="scroll-rail"
-                    aria-label="Jump through the chat"
-                    onPointerEnter={() => {
-                      railHoverRef.current = true;
-                    }}
-                    onPointerLeave={() => {
-                      railHoverRef.current = false;
-                      armRailHide();
-                    }}
-                  >
-                    <button
-                      type="button"
-                      className="scroll-rail-top"
-                      data-testid="scroll-to-top"
-                      aria-label="Scroll to first message"
-                      title="Scroll to first message"
-                      onClick={() => railJump(railPoints[0]?.seq, true)}
-                    >
-                      <ChevronUp size={16} aria-hidden="true" />
-                    </button>
-                    {railPoints.map((m, idx) => (
-                      <button
-                        key={m.seq}
-                        type="button"
-                        className="scroll-rail-stop"
-                        data-testid="scroll-rail-stop"
-                        aria-label={idx === 0 ? `First message, ${m.label}` : `Jump to ${m.label}`}
-                        onClick={() => railJump(m.seq, idx === 0)}
-                      >
-                        <span className="scroll-rail-label">{m.label}</span>
-                        <span className="scroll-rail-dot" aria-hidden="true" />
-                      </button>
-                    ))}
-                  </nav>
-                </div>
-              ) : null}
-              {showScrollDown ? (
-                <div className="scroll-down-anchor">
-                  <button
-                    type="button"
-                    className="scroll-down-btn"
-                    data-testid="scroll-to-bottom"
-                    aria-label="Scroll to latest message"
-                    title="Scroll to latest message"
-                    onClick={() => {
-                      followRef.current = true;
-                      setShowScrollDown(false);
-                      scrollToBottom();
-                    }}
-                  >
-                    <ChevronDown size={18} aria-hidden="true" />
-                    {callOn ? <span className="scroll-down-new">new</span> : null}
-                  </button>
-                </div>
-              ) : null}
+              <ScrollControls scroll={scroll} />
             </section>
           </PendingApprovalCountContext.Provider>
         </BlobChatIdContext.Provider>
@@ -1157,15 +352,7 @@ function ChatScreen({
             Disabled. Re-enable from the header to use it again.
           </div>
         ) : (
-          // `key={chatId}` forces a remount on every chat switch — the
-          // composer's typed-but-unsent text is local `useState`, and
-          // without this React reuses the same instance across a chatId
-          // change (same type + position in the tree), leaking one chat's
-          // draft text into whatever chat is now open (Todoist —
-          // "when archiving, the draft input text is not cleared... the
-          // page itself should be isolated to avoid leaking"). This isolates
-          // it for EVERY navigation path (archive, sidebar click, keyboard
-          // switch), not just archive.
+          // Keyed so one chat's typed-but-unsent text never leaks into another on a chat switch.
           <>
             {hookBlock ? (
               <HookBlockCard
@@ -1190,13 +377,7 @@ function ChatScreen({
               {...(turnEdit
                 ? { editingTurn: { text: turnEdit.text, n: turnEdit.n, onCancel: endTurnEdit } }
                 : {})}
-              // spec/14 § Composer — opening a chat puts the cursor in the
-              // composer, so you can type straight away without clicking it.
-              // The `key={chatId}` above is what makes this fire on EVERY
-              // navigation into a chat rather than only the first mount: the
-              // remount re-runs the mount effect. The composer declines the
-              // cursor when something else already owns it (a permission or
-              // question card, an open modal, a field being typed into).
+              // Opening a chat puts the cursor in the composer; the key above re-runs the mount effect on every navigation.
               autoFocus
               onSend={handleSend}
               checking={hookChecking}
