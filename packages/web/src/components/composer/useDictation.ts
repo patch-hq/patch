@@ -141,13 +141,14 @@ export function useDictation({
   const sendAfterDictationRef = useRef(false);
   const recGenRef = useRef(0);
 
-  function endPreview(): void {
-    stopPreview();
-    setLivePartial('');
-  }
   function stopPreview(): void {
     previewRef.current?.stop();
     previewRef.current = null;
+  }
+  function settle(): void {
+    setLivePartial('');
+    setMicState('idle');
+    publishEnd();
   }
 
   function startLivePreview(rec: VoiceRecording, gen: number, previewChatId: string): void {
@@ -193,8 +194,7 @@ export function useDictation({
         }
         if (previewChatId === null) {
           rec.cancel();
-          setMicState('idle');
-          publishEnd();
+          settle();
           return;
         }
         recordingRef.current = rec;
@@ -203,9 +203,8 @@ export function useDictation({
       } catch (e) {
         if (gen !== recGenRef.current) return;
         recordingRef.current = null;
-        endPreview();
-        setMicState('idle');
-        publishEnd();
+        stopPreview();
+        settle();
         pushError(errorCopy.title('recordingFailed'), { detail: (e as Error).message });
       }
     })();
@@ -229,9 +228,7 @@ export function useDictation({
     else stopPreview();
     if (!rec) {
       livePreview?.stop();
-      setLivePartial('');
-      setMicState('idle');
-      publishEnd();
+      settle();
       pushError(errorCopy.title('nothingRecorded'), { detail: 'Hold a beat longer' });
       return;
     }
@@ -292,9 +289,7 @@ export function useDictation({
       pushError(errorCopy.failed('transcription'), { detail: (e as Error).message });
     } finally {
       lastPartialRef.current = '';
-      setLivePartial('');
-      setMicState('idle');
-      publishEnd();
+      settle();
     }
   }
 
@@ -304,9 +299,8 @@ export function useDictation({
     recGenRef.current++;
     recordingRef.current?.cancel();
     recordingRef.current = null;
-    endPreview();
-    setMicState('idle');
-    publishEnd();
+    stopPreview();
+    settle();
   }
 
   const [dictModeOn, setDictModeOn] = useState(false);
