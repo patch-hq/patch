@@ -19,13 +19,7 @@ export function handleAttachmentStore(
   let bytes: Buffer;
   try {
     bytes = Buffer.from(event.dataBase64, 'base64');
-    /* v8 ignore start -- Node's Buffer.from(str, 'base64') never throws for
-     * garbage/malformed base64 CONTENT (verified empirically: it just decodes
-     * whatever bytes it can) — it only throws when the argument isn't a
-     * string at all, which `dataBase64: string` (wire-schema-enforced at the
-     * real ingress) rules out. Same defensive-catch pattern already accepted
-     * elsewhere in this package (see audio/token-verifier.ts's analogous
-     * base64url catch). Kept as a NO FALLBACK safety net, not gamed away. */
+    /* v8 ignore start -- Buffer.from(str, 'base64') only throws for non-string input, which the wire schema rules out. */
   } catch (err) {
     sender({
       type: 'patch.attachment.store_response',

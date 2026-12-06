@@ -1,10 +1,4 @@
-// The host's Claude accounts (spec/10 § Backend credentials): the stored keys,
-// which of them a turn may run on, what each has spent, and what to tell
-// surfaces. Codex's equivalent is `codexAccounts.ts`.
-//
-// Built at boot with what exists then; `attach` hands it the services that are
-// built later (the Daemon, the outbox, the link). Anything that needs one of
-// them before `attach` throws.
+// The host's Claude accounts: stored keys, which a turn may run on, what each has spent. `attach` supplies the late services.
 
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -226,8 +220,6 @@ export class ClaudeAccounts {
 
   /** Actually try the credential: a token that cannot be refreshed is not a working one. */
   async refreshCredentialState(): Promise<void> {
-    // A host whose only accounts are on Bedrock has no token to resolve: its
-    // active account is a profile, connected while it is signed in.
     const store = this.#store();
     const active = store?.accounts.find((a) => a.id === store.activeAccountId);
     const ok =
@@ -256,11 +248,6 @@ export class ClaudeAccounts {
 
   // ---- what surfaces see
 
-  /**
-   * The full `host.account` report: every stored account plus the top-level
-   * fields mirroring the active one. `activeOverride` says what is true now
-   * rather than waiting for the next credential check.
-   */
   buildReport(
     activeOverride?: { connected: boolean },
     credentialError?: NonNullable<HostAccountEvent['credentialError']>,
@@ -343,10 +330,6 @@ export class ClaudeAccounts {
     return { limited: resetsAt !== undefined ? { resetsAt } : {} };
   }
 
-  /**
-   * The keys as failover sees them, and the route that orders them for one
-   * question (spec/10 § Backend credentials — account strategy).
-   */
   #claudeRoute(
     store: Store,
     preferredAccountId?: string,
@@ -403,10 +386,7 @@ export class ClaudeAccounts {
     );
   }
 
-  /**
-   * A turn failed because `spentAccountId` is out of credit: record it, and name
-   * the account to retry on, or none when every account is out.
-   */
+  /** A turn failed because `spentAccountId` is out of credit: the account to retry on, or none. */
   failover(
     chatId: string,
     spentAccountId: string | undefined,
@@ -474,11 +454,7 @@ export class ClaudeAccounts {
     return this.#rotation.usableAccount(accounts, route) === undefined;
   }
 
-  /**
-   * The gate every turn goes through: the stored keys in order, the first with
-   * credit. The account it settled on rides back on the result, which is the
-   * only place the turn can learn which key it spent.
-   */
+  /** The gate every turn goes through: the first stored key with credit; the account used rides back on the result. */
   async resolveCredit(turn?: TurnAccountHint): Promise<OAuthCheckResult> {
     const store = this.#store();
     // No store wiring (the mock backend in tests): there is no key to name.
@@ -549,13 +525,7 @@ export class ClaudeAccounts {
     this.#creditResume.resumeIfCreditReturned({ force: true });
   }
 
-  /**
-   * Re-arm after a restart. Exhaustion is in memory, so a restart forgot which
-   * accounts are out and armed nothing; but every chat that failed on a limit
-   * holds the provider's message, reset time included, in its persisted
-   * `lastError`. The earliest reset still ahead is armed, without an account:
-   * which key that chat spent is not on disk, and the probe says what each has.
-   */
+  /** Re-arm after a restart from the persisted `lastError` of chats that failed on a limit. */
   armCreditRetryFromDisk(): void {
     const { daemon, metaStore } = this.#attached();
     const now = Date.now();
@@ -568,8 +538,6 @@ export class ClaudeAccounts {
       if (soonest === undefined || at < soonest) soonest = at;
     }
     if (soonest === undefined) {
-      // A chat parked across the restart whose reset has passed still needs a
-      // look at what credit there is now; the reading resumes it.
       if (daemon.parks.hasCreditParks()) void this.usage.refreshAll(true);
       return;
     }
@@ -603,8 +571,6 @@ export class ClaudeAccounts {
     for (const a of this.#shared) {
       if (a.bedrock === undefined) continue;
       const capped = this.#atCap(a, now);
-      // A refused turn re-records the account with its own words, which name
-      // the cap; a record from before a restart is found by those words too.
       const marked =
         this.#capMarked.has(a.id) ||
         (this.#rotation
@@ -659,17 +625,11 @@ export class ClaudeAccounts {
   /** Take the shared settings' Claude accounts as this host's store. */
   applyShared(accounts: SharedClaude): void {
     const before = claudeAccountsIdentity(this.#storedAccounts());
-    // The active account (what a check with no account resolves) is a token
-    // account where there is one: a Bedrock profile has no token.
     const active = accounts.find((a) => a.bedrock === undefined) ?? accounts[0];
     writePatchStore({ accounts, activeAccountId: active?.id ?? null }, this.#o.oauthOpts);
     this.#shared = accounts;
-    // A Bedrock account's spend moves with every turn; that alone is not new
-    // keys, only (perhaps) a cap reached or lifted.
     if (claudeAccountsIdentity(accounts) !== before) {
       void this.#signIn.checkAll();
-      // Every out-of-credit reading is about keys that may no longer be the
-      // ones held, so it is dropped and read afresh.
       this.#rotation.clearAll();
       void this.usage.refreshAll(true);
       this.#creditResume.credentialChanged('shared accounts changed');

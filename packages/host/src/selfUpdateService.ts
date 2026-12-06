@@ -1,8 +1,4 @@
-// What this host knows about newer builds, and what it does about them
-// (spec/02 § Installation): whether the server has published one, how long an
-// update has been held or failing, the check on boot and every two minutes,
-// staging ahead of a server restart, the one in-flight apply, and the heartbeat
-// that proves a build on probation.
+// What this host knows about newer builds and what it does about them: check, stage, apply once, probation heartbeat.
 
 import { tmpdir } from 'node:os';
 import { OUT_OF_BAND_SEQ, type WireEvent } from '@patch/wire';
@@ -96,10 +92,7 @@ export class SelfUpdateService {
     return this.isAvailable;
   }
 
-  /**
-   * Clear what older runs left, check now and on a schedule, install what is found, and
-   * beat the probation heartbeat.
-   */
+  /** Clear stale state, check now and on a schedule, install what is found, beat the probation heartbeat. */
   start(): void {
     const { logger, lifecycle } = this.deps;
     const applyOnce = (): Promise<ApplyResult> => this.update();
@@ -146,10 +139,7 @@ export class SelfUpdateService {
       );
       announce();
     }
-    // Reporting availability is not installing it: a host running unattended
-    // jobs never has a person to press Update. `applyOnce` is safe unattended,
-    // since turns, watches and terminals outlive the restart (spec/02 § Host
-    // restarts). A version already attempted is not retried until a person asks.
+    // Unattended hosts have no one to press Update; turns, watches and terminals outlive the restart. A version already attempted is not retried until a person asks.
     if (this.deps.autoUpdateHosts() && (check.available || check.awaitingArtifact)) {
       if (check.version && check.version === this.deps.hostState.get().lastAutoUpdateAttempt) {
         logger.warn(
@@ -235,10 +225,7 @@ export class SelfUpdateService {
       });
   }
 
-  /**
-   * The server says it is restarting into `version`. With that build staged, install it now so
-   * host and server come back together; without it the two-minute check takes over.
-   */
+  /** The server is restarting into `version`: install it now if staged, else the two-minute check takes over. */
   swapToStaged(version: string | null): void {
     const { logger, patchHome } = this.deps;
     if (!version || version === this.deps.version || !this.deps.autoUpdateHosts()) return;
