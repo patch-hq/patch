@@ -99,7 +99,7 @@ type Row<T extends FrameType> = (
 ) => unknown;
 
 /** The `chat.*` frames that are one command each. */
-const chatFrames = {
+export const chatFrames = {
   'chat.stop_request': (c, e) =>
     c.stop(e.chatId, {
       by: 'user',
@@ -144,14 +144,6 @@ const chatFrames = {
           },
     ),
 } satisfies { [T in FrameType]?: Row<T> };
-
-/** Runs the frame's chat command; false when the frame is not one of them. */
-export async function runChatFrame(chats: ChatCommands, event: WireEvent): Promise<boolean> {
-  const row = (chatFrames as Partial<Record<FrameType, Row<FrameType>>>)[event.type];
-  if (!row) return false;
-  await row(chats, event as never);
-  return true;
-}
 
 /** The out-of-band `chat.error` frame every refusal on the link is answered with. */
 export function chatErrorFrame(chatId: string, code: ChatErrorCode, message: string): WireEvent {

@@ -22,7 +22,7 @@ import { createMockSdkBackend } from '../../host/src/sdkBackend.js';
 import { createServerLink, type ServerLink } from '../../host/src/serverLink.js';
 import { Outbox } from '../../host/src/outbox.js';
 import { InboxCursor } from '../../host/src/inboxCursor.js';
-import { handleServerEvent } from '../../host/src/index.js';
+import { handleServerEvent } from '../../host/test/helpers/handleServerEvent.js';
 import { fakeAccountService } from '../../host/src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
