@@ -1,6 +1,7 @@
 // The host's shared settings, in one place. Seeded from host.json; the account's
 // settings snapshot replaces them (sharedSettingsTable.ts), and the few settings
-// a host owns itself (its name, whether it runs the Manager) change through
+// a host owns itself (its name, whether it runs the Manager, its MCP servers and
+// tool groups) change through
 // `set` too. Nothing else assigns to these fields, so a value that survives a
 // restart is persisted by the same call that changes it.
 
@@ -12,9 +13,11 @@ import {
   type SharedSettings,
   type VoiceRelayInstructions,
 } from '@patch/wire';
+import type { Logger } from 'pino';
 import type { CostLimits } from './audio/call-cost-guard.js';
 import type { HostStateFile, HostStateStore } from './hostState.js';
 import type { MeetingPrompts } from './meeting.js';
+import { seedMcpServers } from './mcpServers.js';
 
 /** Persisted, and given a value when host.json has none. */
 const DEFAULTED = [
@@ -39,6 +42,11 @@ const DEFAULTED = [
   'toolPromptOverrides',
   'smallJobModels',
   'harnessMemoryEnabled',
+  'harnessMcpServers',
+  'patchMcpEnabled',
+  'keepAwakeOnAc',
+  'voiceToolGroupsOff',
+  'agentToolGroupsOff',
 ] as const satisfies readonly (keyof HostStateFile)[];
 type Defaulted = (typeof DEFAULTED)[number];
 
@@ -99,9 +107,24 @@ export type HostSettings = HostSettingsFields & {
 /** Every persisted field; `set` writes the ones a patch names. */
 const PERSISTED_KEYS = new Set<string>([...DEFAULTED, ...OPTIONAL]);
 
+/** Defaulted fields the host fills itself rather than from the account's defaults. */
+const OWN_DEFAULTS = [
+  'hostName',
+  'runsManager',
+  'ttsBackend',
+  'harnessMcpServers',
+  'patchMcpEnabled',
+  'keepAwakeOnAc',
+  'voiceToolGroupsOff',
+  'agentToolGroupsOff',
+] as const satisfies readonly Defaulted[];
+
 const FROM_DEFAULTS = [
   ...LIVE,
-  ...DEFAULTED.filter((k) => k !== 'hostName' && k !== 'runsManager' && k !== 'ttsBackend'),
+  ...DEFAULTED.filter(
+    (k): k is Exclude<Defaulted, (typeof OWN_DEFAULTS)[number]> =>
+      !(OWN_DEFAULTS as readonly string[]).includes(k),
+  ),
 ] as const;
 
 const pick = <T, K extends keyof T>(o: T, keys: readonly K[]): Pick<T, K> =>
@@ -126,7 +149,11 @@ export const derivedFrom = (n: SharedSettings) => ({
   },
 });
 
-export function createHostSettings(store: HostStateStore, hostName: string): HostSettings {
+export function createHostSettings(
+  store: HostStateStore,
+  hostName: string,
+  logger: Logger,
+): HostSettings {
   const p = store.get();
   // A host that has not heard from the account yet runs on the account's own defaults.
   const settings: HostSettings = {
@@ -137,6 +164,12 @@ export function createHostSettings(store: HostStateStore, hostName: string): Hos
     ttsBackend: 'kokoro',
     managerContextWindow: 200,
     webBotAuthEnabled: false,
+    // A host that predates the MCP list is seeded once from the retired Browser tools toggle.
+    harnessMcpServers: seedMcpServers(p.harnessBrowserToolsEnabled ?? false),
+    patchMcpEnabled: true,
+    keepAwakeOnAc: true,
+    voiceToolGroupsOff: [],
+    agentToolGroupsOff: [],
     ...Object.fromEntries(Object.entries(p).filter(([k]) => PERSISTED_KEYS.has(k))),
     set(patch) {
       Object.assign(settings, patch);
@@ -144,6 +177,18 @@ export function createHostSettings(store: HostStateStore, hostName: string): Hos
       if (kept.length > 0) store.update(Object.fromEntries(kept));
     },
   };
+  if (p.harnessMcpServers === undefined) {
+    store.update({ harnessMcpServers: settings.harnessMcpServers });
+    logger.info(
+      {
+        harnessMcpServers: settings.harnessMcpServers.map((s) => ({
+          name: s.name,
+          enabled: s.enabled,
+        })),
+      },
+      'MCP server list seeded from the Browser tools toggle',
+    );
+  }
   // A host state written before the setting reads as what autoResumeRateLimit meant.
   if (p.limitBehaviour === undefined)
     settings.limitBehaviour = limitBehaviourFromAutoResume(settings.autoResumeRateLimit);
