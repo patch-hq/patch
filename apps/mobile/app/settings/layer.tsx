@@ -5,27 +5,18 @@
 
 import React from 'react';
 import { useLocalSearchParams } from 'expo-router';
-import { LayerEditor, type Layer } from '../../src/components/settings/AgentBehaviorSection';
+import {
+  LayerEditor,
+  TEXT_PROMPTS,
+  type Layer,
+} from '../../src/components/settings/AgentBehaviorSection';
 
+// Every text prompt is editable here, so the list is derived from TEXT_PROMPTS
+// rather than kept by hand (a hand-kept list went stale and crashed the editor).
 const LAYERS: readonly Layer[] = [
   'tools',
   'system',
-  'goal-judge',
-  'link-summary',
-  'watch-check-in',
-  'manager',
-  'manager-voice',
-  'job-autonomy',
-  'voice-guest',
-  'voice-instructions',
-  'voice-relay-handoff-answer',
-  'voice-relay-chat-reply',
-  'voice-relay-unprompted',
-  'voice-relay-failure',
-  'question-expired',
-  'meeting-now',
-  'meeting-notes',
-  'meeting-actions',
+  ...(Object.keys(TEXT_PROMPTS) as (keyof typeof TEXT_PROMPTS)[]),
 ];
 
 export default function LayerEditorScreen(): React.ReactElement {
