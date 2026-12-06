@@ -12,7 +12,7 @@ import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import type { ChatRow } from '../stores/types.js';
-import { failed } from '../lib/errorCopy.js';
+import { errorCopy } from '@patch/wire';
 import { Toggle } from './Toggle.js';
 import { ManagerOptions } from '../routes/settings/ManagerPage.js';
 
@@ -28,7 +28,7 @@ export function ManagerBar({ row }: { row: ChatRow }): JSX.Element {
       await api.disableChat(row.chatId, !next);
     } catch (err) {
       setDisabled(row.chatId, next);
-      pushError(failed('auto manager'), undefined, (err as Error).message);
+      pushError(errorCopy.failed('update'), { detail: (err as Error).message });
     }
   }
 
