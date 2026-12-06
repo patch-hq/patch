@@ -3229,6 +3229,120 @@ describe('src/index.ts main() — full host boot', () => {
     }
   }, 30_000);
 
+  // The `host.account` frame is a wire contract: its exact shape, for a token
+  // account, a signed-out one and a capped Bedrock account.
+  it('reports Claude accounts in the exact host.account shape', async () => {
+    const awsDir = mkdtempSync(join(tmpdir(), 'patch-main-aws-'));
+    writeFileSync(join(awsDir, 'config'), '[profile work]\n');
+    writeFileSync(join(awsDir, 'aws'), '#!/bin/sh\necho \'{"Version":1}\'\n', { mode: 0o755 });
+    const boot = await bootMain({
+      AWS_CONFIG_FILE: join(awsDir, 'config'),
+      AWS_SHARED_CREDENTIALS_FILE: join(awsDir, 'credentials'),
+      PATH: `${awsDir}:${process.env['PATH'] ?? ''}`,
+    });
+    const d = new Date();
+    const month = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    try {
+      await boot.fakeServer.waitForHello();
+      boot.fakeServer.authNow();
+      boot.fakeServer.send({
+        type: 'settings.snapshot',
+        hostId: 'd1',
+        version: 1,
+        settings: DEFAULT_SHARED_SETTINGS,
+        secrets: {
+          claude: [
+            {
+              id: 't1',
+              label: 'Token',
+              credential: { accessToken: 'tok', email: 'a@example.com', organizationId: 'org-1' },
+            },
+            { id: 't2', label: 'Signed out', credential: null },
+            {
+              id: 'b1',
+              label: 'Work AWS',
+              credential: null,
+              auto: false,
+              bedrock: {
+                hostId: 'd1',
+                awsProfile: 'work',
+                awsRegion: 'eu-west-2',
+                regionPrefix: 'eu',
+                monthlyCapUsd: 100,
+                spentUsd: 100,
+                spentMonth: month,
+              },
+            },
+          ],
+          codex: [],
+          providerKeys: {},
+        },
+      } as WireEvent);
+      await boot.fakeServer.waitForFrame((e) => e.type === 'settings.applied' && e.version === 1);
+      const report = (await boot.fakeServer.waitForFrame(
+        (e) =>
+          e.type === 'host.account' &&
+          e.backendId === 'claude-code' &&
+          (e as { accounts?: Array<{ id: string; refusal?: unknown }> }).accounts?.some(
+            (a) => a.id === 'b1' && a.refusal !== undefined,
+          ) === true,
+      )) as {
+        accounts: Array<{ id?: string; refusal?: { at: number; until?: number } }>;
+      };
+      const reset = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+      const masked = (r: typeof report): typeof report => {
+        const copy = structuredClone(r);
+        for (const a of copy.accounts) if (a.refusal) a.refusal.at = 0;
+        return copy;
+      };
+      expect(report.accounts[2]?.refusal?.until).toBe(reset);
+      report.accounts[2]!.refusal!.until = 0;
+      expect(masked(report)).toMatchSnapshot('bedrock capped');
+    } finally {
+      await boot.cleanup();
+      rmSync(awsDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('reports a refused token account in the exact host.account shape', async () => {
+    const until = Date.now() + 3_600_000;
+    const boot = await bootMain(
+      {},
+      {
+        claudeStore: {
+          accounts: [
+            {
+              id: 't1',
+              label: 'Token',
+              credential: { accessToken: 'tok', email: 'a@example.com', organizationId: 'org-1' },
+            },
+            { id: 't2', label: 'Other', credential: { accessToken: 'tok2' } },
+          ],
+          activeAccountId: 't1',
+        },
+        homeFiles: {
+          'account-availability.json': JSON.stringify([
+            { accountId: 't1', reason: 'limit reached', at: Date.now(), until, kind: 'limit' },
+          ]),
+        },
+      },
+    );
+    try {
+      await boot.fakeServer.waitForHello();
+      boot.fakeServer.authNow();
+      const report = (await boot.fakeServer.waitForFrame(
+        (e) => e.type === 'host.account' && e.backendId === 'claude-code',
+      )) as { accounts: Array<{ refusal?: { at: number; until?: number } }> };
+      const refusal = report.accounts[0]?.refusal;
+      expect(refusal?.until).toBe(until);
+      refusal!.at = 0;
+      refusal!.until = 0;
+      expect(report).toMatchSnapshot();
+    } finally {
+      await boot.cleanup();
+    }
+  });
+
   // spec/10 § Spending caps, § Choosing an account — a turn that may not run
   // anywhere does not run anywhere. No AWS config, no AWS CLI, no model: each
   // refusal happens before the SDK would be asked.

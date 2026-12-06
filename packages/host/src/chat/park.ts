@@ -18,7 +18,7 @@ const RESUME_ADMIT_TIMEOUT_MS = 30_000;
 
 export type ParkHost = ChatPart<
   'owed' | 'accounts' | 'runs' | 'delegates' | 'refusals' | 'startup' | 'pump',
-  'hostOutOfCredit' | 'resumeAdmitTimeoutMs'
+  'accountService' | 'resumeAdmitTimeoutMs'
 >;
 
 export interface ParkRequest {
@@ -355,7 +355,7 @@ export class ParkRegistry {
       // asked; where it cannot, the provider is: a refusal parks the turn again.
       const hasCredit =
         !harnessTraitsForModel(this.host.chatState.get(chatId)?.model).hostCreditAggregate ||
-        this.host.opts.hostOutOfCredit?.(chatId) !== true;
+        this.host.opts.accountService?.hostOutOfCredit?.(chatId) !== true;
       if ((resetsAt !== undefined && resetsAt <= now) || hasCredit) {
         released.push(chatId);
         this.enqueue(chatId, () => this.release(chatId, 'acct'));

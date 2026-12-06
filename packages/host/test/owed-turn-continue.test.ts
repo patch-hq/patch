@@ -72,7 +72,7 @@ function setup(scripts: Script[]) {
     logger: silent,
     now: () => NOW + clock++,
     generateChatId: () => 'chat-1',
-    nextAccountAfterExhausted: () => undefined,
+    accountService: { nextAfterExhausted: () => undefined },
   });
   daemon.parks.setLimitBehaviour('other_account');
   return { daemon, runs, events, folder, home };

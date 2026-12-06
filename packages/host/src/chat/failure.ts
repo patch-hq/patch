@@ -154,12 +154,7 @@ export type FailureHost = ChatPart<
   | 'specialThread'
   | 'snooze'
   | 'reportHistoryFailure',
-  | 'hostId'
-  | 'hostOutOfCredit'
-  | 'sleepWatch'
-  | 'accountLimitInfo'
-  | 'accountRouting'
-  | 'nextAccountAfterExhausted'
+  'hostId' | 'accountService' | 'sleepWatch'
 >;
 
 type LastError = ChatLastError;
@@ -237,7 +232,7 @@ export class FailureHandler {
     const limit = err instanceof TurnFailedError ? err.limit : undefined;
     const failed = host.accounts.ranOn.get(chatId);
     const scopes = host.parks.scopeResetsOf(chatId);
-    const rotation = host.opts.nextAccountAfterExhausted;
+    const rotation = host.opts.accountService?.nextAfterExhausted;
     const plan = decideFailure(err, {
       errMsg,
       traits,
@@ -248,18 +243,37 @@ export class FailureHandler {
       limit,
       now: host.now(),
       limitBehaviour: host.parks.limitBehaviour,
-      hostOutOfCredit: traits.hostCreditAggregate && host.opts.hostOutOfCredit?.(chatId) === true,
+      hostOutOfCredit:
+        traits.hostCreditAggregate && host.opts.accountService?.hostOutOfCredit?.(chatId) === true,
       accountOutOfCredit: this.accountOutOfCredit(chatId, limit),
       ...(rotation
         ? {
             failover: {
               failed,
               tried: host.accounts.triedOf(chatId),
-              next: (spent: string | undefined) => rotation(chatId, spent, errMsg, limit),
+              next: (spent: string | undefined) => {
+                const chat = host.chatState.get(chatId);
+                return rotation(
+                  {
+                    chatId,
+                    model: chat?.model,
+                    ...(chat?.preferredAccountId !== undefined
+                      ? { preferredAccountId: chat.preferredAccountId }
+                      : {}),
+                  },
+                  spent,
+                  errMsg,
+                  limit,
+                );
+              },
             },
           }
         : {}),
-      knownResets: [scopes?.session, scopes?.week, host.opts.accountLimitInfo?.(failed)?.resetsAt],
+      knownResets: [
+        scopes?.session,
+        scopes?.week,
+        host.opts.accountService?.limitInfo?.(failed)?.resetsAt,
+      ],
       credentialRejected: this.credentialRejection(chatId, errMsg) !== undefined,
     });
     if (plan.tried) host.accounts.setTried(chatId, plan.tried);
@@ -345,13 +359,13 @@ export class FailureHandler {
   ): TurnLimit {
     const { host } = this;
     const ranOn = host.accounts.ranOn.get(chatId);
-    const info = host.opts.accountLimitInfo?.(ranOn);
+    const info = host.opts.accountService?.limitInfo?.(ranOn);
     // The probe's reset is the window's own figure. A non-positive value is no reset at all.
     const positive = (v: number | undefined): number | undefined =>
       v !== undefined && v > 0 ? v : undefined;
     const resetsAt =
       positive(info?.resetsAt) ?? positive(limit?.resetsAt) ?? positive(statedResetsAt);
-    const routing = host.opts.accountRouting?.(host.chatState.get(chatId)?.model);
+    const routing = host.opts.accountService?.routing?.(host.chatState.get(chatId)?.model);
     return {
       ...(routing !== undefined ? { routing } : {}),
       ...(ranOn !== undefined ? { accountId: ranOn } : {}),
@@ -373,7 +387,7 @@ export class FailureHandler {
   }
 
   private accountOutOfCredit(chatId: string, limit: LimitFacts | undefined): boolean {
-    const info = this.host.opts.accountLimitInfo?.(this.host.accounts.ranOn.get(chatId));
+    const info = this.host.opts.accountService?.limitInfo?.(this.host.accounts.ranOn.get(chatId));
     const probeBlocked =
       info?.scope !== undefined &&
       info.estimated !== true &&

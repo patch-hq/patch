@@ -62,13 +62,15 @@ function host(
     emit: (e) => events.push(e),
     logger: silent,
     generateChatId: () => 'chat-parked',
-    nextAccountAfterExhausted: () => undefined,
-    hostOutOfCredit: opts.outOfCredit ?? (() => true),
-    accountLimitInfo: () => ({
-      label: 'work',
-      scope: 'session',
-      ...(opts.resetsAt?.() !== undefined ? { resetsAt: opts.resetsAt()! } : {}),
-    }),
+    accountService: {
+      nextAfterExhausted: () => undefined,
+      hostOutOfCredit: opts.outOfCredit ?? (() => true),
+      limitInfo: () => ({
+        label: 'work',
+        scope: 'session',
+        ...(opts.resetsAt?.() !== undefined ? { resetsAt: opts.resetsAt()! } : {}),
+      }),
+    },
   });
   daemon.parks.setLimitBehaviour(opts.behaviour ?? 'other_account');
   const lastState = () =>

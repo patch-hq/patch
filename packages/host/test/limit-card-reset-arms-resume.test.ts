@@ -2,7 +2,7 @@
 //
 // 27 Oct 2026: a chat showed "Session limit reset · Default · 1 min ago ·
 // Message not sent" with Auto-resume ticked, and nothing ever ran. The card's
-// reset comes from the account's own window (`accountLimitInfo`), but the timer
+// reset comes from the account's own window (`accountService.limitInfo`), but the timer
 // was armed only from the failure's text and the per-scope readings. A refusal
 // that stated no reset, on a host with no credit anywhere, therefore armed
 // nothing — while the card counted down to a reset that then passed with no
@@ -49,9 +49,11 @@ function setup() {
     logger: silent,
     now: () => NOW,
     generateChatId: () => 'chat-card',
-    nextAccountAfterExhausted: () => undefined,
-    hostOutOfCredit: () => true,
-    accountLimitInfo: () => ({ label: 'Default', scope: 'session', resetsAt: ACCOUNT_RESET }),
+    accountService: {
+      nextAfterExhausted: () => undefined,
+      hostOutOfCredit: () => true,
+      limitInfo: () => ({ label: 'Default', scope: 'session', resetsAt: ACCOUNT_RESET }),
+    },
   });
   daemon.parks.setLimitBehaviour('other_account');
   return { daemon, events, folder };

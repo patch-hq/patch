@@ -22,7 +22,7 @@ export type StateEventHost = ChatPart<
   | 'delegates'
   | 'specialThread'
   | 'pump',
-  'hostId' | 'accountLabel'
+  'hostId' | 'accountService'
 >;
 
 /** The wire's `PendingWake`: what the bar renders, not the host's bookkeeping. */
@@ -122,7 +122,8 @@ export class StateEventBuilder {
     const h = this.host;
     const { chatLog } = h;
     const runningOn = h.accounts.ranOn.get(chatId);
-    const label = runningOn !== undefined ? h.opts.accountLabel?.(s.model, runningOn) : undefined;
+    const label =
+      runningOn !== undefined ? h.opts.accountService?.label?.(s.model, runningOn) : undefined;
     const lastMessage = chatLog.lastMessage(chatId);
     const lastMessageSeq = chatLog.lastMessageSeq(chatId);
     return {

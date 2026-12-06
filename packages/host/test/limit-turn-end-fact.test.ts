@@ -43,13 +43,15 @@ function setup(resetsAt: number | undefined) {
     logger: silent,
     now: () => NOW,
     generateChatId: () => 'chat-fact',
-    nextAccountAfterExhausted: () => undefined,
-    hostOutOfCredit: () => true,
-    accountLimitInfo: () => ({
-      label: 'Work',
-      scope: 'session',
-      ...(resetsAt !== undefined ? { resetsAt } : {}),
-    }),
+    accountService: {
+      nextAfterExhausted: () => undefined,
+      hostOutOfCredit: () => true,
+      limitInfo: () => ({
+        label: 'Work',
+        scope: 'session',
+        ...(resetsAt !== undefined ? { resetsAt } : {}),
+      }),
+    },
   });
   daemon.parks.setLimitBehaviour('resume_at_reset');
   return { daemon, events, folder };

@@ -207,11 +207,17 @@ function setup(
       const a = accounts.resolve('fake', route(turn?.preferredAccountId), turn !== undefined);
       return { ok: true as const, accessToken: '', ...(a ? { accountId: a.id } : {}) };
     },
-    nextAccountAfterExhausted: (chatId, id, message) =>
-      id !== undefined
-        ? accounts.markLimited(id, message, route(daemon.chatState.get(chatId)?.preferredAccountId))
-        : undefined,
-    accountLabel: (_model, id) => accounts.get(id)?.label,
+    accountService: {
+      nextAfterExhausted: ({ chatId }, id, message) =>
+        id !== undefined
+          ? accounts.markLimited(
+              id,
+              message,
+              route(daemon.chatState.get(chatId)?.preferredAccountId),
+            )
+          : undefined,
+      label: (_model, id) => accounts.get(id)?.label,
+    },
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,
