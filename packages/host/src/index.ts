@@ -32,7 +32,8 @@ import { ModelEndpointRegistry } from './modelEndpoints.js';
 
 import { startRelayBridgeFromEnv } from './relayBridge.js';
 import { acquireHomeLock, type HomeLock } from './homeLock.js';
-import { detachDurableTurns, type DurableTurnConfig } from './durableTurn.js';
+import { resolveDurableTurns, resolveMcpServer } from './bootResolve.js';
+import { detachDurableTurns } from './durableTurn.js';
 import { SHUTDOWN_DEADLINE_MS, shutdownThenExit } from './shutdownDeadline.js';
 import { createLifecycle } from './hostLifecycle.js';
 import type { StepReport } from './shutdownSteps.js';
@@ -44,12 +45,10 @@ import {
   statSync,
   chmodSync,
   realpathSync,
-  readFileSync,
   readlinkSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { startBootInfra, pairHost } from './bootInfra.js';
 import { runProcess, uvCandidates } from './sidecar.js';
@@ -118,7 +117,6 @@ import {
 } from './remote-spawn.js';
 import { createRemoteRelayCoordinator, RemoteRelayError } from './remote-relay.js';
 import { createServerAsk } from './serverAsk.js';
-import { createChatDelivery } from './chatDelivery.js';
 import { ArtifactAutoRepublisher, ArtifactPublisher } from './artifacts.js';
 import { PadClient } from './pads.js';
 import { RemoteJobsStore } from './jobs-interface.js';
@@ -137,7 +135,6 @@ import {
  * format). Read for those chats' history and search only; nothing writes it.
  */
 const retiredLocalHistoryDir = (patchHome: string): string => join(patchHome, 'local-history');
-import type { ChatInputEvent } from '@patch/wire';
 import { type AutoJobUsageRow } from '@patch/wire';
 import { createMetaStore } from './meta.js';
 import { readAccountExhaustion, writeAccountExhaustion } from './accountAvailabilityStore.js';
@@ -154,9 +151,6 @@ import type { HostAccountEvent } from '@patch/wire';
 import {
   createMockSdkBackend,
   createRealSdkBackend,
-  forgetClaudeExecutable,
-  setClaudeInstallGate,
-  setClaudeEnsure,
   type SdkBackend,
   type VoiceTurnBackend,
 } from './sdkBackend.js';
@@ -177,13 +171,8 @@ import {
 } from './bedrockAccounts.js';
 import { runClaudeOneShot, type ClaudeOneShotDeps } from './claudeOneShot.js';
 import { createAutoJobLog, meteredBackend } from './autoJobUsage.js';
-import { MeetingManager, MeetingNotice } from './meeting.js';
-import {
-  makeMeetingAnalyser,
-  makeMeetingCorrector,
-  makeMeetingResearcher,
-  makeMeetingWriteup,
-} from './meetingGen.js';
+import type { MeetingManager } from './meeting.js';
+import { createMeetings } from './meetingSetup.js';
 import { makeGoalEvaluator } from './goalEval.js';
 import { makeToolRunSummarizer } from './toolRunGen.js';
 import { makeBranchSendBackSummarizer } from './branchSendBackGen.js';
@@ -199,11 +188,12 @@ import { BUILD_TARGET, BUILT_AT, GIT_SHA, VERSION } from './version.js';
 import {
   WATCHDOG_FLAG,
   currentVersionOf,
-  recordAlive,
   runWatchdog,
   takeUpdateFailure,
 } from './updateProbation.js';
-import { UpdateStuckTracker, installErrorText } from './updateStuck.js';
+import { installErrorText } from './updateStuck.js';
+import { SelfUpdateService } from './selfUpdateService.js';
+import { ClaudeProvision } from './claudeProvision.js';
 import { countUpdateAttempt, signalContext } from './runDiag.js';
 import {
   waitForCallsToEnd,
@@ -219,7 +209,6 @@ import {
   stagedBuild,
   requestUpdate,
 } from './selfUpdate.js';
-import { updateClaudeCli } from './claudeCliUpdate.js';
 import {
   AccountRotation,
   parseLimitResetsAt,
@@ -230,8 +219,6 @@ import {
 } from './accountFailover.js';
 import { AccountUsageTracker } from './accountUsage.js';
 import { CreditResume } from './creditResume.js';
-import { resolveClaudeExecutable } from './claudeExecutable.js';
-import { installClaudeCode, installFailure } from './claudeInstall.js';
 import { localKeyPath } from './localKey.js';
 import {
   CLAUDE_BACKEND_ID,
@@ -305,26 +292,16 @@ import {
   readClaudeSettingsJson,
   writeClaudeSettingsJson,
 } from './claudeSettings.js';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { ProviderLimits } from './audio/providerLimits.js';
 import { startAudioServer, type AudioServerHandle } from './audio/server.js';
 import { createVoiceReplyBridge } from './audio/replyBridge.js';
 import { VoiceToolbox } from './audio/voiceTools.js';
-import { createManagerVoiceTools } from './audio/managerVoice.js';
-import {
-  ChatLookupError,
-  createChatLookup,
-  MANAGER_CHAT_ID,
-  type ChatEntry,
-} from './audio/chatLookup.js';
+import { createChatVoiceWiring } from './chatVoiceWiring.js';
+import { ChatLookupError, MANAGER_CHAT_ID } from './audio/chatLookup.js';
 import { createSmartTurnDetector, pcmFromWav, type TurnDetector } from './audio/smartTurn.js';
-import { createChatVoice, voiceLocalId, voiceTag } from './audio/chatVoice.js';
-import {
-  fetchConversationBreakdown,
-  fetchConversationCharge,
-  fetchPlanCredits,
-  type PlanCredits,
-} from './audio/elevenlabs-usage.js';
+import { voiceLocalId, voiceTag } from './audio/chatVoice.js';
+import { fetchPlanCredits, type PlanCredits } from './audio/elevenlabs-usage.js';
 import { ElevenLabsAgentRegistry } from './audio/elevenlabs-registry.js';
 import { createVoiceLedger } from './audio/voiceLedger.js';
 import {
@@ -360,19 +337,12 @@ import {
   pickDictationTranscriber,
   type DictationTranscribers,
 } from './audio/hosted-stt.js';
-import { ElevenLabsScribeBackend, ScribeVoiceMap } from './audio/elevenlabs-stt.js';
-import {
-  AssemblyAiMeetingBackend,
-  DeepgramMeetingBackend,
-  type DiarisedClipEngine,
-} from './audio/meeting-stt.js';
-import { costCall, costDirectCall, type SpeechUsage } from './audio/voiceCost.js';
-import { createSileroVadFactory, MockVad, DEFAULT_VAD_CONFIG, type Vad } from './audio/vad.js';
-import { clipHasSpeech } from './meetingSpeechGate.js';
+import { ElevenLabsScribeBackend } from './audio/elevenlabs-stt.js';
+import { costDirectCall, type SpeechUsage } from './audio/voiceCost.js';
+import { createSileroVadFactory, MockVad, type Vad } from './audio/vad.js';
 import {
   CALL_SWITCHED_LINE,
   hostGaps,
-  keyMissingGap,
   refusalMessage,
   type VoiceHostFacts,
   type VoiceSetup,
@@ -819,23 +789,24 @@ async function startHost(
     });
   };
 
-  /**
-   * Whether the server has published a build newer than the one running here
-   * (spec/02 § Optional components / spec/11 § Host installation). Starts
-   * false and becomes true only when a check has actually found one — a host
-   * must never claim an update it has not seen.
-   */
-  let updateAvailable = false;
+  const selfUpdate = new SelfUpdateService({
+    serverUrl: config.serverUrl,
+    patchHome: config.patchHome,
+    version: VERSION,
+    target: BUILD_TARGET,
+    hostState: hostStateStore,
+    autoUpdateHosts: () => settings.autoUpdateHosts,
+    isLinkOnline: () => linkOnline,
+    announce: () => emit(describeHost()),
+    logger,
+    lifecycle,
+  });
   // A newer build is published but this host's artifact is still being built.
   let updatePending = false;
   // Why the last update attempt was refused, in the words a surface shows; cleared by the next one that is not.
   let updateRefused: string | undefined;
   // An update is ready and waiting for the last open call to end.
   let updateWaitingForCalls = false;
-  // The build the server has published for this host, once a check has seen one.
-  let latestVersion: string | undefined;
-  // A hold or a failing install that has gone on long enough to tell the user.
-  const updateStuck = new UpdateStuckTracker({ onChange: () => emit(describeHost()) });
 
   // See `createUpdateGate` — joins every caller (the `host.update` wire event
   // and `patch hosts update`'s local control command) onto one in-flight
@@ -874,8 +845,8 @@ async function startHost(
       logger,
       onWaiting: (waiting) => {
         updateWaitingForCalls = waiting;
-        if (waiting) updateStuck.begin('call');
-        else updateStuck.end('call');
+        if (waiting) selfUpdate.stuck.begin('call');
+        else selfUpdate.stuck.end('call');
         emit(describeHost());
       },
     }).finally(() => {
@@ -980,10 +951,10 @@ async function startHost(
       !result.applied && !result.deferred ? describeUpdateRefusal(result.message) : undefined;
     // A failed install is a stuck update once it has gone on a while; a refusal with
     // nothing newer to install (or a build not yet published) is not.
-    if (refused !== undefined && updateAvailable) {
-      updateStuck.begin('install', installErrorText(result.message));
+    if (refused !== undefined && selfUpdate.updateAvailable) {
+      selfUpdate.stuck.begin('install', installErrorText(result.message));
     } else {
-      updateStuck.end('install');
+      selfUpdate.stuck.end('install');
     }
     if (refused !== updateRefused) {
       updateRefused = refused;
@@ -1179,17 +1150,15 @@ async function startHost(
    * on connect and after anything it reports changes.
    */
   const sleepDetector = createSleepDetector();
-  // Whether this host has the Claude Code its turns run (spec/02 § Agent
-  // backends). A mock backend runs none, so it counts as present.
-  let claudeProvision: { state: 'present' | 'installing' | 'absent' | 'failed'; error?: string } =
-    config.sdkBackend === 'mock' ||
-    resolveClaudeExecutable({
-      home: homedir(),
-      pathEnv: process.env['PATH'] ?? '',
-      override: process.env['CLAUDE_CODE_PATH'],
-    }) !== undefined
-      ? { state: 'present' }
-      : { state: 'absent' };
+  const claude = new ClaudeProvision({
+    sdkBackend: config.sdkBackend,
+    home: homedir(),
+    announce: () => emit(describeHost()),
+    logger,
+    lifecycle,
+    ...(testHooks?.installClaudeCode ? { install: testHooks.installClaudeCode } : {}),
+    ...(testHooks?.claudeRetryDelaysMs ? { retryDelaysMs: testHooks.claudeRetryDelaysMs } : {}),
+  });
   const describeHost = (): import('@patch/wire').HostInfoEvent =>
     buildHostDescription({
       ...(link.lastDrop() ? { lastDisconnect: link.lastDrop() } : {}),
@@ -1207,11 +1176,11 @@ async function startHost(
       // os/arch. Refreshed by the periodic check below; false until the first
       // check completes, which is the honest reading of "this host knows of
       // no newer build" rather than a claim that none exists.
-      updateAvailable,
+      updateAvailable: selfUpdate.updateAvailable,
       updatePending,
       updateRefused,
       updateWaitingForCalls,
-      updateStuck: updateStuck.current(latestVersion),
+      updateStuck: selfUpdate.stuck.current(selfUpdate.latestVersion),
       permissionModeDefault: daemon.permissionMode.default(),
       permissionOverrides: daemon.settings.permissionOverrideCount(),
       ...(defaultModel !== undefined ? { defaultModel } : {}),
@@ -1244,8 +1213,8 @@ async function startHost(
             : {}),
         },
         claudeBackendEntry({
-          executableResolved: claudeProvision.state === 'present',
-          provision: claudeProvision,
+          executableResolved: claude.state.state === 'present',
+          provision: claude.state,
           version: null,
           credentialOk,
           ...(oauth.error ? { error: oauth.error.message } : {}),
@@ -2455,19 +2424,6 @@ async function startHost(
   const healthTimer = setInterval(() => void reportHealth(), HOST_HEALTH_INTERVAL_MS);
   healthTimer.unref();
 
-  // Update probation: while this build is the one on trial, prove it is
-  // connected, every 10s. The watchdog (another process) is the judge.
-  const probationTimer = setInterval(() => {
-    if (!linkOnline) return;
-    try {
-      recordAlive(config.patchHome, VERSION);
-    } catch (err) {
-      logger.error({ err }, 'self-update: could not record the probation heartbeat');
-    }
-  }, 10_000);
-  probationTimer.unref();
-  lifecycle.own('update probation timer', 'work', () => clearInterval(probationTimer));
-
   // The one-off send of what the server's record lacks (spec/01 § Chat record).
   // Built once the chats are loaded, below; started by a server that takes it.
   let recordImport: RecordImport | undefined;
@@ -3367,7 +3323,7 @@ async function startHost(
             logger.error({ err }, 'codex-install: failed');
           });
         } else if (event.backendId === CLAUDE_BACKEND_ID) {
-          await installClaudeOnRequest(event.reinstall === true);
+          await claude.installOnRequest(event.reinstall === true);
         } else {
           refuseUnknownBackend(event.type, event.backendId, sender);
         }
@@ -3931,172 +3887,25 @@ async function startHost(
   // what left voice sessions with zero `audio.tts_chunk` frames.
   const voiceReplies = createVoiceReplyBridge();
 
-  // spec/07 § Keeping voice and text as one conversation / § Call cost.
   // `daemon` and `audioServer` are read lazily: both exist by the time a
   // voice session or a chat message reaches this.
-  const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
-  // The whole account, as patch_list_chats lists it: a list missing other hosts' chats
-  // would read as "there is no such chat". The status is the server's, for every
-  // chat alike (spec/12 § Chat status); this host's own view never overrides it.
-  const accountChatEntries = async (
-    callerChatId: string,
-    scope: 'all' | 'open',
-  ): Promise<ChatEntry[]> => {
-    // Every chat that is not deleted: a call finds and names hidden, snoozed and
-    // archived chats like any other, labelled.
-    const account = await serverAsk.accountChats(callerChatId, scope);
-    return account.map((e) => {
-      const chatStatus = e['chatStatus'];
-      const state =
-        chatStatus !== null && typeof chatStatus === 'object'
-          ? str((chatStatus as Record<string, unknown>)['state'])
-          : undefined;
-      const lastUpdated = e['lastUpdated'];
-      return {
-        chatId: e.chatId,
-        name: str(e['name']) ?? null,
-        folder: str(e['folder']) ?? '',
-        status: str(e['status']) ?? 'active',
-        hidden: e['hidden'] === true,
-        snoozed: e['snoozed'] === true,
-        job: e['job'] === true,
-        ...(state !== undefined ? { chatStatus: state } : {}),
-        ...(typeof lastUpdated === 'number' ? { lastUpdated } : {}),
-      };
-    });
-  };
-  const listAccountChats = (callerChatId: string): Promise<ChatEntry[]> =>
-    accountChatEntries(callerChatId, 'all');
-  // The one list of open chats: the server registry's `open` scope, which the
-  // start context, find_chats and list_open_chats all read.
-  const listOpenChats = (callerChatId: string): Promise<ChatEntry[]> =>
-    accountChatEntries(callerChatId, 'open');
-  // One lookup for every call, the Manager's and an ordinary chat's: the same
-  // server-routed list and peek every chat agent's patch tools use.
-  const chatLookup = createChatLookup({
-    listChats: listAccountChats,
-    listOpenChats,
-    peekChat: async (chatId, callerChatId) =>
-      (await peekFromServer({ sourceChatId: callerChatId, targetChatId: chatId, limit: 1 }))
-        .chat_state,
-  });
-  // spec/07 § The voice agent and the chat's agent — every call sends to other
-  // chats itself, as `patch_send_to` does, and reads their replies from the
-  // server's record, so a chat on any host answers into the call.
-  // The Daemon is built later in boot; this only runs once a call is up.
-  const deliverToChat = createChatDelivery({
-    daemon: {
-      admission: { submitInput: (req) => daemon.admission.submitInput(req) },
-      get chatState() {
-        return daemon.chatState;
-      },
-    },
-    runsManager: () => settings.runsManager,
+  const serverApiClient = new ServerApiClient({ emit, isLinkOnline: () => linkOnline });
+  const voiceWiring = createChatVoiceWiring({
+    settings,
+    serverAsk,
+    serverApi: serverApiClient,
+    peekFromServer,
+    replyFromServer,
     sendToRemoteChat,
-    emitWire: (event) => emit(event),
-  });
-  const chatVoice = createChatVoice({
-    relayInstructions: () => settings.voiceRelay,
-    daemon: {
-      get voice() {
-        return daemon.voice;
-      },
-      get stateEvent() {
-        return daemon.stateEvent;
-      },
-      get pump() {
-        return daemon.pump;
-      },
-      get permissions() {
-        return daemon.permissions;
-      },
-    },
-    startMessages: () => settings.voiceStartMessages,
-    sessionsOnChat: (chatId) => audioServer?.sessionsOnChat(chatId) ?? [],
-    sessionById: (sessionId) => audioServer?.sessionById(sessionId),
-    lookup: chatLookup,
-    deliver: ({ callerChatId, chatId, message, localId }) =>
-      deliverToChat({ callerChatId, chatId, message, localId, revealTarget: true }),
-    awaitReply: ({ callerChatId, chatId, localId }) =>
-      replyFromServer({ sourceChatId: callerChatId, targetChatId: chatId, localId }),
-    isLocal: (chatId) => daemon.chatState.has(chatId),
-    endCall: (sessionId) => {
-      if (!audioServer) throw new Error('the audio server is not running');
-      audioServer.endSession(sessionId);
-    },
-    retargetCall: (sessionId, chatId) => {
-      if (!audioServer) throw new Error('the audio server is not running');
-      audioServer.retargetCall(sessionId, chatId);
-    },
-    ledger: voiceLedger,
+    emit,
+    audioServer: () => audioServer,
+    voiceLedger,
+    providerKeys,
+    notePlanCredits,
+    publishHost,
     logger,
-    onCosted: () => publishHost(),
-    lookupRealCharge: async (conversationId) => {
-      const apiKey = providerKeys.get('elevenlabs');
-      if (!apiKey)
-        throw new Error(
-          'The account has no ElevenLabs key. Set it in Settings → Connected services.',
-        );
-      const charge = await fetchConversationCharge({ apiKey }, conversationId);
-      try {
-        const breakdown = await fetchConversationBreakdown({ apiKey }, conversationId);
-        logger.info({ conversationId, breakdown }, 'voice: ElevenLabs charge breakdown');
-      } catch (err) {
-        logger.error(
-          { conversationId, err: (err as Error).message },
-          'voice: could not read the ElevenLabs charge breakdown',
-        );
-      }
-      let plan: PlanCredits | undefined;
-      let leftError: string | undefined;
-      try {
-        plan = await fetchPlanCredits({ apiKey });
-        notePlanCredits(plan);
-      } catch (err) {
-        leftError = (err as Error).message;
-        logger.error({ err: leftError }, 'voice: could not read ElevenLabs credits left');
-      }
-      return {
-        credits: charge.credits,
-        usd: plan?.usageBilled ? charge.usd : null,
-        creditsLeft: plan ? plan.left : null,
-        ...(leftError ? { leftError } : {}),
-      };
-    },
   });
-  const managerVoice = createManagerVoiceTools({
-    logger: logger.child({ component: 'manager-voice' }),
-    voicePrompt: () => settings.managerVoicePrompt,
-    managerPrompt: () => settings.managerPrompt,
-    lookup: chatLookup,
-    timers: serverAsk.timers,
-    screens: serverAsk.screens,
-    archiveChat: async (chatId) => {
-      if (daemon.chatState.has(chatId)) {
-        await daemon.lifecycle.setArchived(chatId, true);
-        return;
-      }
-      // Another host's chat: the server knows the owner and forwards.
-      const ans = await serverApiClient.request({
-        method: 'POST',
-        path: `/api/chats/${encodeURIComponent(chatId)}/archive`,
-        body: { archived: true },
-      });
-      if (ans.status < 200 || ans.status >= 300) {
-        throw new Error(`The Patch server refused to archive the chat (status ${ans.status}).`);
-      }
-    },
-    recordNote: (line) => {
-      try {
-        daemon.voice.recordCallNote(MANAGER_CHAT_ID, line);
-      } catch (err) {
-        logger.error(
-          { err: (err as Error).message },
-          'manager voice: could not write into the Manager chat',
-        );
-      }
-    },
-  });
+  const { chatVoice, managerVoice } = voiceWiring;
   let artifactAutoRepublisher: ArtifactAutoRepublisher | undefined;
   function emit(event: import('@patch/wire').WireEvent): void {
     forward(event);
@@ -4163,87 +3972,8 @@ async function startHost(
   removeRetiredSpeakersFolder(config.patchHome, logger);
   const usageHistory = new UsageHistoryStore(config.patchHome);
   const chatTokens = new ChatTokenReader(join(config.patchHome, 'chats'));
-  /**
-   * The stdio MCP server every SDK query launches (spec/02 § MCP server). It
-   * sits beside this module — as `.js` in a built host, as `.ts` when the
-   * host itself is running from source under a TypeScript loader. Resolving
-   * the wrong one silently costs every chat its patch_* toolset (the SDK just
-   * reports "no such tools"), so the file is resolved HERE and its absence is a
-   * boot failure rather than a mystery at turn time. NO FALLBACK.
-   */
-  const mcpBin = ((): { command: string; args: string[] } => {
-    const here = dirname(fileURLToPath(import.meta.url));
-    const built = resolve(here, 'bin', 'patch-tools-server.js');
-    if (existsSync(built)) return { command: process.execPath, args: [built] };
-    const source = resolve(here, 'bin', 'patch-tools-server.ts');
-    if (existsSync(source)) {
-      // Running from source: launch the child through the same TypeScript
-      // loader this process was started with.
-      //
-      // The loader MUST be an absolute file: URL, not the bare specifier
-      // `tsx`. The SDK spawns this child with the CHAT FOLDER as its cwd, and
-      // a bare specifier resolves from there — any folder outside this repo
-      // (i.e. every real chat folder) fails with ERR_MODULE_NOT_FOUND and the
-      // chat silently loses its whole patch_* toolset. Resolve it here, from
-      // this module, so the path is the host's own tsx. NO FALLBACK.
-      const tsxLoader = createRequire(import.meta.url).resolve('tsx');
-      return {
-        command: process.execPath,
-        args: ['--import', pathToFileURL(tsxLoader).href, source],
-      };
-    }
-    throw new Error(
-      `patch-daemon: MCP server not found at ${built} or ${source} — every chat would lose its patch_* tools`,
-    );
-  })();
-  /**
-   * The per-turn runner every Claude turn is started under (spec/02 § Turns
-   * outlive the host). Resolved like the MCP server, and for the same reason:
-   * a missing runner must stop the boot, not fail every turn later. Only the
-   * real backend runs claude, so only it needs one.
-   */
-  const durableTurns = ((): DurableTurnConfig | undefined => {
-    if (config.sdkBackend !== 'real') return undefined;
-    const here = dirname(fileURLToPath(import.meta.url));
-    const built = resolve(here, 'bin', 'turn-runner.js');
-    const source = resolve(here, 'bin', 'turn-runner.ts');
-    const turnsDir = join(config.patchHome, 'turns');
-    if (existsSync(built)) {
-      return { turnsDir, runner: { command: process.execPath, args: [built] } };
-    }
-    if (existsSync(source)) {
-      const tsxLoader = createRequire(import.meta.url).resolve('tsx');
-      return {
-        turnsDir,
-        runner: {
-          command: process.execPath,
-          args: ['--import', pathToFileURL(tsxLoader).href, source],
-        },
-      };
-    }
-    throw new Error(`patch-daemon: turn runner not found at ${built} or ${source}`);
-  })();
-  // Prove the resolved MCP child actually STARTS from an arbitrary cwd — the
-  // SDK launches it with the chat folder as its working directory, and a child
-  // that dies on startup costs every chat its patch_* tools with no error
-  // anywhere (the model simply reports "no such tools"). `--probe` builds the
-  // server in-memory, prints its tool list and exits 0, so this is a real
-  // end-to-end check of the command, not a file-exists test. NO FALLBACK: a
-  // failure here is a boot failure.
-  {
-    const probeCwd = homedir();
-    const probe = spawnSync(mcpBin.command, [...mcpBin.args, '--probe'], {
-      cwd: probeCwd,
-      encoding: 'utf8',
-      timeout: 30_000,
-    });
-    if (probe.status !== 0) {
-      throw new Error(
-        `patch-daemon: MCP server child failed to start (${mcpBin.command} ${mcpBin.args.join(' ')} --probe, cwd ${probeCwd}) — every chat would lose its patch_* tools. exit=${String(probe.status)} signal=${String(probe.signal)} stderr=${(probe.stderr ?? '').trim()}`,
-      );
-    }
-    logger.info({ command: mcpBin.command, args: mcpBin.args }, 'MCP tools child verified');
-  }
+  const mcpBin = resolveMcpServer(logger);
+  const durableTurns = resolveDurableTurns(config);
   // spec/02 § Stack: the special threads' working folders live under the host
   // user's own ~/.patch, resolved from HOME and nothing else — never from the
   // working directory, which the service unit does not set.
@@ -4912,7 +4642,8 @@ async function startHost(
     runOnAccountWithCredit,
     smallJobModels: () => settings.smallJobModels,
   });
-  let pullQueuedFromServer: ((chatId: string) => Promise<ChatInputEvent[]>) | undefined;
+  // spec/04 § Message queueing — the server-run queue's tool-boundary pull.
+  const queuePull = new QueuePullClient({ emit, isLinkOnline: () => linkOnline });
   const strayProcesses = new StrayProcessTracker();
   const sleepWatch = createSleepWatch({
     logger,
@@ -4929,7 +4660,7 @@ async function startHost(
   lifecycle.own('sleep watch', 'work', () => sleepWatch.dispose());
   const daemon: Daemon = new Daemon({
     ...(durableTurns ? { durableTurns } : {}),
-    pullQueued: (chatId) => pullQueuedFromServer?.(chatId) ?? Promise.resolve([]),
+    pullQueued: (chatId) => queuePull.pull(chatId),
     hostId: selfHostId,
     hostName: () => settings.hostName,
     // spec/04 § Spawn — a spawn naming no model takes THIS host's last-used
@@ -5194,7 +4925,7 @@ async function startHost(
     managerContextWindow: settings.managerContextWindow,
     directCallNote: (chatId) =>
       directCallChats.has(chatId) ? settings.voiceDirectCallReply : undefined,
-    openChatsRoster: () => chatLookup.openChatsRoster(MANAGER_CHAT_ID),
+    openChatsRoster: () => voiceWiring.lookup.openChatsRoster(MANAGER_CHAT_ID),
     onRateLimit: reportUsage,
     onTurnEnd: (_chatId, accountId) => {
       if (accountId !== undefined) void accountUsage?.refreshAfterTurn(accountId);
@@ -5217,6 +4948,8 @@ async function startHost(
     // the store fresh each call (not cached) so an account added/removed
     // between spawns is reflected immediately.
   });
+  voiceWiring.attach(daemon);
+  queuePull.attach(daemon.pump, logger);
   recordImport = new RecordImport({
     path: join(config.patchHome, 'record-import.json'),
     logger,
@@ -5263,172 +4996,23 @@ async function startHost(
     intervalMs: settings.watchCheckInMinutes * 60_000,
     prompt: settings.watchCheckInPrompt,
   });
-  // Meeting mode (meeting.ts). Local Whisper unless the account's meeting engine
-  // setting (Settings → Dictation) picks a paid one: a meeting is hours of audio, so a
-  // paid STT backend is never picked just because a key exists.
-  // Starts (or re-tries, at most once a minute after a failure) the Whisper
-  // component download and returns the notice a meeting clip shows meanwhile.
-  let lastSpeechModelTry = 0;
-  const preparingSpeechModel = (): MeetingNotice => {
-    const c = components.describe().find((x) => x.id === 'whisper');
-    if (c?.state === 'downloading') {
-      return new MeetingNotice(
-        `Setting up speech recognition on this machine (${Math.round((c.progress ?? 0) * 100)}%). Transcription starts when it is ready.`,
-      );
-    }
-    if (c?.state === 'failed' && Date.now() - lastSpeechModelTry < 60_000) {
-      return new MeetingNotice(
-        `Speech recognition could not be set up on this machine: ${c.error ?? 'unknown error'}. Retrying shortly.`,
-      );
-    }
-    lastSpeechModelTry = Date.now();
-    components.install('whisper');
-    return new MeetingNotice(
-      'Setting up speech recognition on this machine. Transcription starts when it is ready.',
-    );
-  };
-  const scribeVoiceMaps = new Map<string, ScribeVoiceMap>();
-  // One Vad for the meeting gate, built lazily from the audio stack's factory
-  // (`makeVad`, defined once the audio server starts). Clips run one at a time.
-  let gateVad: Vad | undefined;
-  const meetingVad = (): Vad => (gateVad ??= makeVad());
-  const deepgramMeeting = new DeepgramMeetingBackend({
-    logger: logger.child({ component: 'meeting-stt' }),
-    apiKey: () => providerKeys.get('deepgram'),
-  });
-  const assemblyaiMeeting = new AssemblyAiMeetingBackend({
-    logger: logger.child({ component: 'meeting-stt' }),
-    apiKey: () => providerKeys.get('assemblyai'),
-  });
-  meetings = new MeetingManager({
-    dir: join(config.patchHome, 'meetings'),
-    // Drop call clips with no speech before they reach the STT engine.
-    hasSpeech: async (wav) => clipHasSpeech(wav, meetingVad(), DEFAULT_VAD_CONFIG.startTh),
-    transcribe: async (wav) => {
-      if (!dictationTranscribers)
-        throw new Error('host audio stack not ready — whisper unavailable');
-      // A meeting needs no setup: on a machine with no speech model and no
-      // engine chosen, the first clip fetches the model. Until it lands each
-      // clip says so (it is not transcribed — never a made-up transcript).
-      if (
-        whisper instanceof UnconfiguredWhisperBackend &&
-        settings.voiceConfig.speechToText === 'whisper'
-      ) {
-        throw preparingSpeechModel();
-      }
-      return dictationTranscribers.local.transcribeClip(wav, 'wav');
-    },
-    // Who transcribes a meeting is the account's `voiceConfig.meeting` setting,
-    // read per clip. `local` separates voices with the local sidecar's speaker
-    // model when DIARISE_MODEL_PATH is set; a hosted engine (ElevenLabs, Deepgram,
-    // AssemblyAI) does its own diarisation. Chosen explicitly, never as a
-    // fallback: a missing key or a failed request fails the clip. Usage goes on
-    // the voice ledger.
-    transcribeVoicesFor: (chosen) => {
-      const engine = chosen ?? settings.voiceConfig.meeting;
-      if (engine === 'local') {
-        if (!process.env['DIARISE_MODEL_PATH']) return undefined;
-        return async (session: string, wav: Buffer) => {
-          if (!(whisper instanceof LocalWhisperBackend))
-            throw new Error('DIARISE_MODEL_PATH is set but the speech engine is not local');
-          return whisper.transcribeVoices(session, wav);
-        };
-      }
-      return async (session: string, wav: Buffer) => {
-        const hosted: DiarisedClipEngine | undefined =
-          engine === 'elevenlabs'
-            ? dictationTranscribers?.elevenlabs instanceof ElevenLabsScribeBackend
-              ? dictationTranscribers.elevenlabs
-              : undefined
-            : engine === 'deepgram'
-              ? providerKeys.has('deepgram')
-                ? deepgramMeeting
-                : undefined
-              : providerKeys.has('assemblyai')
-                ? assemblyaiMeeting
-                : undefined;
-        if (!hosted) {
-          throw new Error(refusalMessage(keyMissingGap({ feature: 'meeting', engine }, engine)));
-        }
-        const startedAt = Date.now();
-        const runs = await hosted.transcribeDiarised(wav);
-        const audioSeconds = Math.max(0, wav.length - 44) / 32000;
-        const sep = session.lastIndexOf(':');
-        voiceLedger.record(
-          costCall({
-            sessionId: `meeting-stt-${startedAt}`,
-            chatId: session.slice(0, sep),
-            surfaceKind: 'meeting',
-            startedAt,
-            endedAt: Date.now(),
-            engine: {
-              backend: 'local',
-              model: hosted.costModel,
-              tokens: null,
-              stt: { requests: 1, audioSeconds, billedSeconds: audioSeconds },
-            },
-            handoffs: 0,
-          }),
-        );
-        let map = scribeVoiceMaps.get(session);
-        if (!map) scribeVoiceMaps.set(session, (map = new ScribeVoiceMap()));
-        return map.assign(runs);
-      };
-    },
-    ...(process.env['VOICEPRINT_PATH']
-      ? { hasVoiceprint: () => existsSync(process.env['VOICEPRINT_PATH'] as string) }
-      : {}),
-    analyse: makeMeetingAnalyser({
-      sdkBackend,
-      runOnAccountWithCredit,
-      cwd: hostCwd,
-      model: () => settings.meetingModels.analysis,
-      onDropped: (chatId, msg) => logger.warn({ chatId }, `meeting: ${msg}`),
-    }),
-    correct: makeMeetingCorrector({
-      sdkBackend,
-      runOnAccountWithCredit,
-      cwd: hostCwd,
-      model: () => settings.meetingModels.cleanup,
-    }),
-    writeup: makeMeetingWriteup({
-      sdkBackend,
-      runOnAccountWithCredit,
-      cwd: hostCwd,
-      model: () => settings.meetingModels.analysis,
-    }),
-    research: makeMeetingResearcher({
-      sdkBackend,
-      runOnAccountWithCredit,
-      cwd: hostCwd,
-      model: () => settings.meetingModels.research,
-    }),
-    researchSeconds: () => settings.meetingResearchSeconds,
-    // Optional user glossary: <patchHome>/meetings/glossary.txt, one term per line.
-    glossary: () => {
-      const f = join(config.patchHome, 'meetings', 'glossary.txt');
-      if (!existsSync(f)) return [];
-      return readFileSync(f, 'utf8')
-        .split('\n')
-        .map((l) => l.trim())
-        .filter((l) => l !== '' && !l.startsWith('#'));
-    },
-    prompts: () => settings.meetingPrompts,
+  meetings = createMeetings({
+    patchHome: config.patchHome,
+    hostCwd,
+    settings,
+    components,
+    providerKeys,
+    voiceLedger,
+    sdkBackend,
+    runOnAccountWithCredit,
+    whisper: () => whisper,
+    dictationTranscribers: () => dictationTranscribers,
+    makeVad: () => makeVad(),
+    daemon,
     emit,
-    startChat: async (parentChatId, message) => {
-      const parent = daemon.chatState.get(parentChatId);
-      if (!parent) throw new Error(`meeting chat ${parentChatId} is not on this host`);
-      return daemon.spawner.spawn({
-        folder: parent.folder,
-        prompt: message,
-        ...(parent.model !== undefined ? { model: parent.model } : {}),
-        permissionMode: parent.permissionMode,
-      });
-    },
-    nameChat: (chatId, title) => daemon.lifecycle.setName(chatId, title),
-    logger: logger.child({ component: 'meeting' }),
+    logger,
+    lifecycle,
   });
-  lifecycle.own('meetings', 'work', () => meetings?.dispose());
   // Apply persisted auto-resume setting before hydrate so any in-flight chats
   // restored from disk get the right setting immediately.
   daemon.setAutoJobs(settings.autoJobs);
@@ -5564,26 +5148,7 @@ async function startHost(
   const padClient = new PadClient({ emit, isLinkOnline: () => linkOnline });
   // The shared accounts, asked of the server over the same link.
   const accountsClient = new AccountsClient({ emit, isLinkOnline: () => linkOnline });
-  const serverApiClient = new ServerApiClient({ emit, isLinkOnline: () => linkOnline });
   const serverEventsClient = new ServerEventsClient({ emit, isLinkOnline: () => linkOnline });
-  // spec/04 § Message queueing — the server-run queue's tool-boundary pull.
-  const queuePull = new QueuePullClient({
-    emit,
-    isLinkOnline: () => linkOnline,
-    // The server's answer came after the pull timed out: it has let go of these
-    // messages, so they join the host's own queue like any other message.
-    onLate: (chatId, items) => {
-      for (const item of items) {
-        daemon.pump.sendInput(chatInputToSendOptions(item)).catch((err) => {
-          logger.error(
-            { chatId, localId: item.localId, err },
-            'late queue pull: could not deliver',
-          );
-        });
-      }
-    },
-  });
-  pullQueuedFromServer = (chatId) => queuePull.pull(chatId);
 
   // Dial OUT to the patch-server WebSocket AS EARLY as boot allows (spec/12
   // ## Surface connection state model: "the host should dial the server as
@@ -5620,15 +5185,6 @@ async function startHost(
   // POST /stop (control IPC) calls this; assigned once the graceful-shutdown
   // closure is defined below. Until then the endpoint 503s.
   let shutdownHook: (() => void) | undefined;
-  // Is a newer build published for this host? Checked on boot and every two
-  // minutes, the same cadence the server checks for releases, and installed as
-  // soon as it is seen (spec/02 § Installation). The check is one request to
-  // this host's own server. A failed check leaves the flag alone and logs why:
-  // an unreachable update channel is not evidence that no update exists.
-  const UPDATE_CHECK_INTERVAL_MS = 2 * 60 * 1000;
-  // The host's Claude Code CLI is checked against its own installer, an
-  // outside download, so it keeps an hourly cadence.
-  const CLAUDE_CLI_CHECK_INTERVAL_MS = 60 * 60 * 1000;
   /**
    * Actually try the credential and report what happened. A token that exists
    * but cannot be refreshed is NOT a working credential, and saying otherwise
@@ -5664,182 +5220,10 @@ async function startHost(
   credentialTimer.unref?.();
   lifecycle.own('credential check timer', 'work', () => clearInterval(credentialTimer));
 
-  const refreshUpdateAvailable = async (): Promise<void> => {
-    const check = await checkForUpdate({
-      serverUrl: config.serverUrl,
-      currentVersion: VERSION,
-      target: BUILD_TARGET,
-    });
-    const publishedBefore = latestVersion;
-    latestVersion = check.available ? (check.version ?? undefined) : undefined;
-    // A newer build published while the update is stuck changes what the report says.
-    if (publishedBefore !== latestVersion && updateStuck.current(latestVersion)) {
-      emit(describeHost());
-    }
-    if (check.available !== updateAvailable) {
-      updateAvailable = check.available;
-      logger.info(
-        { updateAvailable, published: check.version, reason: check.reason },
-        'self-update: availability changed',
-      );
-      // The surface's Hosts list reads this off the self-description.
-      emit(describeHost());
-    }
-    // spec/02 § Installation — "checks the server for a newer build on boot
-    // and on a schedule, downloads it, and restarts itself". Reporting
-    // `updateAvailable` above is NOT that: without this, a published build
-    // sits advertised-but-never-pulled until a human clicks Update in
-    // Settings → Hosts, which a host running unattended jobs never gets
-    // (2026-09-30 — this host ran over 30h behind a published build with
-    // nothing to show for the "schedule" but the Hosts badge). `applyUpdateOnce`
-    // already knows how to do this safely: nothing happens with no update
-    // published, and turns, watches and terminals outlive the restart
-    // (spec/02 § Host restarts), so nothing waits for the host to be idle.
-    if (settings.autoUpdateHosts && (check.available || check.awaitingArtifact)) {
-      if (check.version && check.version === hostStateStore.get().lastAutoUpdateAttempt) {
-        logger.warn(
-          { version: check.version },
-          'self-update: scheduled apply skipped, this version was already attempted and this host is still not on it; use Update to retry',
-        );
-        return;
-      }
-      const result = await applyUpdateOnce();
-      if (!result.applied && !result.deferred) {
-        logger.warn({ reason: result.message }, 'self-update: scheduled apply refused');
-      }
-    }
-  };
-  void refreshUpdateAvailable().catch((err: unknown) => {
-    logger.warn({ err }, 'self-update: initial availability check failed');
-  });
   sleepDetector.start();
   lifecycle.own('sleep detector', 'work', () => sleepDetector.stop());
-  const updateCheckTimer = setInterval(() => {
-    void refreshUpdateAvailable().catch((err: unknown) => {
-      logger.warn({ err }, 'self-update: availability check failed');
-    });
-  }, UPDATE_CHECK_INTERVAL_MS);
-  // Never hold the process open for a version check.
-  updateCheckTimer.unref?.();
-  lifecycle.own('update check timer', 'work', () => clearInterval(updateCheckTimer));
-
-  // The host's Claude Code, checked hourly (spec/02 § Agent backends). The CLI only self-updates from an
-  // INTERACTIVE session, and a host that exists to run jobs never has one — so
-  // it silently stops moving, and an old enough build starts substituting
-  // working-looking alternatives for features it is gated out of (a stale CLI is
-  // how `--permission-mode auto` became `default` on every unattended job).
-  // Nothing here fails the host: a host with no `claude` at all reports its
-  // backend absent through the existing gate, and a failed update is logged
-  // with the CLI's own stderr.
-  //
-  // A host with no `claude` at all installs it with Claude Code's own installer
-  // (spec/02 § Agent backends, "Absent"): on a computer with nothing installed
-  // this is what makes a Claude chat possible at all. A mock SDK backend runs no
-  // Claude Code, so it provisions none.
-  const resolveClaude = (): string | undefined =>
-    resolveClaudeExecutable({
-      home: homedir(),
-      pathEnv: process.env['PATH'] ?? '',
-      override: process.env['CLAUDE_CODE_PATH'],
-    });
-  // Installed only when a surface asks (`host.backend_install`), which it does
-  // once the user has picked Claude: a host never installs a provider nobody
-  // chose. Without a request an absent CLI stays absent and is reported so.
-  const installClaudeOnRequest = async (reinstall = false): Promise<void> => {
-    if (reinstall && config.sdkBackend !== 'mock') {
-      await refreshClaudeCli(true, true);
-      return;
-    }
-    if (resolveClaude() !== undefined) {
-      void refreshClaudeCli();
-      return;
-    }
-    await refreshClaudeCli(true);
-  };
-  // A failed install tries again by itself, on a widening delay, until it works:
-  // the usual cause is a network that was down for a minute. A surface's Retry,
-  // and a Claude turn that finds no Claude Code, each try at once as well.
-  const CLAUDE_RETRY_DELAYS_MS = testHooks?.claudeRetryDelaysMs ?? [
-    30_000, 60_000, 120_000, 300_000, 600_000,
-  ];
-  let claudeRetryTimer: ReturnType<typeof setTimeout> | undefined;
-  let claudeAttempts = 0;
-  const refreshClaudeCli = async (install = false, force = false): Promise<void> => {
-    const executable = resolveClaude();
-    if (executable === undefined || force) {
-      if (!install || config.sdkBackend === 'mock' || claudeProvision.state === 'installing')
-        return;
-      if (claudeRetryTimer) clearTimeout(claudeRetryTimer);
-      claudeRetryTimer = undefined;
-      claudeAttempts += 1;
-      claudeProvision = { state: 'installing' };
-      emit(describeHost());
-      logger.info(
-        { attempt: claudeAttempts },
-        'claude-install: this host has no Claude Code; installing it',
-      );
-      const installing = testHooks?.installClaudeCode
-        ? testHooks.installClaudeCode(homedir())
-        : installClaudeCode({ home: homedir() });
-      setClaudeInstallGate(
-        installing.then(
-          () => undefined,
-          () => undefined,
-        ),
-      );
-      const result = await installing.finally(() => setClaudeInstallGate(undefined));
-      const installed = result.ok ? resolveClaude() : undefined;
-      if (installed === undefined) {
-        const cause = result.ok
-          ? "Claude Code couldn't be installed on this computer."
-          : installFailure(result);
-        const delay =
-          CLAUDE_RETRY_DELAYS_MS[Math.min(claudeAttempts - 1, CLAUDE_RETRY_DELAYS_MS.length - 1)]!;
-        claudeProvision = {
-          state: 'failed',
-          error: `${cause} Patch will try again automatically.`,
-        };
-        // The installer's own words belong here, not on a surface.
-        logger.error(
-          { exitCode: result.exitCode, output: result.output.slice(-4000), retryInMs: delay },
-          'claude-install: failed',
-        );
-        claudeRetryTimer = setTimeout(() => {
-          void refreshClaudeCli(true).catch((err: unknown) => {
-            logger.warn({ err }, 'claude-install: retry failed');
-          });
-        }, delay);
-        claudeRetryTimer.unref?.();
-      } else {
-        // The SDK path is resolved once per process; it resolved to nothing.
-        forgetClaudeExecutable();
-        claudeProvision = { state: 'present' };
-        claudeAttempts = 0;
-        logger.info({ executable: installed }, 'claude-install: installed');
-      }
-      emit(describeHost());
-      return;
-    }
-    if (claudeProvision.state !== 'present') {
-      forgetClaudeExecutable();
-      claudeProvision = { state: 'present' };
-      emit(describeHost());
-    }
-    await updateClaudeCli({ executable, logger });
-  };
-  // Before a Claude turn: install now if it is missing, and say plainly if it
-  // still is. Only a host running Claude turns for real has anything to install.
-  setClaudeEnsure(async () => {
-    if (config.sdkBackend === 'mock' || resolveClaude() !== undefined) return undefined;
-    await refreshClaudeCli(true);
-    if (resolveClaude() !== undefined) return undefined;
-    return claudeProvision.state === 'failed' && claudeProvision.error
-      ? claudeProvision.error
-      : "Claude Code couldn't be installed on this computer.";
-  });
-  void refreshClaudeCli().catch((err: unknown) => {
-    logger.warn({ err }, 'claude-cli-update: initial update failed');
-  });
+  selfUpdate.start(applyUpdateOnce);
+  claude.start();
   // Work stalled on a spent account, restarted the MOMENT credit returns
   // (spec/10-auth.md § Backend credentials). The sequence itself lives in
   // `creditResume.ts`; what is here is the boot re-arm.
@@ -5910,14 +5294,6 @@ async function startHost(
 
   // Boot: an event-driven retry needs its event armed, and a restart forgot it.
   armCreditRetryFromDisk();
-
-  const claudeCliTimer = setInterval(() => {
-    void refreshClaudeCli().catch((err: unknown) => {
-      logger.warn({ err }, 'claude-cli-update: update failed');
-    });
-  }, CLAUDE_CLI_CHECK_INTERVAL_MS);
-  claudeCliTimer.unref?.();
-  lifecycle.own('claude cli update timer', 'work', () => clearInterval(claudeCliTimer));
 
   const app = await buildControl({
     toolPromptOverrides: () => settings.toolPromptOverrides,

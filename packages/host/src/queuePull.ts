@@ -7,6 +7,8 @@
 
 import { randomUUID } from 'node:crypto';
 import type { ChatInputEvent, PatchQueuePullResponseEvent, WireEvent } from '@patch/wire';
+import type { Logger } from 'pino';
+import { chatInputToSendOptions, type SendInputOptions } from './sendOptions.js';
 
 export const QUEUE_PULL_TIMEOUT_MS = 2_000;
 
@@ -14,12 +16,11 @@ export interface QueuePullClientOptions {
   emit: (event: WireEvent) => void;
   isLinkOnline: () => boolean;
   timeoutMs?: number;
-  /**
-   * The server answered after this side gave up waiting. The server has already
-   * taken those messages off its queue, so they must be handled here or they are
-   * lost: the turn went on without them and nothing else would ever send them.
-   */
-  onLate: (chatId: string, items: ChatInputEvent[]) => void;
+}
+
+/** Where a late answer goes: the host's own input pump. */
+export interface LatePump {
+  sendInput(options: SendInputOptions): Promise<unknown>;
 }
 
 export class QueuePullClient {
@@ -27,7 +28,19 @@ export class QueuePullClient {
   /** Requests given up on, by id, so a late answer can still be handed on. */
   private readonly abandoned = new Map<string, string>();
 
+  private late: { pump: LatePump; logger: Logger } | undefined;
+
   constructor(private readonly opts: QueuePullClientOptions) {}
+
+  /**
+   * Once, when the pump exists. A server answer that comes after the pull timed
+   * out has already left the server's queue, so those messages join the host's
+   * own like any other: nothing else would ever send them.
+   */
+  attach(pump: LatePump, logger: Logger): void {
+    if (this.late) throw new Error('queue pull: pump attached twice');
+    this.late = { pump, logger };
+  }
 
   /** What is waiting for this chat on the server, oldest first. Empty when it cannot be asked. */
   async pull(chatId: string): Promise<ChatInputEvent[]> {
@@ -52,12 +65,22 @@ export class QueuePullClient {
     const lateChat = this.abandoned.get(event.requestId);
     if (lateChat !== undefined) {
       this.abandoned.delete(event.requestId);
-      if (event.items.length > 0) this.opts.onLate(lateChat, event.items);
+      if (event.items.length > 0) this.deliverLate(lateChat, event.items);
       return;
     }
     const resolve = this.pending.get(event.requestId);
     if (!resolve) return;
     this.pending.delete(event.requestId);
     resolve(event.items);
+  }
+
+  private deliverLate(chatId: string, items: ChatInputEvent[]): void {
+    if (!this.late) throw new Error('queue pull: late answer before the pump was attached');
+    const { pump, logger } = this.late;
+    for (const item of items) {
+      pump.sendInput(chatInputToSendOptions(item)).catch((err: unknown) => {
+        logger.error({ chatId, localId: item.localId, err }, 'late queue pull: could not deliver');
+      });
+    }
   }
 }
