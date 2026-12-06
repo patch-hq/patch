@@ -71,6 +71,7 @@ test.describe('composer skill chip', () => {
     await expect(preview).toBeVisible();
     await expect(preview).toContainText('Sow what is in season.');
     await expect(preview).toContainText('user-invocable');
+    await expect(preview.getByTestId('composer-skill-preview-edit')).toBeVisible();
 
     await page.mouse.move(0, 0);
     await expect(preview).toHaveCount(0);

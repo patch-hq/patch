@@ -1,14 +1,12 @@
 import type { JSX } from 'react';
-import { SkillPreviewPanel } from '../SkillPreviewPanel.js';
-import type { SkillMenuState, useSkillMenu } from './useSkillMenu.js';
+import type { SkillMenuState } from './useSkillMenu.js';
 
 interface Props {
   menu: SkillMenuState;
   providerLabel: string;
-  skillData: ReturnType<typeof useSkillMenu>['skillData'];
 }
 
-export function SkillMenu({ menu, providerLabel, skillData }: Props): JSX.Element {
+export function SkillMenu({ menu, providerLabel }: Props): JSX.Element {
   const { items, activeIndex, error, noSkills } = menu;
   return (
     <div className="composer-skill-popover">
@@ -63,15 +61,6 @@ export function SkillMenu({ menu, providerLabel, skillData }: Props): JSX.Elemen
           </p>
         ) : null}
       </div>
-      {items.length > 0 ? (
-        <SkillPreviewPanel
-          item={items[activeIndex]}
-          paths={skillData.paths}
-          frontmatter={skillData.frontmatter}
-          hostId={skillData.hostId}
-          folder={skillData.folder}
-        />
-      ) : null}
     </div>
   );
 }

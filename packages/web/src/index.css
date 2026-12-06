@@ -6307,7 +6307,6 @@ button.view-file-download {
   pointer-events: none;
 }
 .composer-row,
-.composer-skill-popover,
 .composer-attachments {
   width: 100%;
   max-width: 780px;
@@ -6323,13 +6322,8 @@ button.view-file-download {
 }
 /* Skill autocomplete dropdown (spec/14 § Composer) — `/` at the start of the
    composer lists the folder's skills, filtered as you type. Sits above the
-   input row inside the column-flow composer. The highlighted row's preview
-   panel sits BESIDE the list (spec/14 § Skill autocomplete); on mobile the
-   equivalent panel sits above its list instead (spec/15). */
+   input row inside the column-flow composer. */
 .composer-skill-popover {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
   /* Floats over the page, anchored to the composer's top edge. In flow it grew
      the composer, which shoved the centred new-chat content (and the chat
      transcript) up and down as the list opened and filtered. */
@@ -6337,26 +6331,13 @@ button.view-file-download {
   bottom: 100%;
   left: 20px;
   right: 20px;
+  max-width: 780px;
   margin: 0 auto;
   z-index: 20;
-}
-/* Phone width has no room beside the list: the preview stacks above it. */
-@media (max-width: 640px) {
-  .composer-skill-popover {
-    width: auto;
-    flex-direction: column-reverse;
-    align-items: stretch;
-  }
-  .composer-skill-menu,
-  .composer-skill-preview {
-    flex: 0 1 auto;
-    max-height: 160px;
-  }
 }
 .composer-skill-menu {
   display: flex;
   flex-direction: column;
-  flex: 1 1 320px;
   min-width: 0;
   gap: 2px;
   max-height: 220px;
@@ -6401,13 +6382,8 @@ button.view-file-download {
 .composer-skill-slash {
   color: var(--accent);
 }
-/* The row's second, muted line (spec/14 § Skill autocomplete) — trimmed to two
-   lines rather than pushing the menu's height around as descriptions vary. */
+/* The row's second, muted line (spec/14 § Skill autocomplete). */
 .composer-skill-desc {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
   color: var(--ink-3);
   font-size: var(--text-min);
   font-family: inherit;
@@ -6427,10 +6403,9 @@ button.view-file-download {
   color: var(--ink-3);
   font-size: var(--text-min);
 }
-/* The highlighted row's preview panel (spec/14 § Skill autocomplete): full
-   description, the rest of the frontmatter, an Edit link. */
+/* A skill chip's preview card: full description, the rest of the frontmatter,
+   an Edit link. */
 .composer-skill-preview {
-  flex: 1 1 260px;
   min-width: 0;
   max-height: 220px;
   overflow-y: auto;
@@ -6495,12 +6470,49 @@ button.view-file-download {
   border-radius: 4px;
   display: block;
 }
+.composer-attachment .att-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
 .composer-attachment .att-name {
   font-size: var(--text-min);
   color: var(--ink-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.composer-attachment .att-status {
+  font-size: var(--text-min);
+  line-height: 1.3;
+  color: var(--danger);
+  white-space: nowrap;
+}
+.composer-attachment .att-retry {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-min);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.composer-attachment.failed {
+  flex: 0 1 280px;
+  min-width: 0;
+  max-width: 100%;
+  gap: 10px;
+}
+@media (max-width: 640px) {
+  .composer-attachment.failed {
+    flex-basis: 100%;
+  }
 }
 .composer-attachment.uploading {
   opacity: 0.6;
@@ -6948,10 +6960,8 @@ button.view-file-download {
   color: transparent;
   caret-color: var(--ink);
 }
-/* The chip's hover/tap preview — same card as the `/` list's own preview
-   panel (`.composer-skill-preview`, which supplies its border/shadow/
-   background), just portalled and positioned near the chip instead of
-   sitting beside the list. */
+/* The chip's hover/tap preview, portalled and positioned near the chip;
+   `.composer-skill-preview` supplies its border/shadow/background. */
 .composer-schedule {
   display: flex;
   flex-wrap: wrap;
@@ -7226,13 +7236,13 @@ button.view-file-download {
     animation: none;
   }
 }
-/* Disabled Send stops being a filled accent block — an unpressable button must
-   not out-shout the live Stop beside it. It reads as an empty outline instead. */
+/* Disabled Send is a pale grey chip with no border — an unpressable button must
+   not out-shout the live Stop beside it; only a message with text gets the green fill. */
 .send-btn:disabled {
-  background: transparent;
-  color: var(--ink-3);
-  border-color: var(--line);
-  opacity: 1;
+  background: var(--bg-soft);
+  color: var(--ink-faint);
+  border-color: transparent;
+  opacity: 0.6;
   cursor: not-allowed;
 }
 /* Stop/interrupt the running turn (parity with Claude Code's Esc). Reads as a
@@ -19085,6 +19095,10 @@ a.drop-target,
   .composer {
     padding-left: 8px;
     padding-right: 8px;
+  }
+  .composer-skill-popover {
+    left: 8px;
+    right: 8px;
   }
   .composer .composer-actions.is-compact .composer-tools {
     margin-left: 0;
