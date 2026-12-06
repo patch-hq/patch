@@ -14,6 +14,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { loadLegacyClaudeOAuth, clearClaudeOAuth, persistClaudeOAuth } from '../src/index.js';
+import { parseKeychainAccount } from '../src/claude-oauth.js';
 
 // NOTE: these exercise the LEGACY seed chain (env → credentials file → Keychain),
 // so they call loadLegacyClaudeOAuth directly. loadClaudeOAuth now consults patch's
@@ -73,8 +74,12 @@ describe('Claude OAuth default macOS Keychain implementations (execFileSync mock
     ).toThrow(/not found/);
   });
 
-  it('writeKeychainDefault invokes the upsert add-generic-password with the secret', () => {
-    execFileSyncMock.mockReturnValue(''); // read-back not used in this path
+  it('writeKeychainDefault updates the existing item under its own account, secret via stdin only', () => {
+    execFileSyncMock.mockImplementation((_cmd: string, args: string[]) =>
+      args[0] === 'find-generic-password'
+        ? 'keychain: "x"\n    "acct"<blob>="tomchambers"\n    "svce"<blob>="Claude Code-credentials"\n'
+        : '',
+    );
     persistClaudeOAuth(
       {
         accessToken: 'old',
@@ -83,20 +88,33 @@ describe('Claude OAuth default macOS Keychain implementations (execFileSync mock
       },
       { accessToken: 'new', refreshToken: 'new-ref', expiresAt: 123 },
     );
-    const writeCall = execFileSyncMock.mock.calls.find(
-      (c) => Array.isArray(c[1]) && c[1][0] === 'add-generic-password',
-    );
-    expect(writeCall).toBeDefined();
-    expect(writeCall![1]).toEqual([
-      'add-generic-password',
-      '-U',
-      '-s',
-      'Claude Code-credentials',
-      '-a',
-      'Claude Code-credentials',
-      '-w',
-      expect.stringContaining('"accessToken":"new"'),
-    ]);
+    const writes = execFileSyncMock.mock.calls.filter((c) => c[1][0] === 'add-generic-password');
+    expect(writes).toHaveLength(0); // never direct argv
+    const w = execFileSyncMock.mock.calls.find((c) => c[1][0] === '-i')!;
+    expect(w[1]).toEqual(['-i']);
+    const input = w[2].input as string;
+    expect(input).toContain('-a "tomchambers"');
+    expect(input).not.toContain('-a "Claude Code-credentials"');
+    const hex = /-X "([0-9a-f]+)"/.exec(input)![1]!;
+    expect(Buffer.from(hex, 'hex').toString()).toContain('"accessToken":"new"');
+  });
+
+  it('writeKeychainDefault throws and creates nothing when no item exists', () => {
+    execFileSyncMock.mockImplementation(() => {
+      throw new Error('exit 44');
+    });
+    expect(() =>
+      persistClaudeOAuth(
+        { accessToken: 'old', sourcePath: 'k', sourceKind: 'keychain' },
+        { accessToken: 'new', refreshToken: 'r', expiresAt: 1 },
+      ),
+    ).toThrow(/refusing to create/);
+    expect(execFileSyncMock.mock.calls.some((c) => c[1][0] === '-i')).toBe(false);
+  });
+
+  it('parseKeychainAccount reads acct from attribute output', () => {
+    expect(parseKeychainAccount('    "acct"<blob>="tom chambers"\n')).toBe('tom chambers');
+    expect(parseKeychainAccount('    "acct"<blob>=<NULL>\n')).toBeUndefined();
   });
 
   it('deleteKeychainDefault runs delete-generic-password and reports removed on success', () => {
