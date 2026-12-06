@@ -11,22 +11,20 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { railMarkers, nextFarState, isFar, type FarState } from '../lib/scrollRail.js';
-import { branchPointsOf } from '../lib/branchPoints.js';
 import {
   SPECIAL_THREAD_IDS,
   modelHasCapability,
   modelSupportsEffort,
-  type AttachmentRef,
   errorCopy,
 } from '@patch/wire';
-import { harnessForModel, isReservedSpecialThread, CONTINUE_TEXT } from '@patch/wire';
+import { harnessForModel, isReservedSpecialThread } from '@patch/wire';
 import { draftLinkedChat, linkedChatError } from '../lib/linkedChat.js';
 import { sendToCall } from '@patch/wire';
 import { SnoozeDivider } from '../components/SnoozeDivider.js';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
 import { isHostAway } from '@patch/wire';
-import { isLocalIdSettled, useChatStore, type TurnEndMark } from '../stores/chatStore.js';
+import { useChatStore, type TurnEndMark } from '../stores/chatStore.js';
 import { ChatHeader } from '../components/ChatHeader.js';
 import { useGroupDrawsHeaderFor } from '../lib/groupHeaderContext.js';
 import { RateLimitCard } from '../components/RateLimitCard.js';
@@ -34,7 +32,6 @@ import { ChatFind } from '../components/ChatFind.js';
 import { ArchivedBanner } from '../components/ArchivedBanner.js';
 import { SnoozedBanner } from '../components/SnoozedBanner.js';
 import { resnoozeTarget } from '../lib/resnoozeAfterAnswer.js';
-import { applySnooze } from '../lib/snoozeApply.js';
 import { HiddenBanner } from '../components/HiddenBanner.js';
 import { ParentChatBar } from '../components/ParentChatBar.js';
 import { FinishedGoalBanner, GoalBanner } from '../components/GoalBanner.js';
@@ -65,9 +62,6 @@ import { ChatHostBanner } from '../components/ChatHostBanner.js';
 import { EmptyChat } from '../components/EmptyChat.js';
 import { ChatNotFound } from '../components/ChatNotFound.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useToolsStore } from '../stores/toolsStore.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
-import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
 import { addToTodoList } from '../lib/addToTodo.js';
 import { cancelHeld, releaseHeld, sendMessage, type OutgoingFile } from '../lib/sendQueue.js';
 import type { PatchWs } from '../api/ws.js';
@@ -80,13 +74,15 @@ import { SignInCard } from '../components/SignInCard.js';
 import { ArtifactBar } from '../components/ArtifactBar.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
-import { queueRefusedCopy, turnEndLine, turnEndOffersContinue } from '@patch/wire';
+import { turnEndLine, turnEndOffersContinue } from '@patch/wire';
 import { attemptPaging, liveAttemptSelection, type AttemptSelection } from '../lib/turnAttempts.js';
 import { isQuestionRowCoveredByCard } from '../lib/askUserQuestion.js';
 import { NeedsYouBar } from '../components/NeedsYouBar.js';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useReadAloudOfFresh } from '../chat/useReadAloudOfFresh.js';
 import { useChatOpen } from '../chat/useChatOpen.js';
+import { useChatActions } from '../chat/useChatActions.js';
+import { useTurnActions } from '../chat/useTurnActions.js';
 import { isRunning } from '../stores/types.js';
 import { mcpAppCards } from '../chat/timeline/MessageAttachments.js';
 import { SentToCard } from '../chat/timeline/NoticeLines.js';
@@ -101,7 +97,6 @@ import {
   EMPTY_HANDOFFS,
   EMPTY_TIMELINE,
   PendingApprovalCountContext,
-  isSweepablePermission,
 } from '../chat/timeline/timelineShared.js';
 import { ToolCall } from '../chat/timeline/tools/ToolCall.js';
 import { ToolGroup } from '../chat/timeline/tools/ToolGroup.js';
@@ -109,7 +104,6 @@ import { BlobChatIdContext } from '../chat/timeline/tools/blobs.js';
 import { isGroupableToolEntry } from '../chat/timeline/tools/toolKinds.js';
 import { toolOwnsRow } from '../chat/timeline/tools/toolRenderers.js';
 import { pairedResult, resultIndexFor } from '../chat/timeline/tools/toolResult.js';
-import { TrackNav, buildTrackNav, placeTrackNav } from '../chat/timeline/trackNav.js';
 import { AgentRunningBar } from '../components/AgentRunningBar.js';
 import { DelegateStrip } from '../components/DelegateStrip.js';
 
@@ -190,47 +184,59 @@ const TAIL_CHUNK = 60;
 // Scrolled within this many px of the top of what is mounted → mount an older chunk.
 const TAIL_NEAR_TOP_PX = 800;
 
-export function ChatRoute({
-  ws,
-  chatId: chatIdProp,
-  focused = true,
-  initialSeq = null,
-  onSeqConsumed,
-}: {
+export function ChatRoute(props: {
   ws: PatchWs | null;
   /**
    * Panes and tabs (spec/14 § Panes and tabs): an explicit chatId, bypassing
-   * the `:chatId` route param. More than one `ChatRoute` can be mounted at
-   * once (one per open tab across panes), so only ONE render site — the
-   * `/chats/:chatId` route itself — omits this and reads the URL.
+   * the `:chatId` route param. Only the `/chats/:chatId` route omits it.
    */
   chatId?: string;
-  /**
-   * Whether this is the focused pane's active tab. With several `ChatRoute`s
-   * mounted at once, only the focused one may claim `chatStore.activeChatId`
-   * — a singular, app-wide "the chat you're looking at right now" concept (spec/14 § Panes and tabs).
-   * Defaults to true so every pre-existing render site (still one `ChatRoute`
-   * at a time) is unaffected.
-   */
+  /** Only the focused pane's active tab may claim `chatStore.activeChatId`. */
   focused?: boolean;
   /** Panes and tabs: a `?seq=` jump carried on the tab instead of the URL. */
   initialSeq?: number | null;
   onSeqConsumed?: () => void;
 }): JSX.Element {
   const { chatId: paramChatId = '' } = useParams<{ chatId: string }>();
+  const chatId = props.chatId ?? paramChatId;
+  // Keyed by chat: everything below is local state owned by exactly one chat.
+  return (
+    <ChatScreen
+      key={chatId}
+      chatId={chatId}
+      inPane={props.chatId !== undefined}
+      ws={props.ws}
+      focused={props.focused ?? true}
+      initialSeq={props.initialSeq ?? null}
+      onSeqConsumed={props.onSeqConsumed}
+    />
+  );
+}
+
+function ChatScreen({
+  ws,
+  chatId,
+  inPane,
+  focused,
+  initialSeq,
+  onSeqConsumed,
+}: {
+  ws: PatchWs | null;
+  chatId: string;
+  inPane: boolean;
+  focused: boolean;
+  initialSeq: number | null;
+  onSeqConsumed?: () => void;
+}): JSX.Element {
   const navigate = useNavigate();
-  const chatId = chatIdProp ?? paramChatId;
-  // `?seq=N` — a sidebar search result asking for this chat opened AT that
-  // message rather than at its latest (see the jump-to effects below). In
-  // pane/tab mode (`chatIdProp` set) the jump rides on the tab instead — the
-  // URL belongs to the focused pane alone, not every open tab.
+  // `?seq=N` — a search result opens the chat AT that message. In pane/tab mode
+  // the jump rides on the tab instead of the URL, which belongs to the focused pane.
   const [searchParams, setSearchParams] = useSearchParams();
-  const seqParam =
-    chatIdProp === undefined
-      ? searchParams.get('seq')
-      : initialSeq === null
-        ? null
-        : String(initialSeq);
+  const seqParam = !inPane
+    ? searchParams.get('seq')
+    : initialSeq === null
+      ? null
+      : String(initialSeq);
   useMarkChatNotificationsRead(chatId);
   const row = useChatStore((s) => s.chats[chatId]);
   const setGoal = useChatStore((s) => s.setGoal);
@@ -238,9 +244,9 @@ export function ChatRoute({
   const clearTimeline = useChatStore((s) => s.clearTimeline);
   // spec/04 § Branching — the chat's track graph (undefined until the host
   // publishes one; a single-root graph shows no switcher).
-  const branchGraph = useChatStore((s) => s.branchGraphs[chatId]);
-  const resolvePermission = useChatStore((s) => s.resolvePermission);
   const timeline = useChatStore((s) => s.timelines[chatId] ?? EMPTY_TIMELINE);
+  const timelineRef = useRef(timeline);
+  timelineRef.current = timeline;
   const turnEnds = useChatStore((s) => s.turnEnds[chatId]);
   // spec/14 § Main chat panel — Hand-off rows: each hand-off's state, by its own message's seq.
   const voiceHandoffs = useChatStore((s) => s.voiceHandoffs[chatId] ?? EMPTY_HANDOFFS);
@@ -659,7 +665,7 @@ export function ChatRoute({
       if (jumpRef.current !== null && jumpRef.current.chatId !== chatId) jumpRef.current = null;
       return;
     }
-    if (chatIdProp === undefined) {
+    if (!inPane) {
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
@@ -684,7 +690,7 @@ export function ChatRoute({
       expireAt: Date.now() + JUMP_WAIT_MS,
     };
     tryJump();
-  }, [chatId, seqParam, chatIdProp, setSearchParams, onSeqConsumed]);
+  }, [chatId, seqParam, inPane, setSearchParams, onSeqConsumed]);
 
   // The timeline hydrates over several frames after an open; retry a jump
   // whose message has not rendered yet each time it grows.
@@ -921,209 +927,42 @@ export function ChatRoute({
     useViewPositionStore.getState().setScroll(chatId, anchor?.seq ?? null);
   }
 
-  // spec/14 ## Main chat panel — "Transcript render cost is O(changed), not
-  // O(transcript)". <TimelineEntry> is memoised on its entry object, which the
-  // store replaces only for the entry an event actually touches. That
-  // memoisation is only worth anything if the callbacks we hand each entry keep
-  // their identity across renders — a fresh closure per render would make every
-  // memo comparison fail and put us straight back to re-rendering the whole
-  // transcript on every streaming token. Hence useCallback on all four, and a
-  // ref (not the `timeline` value) for the approve-all sweep, whose whole point
-  // is to read the LATEST timeline at click time.
-  const timelineRef = useRef(timeline);
-  timelineRef.current = timeline;
+  const {
+    handlePermission,
+    handleApproveAllPending,
+    pendingApprovalCount,
+    handleQuestionAnswer,
+    handleQuestionAnswerAndSnooze,
+    handleQuestionCancel,
+    handleQuestionActivity,
+    handleUnqueue,
+    promoteHover,
+    setPromoteHover,
+    handlePromote,
+    queuedEdit,
+    handleQueuedDraft,
+    handleEditQueued,
+    handleRetryDelivery,
+    handleContinueTurn,
+    handleContinueInterrupted,
+  } = useChatActions(chatId, ws, timeline);
+  const {
+    trackNav,
+    branchPoints,
+    handleFork,
+    handleRetryTurn,
+    turnEdit,
+    handleEditTurn,
+    endTurnEdit,
+    handleSwitchTrack,
+  } = useTurnActions(chatId, ws, timeline, row?.model, editedToBranchRef);
 
-  // `answers` is only ever supplied for an `AskUserQuestion` card: the user's
-  // selections have to reach the tool's `answers` argument, and the wire
-  // protocol carries them on the existing `approve_with_edits` channel rather
-  // than a new field, so a host running behind the web surface still
-  // decodes the frame (spec/03 § Answering with content).
-  const handlePermission = useCallback(
-    (
-      requestId: string,
-      approve: boolean,
-      answers?: Record<string, string>,
-      sessionAllow?: boolean,
-      reason?: string,
-    ): void => {
-      if (!ws) {
-        pushError(errorCopy.title('notConnected'));
-        return;
-      }
-      try {
-        // Routed through `permissionDeliveryTracker`, not a bare `ws.send`: a
-        // response sent down a socket that LOOKS open but is actually dead
-        // (the zombie-link window ws.ts's heartbeat exists to close) used to
-        // be silently lost — the card still resolved optimistically below,
-        // but the host never heard about it and its own expiry timer denied
-        // the request anyway (Todoist: "questions are timing out after I
-        // answer them"). The tracker redelivers until it observes the
-        // host's echo.
-        permissionDeliveryTracker.send(
-          answers
-            ? {
-                type: 'chat.permission_response',
-                chatId,
-                requestId,
-                approve: true,
-                decision: 'approve_with_edits',
-                editedNewString: JSON.stringify(answers),
-              }
-            : sessionAllow
-              ? {
-                  type: 'chat.permission_response',
-                  chatId,
-                  requestId,
-                  approve: true,
-                  // Host turns this into a session-scoped SDK allow rule for the
-                  // tool (sdkBackend `buildCanUseTool`), same as mobile's option 2.
-                  decision: 'approve_with_session_allow',
-                }
-              : {
-                  type: 'chat.permission_response',
-                  chatId,
-                  requestId,
-                  approve,
-                  // A deny may carry the user's own words; the host tells the agent.
-                  ...(!approve && reason ? { decision: 'deny' as const, reason } : {}),
-                },
-          (event) => ws.send(event),
-        );
-        // Optimistically clear the pause locally so the badge + waiting-pill
-        // drop immediately; the host's follow-up `chat.state` settles activity.
-        // `answers` (only ever set for an `AskUserQuestion`) rides along so the
-        // resolved card can still show what was picked after a remount — see
-        // `permissionAnswers` on `ChatEventEntry`.
-        resolvePermission(chatId, requestId, approve ? 'approve' : 'deny', answers);
-        // G2-d3/d4: a single permission_request is presented by BOTH the inline
-        // card here AND the right-rail DiffPanel (Deny/Approve). Resolving from
-        // either must tear down the other so there is never a stale, still-
-        // actionable Approve/Deny for an already-decided request — clicking such
-        // a stale control would also throw the Monaco "TextModel got disposed"
-        // error (d4). Clear the right-rail pending diff for this chat.
-        useUiStore.getState().clearPendingDiffForChat(chatId, requestId);
-      } catch (err) {
-        pushError(errorCopy.failed('permission'), { detail: (err as Error).message });
-      }
-    },
-    [ws, chatId, pushError, resolvePermission],
-  );
-
-  // `2` / "Approve all outstanding": approve EVERY currently-unresolved
-  // permission request
-  // in this chat, and nothing beyond them — it is a one-off sweep of what is
-  // outstanding right now, not a mode that keeps approving what arrives next.
-  // The wire protocol has no server-side "approve all" decision (only approve /
-  // deny / approve_with_edits), so this is faithfully a client-side sweep of
-  // the cards on screen. A question card is skipped: an `AskUserQuestion` has no answer a
-  // blanket approval could honestly give, and approving it is precisely the
-  // empty-answer bug (spec/14 § Main chat panel — Question prompts).
-  const handleApproveAllPending = useCallback((): void => {
-    timelineRef.current
-      .filter(isSweepablePermission)
-      .forEach((e) => handlePermission(e.requestId as string, true));
-  }, [handlePermission]);
-
-  // Todoist: "what does approve all actually do in patch, need to be
-  // clearer" → the control only earns its place when there is genuinely more
-  // than one request to sweep; on the ordinary single-approval card it just
-  // duplicates Approve, and reading it as a mode ("approve everything from now
-  // on") is the confusion. One pending request shows Approve / Deny only.
-  const pendingApprovalCount = useMemo(
-    () => timeline.reduce((n, e) => (isSweepablePermission(e) ? n + 1 : n), 0),
-    [timeline],
-  );
-
-  const handleQuestionAnswer = useCallback(
-    (requestId: string, answers: Record<string, string>): void => {
-      handlePermission(requestId, true, answers);
-    },
-    [handlePermission],
-  );
-
-  // Answer, then snooze the chat again for as long as the snooze that woke it
-  // (lib/resnoozeAfterAnswer). The target is read now, at send time.
-  const handleQuestionAnswerAndSnooze = useCallback(
-    (requestId: string, answers: Record<string, string>): void => {
-      const current = useChatStore.getState().chats[chatId];
-      const until = resnoozeTarget(current, Date.now());
-      if (!current || until === null) {
-        useUiStore
-          .getState()
-          .pushError(errorCopy.failed('snooze'), { detail: 'no snooze to repeat' });
-        return;
-      }
-      handlePermission(requestId, true, answers);
-      applySnooze({
-        targets: [current],
-        until,
-        name: current.name ?? 'Chat',
-        isProject: false,
-        navigate,
-      });
-    },
-    [chatId, handlePermission, navigate],
-  );
-
-  const handleQuestionCancel = useCallback(
-    (requestId: string): void => {
-      handlePermission(requestId, false);
-    },
-    [handlePermission],
-  );
-
-  const handleQuestionActivity = useCallback((): void => {
-    ws?.send({ type: 'chat.question_activity', chatId });
-  }, [ws, chatId]);
-
-  const handleUnqueue = useCallback(
-    (localId: string): void => {
-      // spec/04 ## Message queueing: cancel a still-pending queued turn. The
-      // message leaves the list when the server's `chat.dequeued` says it has,
-      // or stays with an error if it refuses (`chat.queue_refused`).
-      if (ws) {
-        try {
-          ws.send({ type: 'chat.unqueue_request', chatId, localId });
-        } catch (err) {
-          pushError(errorCopy.failed('unqueue'), { detail: (err as Error).message });
-        }
-      }
-    },
-    [ws, chatId, pushError],
-  );
-
-  // The queued message whose ↑ is hovered or focused: it and every one above it
-  // are what Send now would send, the rest would stay (spec/14 § Running-turn controls).
-  const [promoteHover, setPromoteHover] = useState<string | null>(null);
-
-  const handlePromote = useCallback(
-    (localId: string): void => {
-      // spec/04 ## Message queueing § Promote: interrupt the running turn so
-      // this message and every queued message above it go in now. Messages
-      // below it stay queued, in order; nothing is reordered.
-      if (ws) {
-        try {
-          ws.send({ type: 'chat.promote_request', chatId, localId });
-        } catch (err) {
-          pushError(errorCopy.failed('promote'), { detail: (err as Error).message });
-        }
-      }
-    },
-    [ws, chatId, pushError],
-  );
-
-  // spec/04 ## Message queueing § Edit — the queued message whose editor is
-  // open, and what is typed in it. Held HERE rather than in the row: a queued
-  // row is keyed on its localId and a row that starts running is re-keyed, so
-  // row state would vanish at exactly the moment it is needed (the edit that
-  // lost the race has to go into the composer).
   // spec/14 § Attempt pager — which attempt each re-sent turn's pager is parked
   // on, by the turn's own seq. Absent means the one that settled (the last).
   const [attemptSelRaw, setAttemptSel] = useState<ReadonlyMap<number, AttemptSelection>>(new Map());
   const handleAttemptAt = useCallback((seq: number, idx: number, lastSeq: number) => {
     setAttemptSel((m) => new Map(m).set(seq, { idx, lastSeq }));
   }, []);
-  const [queuedEdit, setQueuedEdit] = useState<{ localId: string; text: string } | null>(null);
   // spec/20-hooks.md § On the user's message — `checking` drives the
   // composer's "Checking…" state; `hookBlock` is the pending send a `block`
   // (or a failed/timed-out hook) held, shown as a card above the composer
@@ -1136,309 +975,6 @@ export function ChatRoute({
     afterTurn: boolean;
     interrupt: boolean;
   } | null>(null);
-  // spec/04 § Branching — the user turn being edited in the main composer
-  // (everything from it down is greyed). The composer's own draft is left
-  // untouched meanwhile and is what shows again when the edit ends.
-  const [turnEdit, setTurnEdit] = useState<{ seq: number; text: string; n: number } | null>(null);
-  useEffect(() => {
-    setTurnEdit(null);
-    setQueuedEdit(null);
-    setHookChecking(false);
-    setHookBlock(null);
-  }, [chatId]);
-
-  const handleQueuedDraft = useCallback((localId: string, text: string | null): void => {
-    setQueuedEdit(text === null ? null : { localId, text });
-  }, []);
-
-  // The message left the queue while its editor was open: it went in (or was
-  // removed) with its OLD text. Close the editor, say so, and keep the edit.
-  useEffect(() => {
-    if (!queuedEdit) return;
-    const still = timeline.find((e) => e.kind === 'message' && e.localId === queuedEdit.localId);
-    if (still?.queued) return;
-    pushError(
-      still || isLocalIdSettled(chatId, queuedEdit.localId)
-        ? errorCopy.title('messageSent')
-        : errorCopy.title('messageGone'),
-      { detail: 'Your edit is in the composer' },
-    );
-    useComposerDraftStore.getState().insertLine(chatId, queuedEdit.text);
-    setQueuedEdit(null);
-  }, [timeline, queuedEdit, pushError, chatId]);
-
-  // The text of each edit sent and not yet confirmed, so a refusal can put it
-  // back in the composer (spec/04 § Message queueing § Edit).
-  const sentEdits = useRef(new Map<string, string>());
-  const queueRefusal = useChatStore((s) => s.queueRefusal);
-  const seenRefusal = useRef(queueRefusal?.nonce ?? 0);
-  useEffect(() => {
-    if (!queueRefusal || queueRefusal.nonce === seenRefusal.current) return;
-    seenRefusal.current = queueRefusal.nonce;
-    if (queueRefusal.chatId !== chatId) return;
-    const refused = queueRefusedCopy(queueRefusal.action, queueRefusal.reason);
-    pushError(refused.title, { detail: refused.detail });
-    if (queueRefusal.action === 'edit') {
-      const text = sentEdits.current.get(queueRefusal.localId);
-      if (text !== undefined) useComposerDraftStore.getState().insertLine(chatId, text);
-    }
-    sentEdits.current.delete(queueRefusal.localId);
-  }, [queueRefusal, chatId, pushError]);
-
-  const handleEditQueued = useCallback(
-    (entry: ChatEventEntry, text: string): void => {
-      const localId = entry.localId!;
-      setQueuedEdit(null);
-      // An edit to nothing on a message with nothing attached is a remove.
-      if (text.length === 0 && !(entry.attachments && entry.attachments.length > 0)) {
-        handleUnqueue(localId);
-        return;
-      }
-      if (!ws) {
-        pushError(errorCopy.title('notConnected'));
-        return;
-      }
-      try {
-        sentEdits.current.set(localId, text);
-        ws.send({ type: 'chat.edit_queued_request', chatId, localId, message: text });
-      } catch (err) {
-        pushError(errorCopy.failed('edit'), { detail: (err as Error).message });
-      }
-    },
-    [ws, chatId, pushError, handleUnqueue],
-  );
-
-  const handleRetryDelivery = useCallback(
-    (localId: string): void => {
-      deliveryTracker.retry(chatId, localId);
-    },
-    [chatId],
-  );
-
-  // spec/14 § Running-turn controls — a `turnStopped` message was already seen
-  // by the agent before the user stopped it, so "Continue" sends a fresh nudge
-  // turn rather than re-submitting this message's text (which the agent already
-  // has in context and would just see twice).
-  const handleContinueTurn = useCallback((): void => {
-    if (!ws) {
-      pushError(errorCopy.title('notConnected'));
-      return;
-    }
-    sendMessage(chatId, CONTINUE_TEXT, [], { send: (e) => ws.send(e) });
-  }, [ws, chatId, pushError]);
-
-  // spec/12 § Continue — Continue on an interrupted chat is its own request, not
-  // a typed message: the host decides how the turn carries on.
-  const handleContinueInterrupted = useCallback((): void => {
-    if (!ws) {
-      pushError(errorCopy.title('notConnected'));
-      return;
-    }
-    ws.send({ type: 'chat.continue_request', chatId });
-  }, [ws, chatId, pushError]);
-
-  // spec/04 § Branching — one stable TrackNav per fork point, rebuilt only when
-  // the graph itself changes so the transcript's memoisation survives.
-  const baseTrackNav = useMemo(
-    () =>
-      branchGraph
-        ? buildTrackNav(branchGraph.branches, branchGraph.activeBranchId)
-        : new Map<number, TrackNav>(),
-    [branchGraph],
-  );
-  const trackNav = useMemo(
-    () =>
-      branchGraph
-        ? placeTrackNav(baseTrackNav, branchGraph.branches, branchGraph.activeBranchId, timeline)
-        : baseTrackNav,
-    [baseTrackNav, branchGraph, timeline],
-  );
-  // spec/04 § Forking — edit and side thread are offered only where the fork
-  // would succeed (the entry, or an earlier one, carries a provider id).
-  const branchPoints = useMemo(() => branchPointsOf(timeline, row?.model), [timeline, row?.model]);
-
-  const handleFork = useCallback(
-    async (seq: number, message: string, files: OutgoingFile[] = []): Promise<boolean> => {
-      if (!ws) {
-        pushError(errorCopy.title('notConnected'));
-        return false;
-      }
-      if (message.length === 0 && files.length === 0) {
-        pushError(errorCopy.title('textNeeded'), { detail: 'Add text or an attachment' });
-        return false;
-      }
-      // The replacement turn's files go up first (the fork carries refs, as a
-      // normal send does); a failed upload leaves the edit open untouched.
-      const refs: AttachmentRef[] = [];
-      try {
-        for (const a of files) {
-          // An attachment already uploaded to the draft carries its ref; only a
-          // file that has not gone up yet is uploaded here.
-          const ref =
-            a.ref ??
-            (a.refPromise
-              ? await a.refPromise
-              : a.file
-                ? (await api.uploadAttachment(chatId, a.file)).ref
-                : undefined);
-          if (!ref) throw new Error(`${a.name} has nothing to upload`);
-          refs.push({ id: ref.id, name: ref.name, mimeType: ref.mimeType, kind: ref.kind });
-        }
-      } catch (err) {
-        pushError(errorCopy.failed('upload'), { detail: (err as Error).message });
-        return false;
-      }
-      // Everything from the edited turn down belongs to the track we're
-      // leaving. The prefix ABOVE it is shared with the new track, so keep it
-      // and let the fork's turn stream in beneath — no replay round-trip, and
-      // never a moment showing a conversation that no longer exists.
-      const disabledTools = useToolsStore.getState().disabledFor(chatId);
-      try {
-        ws.send({
-          type: 'chat.fork_request',
-          chatId,
-          seq,
-          message,
-          localId: `fork-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          ...(refs.length > 0 ? { attachments: refs } : {}),
-          ...(disabledTools.length > 0 ? { disabledTools } : {}),
-        });
-      } catch (err) {
-        pushError(errorCopy.failed('edit'), { detail: (err as Error).message });
-        return false;
-      }
-      // Only once the host acknowledges the fork (it announces the new active
-      // track via `chat.branches`) — a refused fork must leave the turns alone.
-      const before = useChatStore.getState().branchGraphs[chatId]?.activeBranchId;
-      // The old track is what is on screen NOW. The socket coalesces events, so
-      // the new track's echo and reply can land in the very commit that carries
-      // the acknowledgement — filtering by seq then would take them with it.
-      const leaving = new Set(
-        (useChatStore.getState().timelines[chatId] ?? []).filter((e) => e.seq >= seq),
-      );
-      const unsubscribe = useChatStore.subscribe((s) => {
-        const now = s.branchGraphs[chatId]?.activeBranchId;
-        if (now === before) return;
-        unsubscribe();
-        clearTimeout(timer);
-        editedToBranchRef.current = now ?? null;
-        useChatStore.setState((st) => ({
-          timelines: {
-            ...st.timelines,
-            [chatId]: (st.timelines[chatId] ?? []).filter((e) => !leaving.has(e)),
-          },
-        }));
-      });
-      const timer = setTimeout(() => {
-        unsubscribe();
-        pushError(errorCopy.failed('edit'), { detail: 'the host did not confirm the new track' });
-      }, 15000);
-      return true;
-    },
-    [ws, chatId, pushError],
-  );
-
-  // A `turnFailed` message was already delivered and run — its `localId` is
-  // permanently used up (the host dedups a repeat), so retrying it is a
-  // brand new turn with the same text, not a re-send of the old localId
-  // (unlike `handleRetryDelivery`, which re-sends one that never took effect).
-  const handleRetryTurn = useCallback(
-    (clicked: ChatEventEntry): void => {
-      if (!ws) {
-        pushError(errorCopy.title('notConnected'));
-        return;
-      }
-      // Retrying an assistant reply re-runs the user turn it answered.
-      let entry = clicked;
-      if (clicked.role === 'assistant') {
-        const tl = useChatStore.getState().timelines[chatId] ?? [];
-        const at = tl.findIndex((e) => e === clicked || e.seq === clicked.seq);
-        const prior = tl
-          .slice(0, at < 0 ? 0 : at)
-          .reverse()
-          .find(
-            (e) =>
-              e.kind === 'message' &&
-              e.role === 'user' &&
-              !e.goalTrigger &&
-              !e.hookTrigger &&
-              !e.jobTrigger &&
-              e.origin !== 'machine' &&
-              (e.content ?? '').length > 0,
-          );
-        if (!prior) {
-          pushError(errorCopy.title('noEarlierMessage'));
-          return;
-        }
-        entry = prior;
-      }
-      // A turn that ran and settled is already in the agent's session, so a
-      // second copy would be read as the user asking again. Where the provider
-      // can branch, fork at the turn instead: the new track replaces the
-      // message and its reply rather than adding to them (spec/04 § Branching).
-      if (
-        !entry.turnFailed &&
-        modelHasCapability(useChatStore.getState().chats[chatId]?.model ?? null, 'editAtMessage')
-      ) {
-        void handleFork(
-          entry.seq,
-          entry.content ?? '',
-          (entry.attachments ?? []).map((ref) => ({ name: ref.name, kind: ref.kind, ref })),
-        );
-        return;
-      }
-      const localId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      // spec/12 § Retry in place — no second bubble: the retry names the turn it
-      // re-runs and the host folds the result into that bubble as another
-      // attempt (the `< >` pager). The failure mark on the bubble stays until
-      // the retry is observed running, so an undelivered retry is not silent.
-      const disabledTools = useToolsStore.getState().disabledFor(chatId);
-      deliveryTracker.submit(
-        chatId,
-        entry.content ?? '',
-        localId,
-        entry.attachments,
-        (e) => ws.send(e),
-        disabledTools,
-        entry.seq,
-      );
-    },
-    [ws, chatId, pushError, handleFork],
-  );
-
-  // Carry a settled user turn back into the main composer: its text, and every
-  // control the composer has (model, approval mode, attachments).
-  const handleEditTurn = useCallback((seq: number, text: string): void => {
-    setTurnEdit((cur) => ({ seq, text, n: (cur?.n ?? 0) + 1 }));
-  }, []);
-
-  function endTurnEdit(): void {
-    setTurnEdit(null);
-  }
-
-  const handleSwitchTrack = useCallback(
-    (branchId: string): void => {
-      if (!ws) {
-        pushError(errorCopy.title('notConnected'));
-        return;
-      }
-      // A different track is a different conversation: drop this one and let
-      // the host's replay of the newly-active track repopulate it. The
-      // requests travel in order on the same socket, so the replay reflects the
-      // switch that preceded it.
-      clearTimeline(chatId);
-      try {
-        ws.send({ type: 'chat.branch_switch_request', chatId, branchId });
-        // force: the just-cleared timeline recomputes fromSeq -1, which can
-        // collide with the cursor cached by this chat's very first load
-        // (see api/ws.ts's requestHistory) and get silently dropped.
-        ws.requestHistory(chatId, { force: true });
-      } catch (err) {
-        pushError(errorCopy.failed('switch track'), { detail: (err as Error).message });
-      }
-    },
-    [ws, chatId, pushError, clearTimeline],
-  );
 
   if (!row) {
     return <ChatNotFound chatId={chatId} />;
@@ -1453,7 +989,7 @@ export function ChatRoute({
     if (turnEdit) {
       const ok = await handleFork(turnEdit.seq, message.trim(), files ?? []);
       if (!ok) return false;
-      setTurnEdit(null);
+      endTurnEdit();
       return;
     }
     const afterTurn = sendOpts?.afterTurn === true;
