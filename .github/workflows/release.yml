@@ -480,9 +480,12 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           set -euo pipefail
-          # Signing walks the bundled server's node_modules; the runner's default fd limit
-          # runs out (EMFILE).
-          ulimit -n 65536 || ulimit -n "$(ulimit -Hn)"
+          # Signing walks the bundled server's node_modules and opens every file at once; even a
+          # 65536 fd limit ran out (EMFILE) once the bundle grew. Lift the kernel ceiling first so
+          # the ulimit takes, and print what applied. No fallback: if this fails the run says so.
+          sudo sysctl -w kern.maxfiles=1048576 kern.maxfilesperproc=1048000
+          ulimit -n 1000000
+          echo "fd limit for signing: $(ulimit -n)"
           # electron-builder wants the name without its "Developer ID Application: " prefix.
           export CSC_NAME="${IDENTITY#Developer ID Application: }" APPLE_API_KEY="$RUNNER_TEMP/AuthKey.p8"
           pnpm turbo build --filter=@patch/desktop... --output-logs=errors-only
