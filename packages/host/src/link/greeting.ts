@@ -28,10 +28,7 @@ export interface GreetingServices {
   failPending: () => void;
 }
 
-/**
- * What the host says when the link comes up, and what it undoes when the link
- * drops. Owns whether the link is up and which other hosts are.
- */
+/** What the host says when the link comes up and undoes when it drops; owns link-up state and which hosts are online. */
 export class LinkGreeting {
   online = false;
   /** The other hosts linked right now: a cross-chat call naming one that is down fails inside the turn. */
@@ -93,20 +90,15 @@ export class LinkGreeting {
     }
     send(s.describeHost());
     for (const report of s.accountReports()) send(report);
-    // The server only admits `chat.state` for chats it has seen announced, and
-    // is empty after a restart: every known chat is announced again.
+    // The server admits chat.state only for chats announced since it started.
     for (const state of s.daemon.chatState.list()) s.announceChat(state);
     send(s.daemon.hostFacts.snapshot());
-    // AFTER every chat above: the server reads this folders.list as the end of
-    // the re-announcement, and only then answers a chat it does not know as
-    // not found. Loaded chats were announced in full; the ids of the rest tell
-    // the server they still exist.
+    // Last: the server reads this folders.list as the end of the re-announcement.
     const folders = s.folderRegistry.snapshot();
     s.hostStateStore.update({ recentFolders: folders.recent.slice(0, 50) });
     send({ type: 'folders.list', hostId, ...folders, chatIds: s.daemon.allChatIds() });
     send({ type: 'claude_settings.list', hostId, ...s.claudeSettingsSnapshot() } as WireEvent);
-    // The calls this host holds right now; the server replaces what it knew, so
-    // a call that ended while the link was down does not stay on any surface.
+    // Replaces the server's view of calls held here.
     send({ type: 'voice.calls', hostId, calls: s.liveCalls() } as WireEvent);
     // A host that has not yet had its first account sync has nothing to read the catalogue with.
     if (this.#snapshotApplied) s.warmModelCatalog('connect');

@@ -2806,17 +2806,13 @@ async function startHost(
           'patch.terminal.resize',
         ],
         (event, sender) => {
-          // spec/02 § Terminal sessions. The hub stamped `forSurfaceId`; the
-          // session manager echoes it onto every frame it emits so the output
-          // stream lands on the one surface driving the shell.
+          // `forSurfaceId` is echoed onto every frame so output reaches the driving surface.
           terminalSend = sender;
           terminals.handle(event);
         },
       ),
       ...rows(['patch.host_search.request', 'patch.host_search.cancel'], (event, sender) => {
-        // spec/02 § Host search — ⌘⇧F search in files, with no chat in
-        // between. Same `forSurfaceId`-stamped streaming pattern as terminal
-        // sessions above.
+        // Streams to the surface that asked, like terminal sessions.
         hostSearchSend = sender;
         hostSearch.handle(event);
       }),
@@ -2831,7 +2827,7 @@ async function startHost(
       ...rows(
         ['patch.voice.direct_transcribe_request', 'patch.voice.direct_speak_request'],
         (event, sender) => {
-          // spec/07 § Direct calls — a device's cloud speech, on the account's key.
+          // A device's cloud speech, on the account's key.
           const deps = {
             key: (p: 'groq' | 'elevenlabs' | 'openai') => providerKeys.get(p),
             logger,
@@ -2844,13 +2840,12 @@ async function startHost(
         },
       ),
       'patch.voice.direct_call_start': (event) => {
-        // spec/07 § Call lines — a direct call opened on its device.
+        // A direct call opened on its device.
         directCallChats.set(event.chatId, (directCallChats.get(event.chatId) ?? 0) + 1);
         chatVoice.directCallStarted({ chatId: event.chatId });
       },
       'patch.voice.direct_call_end': (event) => {
-        // spec/07 § Call cost — a direct call ended on its device: price what its
-        // cloud engines were sent, keep it, and leave its line in the chat.
+        // Prices what the call's cloud engines were sent and leaves its line in the chat.
         const open = (directCallChats.get(event.chatId) ?? 0) - 1;
         if (open > 0) directCallChats.set(event.chatId, open);
         else directCallChats.delete(event.chatId);
@@ -2868,11 +2863,7 @@ async function startHost(
       'patch.voice.turn_check_request': (event, sender) =>
         void handleTurnCheck(event, loadTurnDetector, sender, logger),
       'patch.voice_note.transcribe_request': (event, sender) => {
-        // spec/07 § End-to-end voice transport — the mobile voice-note upload
-        // path. The server owns the HTTP route + chat.input injection; the
-        // host owns Whisper, so it just transcribes the uploaded clip and
-        // replies. `whisper` is assigned at step 8 (below); a request arriving
-        // before the audio stack is up is reported, not silently dropped.
+        // Transcribes the uploaded clip; a request before the audio stack is up is reported.
         let engine: DictationEngine;
         try {
           engine = dictationEngineFor(settings.voiceConfig.dictation, event.surfaceKind, {
@@ -2898,11 +2889,7 @@ async function startHost(
         handleSecretsMutation(event, secretsStore, sender, logger),
       ),
       'chat.focus_change': (event) => {
-        // A voice call stays on the chat it was started on (spec/07): which chat the
-        // surface is looking at does not re-target it.
-        // spec/02 § Questions are not approvals: give a pending question's
-        // countdown a fresh window on the edge that touches its chat, either
-        // way. The hub stamps `forSurfaceId`.
+        // A voice call stays on the chat it started on.
         const forSurfaceId = (event as { forSurfaceId?: string }).forSurfaceId;
         if (forSurfaceId !== undefined) {
           daemon.permissions.noteFocus(forSurfaceId, event.chatId);
@@ -2911,9 +2898,7 @@ async function startHost(
       'patch.diag.inject_permission': (event) =>
         daemon.permissions.inject(event.chatId, event.tool, event.description),
       'voice.end_call_request': (event) => {
-        // spec/07 § Ending a call — the server recorded the end and sent it
-        // here: the session ends at once, whether its line is open or held.
-        // Redelivery of an end already done finds no session, and that is fine.
+        // Ends the session at once; a redelivered end finds none.
         if (audioServer?.sessionById(event.sessionId) !== undefined) {
           audioServer.endSessionNow(event.sessionId);
         }
@@ -2921,8 +2906,7 @@ async function startHost(
       'patch.diag.voice_inject': (event) =>
         audioServer?.injectUtterance(event.surfaceId, event.text),
       'host.set_manager': (event, sender) => {
-        // Sent to a host as it attaches and whenever the server moves the
-        // Manager: the named host runs it, the rest do not.
+        // The named host runs the Manager, the rest do not.
         const nowHome = event.hostId === selfHostId;
         if (nowHome !== settings.runsManager) {
           settings.set({ runsManager: nowHome });
@@ -2946,8 +2930,7 @@ async function startHost(
         (event) => serverAsk.accept(event),
       ),
       'patch.browser_use.request': async (event, sender) => {
-        // Settings → Computer use: report whether this host's agent browser
-        // is driving it, or (action 'stop') close its windows and cancel it.
+        // Reports whether the agent browser is driving this host, or on 'stop' closes it.
         const { requestId, action } = event;
         void (async () => {
           const closed = action === 'stop' ? await daemon.browser.manager.stop() : undefined;
@@ -2975,8 +2958,7 @@ async function startHost(
           chats: chatTokens.read(event.since, event.until),
         }),
       'patch.peek.response': (event) => {
-        // The server answered this host's `patch_peek`. No requestId is a
-        // stray frame this host never sent a request for.
+        // A reply with no requestId is a stray frame.
         if (event.requestId !== undefined)
           serverPeeks.resolve({ ...event, requestId: event.requestId });
       },
@@ -2992,8 +2974,7 @@ async function startHost(
         webBotAuthSignatures.resolve(event);
       },
       ...rows(['host.online', 'host.offline'], (event) => {
-        // Roster upkeep: a cross-chat call naming a host that is down has to
-        // fail INSIDE the turn, which means knowing it is down without asking.
+        // A cross-chat call to a down host must fail inside the turn, so down hosts are tracked.
         if (event.type === 'host.online') greeting.onlineHosts.add(event.hostId);
         else greeting.onlineHosts.delete(event.hostId);
       }),
@@ -3033,7 +3014,7 @@ async function startHost(
       'settings.adopt.request': async (event, sender) => {
         sender(await answerAdopt(event));
       },
-      // spec/10 § Signing in → an ACP agent: the agent's own sign-in, run here.
+      // Runs an ACP agent's own sign-in here.
       'acp.login_request': async (event, sender) => {
         await startAcpLogin(event, sender);
       },
@@ -3086,9 +3067,7 @@ async function startHost(
       'patch.chat_adopt.request': (event, sender) =>
         sender(answerChatAdopt(event, daemon, logger, selfHostId)),
       'patch.aws_profile_check.request': (event, sender) => {
-        // spec/10 § Signing in — Amazon Bedrock: the server checks a profile
-        // here before it stores or re-points an account. Names and a yes/no
-        // go back; never a credential.
+        // Checks a Bedrock profile; only names and a yes/no go back, never a credential.
         void checkAwsProfile(event.awsProfile, {
           profiles: () => claudeAccounts.awsProfiles(),
         }).then(
@@ -3118,19 +3097,13 @@ async function startHost(
       },
       'host.voice_catalog_refresh': (event) => void voiceCatalog.refresh(event.provider),
       'host.rename': (event, sender) => {
-        // The SERVER owns the registry entry and has already recorded the new
-        // name; this keeps the host's own self-description and CLI in step,
-        // and persists it so a restart does not revert the rename.
+        // The server owns the entry; this keeps the host's self-description and CLI in step and persists the rename.
         settings.set({ hostName: event.hostName });
         logger.info({ hostName: settings.hostName }, 'host renamed');
         sender(describeHost());
       },
       'host.manager_handover': (event) => {
-        // spec/06 § Changing home — the user made this host the Manager's home.
-        // Acted on once per change, even if the server tells it again. The
-        // epoch names a change; it is not an order to compare against: a value
-        // this host kept from elsewhere (an earlier server, the failover that
-        // came before handovers) must not make it ignore a real one.
+        // Acted on once per change; the epoch names a change and is not compared.
         if (event.epoch === hostStateStore.get().managerEpoch) {
           logger.info({ epoch: event.epoch }, 'manager: handover already acted on');
           return;
@@ -3141,8 +3114,7 @@ async function startHost(
         }
         createSpecialThreads();
         announceSpecialThreads();
-        // Every special thread carries on from the server's high-water mark,
-        // or the server refuses its new entries as clashing with ones it holds.
+        // Every special thread continues from the server's high-water mark.
         const MANAGER_THREAD: SpecialThreadId = 'thread_manager';
         const nextSeqs = event.nextSeqs ?? { [MANAGER_THREAD]: event.nextSeq };
         for (const [chatId, nextSeq] of Object.entries(nextSeqs)) {
@@ -3160,14 +3132,9 @@ async function startHost(
         logger.info({ epoch: event.epoch, nextSeqs }, 'manager: home moved here');
       },
       'host.settings': (event, sender) => {
-        // Only what stays with this host (spec/01 § Settings): its MCP
-        // servers name commands and paths on this host. Everything else
-        // arrives in the shared settings snapshot.
+        // Only what stays with this host: its MCP servers.
         if (event.harnessMcpServers !== undefined) {
-          // Already validated against `McpServerList` by the wire decode (the
-          // server's and this link's): names well-formed and unique, `patch`
-          // reserved. A frame that fails it never reaches here — it is refused
-          // at decode, naming the offending value.
+          // Already validated at decode.
           harnessMcpServers = event.harnessMcpServers;
           hostStateStore.update({ harnessMcpServers });
           applyHarnessConfig();
@@ -3184,10 +3151,7 @@ async function startHost(
           );
           void refreshMcpTools();
         } else if (event.harnessBrowserToolsEnabled !== undefined) {
-          // LEGACY toggle from a surface that predates the list: flip the two
-          // browser servers it stood for, wherever they still are in the list.
-          // Ignored when the same frame carries the list, which is the
-          // newer, whole statement of what the user wants.
+          // Legacy toggle: ignored when the frame carries the list.
           harnessMcpServers = withBrowserToolsEnabled(
             harnessMcpServers,
             event.harnessBrowserToolsEnabled,
@@ -3254,13 +3218,10 @@ async function startHost(
       }),
       'host.stage': (event) => stageAhead(event.version),
       'host.update': async (_event, sender) => {
-        // Apply the published build. A successful apply ends with the service
-        // manager restarting this process, so the frames below are only ever
-        // reached on refusal — which is exactly when the surface needs words.
+        // A successful apply restarts the process, so the frames below are reached only on refusal.
         const result = await applyUpdateOnce();
         if (result.deferred) {
-          // The surface's button reads "Updating…" until the host reconnects,
-          // which is when the held install finally restarts it.
+          // The button reads "Updating…" until the host reconnects.
           logger.info({ result: result.message }, 'host.update deferred');
           sender(describeHost());
           return;

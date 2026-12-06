@@ -26,11 +26,7 @@ export interface SpawnServices {
 
 type SpawnRequest = Extract<WireEvent, { type: 'chat.spawn_request' }>;
 
-/**
- * A surface's `chat.spawn_request`. A host that cannot run the first turn
- * refuses before the chat exists, so the refusal reaches the run log as a
- * dispatch error rather than as a chat that never ran.
- */
+/** A surface's `chat.spawn_request`; a host that cannot run the first turn refuses before the chat exists. */
 export async function handleSpawnRequest(
   event: SpawnRequest,
   { daemon, logger, buildAccountReport, heldAccounts }: SpawnServices,
@@ -40,18 +36,15 @@ export async function handleSpawnRequest(
   const chatId = event.chatId ?? 'pending-spawn';
   const refuse = (code: ChatErrorCode, message: string): void =>
     sender(chatErrorFrame(chatId, code, message));
-  // Read again rather than trusting the boot-time snapshot: a sign-in since
-  // boot is picked up without a restart. The host picks the key; a spawn cannot name one.
+  // Re-read per spawn so a sign-in since boot is picked up; the host picks the key.
   const auth = await daemon.backendCredential(event.model, event.preferredAccountId);
-  // No account may run it, or the one named is on another host: said in those
-  // words, and the host is not reported as signed out.
+  // No usable account, or the named one is on another host: said so, host not reported signed out.
   if (!auth.ok && auth.code !== undefined && auth.limit === undefined) {
     logger.warn({ op, folder: event.folder, reason: auth.reason }, 'chat.spawn_request refused');
     refuse(auth.code, auth.reason);
     return;
   }
-  // An account at its cap is not a missing credential: the chat is made and its
-  // first turn pauses on the cap like any other.
+  // An account at its cap is not a missing credential.
   if (!auth.ok && auth.limit === undefined) {
     const provider = providerDescriptor(providerForModel(event.model));
     const host = daemon.hostId;
@@ -61,8 +54,7 @@ export async function handleSpawnRequest(
       backendId: provider.backendId,
       reason: auth.reason,
     });
-    // The refusal means the host could not produce a usable key at all, so the
-    // host is disconnected, not one row of it; correct the boot-time self-report.
+    // No usable key at all: the host is disconnected; correct the boot-time report.
     sender(
       HARNESS_TRAITS[providerForModel(event.model)].buildsAccountReport
         ? buildAccountReport({ connected: false })
@@ -87,8 +79,7 @@ export async function handleSpawnRequest(
     );
     return;
   }
-  // A preference this host does not hold is refused, never ignored: a setting
-  // that quietly meant nothing would lie.
+  // A preference this host does not hold is refused.
   if (event.preferredAccountId !== undefined) {
     const held = heldAccounts(event.model);
     if (!held.includes(event.preferredAccountId)) {
@@ -130,11 +121,7 @@ export async function handleSpawnRequest(
   }
 }
 
-/**
- * Another host's agent asked for a chat here. The outcome goes back to the
- * caller either way: a refusal that only reached this log would leave the
- * calling agent believing the chat exists.
- */
+/** Another host's agent asked for a chat here; the outcome always goes back to the caller. */
 export function handleCrossHostSpawn(
   event: PatchSpawnEvent,
   { daemon, logger, heldAccounts }: SpawnServices,
@@ -205,8 +192,7 @@ export function handleCrossHostSendTo(
       localId: event.localId,
       ...(event.voicePrefix !== undefined ? { voicePrefix: event.voicePrefix } : {}),
       origin: 'machine',
-      // The origin host already decided whether its caller was visible. Absent
-      // (an older sender) must not default to reveal: an unknown caller stays hidden.
+      // Absent visibility from an older sender stays hidden.
       fromAgent: event.revealTarget === true,
     })
     .then(() => answer({ ok: true }))

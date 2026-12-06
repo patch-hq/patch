@@ -11,29 +11,8 @@ import { collectModels } from '../link/hostOps.js';
 import { FolderRegistry } from '../folders.js';
 import { ModelCatalog } from '../modelCatalog.js';
 
-/**
- * Group 19: server asked for a directory listing under a chat's pinned
- * folder. Resolve via chatState, sandbox, and reply on the same WS peer.
- */
-// List the skills a chat in `folder` can actually invoke — what typing `/name`
-// in the composer would reach (spec/14 § Composer — skill autocomplete). Backs
-// the job-editor's Skill picker too (the host owns the project filesystem;
-// the server round-trips this RPC). A folder with none is NOT an error.
-//
-// Two places, because a skill is either the project's or the host's, and a
-// host-level skill applies in every folder on it — so the picker offered
-// less than the agent behind it would actually run:
-//
-//   <folder>/.claude/skills      the project's own
-//   ~/.claude/skills             the host's, which apply in every folder
-//
-// SKILLS ONLY — `.claude/commands` is deliberately not read. A command is a
-// different thing from a skill and the picker is not a list of everything that
-// could be typed after a slash.
-//
-// Symlinks are followed: a skills directory is often a link to where the repo
-// really keeps them, so entries are stat'd rather than read off the dirent's own
-// type, which reports a symlinked skill as neither file nor directory.
+/** Lists a directory under a chat's pinned folder. */
+// Skills a chat in `folder` can invoke: the project's `.claude/skills` and the host's `~/.claude/skills` (symlinks followed; commands excluded).
 export async function handleSkillsRequest(
   event: import('@patch/wire').PatchSkillsRequestEvent,
   sender: (e: WireEvent) => void,
@@ -54,12 +33,7 @@ export async function handleSkillsRequest(
     });
     return;
   }
-  /**
-   * What one directory offers, in either shape: the skill's name paired with
-   * the file that defines it. The path is kept AS JOINED (not realpath'd) so a
-   * skills directory that is a symlink still reports its file under `folder` —
-   * a surface resolves the path against the folder to reach it.
-   */
+  /** One directory's skills: name paired with its file, path kept as joined. */
   const skillsIn = (dir: string): Array<[name: string, file: string]> => {
     if (!existsSync(dir)) return [];
     const out: Array<[string, string]> = [];
@@ -67,8 +41,7 @@ export async function handleSkillsRequest(
       const path = join(dir, entry.name);
       let isDir: boolean;
       try {
-        // `stat`, not the dirent: a symlinked skill reports as a symlink, and
-        // this layout is built out of symlinks.
+        // stat, not the dirent: skills are often symlinks.
         isDir = statSync(path).isDirectory();
       } catch {
         continue; // a dangling symlink offers nothing.
@@ -83,19 +56,13 @@ export async function handleSkillsRequest(
   };
   const home = process.env['HOME'] ?? homedir();
   try {
-    // The project's own skills first, so a name defined in both places resolves
-    // to the project's copy — the same precedence the name list has always had.
+    // Project skills first, so the project's copy wins.
     const paths: Record<string, string> = {};
     for (const [name, file] of skillDirs(folder, home).flatMap(skillsIn)) {
       paths[name] ??= file;
     }
     const names = Object.keys(paths).sort();
-    // Each skill's WHOLE frontmatter block, keyed by field name
-    // (`parseFrontmatterFields` in `claudeSettings.ts`) — plus `descriptions`,
-    // kept alongside for a surface still on an older wire contract that only
-    // reads that field. A file that fails to read, or whose frontmatter has no
-    // fields at all, is left out of both maps rather than added empty — "no
-    // frontmatter found" and "found, and it's empty" are different facts.
+    // Each skill's whole frontmatter by field; `descriptions` stays for older surfaces. Unreadable or field-less files are left out.
     const descriptions: Record<string, string> = {};
     const frontmatter: Record<string, Record<string, string>> = {};
     for (const name of names) {
@@ -132,10 +99,7 @@ export async function handleSkillsRequest(
   }
 }
 
-// spec/02 § Model catalogue — answer the surface's model-picker request from the
-// host's catalogue (Anthropic's model list, read with the Claude OAuth
-// credential, cached on a TTL). NO FALLBACK: a credential/upstream failure comes
-// back as `ok:false` with the reason, never a hand-maintained list.
+// Answers the model-picker request from the host catalogue; a credential or upstream failure is `ok:false`.
 export async function handleModelsRequest(
   event: import('@patch/wire').PatchModelsRequestEvent,
   catalog: ModelCatalog,
@@ -146,11 +110,7 @@ export async function handleModelsRequest(
   endpoints?: ModelEndpointRegistry,
   acp?: AcpRegistry,
 ): Promise<void> {
-  // Every entry names the backend serving it, and a backend that failed is
-  // returned as an error AGAINST THAT BACKEND alongside the models that did
-  // resolve — a host with an expired credential on one backend still offers the
-  // other's models (spec/02 § Model catalogue). NO FALLBACK: a failure is never
-  // papered over with a hand-maintained list.
+  // Each entry names its backend; a failed backend is an error against it beside the others' models.
   if (codex) {
     const { models, errors } = await collectModels({ catalog, codex, endpoints, acp });
     sender({
@@ -195,14 +155,7 @@ export async function handleModelsRequest(
   }
 }
 
-/**
- * spec/08 § Recurrence — the job editor's natural-language schedule input.
- * Runs the one-shot translator and answers `patch.recurrence.translate.response`.
- * NO FALLBACK: a null from the translator (OAuth miss, SDK error, timeout, or
- * the model's own "UNSURE") becomes `ok:false` with a reason, never a guessed
- * RRULE — the server still re-validates and re-describes whatever comes back
- * `ok:true` before it ever reaches a client (see recurrenceTranslate.ts's header).
- */
+/** Translates natural-language schedule input; a null from the translator is `ok:false`, never a guessed RRULE. */
 export async function handleRecurrenceTranslateRequest(
   event: import('@patch/wire').PatchRecurrenceTranslateRequestEvent,
   translate: (input: {
@@ -254,11 +207,7 @@ export async function handleRecurrenceTranslateRequest(
   }
 }
 
-/**
- * spec/14 § Message links — the Summarise button. Runs the one-shot and answers
- * `patch.link_summary.response`. NO FALLBACK: a null or a throw is `ok:false`
- * with a reason, never an empty summary.
- */
+/** The Summarise button; a null or throw is `ok:false`. */
 export async function handleLinkSummaryRequest(
   event: import('@patch/wire').PatchLinkSummaryRequestEvent,
   summarise: (input: {
@@ -307,13 +256,7 @@ export async function handleLinkSummaryRequest(
   }
 }
 
-/**
- * spec/04 § Browsing (directory listing) — the folder BROWSER. The server asks
- * the host to list a directory's child directories (or, with no `dir`, the
- * browsable roots). The host owns the filesystem and confines listing to its
- * project roots via `FolderRegistry.browse`; a traversal escape / missing dir
- * comes back as `folder_not_found` (NO FALLBACK — never a listing of `/`).
- */
+/** Lists a directory's child directories (or the roots); an escape or missing dir is `folder_not_found`. */
 export async function handleFoldersBrowseRequest(
   event: import('@patch/wire').PatchFoldersBrowseRequestEvent,
   folderRegistry: FolderRegistry,
@@ -340,8 +283,7 @@ export async function handleFoldersBrowseRequest(
         ? raw
         : 'internal';
     if (code === 'internal') {
-      // A listing that timed out reaches the surface as `internal` carrying the
-      // plain-language message (the wire code set is closed).
+      // A timeout reaches the surface as `internal` with a plain message.
       logger.warn(
         { err: (err as Error).message, dir: event.dir },
         'patch.folders.browse.request: list failed',
@@ -358,11 +300,7 @@ export async function handleFoldersBrowseRequest(
   }
 }
 
-/**
- * A server's request to retire this host's old copy of a chat that a move
- * before linked chats took over (spec/04 § Moving to another host). Every
- * outcome is answered, so a refusal comes back as a refusal, not as silence.
- */
+/** Retires this host's old copy of a chat moved before linked chats; every outcome is answered. */
 /** spec/11 § Replacing a host: the asked folders that are not a directory here. */
 export function answerFoldersCheck(
   event: import('@patch/wire').PatchFoldersCheckRequestEvent,
@@ -378,11 +316,7 @@ export function answerFoldersCheck(
   return { type: 'patch.folders_check.response', requestId: event.requestId, hostId, missing };
 }
 
-/**
- * spec/11 § Replacing a host: take over each chat, continuing from the server's
- * high-water mark. One chat that cannot be taken is named with why; the rest
- * still come.
- */
+/** Takes over each chat from the server's high-water mark; one that cannot be taken is named with why. */
 export function answerChatAdopt(
   event: import('@patch/wire').PatchChatAdoptRequestEvent,
   daemon: Daemon,
@@ -429,8 +363,7 @@ export function handleChatMoveRequest(
     op: event.op,
   };
   try {
-    // A server only asks one thing any more: retire an old copy a move before
-    // linked chats left here (spec/04 § Moving to another host).
+    // The only thing a server still asks: retire an old copy.
     if (event.op === 'retire' && event.force === true) {
       // Stopping running work takes a moment: answer when done.
       void daemon.lifecycle

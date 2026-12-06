@@ -37,11 +37,7 @@ export class HostOpError extends Error {
   }
 }
 
-/**
- * What adding a project root does beyond registering it. The link's callers
- * insist on a real directory and keep the roots across restarts; the local
- * control API registers only.
- */
+/** What adding a root does beyond registering it: the link verifies and persists, control only registers. */
 export interface FolderPolicy {
   verifyDirectory: boolean;
   persist: boolean;
@@ -66,10 +62,7 @@ type ModelSources = {
   acp?: AcpRegistry | undefined;
 };
 
-/**
- * Every backend's model catalogue. A backend that fails is reported against
- * itself beside the models that did resolve; a failure is never papered over.
- */
+/** Every backend's models; a failed backend is reported against itself. */
 export async function collectModels({ catalog, codex, endpoints, acp }: ModelSources): Promise<{
   models: { id: string; label: string; backend: string }[];
   errors: { backend: string; code: 'upstream'; message: string }[];
@@ -99,11 +92,7 @@ export async function collectModels({ catalog, codex, endpoints, acp }: ModelSou
   return { models, errors };
 }
 
-/**
- * The `host.*` operations the server link and the local control API share:
- * each mutates, then announces the new state through the `announce` it is
- * given. Refusals throw: HostOpError, or the claudeSettings module's named errors.
- */
+/** The `host.*` operations shared by the link and control; refusals throw. */
 export function createHostOps(deps: HostOpsDeps) {
   const { hostId, folderRegistry, claudeHome, claudeProjectsRoot, claudeSettingsSnapshot } = deps;
   const announceFolders = (announce: Announce): void =>
