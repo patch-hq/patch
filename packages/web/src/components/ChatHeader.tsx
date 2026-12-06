@@ -49,8 +49,6 @@ import {
   X,
   Volume2,
   Clock,
-  Maximize2,
-  Minimize2,
   Settings,
   CircleAlert,
   Plus,
@@ -64,7 +62,7 @@ import { usePadsStore } from '../stores/padsStore.js';
 import { findTabByKey, tabKey, type TabDescriptor } from '../stores/layoutStore.js';
 import { useSideThreadsStore } from '../stores/sideThreadsStore.js';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { DeleteIcon } from './icons.js';
+import { DeleteIcon, YinYangIcon } from './icons.js';
 import { NavHistoryControls } from './NavHistoryControls.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { folderLabel } from '../lib/folderLabel.js';
@@ -562,7 +560,7 @@ export function ChatHeader({
               title={zen ? 'Leave zen mode (Esc)' : 'Zen mode'}
               onClick={() => setZenMode(!zen)}
             >
-              {zen ? <Minimize2 size={16} aria-hidden /> : <Maximize2 size={16} aria-hidden />}
+              <YinYangIcon size={16} />
             </button>
             {/* spec/14 § Manager view — the Manager's own settings, one click away. */}
             {row.chatId === SPECIAL_THREAD_IDS.manager ? (
@@ -958,7 +956,7 @@ export function ChatHeader({
                     setZenMode(!zen);
                   }}
                 >
-                  <Maximize2 size={14} aria-hidden />
+                  <YinYangIcon size={14} />
                   Zen mode
                 </button>
                 <button
