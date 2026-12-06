@@ -12,7 +12,7 @@ import type { ChatStateMap, SdkPermissionMode } from '../chatState.js';
 import type { MetaStore } from '../meta.js';
 import { clearPendingDecision, persistPendingDecision } from '../pendingDecisions.js';
 import type { ReleaseCause, TurnControl } from '../turnControl.js';
-import type { ChatEvents } from './events.js';
+import type { ChatEventsPort } from './events.js';
 import { KeyedTimers } from './keyedTimers.js';
 import {
   PermissionEditInvalidError,
@@ -35,7 +35,7 @@ import {
 const SETTLED_ECHO_CAP = 200;
 
 export interface PermissionsHost {
-  readonly events: ChatEvents;
+  readonly events: ChatEventsPort;
   readonly chatState: ChatStateMap;
   readonly turnControl: TurnControl;
   readonly metaStore: MetaStore;

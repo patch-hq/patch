@@ -20,7 +20,7 @@ import type { MetaStore } from '../meta.js';
 import { readTrack } from '../readTrack.js';
 import type { WakeScheduler } from '../wake.js';
 import type { WatchScheduler } from '../watch.js';
-import type { ChatEvents } from './events.js';
+import type { ChatEventsPort } from './events.js';
 
 /** What the judge is told about a chat, whichever question it is asked. */
 export type JudgeBase = Omit<GoalEvalInput, 'chatId' | 'checkIn' | 'reviewImpossible' | 'appeal'>;
@@ -29,7 +29,7 @@ export interface GoalJudgeInputHost {
   readonly chatState: ChatStateMap;
   readonly chatLog: ChatLog;
   readonly metaStore: MetaStore;
-  readonly events: ChatEvents;
+  readonly events: ChatEventsPort;
   readonly logger: Logger;
   readonly watch: Pick<WatchScheduler, 'list'>;
   readonly wake: Pick<WakeScheduler, 'peek'>;

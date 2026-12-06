@@ -6,14 +6,14 @@ import {
   type StorageState,
 } from './browser.js';
 import { BrowserHandoff, type BrowserHandoffOptions } from './browserHandoff.js';
-import type { ChatEvents } from './chat/events.js';
+import type { ChatEventsPort } from './chat/events.js';
 import type { WebBotAuthConfig } from './webBotAuth.js';
 
 /** The permission card's tool label for computer use; the web card keys its "Always allow" wording off it. */
 export const COMPUTER_USE_TOOL = 'Computer use';
 
 export interface BrowserServiceHost {
-  readonly events: ChatEvents;
+  readonly events: ChatEventsPort;
   readonly logger: Logger;
   requestPermission(
     chatId: string,

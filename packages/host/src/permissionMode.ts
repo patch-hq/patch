@@ -11,7 +11,7 @@ import {
   type PermissionMode,
 } from '@patch/wire';
 import { harnessModesInclude, harnessOfModel, harnessTraitsForModel } from './harnesses.js';
-import type { ChatEvents } from './chat/events.js';
+import type { ChatEventsPort } from './chat/events.js';
 import type { ChatState, ChatStateMap, SdkPermissionMode } from './chatState.js';
 import type { MetaStore } from './meta.js';
 
@@ -31,7 +31,7 @@ export function permissionModeChangeLine(mode: PermissionMode, automatic = false
 export interface PermissionModeHost {
   readonly chatState: ChatStateMap;
   readonly metaStore: MetaStore;
-  readonly events: ChatEvents;
+  readonly events: ChatEventsPort;
   readonly logger: Logger;
   now(): number;
   emitState(chatId: string): void;

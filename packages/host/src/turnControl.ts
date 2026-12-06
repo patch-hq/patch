@@ -106,10 +106,11 @@ export interface TurnEnd {
   stoppedBy?: StoppedBy;
 }
 
-interface Running {
+interface Running<Run> {
   chatId: string;
   branchId?: string;
   abort: AbortController;
+  run?: Run;
   turnId?: string;
   stated?: StatedEnd;
 }
@@ -130,9 +131,9 @@ function outranks(next: StatedEnd, held: StatedEnd): boolean {
   return held.cause === 'stopped' && held.stoppedBy === 'other' && next.stoppedBy === 'user';
 }
 
-export class TurnControl {
+export class TurnControl<Run = unknown> {
   /** The chat's main-track turn is keyed by its id; a side branch's by id and branch. */
-  private readonly running = new Map<string, Running>();
+  private readonly running = new Map<string, Running<Run>>();
   private readonly blockerMap = new Map<string, Map<string, Blocker>>();
   /** `chat.stopped` owed for the turn a stop ended, until it is announced once. */
   private readonly announce = new Map<string, TurnEnd>();
@@ -149,13 +150,15 @@ export class TurnControl {
   /**
    * A turn is accepted and holds the chat (or, with `branchId`, one side
    * branch, which runs alongside the main track and never holds it). Starting
-   * a main-track turn ends the hold an earlier stop left.
+   * a main-track turn ends the hold an earlier stop left. `run` is whatever
+   * the caller keeps for the turn, held until it settles.
    */
-  begin(chatId: string, abort: AbortController, branchId?: string): void {
+  begin(chatId: string, abort: AbortController, branchId?: string, run?: Run): void {
     this.running.set(turnKey(chatId, branchId), {
       chatId,
       ...(branchId !== undefined ? { branchId } : {}),
       abort,
+      ...(run !== undefined ? { run } : {}),
     });
     if (branchId !== undefined) return;
     this.userEnded.delete(chatId);
@@ -166,6 +169,11 @@ export class TurnControl {
   bindTurn(chatId: string, turnId: string, branchId?: string): void {
     const turn = this.running.get(turnKey(chatId, branchId));
     if (turn) turn.turnId = turnId;
+  }
+
+  /** What the caller passed to `begin` for the running turn; absent when none runs. */
+  runOf(chatId: string, branchId?: string): Run | undefined {
+    return this.running.get(turnKey(chatId, branchId))?.run;
   }
 
   isRunning(chatId: string, branchId?: string): boolean {

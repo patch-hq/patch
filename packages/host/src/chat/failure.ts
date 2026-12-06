@@ -18,6 +18,7 @@ import type { ChatLastError } from '../chatState.js';
 import type { AccountRoute } from './accountRoute.js';
 import type { ChatHostCore } from './hostCore.js';
 import type { ParkRegistry } from './park.js';
+import type { TurnRun } from './turnRun.js';
 
 /** A credit wait longer than this, or with no known end, is reported as an error row. */
 const LONG_CREDIT_WAIT_MS = 24 * 60 * 60 * 1000;
@@ -165,17 +166,6 @@ export interface FailureHost extends ChatHostCore {
 
 type LastError = ChatLastError;
 
-/** The turn a failure ended. */
-export interface FailedTurn {
-  prompt: string;
-  localId: string | undefined;
-  /** The seq of the bubble the whole run belongs to; every rung of a retry points at it. */
-  anchorSeq: number | undefined;
-  /** The seq of this attempt's own user message. */
-  userMessageSeq: number | undefined;
-  startedAt: number;
-}
-
 export interface FailureOutcome {
   turnError: { code: ChatErrorCode; message: string } | undefined;
   naturalEnd?: 'cut-off';
@@ -185,7 +175,7 @@ export interface FailureOutcome {
 export class FailureHandler {
   constructor(private readonly host: FailureHost) {}
 
-  handle(chatId: string, err: unknown, turn: FailedTurn): FailureOutcome {
+  handle(chatId: string, err: unknown, turn: TurnRun): FailureOutcome {
     const { host } = this;
     const errMsg = (err as Error).message ?? String(err);
     const model = host.chatState.get(chatId)?.model;
@@ -228,7 +218,7 @@ export class FailureHandler {
     errMsg: string,
     limit: LimitFacts | undefined,
     action: FailureAction,
-    turn: FailedTurn,
+    turn: TurnRun,
   ): FailureOutcome {
     const { host } = this;
     const idle = (): void => {
@@ -350,17 +340,13 @@ export class FailureHandler {
     }));
   }
 
-  private emitError(
-    chatId: string,
-    code: ChatErrorCode,
-    message: string,
-    causeSeq: number | undefined,
-  ): ChatErrorEvent {
+  private emitError(turn: TurnRun, code: ChatErrorCode, message: string): ChatErrorEvent {
+    const { userMessageSeq: causeSeq } = turn;
     return {
       type: 'chat.error',
-      chatId,
+      chatId: turn.chatId,
       error: { code, message },
-      seq: this.host.events.nextSeq(chatId),
+      seq: turn.events.nextSeq(),
       ...(causeSeq !== undefined ? { causeSeq } : {}),
     };
   }
@@ -370,7 +356,7 @@ export class FailureHandler {
     errMsg: string,
     limit: LimitFacts | undefined,
     action: Extract<FailureAction, { kind: 'limitPark' }>,
-    turn: FailedTurn,
+    turn: TurnRun,
   ): FailureOutcome {
     const { host } = this;
     const { next, resumeAt, statedResetsAt } = action;
@@ -400,7 +386,7 @@ export class FailureHandler {
     host.chatState.setLastError(chatId, detail);
     host.chatState.setActivity(chatId, 'errored');
     if (resumeAt === undefined || resumeAt - now > LONG_CREDIT_WAIT_MS) {
-      host.events.emit(this.emitError(chatId, 'sdk_error', message, turn.userMessageSeq));
+      turn.events.emit(this.emitError(turn, 'sdk_error', message));
     }
     this.persistError(chatId, detail);
     host.emitState(chatId);
@@ -430,11 +416,11 @@ export class FailureHandler {
     chatId: string,
     err: PermissionModeDowngradedError,
     errMsg: string,
-    turn: FailedTurn,
+    turn: TurnRun,
   ): FailureOutcome {
     const { host } = this;
     const code = 'permission_mode_downgraded' as const;
-    host.events.emit(this.emitError(chatId, code, errMsg, turn.userMessageSeq));
+    turn.events.emit(this.emitError(turn, code, errMsg));
     this.recordError(chatId, { code, message: errMsg, at: host.now() }, { status: 'errored' });
     host.chatState.setActivity(chatId, 'errored');
     host.emitState(chatId);
@@ -456,7 +442,7 @@ export class FailureHandler {
     errMsg: string,
     limit: LimitFacts | undefined,
     action: Extract<FailureAction, { kind: 'fail' }>,
-    turn: FailedTurn,
+    turn: TurnRun,
   ): FailureOutcome {
     const { host } = this;
     const { sessionInvalid, blockedOnCredit, retry } = action;
@@ -497,7 +483,7 @@ export class FailureHandler {
           : describeTurnFailure(errMsg, { sleptThrough: false });
     // THE PARK COMES BEFORE THE RECORD OF THE FAILURE: a restart reads a failed turn nothing owes as
     // settled, so a host that dies between the two must find the turn owed.
-    if (retry === 'park') {
+    if (turn.policy.parks && retry === 'park') {
       host.parks.park(chatId, 'credit', {
         message: turn.prompt,
         localId: turn.localId,
@@ -505,7 +491,7 @@ export class FailureHandler {
         limitNext: 'ask',
         ...(block ? { limit: block } : {}),
       });
-    } else if (retry === 'ladder') {
+    } else if (turn.policy.parks && retry === 'ladder') {
       host.parks.scheduleRetry(chatId, turn.prompt, errMsg, turn.anchorSeq);
     }
     const detail = {
@@ -514,13 +500,13 @@ export class FailureHandler {
       at: host.now(),
       ...(blockedOnCredit ? { outOfCredit: true as const } : {}),
     };
-    const errorEvent = this.emitError(chatId, code, message, turn.userMessageSeq);
+    const errorEvent = this.emitError(turn, code, message);
     if (sessionInvalid) host.chatState.setLastError(chatId, detail);
     else this.recordError(chatId, detail);
     host.chatState.setActivity(chatId, 'errored');
     // Said on THIS frame, before the error: the server decides whether to notify on the edge into `errored`.
     host.emitState(chatId);
-    host.events.emit(errorEvent);
+    turn.events.emit(errorEvent);
     host.logger.error({ chatId, err, code }, 'SDK run errored');
     if (retry === 'permanent') {
       host.logger.warn(
