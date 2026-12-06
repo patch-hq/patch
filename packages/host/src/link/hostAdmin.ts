@@ -19,7 +19,8 @@ import { CLAUDE_BACKEND_ID } from '../host.js';
 import type { HostSettings } from '../hostSettings.js';
 import type { HostStateStore } from '../hostState.js';
 import { withBrowserToolsEnabled } from '../mcpServers.js';
-import { type ApplyResult, describeUpdateRefusal } from '../selfUpdate.js';
+import { describeUpdateRefusal } from '../selfUpdate.js';
+import type { SelfUpdateService } from '../selfUpdateService.js';
 import type { SleepGuard } from '../sleepGuard.js';
 import type { SpecialThreadsHost } from '../specialThreadsHost.js';
 import { chatErrorFrame } from './chatCommands.js';
@@ -42,8 +43,7 @@ export interface HostAdminDeps {
   claude: Pick<ClaudeProvision, 'installOnRequest'>;
   components: Pick<ComponentManager, 'install' | 'remove'>;
   hostOps: HostOps;
-  stage: (version: string) => void;
-  update: () => Promise<ApplyResult>;
+  selfUpdate: Pick<SelfUpdateService, 'stage' | 'update'>;
 }
 
 type BackendFrame =
@@ -225,10 +225,10 @@ export function createHostAdmin(deps: HostAdminDeps): FrameTable {
         send(chatErrorFrame('pending-spawn', 'component_not_offered', err.message));
       }
     }),
-    'host.stage': (event) => deps.stage(event.version),
+    'host.stage': (event) => deps.selfUpdate.stage(event.version),
     'host.update': async (_event, send) => {
       // A successful apply restarts the process, so the frames below are reached only on refusal.
-      const result = await deps.update();
+      const result = await deps.selfUpdate.update();
       if (result.deferred) {
         // The button reads "Updating…" until the host reconnects.
         logger.info({ result: result.message }, 'host.update deferred');

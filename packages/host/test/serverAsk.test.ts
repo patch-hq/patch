@@ -8,7 +8,7 @@ function harness(online = true) {
   const sent: WireEvent[] = [];
   const ask = createServerAsk({
     send: (e) => sent.push(e),
-    isOnline: () => online,
+    isLinkOnline: () => online,
     refusal: (m) => new Refused(m),
   });
   return { ask, sent };

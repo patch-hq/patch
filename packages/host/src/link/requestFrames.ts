@@ -5,7 +5,7 @@ import { Daemon } from '../chatRunner.js';
 import { type SdkBackend } from '../sdkBackend.js';
 import { checkAwsProfile } from '../bedrockAccounts.js';
 import { ClaudeAccounts } from '../accounts/claudeAccounts.js';
-import { createAccountService } from '../accounts/accountService.js';
+import type { AccountService } from '../providerAdapters.js';
 import { rows } from './router.js';
 import { handleHostWake } from '../hostWake.js';
 import { handleHookCheck } from '../hookCheck.js';
@@ -68,7 +68,7 @@ export interface RequestFramesDeps {
   modelEndpoints: ModelEndpointRegistry;
   acpRegistry: AcpRegistry;
   claudeAccounts: ClaudeAccounts;
-  accountService: Pick<ReturnType<typeof createAccountService>, 'resolveCredential'>;
+  accountService: Pick<AccountService, 'resolveCredential'>;
   aiJobs: Pick<ReturnType<typeof createAiJobs>, 'translateRecurrenceRule' | 'summariseLink'>;
   folderRegistry: FolderRegistry;
   mcpApps: McpApps;

@@ -1,6 +1,6 @@
 import type { Logger } from 'pino';
 import type { HostSettings } from './hostSettings.js';
-import type { createAccountService } from './accounts/accountService.js';
+import type { AccountService } from './providerAdapters.js';
 import { type SdkBackend } from './sdkBackend.js';
 import { makeGoalDrafter } from './goalDraft.js';
 import { makeTitleGenerator } from './titleGen.js';
@@ -21,7 +21,7 @@ export interface AiJobsDeps {
   sdkBackend: SdkBackend;
   /** The backend that routes a chat to its own provider. */
   routedBackend: SdkBackend;
-  accountService: Pick<ReturnType<typeof createAccountService>, 'resolveCredential'>;
+  accountService: Pick<AccountService, 'resolveCredential'>;
   autoJobLog: Parameters<typeof meteredBackend>[2];
   runOnAccountWithCredit: Parameters<typeof makeToolRunSummarizer>[0]['runOnAccountWithCredit'];
   /** The shared `backgroundAccount` (spec/10 § Choosing an account). */

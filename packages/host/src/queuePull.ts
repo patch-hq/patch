@@ -6,15 +6,14 @@
 // without it and the server hands the message over when the chat goes idle.
 
 import { randomUUID } from 'node:crypto';
-import type { ChatInputEvent, PatchQueuePullResponseEvent, WireEvent } from '@patch/wire';
+import type { ChatInputEvent, PatchQueuePullResponseEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import { chatInputToSendOptions, type SendInputOptions } from './sendOptions.js';
+import type { LinkPort } from './linkPort.js';
 
 export const QUEUE_PULL_TIMEOUT_MS = 2_000;
 
-export interface QueuePullClientOptions {
-  emit: (event: WireEvent) => void;
-  isLinkOnline: () => boolean;
+export interface QueuePullClientOptions extends Pick<LinkPort, 'emit' | 'isLinkOnline'> {
   timeoutMs?: number;
 }
 

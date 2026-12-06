@@ -5,14 +5,13 @@ import type { Logger } from 'pino';
 import { createRemoteRelayCoordinator, RemoteRelayError } from '../remote-relay.js';
 import { createRemoteSpawnCoordinator, type RemoteSpawnRequest } from '../remote-spawn.js';
 import { webBotAuthFromServer } from '../webBotAuth.js';
+import type { LinkPort } from '../linkPort.js';
 import type { FrameTable } from './router.js';
 
-export interface RemoteHostDeps {
+export interface RemoteHostDeps extends Pick<LinkPort, 'emit' | 'isLinkOnline'> {
   hostId: string;
   serverUrl: string;
   logger: Logger;
-  emit: (event: WireEvent) => void;
-  isOnline: () => boolean;
 }
 
 interface Target {
@@ -56,7 +55,7 @@ export function createRemoteHost(d: RemoteHostDeps) {
 
   /** Refuse a read the server cannot answer now, in words, rather than buffering it until it times out. */
   const assertServerReads = (tool: string): void => {
-    if (!d.isOnline()) {
+    if (!d.isLinkOnline()) {
       throw new RemoteRelayError(
         'host_not_registered',
         `${tool}: the link to the Patch server is down; chats are read from the server`,

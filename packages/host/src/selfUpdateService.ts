@@ -1,7 +1,7 @@
 // What this host knows about newer builds and what it does about them: check, stage, apply once, probation heartbeat.
 
 import { tmpdir } from 'node:os';
-import { OUT_OF_BAND_SEQ, type WireEvent } from '@patch/wire';
+import { OUT_OF_BAND_SEQ } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { HostLifecycle } from './hostLifecycle.js';
 import type { HostStateStore } from './hostState.js';
@@ -21,13 +21,14 @@ import {
   type ApplyResult,
 } from './selfUpdate.js';
 import { recordAlive } from './updateProbation.js';
+import type { LinkPort } from './linkPort.js';
 import { installErrorText, UpdateStuckTracker } from './updateStuck.js';
 
 /** The server is asked every two minutes, the cadence it checks for releases. */
 export const UPDATE_CHECK_INTERVAL_MS = 2 * 60 * 1000;
 const PROBATION_BEAT_MS = 10_000;
 
-export interface SelfUpdateServiceDeps {
+export interface SelfUpdateServiceDeps extends Pick<LinkPort, 'send' | 'isLinkOnline'> {
   serverUrl: string;
   internalToken: string;
   patchHome: string;
@@ -35,12 +36,10 @@ export interface SelfUpdateServiceDeps {
   target: string | undefined;
   hostState: Pick<HostStateStore, 'get' | 'update'>;
   autoUpdateHosts: () => boolean;
-  isLinkOnline: () => boolean;
   /** Calls open on this host; an update waits for the last to end. */
   activeCalls: () => number;
   /** Re-announce the host's self-description after something here changed. */
   announce: () => void;
-  send: (event: WireEvent) => void;
   logger: Logger;
   lifecycle: HostLifecycle;
 }

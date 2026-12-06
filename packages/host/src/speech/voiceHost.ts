@@ -2,7 +2,7 @@
 
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { providerLimitMessage, type WireEvent } from '@patch/wire';
+import { providerLimitMessage } from '@patch/wire';
 import { hostGaps, refusalMessage, type VoiceHostFacts } from '@patch/wire/audio';
 import type { Logger } from 'pino';
 import { createCartesiaTts } from '../audio/cartesia-tts.js';
@@ -33,8 +33,9 @@ import { BUILD_TARGET } from '../version.js';
 import { voiceComponentDir, voiceComponentInstalled, voiceLocations } from '../voiceComponent.js';
 import { startSpeech, type Speech } from './index.js';
 import { sttEngineFor } from './sttEngines.js';
+import type { LinkPort } from '../linkPort.js';
 
-export interface VoiceHostDeps {
+export interface VoiceHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
   config: HostConfig;
   logger: Logger;
   lifecycle: HostLifecycle;
@@ -44,10 +45,6 @@ export interface VoiceHostDeps {
   hostId: string;
   /** The host's description changed. */
   publish: () => void;
-  /** To every surface. */
-  emit: (event: WireEvent) => void;
-  /** To the server over the link. */
-  send: (event: WireEvent) => void;
   catalogFetch?: ConstructorParameters<typeof VoiceCatalogStore>[0]['fetchImpl'];
 }
 
