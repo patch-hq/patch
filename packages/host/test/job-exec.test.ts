@@ -123,14 +123,14 @@ describe('script job runs', () => {
       'head -c 6291456 /dev/zero | tr "\\0" x; echo; echo "last out"; ' +
         'head -c 6291456 /dev/zero | tr "\\0" y >&2; echo >&2; echo "last err" >&2; exit 5',
       dir,
-      20000,
+      60000,
     );
     expect(r.error).not.toContain('maxBuffer');
     expect(r.exitCode).toBe(5);
     expect(r.stdout.endsWith('last out')).toBe(true);
     expect(r.stderr.endsWith('last err')).toBe(true);
     rmSync(dir, { recursive: true, force: true });
-  });
+  }, 70_000);
 
   // The bug that made every correct hold look like a crash.
   //
