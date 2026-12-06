@@ -4,11 +4,8 @@ import { removeRetiredSpeakersFolder } from './retiredSpeakersThread.js';
 import { AccountsClient, ServerApiClient } from './accountsClient.js';
 import { ServerEventsClient } from './serverEventsClient.js';
 import { adapterForModel, type ProviderAdapters } from './providerAdapters.js';
-import { ACP_BACKEND_ID, AcpRegistry } from './acpRegistry.js';
-import { AcpAccounts, type AcpRoute } from './acpAccounts.js';
-import { AcpBackend } from './acpBackend.js';
+import { ACP_BACKEND_ID } from './acpRegistry.js';
 import { CodexAccounts } from './codexAccounts.js';
-import { createSleepGuard } from './sleepGuard.js';
 import { createSleepWatch } from './sleepWatch.js';
 import { CodexBackend } from './codexBackend.js';
 import { CodexSessions } from './codexSessions.js';
@@ -38,10 +35,9 @@ import { ArtifactAutoRepublisher, ArtifactPublisher } from './artifacts.js';
 import { PadClient } from './pads.js';
 import { RemoteJobsStore } from './jobs-interface.js';
 import { QueuePullClient } from './queuePull.js';
-import { HOST_HEALTH_INTERVAL_MS, isRetiredLocalSessionId } from '@patch/wire';
+import { isRetiredLocalSessionId } from '@patch/wire';
 import { type AutoJobUsageRow } from '@patch/wire';
 import { createMetaStore } from './meta.js';
-import { readAccountExhaustion, writeAccountExhaustion } from './accountAvailabilityStore.js';
 import { bootstrapClaudeOAuth } from './registration.js';
 import { seedPatchStore, type LoadClaudeOAuthOptions } from '@patch/auth';
 import {
@@ -82,7 +78,6 @@ import {
 } from './link/spawnRequest.js';
 import { Outbox } from './outbox.js';
 import { InboxCursor } from './inboxCursor.js';
-import { createHealthSampler } from './healthReport.js';
 import { JobRuns } from './jobExec.js';
 import { FolderRegistry } from './folders.js';
 import { ModelCatalog } from './modelCatalog.js';
@@ -90,7 +85,7 @@ import { StrayProcessTracker } from './strayProcesses.js';
 import { HostStateStore } from './hostState.js';
 import { createHarness } from './harness.js';
 import { createSpecialThreadsHost } from './specialThreadsHost.js';
-import { createAcpLogins } from './acpLogins.js';
+import { createAcpHost } from './acpHost.js';
 import { createHostAdmin } from './link/hostAdmin.js';
 import { listenOnSocket, localHostControls } from './controlHost.js';
 import { createSnapshotHost } from './snapshotHost.js';
@@ -98,6 +93,7 @@ import { createRemoteHost } from './link/remoteHost.js';
 import { createAiJobs } from './aiJobs.js';
 import { createVoiceFrames } from './link/voiceFrames.js';
 import { createRequestFrames } from './link/requestFrames.js';
+import { startHostHealth } from './hostHealth.js';
 import { createVoiceHost } from './speech/voiceHost.js';
 import { createHostDescription } from './hostDescription.js';
 import { createHostSettings } from './hostSettings.js';
@@ -277,6 +273,15 @@ async function startHost(
 
   // 3. Host registration: dial-in needs an EdDSA-JWT daemonKey.
   const { selfHostId, daemonKey, localKey } = await pairHost(config, logger);
+  /**
+   * Everything a surface can CHANGE about this host, persisted so the change
+   * outlives the process (spec/02 § Host identity). A rename that reverts on
+   * restart is indistinguishable from an edit that never saved.
+   */
+  const hostStateStore = new HostStateStore(config.patchHome, logger);
+  const persistedHostState = hostStateStore.get();
+  /** The host's shared settings: host.json, then each snapshot (hostSettings.ts). */
+  const settings = createHostSettings(hostStateStore, config.hostName, logger);
   const codexAccounts = new CodexAccounts({
     root: join(config.patchHome, 'openai'),
     hostId: selfHostId,
@@ -297,74 +302,25 @@ async function startHost(
   // inside Codex and Claude Code, set once for the account.
   const modelEndpoints = new ModelEndpointRegistry();
   const codexBackend = new CodexBackend(codexAccounts, codexSessions, modelEndpoints);
-  // ACP agents (spec/02 § Provider adapters): which agents exist is the shared
-  // `acpAgents` setting over the built-in list; this host offers those whose
-  // command it has. Their credential is the agent's first ACP account, which
-  // the server sends with every snapshot (spec/10 § Backend credentials), else
-  // a shared provider key, else the agent's own sign-in on this host.
-  let onAcpChange: () => void = () => undefined;
-  // Which ACP account a turn runs on: the shared order and strategy, a chat's
-  // lock, skipping an account its agent refused as limited or signed out
-  // (spec/10 § Limits). What the agent said about each account is reported to
-  // the server, which derives the account's state from it (decision 24), and
-  // kept across a restart like Claude's.
-  const acpAvailabilityPath = join(config.patchHome, 'acp-account-availability.json');
-  const acpAccounts = new AcpAccounts({
+  const acp = createAcpHost({
     hostId: selfHostId,
-    initial: readAccountExhaustion(acpAvailabilityPath),
-    onChange: (entries) => {
-      try {
-        writeAccountExhaustion(acpAvailabilityPath, entries);
-      } catch (err) {
-        logger.error(
-          { err: (err as Error).message },
-          'ACP account refusals could not be saved; they hold until the host restarts',
-        );
-      }
-      link.send(acpAccounts.report(selfHostId, ACP_BACKEND_ID));
-    },
+    patchHome: config.patchHome,
+    logger,
+    settings,
+    providerKeys,
+    send: (event) => link.send(event),
+    onChange: () => publishHost(),
   });
-  const acpRoute = (preferred?: string): AcpRoute => ({
-    strategy: settings.accountStrategy.acp ?? 'priority',
-    ...(preferred !== undefined ? { preferred } : {}),
-    // A lock is absolute: the shared limit behaviour never moves a locked chat
-    // (spec/10 § Limits).
-  });
-  const acpRegistry = new AcpRegistry({
-    providerKey: (id) => providerKeys.get(id),
-    accountKey: (agentId, accountId) =>
-      accountId !== undefined
-        ? acpAccounts.get(accountId)?.apiKey
-        : acpAccounts.resolve(agentId, acpRoute())?.apiKey,
-    baseEnv: () => ({ ...process.env }),
-    scratchDir: join(config.patchHome, 'acp-probe'),
-    clientVersion: VERSION,
-    onChange: () => onAcpChange(),
-  });
-  const acpBackend = new AcpBackend(acpRegistry, VERSION, {
-    signedOut: (accountId, reason) => {
-      acpAccounts.markSignedOut(accountId, reason);
-      logger.warn(
-        { accountId },
-        'ACP account refused as signed out — skipped until it has a new key',
-      );
-      onAcpChange();
-    },
-    worked: (accountId) => acpAccounts.noteWorked(accountId),
-  });
+  const {
+    accounts: acpAccounts,
+    registry: acpRegistry,
+    backend: acpBackend,
+    route: acpRoute,
+  } = acp;
   const routedBackend: SdkBackend = {
     run: (opts) => adapterForModel(providerAdapters, opts.model).run(opts),
   };
 
-  /**
-   * Everything a surface can CHANGE about this host, persisted so the change
-   * outlives the process (spec/02 § Host identity). A rename that reverts on
-   * restart is indistinguishable from an edit that never saved.
-   */
-  const hostStateStore = new HostStateStore(config.patchHome, logger);
-  const persistedHostState = hostStateStore.get();
-  /** The host's shared settings: host.json, then each snapshot (hostSettings.ts). */
-  const settings = createHostSettings(hostStateStore, config.hostName, logger);
   const voice = createVoiceHost({
     config,
     logger,
@@ -475,19 +431,6 @@ async function startHost(
     publishHost();
   };
 
-  // An ACP agent's sign-in state or the configured list changed: Settings →
-  // Hosts shows the fresh rows.
-  const acpLogins = createAcpLogins({
-    hostId: selfHostId,
-    hostName: () => settings.hostName,
-    registry: acpRegistry,
-    accounts: acpAccounts,
-    logger,
-  });
-  onAcpChange = (): void => {
-    acpLogins.note();
-    publishHost();
-  };
   // A provider key an ACP agent reads changed: its next probe sees the new one.
   providerKeys.onChange(() => publishHost());
 
@@ -587,51 +530,17 @@ async function startHost(
   });
   lifecycle.own('host searches', 'work', () => hostSearch.cancelAll());
 
-  /**
-   * Credentials refreshed on this host while running turns go to the server,
-   * which stores them and sends them to every other host (spec/01 § Settings).
-   * Checked on a timer rather than hooked into each refresh path, so a refresh
-   * done by Claude Code or Codex themselves is caught as well as patch's own.
-   */
-  const reportRefreshedCredentials = (): void => {
-    claudeAccounts.reportRefreshedCredentials();
-    for (const refreshed of codexAccounts.refreshedLogins()) {
-      link.send({
-        type: 'settings.secret_update',
-        hostId: selfHostId,
-        update: { backendId: 'codex', ...refreshed },
-      });
-    }
-  };
-  const credentialReportTimer = setInterval(reportRefreshedCredentials, 60_000);
-  lifecycle.own('credential report timer', 'work', () => clearInterval(credentialReportTimer));
-  credentialReportTimer.unref();
-
-  // Heartbeat health (spec/03 § Host health): tell the server how this host is
-  // coping. The server's queue holds back new turns while its memory is critically
-  // short — work started now would only be cut off when the kernel kills something.
-  const healthSampler = createHealthSampler();
-  const sleepGuard = createSleepGuard({ logger });
-  if (settings.keepAwakeOnAc) sleepGuard.holdWhilePluggedIn();
-  lifecycle.own('sleep guard hold', 'work', () => sleepGuard.releasePluggedInHold());
-  const reportHealth = async (): Promise<void> => {
-    let sample: Awaited<ReturnType<typeof healthSampler.sample>>;
-    try {
-      sample = await healthSampler.sample();
-    } catch (err) {
-      logger.error({ err }, 'host health: could not sample this host');
-      return;
-    }
-    if (greeting.online) {
-      link.send({
-        type: 'host.health',
-        hostId: selfHostId,
-        ...sample,
-      });
-    }
-  };
-  const healthTimer = setInterval(() => void reportHealth(), HOST_HEALTH_INTERVAL_MS);
-  healthTimer.unref();
+  const health = startHostHealth({
+    hostId: selfHostId,
+    logger,
+    lifecycle,
+    settings,
+    claudeAccounts,
+    codexAccounts,
+    isOnline: () => greeting.online,
+    send: (event) => link.send(event),
+  });
+  const { sleepGuard } = health;
 
   // Transcript events and Bedrock spend wait here until the server acknowledges
   // them; the spend still owed counts against the cap (`bedrockAtCap`).
@@ -1132,7 +1041,7 @@ async function startHost(
     harness,
     voice,
     daemon: () => daemon,
-    onAcpChange: () => onAcpChange(),
+    onAcpChange: () => acp.changed(),
     noteSnapshotApplied: () => greeting.noteSnapshotApplied(),
     send: (event) => link.send(event),
     publish: () => publishHost(),
@@ -1369,7 +1278,7 @@ async function startHost(
       'settings.adopt.request': async (event, sender) => {
         sender(await answerAdopt(event));
       },
-      ...acpLogins.frames,
+      ...acp.logins.frames,
       ...hostAdmin,
       'patch.spawn': (event, sender) => handleCrossHostSpawn(event, spawnServices, sender),
     },
@@ -1530,8 +1439,7 @@ async function startHost(
     link.send({ type: 'host.restarting', hostId: selfHostId });
     // Turns outlive the host (spec/02): let go of each one's runner first, so
     // nothing below ends a turn that is meant to carry on under the next host.
-    clearInterval(healthTimer);
-    healthSampler.stop();
+    health.stop();
     daemon.beginShutdown();
     const detached = detachDurableTurns();
     if (detached > 0) logger.info({ turns: detached }, 'patch-daemon: left turns running');
