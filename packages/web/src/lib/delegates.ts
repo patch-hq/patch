@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react';
-import { useChatStore, type DelegateUpdateInfo } from '../stores/chatStore.js';
+import type { DelegateUpdateInfo } from '../stores/chatStore.js';
 
 export const DELEGATE_STATUS_LABEL: Record<DelegateUpdateInfo['status'], string> = {
   running: 'Running',
@@ -13,25 +12,6 @@ export const NO_DELEGATES: Record<string, DelegateUpdateInfo> = {};
 
 export function isLiveDelegate(d: DelegateUpdateInfo): boolean {
   return d.status === 'running' || d.status === 'awaiting-permission';
-}
-
-/** A chat's delegates, split into live and settled, plus a clock that ticks each second while any is live. */
-export function useDelegates(chatId: string): {
-  all: [string, DelegateUpdateInfo][];
-  running: [string, DelegateUpdateInfo][];
-  now: number;
-} {
-  const updates = useChatStore((s) => s.delegateUpdates[chatId] ?? NO_DELEGATES);
-  const [now, setNow] = useState(() => Date.now());
-  const all = Object.entries(updates);
-  const running = all.filter(([, d]) => isLiveDelegate(d));
-  const anyLive = running.length > 0;
-  useEffect(() => {
-    if (!anyLive) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [anyLive]);
-  return { all, running, now };
 }
 
 /** The still-running child a not-yet-answered `patch_agent` call started. */

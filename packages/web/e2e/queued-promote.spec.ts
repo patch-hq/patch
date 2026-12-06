@@ -13,7 +13,7 @@ import { test, expect } from '@playwright/test';
 const QUEUED = '/app/dev-harness.html?chat=chat_queued';
 
 test.describe('queued message promote (↑)', () => {
-  test('the ↑ is always there but quiet at rest, full on hover, and sits left of the ×', async ({
+  test('the ↑ is always there but a filled 36px button at rest, full ink on hover, and sits left of the ×', async ({
     page,
   }) => {
     await page.goto(QUEUED);
@@ -21,11 +21,10 @@ test.describe('queued message promote (↑)', () => {
     await expect(second).toBeVisible();
 
     const promote = second.getByTestId('queued-promote');
-    // There without hover or focus, but subdued.
+    // There without hover or focus, at full opacity.
     await expect(promote).toBeVisible();
-    await expect(promote).toHaveCSS('opacity', '0.55');
-    await promote.hover();
     await expect(promote).toHaveCSS('opacity', '1');
+    await promote.hover();
     // The controls sit on the bubble's line, to its left, with no status text.
     const bubble = await second.getByTestId('msg-content').boundingBox();
     const box = await promote.boundingBox();

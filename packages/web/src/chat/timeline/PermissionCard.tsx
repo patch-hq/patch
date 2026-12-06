@@ -10,6 +10,13 @@ import {
   matchesPermission,
 } from './timelineShared.js';
 
+/** The one key each answer carries: the chip on its button and the keyboard handler both read this. */
+const PERMISSION_KEYS = { approve: '1', session: '2', deny: '3', all: '4', bypass: '5' } as const;
+
+function KeyChip({ k }: { k: string }): JSX.Element {
+  return <span className="kbd-hint">{k}</span>;
+}
+
 /** The shell command a Bash-style permission request is asking to run. */
 function permissionCommand(args: unknown): string | undefined {
   if (typeof args !== 'object' || args === null) return undefined;
@@ -59,7 +66,7 @@ export function PermissionCard({
     onPermission(requestId, true);
     getActiveWs()?.send({ type: 'chat.settings', chatId, permissionMode: 'bypassPermissions' });
   }
-  // 1 / 2 / 3 fire only while the card is focused.
+  // The number keys fire only while the card is focused.
   const resolved = entry.permissionResolved;
   // After approval the card is the only thing on screen for this command until it finishes, so it follows the matching tool call.
   const runState = useChatStore((s) =>
@@ -69,7 +76,7 @@ export function PermissionCard({
   );
   const pendingApprovalCount = useContext(PendingApprovalCountContext);
   const cardRef = useRef<HTMLDivElement>(null);
-  // Auto-focus the card the moment a permission is shown so the documented `1` / `2` / `3` chords fire immediately.
+  // Auto-focus the card the moment a permission is shown so the number chords fire immediately.
   useEffect(() => {
     if (!resolved && entry.requestId) {
       cardRef.current?.focus();
@@ -77,34 +84,24 @@ export function PermissionCard({
   }, [resolved, entry.requestId]);
   const [denying, setDenying] = useState(false);
   const [denyReason, setDenyReason] = useState('');
+  const offerAll = pendingApprovalCount > 1;
   function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>): void {
     if (!entry.requestId || resolved) return;
-    // Typing a reason must not fire the 1/2/3/s shortcuts.
-    if (e.target instanceof HTMLInputElement) return;
-    if (e.key === '1') {
-      e.preventDefault();
-      onPermission(entry.requestId, true);
-      return;
-    }
-    if (e.key === '2') {
-      e.preventDefault();
-      onApproveAll();
-      return;
-    }
-    if (e.key === '3') {
-      e.preventDefault();
-      setDenying(true);
-      return;
-    }
-    if (e.key === 's' && offerSessionAllow && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      e.preventDefault();
-      onPermission(entry.requestId, true, undefined, true);
-      return;
-    }
-    if (e.key === '4' && showBypassEscape) {
-      e.preventDefault();
-      approveAndResumeBypass(entry.requestId);
-    }
+    // Typing a reason must not fire the number shortcuts.
+    if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
+    const id = entry.requestId;
+    const action: (() => void) | undefined = {
+      [PERMISSION_KEYS.approve]: () => onPermission(id, true),
+      [PERMISSION_KEYS.session]: offerSessionAllow
+        ? () => onPermission(id, true, undefined, true)
+        : undefined,
+      [PERMISSION_KEYS.deny]: () => setDenying(true),
+      [PERMISSION_KEYS.all]: offerAll ? onApproveAll : undefined,
+      [PERMISSION_KEYS.bypass]: showBypassEscape ? () => approveAndResumeBypass(id) : undefined,
+    }[e.key];
+    if (!action) return;
+    e.preventDefault();
+    action();
   }
   return (
     <div
@@ -164,15 +161,15 @@ export function PermissionCard({
             type="button"
             onClick={() => entry.requestId && onPermission(entry.requestId, true)}
           >
-            Approve <span className="kbd-hint">1</span>
+            Approve <KeyChip k={PERMISSION_KEYS.approve} />
           </button>
-          {pendingApprovalCount > 1 ? (
+          {offerAll ? (
             <button
               type="button"
               data-testid="permission-approve-all"
               onClick={() => onApproveAll()}
             >
-              Approve all outstanding <span className="kbd-hint">2</span>
+              Approve all outstanding <KeyChip k={PERMISSION_KEYS.all} />
             </button>
           ) : null}
           {offerSessionAllow ? (
@@ -187,11 +184,11 @@ export function PermissionCard({
               {storedForHost
                 ? 'Always allow'
                 : `Yes, allow all ${entry.tool ?? 'tools'} during this session`}{' '}
-              <span className="kbd-hint">s</span>
+              <KeyChip k={PERMISSION_KEYS.session} />
             </button>
           ) : null}
           <button type="button" data-testid="permission-deny" onClick={() => setDenying(true)}>
-            Deny <span className="kbd-hint">3</span>
+            Deny <KeyChip k={PERMISSION_KEYS.deny} />
           </button>
           {showBypassEscape ? (
             <button
@@ -200,13 +197,17 @@ export function PermissionCard({
               data-testid="permission-approve-resume-bypass"
               onClick={() => entry.requestId && approveAndResumeBypass(entry.requestId)}
             >
-              Approve &amp; resume bypass <span className="kbd-hint">4</span>
+              Approve &amp; resume bypass <KeyChip k={PERMISSION_KEYS.bypass} />
             </button>
           ) : null}
         </div>
       ) : null}
       {resolved ? (
-        <p className="permission-outcome" data-testid="permission-outcome">
+        <p
+          className="permission-outcome"
+          data-testid="permission-outcome"
+          data-state={resolved === 'approve' && !entry.permissionCancelled ? 'ok' : undefined}
+        >
           {resolved === 'approve'
             ? entry.permissionCancelled
               ? 'Not run: the turn was stopped before your approval arrived'

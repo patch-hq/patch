@@ -1,4 +1,5 @@
 import type { JSX } from 'react';
+import { SquarePen } from 'lucide-react';
 import { errorCopy } from '@patch/wire';
 import { useUiStore } from '../../../stores/uiStore.js';
 import { openDiffForFile } from '../../../lib/openDiff.js';
@@ -31,20 +32,24 @@ export function EditToolCall({
       attrs={{ 'data-edit': 'true' }}
       detail={
         <>
-          <button
-            type="button"
-            className="tool-call-open-diff link-btn"
-            data-testid="tool-call-open-diff"
-            onClick={() => {
-              void openDiffForFile(chatId, filePath).catch((err) => {
-                useUiStore
-                  .getState()
-                  .pushError(errorCopy.title('editorFailed'), { detail: (err as Error).message });
-              });
-            }}
-          >
-            Open diff in editor
-          </button>
+          <div className="diff-head">
+            <span className="diff-path">{filePath}</span>
+            <button
+              type="button"
+              className="diff-open-btn"
+              data-testid="tool-call-open-diff"
+              onClick={() => {
+                void openDiffForFile(chatId, filePath).catch((err) => {
+                  useUiStore
+                    .getState()
+                    .pushError(errorCopy.title('editorFailed'), { detail: (err as Error).message });
+                });
+              }}
+            >
+              <SquarePen size={14} aria-hidden />
+              Open in editor
+            </button>
+          </div>
           <InlineDiff filePath={filePath} oldStr={oldStr} newStr={newStr} />
         </>
       }
@@ -66,7 +71,6 @@ function InlineDiff({
   const newLines = newStr === '' ? [] : newStr.replace(/\n$/, '').split('\n');
   return (
     <pre className="diff" data-testid="inline-diff" data-path={filePath}>
-      <div className="diff-path">{filePath}</div>
       {oldLines.map((line, i) => (
         <div className="diff-line diff-del" data-testid="diff-del-line" key={`del-${i}`}>
           <span className="diff-sign" aria-hidden>

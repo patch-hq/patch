@@ -1535,9 +1535,9 @@ describe('ChatRoute regression', () => {
     const labels = Array.from(card.querySelectorAll('button')).map((b) => b.textContent);
     expect(labels).toEqual([
       'Approve 1',
-      'Yes, allow all Bash during this session s',
+      'Yes, allow all Bash during this session 2',
       'Deny 3',
-      'Approve & resume bypass 4',
+      'Approve & resume bypass 5',
     ]);
 
     fireEvent.click(screen.getByTestId('permission-approve-resume-bypass'));
@@ -1576,7 +1576,7 @@ describe('ChatRoute regression', () => {
     const labels = Array.from(screen.getByTestId('permission').querySelectorAll('button')).map(
       (b) => b.textContent,
     );
-    expect(labels).toEqual(['Approve 1', 'Yes, allow all Edit during this session s', 'Deny 3']);
+    expect(labels).toEqual(['Approve 1', 'Yes, allow all Edit during this session 2', 'Deny 3']);
   });
 
   it('omits "allow all <tool> during this session" under bypass, where a card is only a safety check', () => {
@@ -1599,7 +1599,7 @@ describe('ChatRoute regression', () => {
     const labels = Array.from(screen.getByTestId('permission').querySelectorAll('button')).map(
       (b) => b.textContent,
     );
-    expect(labels).toEqual(['Approve 1', 'Always allow s', 'Deny 3']);
+    expect(labels).toEqual(['Approve 1', 'Always allow 2', 'Deny 3']);
   });
 
   it('offers "Yes, allow all <tool> during this session" and sends approve_with_session_allow', () => {
@@ -1642,7 +1642,7 @@ describe('ChatRoute regression', () => {
     >[0]['ws']);
     const sweeps = screen.getAllByTestId('permission-approve-all');
     expect(sweeps).toHaveLength(2);
-    expect(sweeps[0]!.textContent).toBe('Approve all outstanding 2');
+    expect(sweeps[0]!.textContent).toBe('Approve all outstanding 4');
 
     fireEvent.click(sweeps[0]!);
     expect(screen.getAllByTestId('permission').map((c) => c.getAttribute('data-resolved'))).toEqual(
@@ -1732,24 +1732,46 @@ describe('ChatRoute regression', () => {
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('deny');
   });
 
-  it('resolves a permission via the 2 (approve-all) keyboard chord on the focused card', () => {
-    seedChat('c-perm-key-2', [
-      {
-        seq: 1,
-        kind: 'permission',
-        tool: 'Edit',
-        requestId: 'req-key-2',
-        permissionDescription: 'edit src/a.ts',
-        at: 0,
-      },
-    ]);
-    const ws = { send() {}, requestHistory() {} } as unknown as Parameters<
+  it('resolves a permission via the 2 (allow for session) keyboard chord on the focused card', () => {
+    seedChat(
+      'c-perm-key-2',
+      [
+        {
+          seq: 1,
+          kind: 'permission',
+          tool: 'Edit',
+          requestId: 'req-key-2',
+          permissionDescription: 'edit src/a.ts',
+          at: 0,
+        },
+      ],
+      { permissionMode: 'default' },
+    );
+    const send = vi.fn();
+    renderChat('c-perm-key-2', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
-    >[0]['ws'];
-    renderChat('c-perm-key-2', ws);
+    >[0]['ws']);
     const card = screen.getByTestId('permission');
     fireEvent.keyDown(card, { key: '2' });
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('approve');
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: 'req-key-2', decision: 'approve_with_session_allow' }),
+    );
+  });
+
+  it('resolves every outstanding request via the 4 (approve-all) keyboard chord', () => {
+    const send = vi.fn();
+    seedChat('c-perm-key-4', [
+      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-k4a', at: 0 },
+      { seq: 2, kind: 'permission', tool: 'Bash', requestId: 'req-k4b', at: 0 },
+    ]);
+    renderChat('c-perm-key-4', { send, requestHistory() {} } as unknown as Parameters<
+      typeof ChatRoute
+    >[0]['ws']);
+    fireEvent.keyDown(screen.getAllByTestId('permission')[0]!, { key: '4' });
+    expect(screen.getAllByTestId('permission').map((c) => c.getAttribute('data-resolved'))).toEqual(
+      ['approve', 'approve'],
+    );
   });
 
   it('ignores keyboard chords once the permission is already resolved, or has no requestId', () => {
@@ -1847,7 +1869,7 @@ describe('ChatRoute regression', () => {
     );
     renderChat('c-perm-nodesc');
     expect(screen.getByTestId('permission').textContent).toBe(
-      'BashApprove 1Yes, allow all Bash during this session sDeny 3',
+      'BashApprove 1Yes, allow all Bash during this session 2Deny 3',
     );
   });
 
