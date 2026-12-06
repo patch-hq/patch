@@ -180,11 +180,7 @@ export function ChatHeader({
   const experimental = useExperimentalFeatures();
   const pill = headerPill(row.chatStatus);
   const archiveGlyphs = useActionGlyphs('archiveCurrent');
-  const setDeleted = useChatStore((s) => s.setDeleted);
-  const setArchived = useChatStore((s) => s.setArchived);
-  const setHidden = useChatStore((s) => s.setHidden);
-  const setDisabled = useChatStore((s) => s.setDisabled);
-  const setName = useChatStore((s) => s.setName);
+  const patchRow = useChatStore((s) => s.patchRow);
   const setGoal = useChatStore((s) => s.setGoal);
   const [goalOpen, setGoalOpen] = useState(false);
   const pushError = useUiStore((s) => s.pushError);
@@ -288,9 +284,9 @@ export function ChatHeader({
     setDraft(null);
     if (next === row.name) return;
     const previous = row.name;
-    setName(row.chatId, next);
+    patchRow(row.chatId, { name: next });
     void api.renameChat(row.chatId, next).catch((err: Error) => {
-      setName(row.chatId, previous);
+      patchRow(row.chatId, { name: previous });
       pushError(errorCopy.failed('rename'), { detail: err.message });
     });
   }
@@ -346,11 +342,11 @@ export function ChatHeader({
   async function toggleArchive(): Promise<void> {
     const next = !archived;
     if (next) navigateAfterArchive(navigate, [row.chatId]);
-    setArchived(row.chatId, next);
+    patchRow(row.chatId, { status: next ? 'archived' : 'active' });
     try {
       await api.archiveChat(row.chatId, next);
     } catch (err) {
-      setArchived(row.chatId, !next);
+      patchRow(row.chatId, { status: next ? 'active' : 'archived' });
       pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
     }
   }
@@ -361,11 +357,11 @@ export function ChatHeader({
   // archive, hiding moves you on to the next chat, resolved before the flip.
   async function hide(): Promise<void> {
     navigateAfterArchive(navigate, [row.chatId]);
-    setHidden(row.chatId, true);
+    patchRow(row.chatId, { hidden: true });
     try {
       await api.hideChat(row.chatId, true);
     } catch (err) {
-      setHidden(row.chatId, false);
+      patchRow(row.chatId, { hidden: false });
       pushError(errorCopy.failed('hide'), { detail: (err as Error).message });
     }
   }
@@ -377,11 +373,11 @@ export function ChatHeader({
   // a disabled special thread stays right where it is, just greyed out.
   async function toggleDisabled(): Promise<void> {
     const next = !row.disabled;
-    setDisabled(row.chatId, next);
+    patchRow(row.chatId, { disabled: next });
     try {
       await api.disableChat(row.chatId, next);
     } catch (err) {
-      setDisabled(row.chatId, !next);
+      patchRow(row.chatId, { disabled: !next });
       pushError(errorCopy.failed('update'), { detail: (err as Error).message });
     }
   }
@@ -415,14 +411,14 @@ export function ChatHeader({
     });
     if (!ok) return;
     // Optimistically flip to deleted; revert on failure (NO FALLBACK).
-    setDeleted(row.chatId, true);
+    patchRow(row.chatId, { status: 'deleted' });
     try {
       await api.deleteChat(row.chatId);
       // Deleted for real — its unsent composer text goes with it (spec/14
       // § Composer). After the call, so a failed delete keeps what was typed.
       clearComposerDraft(row.chatId);
     } catch (err) {
-      setDeleted(row.chatId, false);
+      patchRow(row.chatId, { status: 'active' });
       pushError(errorCopy.failed('delete'), { detail: (err as Error).message });
     }
   }

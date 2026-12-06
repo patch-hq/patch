@@ -131,10 +131,12 @@ test.describe('Sidebar section counts, icon row', () => {
     // every archive path (menu action, hotkey, WS echo) lands.
     await page.evaluate(() => {
       const w = window as unknown as {
-        __store?: { getState: () => { setArchived: (id: string, v: boolean) => void } };
+        __store?: {
+          getState: () => { patchRow: (id: string, patch: { status: 'archived' }) => void };
+        };
       };
       if (w.__store === undefined) throw new Error('harness store handle missing');
-      w.__store.getState().setArchived('chat_bus', true);
+      w.__store.getState().patchRow('chat_bus', { status: 'archived' });
     });
 
     await expect(page.getByTestId('archived-toggle')).toHaveAttribute(

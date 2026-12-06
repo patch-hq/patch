@@ -55,7 +55,7 @@ beforeEach(() => {
   useChatStore
     .getState()
     .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' } as never);
-  useChatStore.getState().setName('c1', 'Puppy Care Logging');
+  useChatStore.getState().patchRow('c1', { name: 'Puppy Care Logging' });
 });
 afterEach(() => vi.restoreAllMocks());
 

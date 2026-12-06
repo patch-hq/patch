@@ -115,6 +115,26 @@ describe('chatStore — messageAt (the real time a message was written)', () => 
 });
 
 describe('isLocalIdSettled', () => {
+  it('forgets the oldest settled turn once 200 are held', () => {
+    const s = useChatStore.getState();
+    s._reset();
+    s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c9', folder: '~/p' });
+    for (let i = 0; i <= 200; i++) {
+      s.addLocalMessage('c9', `m${i}`, `lid-${i}`);
+      s.applyEvent({
+        type: 'chat.message',
+        chatId: 'c9',
+        role: 'user',
+        content: `m${i}`,
+        seq: i + 1,
+        localId: `lid-${i}`,
+      });
+    }
+    expect(isLocalIdSettled('c9', 'lid-0')).toBe(false);
+    expect(isLocalIdSettled('c9', 'lid-1')).toBe(true);
+    expect(isLocalIdSettled('c9', 'lid-200')).toBe(true);
+  });
+
   it('is true once the persisted echo has reconciled the optimistic message', () => {
     useChatStore.getState()._reset();
     useChatStore

@@ -203,7 +203,7 @@ describe('the web app while the phone unarchives a chat and chats in it', () => 
       headers: { authorization: `Bearer ${await h.mintSurface('srf-web-rest')}` },
     });
     useChatStore.getState().mergeChats((archived.json() as { chats: never[] }).chats);
-    useChatStore.getState().setArchived(chatId, false);
+    useChatStore.getState().patchRow(chatId, { status: 'active' });
     web!.send({ type: 'chat.archive_request', chatId, archived: false } as WireEvent);
     useChatStore.getState().setActiveChat(chatId);
     web!.requestHistory(chatId);

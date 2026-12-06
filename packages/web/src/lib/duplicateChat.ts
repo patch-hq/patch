@@ -18,7 +18,7 @@ export async function duplicateChat(row: ChatRow): Promise<void> {
     });
     if (row.name) {
       const name = `${row.name} (copy)`;
-      useChatStore.getState().setName(res.chatId, name);
+      useChatStore.getState().patchRow(res.chatId, { name: name });
       await api.renameChat(res.chatId, name);
     }
     useLayoutStore.getState().showChat(res.chatId, { newGroup: true });

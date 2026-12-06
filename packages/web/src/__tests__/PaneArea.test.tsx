@@ -269,7 +269,7 @@ describe('PaneArea — regressions found using it', () => {
     renderPanes();
     expect(screen.getAllByRole('tab')[0]).toHaveTextContent('c1');
     act(() => {
-      useChatStore.getState().setName('c1', 'Renamed');
+      useChatStore.getState().patchRow('c1', { name: 'Renamed' });
     });
     expect(screen.getAllByRole('tab')[0]).toHaveTextContent('Renamed');
   });
