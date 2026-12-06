@@ -9,7 +9,7 @@ import { adapterForModel, type ProviderAdapters } from './providerAdapters.js';
 import { ACP_BACKEND_ID, AcpRegistry } from './acpRegistry.js';
 import { AcpAccounts, type AcpRoute } from './acpAccounts.js';
 import { AcpBackend } from './acpBackend.js';
-import { CodexAccounts, CODEX_BACKEND_ID } from './codexAccounts.js';
+import { CodexAccounts } from './codexAccounts.js';
 import { createSleepGuard } from './sleepGuard.js';
 import { createSleepWatch } from './sleepWatch.js';
 import { CodexBackend } from './codexBackend.js';
@@ -104,7 +104,6 @@ import { createClaudeOneShots } from './accounts/claudeOneShots.js';
 import { codexProvider } from './codexProvider.js';
 import { acpProvider } from './acpProvider.js';
 import { localKeyPath } from './localKey.js';
-import { claudeBackendEntry, describeHost as buildHostDescription } from './host.js';
 import { createSleepDetector } from './linkDropCause.js';
 import { createServerLink } from './serverLink.js';
 import { RecordImport } from './recordImport.js';
@@ -141,13 +140,13 @@ import { createHarness } from './harness.js';
 import { createSpecialThreadsHost } from './specialThreadsHost.js';
 import { createAcpLogins } from './acpLogins.js';
 import { createHostAdmin } from './link/hostAdmin.js';
+import { createHostDescription } from './hostDescription.js';
 import { createHostSettings } from './hostSettings.js';
 import { createSharedSettingsApplier } from './sharedSettingsTable.js';
 import { AudioRelayBridge } from './audio-relay-bridge.js';
 import { webBotAuthFromServer } from './webBotAuth.js';
 import { appBrowserLink } from './appBrowser.js';
-import { browserToolsEnabledOf, mcpAppServers } from './mcpServers.js';
-import { getPatchToolsPrompt } from './toolsPrompt.js';
+import { mcpAppServers } from './mcpServers.js';
 import { patchToolDescriptions } from './mcp.js';
 import { ComponentManager, componentRuntimeDir } from './components.js';
 import { provisionSidecarRuntime, resolveUv } from './audio/sidecarRuntime.js';
@@ -587,11 +586,6 @@ async function startHost(
     lifecycle,
   });
 
-  /**
-   * This host's `host.host` self-description, rebuilt from live state each
-   * time so a surface never renders a stale backend or component list. Emitted
-   * on connect and after anything it reports changes.
-   */
   const sleepDetector = createSleepDetector();
   const claude = new ClaudeProvision({
     sdkBackend: config.sdkBackend,
@@ -602,160 +596,36 @@ async function startHost(
     ...(testHooks?.installClaudeCode ? { install: testHooks.installClaudeCode } : {}),
     ...(testHooks?.claudeRetryDelaysMs ? { retryDelaysMs: testHooks.claudeRetryDelaysMs } : {}),
   });
-  const describeHost = (): import('@patch/wire').HostInfoEvent =>
-    buildHostDescription({
-      ...(link.lastDrop() ? { lastDisconnect: link.lastDrop() } : {}),
-      awsProfiles: claudeAccounts.awsProfiles(),
-      hostId: selfHostId,
-      hostName: settings.hostName,
-      hostVersion: VERSION,
-      // spec/11 § Version reporting: all THREE stamps travel, not just the
-      // version — without the commit and build instant a surface cannot tell
-      // two hosts on the same version number apart, which is exactly the
-      // drift the version report exists to show.
-      gitSha: GIT_SHA,
-      builtAt: BUILT_AT,
-      // Whether the server has published a NEWER build for this host's
-      // os/arch. Refreshed by the periodic check below; false until the first
-      // check completes, which is the honest reading of "this host knows of
-      // no newer build" rather than a claim that none exists.
-      updateAvailable: selfUpdate.updateAvailable,
-      updatePending: selfUpdate.pending,
-      updateRefused: selfUpdate.refused,
-      updateWaitingForCalls: selfUpdate.waitingForCalls,
-      updateStuck: selfUpdate.stuck.current(selfUpdate.latestVersion),
-      permissionModeDefault: daemon.permissionMode.default(),
-      permissionOverrides: daemon.settings.permissionOverrideCount(),
-      ...(defaultModel !== undefined ? { defaultModel } : {}),
-      runsManager: settings.runsManager,
-      // This host can take its queued messages from the server (spec/04).
-      // Script and gate fires get their trigger event (spec/08).
-      scriptPayload: true,
-      // A turn that met a limit is said on its end; the server reads the account (spec/12).
-      // An ACP agent's own sign-in can be run here (spec/10 § Signing in).
-      acpLogin: true,
-      // Finished chats and Clear reach the Manager here (spec/06).
-      managerFinished: true,
-      managerClear: true,
-      audioRelayHost: config.audio.relayHost,
-      backends: [
-        {
-          id: CODEX_BACKEND_ID,
-          label: 'OpenAI Codex',
-          version: codexAccounts.runtime.version,
-          state:
-            codexAccounts.runtime.provision.state !== 'idle'
-              ? codexAccounts.runtime.provision.state
-              : !codexAccounts.runtime.version
-                ? 'absent'
-                : codexAccounts.report().connected
-                  ? 'present'
-                  : 'logged-out',
-          ...(codexAccounts.runtime.provision.state === 'failed'
-            ? { error: codexAccounts.runtime.provision.error }
-            : {}),
-        },
-        claudeBackendEntry({
-          executableResolved: claude.state.state === 'present',
-          provision: claude.state,
-          version: null,
-          credentialOk: claudeAccounts.credentialOk,
-          ...(oauth.error ? { error: oauth.error.message } : {}),
-        }),
-        ...acpRegistry.backendEntries(),
-      ],
-      components: components.describe(),
-      ttsBackend: settings.ttsBackend,
-      ...(speech?.tts.firstChunkMs() !== undefined
-        ? { kokoroFirstChunkMs: speech.tts.firstChunkMs() }
-        : {}),
-      ...Object.fromEntries(
-        TtsBackendId.options.flatMap((id) =>
-          settings[TTS_VOICE_SETTING[id]] !== undefined
-            ? [[TTS_VOICE_SETTING[id], settings[TTS_VOICE_SETTING[id]]]]
-            : [],
-        ),
-      ),
-      ...(settings.elevenLabsModel !== undefined
-        ? { elevenLabsModel: settings.elevenLabsModel }
-        : {}),
-      ...(settings.elevenLabsSpeechModel !== undefined
-        ? { elevenLabsSpeechModel: settings.elevenLabsSpeechModel }
-        : {}),
-      ttsVoices: { ...speech?.tts.voices() },
-      voiceLocal: voiceLocal(),
-      voiceCatalog: voiceCatalog.snapshot(),
-      voiceUsage: {
-        ...voiceLedger.totals(Date.now()),
-        ...(elevenLabsPlan !== undefined
-          ? { elevenLabsPlan: { used: elevenLabsPlan.used, limit: elevenLabsPlan.limit } }
-          : {}),
-      },
-      voiceLimits: providerLimits.list(),
-      chatNameInterval: settings.chatNameInterval,
-      autoJobs: settings.autoJobs,
-      autoJobUsage: autoJobRows(),
-      autoResumeRateLimit: settings.autoResumeRateLimit || undefined,
-      // Both stated UNCONDITIONALLY. `|| undefined` would erase a deliberate
-      // `false`, and Settings reads the absence of these two as "this host
-      // is too old to have the setting" rather than as "off".
-      questionExpiry: settings.questionExpiry,
-      questionExpirySeconds: settings.questionExpirySeconds,
-      ...(settings.harnessSystemPrompt !== undefined
-        ? { harnessSystemPrompt: settings.harnessSystemPrompt }
-        : {}),
-      ...(settings.harnessToolsPrompt !== undefined
-        ? { harnessToolsPrompt: settings.harnessToolsPrompt }
-        : {}),
-      harnessToolsPromptDefault: getPatchToolsPrompt(),
-      toolPromptDefaults,
-      ...(settings.harnessSkills !== undefined ? { harnessSkills: settings.harnessSkills } : {}),
-      harnessMemoryEnabled: settings.harnessMemoryEnabled,
-      harnessBrowserToolsEnabled: browserToolsEnabledOf(settings.harnessMcpServers),
-      harnessMcpServers: settings.harnessMcpServers,
-      unsupportedMcpEntries: unsupportedClaudeMcpEntries(),
-      patchMcpEnabled: settings.patchMcpEnabled,
-      keepAwakeOnAc: settings.keepAwakeOnAc,
-      voiceToolGroupsOff: settings.voiceToolGroupsOff,
-      agentToolGroupsOff: settings.agentToolGroupsOff,
-      mcpTools: harness.mcpTools(),
-      // Always true: kept on the report so a surface that still reads it
-      // shows the (only) state rather than "unsupported".
-      harnessClaudeMdEnabled: true,
-    });
-
-  /**
-   * This host's last-used model (spec/02 § Agent backends). ABSENT until the
-   * host reads a catalogue successfully — a host that has never read one has
-   * none, and a spawn there naming no model must fail saying so rather than
-   * inherit a guess.
-   */
-  /**
-   * The model this host's model-less spawns run on: the ACCOUNT's
-   * `defaultModel`, mirrored down by the server over `host.settings`.
-   *
-   * Persisted, so a host restarting before the server's first push still has
-   * it. Nothing on this host derives it — that is the whole change. It used
-   * to be `lastUsedModel`, seeded from the newest entry of the first catalogue
-   * read and then overwritten by every spawn that named a model, which meant
-   * the host's default was the trailing edge of whatever anyone last ran.
-   * One throwaway cheap-model chat moved every unattended job onto it.
-   */
-  let defaultModel: string | undefined = persistedHostState.defaultModel;
+  const { describe: describeHost, publish: publishHost } = createHostDescription(settings, () => ({
+    hostId: selfHostId,
+    audioRelayHost: config.audio.relayHost,
+    link,
+    daemon,
+    claudeAccounts,
+    oauthError: oauth.error,
+    codexAccounts,
+    claude,
+    acpRegistry,
+    components,
+    selfUpdate,
+    harness,
+    speech: () => speech,
+    voiceLocal,
+    voiceCatalog,
+    voiceLedger,
+    elevenLabsPlan: () => elevenLabsPlan,
+    providerLimits,
+    autoJobRows,
+  }));
 
   /** Take the account default the server just sent, and tell the surfaces. */
   const setDefaultModel = (model: string): void => {
-    if (model === defaultModel) return;
-    defaultModel = model;
-    hostStateStore.update({ defaultModel: model });
+    if (model === settings.defaultModel) return;
+    settings.set({ defaultModel: model });
     logger.info({ defaultModel: model }, 'account default model changed');
     publishHost();
   };
 
-  /** Re-publish this host's self-description to every surface. */
-  const publishHost = (): void => {
-    link.send(describeHost());
-  };
   // spec/07 § A provider that is out of credits — what this host has found, told to every
   // surface in the host report, and once to the user when a provider first goes out.
   const providerLimits: ProviderLimits = new ProviderLimits({
@@ -1802,7 +1672,7 @@ async function startHost(
     hostName: () => settings.hostName,
     // spec/04 § Spawn — a spawn naming no model takes THIS host's last-used
     // model, and every spawn that names one sets it.
-    defaultModel: () => defaultModel,
+    defaultModel: () => settings.defaultModel,
     agentDefaultModel: () => settings.agentDefaultModel,
     // spec/04 § Model — a mid-chat model change is checked against the model
     // list THIS host actually offers, so an id it cannot run is refused
