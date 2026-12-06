@@ -158,6 +158,35 @@ const ALL_STEPS = [
     // they catch, and cross-package breakage is exactly what they exist for.
     skippableWhenUntouched: BROWSER_GATE_PATHS,
   },
+  // Unit tests that drive a real browser (packages/server/test/pads-app.test.ts) skip
+  // themselves unless PATCH_RUN_BROWSER_GATE=1, and the unit runners set it to 0, so
+  // without this step they never ran in CI. Once per gate, on the first shard, which
+  // has Chromium; it builds the SPA the test asserts on first.
+  ...(BROWSER_SHARD === undefined || BROWSER_SHARD.startsWith('1/')
+    ? [
+        {
+          id: 'browser',
+          label: 'browser-gated build',
+          argv: ['pnpm', '--filter', '@patch/web', 'build'],
+          skippableWhenUntouched: BROWSER_GATE_PATHS,
+        },
+        {
+          id: 'browser',
+          label: 'browser-gated unit tests',
+          argv: [
+            'pnpm',
+            '--filter',
+            '@patch/server',
+            'exec',
+            'vitest',
+            'run',
+            'test/pads-app.test.ts',
+          ],
+          env: BROWSER_ENV,
+          skippableWhenUntouched: BROWSER_GATE_PATHS,
+        },
+      ]
+    : []),
   // The load targets (spec/19 § Load targets) time the real app against a real
   // server, so they run alone, after the rest of the browser layer: a
   // one-second target measured while other workers hold the CPU measures the
@@ -231,8 +260,7 @@ if (SKIP_BROWSER_GATE_TEMP) {
 
 const STEPS = ALL_STEPS.filter((step) => {
   if (LAYERS !== null && !LAYERS.includes(step.id)) return false;
-  if (SKIP_BROWSER_GATE_TEMP && (step.label === 'browser' || step.label === 'load targets'))
-    return false;
+  if (SKIP_BROWSER_GATE_TEMP && step.id === 'browser') return false;
   if (!changed || !step.skippableWhenUntouched) return true;
   const touched = changed.some((f) => step.skippableWhenUntouched.some((p) => f.startsWith(p)));
   if (!touched) {
