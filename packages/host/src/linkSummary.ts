@@ -6,7 +6,8 @@
 // NO FALLBACK: an OAuth miss, SDK error, timeout or empty reply is a thrown
 // error / null the handler turns into `ok:false` — never an empty summary.
 
-import { sdkCredential, type SdkBackend } from './sdkBackend.js';
+import type { SdkBackend } from './sdkBackend.js';
+import { oneShotText } from './oneShotText.js';
 import type { RunOnAccountWithCredit } from './accountFailover.js';
 import { runSmallJob } from './smallJobModels.js';
 
@@ -36,33 +37,19 @@ export function makeLinkSummariser(opts: {
       opts,
       `link summary ${input.requestId}`,
       async (accessToken, model, bedrock) => {
-        const abortController = new AbortController();
-        const timer = setTimeout(() => abortController.abort(), LINK_SUMMARY_TIMEOUT_MS);
-        try {
-          let finalText = '';
-          let deltaText = '';
-          for await (const env of opts.sdkBackend.run({
+        const text = (
+          await oneShotText({
+            sdkBackend: opts.sdkBackend,
             prompt: buildLinkSummaryPrompt(input),
-            inferenceProfile: 'classifier',
             cwd: input.folder,
-            resumeSessionId: undefined,
-            abortController,
-            ...sdkCredential({ accessToken, bedrock }),
             model,
-            permissionMode: 'bypassPermissions',
-          })) {
-            if (env.type === 'assistant' && env.content) finalText += env.content;
-            else if (env.type === 'assistant_delta' && env.content) deltaText += env.content;
-            else if (env.type === 'error') {
-              // Thrown so the runner can tell a spent account from a real error.
-              throw new Error(env.errorMessage ?? 'link summary: SDK error envelope');
-            }
-          }
-          const text = (finalText !== '' ? finalText : deltaText).trim();
-          return text === '' ? null : text;
-        } finally {
-          clearTimeout(timer);
-        }
+            accessToken,
+            bedrock,
+            timeoutMs: LINK_SUMMARY_TIMEOUT_MS,
+            errorFallback: 'link summary: SDK error envelope',
+          })
+        ).trim();
+        return text === '' ? null : text;
       },
     );
   };

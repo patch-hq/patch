@@ -8,12 +8,9 @@
 // timeout, empty reply — resolves to null, and the host leaves the chat
 // unnamed (client shows folder / "New chat"), logged.
 
-import { sdkCredential, type BedrockRun, type SdkBackend } from './sdkBackend.js';
-import type { RunOnAccountWithCredit } from './accountFailover.js';
-import { runSmallJob } from './smallJobModels.js';
-import type { OAuthCheckResult } from './hostOptions.js';
-import { isEndpointModel, providerForModel, type HarnessId } from '@patch/wire';
-import type { Logger } from 'pino';
+import { type BedrockRun, type SdkBackend } from './sdkBackend.js';
+import { oneShotText } from './oneShotText.js';
+import { makeChatSmallJob, type ChatSmallJobOptions } from './chatSmallJob.js';
 import { cutAt, stripWrappingQuotes } from './textClean.js';
 
 /** Abort a hung title call so it never leaks a warm SDK query. */
@@ -30,33 +27,7 @@ export interface GenerateTitleInput {
   chatModel?: string;
 }
 
-export interface MakeTitleGeneratorOptions {
-  sdkBackend: SdkBackend;
-  /**
-   * The host's AI-call gate (spec/10-auth.md § Backend credentials). Runs
-   * the one-shot on whichever stored account has credit, walking to the next
-   * when the provider says one is spent, and resolving to null when none can
-   * answer.
-   */
-  runOnAccountWithCredit: RunOnAccountWithCredit;
-  /** The set model and its failovers (smallJobModels.ts). */
-  smallJobModels: () => readonly string[];
-  /**
-   * How a Codex (ChatGPT) chat is titled: on ITS OWN model through the routed
-   * backend and the model-aware credential gate, because a Codex-only host has
-   * no Claude account for `runOnAccountWithCredit` to find.
-   */
-  codex?: {
-    sdkBackend: SdkBackend;
-    resolveOAuth: (model?: string) => OAuthCheckResult | Promise<OAuthCheckResult>;
-  };
-  /** The same for a chat on a model endpoint, whichever harness it runs in: titled by its own model. */
-  endpoint?: {
-    sdkBackend: SdkBackend;
-    resolveOAuth: (model?: string) => OAuthCheckResult | Promise<OAuthCheckResult>;
-  };
-  logger?: Logger;
-}
+export type MakeTitleGeneratorOptions = ChatSmallJobOptions;
 
 /**
  * Coerce a raw model reply into a safe, short chat title, or null when nothing
@@ -109,39 +80,21 @@ async function runTitleQuery(
   model: string,
   input: GenerateTitleInput,
 ): Promise<string | null> {
-  const abortController = new AbortController();
-  const timer = setTimeout(() => abortController.abort(), TITLE_TIMEOUT_MS);
-  try {
-    // The real SDK streams a turn twice (deltas + a final assistant message).
-    // Prefer the authoritative final message; fall back to assembled deltas
-    // for a delta-only backend.
-    let finalText = '';
-    let deltaText = '';
-    for await (const env of sdkBackend.run({
+  // No catch: a failure belongs to the caller, which decides from the provider's
+  // message whether another account is worth trying. Swallowing it here is what
+  // made a spent account look like an empty answer.
+  return sanitizeTitle(
+    await oneShotText({
+      sdkBackend,
       prompt: buildPrompt(input),
-      inferenceProfile: 'classifier',
       cwd: input.folder,
-      resumeSessionId: undefined,
-      abortController,
-      ...sdkCredential({ accessToken, bedrock }),
       model,
-      permissionMode: 'bypassPermissions',
-    })) {
-      if (env.type === 'assistant' && env.content) finalText += env.content;
-      else if (env.type === 'assistant_delta' && env.content) deltaText += env.content;
-      else if (env.type === 'error') {
-        // Thrown, not returned: the runner reads the provider's own words to
-        // tell "this account is spent" (try the next one) from a real error.
-        throw new Error(env.errorMessage ?? 'title gen: SDK error envelope');
-      }
-    }
-    return sanitizeTitle(finalText !== '' ? finalText : deltaText);
-    // No catch: a failure belongs to the caller, which decides from the
-    // provider's message whether another account is worth trying. Swallowing
-    // it here is what made a spent account look like an empty answer.
-  } finally {
-    clearTimeout(timer);
-  }
+      accessToken,
+      bedrock,
+      timeoutMs: TITLE_TIMEOUT_MS,
+      errorFallback: 'title gen: SDK error envelope',
+    }),
+  );
 }
 
 /**
@@ -153,42 +106,8 @@ async function runTitleQuery(
 export function makeTitleGenerator(
   opts: MakeTitleGeneratorOptions,
 ): (input: GenerateTitleInput) => Promise<string | null> {
-  return async function generateTitle(input: GenerateTitleInput): Promise<string | null> {
-    // A provider with its own title route runs titles on the chat's own model.
-    // `null`: the provider's chats get no generated title. An ACP agent would
-    // run the title as a turn of its own, in a session the agent keeps in its
-    // own history, with its own tools to hand.
-    const ownByProvider: Record<
-      HarnessId,
-      { dep: typeof opts.codex; name: string } | undefined | null
-    > = {
-      claude: undefined,
-      codex: { dep: opts.codex, name: 'ChatGPT' },
-      acp: null,
-    };
-    // An endpoint model never borrows a Claude small-job model the user did not choose.
-    const own = isEndpointModel(input.chatModel)
-      ? { dep: opts.endpoint, name: 'model endpoint' }
-      : ownByProvider[providerForModel(input.chatModel)];
-    if (own === null) return null;
-    if (own) {
-      const model = input.chatModel!;
-      if (!own.dep) {
-        opts.logger?.warn({ chatId: input.chatId }, `title gen: no ${own.name} backend configured`);
-        return null;
-      }
-      const auth = await own.dep.resolveOAuth(model);
-      if (!auth.ok) {
-        opts.logger?.warn(
-          { chatId: input.chatId, reason: auth.reason },
-          `title gen: no ${own.name} credential available`,
-        );
-        return null;
-      }
-      return await runTitleQuery(own.dep.sdkBackend, auth.accessToken, auth.bedrock, model, input);
-    }
-    return await runSmallJob(opts, `title gen ${input.chatId}`, (accessToken, model, bedrock) =>
-      runTitleQuery(opts.sdkBackend, accessToken, bedrock, model, input),
-    );
-  };
+  // A provider with its own title route runs titles on the chat's own model. A
+  // provider that would run the title as a turn of its own (an ACP agent, in a
+  // session it keeps in its own history, with its own tools to hand) gets none.
+  return makeChatSmallJob(opts, 'title gen', runTitleQuery);
 }

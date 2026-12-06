@@ -3,8 +3,8 @@
 // already holds. Same shape as `PadClient`. NO FALLBACK: an offline link, a
 // timeout or a server refusal all raise with the server's own reason.
 
-import { randomUUID } from 'node:crypto';
 import type { LinkPort } from './linkPort.js';
+import { PendingRequests } from './pendingRequests.js';
 import type { WireEvent } from '@patch/wire';
 import { PatchAccountsResponseEvent, type ProviderBackendId } from '@patch/wire';
 
@@ -36,20 +36,15 @@ export interface AccountsClientOptions extends Pick<LinkPort, 'emit' | 'isLinkOn
 }
 
 export class AccountsClient {
-  private readonly pending = new Map<
-    string,
-    { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }
-  >();
-  private readonly emit: (event: WireEvent) => void;
-  private readonly isLinkOnline: () => boolean;
-  private readonly timeoutMs: number;
-  private readonly idGen: () => string;
+  private readonly pending: PendingRequests;
 
   constructor(opts: AccountsClientOptions) {
-    this.emit = opts.emit;
-    this.isLinkOnline = opts.isLinkOnline;
-    this.timeoutMs = opts.requestTimeoutMs ?? 15_000;
-    this.idGen = opts.idGen ?? ((): string => randomUUID());
+    this.pending = new PendingRequests({
+      emit: opts.emit,
+      isLinkOnline: opts.isLinkOnline,
+      timeoutMs: opts.requestTimeoutMs ?? 15_000,
+      idGen: opts.idGen,
+    });
   }
 
   /** Feed a `patch.accounts.response` in. True when it matched a waiting request. */
@@ -57,43 +52,25 @@ export class AccountsClient {
     if (event.type !== 'patch.accounts.response') return false;
     const parsed = PatchAccountsResponseEvent.safeParse(event);
     if (!parsed.success) return false;
-    const waiter = this.pending.get(parsed.data.requestId);
-    if (!waiter) return false;
-    clearTimeout(waiter.timer);
-    this.pending.delete(parsed.data.requestId);
-    if (parsed.data.ok) waiter.resolve(parsed.data.result);
-    else
-      waiter.reject(
-        new AccountsRpcError(
-          parsed.data.error?.code ?? 'internal',
-          parsed.data.error?.message ?? 'the accounts request failed on the server',
-        ),
+    return this.pending.settle(parsed.data.requestId, () => {
+      if (parsed.data.ok) return parsed.data.result;
+      throw new AccountsRpcError(
+        parsed.data.error?.code ?? 'internal',
+        parsed.data.error?.message ?? 'the accounts request failed on the server',
       );
-    return true;
+    });
   }
 
-  request: AccountsRpc = (input) => {
-    if (!this.isLinkOnline()) {
-      return Promise.reject(
-        new AccountsRpcError('link_offline', 'accounts: host→server link is offline'),
-      );
-    }
-    const requestId = this.idGen();
-    return new Promise<unknown>((resolvePromise, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(requestId);
-        reject(
-          new AccountsRpcError(
-            'timeout',
-            `accounts: the server did not answer within ${this.timeoutMs}ms`,
-          ),
-        );
-      }, this.timeoutMs);
-      timer.unref?.();
-      this.pending.set(requestId, { resolve: resolvePromise, reject, timer });
-      this.emit({ type: 'patch.accounts.request', requestId, ...input } as WireEvent);
-    });
-  };
+  request: AccountsRpc = (input) =>
+    this.pending.send(
+      (requestId) => ({ type: 'patch.accounts.request', requestId, ...input }) as WireEvent,
+      {
+        offline: () =>
+          new AccountsRpcError('link_offline', 'accounts: host→server link is offline'),
+        timeout: (ms) =>
+          new AccountsRpcError('timeout', `accounts: the server did not answer within ${ms}ms`),
+      },
+    );
 }
 
 /**
@@ -135,46 +112,37 @@ export type ServerApiRpc = (call: ServerApiCall) => Promise<ServerApiAnswer>;
 
 /** The host half of `patch.api.request`: one REST call to the server, over the link. */
 export class ServerApiClient {
-  private readonly pending = new Map<
-    string,
-    { resolve: (v: ServerApiAnswer) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }
-  >();
+  private readonly pending: PendingRequests;
+
   constructor(
-    private readonly o: Pick<LinkPort, 'emit' | 'isLinkOnline'> & {
+    o: Pick<LinkPort, 'emit' | 'isLinkOnline'> & {
       requestTimeoutMs?: number;
       idGen?: () => string;
     },
-  ) {}
+  ) {
+    this.pending = new PendingRequests({
+      emit: o.emit,
+      isLinkOnline: o.isLinkOnline,
+      timeoutMs: o.requestTimeoutMs ?? 30_000,
+      idGen: o.idGen,
+    });
+  }
 
   handleResponse(event: WireEvent): boolean {
     if (event.type !== 'patch.api.response') return false;
-    const waiter = this.pending.get(event.requestId);
-    if (!waiter) return false;
-    clearTimeout(waiter.timer);
-    this.pending.delete(event.requestId);
-    waiter.resolve({
+    return this.pending.settle(event.requestId, () => ({
       status: event.status,
       ...(event.body !== undefined ? { body: event.body } : {}),
-    });
-    return true;
+    }));
   }
 
-  request: ServerApiRpc = (call) => {
-    if (!this.o.isLinkOnline()) {
-      return Promise.reject(
-        new AccountsRpcError('link_offline', 'server api: host→server link is offline'),
-      );
-    }
-    const requestId = (this.o.idGen ?? randomUUID)();
-    const timeoutMs = this.o.requestTimeoutMs ?? 30_000;
-    return new Promise<ServerApiAnswer>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(requestId);
-        reject(new AccountsRpcError('timeout', `server api: no answer within ${timeoutMs}ms`));
-      }, timeoutMs);
-      timer.unref?.();
-      this.pending.set(requestId, { resolve, reject, timer });
-      this.o.emit({ type: 'patch.api.request', requestId, ...call } as WireEvent);
-    });
-  };
+  request: ServerApiRpc = (call) =>
+    this.pending.send(
+      (requestId) => ({ type: 'patch.api.request', requestId, ...call }) as WireEvent,
+      {
+        offline: () =>
+          new AccountsRpcError('link_offline', 'server api: host→server link is offline'),
+        timeout: (ms) => new AccountsRpcError('timeout', `server api: no answer within ${ms}ms`),
+      },
+    );
 }
