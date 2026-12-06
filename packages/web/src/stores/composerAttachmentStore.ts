@@ -53,6 +53,12 @@ export interface DraftAttachment {
 
 interface ComposerAttachmentState {
   byKey: Record<string, DraftAttachment[]>;
+  /** draftKey -> chips hidden while the send that took them is in flight. */
+  sending: Record<string, string[]>;
+  /** draftKey -> its files are being moved to the chat a first send just created. */
+  resolving: Record<string, boolean>;
+  setSending(draftKey: string, keys: string[], on: boolean): void;
+  setResolving(draftKey: string, on: boolean): void;
   /** Attach `files` to `draftKey`, uploading each immediately. */
   attach(draftKey: string, target: AttachmentTarget, files: File[]): void;
   /** Retry a failed upload — re-sends the same kept `File`. */
@@ -145,6 +151,23 @@ function doDelete(target: AttachmentTarget, id: string): Promise<unknown> {
 
 export const useComposerAttachmentStore = create<ComposerAttachmentState>((set, get) => ({
   byKey: {},
+  sending: {},
+  resolving: {},
+
+  setSending(draftKey, keys, on) {
+    set((s) => {
+      const cur = s.sending[draftKey] ?? [];
+      const next = on ? [...cur, ...keys] : cur.filter((k) => !keys.includes(k));
+      const sending = { ...s.sending };
+      if (next.length === 0) delete sending[draftKey];
+      else sending[draftKey] = next;
+      return { sending };
+    });
+  },
+
+  setResolving(draftKey, on) {
+    set((s) => ({ resolving: { ...s.resolving, [draftKey]: on } }));
+  },
 
   attach(draftKey, target, files) {
     if (files.length === 0) return;
@@ -318,7 +341,7 @@ export const useComposerAttachmentStore = create<ComposerAttachmentState>((set, 
     for (const list of Object.values(get().byKey)) {
       for (const a of list) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
     }
-    set({ byKey: {} });
+    set({ byKey: {}, sending: {}, resolving: {} });
     // Drop any in-flight upload tracking too — a promise left over from a
     // torn-down test (or, in production, a page navigated away before its
     // upload settled) must not resolve `waitForAttachmentUpload` for a

@@ -1,16 +1,8 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { DateTimeField } from './DateTimeField.js';
-import { LONG_PASTE_CHARS, pastedTextName } from '../lib/pastedText';
 import { editAroundDictation, insertDictation } from '../lib/dictationInsert.js';
-import type { JSX, Ref } from 'react';
-import {
-  forwardRef,
-  useEffect,
-  useImperativeHandle,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import type { JSX } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ContextRing } from './ContextRing.js';
 import { useCompactActions } from '../lib/composerActionsLayout.js';
 import { ChatModelControl } from './ChatModelControl.js';
@@ -21,8 +13,6 @@ import {
   Square,
   Paperclip,
   PenLine,
-  FileText,
-  Pencil,
   Clock,
   Zap,
   Plus,
@@ -33,10 +23,10 @@ import { CloseIcon } from './icons.js';
 import { joinThread, splitThread } from '../lib/composerQuotes.js';
 import { useDraftText } from './composer/useDraftText.js';
 import { useDictation } from './composer/useDictation.js';
+import { useComposerAttachments } from './composer/useComposerAttachments.js';
+import { AttachmentChips } from './composer/AttachmentChips.js';
+import { outgoingFiles, promotedFiles } from '../lib/outgoingAttachments.js';
 import { useMicMenu } from './composer/MicMenu.js';
-import { ImageAnnotator } from './ImageAnnotator.js';
-import { ImageLightbox } from './ImageLightbox.js';
-import { dragHasFiles, filesFromDataTransfer } from '../lib/dropFiles.js';
 import { focusIsClaimed } from '../lib/focusClaim.js';
 import { CallControls } from './composer/CallControls.js';
 import { PermissionControl } from './composer/PermissionControl.js';
@@ -44,31 +34,17 @@ import { SkillMenu } from './composer/SkillMenu.js';
 import { JobMenu, useJobMenu } from './composer/JobMenu.js';
 import { ChipMirror } from './composer/ChipMirror.js';
 import { useSkillMenu } from './composer/useSkillMenu.js';
-import type { AttachmentRef } from '@patch/wire';
-import {
-  backendIdForModel,
-  accountServesModel,
-  sendLabel,
-  stopOffered,
-  errorCopy,
-} from '@patch/wire';
+import { backendIdForModel, accountServesModel, sendLabel, stopOffered } from '@patch/wire';
 import { hostOutage } from '../lib/usage.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { providerConnectedForModel, usePreferencesStore } from '../stores/preferencesStore.js';
 import { CONNECT_PATH, providerNameForModel } from './ClaudeDisconnectedBanner.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
-import {
-  useComposerAttachmentStore,
-  waitForAttachmentUpload,
-  NO_ATTACHMENTS,
-  landedKey,
-  type AttachmentTarget,
-  type DraftAttachment,
-} from '../stores/composerAttachmentStore.js';
+import type { DraftAttachment } from '../stores/composerAttachmentStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { sendVoiceNote, cancelVoiceNote } from '../lib/voiceController.js';
-import { type VoiceRecording, type VoiceRecorderDeps } from '../lib/voiceRecorder.js';
+import type { VoiceRecording, VoiceRecorderDeps } from '../lib/voiceRecorder.js';
 import { startDictationPreview } from '../lib/dictationPreview.js';
 import { startDictationMode } from '../lib/dictationMode.js';
 import { LevelBar } from './LevelBar.js';
@@ -78,18 +54,12 @@ import { chipEndingAt } from '../lib/skillToken.js';
 import { isSubmitChord } from '../lib/submitChord.js';
 import { shortcutLabel, shortcutTitle } from '../lib/shortcuts.js';
 import { chordGlyphs } from '../lib/dictateChord.js';
-import { api } from '../api/rest.js';
 
 const ICON_SIZE = 18;
 
 /** Must match the CSS `max-height: 25vh` on `.composer-input`. */
 const MAX_INPUT_HEIGHT_FRACTION = 0.25;
 const maxInputHeight = (): number => Math.round(window.innerHeight * MAX_INPUT_HEIGHT_FRACTION);
-
-/** A separate `.catch` handler: stops an unhandled-rejection warning without hiding the rejection from whoever awaits `p`. */
-function silenceUnlessAwaited(p: Promise<unknown>): void {
-  p.catch(() => {});
-}
 
 type SubmitFn = (
   text: string,
@@ -144,38 +114,30 @@ export interface ComposerProps {
   editingTurn?: { text: string; n: number; onCancel(): void };
 }
 
-export interface ComposerHandle {
-  attachFiles(files: File[]): void;
-  isDropBlocked(): boolean;
-}
-
-export const Composer = forwardRef(function Composer(
-  {
-    chatId,
-    hostId: pickedHostId,
-    folder: pickedFolder,
-    onSend,
-    selectedModel,
-    resolveChatId,
-    onScheduleSend,
-    onAddToTodo,
-    newChatDraftId,
-    onStartCall,
-    onStartMeeting,
-    recorderFactory,
-    transcribeClip,
-    previewFactory,
-    dictationModeFactory,
-    autoFocus = false,
-    onStop,
-    checking = false,
-    checkingHookNames,
-    placeholder: placeholderText = 'Type a message',
-    edit,
-    editingTurn,
-  }: ComposerProps,
-  ref: Ref<ComposerHandle>,
-): JSX.Element {
+export function Composer({
+  chatId,
+  hostId: pickedHostId,
+  folder: pickedFolder,
+  onSend,
+  selectedModel,
+  resolveChatId,
+  onScheduleSend,
+  onAddToTodo,
+  newChatDraftId,
+  onStartCall,
+  onStartMeeting,
+  recorderFactory,
+  transcribeClip,
+  previewFactory,
+  dictationModeFactory,
+  autoFocus = false,
+  onStop,
+  checking = false,
+  checkingHookNames,
+  placeholder: placeholderText = 'Type a message',
+  edit,
+  editingTurn,
+}: ComposerProps): JSX.Element {
   const connection = usePresenceStore((s) => s.connection);
   const hostOnline = usePresenceStore((s) => s.hostOnline);
   const offline = connection !== 'connected';
@@ -191,7 +153,6 @@ export const Composer = forwardRef(function Composer(
   const claudeDisconnected =
     usePreferencesStore((s) => providerConnectedForModel(s.shared, accountModel)) === false;
   const voiceDisabled = offline || !hostOnline;
-  const linkOrCredentialBlocked = offline || claudeDisconnected;
   const isNewChat = chatId === 'new';
   const hostAccounts = usePresenceStore((s) =>
     hostId ? (s.hosts[hostId]?.accounts[backendIdForModel(accountModel)] ?? null) : null,
@@ -296,7 +257,6 @@ export const Composer = forwardRef(function Composer(
     if (el && pos >= el.value.length) el.scrollTop = el.scrollHeight;
     setCursorPos(pos);
   }, [value]);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // The dictation preview and chip mirror paint the text over a transparent
   // textarea, so they must scroll with it and wrap at the same width: once the
@@ -316,40 +276,16 @@ export const Composer = forwardRef(function Composer(
       });
   }
 
-  const pushError = useUiStore((s) => s.pushError);
   const dictateChord = useUiStore((s) => s.dictateChord);
-  const attachmentDraftKey = resolveChatId ? (newChatDraftId ?? chatId) : chatId;
-  const attachmentTarget: AttachmentTarget = resolveChatId
-    ? { kind: 'new-chat-draft', draftId: attachmentDraftKey }
-    : { kind: 'chat', chatId };
-  const attachments = useComposerAttachmentStore(
-    (s) => s.byKey[attachmentDraftKey] ?? NO_ATTACHMENTS,
-  );
-  const [sendingKeys, setSendingKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const sendingNow = new Set([...sendingKeys].map((k) => landedKey(attachmentDraftKey, k)));
-  const visibleAttachments = attachments.filter(
-    (a) => !sendingKeys.has(a.key) && !sendingNow.has(a.key),
-  );
-  const attachAction = useComposerAttachmentStore((s) => s.attach);
-  const removeAttachmentAction = useComposerAttachmentStore((s) => s.remove);
-  const retryAttachmentAction = useComposerAttachmentStore((s) => s.retry);
-  const replaceAttachmentFileAction = useComposerAttachmentStore((s) => s.replaceFile);
-  const detachAttachments = useComposerAttachmentStore((s) => s.detach);
-
-  function releaseSent(pending: DraftAttachment[]): void {
-    const removed = detachAttachments(
-      attachmentDraftKey,
-      pending.map((a) => a.key),
-    );
-    if (resolveChatId) return;
-    const ready = removed.filter((a) => a.status === 'uploaded').map((a) => a.key);
-    if (ready.length === 0) return;
-    api.detachAttachments(chatId, ready).catch((err: Error) => {
-      console.error('draft attachment release:', err.message);
-    });
-  }
-
-  const [resolving, setResolving] = useState(false);
+  const att = useComposerAttachments({
+    chatId,
+    newChatDraftId,
+    isNewChat: resolveChatId !== undefined,
+    selectedModel,
+    isEdit: !!edit,
+  });
+  const attachments = att.all;
+  const attachmentDraftKey = att.scope.key;
 
   // Menu picks write back into the draft and park the caret; `/` and `#` menus share it.
   function applyBody(text: string, cursor: number): void {
@@ -369,87 +305,6 @@ export const Composer = forwardRef(function Composer(
   const jobs = useJobMenu({ body, cursorPos, formRef, applyBody });
   const { chipTokens, knownChipNames } = skills;
 
-  function addFiles(files: FileList | File[]): void {
-    const list = Array.from(files);
-    if (list.length === 0) return;
-    if (edit) {
-      useUiStore
-        .getState()
-        .pushError(errorCopy.title('cantAttach'), { detail: 'Editing a message' });
-      return;
-    }
-    attachAction(attachmentDraftKey, attachmentTarget, list);
-  }
-
-  const [dragDepth, setDragDepth] = useState(0);
-  const dropDisabled = linkOrCredentialBlocked || resolving;
-  function attachFiles(files: File[]): void {
-    if (dropDisabled) return;
-    addFiles(files);
-  }
-  useImperativeHandle(ref, () => ({ attachFiles, isDropBlocked: () => dropDisabled }), [
-    dropDisabled,
-  ]);
-  function onDragEnter(e: React.DragEvent): void {
-    if (!dragHasFiles(e)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    setDragDepth((d) => d + 1);
-  }
-  function onDragOver(e: React.DragEvent): void {
-    if (!dragHasFiles(e)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    e.dataTransfer.dropEffect = dropDisabled ? 'none' : 'copy';
-  }
-  function onDragLeave(e: React.DragEvent): void {
-    if (!dragHasFiles(e)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    setDragDepth((d) => Math.max(0, d - 1));
-  }
-  function onDrop(e: React.DragEvent): void {
-    if (!dragHasFiles(e)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    setDragDepth(0);
-    const dt = e.dataTransfer;
-    void filesFromDataTransfer(dt).then((files) => attachFiles(files));
-  }
-
-  function removeAttachment(key: string): void {
-    removeAttachmentAction(attachmentDraftKey, attachmentTarget, key);
-  }
-
-  const [annotating, setAnnotating] = useState<DraftAttachment | null>(null);
-  const [sketching, setSketching] = useState(false);
-  const [previewing, setPreviewing] = useState<DraftAttachment | null>(null);
-
-  function replaceAttachmentFile(key: string, file: File): void {
-    replaceAttachmentFileAction(attachmentDraftKey, attachmentTarget, key, file);
-  }
-
-  function onPaste(e: React.ClipboardEvent<HTMLTextAreaElement>): void {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    const text = e.clipboardData.getData?.('text/plain') ?? '';
-    if (!edit && text.length >= LONG_PASTE_CHARS) {
-      e.preventDefault();
-      addFiles([new File([text], pastedTextName(text), { type: 'text/markdown' })]);
-      return;
-    }
-    const imgs: File[] = [];
-    for (const item of Array.from(items)) {
-      if (item.kind === 'file' && item.type.startsWith('image/')) {
-        const f = item.getAsFile();
-        if (f) imgs.push(f);
-      }
-    }
-    if (imgs.length > 0) {
-      e.preventDefault();
-      addFiles(imgs);
-    }
-  }
   const composerRestore = useVoiceStore((s) => s.composerRestore);
   useEffect(() => {
     if (composerRestore === null || composerRestore.chatId !== chatId) return;
@@ -580,13 +435,13 @@ export const Composer = forwardRef(function Composer(
       id: 'attach',
       label: 'File or image',
       icon: <Paperclip size={14} aria-hidden />,
-      run: () => fileInputRef.current?.click(),
+      run: att.pickFile,
     },
     {
       id: 'sketch',
       label: 'Sketch',
       icon: <PenLine size={14} aria-hidden />,
-      run: () => setSketching(true),
+      run: att.startSketch,
     },
   ];
   const [scheduling, setScheduling] = useState<{ at: string; error: string | null } | null>(null);
@@ -634,14 +489,12 @@ export const Composer = forwardRef(function Composer(
               const text = value.trim();
               const held = attachments;
               if (!text && held.length === 0) return;
-              const files = held.map((a) =>
-                toOutgoingFile(a, a.status === 'uploading' ? waitForOwnUpload(a) : undefined),
-              );
+              const files = outgoingFiles(attachmentDraftKey, held);
               void onAddToTodo(text, files).then((ok) => {
                 if (ok === false) return;
                 setValue('');
                 if (held.length === 0) return;
-                releaseSent(held);
+                att.release(held);
               });
             },
           },
@@ -675,51 +528,13 @@ export const Composer = forwardRef(function Composer(
     submitText(value, false, interrupt);
   }
 
-  function toOutgoingFile(a: DraftAttachment, refPromise?: Promise<AttachmentRef>): OutgoingFile {
-    return {
-      ...(a.file ? { file: a.file } : {}),
-      name: a.name,
-      kind: a.kind,
-      ...(a.previewUrl ? { previewUrl: a.previewUrl } : a.url ? { previewUrl: a.url } : {}),
-      ...(a.status === 'uploaded'
-        ? {
-            ref: {
-              id: a.key,
-              name: a.name,
-              mimeType: a.mimeType ?? (a.kind === 'image' ? 'image/*' : 'application/octet-stream'),
-              kind: a.kind,
-            },
-          }
-        : refPromise
-          ? { refPromise }
-          : {}),
-    };
-  }
-
-  function waitForOwnUpload(a: DraftAttachment): Promise<AttachmentRef> {
-    const p = waitForAttachmentUpload(attachmentDraftKey, a.key).then((settled) => {
-      if (settled?.status === 'uploaded') {
-        return {
-          id: settled.key,
-          name: settled.name,
-          mimeType:
-            settled.mimeType ?? (settled.kind === 'image' ? 'image/*' : 'application/octet-stream'),
-          kind: settled.kind,
-        };
-      }
-      throw new Error(`attachment upload failed: ${a.name}`);
-    });
-    silenceUnlessAwaited(p);
-    return p;
-  }
-
   function submitText(
     text: string,
     afterTurn = false,
     interrupt = false,
     dictated = false,
   ): boolean {
-    if (resolving) return false;
+    if (att.resolving) return false;
     if (edit) {
       const edited = text.trim();
       if (!edited && !edit.allowEmpty) return false;
@@ -735,49 +550,20 @@ export const Composer = forwardRef(function Composer(
     const pending = attachments;
     if (pending.length > 0 && resolveChatId) {
       setValue(text);
-      setResolving(true);
+      att.setResolving(true);
       void (async () => {
         let target: string | null;
         try {
           target = await resolveChatId();
         } finally {
-          setResolving(false);
+          att.setResolving(false);
         }
         if (!target) {
           sendInFlightRef.current = false;
           return;
         }
         const realChatId = target;
-        let promotedById = new Map<string, AttachmentRef>();
-        try {
-          const { refs } = await api.promoteNewChatDraftAttachments(attachmentDraftKey, realChatId);
-          promotedById = new Map(refs.map((r) => [r.id, r]));
-        } catch (err) {
-          pushError(errorCopy.failed('upload'), { detail: (err as Error).message });
-        }
-        const files = pending.map((a) => {
-          const promoted = promotedById.get(a.key);
-          if (promoted) return { ...toOutgoingFile(a), ref: promoted };
-          if (a.status === 'uploading') {
-            const refPromise = waitForAttachmentUpload(attachmentDraftKey, a.key).then(
-              async (settled) => {
-                if (settled?.status !== 'uploaded') {
-                  throw new Error(`attachment upload failed: ${a.name}`);
-                }
-                const { refs } = await api.promoteNewChatDraftAttachments(
-                  attachmentDraftKey,
-                  realChatId,
-                );
-                const match = refs.find((r) => r.id === settled.key);
-                if (!match) throw new Error(`attachment upload failed: ${a.name}`);
-                return match;
-              },
-            );
-            silenceUnlessAwaited(refPromise);
-            return toOutgoingFile(a, refPromise);
-          }
-          return toOutgoingFile(a);
-        });
+        const files = await promotedFiles(attachmentDraftKey, realChatId, pending);
         setValue('');
         finishSend(trimmed, files, pending, realChatId, afterTurn, interrupt, dictated);
       })();
@@ -787,9 +573,7 @@ export const Composer = forwardRef(function Composer(
     setValue('');
     finishSend(
       trimmed,
-      pending.map((a) =>
-        toOutgoingFile(a, a.status === 'uploading' ? waitForOwnUpload(a) : undefined),
-      ),
+      outgoingFiles(attachmentDraftKey, pending),
       pending,
       pending.length > 0 ? chatId : undefined,
       afterTurn,
@@ -824,13 +608,12 @@ export const Composer = forwardRef(function Composer(
     if (!running && onStop) setPendingSend(true);
     const sentKeys = pending.map((a) => a.key);
     const unhide = (): void => {
-      if (sentKeys.length === 0) return;
-      setSendingKeys((cur) => new Set([...cur].filter((k) => !sentKeys.includes(k))));
+      if (sentKeys.length > 0) att.hide(sentKeys, false);
     };
-    if (sentKeys.length > 0) setSendingKeys((cur) => new Set([...cur, ...sentKeys]));
+    if (sentKeys.length > 0) att.hide(sentKeys, true);
     const onAccepted = (): void => {
       if (pending.length === 0) return;
-      releaseSent(pending);
+      att.release(pending);
       unhide();
     };
     const restore = (): void => {
@@ -869,17 +652,14 @@ export const Composer = forwardRef(function Composer(
   return (
     <form
       ref={formRef}
-      className={`composer${dragDepth > 0 ? ' composer-drag-active' : ''}${edit ? ' composer-editing' : ''}${editingTurn ? ' composer-editing-turn' : ''}`}
+      className={`composer${att.dragActive ? ' composer-drag-active' : ''}${edit ? ' composer-editing' : ''}${editingTurn ? ' composer-editing-turn' : ''}`}
       data-testid={edit ? 'msg-editor' : 'composer'}
       data-chat-id={chatId}
       onSubmit={(e) => {
         e.preventDefault();
         handleSubmit();
       }}
-      onDragEnter={onDragEnter}
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
+      {...att.drop}
     >
       {editingTurn ? (
         <div className="composer-edit-banner" data-testid="composer-edit-banner">
@@ -900,9 +680,9 @@ export const Composer = forwardRef(function Composer(
           <Link to={CONNECT_PATH}>Sign in</Link>
         </div>
       ) : null}
-      {dragDepth > 0 ? (
+      {att.dragActive ? (
         <div className="composer-drop-hint" data-testid="composer-drop-hint" aria-hidden>
-          {dropDisabled ? 'Can’t attach right now' : 'Drop to attach'}
+          {att.blocked ? 'Can’t attach right now' : 'Drop to attach'}
         </div>
       ) : null}
       {skills.menu ? (
@@ -913,114 +693,7 @@ export const Composer = forwardRef(function Composer(
         />
       ) : null}
       {jobs.menu ? <JobMenu menu={jobs.menu} /> : null}
-      {visibleAttachments.length > 0 ? (
-        <div className="composer-attachments" data-testid="composer-attachments">
-          {visibleAttachments.map((a) => (
-            <div
-              key={a.key}
-              className={`composer-attachment${resolving || a.status === 'uploading' ? ' uploading' : ''}${a.status === 'failed' ? ' failed' : ''}`}
-              data-testid="composer-attachment"
-            >
-              {a.kind === 'image' && (a.previewUrl ?? a.url) ? (
-                <button
-                  type="button"
-                  className="att-preview"
-                  data-testid="composer-attachment-preview"
-                  aria-label={`preview ${a.name}`}
-                  title="Preview image"
-                  onClick={() => setPreviewing(a)}
-                >
-                  <img src={a.previewUrl ?? a.url} alt={a.name} />
-                </button>
-              ) : (
-                <FileText size={18} aria-hidden />
-              )}
-              <span className="att-name">{a.name}</span>
-              {a.status === 'failed' ? (
-                <>
-                  <span className="att-status" data-testid="composer-attachment-not-uploaded">
-                    Not uploaded
-                  </span>
-                  <button
-                    type="button"
-                    className="att-retry"
-                    data-testid="composer-attachment-retry"
-                    aria-label={`retry ${a.name}`}
-                    title="Retry"
-                    onClick={() =>
-                      retryAttachmentAction(attachmentDraftKey, attachmentTarget, a.key)
-                    }
-                  >
-                    Retry
-                  </button>
-                </>
-              ) : null}
-              {a.kind === 'image' && a.file ? (
-                <button
-                  type="button"
-                  className="att-markup"
-                  data-testid="composer-attachment-markup"
-                  aria-label={`markup ${a.name}`}
-                  title="Markup image"
-                  onClick={() => setAnnotating(a)}
-                  disabled={resolving}
-                >
-                  <Pencil size={14} aria-hidden />
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="att-remove"
-                data-testid="composer-attachment-remove"
-                aria-label={`remove ${a.name}`}
-                title="Remove attachment"
-                onClick={() => removeAttachment(a.key)}
-                disabled={resolving}
-              >
-                <CloseIcon size={16} />
-              </button>
-            </div>
-          ))}
-        </div>
-      ) : null}
-      {previewing && (previewing.previewUrl ?? previewing.url) ? (
-        <ImageLightbox
-          url={(previewing.previewUrl ?? previewing.url)!}
-          alt={previewing.name}
-          downloadName={previewing.name}
-          onClose={() => setPreviewing(null)}
-        />
-      ) : null}
-      {annotating?.file ? (
-        <ImageAnnotator
-          file={annotating.file}
-          onCancel={() => setAnnotating(null)}
-          onDone={(file) => {
-            replaceAttachmentFile(annotating.key, file);
-            setAnnotating(null);
-          }}
-        />
-      ) : null}
-      {sketching ? (
-        <ImageAnnotator
-          onCancel={() => setSketching(false)}
-          onDone={(file) => {
-            addFiles([file]);
-            setSketching(false);
-          }}
-        />
-      ) : null}
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        data-testid="composer-file-input"
-        style={{ display: 'none' }}
-        onChange={(e) => {
-          if (e.target.files) addFiles(e.target.files);
-          e.target.value = '';
-        }}
-      />
+      <AttachmentChips att={att} />
       {micState === 'recording' || dictation.modeOn ? <LevelBar level={dictation.level} /> : null}
       {dictation.modeOn ? (
         <div
@@ -1130,7 +803,7 @@ export const Composer = forwardRef(function Composer(
               onClick={(e) => syncCursor(e.currentTarget)}
               onKeyUp={(e) => syncCursor(e.currentTarget)}
               onSelect={(e) => syncCursor(e.currentTarget)}
-              onPaste={onPaste}
+              onPaste={att.onPaste}
               onScroll={(e) => syncMirrors(e.currentTarget)}
               onFocus={draftText.onFocus}
               onBlur={draftText.onBlur}
@@ -1285,7 +958,7 @@ export const Composer = forwardRef(function Composer(
                     e.currentTarget.closest('.composer-input-wrap') ?? e.currentTarget,
                   )
                 }
-                disabled={linkOrCredentialBlocked || resolving}
+                disabled={att.blocked}
               >
                 <Plus size={ICON_SIZE} aria-hidden />
               </button>
@@ -1386,7 +1059,7 @@ export const Composer = forwardRef(function Composer(
                           ? shortcutTitle('Queue', '↵')
                           : shortcutTitle('Send', '↵')
                 }
-                disabled={sendBlocked || resolving || !hasContent}
+                disabled={sendBlocked || att.resolving || !hasContent}
                 onContextMenu={sendMenu.openAt}
               >
                 <Send size={ICON_SIZE} aria-hidden />
@@ -1437,4 +1110,4 @@ export const Composer = forwardRef(function Composer(
       ) : null}
     </form>
   );
-});
+}

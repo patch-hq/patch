@@ -3,7 +3,7 @@
 // the attachment key must come from the draft, not the placeholder chatId.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { screen, fireEvent, cleanup } from '@testing-library/react';
+import { act, screen, fireEvent, cleanup } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
 import { Composer } from '../components/Composer.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -53,6 +53,17 @@ describe('Composer — attachments are per new-chat draft', () => {
     first.unmount();
     mountDraft('d-b').unmount();
     mountDraft('d-a');
+    expect(screen.getAllByTestId('composer-attachment')).toHaveLength(1);
+  });
+
+  it('hides the chips a send has taken while it is in flight, and shows them again if it fails', () => {
+    mountDraft('d-s');
+    attach('s.txt');
+    const store = useComposerAttachmentStore.getState();
+    const key = store.byKey['d-s']![0]!.key;
+    act(() => store.setSending('d-s', [key], true));
+    expect(screen.queryAllByTestId('composer-attachment')).toHaveLength(0);
+    act(() => store.setSending('d-s', [key], false));
     expect(screen.getAllByTestId('composer-attachment')).toHaveLength(1);
   });
 });

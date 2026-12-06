@@ -3,7 +3,7 @@
 // Renders header + event stream + composer. Real diff viewer + file browser
 // land in group 19 (the Monaco editor right-rail).
 import type { JSX } from 'react';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useMarkChatNotificationsRead } from '../stores/notificationsStore.js';
 import { useParams } from 'react-router-dom';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
@@ -27,7 +27,7 @@ import { ManagerBar } from '../components/ManagerBar.js';
 import { WakeBar } from '../components/WakeBar.js';
 import { JobTickBar } from '../components/JobTickBar.js';
 import { api } from '../api/rest.js';
-import { Composer, type ComposerHandle } from '../components/Composer.js';
+import { Composer } from '../components/Composer.js';
 import { HookBlockCard } from '../components/HookBlockCard.js';
 import { useWholeChatDrop } from '../lib/wholeChatDrop.js';
 import { ClaudeDisconnectedBanner } from '../components/ClaudeDisconnectedBanner.js';
@@ -144,12 +144,10 @@ function ChatScreen({
   const scroll = useTranscriptScroll({ chatId, timeline, inPane, initialSeq, onSeqConsumed });
   const { streamRef, contentRef, windowStart, expandTo } = scroll;
 
-  // Dropping a file anywhere over the chat panel attaches it; `composerRef` reaches the composer's attachments.
-  const composerRef = useRef<ComposerHandle>(null);
   const meeting = useMeetingStore((s) => s.byChat[chatId]);
   const meetingFolded = useMeetingStore((s) => s.folded[chatId] === true);
   const meetingShown = isMeetingShown(meeting, meetingFolded);
-  const chatDrop = useWholeChatDrop(composerRef);
+  const chatDrop = useWholeChatDrop({ chatId, noComposer: composerBlocked });
   const groupDrawsHeader = useGroupDrawsHeaderFor(chatId);
   const actions = useChatActions(chatId, ws, timeline);
   const turns = useTurnActions(chatId, ws, timeline, row?.model, editedToBranchRef);
@@ -368,7 +366,6 @@ function ChatScreen({
             <AgentRunningBar chatId={chatId} />
             <Composer
               key={chatId}
-              ref={composerRef}
               chatId={chatId}
               onScheduleSend={async (message, at) => {
                 await api.setLoop(chatId, { message, at });

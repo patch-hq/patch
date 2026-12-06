@@ -56,7 +56,7 @@ import { startMeeting } from '../lib/meetingControl.js';
 import { sendMessage, type OutgoingFile } from '../lib/sendQueue.js';
 import { usePopupPlacement } from '../lib/popupPlacement.js';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
-import { Composer, type ComposerHandle } from '../components/Composer.js';
+import { Composer } from '../components/Composer.js';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
 import { useWholeChatDrop } from '../lib/wholeChatDrop.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
@@ -294,7 +294,6 @@ export function NewChatRoute({ ws }: { ws: PatchWs | null }): JSX.Element {
 
 function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }): JSX.Element {
   // Whole-screen drop zone (spec/14 § Composer): reaches the composer by ref.
-  const composerRef = useRef<ComposerHandle>(null);
   const experimental = useExperimentalFeatures();
   const navigate = useNavigate();
   // E6: the sidebar's Recent folders rows start a new chat in a specific folder
@@ -1135,7 +1134,14 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
       (err: unknown) => pushError(errorCopy.title('localHostFailed'), { detail: String(err) }),
     );
   }
-  const chatDrop = useWholeChatDrop(composerRef, dropFolder);
+  const chatDrop = useWholeChatDrop(
+    {
+      chatId: 'new',
+      newChatDraftId: draftId,
+      ...(effectiveModel ? { selectedModel: effectiveModel } : {}),
+    },
+    dropFolder,
+  );
 
   // Choosing the host. Its folders are not the last host's, so the folder
   // becomes the first one in this host's list, and the browser goes back to
@@ -1867,7 +1873,6 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
           // Keyed by draftId so switching drafts remounts the composer and
           // re-seeds its text from the newly-active draft.
           key={draftId}
-          ref={composerRef}
           chatId="new"
           selectedModel={effectiveModel ?? undefined}
           hostId={pickerHostId}
