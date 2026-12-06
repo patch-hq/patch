@@ -822,7 +822,8 @@ function TabBar({ pane, focused }: { pane: LeafPane; focused: boolean }): JSX.El
   const menu = useContextMenu();
   const newMenu = useContextMenu();
   const [menuTab, setMenuTab] = useState<Tab | null>(null);
-  const newItems = useNewTabItems(group, newMenu.anchor !== null);
+  // This bar's own pane, so a tab opened from its + lands here, not in the focused pane.
+  const newItems = useNewTabItems(group, newMenu.anchor !== null, pane.id);
 
   return (
     <div
@@ -1083,9 +1084,14 @@ function PaneTab({ tab, active, dragOver, ...on }: PaneTabProps): JSX.Element {
  *  artifacts and Pads — then the other chats (choosing one switches this group
  *  to it), then the app's pages. Every item but a chat opens an ordinary tab;
  *  the menu's search box filters across all three. */
-export function useNewTabItems(group: Group | null, open: boolean): ContextMenuItem[] {
+export function useNewTabItems(
+  group: Group | null,
+  open: boolean,
+  /** The pane the new tab opens in; the group's active pane when the menu is not a pane's own. */
+  inPane?: string,
+): ContextMenuItem[] {
   const chatId = group?.chatId ?? null;
-  const paneId = group?.activePaneId ?? '';
+  const paneId = inPane ?? group?.activePaneId ?? '';
   const chats = useChatStore((s) => s.chats);
   const timeline = useChatStore((s) => (chatId ? s.timelines[chatId] : undefined));
   const pads = usePadsStore((s) => s.pads);
