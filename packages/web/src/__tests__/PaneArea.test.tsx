@@ -32,6 +32,12 @@ vi.mock('../api/rest.js', () => ({
   },
 }));
 
+/** A lone chat pane has no tab row and so no +: new tabs come from the header's ⋯ menu. */
+function openNewTabMenu(): void {
+  fireEvent.click(screen.getByTestId('action-more'));
+  fireEvent.click(screen.getByTestId('action-new-tab'));
+}
+
 function seedChats(ids: string[]): void {
   useChatStore.getState().hydrate(
     ids.map((chatId) => ({
@@ -481,12 +487,12 @@ describe('PaneArea — groups (spec/14 § Groups)', () => {
     expect(screen.getByTestId('group-tool-terminal')).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('the + at the end of the tab row opens a menu whose items open ordinary tabs', () => {
+  it('the header’s New tab… opens a menu whose items open ordinary tabs', () => {
     seedChats(['a']);
     useLayoutStore.getState().showChat('a');
     renderPanes();
-    const bar = screen.getByRole('tablist', { name: 'Tabs' });
-    fireEvent.click(bar.querySelector('.pane-tab-new')!);
+    expect(screen.queryByRole('tablist', { name: 'Tabs' })).not.toBeInTheDocument();
+    openNewTabMenu();
     fireEvent.click(screen.getByRole('menuitem', { name: /Browser/ }));
     expect(screen.getByTestId('group-tool-browser')).toHaveAttribute('aria-pressed', 'true');
   });
@@ -524,13 +530,13 @@ describe('PaneArea — groups (spec/14 § Groups)', () => {
   });
 });
 
-// spec/14 § Panes and tabs, § Groups — the + menu, and the drop targets drawn
+// spec/14 § Panes and tabs, § Groups — the new-tab menu, and the drop targets drawn
 // while a tab or a chat row is dragged. jsdom has no native drag, so the drag
 // is simulated by putting the drag state in place and firing drag events that
 // carry a `dataTransfer`.
-describe('PaneArea — the + menu', () => {
+describe('PaneArea — the new-tab menu', () => {
   function plusMenu(): HTMLElement {
-    fireEvent.click(document.querySelector('.pane-tab-new')!);
+    openNewTabMenu();
     return screen.getByRole('menu');
   }
   const labels = (menu: HTMLElement): (string | null)[] =>

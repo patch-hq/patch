@@ -822,7 +822,7 @@ function TabBar({ pane, focused }: { pane: LeafPane; focused: boolean }): JSX.El
   const menu = useContextMenu();
   const newMenu = useContextMenu();
   const [menuTab, setMenuTab] = useState<Tab | null>(null);
-  const newItems = useNewTabItems(group, pane.id, newMenu.anchor !== null);
+  const newItems = useNewTabItems(group, newMenu.anchor !== null);
 
   return (
     <div
@@ -1083,15 +1083,16 @@ function PaneTab({ tab, active, dragOver, ...on }: PaneTabProps): JSX.Element {
  *  artifacts and Pads — then the other chats (choosing one switches this group
  *  to it), then the app's pages. Every item but a chat opens an ordinary tab;
  *  the menu's search box filters across all three. */
-function useNewTabItems(group: Group, paneId: string, open: boolean): ContextMenuItem[] {
-  const chatId = group.chatId;
+export function useNewTabItems(group: Group | null, open: boolean): ContextMenuItem[] {
+  const chatId = group?.chatId ?? null;
+  const paneId = group?.activePaneId ?? '';
   const chats = useChatStore((s) => s.chats);
   const timeline = useChatStore((s) => (chatId ? s.timelines[chatId] : undefined));
   const pads = usePadsStore((s) => s.pads);
   const experimental = useExperimentalFeatures();
   const inboxOn = useExperimentalInbox();
   return useMemo(() => {
-    if (!open) return [];
+    if (!open || !group) return [];
     const openTab = (d: TabDescriptor) => (): void => {
       useLayoutStore.getState().setActivePane(paneId);
       useLayoutStore.getState().openTab(d, { placement: 'tab', paneId });
@@ -1173,7 +1174,7 @@ function useNewTabItems(group: Group, paneId: string, open: boolean): ContextMen
       tab('new-settings', 'Settings', { kind: 'page', page: 'settings' }, 'Pages'),
     );
     return out;
-  }, [open, chatId, chats, timeline, pads, group.id, paneId, experimental, inboxOn]);
+  }, [open, chatId, chats, timeline, pads, group, paneId, experimental, inboxOn]);
 }
 
 /** A chat's status badge for a menu row. */

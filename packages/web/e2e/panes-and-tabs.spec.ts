@@ -15,13 +15,15 @@ function paneTabs(page: Page): Locator {
   return page.locator('.pane-tab');
 }
 
-/** A new tab in the first pane, from its + menu (a chat opens as a group, so
+/** A new tab in the first pane, from the header's New tab… menu (a chat opens as a group, so
  *  tabs beside it come from here, not the sidebar). */
 async function addTab(page: Page, item: 'settings' | 'jobs' | 'pads'): Promise<void> {
   const before = await paneTabs(page).count();
-  await page.locator('.pane-tab-new').first().click();
+  await page.getByTestId('action-more').first().click();
+  await page.getByTestId('action-new-tab').first().click();
   await page.locator(`[data-testid$="-new-${item}"]`).click();
-  await expect(paneTabs(page)).toHaveCount(before + 1);
+  // A lone chat tab draws no row; the first added tab brings it back with both.
+  await expect(paneTabs(page)).toHaveCount(before === 0 ? 2 : before + 1);
 }
 
 /**

@@ -44,6 +44,10 @@ test.describe('phone', () => {
 
     await page.getByTestId('action-hamburger').click();
     await expect(page.getByTestId('hamburger-open-window')).toBeVisible();
+    await page.getByTestId('hamburger-new-tab').click();
+    await page.getByRole('menuitem', { name: 'Browser', exact: true }).click();
+    await expect(page.locator('.pane-tab')).toHaveCount(2);
+    await page.getByTestId('action-hamburger').click();
     await page.getByTestId('hamburger-zen').click();
     await expect(page.getByTestId('action-zen')).toBeVisible();
     await page.getByTestId('action-zen').click();
