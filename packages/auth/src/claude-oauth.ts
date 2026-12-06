@@ -179,16 +179,42 @@ function readKeychainDefault(): string | undefined {
 }
 
 /**
- * Default macOS Keychain writer — replaces the generic-password secret in place
- * (the `-U` upsert flag). Used to persist a refreshed credential back to the
- * same store Claude Code reads, so the SDK and patch never diverge.
+ * Extract the account (`"acct"<blob>="..."`) from `security find-generic-password`
+ * attribute output. Claude Code stores its item under the OS username, so the
+ * account must be read from the existing item, never assumed.
+ */
+export function parseKeychainAccount(attrs: string): string | undefined {
+  const m = /"acct"<blob>="((?:[^"\\]|\\.)*)"/.exec(attrs);
+  return m && m[1] ? m[1].replace(/\\(.)/g, '$1') : undefined;
+}
+
+/**
+ * Default macOS Keychain writer — updates the EXISTING `Claude Code-credentials`
+ * item in place. `-U` upserts on service AND account, so the account is resolved
+ * from the existing item; if none exists we throw rather than create a second
+ * item Claude Code would never read. The secret goes to `security -i` on stdin
+ * as hex (`-X`) so it never appears in argv (`ps`) and needs no quoting.
  */
 function writeKeychainDefault(secret: string): void {
-  execFileSync(
-    'security',
-    ['add-generic-password', '-U', '-s', KEYCHAIN_SERVICE, '-a', KEYCHAIN_SERVICE, '-w', secret],
-    { stdio: ['ignore', 'ignore', 'ignore'] },
-  );
+  let attrs: string;
+  try {
+    attrs = execFileSync('security', ['find-generic-password', '-s', KEYCHAIN_SERVICE], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch {
+    throw new Error(
+      `Keychain item "${KEYCHAIN_SERVICE}" not found; refusing to create a second item. Run \`claude login\`.`,
+    );
+  }
+  const account = parseKeychainAccount(attrs);
+  if (!account) throw new Error(`Keychain item "${KEYCHAIN_SERVICE}" has no account attribute`);
+  const q = (v: string): string => `"${v.replace(/[\\"]/g, '\\$&')}"`;
+  const hex = Buffer.from(secret, 'utf8').toString('hex');
+  execFileSync('security', ['-i'], {
+    input: `add-generic-password -U -s ${q(KEYCHAIN_SERVICE)} -a ${q(account)} -X ${q(hex)}\n`,
+    stdio: ['pipe', 'ignore', 'ignore'],
+  });
 }
 
 interface ParsedOAuthBlob {
