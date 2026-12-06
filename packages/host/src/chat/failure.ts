@@ -8,7 +8,11 @@ import type {
 import { isAccountExhausted, parseLimitResetsAt } from '../accountFailover.js';
 import { classifyFailure, isSessionAbort } from '../errorClass.js';
 import { describeTurnFailure } from '../failureCopy.js';
-import { harnessTraitsForModel, type HarnessTraits } from '../harnesses.js';
+import {
+  harnessTraitsForModel,
+  type CredentialRejection,
+  type HarnessTraits,
+} from '../harnesses.js';
 import { limitFailureMessage, statedLimitOf } from '../limitFailure.js';
 import type { OwedTurns } from '../owedTurn.js';
 import { PermissionModeDowngradedError, TurnFailedError, type LimitFacts } from '../sdkBackend.js';
@@ -144,6 +148,7 @@ export function decideFailure(err: unknown, f: FailureFacts): FailurePlan {
 }
 
 export interface FailureHost extends ChatHostCore {
+  readonly hostId: string;
   readonly owed: OwedTurns;
   readonly accounts: AccountRoute;
   readonly parks: ParkRegistry;
@@ -156,8 +161,6 @@ export interface FailureHost extends ChatHostCore {
   /** The host slept since `since`, or the failure says it did. */
   sleptThrough(errMsg: string, since: number): boolean;
   reportHistoryFailure(chatId: string, failure: Error, causeSeq: number | undefined): void;
-  credentialRejected(chatId: string, errMsg: string): boolean;
-  emitCredentialRejected(chatId: string, errMsg: string, causeSeq: number | undefined): void;
   /** The provider could not resume the chat's session: forget it. */
   retireLostSession(chatId: string): void;
   /** The re-run never started: nothing is pending, so a snooze may end. */
@@ -174,6 +177,36 @@ export interface FailureOutcome {
 /** Turns a turn's failure into what the chat shows, what it owes, and what retries it. */
 export class FailureHandler {
   constructor(private readonly host: FailureHost) {}
+
+  /** The provider's own way of refusing the credential, when `message` is it. */
+  credentialRejection(chatId: string, message: string): CredentialRejection | undefined {
+    const traits = harnessTraitsForModel(this.host.chatState.get(chatId)?.model);
+    return traits.credentialRejection?.matches(message) ? traits.credentialRejection : undefined;
+  }
+
+  /** Told to Settings and said in the chat; never answered with an API-key fallback. */
+  reportCredentialRejection(chatId: string, rawMessage: string, causeSeq?: number): void {
+    const { host } = this;
+    const traits = harnessTraitsForModel(host.chatState.get(chatId)?.model);
+    const rejection = traits.credentialRejection!;
+    host.events.emit({
+      type: 'host.unauthenticated',
+      hostId: host.hostId,
+      backendId: traits.backendId,
+      reason: rejection.reason(rawMessage),
+    });
+    host.events.emit({
+      type: 'chat.error',
+      chatId,
+      error: { code: rejection.code, message: rejection.message(host.hostId) },
+      seq: host.events.nextSeq(chatId),
+      ...(causeSeq !== undefined ? { causeSeq } : {}),
+    });
+    host.logger.error(
+      { chatId, rawMessage, backendId: traits.backendId },
+      "the provider rejected this host's credential; treating as unauthenticated (NO API-key fallback)",
+    );
+  }
 
   handle(chatId: string, err: unknown, turn: TurnRun): FailureOutcome {
     const { host } = this;
@@ -206,7 +239,7 @@ export class FailureHandler {
           }
         : {}),
       knownResets: [scopes?.session, scopes?.week, host.accountLimitInfo?.(failed)?.resetsAt],
-      credentialRejected: host.credentialRejected(chatId, errMsg),
+      credentialRejected: this.credentialRejection(chatId, errMsg) !== undefined,
     });
     if (plan.tried) host.accounts.setTried(chatId, plan.tried);
     return this.apply(chatId, err, errMsg, limit, plan.action, turn);
@@ -264,7 +297,7 @@ export class FailureHandler {
       case 'limitPark':
         return this.parkOnLimit(chatId, errMsg, limit, action, turn);
       case 'credentialRejected':
-        host.emitCredentialRejected(chatId, errMsg, turn.userMessageSeq);
+        this.reportCredentialRejection(chatId, errMsg, turn.userMessageSeq);
         idle();
         return { turnError: { code: 'sdk_error', message: errMsg } };
       case 'modeDowngraded':

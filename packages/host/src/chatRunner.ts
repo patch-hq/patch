@@ -113,8 +113,7 @@ import {
 import { makePreviewSnippet } from './chat/prompt.js';
 import { Admission } from './chat/admission.js';
 import { Preflight } from './chat/preflight.js';
-import { TurnStart } from './chat/turnStart.js';
-import { CredentialRejections } from './chat/credentialRejection.js';
+import type { ChatModules } from './chat/hostModules.js';
 import { EnvelopeHandler } from './chat/envelopes.js';
 import { Startup } from './chat/startup.js';
 import { ToolRuns } from './chat/toolRuns.js';
@@ -491,9 +490,9 @@ export class Daemon {
       hostOutOfCredit: (chatId) => this.opts.hostOutOfCredit?.(chatId),
       resumeAdmitTimeoutMs: options.resumeAdmitTimeoutMs ?? 30_000,
     });
-    this.credentials = new CredentialRejections({ ...core, hostId: options.hostId });
     this.failures = new FailureHandler({
       ...core,
+      hostId: options.hostId,
       owed: this.owed,
       accounts: this.accounts,
       parks: this.parks,
@@ -508,9 +507,6 @@ export class Daemon {
       },
       reportHistoryFailure: (chatId, failure, causeSeq) =>
         this.reportHistoryFailure(chatId, failure as HistoryWriteError, causeSeq),
-      credentialRejected: (chatId, errMsg) => this.credentials.match(chatId, errMsg) !== undefined,
-      emitCredentialRejected: (chatId, errMsg, causeSeq) =>
-        this.credentials.emit(chatId, errMsg, causeSeq),
       retireLostSession: (chatId) => {
         // A hydrated chat is pinned to RESUME-only (F1 guard); with no session id that would reject every
         // future turn, so the recovery turn must be treated as a legitimate first turn (spec/04 line 46).
@@ -819,78 +815,66 @@ export class Daemon {
       refusals: this.refusals,
       readHistory: (req) => this.readHistory(req),
     });
-    this.admission = new Admission({
-      ...core,
-      hostId: options.hostId,
+    const modules: ChatModules = {
+      accounts: this.accounts,
+      attachments: this.attachments,
+      branches: this.branches,
       chatLog: this.chatLog,
+      delegates: this.delegates,
+      failures: this.failures,
+      files: this.files,
+      goalJudge: this.goalJudge,
+      goals: this.goals,
+      hostFacts: this.hostFacts,
+      lifecycle: this.lifecycle,
       owed: this.owed,
       parks: this.parks,
-      delegates: this.delegates,
-      lifecycle: this.lifecycle,
-      hostFacts: this.hostFacts,
+      permissionMode: this.permissionMode,
+      permissions: this.permissions,
+      refusals: this.refusals,
+      repeatFailures: this.repeatFailures,
+      snooze: this.snooze,
+      specialThread: this.specialThread,
+      todos: this.todos,
       turnControl: this.turnControl,
+      turnOrigins: this.turnOrigins,
+    };
+    this.admission = new Admission({
+      ...core,
+      ...modules,
+      hostId: options.hostId,
       pumping: this.pumping,
       runningTurn: this.runningTurn,
       awaitingRecovery: (chatId) => this.startup.awaitingRecovery.has(chatId),
-      emit: (event) => options.emit(event),
+      emit: options.emit,
       sendInput,
     });
     this.preflight = new Preflight({
       ...core,
+      ...modules,
       hostId: options.hostId,
       durableTurns: options.durableTurns,
       sdkBackendKind: options.sdkBackendKind,
       sleepWatch: options.sleepWatch,
       openChatsRoster: options.openChatsRoster,
-      hydratedFromDisk: this.startup.hydratedFromDisk,
-      sessionProbe: this.sessionProbe,
+      onDrawnTurnStarted: options.onDrawnTurnStarted,
       resolveOAuth: this.resolveOAuth,
-      owed: this.owed,
-      turnControl: this.turnControl,
-      delegates: this.delegates,
-      refusals: this.refusals,
-      specialThread: this.specialThread,
-      accounts: this.accounts,
-      branches: this.branches,
-      admission: this.admission,
+      hydratedFromDisk: this.startup.hydratedFromDisk,
+      forkWaiting: this.admission.forkWaiting,
+      runningTurn: this.runningTurn,
+      sessionProbe: this.sessionProbe,
       chatDirFor: (chatId) => this.chatDirFor(chatId),
       holdUntilFullyAwake: (chatId, watch, signal) =>
         this.holdUntilFullyAwake(chatId, watch, signal),
       sayAccountSwitch: (chatId, model, from, to) => this.sayAccountSwitch(chatId, model, from, to),
       maybeGenerateTitle: (chatId, prompt) => this.maybeGenerateTitle(chatId, prompt),
-    });
-    this.turnStart = new TurnStart({
-      ...core,
-      durableTurns: options.durableTurns,
-      chatLog: this.chatLog,
-      runningTurn: this.runningTurn,
-      parks: this.parks,
-      turnOrigins: this.turnOrigins,
-      owed: this.owed,
-      goals: this.goals,
-      snooze: this.snooze,
-      turnControl: this.turnControl,
-      branches: this.branches,
-      attachments: this.attachments,
-      onDrawnTurnStarted: options.onDrawnTurnStarted,
-      harnessOf: (chatId) => this.harnessOf(chatId),
       persistPendingTurn: (chatId) => this.persistPendingTurn(chatId),
       emitNotes: (chatId, notes, ctx) => this.emitNotes(chatId, notes, ctx),
       abandonTurnOnHistoryFailure: (run, err) => this.abandonTurnOnHistoryFailure(run, err),
     });
     this.envelopes = new EnvelopeHandler({
       ...core,
-      chatLog: this.chatLog,
-      parks: this.parks,
-      permissions: this.permissions,
-      permissionMode: this.permissionMode,
-      accounts: this.accounts,
-      credentials: this.credentials,
-      goalJudge: this.goalJudge,
-      repeatFailures: this.repeatFailures,
-      todos: this.todos,
-      files: this.files,
-      hostFacts: this.hostFacts,
+      ...modules,
       onRateLimit: options.onRateLimit,
       harnessOf: (chatId) => this.harnessOf(chatId),
       stopRepeatingChat: (chatId, loop) => this.stopRepeatingChat(chatId, loop),
@@ -1110,8 +1094,6 @@ export class Daemon {
   readonly startup: Startup;
   readonly admission: Admission;
   private readonly preflight: Preflight;
-  private readonly turnStart: TurnStart;
-  private readonly credentials: CredentialRejections;
   private readonly envelopes: EnvelopeHandler;
   private readonly liveChats: LiveChats;
 
@@ -2999,7 +2981,7 @@ export class Daemon {
     if (cleared === false) return false;
     const { state, oauth, refusedAtLimit, deliverDrawn } = cleared;
 
-    const started = this.turnStart.start(run, state, deliverDrawn);
+    const started = this.preflight.start(run, state, deliverDrawn);
     if (started === false) return false;
     const { turnIds } = started;
 
