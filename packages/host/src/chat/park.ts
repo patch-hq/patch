@@ -132,39 +132,60 @@ export class ParkRegistry {
    * a hard ceiling. A 529 backs off from 5 s to a 60 s cap for as long as the
    * provider stays overloaded; every other error is on the ladder (spec/12).
    */
+  /**
+   * The next rung of the retry ladder for the failing turn on `key` (a chat, or one of its side
+   * branches), counted per key. Absent once the ladder is spent.
+   */
+  nextRung(
+    chatId: string,
+    key: string,
+    errMsg: string,
+  ): { attempt: number; delayMs: number; notice: string } | undefined {
+    const overloaded = isOverloadedError(errMsg);
+    const ladder = this.host.isDelegate(chatId) ? SUBAGENT_RETRY_BACKOFF_MS : SDK_RETRY_BACKOFF_MS;
+    const counts = overloaded ? this.overloadRetryCount : this.sdkRetryCount;
+    const attempt = (counts.get(key) ?? 0) + 1;
+    if (!overloaded && attempt > ladder.length) {
+      this.host.logger.error(
+        { chatId, key, attempt, err: errMsg },
+        'sdk error: retries exhausted, leaving the turn failed',
+      );
+      return undefined;
+    }
+    counts.set(key, attempt);
+    const delayMs = overloaded ? backoffMs(attempt, 5_000, 60_000) : (ladder[attempt - 1] ?? 0);
+    const notice = overloaded
+      ? `Provider overloaded, retrying (attempt ${attempt})`
+      : `Provider error, retrying (attempt ${attempt} of ${ladder.length})`;
+    this.host.logger.warn(
+      { chatId, key, attempt, delayMs, err: errMsg },
+      'sdk error: scheduling retry',
+    );
+    return { attempt, delayMs, notice };
+  }
+
+  /** The turn on `key` got through: its next failure starts from the first rung. */
+  endRetries(key: string): void {
+    this.sdkRetryCount.delete(key);
+    this.overloadRetryCount.delete(key);
+  }
+
   scheduleRetry(
     chatId: string,
     prompt: string,
     errMsg: string,
     retryOfSeq: number | undefined,
   ): void {
-    const overloaded = isOverloadedError(errMsg);
-    const ladder = this.host.isDelegate(chatId) ? SUBAGENT_RETRY_BACKOFF_MS : SDK_RETRY_BACKOFF_MS;
-    const counts = overloaded ? this.overloadRetryCount : this.sdkRetryCount;
-    const next = (counts.get(chatId) ?? 0) + 1;
-    if (!overloaded && next > ladder.length) {
-      this.host.logger.error(
-        { chatId, attempt: next, err: errMsg },
-        'sdk error: retries exhausted, leaving the chat errored',
-      );
-      return;
-    }
-    counts.set(chatId, next);
-    const delayMs = overloaded ? backoffMs(next, 5_000, 60_000) : (ladder[next - 1] ?? 0);
+    const rung = this.nextRung(chatId, chatId, errMsg);
+    if (!rung) return;
+    const { attempt: next, delayMs, notice } = rung;
     this.park(chatId, 'retry', {
       message: prompt,
       localId: undefined,
       retryOfSeq,
       resumeAt: this.host.now() + delayMs,
     });
-    this.host.logger.warn(
-      { chatId, attempt: next, delayMs, overloaded, err: errMsg },
-      'sdk error: scheduling retry',
-    );
     if (next === 1) this.host.onRetryScheduled(chatId, errMsg);
-    const notice = overloaded
-      ? `Provider overloaded, retrying (attempt ${next})`
-      : `Provider error, retrying (attempt ${next} of ${ladder.length})`;
     this.arm(chatId, 'retry', delayMs, () =>
       this.resendRetried(chatId, `sdk-retry-${chatId}-${next}`, notice),
     );
