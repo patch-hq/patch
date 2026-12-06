@@ -11,7 +11,7 @@ import {
   whisperFeatures,
   N_FRAMES,
 } from '../src/audio/smartTurn.js';
-import { handleTurnCheck, TurnModelUnavailableError } from '../src/index.js';
+import { handleTurnCheck, TurnModelUnavailableError } from '../src/link/voiceRequests.js';
 
 function chirp(): Int16Array {
   const n = 3 * 16000;

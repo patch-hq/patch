@@ -10,7 +10,7 @@ import pino from 'pino';
 import type { AdoptedChat, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { answerChatAdopt, answerFoldersCheck } from '../src/index.js';
+import { answerChatAdopt, answerFoldersCheck } from '../src/link/surfaceRequests.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });

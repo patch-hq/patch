@@ -39,16 +39,15 @@ import { PASS_TO_AGENT_TOOL_NAME } from '../src/audio/voiceAgent.js';
 import { generateUserKeypair, mintDaemonKey } from '@patch/auth';
 import { DEFAULT_SHARED_SETTINGS, decode, encode, type WireEvent } from '@patch/wire';
 import type { HostManifest } from '../src/selfUpdate.js';
+import { main } from '../src/index.js';
+import { handleSkillsRequest, handleFoldersBrowseRequest } from '../src/link/surfaceRequests.js';
 import {
-  main,
-  handleSkillsRequest,
-  handleFoldersBrowseRequest,
   handleAttachmentStore,
   handleAttachmentDelete,
-  handleVoiceNoteTranscribe,
   handleSecretsMutation,
   handleFilesRequest,
-} from '../src/index.js';
+} from '../src/link/files.js';
+import { handleVoiceNoteTranscribe } from '../src/link/voiceRequests.js';
 import { handleServerEvent } from './helpers/handleServerEvent.js';
 import type { MainTestHooks } from '../src/testing.js';
 import { Daemon } from '../src/chatRunner.js';

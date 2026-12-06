@@ -12,7 +12,7 @@ import type { WireEvent } from '@patch/wire';
 import { ModelCatalog, MODELS_TTL_MS } from '../src/modelCatalog.js';
 import type { RunOnAccountWithCredit } from '../src/accountFailover.js';
 import type { OAuthCheckResult } from '../src/hostOptions.js';
-import { handleModelsRequest } from '../src/index.js';
+import { handleModelsRequest } from '../src/link/surfaceRequests.js';
 
 const silentLogger = {
   warn: () => {},
