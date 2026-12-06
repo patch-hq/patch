@@ -20,7 +20,7 @@ import { CLAUDE_BACKEND_ID } from '../host.js';
 import type { HostSettings } from '../hostSettings.js';
 import type { HostStateStore } from '../hostState.js';
 import { withBrowserToolsEnabled } from '../mcpServers.js';
-import { applyUpdate, describeUpdateRefusal } from '../selfUpdate.js';
+import { type ApplyResult, describeUpdateRefusal } from '../selfUpdate.js';
 import type { SleepGuard } from '../sleepGuard.js';
 import type { SpecialThreadsHost } from '../specialThreadsHost.js';
 import { chatErrorFrame } from './chatCommands.js';
@@ -44,7 +44,7 @@ export interface HostAdminDeps {
   components: Pick<ComponentManager, 'install' | 'remove'>;
   hostOps: HostOps;
   stage: (version: string) => void;
-  update: () => ReturnType<typeof applyUpdate>;
+  update: () => Promise<ApplyResult>;
 }
 
 type BackendFrame =

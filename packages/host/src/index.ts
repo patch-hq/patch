@@ -35,7 +35,7 @@ import {
   readlinkSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { startBootInfra, pairHost } from './bootInfra.js';
 import { runProcess, uvCandidates } from './sidecar.js';
 import type { MainTestHooks } from './testing.js';
@@ -45,7 +45,6 @@ import { agentHeldSession, createClaudeSessionProbe, type SessionProbe } from '.
 import type { WireEvent, RateLimitWindow, ProviderId } from '@patch/wire';
 import { providerForSessionId, providerLimitMessage } from '@patch/wire';
 import {
-  OUT_OF_BAND_SEQ,
   type SettingsAdoptRequestEvent,
   type SettingsAdoptResponseEvent,
   type SettingsSnapshotEvent,
@@ -95,24 +94,9 @@ import { makeRecurrenceTranslator } from './recurrenceTranslate.js';
 import { makeLinkSummariser } from './linkSummary.js';
 import { BUILD_TARGET, BUILT_AT, GIT_SHA, VERSION } from './version.js';
 import { WATCHDOG_FLAG, currentVersionOf, runWatchdog } from './updateProbation.js';
-import { installErrorText } from './updateStuck.js';
 import { SelfUpdateService } from './selfUpdateService.js';
 import { ClaudeProvision } from './claudeProvision.js';
-import { countUpdateAttempt, signalContext } from './runDiag.js';
-import {
-  waitForCallsToEnd,
-  applyUpdate,
-  checkForUpdate,
-  createArtifactWait,
-  describeUpdateRefusal,
-  updateWorkRoot,
-  createUpdateGate,
-  pruneStaged,
-  sweepUpdateWorkDirs,
-  stageUpdate,
-  stagedBuild,
-  requestUpdate,
-} from './selfUpdate.js';
+import { signalContext } from './runDiag.js';
 import { ClaudeAccounts } from './accounts/claudeAccounts.js';
 import { createAccountService } from './accounts/accountService.js';
 import { claudeProvider } from './accounts/claudeProvider.js';
@@ -589,189 +573,19 @@ async function startHost(
   });
   const selfUpdate = new SelfUpdateService({
     serverUrl: config.serverUrl,
+    internalToken: config.internalToken,
     patchHome: config.patchHome,
     version: VERSION,
     target: BUILD_TARGET,
     hostState: hostStateStore,
     autoUpdateHosts: () => settings.autoUpdateHosts,
     isLinkOnline: () => greeting.online,
+    activeCalls: () => audioServer?.activeCount() ?? 0,
     announce: () => emit(describeHost()),
+    send: emit,
     logger,
     lifecycle,
   });
-  // A newer build is published but this host's artifact is still being built.
-  let updatePending = false;
-  // Why the last update attempt was refused, in the words a surface shows; cleared by the next one that is not.
-  let updateRefused: string | undefined;
-  // An update is ready and waiting for the last open call to end.
-  let updateWaitingForCalls = false;
-
-  // See `createUpdateGate` — joins every caller (the `host.update` wire event
-  // and `patch hosts update`'s local control command) onto one in-flight
-  // attempt rather than letting a second click race the installer.
-  const applyUpdateGated = createUpdateGate();
-  // A deploy publishes this host's artifact a minute or two after the
-  // version bump. Wait that out quietly; only a build that
-  // is STILL missing after the window is shown to the user.
-  const artifactWait = createArtifactWait({
-    onPendingChange: (pending) => {
-      updatePending = pending;
-      emit(describeHost());
-    },
-    onGiveUp: (message) => {
-      logger.warn({ reason: message }, 'host.update refused (artifact never appeared)');
-      emit({
-        type: 'chat.error',
-        chatId: 'pending-spawn',
-        error: {
-          code: 'invalid_frame',
-          message: describeUpdateRefusal(message),
-        },
-        seq: OUT_OF_BAND_SEQ,
-      });
-      emit(describeHost());
-    },
-  });
-  // spec/02 § Self-update holds for calls — an update restarts the host, which
-  // would cut a live call. Wait for the last call to end, however long that
-  // takes (said in the host's update status), then install. Callers share the
-  // one wait.
-  let callWait: Promise<void> | null = null;
-  const applyNow = async (stagedVersion?: string): ReturnType<typeof applyUpdate> => {
-    callWait ??= waitForCallsToEnd({
-      activeCount: () => audioServer?.activeCount() ?? 0,
-      logger,
-      onWaiting: (waiting) => {
-        updateWaitingForCalls = waiting;
-        if (waiting) selfUpdate.stuck.begin('call');
-        else selfUpdate.stuck.end('call');
-        emit(describeHost());
-      },
-    }).finally(() => {
-      callWait = null;
-    });
-    await callWait;
-    return applyNowUnheld(stagedVersion);
-  };
-  const applyNowUnheld = (stagedVersion?: string): ReturnType<typeof applyUpdate> =>
-    applyUpdateGated({
-      serverUrl: config.serverUrl,
-      ...(stagedVersion ? { stagedVersion } : {}),
-      internalToken: config.internalToken,
-      currentVersion: VERSION,
-      target: BUILD_TARGET,
-      patchHome: config.patchHome,
-      // Recorded only once the installer is about to run, so a deferred
-      // or artifact-pending apply leaves the version free to retry.
-      onInstallStart: (version) => {
-        hostStateStore.update({ lastAutoUpdateAttempt: version });
-        try {
-          logger.info(
-            { version, attempt: countUpdateAttempt(config.patchHome, version) },
-            'self-update: install attempt',
-          );
-        } catch (err) {
-          logger.error({ err }, 'self-update: could not count the install attempt');
-        }
-      },
-      logger,
-    });
-
-  // A build staged ahead of the server's restart (spec/11 § Updates in
-  // lockstep). Anything left from an older run that is no longer ahead goes.
-  pruneStaged(config.patchHome, VERSION);
-  try {
-    // The host's own work folder, plus the system temp dir where older builds left theirs.
-    const sweptWork = [updateWorkRoot(config.patchHome), tmpdir()].flatMap((root) =>
-      sweepUpdateWorkDirs(root, undefined, undefined, (name, err) =>
-        logger.error({ err, folder: name }, 'self-update: could not sweep update folder, skipped'),
-      ),
-    );
-    if (sweptWork.length)
-      logger.info({ removed: sweptWork }, 'self-update: swept leftover update folders');
-  } catch (err) {
-    logger.error({ err }, 'self-update: sweeping leftover update folders failed');
-  }
-  let staging: Promise<void> | null = null;
-  const stageAhead = (version: string): void => {
-    if (!settings.autoUpdateHosts) {
-      logger.info({ version }, 'self-update: not staging (auto-update is off on this host)');
-      return;
-    }
-    if (version === VERSION || staging) return;
-    staging = stageUpdate({
-      serverUrl: config.serverUrl,
-      internalToken: config.internalToken,
-      currentVersion: VERSION,
-      target: BUILD_TARGET,
-      patchHome: config.patchHome,
-      version,
-    })
-      .then((r) =>
-        logger[r.staged ? 'info' : 'error']({ version, result: r.message }, 'self-update: stage'),
-      )
-      .catch((err: unknown) => logger.error({ err, version }, 'self-update: stage crashed'))
-      .finally(() => {
-        staging = null;
-      });
-  };
-  /**
-   * The server says it is restarting into `version`. With that build staged,
-   * install it now so host and server come back together; without it, do
-   * nothing — the two-minute update check takes over. Holds for running
-   * turns like any update.
-   */
-  const swapToStaged = (version: string | null): void => {
-    if (!version || version === VERSION || !settings.autoUpdateHosts) return;
-    if (!stagedBuild(config.patchHome, version)) {
-      logger.warn(
-        { version },
-        'self-update: server restarting into a build not staged here; the scheduled check (every two minutes) will update it',
-      );
-      return;
-    }
-    logger.info(
-      { version },
-      'self-update: server restarting into the staged build; installing it now',
-    );
-    void applyNow(version).then(
-      (r) =>
-        logger[r.applied ? 'info' : 'error'](
-          { result: r.message },
-          'self-update: staged swap finished',
-        ),
-      (err: unknown) => logger.error({ err }, 'self-update: staged swap failed'),
-    );
-  };
-  const applyUpdateOnce = async (): ReturnType<typeof applyUpdate> => {
-    const result = await applyUpdateOnceRaw();
-    const refused =
-      !result.applied && !result.deferred ? describeUpdateRefusal(result.message) : undefined;
-    // A failed install is a stuck update once it has gone on a while; a refusal with
-    // nothing newer to install (or a build not yet published) is not.
-    if (refused !== undefined && selfUpdate.updateAvailable) {
-      selfUpdate.stuck.begin('install', installErrorText(result.message));
-    } else {
-      selfUpdate.stuck.end('install');
-    }
-    if (refused !== updateRefused) {
-      updateRefused = refused;
-      emit(describeHost());
-    }
-    return result;
-  };
-  const applyUpdateOnceRaw = (): ReturnType<typeof applyUpdate> =>
-    requestUpdate({
-      logger,
-      artifactWait,
-      check: () =>
-        checkForUpdate({
-          serverUrl: config.serverUrl,
-          currentVersion: VERSION,
-          target: BUILD_TARGET,
-        }),
-      apply: () => applyNow(),
-    });
 
   /**
    * This host's `host.host` self-description, rebuilt from live state each
@@ -806,9 +620,9 @@ async function startHost(
       // check completes, which is the honest reading of "this host knows of
       // no newer build" rather than a claim that none exists.
       updateAvailable: selfUpdate.updateAvailable,
-      updatePending,
-      updateRefused,
-      updateWaitingForCalls,
+      updatePending: selfUpdate.pending,
+      updateRefused: selfUpdate.refused,
+      updateWaitingForCalls: selfUpdate.waitingForCalls,
       updateStuck: selfUpdate.stuck.current(selfUpdate.latestVersion),
       permissionModeDefault: daemon.permissionMode.default(),
       permissionOverrides: daemon.settings.permissionOverrideCount(),
@@ -1799,7 +1613,7 @@ async function startHost(
     // build is (or is about to be) published — go and get it. The update gate
     // joins repeat calls from each reconnect and waits out running turns.
     onGreetingUnreadable: () => {
-      void applyUpdateOnce().then(
+      void selfUpdate.update().then(
         (result) =>
           logger.warn(
             { applied: result.applied, deferred: result.deferred, result: result.message },
@@ -1809,7 +1623,7 @@ async function startHost(
           logger.error({ err }, 'self-update: failed after an unreadable server greeting'),
       );
     },
-    onServerRestarting: swapToStaged,
+    onServerRestarting: (version) => selfUpdate.swapToStaged(version),
     onAuthed: greeting.onAuthed,
     onFrame: router.route,
     onDisconnected: greeting.onDisconnected,
@@ -2427,8 +2241,8 @@ async function startHost(
     claude,
     components,
     hostOps,
-    stage: stageAhead,
-    update: applyUpdateOnce,
+    stage: (version) => selfUpdate.stage(version),
+    update: () => selfUpdate.update(),
   });
   router.attach({
     open: {
@@ -2841,7 +2655,7 @@ async function startHost(
 
   sleepDetector.start();
   lifecycle.own('sleep detector', 'work', () => sleepDetector.stop());
-  selfUpdate.start(applyUpdateOnce);
+  selfUpdate.start();
   claude.start();
   // A restart forgot which accounts were out; re-arm from the failed chats on disk.
   claudeAccounts.armCreditRetryFromDisk();
@@ -2889,7 +2703,7 @@ async function startHost(
         },
       },
       update: async () => {
-        const result = await applyUpdateOnce();
+        const result = await selfUpdate.update();
         // A refused apply (nothing newer, bad digest, bad signature) is
         // reported as refused with the reason — never as a quiet success.
         if (!result.applied && !result.deferred) {
