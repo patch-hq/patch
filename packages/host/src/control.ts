@@ -81,7 +81,6 @@ import type { ServerEventsClient } from './serverEventsClient.js';
 import { PadInputError, bundleDir, saveCapture, type PadRequest } from './pads.js';
 import {
   AccountRefError,
-  AccountsRpcError,
   resolveAccountRef,
   type AccountsRpc,
   type ServerApiRpc,
@@ -103,10 +102,27 @@ import { RateLimiter } from './rate-limit.js';
 import { GIT_SHA, VERSION } from './version.js';
 import { RemoteRelayError } from './remote-relay.js';
 import { createChatDelivery } from './chatDelivery.js';
+import {
+  Refusal,
+  chatFailure,
+  createRouteKit,
+  errorMessage,
+  linkFailure,
+  parse,
+  parseCli,
+  refuse,
+  relayFailure,
+  replyRefusal,
+} from './controlRoute.js';
 import { probeFolderAccess } from './folderAccess.js';
 import { OPEN_CHATS_PAGE, filterOpen, pageOpenChats } from './audio/chatLookup.js';
 
 /** A stop refused because the chat's provider does not declare interrupt (spec/02 § Provider adapters). */
+type DocOutcome<V> = { ok: true; value: V } | { ok: false; code: string; message: string };
+const ChatIdBody = z.object({ chatId: z.string().min(1) }).strict();
+const PathBody = z.object({ path: z.string().min(1) }).strict();
+const ComponentBody = z.object({ componentId: z.string().min(1) }).strict();
+
 const INTERRUPT_UNSUPPORTED = {
   error: 'capability_unsupported',
   message: "interrupting a turn is not supported by this chat's provider",
@@ -866,26 +882,22 @@ const BrowserViewportBody = z
   .strict();
 
 /** The one error shape every `/internal/browser/*` route maps the same way. */
-function sendBrowserError(reply: FastifyReply, err: unknown): FastifyReply {
+function browserFailure(err: unknown): Refusal {
   if (err instanceof BrowserNotInstalledError || err instanceof AppBrowserUnavailableError) {
-    return reply.code(503).send({ error: err.code, message: err.message });
+    return refuse(503, err.code, err);
   }
   if (err instanceof TabNotFoundError || err instanceof RefNotFoundError) {
-    return reply.code(404).send({ error: err.code, message: err.message });
+    return refuse(404, err.code, err);
   }
   if (
     err instanceof TabInHandoffError ||
     err instanceof UserDrivingError ||
-    err instanceof UserHandedBackError
+    err instanceof UserHandedBackError ||
+    err instanceof BrowserStoppedError
   ) {
-    return reply.code(409).send({ error: err.code, message: err.message });
+    return refuse(409, err.code, err);
   }
-  if (err instanceof BrowserStoppedError) {
-    return reply.code(409).send({ error: err.code, message: err.message });
-  }
-  return reply
-    .code(400)
-    .send({ error: 'browser_error', message: err instanceof Error ? err.message : String(err) });
+  return refuse(400, 'browser_error', err);
 }
 
 // patch_delegate. `chatId` (baked from PATCH_CHAT_ID, same as watch/wake) is
@@ -1178,6 +1190,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   // {error, message} envelope. Without this, body-parse 400s would be a
   // divergent shape from our zod/rate-limit/not-found 400s.
   app.setErrorHandler((err: FastifyError, _req, reply) => {
+    if (replyRefusal(err, reply)) return;
     const statusCode = err.statusCode ?? 500;
     // Map fastify's host code to our snake_case `error` slug; fall back to a
     // generic slug derived from the status class.
@@ -1222,23 +1235,17 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   const recentSendTos = new Map<string, number>();
   const toolLog = opts.toolLogger ?? ((): void => undefined);
 
-  // Centralized 429: emit a Retry-After header (seconds until a slot frees) plus
-  // the X-RateLimit-* trio so the caller knows the window and when to retry,
-  // and reply with the standard {error, message} envelope (spec/02 Control IPC,
-  // C3-d3 / C3-d4). NO bare {error:'rate_limited'}.
-  function sendRateLimited(reply: import('fastify').FastifyReply, key: string): void {
-    const retryAfter = limiter.retryAfterSeconds(key);
-    reply
-      .header('Retry-After', String(retryAfter))
-      .header('X-RateLimit-Limit', String(limiter.maxPerWindow))
-      .header('X-RateLimit-Remaining', '0')
-      .header('X-RateLimit-Reset', String(retryAfter))
-      .code(429)
-      .send({
-        error: 'rate_limited',
-        message: `rate limit exceeded (${limiter.maxPerWindow} calls / ${limiter.windowSeconds}s); retry after ${retryAfter}s`,
-      } satisfies ErrorEnvelope);
-  }
+  const { gate, logged, limit } = createRouteKit({
+    ready: () => opts.daemon !== undefined,
+    toolLog,
+    limiter,
+  });
+  // Only read in routes behind `needsDaemon`.
+  const daemon = opts.daemon!;
+  const needsDaemon = { preHandler: gate() };
+  const needsHost = {
+    preHandler: gate(() => opts.host !== undefined, 'host controls not wired'),
+  };
 
   app.get('/healthz', async (): Promise<HealthzResponse> => {
     return { ok: true, version: VERSION, gitSha: GIT_SHA, loopLag: processLoopLag.summary() };
@@ -1292,11 +1299,8 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   // know, so it is answered here. It is NOT a chat listing: every list of chats
   // and their status comes from the server (`/internal/chats`, spec/12 § Chat
   // status), never from this host's own view.
-  app.get('/chats/unreadable', async (req, reply) => {
-    const auth = checkAuth(req);
-    if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-    if (!opts.daemon) return reply.code(503).send({ error: 'host not initialised' });
-    return { unreadable: opts.daemon.unreadableChats() };
+  app.get('/chats/unreadable', needsDaemon, async () => {
+    return { unreadable: daemon.unreadableChats() };
   });
 
   // GET /chats/folders?path=<partial> — host-mediated folder discovery for
@@ -1310,14 +1314,10 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   //   completions — when `path` is given, the immediate subdirectories of the
   //                 host-side directory that start with the partial leaf, as
   //                 absolute paths (the candidate set for shell completion).
-  app.get<{ Querystring: { path?: string } }>('/chats/folders', async (req, reply) => {
-    const auth = checkAuth(req);
-    if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-    if (!opts.daemon) return reply.code(503).send({ error: 'host not initialised' });
-
+  app.get<{ Querystring: { path?: string } }>('/chats/folders', needsDaemon, async (req) => {
     // Recent folders from the host's chat roster, most-recent first, deduped.
     // Excludes patch_delegate subagents (spec/02 § Native subagent dispatch).
-    const chats = opts.daemon.listAll().filter((c) => !c.subagent) as Array<{
+    const chats = daemon.listAll().filter((c) => !c.subagent) as Array<{
       folder?: string;
       lastUpdated?: number;
     }>;
@@ -1358,16 +1358,11 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   // `patch chats get`: the chat's entry and status as the server holds them
   // (read like patch_peek, only the chat_state kept), for a chat on any host.
   // A prefix of one of this host's own chats is resolved here first.
-  app.get<{ Params: { id: string } }>('/chats/:id', async (req, reply) => {
-    const auth = checkAuth(req);
-    if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-    if (!opts.daemon) return reply.code(503).send({ error: 'host not initialised' });
+  app.get<{ Params: { id: string } }>('/chats/:id', needsDaemon, async (req) => {
     if (!opts.peekFromServer) {
-      return reply
-        .code(503)
-        .send({ error: 'unavailable', message: 'patch chats get: no Patch server to read from' });
+      throw refuse(503, 'unavailable', 'patch chats get: no Patch server to read from');
     }
-    const chatId = opts.daemon.chatState.resolve(req.params.id)?.chatId ?? req.params.id;
+    const chatId = daemon.chatState.resolve(req.params.id)?.chatId ?? req.params.id;
     try {
       const remote = await opts.peekFromServer({
         sourceChatId: 'cli',
@@ -1376,11 +1371,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       });
       return remote.chat_state;
     } catch (err) {
-      const code = err instanceof RemoteRelayError ? err.code : 'sdk_error';
-      return reply.code(code === 'chat_not_found' ? 404 : 502).send({
-        error: code,
-        message: err instanceof Error ? err.message : String(err),
-      });
+      throw relayFailure(err);
     }
   });
 
@@ -1388,7 +1379,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   // body defaults, forwarding to the owning host, and the status mapping.
   const chats = opts.daemon ? createChatCommands(opts.daemon, app.log) : undefined;
 
-  /** Auth and an initialised host, then the command; an unknown chat is a 404. */
+  /** The command on an initialised host; an unknown chat is a 404. */
   const chatRoute = <B>(
     path: string,
     run: (
@@ -1398,36 +1389,34 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       reply: FastifyReply,
     ) => Promise<unknown>,
   ): void => {
-    app.post<{ Params: { id: string }; Body: B }>(`/chats/:id/${path}`, async (req, reply) => {
-      const auth = checkAuth(req);
-      if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-      if (!chats) return reply.code(503).send({ error: 'host not initialised' });
-      try {
-        return await run(chats, req.params.id, req.body as B, reply);
-      } catch (err) {
-        if (err instanceof ChatNotFoundError) return reply.code(404).send({ error: 'not found' });
-        throw err;
-      }
-    });
+    app.post<{ Params: { id: string }; Body: B }>(
+      `/chats/:id/${path}`,
+      { preHandler: gate(() => chats !== undefined) },
+      async (req, reply) => {
+        try {
+          return await run(chats!, req.params.id, req.body as B, reply);
+        } catch (err) {
+          if (err instanceof ChatNotFoundError) throw refuse(404, 'not found');
+          throw err;
+        }
+      },
+    );
   };
 
-  chatRoute<undefined>('stop', async (c, id, _body, reply) => {
+  chatRoute<undefined>('stop', async (c, id) => {
     if (c.find(id) === undefined) {
       // Not on this host: the owning one may be elsewhere. A full id only —
       // a prefix cannot be resolved without the owner's chat list.
-      if (!opts.stopRemoteChat) return reply.code(404).send({ error: 'not found' });
+      if (!opts.stopRemoteChat) throw refuse(404, 'not found');
       try {
         await opts.stopRemoteChat({ sourceChatId: 'cli', targetChatId: id });
         return { ok: true };
       } catch (err) {
-        const code = err instanceof RemoteRelayError ? err.code : 'sdk_error';
-        return reply.code(code === 'chat_not_found' ? 404 : 502).send({
-          error: code === 'chat_not_found' ? 'not found' : code,
-          message: err instanceof Error ? err.message : String(err),
-        });
+        const failure = relayFailure(err);
+        throw failure.status === 404 ? refuse(404, 'not found', err) : failure;
       }
     }
-    if (!(await c.stop(id, { by: 'other' }))) return reply.code(409).send(INTERRUPT_UNSUPPORTED);
+    if (!(await c.stop(id, { by: 'other' }))) throw new Refusal(409, INTERRUPT_UNSUPPORTED);
     return { ok: true };
   });
 
@@ -1453,10 +1442,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         });
         return reply.code(ans.status).send(ans.body ?? '');
       } catch (err) {
-        const code = err instanceof AccountsRpcError ? err.code : 'internal';
-        return reply
-          .code(code === 'link_offline' ? 503 : code === 'timeout' ? 504 : 500)
-          .send({ error: code, message: err instanceof Error ? err.message : String(err) });
+        throw linkFailure(err, 500);
       }
     }
     await c.archive(id, archived);
@@ -1465,18 +1451,14 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
 
   // Body `{model: string}`. A refused change (unknown model, no catalogue) is a
   // 400 with the host's code and leaves the chat on the model it had.
-  chatRoute<{ model?: unknown } | undefined>('model', async (c, id, body, reply) => {
+  chatRoute<{ model?: unknown } | undefined>('model', async (c, id, body) => {
     const model = body?.model;
-    if (typeof model !== 'string' || model.length === 0) {
-      return reply.code(400).send({ error: 'model is required' });
-    }
+    if (typeof model !== 'string' || model.length === 0) throw refuse(400, 'model is required');
     try {
       await c.setModel(id, model);
     } catch (err) {
       const code = (err as { code?: string }).code;
-      if (code === 'unknown_model' || code === 'no_model_catalogue') {
-        return reply.code(400).send({ error: code, message: (err as Error).message });
-      }
+      if (code === 'unknown_model' || code === 'no_model_catalogue') throw refuse(400, code, err);
       throw err;
     }
     return { ok: true, chatId: c.find(id), model };
@@ -1490,16 +1472,16 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
 
   // Body `{snoozedUntil: number | null}`: an absolute ms epoch, or null to
   // unsnooze. A past timestamp is a 400; the caller is never given "now".
-  chatRoute<{ snoozedUntil?: number | null } | undefined>('snooze', async (c, id, body, reply) => {
+  chatRoute<{ snoozedUntil?: number | null } | undefined>('snooze', async (c, id, body) => {
     const snoozedUntil = body?.snoozedUntil;
     if (snoozedUntil === undefined) {
-      return reply.code(400).send({ error: 'snoozedUntil is required (number ms epoch or null)' });
+      throw refuse(400, 'snoozedUntil is required (number ms epoch or null)');
     }
     try {
       await c.snooze(id, snoozedUntil);
     } catch (err) {
       if (err instanceof ChatNotFoundError) throw err;
-      return reply.code(400).send({ error: (err as Error).message });
+      throw refuse(400, (err as Error).message);
     }
     return { ok: true };
   });
@@ -1510,81 +1492,52 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   // endpoints; /chats/* above is the richer convenience shape the TUI uses.
 
   // GET /list — active chats.
-  app.get('/list', async (req, reply) => {
-    const auth = checkAuth(req);
-    if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-    if (!opts.daemon) return reply.code(503).send({ error: 'host not initialised' });
-    return { chats: opts.daemon.listAll().filter((c) => !c.subagent) };
+  app.get('/list', needsDaemon, async () => {
+    return { chats: daemon.listAll().filter((c) => !c.subagent) };
   });
 
   // POST /spawn-chat — spawn a new chat in a folder.
-  app.post('/spawn-chat', async (req, reply) => {
-    const auth = checkAuth(req);
-    if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-    if (!opts.daemon) return reply.code(503).send({ error: 'host not initialised' });
-    const parsed = SpawnBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'bad_request', detail: parsed.error.flatten() });
-    }
+  app.post('/spawn-chat', needsDaemon, async (req) => {
+    const body = parseCli(SpawnBody, req.body);
     let preferredAccountId: string | undefined;
-    if (parsed.data.account !== undefined) {
+    if (body.account !== undefined) {
       try {
-        preferredAccountId = resolveSpawnAccount(parsed.data.account, parsed.data.model);
+        preferredAccountId = resolveSpawnAccount(body.account, body.model);
       } catch (err) {
-        return reply.code(400).send({
-          error: 'account_not_found',
-          message: err instanceof Error ? err.message : String(err),
-        });
+        throw refuse(400, 'account_not_found', err);
       }
     }
     const spawnReq: SpawnChatOptions = {
-      folder: parsed.data.folder,
+      folder: body.folder,
       ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
-      ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
-      ...(parsed.data.prompt !== undefined ? { prompt: parsed.data.prompt } : {}),
-      ...(parsed.data.model !== undefined ? { model: parsed.data.model } : {}),
-      ...(parsed.data.permissionMode !== undefined
-        ? { permissionMode: parsed.data.permissionMode }
-        : {}),
+      ...(body.name !== undefined ? { name: body.name } : {}),
+      ...(body.prompt !== undefined ? { prompt: body.prompt } : {}),
+      ...(body.model !== undefined ? { model: body.model } : {}),
+      ...(body.permissionMode !== undefined ? { permissionMode: body.permissionMode } : {}),
     };
     try {
-      const chatId = await opts.daemon.spawner.spawn(spawnReq);
+      const chatId = await daemon.spawner.spawn(spawnReq);
       return { chatId };
     } catch (err) {
-      if (err instanceof FolderNotFoundError) {
-        return reply.code(400).send({ error: 'folder_not_found', message: err.message });
-      }
+      if (err instanceof FolderNotFoundError) throw refuse(400, 'folder_not_found', err);
       // spec/04 § Spawn — this host has never read a model catalogue, so a
       // spawn naming no model has nothing to take. Said out loud with the code
       // the wire contract names; NEVER a 500, and never a guessed model id.
-      if (err instanceof NoModelCatalogueError) {
-        return reply.code(409).send({ error: err.code, message: err.message });
-      }
+      if (err instanceof NoModelCatalogueError) throw refuse(409, err.code, err);
       throw err;
     }
   });
 
   // POST /stop-chat — stop a tracked chat ({chatId} body).
-  app.post('/stop-chat', async (req, reply) => {
-    const auth = checkAuth(req);
-    if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-    if (!chats) return reply.code(503).send({ error: 'host not initialised' });
-    const parsed = z
-      .object({ chatId: z.string().min(1) })
-      .strict()
-      .safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'bad_request', detail: parsed.error.flatten() });
-    }
+  app.post('/stop-chat', { preHandler: gate(() => chats !== undefined) }, async (req) => {
+    const { chatId } = parseCli(ChatIdBody, req.body);
     try {
-      if (!(await chats.stop(parsed.data.chatId, { by: 'other' }))) {
-        return reply.code(409).send(INTERRUPT_UNSUPPORTED);
+      if (!(await chats!.stop(chatId, { by: 'other' }))) {
+        throw new Refusal(409, INTERRUPT_UNSUPPORTED);
       }
       return { ok: true };
     } catch (err) {
-      if (err instanceof ChatNotFoundError) {
-        return reply.code(404).send({ error: 'chat_not_found', message: err.message });
-      }
+      if (err instanceof ChatNotFoundError) throw refuse(404, 'chat_not_found', err);
       throw err;
     }
   });
@@ -1592,18 +1545,14 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   // POST /clean — remove meta.json entries for chats Claude Code has lost
   // (spec/02-host.md ## CLI: `patch host clean`). Auth-gated like the
   // other local-CLI control endpoints. Returns { removed: chatId[] }.
-  app.post('/clean', async (req, reply) => {
-    const auth = checkAuth(req);
-    if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-    if (!opts.daemon) return reply.code(503).send({ error: 'host not initialised' });
-    return opts.daemon.cleanup.cleanStaleChats();
+  app.post('/clean', needsDaemon, async () => {
+    return daemon.cleanup.cleanStaleChats();
   });
 
   // --- Host-scoped controls (spec/02 § Control IPC) -------------------------
   // One endpoint per host-scoped wire frame this host owns, so `patch` run on
   // the host itself drives them without a round trip through the server.
 
-  /** Shared gate: authed, and the host controls actually wired. */
   /** An `account` as typed (id or label) → the stored account id on this host. */
   const resolveSpawnAccount = (account: string, model: string | undefined): string => {
     if (!opts.heldAccounts) {
@@ -1612,123 +1561,71 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     return resolveAccountRef(account, opts.heldAccounts(model));
   };
 
-  const hostGate = (
-    req: FastifyRequest,
-    reply: FastifyReply,
-  ): NonNullable<BuildOptions['host']> | undefined => {
-    const auth = checkAuth(req);
-    if (!auth.ok) {
-      void reply.code(401).send({ error: auth.reason });
-      return undefined;
-    }
-    if (!opts.host) {
-      void reply.code(503).send({ error: 'host controls not wired' });
-      return undefined;
-    }
-    return opts.host;
-  };
-
   // GET /host — this host's self-description.
   app.get('/folder-access', async () => probeFolderAccess());
 
-  app.get('/host', async (req, reply) => {
-    const host = hostGate(req, reply);
-    if (!host) return;
+  app.get('/host', needsHost, async () => {
+    const host = opts.host!;
     return host.describe();
   });
 
   // GET /folders — this host's folder registry.
-  app.get('/folders', async (req, reply) => {
-    const host = hostGate(req, reply);
-    if (!host) return;
+  app.get('/folders', needsHost, async () => {
+    const host = opts.host!;
     return host.folders.snapshot();
   });
 
   // POST /folders/add — designate a project root.
-  app.post('/folders/add', async (req, reply) => {
-    const host = hostGate(req, reply);
-    if (!host) return;
-    const parsed = z
-      .object({ path: z.string().min(1) })
-      .strict()
-      .safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'bad_request', detail: parsed.error.flatten() });
-    }
+  app.post('/folders/add', needsHost, async (req) => {
+    const host = opts.host!;
+    const { path } = parseCli(PathBody, req.body);
     try {
-      host.folders.add(parsed.data.path);
+      host.folders.add(path);
     } catch (err) {
       // A root that is not a directory on THIS host would publish a picker
       // entry whose every spawn fails. Refused with the offending value named.
-      return reply.code(400).send({ error: 'folder_invalid', message: (err as Error).message });
+      throw refuse(400, 'folder_invalid', err);
     }
     return { ok: true, ...host.folders.snapshot() };
   });
 
   // POST /folders/remove — drop a designated project root.
-  app.post('/folders/remove', async (req, reply) => {
-    const host = hostGate(req, reply);
-    if (!host) return;
-    const parsed = z
-      .object({ path: z.string().min(1) })
-      .strict()
-      .safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'bad_request', detail: parsed.error.flatten() });
-    }
-    const removed = host.folders.remove(parsed.data.path);
-    if (!removed) {
-      return reply.code(404).send({
-        error: 'folder_not_registered',
-        message: `not a project root: ${parsed.data.path}`,
-      });
+  app.post('/folders/remove', needsHost, async (req) => {
+    const host = opts.host!;
+    const { path } = parseCli(PathBody, req.body);
+    if (!host.folders.remove(path)) {
+      throw refuse(404, 'folder_not_registered', `not a project root: ${path}`);
     }
     return { ok: true, ...host.folders.snapshot() };
   });
 
   // GET /claude-settings — this host's Claude Code settings.json + memory entries.
-  app.get('/claude-settings', async (req, reply) => {
-    const host = hostGate(req, reply);
-    if (!host) return;
-    return host.claudeSettings.snapshot();
-  });
+  app.get('/claude-settings', needsHost, async () => opts.host!.claudeSettings.snapshot());
 
   // POST /claude-settings — replace this host's settings.json (spec/02 §
   // Claude Code settings). Text that is not a JSON object is refused.
-  app.post('/claude-settings', async (req, reply) => {
-    const host = hostGate(req, reply);
-    if (!host) return;
-    const parsed = z.object({ text: z.string() }).strict().safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'bad_request', detail: parsed.error.flatten() });
-    }
+  app.post('/claude-settings', needsHost, async (req) => {
+    const host = opts.host!;
+    const { text } = parseCli(z.object({ text: z.string() }).strict(), req.body);
     try {
-      host.claudeSettings.set(parsed.data.text);
+      host.claudeSettings.set(text);
     } catch (err) {
-      return reply
-        .code(400)
-        .send({ error: 'claude_settings_invalid', message: (err as Error).message });
+      throw refuse(400, 'claude_settings_invalid', err);
     }
     return { ok: true, ...host.claudeSettings.snapshot() };
   });
 
   // POST /claude-settings/memory/delete — remove one memory entry.
-  app.post('/claude-settings/memory/delete', async (req, reply) => {
-    const host = hostGate(req, reply);
-    if (!host) return;
-    const parsed = z
-      .object({ project: z.string().min(1), file: z.string().min(1) })
-      .strict()
-      .safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'bad_request', detail: parsed.error.flatten() });
-    }
+  app.post('/claude-settings/memory/delete', needsHost, async (req) => {
+    const host = opts.host!;
+    const { project, file } = parseCli(
+      z.object({ project: z.string().min(1), file: z.string().min(1) }).strict(),
+      req.body,
+    );
     try {
-      host.claudeSettings.deleteMemory(parsed.data.project, parsed.data.file);
+      host.claudeSettings.deleteMemory(project, file);
     } catch (err) {
-      return reply
-        .code(400)
-        .send({ error: 'claude_settings_invalid', message: (err as Error).message });
+      throw refuse(400, 'claude_settings_invalid', err);
     }
     return { ok: true, ...host.claudeSettings.snapshot() };
   });
@@ -1737,60 +1634,34 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   // `/accounts*` is the host's own CLI (local key); `/internal/accounts` is
   // the MCP child (`patch_list_accounts`). All go to the server, which owns the
   // order and strategy, so none needs a separate login.
-  const accountsCall = async (
-    reply: FastifyReply,
-    req: Parameters<AccountsRpc>[0],
-  ): Promise<unknown> => {
+  const accountsCall = async (req: Parameters<AccountsRpc>[0]): Promise<unknown> => {
     if (!opts.accountsRpc) {
-      return reply
-        .code(503)
-        .send({ error: 'accounts_unavailable', message: 'accounts are not wired on this host' });
+      throw refuse(503, 'accounts_unavailable', 'accounts are not wired on this host');
     }
     try {
       return await opts.accountsRpc(req);
     } catch (err) {
-      const code = err instanceof AccountsRpcError ? err.code : 'internal';
-      const status = code === 'link_offline' ? 503 : code === 'timeout' ? 504 : 400;
-      return reply.code(status).send({
-        error: code,
-        message: err instanceof Error ? err.message : String(err),
-      });
+      throw linkFailure(err, 400);
     }
   };
   // The CLI's way to the server from this host: relayed over the link, so
   // it needs no credential of its own. The server decides what is relayable.
   app.post('/server-api', async (req, reply) => {
-    const auth = checkAuth(req);
-    if (!auth.ok) return reply.code(401).send({ error: auth.reason });
     if (!opts.serverApi) {
-      return reply.code(503).send({
-        error: 'server_api_unavailable',
-        message: 'the server link is not wired on this host',
-      });
+      throw refuse(503, 'server_api_unavailable', 'the server link is not wired on this host');
     }
-    const parsed = ServerApiBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
+    const body = parse(ServerApiBody, req.body);
     try {
-      const ans = await opts.serverApi(parsed.data);
+      const ans = await opts.serverApi(body);
       return reply.code(ans.status).send(ans.body ?? '');
     } catch (err) {
-      const code = err instanceof AccountsRpcError ? err.code : 'internal';
-      return reply
-        .code(code === 'link_offline' ? 503 : code === 'timeout' ? 504 : 500)
-        .send({ error: code, message: err instanceof Error ? err.message : String(err) });
+      throw linkFailure(err, 500);
     }
   });
   // `patch logs` on this host: the account's events, relayed over the link.
   app.get('/server-events', async (req, reply) => {
-    const auth = checkAuth(req);
-    if (!auth.ok) return reply.code(401).send({ error: auth.reason });
     if (!opts.serverEvents) {
-      return reply.code(503).send({
-        error: 'server_events_unavailable',
-        message: 'the server link is not wired on this host',
-      });
+      throw refuse(503, 'server_events_unavailable', 'the server link is not wired on this host');
     }
     const raw = reply.raw;
     let stop: (() => void) | null = null;
@@ -1813,10 +1684,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         },
       });
     } catch (err) {
-      const code = err instanceof AccountsRpcError ? err.code : 'internal';
-      return reply
-        .code(code === 'link_offline' ? 503 : 500)
-        .send({ error: code, message: err instanceof Error ? err.message : String(err) });
+      throw linkFailure(err, 500, 500);
     }
     reply.hijack();
     raw.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
@@ -1824,131 +1692,64 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     raw.write('');
     req.raw.on('close', finish);
   });
-  app.get('/accounts', async (req, reply) => {
-    const auth = checkAuth(req);
-    if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-    return accountsCall(reply, { op: 'list' });
-  });
-  app.get('/internal/tool-prompts', async (_req, reply) => {
+  app.get('/accounts', async () => accountsCall({ op: 'list' }));
+  app.get('/internal/tool-prompts', async () => {
     if (!opts.toolPromptOverrides) {
-      return reply.code(503).send({ error: 'tool prompts not wired on this host' });
+      throw refuse(503, 'tool prompts not wired on this host');
     }
     return opts.toolPromptOverrides();
   });
-  app.get('/internal/accounts', async (_req, reply) => accountsCall(reply, { op: 'list' }));
-  app.put('/accounts/:backendId/order', async (req, reply) => {
-    const auth = checkAuth(req);
-    if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-    const params = AccountsBackendParams.safeParse(req.params);
-    const body = AccountsOrderBody.safeParse(req.body);
-    if (!params.success || !body.success) {
-      return reply.code(400).send({
-        error: 'invalid_input',
-        message: (!params.success ? params.error : body.error!).message,
-      });
-    }
-    return accountsCall(reply, {
-      op: 'order',
-      backendId: params.data.backendId,
-      accountIds: body.data.accountIds,
-    });
+  app.get('/internal/accounts', async () => accountsCall({ op: 'list' }));
+  app.put('/accounts/:backendId/order', async (req) => {
+    const { backendId } = parse(AccountsBackendParams, req.params);
+    const { accountIds } = parse(AccountsOrderBody, req.body);
+    return accountsCall({ op: 'order', backendId, accountIds });
   });
-  app.put('/accounts/:backendId/strategy', async (req, reply) => {
-    const auth = checkAuth(req);
-    if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-    const params = AccountsBackendParams.safeParse(req.params);
-    const body = AccountsStrategyBody.safeParse(req.body);
-    if (!params.success || !body.success) {
-      return reply.code(400).send({
-        error: 'invalid_input',
-        message: (!params.success ? params.error : body.error!).message,
-      });
-    }
-    return accountsCall(reply, {
-      op: 'strategy',
-      backendId: params.data.backendId,
-      strategy: body.data.strategy,
-    });
+  app.put('/accounts/:backendId/strategy', async (req) => {
+    const { backendId } = parse(AccountsBackendParams, req.params);
+    const { strategy } = parse(AccountsStrategyBody, req.body);
+    return accountsCall({ op: 'strategy', backendId, strategy });
   });
 
   // GET /backends — each backend's version and this host's view of the shared accounts.
-  app.get('/backends', async (req, reply) => {
-    const host = hostGate(req, reply);
-    if (!host) return;
-    return { backends: host.backends.list(), accounts: host.backends.accounts() };
-  });
+  app.get('/backends', needsHost, async () => ({
+    backends: opts.host!.backends.list(),
+    accounts: opts.host!.backends.accounts(),
+  }));
 
   // GET /models — this host's catalogue across its backends. A backend that
   // failed to answer is reported in `errors` ALONGSIDE the models that did
   // resolve — never silently dropped.
-  app.get('/models', async (req, reply) => {
-    const host = hostGate(req, reply);
-    if (!host) return;
-    return await host.models();
-  });
+  app.get('/models', needsHost, async () => opts.host!.models());
 
-  // POST /components/install — install an optional component.
-  app.post('/components/install', async (req, reply) => {
-    const host = hostGate(req, reply);
-    if (!host) return;
-    const parsed = z
-      .object({ componentId: z.string().min(1) })
-      .strict()
-      .safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'bad_request', detail: parsed.error.flatten() });
-    }
-    try {
-      host.components.install(parsed.data.componentId);
-    } catch (err) {
-      return reply
-        .code(400)
-        .send({ error: 'component_not_offered', message: (err as Error).message });
-    }
-    return { ok: true, components: host.describe().components };
-  });
-
-  // POST /components/remove — delete an installed component.
-  app.post('/components/remove', async (req, reply) => {
-    const host = hostGate(req, reply);
-    if (!host) return;
-    const parsed = z
-      .object({ componentId: z.string().min(1) })
-      .strict()
-      .safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'bad_request', detail: parsed.error.flatten() });
-    }
-    try {
-      host.components.remove(parsed.data.componentId);
-    } catch (err) {
-      return reply
-        .code(400)
-        .send({ error: 'component_not_offered', message: (err as Error).message });
-    }
-    return { ok: true, components: host.describe().components };
-  });
+  // POST /components/install, /components/remove — an optional component.
+  for (const action of ['install', 'remove'] as const) {
+    app.post(`/components/${action}`, needsHost, async (req) => {
+      const host = opts.host!;
+      const { componentId } = parseCli(ComponentBody, req.body);
+      try {
+        host.components[action](componentId);
+      } catch (err) {
+        throw refuse(400, 'component_not_offered', err);
+      }
+      return { ok: true, components: host.describe().components };
+    });
+  }
 
   // POST /update — apply an available host update. A host that knows of no
   // newer build says so rather than reporting a no-op as an applied update.
-  app.post('/update', async (req, reply) => {
-    const host = hostGate(req, reply);
-    if (!host) return;
-    const result = await host.update();
+  app.post('/update', needsHost, async (_req, reply) => {
+    const result = await opts.host!.update();
     // Accepted, but held until this host's running turns finish.
     if (result.deferred)
       return reply.code(202).send({ ok: true, deferred: true, message: result.message });
-    if (!result.applied) {
-      return reply.code(409).send({ error: 'no_update_available', message: result.message });
-    }
+    if (!result.applied) throw refuse(409, 'no_update_available', result.message);
     return { ok: true, message: result.message };
   });
 
   // POST /stop — shut the host down.
-  app.post('/stop', async (req, reply) => {
-    const auth = checkAuth(req);
-    if (!auth.ok) return reply.code(401).send({ error: auth.reason });
-    if (!opts.onShutdown) return reply.code(503).send({ error: 'shutdown not wired' });
+  app.post('/stop', async () => {
+    if (!opts.onShutdown) throw refuse(503, 'shutdown not wired');
     // Reply first, then trigger shutdown on the next tick so the client gets
     // a clean 200 before the process tears down.
     setImmediate(() => opts.onShutdown!());
@@ -1957,37 +1758,23 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
 
   // --- Internal endpoints (cross-chat tools, no auth) -----------------------
 
-  function require503(reply: import('fastify').FastifyReply): boolean {
-    if (!opts.daemon) {
-      reply.code(503).send({ error: 'host not initialised' });
-      return true;
-    }
-    return false;
-  }
-
   // --- Link/offline diagnostics (spec/12 ## Observability) ------------------
   // These back `patch doctor` and the offline/reconnect e2e checks against the
   // RUNNING host. They report/act on the real ServerLink; when the link isn't
   // wired (in-process control smoke tests) they 503.
 
   // GET /internal/diag/link — host→server link status + offline-buffer size.
-  app.get('/internal/diag/link', async (_req, reply) => {
-    if (!opts.serverLink) {
-      return reply.code(503).send({ error: 'server link not wired' });
-    }
-    return opts.serverLink.diagnostics();
-  });
+  const needsLink = {
+    preHandler: gate(() => opts.serverLink !== undefined, 'server link not wired'),
+  };
+  app.get('/internal/diag/link', needsLink, async () => opts.serverLink!.diagnostics());
 
   // POST /internal/diag/drop-link — sever the upstream socket while the host
   // stays alive (spec/12 "Host → server disconnect"). Outbound events buffer;
   // backoff reconnect fires. Returns { dropped: boolean }.
-  app.post('/internal/diag/drop-link', async (_req, reply) => {
-    if (!opts.serverLink) {
-      return reply.code(503).send({ error: 'server link not wired' });
-    }
-    const dropped = opts.serverLink.dropLink();
-    return { dropped };
-  });
+  app.post('/internal/diag/drop-link', needsLink, async () => ({
+    dropped: opts.serverLink!.dropLink(),
+  }));
 
   // POST /internal/diag/flood-buffer — push N synthetic outbound events for a
   // single chat into the offline buffer (spec/12 "max 10k events per chat; drop
@@ -2003,29 +1790,17 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       count: z.number().int().positive().max(1_000_000),
     })
     .strict();
-  app.post('/internal/diag/flood-buffer', async (req, reply) => {
-    if (!opts.serverLink) {
-      return reply.code(503).send({ error: 'server link not wired' });
-    }
-    const parsed = FloodBufferBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const bufferSize = opts.serverLink.floodBuffer(parsed.data.chatId, parsed.data.count);
-    return { bufferSize };
+  app.post('/internal/diag/flood-buffer', needsLink, async (req) => {
+    const { chatId, count } = parse(FloodBufferBody, req.body);
+    return { bufferSize: opts.serverLink!.floodBuffer(chatId, count) };
   });
 
   // GET /internal/diag/resume/:id — the resume argument handed to the SDK on
   // the chat's most-recent query (spec/02 ## Host restart behaviour). Lets
   // the restart-resume guarantee (D3-6) be OBSERVED on the running app.
-  app.get<{ Params: { id: string } }>('/internal/diag/resume/:id', async (req, reply) => {
-    if (require503(reply)) return;
-    const diag = opts.daemon!.lastQuery.get(req.params.id);
-    if (!diag) {
-      return reply
-        .code(404)
-        .send({ error: 'no_query_run', message: 'no query has run for this chat' });
-    }
+  app.get<{ Params: { id: string } }>('/internal/diag/resume/:id', needsDaemon, async (req) => {
+    const diag = daemon.lastQuery.get(req.params.id);
+    if (!diag) throw refuse(404, 'no_query_run', 'no query has run for this chat');
     return { resumeSessionId: diag.resumeSessionId ?? null, at: diag.at };
   });
 
@@ -2041,424 +1816,242 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   // reads like any other.
   app.get<{ Params: { id: string }; Querystring: { limit?: string; callerChatId?: string } }>(
     '/internal/peek/:id',
-    async (req, reply) => {
-      const start = Date.now();
-      if (require503(reply)) return;
+    needsDaemon,
+    async (req) => {
       let limit = 50;
       if (req.query.limit !== undefined) {
         const parsed = Math.floor(Number(req.query.limit));
         // Floored first: 0.5 is "positive" but would ask for zero events.
         if (!Number.isFinite(parsed) || parsed < 1) {
-          return reply
-            .code(400)
-            .send({ error: 'invalid_input', message: `limit must be a positive number` });
+          throw refuse(400, 'invalid_input', 'limit must be a positive number');
         }
         limit = Math.min(200, parsed);
       }
       if (!opts.peekFromServer) {
-        return reply
-          .code(503)
-          .send({ error: 'unavailable', message: 'patch_peek: no Patch server to read from' });
+        throw refuse(503, 'unavailable', 'patch_peek: no Patch server to read from');
       }
-      try {
-        const result = await opts.peekFromServer({
-          sourceChatId: req.query.callerChatId ?? 'cli',
-          targetChatId: req.params.id,
-          limit,
-        });
-        toolLog({
-          tool: 'patch_peek',
-          ...(req.query.callerChatId !== undefined ? { callerChatId: req.query.callerChatId } : {}),
-          targetChatId: req.params.id,
-          durationMs: Date.now() - start,
-          ok: true,
-        });
-        return spoken(result);
-      } catch (err) {
-        const code = err instanceof RemoteRelayError ? err.code : 'sdk_error';
-        toolLog({
-          tool: 'patch_peek',
-          ...(req.query.callerChatId !== undefined ? { callerChatId: req.query.callerChatId } : {}),
-          targetChatId: req.params.id,
-          durationMs: Date.now() - start,
-          ok: false,
-          err: code,
-        });
-        return reply.code(code === 'chat_not_found' ? 404 : 502).send({
-          error: code,
-          message: err instanceof Error ? err.message : String(err),
-        });
-      }
+      const { callerChatId } = req.query;
+      return logged({ tool: 'patch_peek', callerChatId, targetChatId: req.params.id }, async () => {
+        try {
+          return spoken(
+            await opts.peekFromServer!({
+              sourceChatId: callerChatId ?? 'cli',
+              targetChatId: req.params.id,
+              limit,
+            }),
+          );
+        } catch (err) {
+          throw relayFailure(err);
+        }
+      });
     },
   );
 
   // patch_send_to.
-  app.post('/internal/send-to', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = SendToBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { chatId, message, voicePrefix, callerChatId, goal } = parsed.data;
-    // Archiving is the user saying "finished", and a message wakes the chat, so
-    // the sender is stopped before anything is sent, goal set or dedupe claimed
-    // and must ask the user (spec/04 § Lifecycle). Local targets only: the
-    // archive state of a chat on another host is not known here.
-    if (opts.daemon!.chatState.get(chatId)?.status === 'archived' && !parsed.data.confirmArchived) {
-      toolLog({
-        tool: 'patch_send_to',
-        callerChatId,
-        targetChatId: chatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: 'target_archived',
-      });
-      return reply.code(409).send({
-        error: 'target_archived',
-        message: `patch_send_to: chat ${chatId} was archived, which the user does this on purpose, and a message would start it running again. Nothing was sent. Ask the user whether to wake it; if they say yes, resend with confirmArchived: true.`,
-      });
-    }
-    // A hidden automation often delegates work and receives the result through
-    // patch_send_to. Treating that host-to-host return as though a visible
-    // agent had deliberately surfaced the recipient leaked every hidden job into
-    // the main sidebar. Only a caller the user can already see reveals its target.
-    // callerChatId is always present (required above); an unknown/stale id
-    // still reveals, same safe default as before.
-    const callerState = opts.daemon!.chatState.get(callerChatId);
-    const revealTarget = callerState?.hidden !== true;
-    const localId = parsed.data.localId ?? randomUUID();
-    const dedupeKey = JSON.stringify([
-      callerChatId,
-      chatId,
-      voicePrefix ?? '',
-      message,
-      goal ?? '',
-    ]);
-    // Prune on every call, including ones that carry a localId, so the map
-    // cannot grow unbounded when callers always pass one.
-    const now = Date.now();
-    for (const [k, at] of recentSendTos) if (now - at >= SEND_TO_DEDUPE_MS) recentSendTos.delete(k);
-    if (parsed.data.localId === undefined) {
-      if (recentSendTos.has(dedupeKey)) {
-        toolLog({
-          tool: 'patch_send_to',
-          callerChatId,
-          targetChatId: chatId,
-          durationMs: Date.now() - start,
-          ok: true,
-        });
-        return { ok: true, queued: true, duplicate: true };
+  app.post('/internal/send-to', needsDaemon, async (req) => {
+    const body = parse(SendToBody, req.body);
+    const { chatId, message, voicePrefix, callerChatId, goal } = body;
+    return logged({ tool: 'patch_send_to', callerChatId, targetChatId: chatId }, async () => {
+      // Archiving is the user saying "finished", and a message wakes the chat, so
+      // the sender is stopped before anything is sent, goal set or dedupe claimed
+      // and must ask the user (spec/04 § Lifecycle). Local targets only: the
+      // archive state of a chat on another host is not known here.
+      if (daemon.chatState.get(chatId)?.status === 'archived' && !body.confirmArchived) {
+        throw refuse(
+          409,
+          'target_archived',
+          `patch_send_to: chat ${chatId} was archived, which the user does this on purpose, and a message would start it running again. Nothing was sent. Ask the user whether to wake it; if they say yes, resend with confirmArchived: true.`,
+        );
       }
-    }
-    if (!limiter.check(`send_to:${callerChatId}`)) {
-      toolLog({
-        tool: 'patch_send_to',
-        callerChatId,
-        targetChatId: chatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: 'rate_limited',
-      });
-      return sendRateLimited(reply, `send_to:${callerChatId}`);
-    }
-    // Claimed BEFORE the awaits: the retry this guard exists for arrives while
-    // the first call is still in flight. Released on any failure so a genuine
-    // retry after an error still goes through.
-    const dedupeClaimed = parsed.data.localId === undefined;
-    if (dedupeClaimed) recentSendTos.set(dedupeKey, Date.now());
-    const releaseClaim = () => {
-      if (dedupeClaimed) recentSendTos.delete(dedupeKey);
-    };
-    try {
-      // A goal is set on a chat here only; elsewhere it is refused below.
-      if (goal !== undefined) {
-        if (isForeignSpecialThread(chatId)) throw new ChatNotFoundError(chatId);
-        await opts.daemon!.goals.setGoal(chatId, goal);
-      }
-      // Read before the send: delivering un-archives the target, and the sender
-      // is told it was archived (spec/04 § Lifecycle).
-      const targetWasArchived = opts.daemon!.chatState.get(chatId)?.status === 'archived';
-      // A busy chat never refuses a message: it waits in the chat's turn queue,
-      // behind the running turn, exactly as one typed into it would. `queued`
-      // says which happened: true behind a running turn, false when it ran now.
-      const targetActivity = opts.daemon!.stateEvent.activity(chatId);
-      const queued =
-        targetActivity !== null && targetActivity !== 'idle' && targetActivity !== 'errored';
-      // Accepted, not finished: the sender is inside its own turn and must not
-      // wait out the target's.
-      const delivery = await deliverToChat!({
+      // A hidden automation often delegates work and receives the result through
+      // patch_send_to. Treating that host-to-host return as though a visible
+      // agent had deliberately surfaced the recipient leaked every hidden job into
+      // the main sidebar. Only a caller the user can already see reveals its target.
+      // callerChatId is always present (required above); an unknown/stale id
+      // still reveals, same safe default as before.
+      const revealTarget = daemon.chatState.get(callerChatId)?.hidden !== true;
+      const localId = body.localId ?? randomUUID();
+      const dedupeKey = JSON.stringify([
         callerChatId,
         chatId,
+        voicePrefix ?? '',
         message,
-        localId,
-        revealTarget,
-        ...(voicePrefix !== undefined ? { voicePrefix } : {}),
-      });
-      toolLog({
-        tool: 'patch_send_to',
-        callerChatId,
-        targetChatId: chatId,
-        durationMs: Date.now() - start,
-        ok: true,
-      });
-      return targetWasArchived
-        ? {
+        goal ?? '',
+      ]);
+      // Prune on every call, including ones that carry a localId, so the map
+      // cannot grow unbounded when callers always pass one.
+      const now = Date.now();
+      for (const [k, at] of recentSendTos) {
+        if (now - at >= SEND_TO_DEDUPE_MS) recentSendTos.delete(k);
+      }
+      if (body.localId === undefined && recentSendTos.has(dedupeKey)) {
+        return { ok: true, queued: true, duplicate: true };
+      }
+      limit(`send_to:${callerChatId}`);
+      // Claimed BEFORE the awaits: the retry this guard exists for arrives while
+      // the first call is still in flight. Released on any failure so a genuine
+      // retry after an error still goes through.
+      const dedupeClaimed = body.localId === undefined;
+      if (dedupeClaimed) recentSendTos.set(dedupeKey, Date.now());
+      try {
+        // A goal is set on a chat here only; elsewhere it is refused below.
+        if (goal !== undefined) {
+          if (isForeignSpecialThread(chatId)) throw new ChatNotFoundError(chatId);
+          await daemon.goals.setGoal(chatId, goal);
+        }
+        // Read before the send: delivering un-archives the target, and the sender
+        // is told it was archived (spec/04 § Lifecycle).
+        const targetWasArchived = daemon.chatState.get(chatId)?.status === 'archived';
+        // A busy chat never refuses a message: it waits in the chat's turn queue,
+        // behind the running turn, exactly as one typed into it would. `queued`
+        // says which happened: true behind a running turn, false when it ran now.
+        const targetActivity = daemon.stateEvent.activity(chatId);
+        const queued =
+          targetActivity !== null && targetActivity !== 'idle' && targetActivity !== 'errored';
+        // Accepted, not finished: the sender is inside its own turn and must not
+        // wait out the target's.
+        const delivery = await deliverToChat!({
+          callerChatId,
+          chatId,
+          message,
+          localId,
+          revealTarget,
+          ...(voicePrefix !== undefined ? { voicePrefix } : {}),
+        });
+        if (targetWasArchived) {
+          return {
             ok: true,
             queued,
             targetWasArchived: true,
             note: 'The target chat was archived. The message un-archived it and it is running again.',
-          }
-        : delivery.held
+          };
+        }
+        return delivery.held
           ? {
               ok: true,
               queued: true,
               note: `The computer that chat ${chatId} lives on is offline. The message is held and the chat will get it, in order, when the computer is back.`,
             }
           : { ok: true, queued };
-    } catch (err) {
-      releaseClaim();
-      const code =
-        err instanceof RemoteRelayError
-          ? err.code
-          : err instanceof ChatNotFoundError
-            ? goal !== undefined
-              ? 'goal_remote_unsupported'
-              : 'chat_not_found'
-            : 'sdk_error';
-      toolLog({
-        tool: 'patch_send_to',
-        callerChatId,
-        targetChatId: chatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: code,
-      });
-      if (code === 'goal_remote_unsupported') {
-        return reply.code(400).send({
-          error: code,
-          message: `patch_send_to: chat ${chatId} is not on this host, and a goal can only be set on a chat here. Nothing was sent.`,
-        });
+      } catch (err) {
+        if (dedupeClaimed) recentSendTos.delete(dedupeKey);
+        const code =
+          err instanceof RemoteRelayError
+            ? err.code
+            : err instanceof ChatNotFoundError
+              ? goal !== undefined
+                ? 'goal_remote_unsupported'
+                : 'chat_not_found'
+              : 'sdk_error';
+        if (code === 'goal_remote_unsupported') {
+          throw refuse(
+            400,
+            code,
+            `patch_send_to: chat ${chatId} is not on this host, and a goal can only be set on a chat here. Nothing was sent.`,
+          );
+        }
+        throw refuse(
+          code === 'chat_not_found' ? 404 : err instanceof RemoteRelayError ? 502 : 500,
+          code,
+          err,
+        );
       }
-      const status = code === 'chat_not_found' ? 404 : err instanceof RemoteRelayError ? 502 : 500;
-      return reply.code(status).send({
-        error: code,
-        message: err instanceof Error ? err.message : String(err),
-      });
-    }
+    });
   });
 
   // patch_send_back (spec/04 § Send back).
-  app.post('/internal/send-back', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = SendBackBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { chatId, branchId } = parsed.data;
-    try {
-      const result = await opts.daemon!.branches.sendBackToParent(chatId, branchId);
-      toolLog({
-        tool: 'patch_send_back',
-        callerChatId: chatId,
-        targetChatId: chatId,
-        durationMs: Date.now() - start,
-        ok: result.ok,
-        ...(result.ok ? {} : { err: result.error }),
-      });
-      if (!result.ok) return reply.code(409).send({ error: 'refused', message: result.error });
-      return { ok: true };
-    } catch (err) {
-      const code = err instanceof ChatNotFoundError ? 'chat_not_found' : 'sdk_error';
-      toolLog({
-        tool: 'patch_send_back',
-        callerChatId: chatId,
-        targetChatId: chatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: code,
-      });
-      return reply.code(code === 'chat_not_found' ? 404 : 500).send({
-        error: code,
-        message: err instanceof Error ? err.message : String(err),
-      });
-    }
+  app.post('/internal/send-back', needsDaemon, async (req) => {
+    const { chatId, branchId } = parse(SendBackBody, req.body);
+    return logged(
+      { tool: 'patch_send_back', callerChatId: chatId, targetChatId: chatId },
+      async () => {
+        try {
+          const result = await daemon.branches.sendBackToParent(chatId, branchId);
+          if (!result.ok) throw refuse(409, 'refused', result.error);
+          return { ok: true };
+        } catch (err) {
+          if (err instanceof Refusal) throw err;
+          throw err instanceof ChatNotFoundError
+            ? refuse(404, 'chat_not_found', err)
+            : refuse(500, 'sdk_error', err);
+        }
+      },
+    );
   });
 
-  // spec/14 § Document editor, step 2 of 3 — the three agent-side doc tools
-  // (mcp.ts). Each host method already returns `{ok:true,value}|{ok:false,
-  // code,message}` rather than throwing, so there is no try/catch here — just
-  // a status-code mapping, same shape for all three.
-  function docErrorStatus(code: string): number {
-    if (code === 'chat_not_found' || code === 'not_found') return 404;
-    if (code === 'path_escape' || code === 'conflict') return 409;
-    if (code === 'invalid') return 400;
-    if (code === 'browser_missing') return 503;
-    return 500;
-  }
-  app.post('/internal/doc/suggest', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = DocSuggestBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { chatId, path, find, replace } = parsed.data;
-    const result = opts.daemon!.docs.suggest(chatId, path, find, replace);
-    toolLog({
-      tool: 'patch_doc_suggest',
-      callerChatId: chatId,
-      targetChatId: chatId,
-      durationMs: Date.now() - start,
-      ok: result.ok,
-      ...(result.ok ? {} : { err: result.code }),
+  // spec/14 § Document editor, step 2 of 3 — the agent-side doc tools (mcp.ts).
+  // Each host method returns `{ok:true,value}|{ok:false,code,message}` rather than
+  // throwing, so a route is the call plus a status-code mapping.
+  const docErrorStatus = (code: string): number =>
+    code === 'chat_not_found' || code === 'not_found'
+      ? 404
+      : code === 'path_escape' || code === 'conflict'
+        ? 409
+        : code === 'invalid'
+          ? 400
+          : code === 'browser_missing'
+            ? 503
+            : 500;
+  const docRoute = <S extends z.ZodType<{ chatId: string }>, V>(
+    name: string,
+    schema: S,
+    run: (input: z.infer<S>) => DocOutcome<V> | Promise<DocOutcome<V>>,
+    present: (value: V) => unknown = (value) => value,
+  ): void => {
+    app.post(`/internal/doc/${name}`, needsDaemon, async (req) => {
+      const input = parse(schema, req.body);
+      const { chatId } = input;
+      return logged(
+        { tool: `patch_doc_${name}`, callerChatId: chatId, targetChatId: chatId },
+        async () => {
+          const result = await run(input);
+          if (!result.ok) throw refuse(docErrorStatus(result.code), result.code, result.message);
+          return present(result.value);
+        },
+      );
     });
-    if (!result.ok) {
-      return reply
-        .code(docErrorStatus(result.code))
-        .send({ error: result.code, message: result.message });
-    }
-    return result.value;
-  });
-  app.post('/internal/doc/comment', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = DocCommentBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { chatId, path, anchor, text } = parsed.data;
-    const result = opts.daemon!.docs.agentComment(chatId, path, anchor, text);
-    toolLog({
-      tool: 'patch_doc_comment',
-      callerChatId: chatId,
-      targetChatId: chatId,
-      durationMs: Date.now() - start,
-      ok: result.ok,
-      ...(result.ok ? {} : { err: result.code }),
-    });
-    if (!result.ok) {
-      return reply
-        .code(docErrorStatus(result.code))
-        .send({ error: result.code, message: result.message });
-    }
-    return result.value;
-  });
-  app.post('/internal/doc/reply', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = DocReplyBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { chatId, path, threadId, text } = parsed.data;
-    const result = opts.daemon!.docs.agentReply(chatId, path, threadId, text);
-    toolLog({
-      tool: 'patch_doc_reply',
-      callerChatId: chatId,
-      targetChatId: chatId,
-      durationMs: Date.now() - start,
-      ok: result.ok,
-      ...(result.ok ? {} : { err: result.code }),
-    });
-    if (!result.ok) {
-      return reply
-        .code(docErrorStatus(result.code))
-        .send({ error: result.code, message: result.message });
-    }
-    return result.value;
-  });
-
+  };
+  docRoute('suggest', DocSuggestBody, (i) =>
+    daemon.docs.suggest(i.chatId, i.path, i.find, i.replace),
+  );
+  docRoute('comment', DocCommentBody, (i) =>
+    daemon.docs.agentComment(i.chatId, i.path, i.anchor, i.text),
+  );
+  docRoute('reply', DocReplyBody, (i) =>
+    daemon.docs.agentReply(i.chatId, i.path, i.threadId, i.text),
+  );
   // Word import/export (spec/14 § Document editor, step 3 of 3) — agent tool path.
-  app.post('/internal/doc/convert', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = DocConvertBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { chatId, path } = parsed.data;
-    const result = await opts.daemon!.docs.convertDocx(chatId, path);
-    toolLog({
-      tool: 'patch_doc_convert',
-      callerChatId: chatId,
-      targetChatId: chatId,
-      durationMs: Date.now() - start,
-      ok: result.ok,
-      ...(result.ok ? {} : { err: result.code }),
-    });
-    if (!result.ok) {
-      return reply
-        .code(docErrorStatus(result.code))
-        .send({ error: result.code, message: result.message });
-    }
-    return result.value;
-  });
-  app.post('/internal/doc/export', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = DocExportBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { chatId, path, format } = parsed.data;
-    const result = await opts.daemon!.docs.exportDoc(chatId, path, format);
-    toolLog({
-      tool: 'patch_doc_export',
-      callerChatId: chatId,
-      targetChatId: chatId,
-      durationMs: Date.now() - start,
-      ok: result.ok,
-      ...(result.ok ? {} : { err: result.code }),
-    });
-    if (!result.ok) {
-      return reply
-        .code(docErrorStatus(result.code))
-        .send({ error: result.code, message: result.message });
-    }
-    // The agent tool returns path + warnings only, not the bytes (mcp.ts) —
-    // no point shipping base64 binary content through the socket just to
-    // discard it immediately after.
-    return { path: result.value.path, warnings: result.value.warnings };
-  });
+  docRoute('convert', DocConvertBody, (i) => daemon.docs.convertDocx(i.chatId, i.path));
+  // The agent tool returns path + warnings only, not the bytes (mcp.ts) —
+  // no point shipping base64 binary content through the socket just to
+  // discard it immediately after.
+  docRoute(
+    'export',
+    DocExportBody,
+    (i) => daemon.docs.exportDoc(i.chatId, i.path, i.format),
+    (value) => ({ path: value.path, warnings: value.warnings }),
+  );
 
   // patch_wake_me — schedule a durable self-wake (spec/02 § Self-wake).
-  app.post('/internal/wake', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = WakeBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { chatId, message, in: inDelay, at, every, notAfter } = parsed.data;
+  app.post('/internal/wake', needsDaemon, async (req) => {
+    const { chatId, message, in: inDelay, at, every, notAfter } = parse(WakeBody, req.body);
     // patch_loop reuses this same route (`every` set, `in`/`at` omitted), so
     // the tool-log name reflects which tool actually called it.
     const tool = every !== undefined ? 'patch_loop' : 'patch_wake_me';
-    if (!limiter.check(`wake:${chatId}`)) {
-      toolLog({
-        tool,
-        callerChatId: chatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: 'rate_limited',
-      });
-      return sendRateLimited(reply, `wake:${chatId}`);
-    }
-    try {
-      const res = opts.daemon!.wakes.schedule(chatId, {
-        message,
-        ...(inDelay !== undefined ? { in: inDelay } : {}),
-        ...(at !== undefined ? { at } : {}),
-        ...(every !== undefined ? { every } : {}),
-        ...(notAfter !== undefined ? { notAfter } : {}),
-      });
-      toolLog({
-        tool,
-        callerChatId: chatId,
-        durationMs: Date.now() - start,
-        ok: true,
-      });
+    return logged({ tool, callerChatId: chatId }, () => {
+      limit(`wake:${chatId}`);
+      let res: ReturnType<typeof daemon.wakes.schedule>;
+      try {
+        res = daemon.wakes.schedule(chatId, {
+          message,
+          ...(inDelay !== undefined ? { in: inDelay } : {}),
+          ...(at !== undefined ? { at } : {}),
+          ...(every !== undefined ? { every } : {}),
+          ...(notAfter !== undefined ? { notAfter } : {}),
+        });
+      } catch (err) {
+        throw chatFailure(err);
+      }
       const fireAtSpoken = spokenTime(res.fireAt, Date.now(), accountTimeZone());
       if (res.unchanged) {
         return {
@@ -2480,141 +2073,77 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
             }
           : {}),
       };
-    } catch (err) {
-      const code = err instanceof ChatNotFoundError ? 'chat_not_found' : 'invalid_input';
-      toolLog({
-        tool,
-        callerChatId: chatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: code,
-      });
-      return reply
-        .code(code === 'chat_not_found' ? 404 : 400)
-        .send({ error: code, message: err instanceof Error ? err.message : String(err) });
-    }
+    });
   });
 
   // patch_wake_status — read the chat's pending self-wake without re-arming.
-  app.post('/internal/wake/status', async (req, reply) => {
-    if (require503(reply)) return;
-    const parsed = WakeCancelBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const rec = opts.daemon!.wake.peek(parsed.data.chatId);
+  app.post('/internal/wake/status', needsDaemon, async (req) => {
+    const { chatId } = parse(WakeCancelBody, req.body);
+    const rec = daemon.wake.peek(chatId);
     return { ok: true, pending: rec ? wakeSummary(rec) : null };
   });
 
   // patch_cancel_wake — cancel the chat's pending self-wake (stop the loop).
-  app.post('/internal/wake/cancel', async (req, reply) => {
-    if (require503(reply)) return;
-    const parsed = WakeCancelBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const cancelled = opts.daemon!.wakes.cancel(parsed.data.chatId);
-    return { ok: true, cancelled };
+  app.post('/internal/wake/cancel', needsDaemon, async (req) => {
+    const { chatId } = parse(WakeCancelBody, req.body);
+    return { ok: true, cancelled: daemon.wakes.cancel(chatId) };
   });
 
   // patch_goal_set / patch_goal_clear — set (or clear, with `goal: null`)
   // this chat's goal (spec/04 § Goals, spec/06 § Tools).
-  app.post('/internal/goal', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = GoalSetBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { chatId, goal, then, remindEvery, checkInEvery } = parsed.data;
-    const tool = 'patch_goal_set';
-    try {
-      await opts.daemon!.goals.setGoal(chatId, goal, {
-        ...(then !== undefined ? { then } : {}),
-        ...(remindEvery !== undefined ? { remindEvery } : {}),
-        ...(checkInEvery !== undefined ? { checkInEvery } : {}),
-      });
-      toolLog({ tool, callerChatId: chatId, durationMs: Date.now() - start, ok: true });
+  app.post('/internal/goal', needsDaemon, async (req) => {
+    const { chatId, goal, then, remindEvery, checkInEvery } = parse(GoalSetBody, req.body);
+    return logged({ tool: 'patch_goal_set', callerChatId: chatId }, async () => {
+      try {
+        await daemon.goals.setGoal(chatId, goal, {
+          ...(then !== undefined ? { then } : {}),
+          ...(remindEvery !== undefined ? { remindEvery } : {}),
+          ...(checkInEvery !== undefined ? { checkInEvery } : {}),
+        });
+      } catch (err) {
+        throw chatFailure(err);
+      }
       return { ok: true, goal };
-    } catch (err) {
-      const code = err instanceof ChatNotFoundError ? 'chat_not_found' : 'invalid_input';
-      toolLog({ tool, callerChatId: chatId, durationMs: Date.now() - start, ok: false, err: code });
-      return reply
-        .code(code === 'chat_not_found' ? 404 : 400)
-        .send({ error: code, message: err instanceof Error ? err.message : String(err) });
-    }
+    });
   });
 
   // patch_goal_clear — the agent asks to end its goal as met/impossible; the
   // goal judge must agree (spec/04 § Goals). A bare clear is not available here.
-  app.post('/internal/goal/finish', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = GoalFinishBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { chatId, verdict, reason } = parsed.data;
-    try {
-      const out = await opts.daemon!.goals.claimOutcome(chatId, verdict, reason);
-      toolLog({
-        tool: 'patch_goal_clear',
-        callerChatId: chatId,
-        durationMs: Date.now() - start,
-        ok: true,
-      });
-      return { ok: out.accepted, ...out };
-    } catch (err) {
-      const code = err instanceof ChatNotFoundError ? 'chat_not_found' : 'invalid_input';
-      toolLog({
-        tool: 'patch_goal_clear',
-        callerChatId: chatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: code,
-      });
-      return reply
-        .code(code === 'chat_not_found' ? 404 : 400)
-        .send({ error: code, message: err instanceof Error ? err.message : String(err) });
-    }
+  app.post('/internal/goal/finish', needsDaemon, async (req) => {
+    const { chatId, verdict, reason } = parse(GoalFinishBody, req.body);
+    return logged({ tool: 'patch_goal_clear', callerChatId: chatId }, async () => {
+      try {
+        const out = await daemon.goals.claimOutcome(chatId, verdict, reason);
+        return { ok: out.accepted, ...out };
+      } catch (err) {
+        throw chatFailure(err);
+      }
+    });
   });
 
   // patch_goal_appeal — the agent disputes the latest ruling on its goal; the
   // judge checks the evidence itself and accepts or rejects with a reason.
-  app.post('/internal/goal/appeal', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = GoalAppealBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { chatId, verdict, argument, evidence } = parsed.data;
-    const tool = 'patch_goal_appeal';
-    try {
-      const out = await opts.daemon!.goals.appealRuling(chatId, { verdict, argument, evidence });
-      toolLog({ tool, callerChatId: chatId, durationMs: Date.now() - start, ok: true });
-      return { ok: out.accepted, ...out };
-    } catch (err) {
-      const code = err instanceof ChatNotFoundError ? 'chat_not_found' : 'invalid_input';
-      toolLog({ tool, callerChatId: chatId, durationMs: Date.now() - start, ok: false, err: code });
-      return reply
-        .code(code === 'chat_not_found' ? 404 : 400)
-        .send({ error: code, message: err instanceof Error ? err.message : String(err) });
-    }
+  app.post('/internal/goal/appeal', needsDaemon, async (req) => {
+    const { chatId, verdict, argument, evidence } = parse(GoalAppealBody, req.body);
+    return logged({ tool: 'patch_goal_appeal', callerChatId: chatId }, async () => {
+      try {
+        const out = await daemon.goals.appealRuling(chatId, { verdict, argument, evidence });
+        return { ok: out.accepted, ...out };
+      } catch (err) {
+        throw chatFailure(err);
+      }
+    });
   });
 
   // patch_goal_get — read this chat's goal + live progress, or its most
   // recently finished one (spec/04 § Goals, spec/06 § Tools).
-  app.get<{ Querystring: { chatId?: string } }>('/internal/goal', async (req, reply) => {
-    if (require503(reply)) return;
+  app.get<{ Querystring: { chatId?: string } }>('/internal/goal', needsDaemon, async (req) => {
     const chatId = req.query.chatId;
     if (chatId === undefined || chatId.length === 0) {
-      return reply.code(400).send({ error: 'invalid_input', message: 'chatId is required' });
+      throw refuse(400, 'invalid_input', 'chatId is required');
     }
-    const state = opts.daemon!.chatState.get(chatId);
-    if (!state) {
-      return reply.code(404).send({ error: 'chat_not_found', message: `no chat ${chatId}` });
-    }
+    const state = daemon.chatState.get(chatId);
+    if (!state) throw refuse(404, 'chat_not_found', `no chat ${chatId}`);
     return {
       ok: true,
       goal: state.goal,
@@ -2627,13 +2156,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   });
 
   // patch_watch — start a durable, host-owned background task.
-  app.post('/internal/watch', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = WatchStartBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
+  app.post('/internal/watch', needsDaemon, async (req) => {
     const {
       chatId,
       command,
@@ -2643,97 +2166,61 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       wakeOnMatch,
       rerunOnReboot,
       cwd,
-    } = parsed.data;
-    if (!limiter.check(`watch:${chatId}`)) {
-      toolLog({
-        tool: 'patch_watch',
-        callerChatId: chatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: 'rate_limited',
-      });
-      return sendRateLimited(reply, `watch:${chatId}`);
-    }
-    try {
-      const rec = opts.daemon!.watches.start(chatId, {
-        command,
-        description,
-        timeoutSec,
-        ...(checkInSec !== undefined ? { checkInSec } : {}),
-        ...(wakeOnMatch !== undefined ? { wakeOnMatch } : {}),
-        ...(rerunOnReboot !== undefined ? { rerunOnReboot } : {}),
-        ...(cwd !== undefined ? { cwd } : {}),
-      });
-      toolLog({
-        tool: 'patch_watch',
-        callerChatId: chatId,
-        durationMs: Date.now() - start,
-        ok: true,
-      });
-      return { ok: true, taskId: rec.taskId };
-    } catch (err) {
-      const code = err instanceof ChatNotFoundError ? 'chat_not_found' : 'invalid_input';
-      toolLog({
-        tool: 'patch_watch',
-        callerChatId: chatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: code,
-      });
-      return reply
-        .code(code === 'chat_not_found' ? 404 : 400)
-        .send({ error: code, message: err instanceof Error ? err.message : String(err) });
-    }
+    } = parse(WatchStartBody, req.body);
+    return logged({ tool: 'patch_watch', callerChatId: chatId }, () => {
+      limit(`watch:${chatId}`);
+      try {
+        const rec = daemon.watches.start(chatId, {
+          command,
+          description,
+          timeoutSec,
+          ...(checkInSec !== undefined ? { checkInSec } : {}),
+          ...(wakeOnMatch !== undefined ? { wakeOnMatch } : {}),
+          ...(rerunOnReboot !== undefined ? { rerunOnReboot } : {}),
+          ...(cwd !== undefined ? { cwd } : {}),
+        });
+        return { ok: true, taskId: rec.taskId };
+      } catch (err) {
+        throw chatFailure(err);
+      }
+    });
   });
 
   // patch_watch_list — every watch this chat has running or recently ended.
-  app.get<{ Querystring: { chatId?: string } }>('/internal/watch', async (req, reply) => {
-    if (require503(reply)) return;
+  app.get<{ Querystring: { chatId?: string } }>('/internal/watch', needsDaemon, async (req) => {
     const chatId = req.query.chatId;
-    if (!chatId) {
-      return reply.code(400).send({ error: 'invalid_input', message: 'chatId is required' });
-    }
-    const tasks = opts.daemon!.watches.list(chatId);
-    return { tasks };
+    if (!chatId) throw refuse(400, 'invalid_input', 'chatId is required');
+    return { tasks: daemon.watches.list(chatId) };
   });
 
   // patch_watch_output — a task's combined stdout+stderr.
   app.get<{ Params: { taskId: string }; Querystring: { chatId?: string; tail?: string } }>(
     '/internal/watch/:taskId/output',
-    async (req, reply) => {
-      if (require503(reply)) return;
+    needsDaemon,
+    async (req) => {
       const chatId = req.query.chatId;
-      if (!chatId) {
-        return reply.code(400).send({ error: 'invalid_input', message: 'chatId is required' });
-      }
+      if (!chatId) throw refuse(400, 'invalid_input', 'chatId is required');
       const tail = req.query.tail !== undefined ? Number(req.query.tail) : undefined;
       if (tail !== undefined && (!Number.isInteger(tail) || tail < 0)) {
-        return reply
-          .code(400)
-          .send({ error: 'invalid_input', message: 'tail must be a non-negative integer' });
+        throw refuse(400, 'invalid_input', 'tail must be a non-negative integer');
       }
       try {
-        const output = opts.daemon!.watch.output(chatId, req.params.taskId, tail);
-        return { output };
+        return { output: daemon.watch.output(chatId, req.params.taskId, tail) };
       } catch (err) {
-        return reply.code(404).send({
-          error: 'task_not_found',
-          message: err instanceof Error ? err.message : String(err),
-        });
+        throw refuse(404, 'task_not_found', err);
       }
     },
   );
 
   // patch_watch_stop — kill a running task's process group outright.
-  app.post<{ Params: { taskId: string } }>('/internal/watch/:taskId/stop', async (req, reply) => {
-    if (require503(reply)) return;
-    const parsed = WatchStopBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const stopped = opts.daemon!.watches.stop(parsed.data.chatId, req.params.taskId);
-    return { ok: true, stopped };
-  });
+  app.post<{ Params: { taskId: string } }>(
+    '/internal/watch/:taskId/stop',
+    needsDaemon,
+    async (req) => {
+      const { chatId } = parse(WatchStopBody, req.body);
+      return { ok: true, stopped: daemon.watches.stop(chatId, req.params.taskId) };
+    },
+  );
 
   // --- Browser (spec/02 § Browser, spec/06 § Browser tools) -----------------
 
@@ -2743,21 +2230,17 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     schema: S,
     run: (body: z.infer<S>) => Promise<unknown> | unknown,
   ): void => {
-    app.post(`/internal/browser/${name}`, async (req, reply) => {
-      if (require503(reply)) return;
-      const parsed = schema.safeParse(req.body);
-      if (!parsed.success) {
-        return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-      }
+    app.post(`/internal/browser/${name}`, needsDaemon, async (req) => {
+      const input = parse(schema, req.body);
       try {
-        const result = await run(parsed.data);
+        const result = await run(input);
         return { ok: true, ...(result && typeof result === 'object' ? result : {}) };
       } catch (err) {
-        return sendBrowserError(reply, err);
+        throw browserFailure(err);
       }
     });
   };
-  const browser = (): BrowserService => opts.daemon!.browser;
+  const browser = (): BrowserService => daemon.browser;
   const manager = (): BrowserManager => browser().manager;
 
   browserRoute('open', BrowserOpenBody, ({ chatId, url, profile }) =>
@@ -2769,13 +2252,9 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   browserRoute('click', BrowserClickBody, (b) => manager().click(b.tabId, b.ref));
 
   // patch_browser_handoff — blocks until the user finishes with the tab.
-  app.post('/internal/browser/handoff', async (req, reply) => {
-    if (require503(reply)) return;
-    const parsed = BrowserHandoffBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { timeoutSeconds, share, ...rest } = parsed.data;
+  app.post('/internal/browser/handoff', needsDaemon, async (req, reply) => {
+    const input = parse(BrowserHandoffBody, req.body);
+    const { timeoutSeconds, share, ...rest } = input;
     try {
       if (share === true) {
         if (rest.callbackPort !== undefined || timeoutSeconds !== undefined) {
@@ -2802,7 +2281,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       });
       return { ok: true, ...result };
     } catch (err) {
-      return sendBrowserError(reply, err);
+      throw browserFailure(err);
     }
   });
 
@@ -2850,10 +2329,10 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   browserRoute('viewport', BrowserViewportBody, ({ tabId, ...req }) =>
     manager().setViewport(tabId, req),
   );
-  app.get('/internal/browser/tabs', async (_req, reply) => {
-    if (require503(reply)) return;
-    return { ok: true, tabs: await manager().tabs() };
-  });
+  app.get('/internal/browser/tabs', needsDaemon, async () => ({
+    ok: true,
+    tabs: await manager().tabs(),
+  }));
 
   // A caller blocked on a subagent (`wait: true`) whose connection dies before
   // the result arrives (the host or its tool bridge restarted under it) will
@@ -2861,101 +2340,68 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   // the parent as a turn instead of being resolved into a dead socket.
   const abandonDelegateWaitOnClose = (reply: FastifyReply, id: string): void => {
     reply.raw.once('close', () => {
-      if (!reply.raw.writableFinished) opts.daemon!.delegates.abandonWait(id);
+      if (!reply.raw.writableFinished) daemon.delegates.abandonWait(id);
     });
   };
 
   // patch_delegate — create a durable subagent chat under the caller.
-  app.post('/internal/delegate', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = DelegateStartBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
+  app.post('/internal/delegate', needsDaemon, async (req, reply) => {
+    const { chatId, prompt, title, model, folder, account, disallowedTools, wait } = parse(
+      DelegateStartBody,
+      req.body,
+    );
+    if (daemon.delegates.isDelegate(chatId)) {
+      throw refuse(
+        403,
+        'forbidden',
+        'An agent cannot start agents or chats; only a chat the user is in can.',
+      );
     }
-    const { chatId, prompt, title, model, folder, account, disallowedTools, wait } = parsed.data;
-    if (opts.daemon!.delegates.isDelegate(chatId)) {
-      return reply.code(403).send({
-        error: 'forbidden',
-        message: 'An agent cannot start agents or chats; only a chat the user is in can.',
-      });
-    }
-    if (!limiter.check(`delegate:${chatId}`)) {
-      toolLog({
-        tool: 'patch_delegate',
-        callerChatId: chatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: 'rate_limited',
-      });
-      return sendRateLimited(reply, `delegate:${chatId}`);
-    }
-    let preferredAccountId: string | undefined;
-    if (account !== undefined) {
-      try {
-        preferredAccountId = resolveSpawnAccount(account, model);
-      } catch (err) {
-        toolLog({
-          tool: 'patch_delegate',
-          callerChatId: chatId,
-          durationMs: Date.now() - start,
-          ok: false,
-          err: 'account_not_found',
-        });
-        return reply.code(400).send({
-          error: 'account_not_found',
-          message: err instanceof Error ? err.message : String(err),
-        });
-      }
-    }
+    const { id, label, result } = await logged(
+      { tool: 'patch_delegate', callerChatId: chatId },
+      async (entry) => {
+        limit(`delegate:${chatId}`);
+        let preferredAccountId: string | undefined;
+        if (account !== undefined) {
+          try {
+            preferredAccountId = resolveSpawnAccount(account, model);
+          } catch (err) {
+            throw refuse(400, 'account_not_found', err);
+          }
+        }
+        try {
+          const created = await daemon.delegates.create({
+            parentChatId: chatId,
+            prompt,
+            ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
+            ...(title !== undefined ? { title } : {}),
+            ...(model !== undefined ? { model } : {}),
+            ...(folder !== undefined ? { folder } : {}),
+            ...(disallowedTools !== undefined ? { disallowedTools } : {}),
+            ...(wait ? { wait } : {}),
+          });
+          entry.targetChatId = created.id;
+          return created;
+        } catch (err) {
+          throw chatFailure(err);
+        }
+      },
+    );
+    if (!result) return { id, label };
+    abandonDelegateWaitOnClose(reply, id);
     try {
-      const { id, label, result } = await opts.daemon!.delegates.create({
-        parentChatId: chatId,
-        prompt,
-        ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
-        ...(title !== undefined ? { title } : {}),
-        ...(model !== undefined ? { model } : {}),
-        ...(folder !== undefined ? { folder } : {}),
-        ...(disallowedTools !== undefined ? { disallowedTools } : {}),
-        ...(wait ? { wait } : {}),
-      });
-      toolLog({
-        tool: 'patch_delegate',
-        callerChatId: chatId,
-        targetChatId: id,
-        durationMs: Date.now() - start,
-        ok: true,
-      });
-      if (result) {
-        abandonDelegateWaitOnClose(reply, id);
-        return { id, label, ...(await result) };
-      }
-      return { id, label };
+      return { id, label, ...(await result) };
     } catch (err) {
-      const code = err instanceof ChatNotFoundError ? 'chat_not_found' : 'invalid_input';
-      toolLog({
-        tool: 'patch_delegate',
-        callerChatId: chatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: code,
-      });
-      return reply
-        .code(code === 'chat_not_found' ? 404 : 400)
-        .send({ error: code, message: err instanceof Error ? err.message : String(err) });
+      throw chatFailure(err);
     }
   });
 
   // patch_delegate_send — follow-up to one of the caller's own subagents.
-  app.post('/internal/delegate/send', async (req, reply) => {
-    if (require503(reply)) return;
-    const parsed = DelegateSendBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { chatId, id, message, wait } = parsed.data;
+  app.post('/internal/delegate/send', needsDaemon, async (req, reply) => {
+    const input = parse(DelegateSendBody, req.body);
+    const { chatId, id, message, wait } = input;
     try {
-      const { result } = await opts.daemon!.delegates.send({
+      const { result } = await daemon.delegates.send({
         parentChatId: chatId,
         id,
         message,
@@ -2967,43 +2413,27 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       }
       return { id };
     } catch (err) {
-      return reply.code(400).send({
-        error: 'invalid_input',
-        message: err instanceof Error ? err.message : String(err),
-      });
+      throw refuse(400, 'invalid_input', err);
     }
   });
 
   // patch_delegate_list — every subagent the caller has created.
-  app.get<{ Querystring: { chatId?: string } }>('/internal/delegate', async (req, reply) => {
-    if (require503(reply)) return;
-    const parsed = DelegateListQuery.safeParse(req.query);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const delegates = opts.daemon!.delegates.list(parsed.data.chatId);
+  app.get<{ Querystring: { chatId?: string } }>('/internal/delegate', needsDaemon, async (req) => {
+    const input = parse(DelegateListQuery, req.query);
+    const delegates = daemon.delegates.list(input.chatId);
     return { delegates };
   });
 
   // patch_delegate_stop — stop one of the caller's own subagents.
-  app.post('/internal/delegate/stop', async (req, reply) => {
-    if (require503(reply)) return;
-    const parsed = DelegateStopBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const stopped = await opts.daemon!.delegates.stop(parsed.data.chatId, parsed.data.id);
+  app.post('/internal/delegate/stop', needsDaemon, async (req) => {
+    const input = parse(DelegateStopBody, req.body);
+    const stopped = await daemon.delegates.stop(input.chatId, input.id);
     return { ok: true, stopped };
   });
 
   // patch_spawn.
-  app.post('/internal/spawn', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = SpawnBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
+  app.post('/internal/spawn', needsDaemon, async (req) => {
+    const input = parse(SpawnBody, req.body);
     const {
       folder,
       host,
@@ -3015,160 +2445,129 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       account,
       goal,
       hidden,
-    } = parsed.data;
-    if (callerChatId !== undefined && opts.daemon!.delegates.isDelegate(callerChatId)) {
-      return reply.code(403).send({
-        error: 'forbidden',
-        message: 'An agent cannot start agents or chats; only a chat the user is in can.',
-      });
+    } = input;
+    if (callerChatId !== undefined && daemon.delegates.isDelegate(callerChatId)) {
+      throw refuse(
+        403,
+        'forbidden',
+        'An agent cannot start agents or chats; only a chat the user is in can.',
+      );
     }
-    const limiterKey = callerChatId ?? 'anonymous';
-    if (!limiter.check(`spawn:${limiterKey}`)) {
-      toolLog({
-        tool: 'patch_spawn',
-        callerChatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: 'rate_limited',
-      });
-      return sendRateLimited(reply, `spawn:${limiterKey}`);
-    }
-    const selfHostId = opts.daemon!.hostId;
-    let preferredAccountId: string | undefined;
-    if (account !== undefined) {
+    return logged({ tool: 'patch_spawn', callerChatId }, async (entry) => {
+      limit(`spawn:${callerChatId ?? 'anonymous'}`);
+      let preferredAccountId: string | undefined;
+      if (account !== undefined) {
+        try {
+          preferredAccountId = resolveSpawnAccount(account, model);
+        } catch (err) {
+          throw refuse(400, 'account_not_found', err);
+        }
+      }
+      // spec/03 § Cross-chat tools — a call whose target is on the calling chat's
+      // own host is short-circuited in-process; one naming another host
+      // goes over the wire, relayed by the server to that host.
+      if (host !== undefined && host !== daemon.hostId) {
+        if (hidden === true) {
+          throw refuse(
+            400,
+            'hidden_remote_unsupported',
+            `patch_spawn: hidden can only be set on a chat created on this machine, not on ${host}. No chat was created.`,
+          );
+        }
+        if (goal !== undefined) {
+          throw refuse(
+            400,
+            'goal_remote_unsupported',
+            `patch_spawn: a goal can only be set on a chat created on this host, not on ${host}. No chat was created.`,
+          );
+        }
+        if (!callerChatId) {
+          throw refuse(400, 'invalid_input', 'a cross-host spawn needs a calling chat');
+        }
+        if (!opts.spawnOnRemoteHost || !opts.isHostOnline) {
+          throw refuse(
+            503,
+            'link_offline',
+            `patch_spawn: this host has no server link, so it cannot spawn on ${host}`,
+          );
+        }
+        if (!opts.isHostOnline(host)) {
+          // Resolved INSIDE the turn rather than buffered: a tool result is part
+          // of a turn in progress, and the agent decides what to do about the
+          // host being down.
+          throw refuse(409, 'host_offline', `patch_spawn: host ${host} is not online`);
+        }
+        // The named host answers with its OWN outcome (spec/03 § Cross-chat
+        // tools). NO FALLBACK: this used to return `created:'remote'` the instant
+        // the frame left, so a host that refused the spawn — no model
+        // catalogue, unknown folder — reported success to an agent that then
+        // orchestrated a chat which did not exist.
+        try {
+          const remote = await opts.spawnOnRemoteHost({
+            host,
+            sourceChatId: callerChatId,
+            folder,
+            ...(model !== undefined ? { model } : {}),
+            ...(prompt !== undefined ? { prompt } : {}),
+            ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
+          });
+          entry.targetChatId = remote.chatId;
+          return {
+            host,
+            folder,
+            created: 'remote' as const,
+            ...(remote.chatId !== undefined ? { chatId: remote.chatId } : {}),
+          };
+        } catch (err) {
+          const code = err instanceof RemoteSpawnError ? err.code : 'sdk_error';
+          throw refuse(
+            code === 'folder_not_found' ? 404 : code === 'no_model_catalogue' ? 409 : 502,
+            code,
+            err,
+          );
+        }
+      }
+      let chatId: string;
       try {
-        preferredAccountId = resolveSpawnAccount(account, model);
-      } catch (err) {
-        toolLog({
-          tool: 'patch_spawn',
-          callerChatId,
-          durationMs: Date.now() - start,
-          ok: false,
-          err: 'account_not_found',
-        });
-        return reply.code(400).send({
-          error: 'account_not_found',
-          message: err instanceof Error ? err.message : String(err),
-        });
-      }
-    }
-    // spec/03 § Cross-chat tools — a call whose target is on the calling chat's
-    // own host is short-circuited in-process; one naming another host
-    // goes over the wire, relayed by the server to that host.
-    if (host !== undefined && host !== selfHostId) {
-      if (hidden === true) {
-        return reply.code(400).send({
-          error: 'hidden_remote_unsupported',
-          message: `patch_spawn: hidden can only be set on a chat created on this machine, not on ${host}. No chat was created.`,
-        });
-      }
-      if (goal !== undefined) {
-        return reply.code(400).send({
-          error: 'goal_remote_unsupported',
-          message: `patch_spawn: a goal can only be set on a chat created on this host, not on ${host}. No chat was created.`,
-        });
-      }
-      if (!callerChatId) {
-        return reply
-          .code(400)
-          .send({ error: 'invalid_input', message: 'a cross-host spawn needs a calling chat' });
-      }
-      if (!opts.spawnOnRemoteHost || !opts.isHostOnline) {
-        return reply.code(503).send({
-          error: 'link_offline',
-          message: `patch_spawn: this host has no server link, so it cannot spawn on ${host}`,
-        });
-      }
-      if (!opts.isHostOnline(host)) {
-        // Resolved INSIDE the turn rather than buffered: a tool result is part
-        // of a turn in progress, and the agent decides what to do about the
-        // host being down.
-        toolLog({
-          tool: 'patch_spawn',
-          callerChatId,
-          durationMs: Date.now() - start,
-          ok: false,
-          err: 'host_offline',
-        });
-        return reply.code(409).send({
-          error: 'host_offline',
-          message: `patch_spawn: host ${host} is not online`,
-        });
-      }
-      // The named host answers with its OWN outcome (spec/03 § Cross-chat
-      // tools). NO FALLBACK: this used to return `created:'remote'` the instant
-      // the frame left, so a host that refused the spawn — no model
-      // catalogue, unknown folder — reported success to an agent that then
-      // orchestrated a chat which did not exist.
-      try {
-        const remote = await opts.spawnOnRemoteHost({
-          host,
-          sourceChatId: callerChatId,
+        chatId = await daemon.spawner.spawn({
           folder,
-          ...(model !== undefined ? { model } : {}),
+          ...(name !== undefined ? { name } : {}),
           ...(prompt !== undefined ? { prompt } : {}),
+          ...(hidden === true ? { hidden: true } : {}),
+          ...(model !== undefined ? { model } : {}),
+          ...(permissionMode !== undefined ? { permissionMode } : {}),
           ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
+          ...(callerChatId !== undefined ? { spawnedByChatId: callerChatId } : {}),
         });
-        toolLog({
-          tool: 'patch_spawn',
-          callerChatId,
-          ...(remote.chatId !== undefined ? { targetChatId: remote.chatId } : {}),
-          durationMs: Date.now() - start,
-          ok: true,
-        });
-        return {
-          host,
-          folder,
-          created: 'remote' as const,
-          ...(remote.chatId !== undefined ? { chatId: remote.chatId } : {}),
-        };
       } catch (err) {
-        const code = err instanceof RemoteSpawnError ? err.code : 'sdk_error';
-        toolLog({
-          tool: 'patch_spawn',
-          callerChatId,
-          durationMs: Date.now() - start,
-          ok: false,
-          err: code,
-        });
-        const status =
-          code === 'folder_not_found' ? 404 : code === 'no_model_catalogue' ? 409 : 502;
-        return reply.code(status).send({
-          error: code,
-          message: err instanceof Error ? err.message : String(err),
-        });
+        // A host with no model catalogue is its own answer to the agent
+        // (spec/04 § Spawn): it names a model or connects the credential there.
+        // Folding it into `sdk_error` would tell the agent to retry the same
+        // model-less spawn forever.
+        const code =
+          err instanceof FolderNotFoundError
+            ? 'folder_not_found'
+            : err instanceof NoModelCatalogueError
+              ? 'no_model_catalogue'
+              : 'sdk_error';
+        throw refuse(
+          code === 'folder_not_found' ? 404 : code === 'no_model_catalogue' ? 409 : 500,
+          code,
+          err,
+        );
       }
-    }
-    try {
-      const spawnReq: SpawnChatOptions = {
-        folder,
-        ...(name !== undefined ? { name } : {}),
-        ...(prompt !== undefined ? { prompt } : {}),
-        ...(hidden === true ? { hidden: true } : {}),
-        ...(model !== undefined ? { model } : {}),
-        ...(permissionMode !== undefined ? { permissionMode } : {}),
-        ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
-        ...(callerChatId !== undefined ? { spawnedByChatId: callerChatId } : {}),
-      };
-      const chatId = await opts.daemon!.spawner.spawn(spawnReq);
+      entry.targetChatId = chatId;
       if (goal !== undefined) {
         try {
-          await opts.daemon!.goals.setGoal(chatId, goal);
+          await daemon.goals.setGoal(chatId, goal);
         } catch (err) {
-          toolLog({
-            tool: 'patch_spawn',
-            callerChatId,
-            targetChatId: chatId,
-            durationMs: Date.now() - start,
-            ok: false,
-            err: 'goal_failed',
-          });
-          return reply.code(500).send({
-            error: 'goal_failed',
-            message: `patch_spawn created chat ${chatId} but setting its goal failed: ${
+          throw refuse(
+            500,
+            'goal_failed',
+            `patch_spawn created chat ${chatId} but setting its goal failed: ${
               err instanceof Error ? err.message : String(err)
             }`,
-          });
+          );
         }
       }
       if (opts.emitWire && callerChatId) {
@@ -3178,154 +2577,70 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
           // A local `patch_spawn` creates the chat on THIS host. The frame is
           // the audit record of that, so it names the host explicitly
           // rather than leaving a reader to assume the caller's.
-          hostId: opts.daemon!.hostId,
+          hostId: daemon.hostId,
           folder,
           ...(model !== undefined ? { model } : {}),
           prompt: prompt ?? '',
         });
       }
-      toolLog({
-        tool: 'patch_spawn',
-        callerChatId,
-        targetChatId: chatId,
-        durationMs: Date.now() - start,
-        ok: true,
-      });
       // Names the host, so the agent can address the new chat afterwards
       // without assuming it landed on its own.
-      return { chatId, host: selfHostId };
-    } catch (err) {
-      // A host with no model catalogue is its own answer to the agent
-      // (spec/04 § Spawn): it names a model or connects the credential there.
-      // Folding it into `sdk_error` would tell the agent to retry the same
-      // model-less spawn forever.
-      const code =
-        err instanceof FolderNotFoundError
-          ? 'folder_not_found'
-          : err instanceof NoModelCatalogueError
-            ? 'no_model_catalogue'
-            : 'sdk_error';
-      toolLog({
-        tool: 'patch_spawn',
-        callerChatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: code,
-      });
-      const status = code === 'folder_not_found' ? 404 : code === 'no_model_catalogue' ? 409 : 500;
-      return reply.code(status).send({
-        error: code,
-        message: err instanceof Error ? err.message : String(err),
-      });
-    }
+      return { chatId, host: daemon.hostId };
+    });
   });
 
   // patch_history — a page of the chat's record, read from the server
   // (spec/03 § Cross-chat tools) whichever host owns the chat.
-  app.get<{ Params: { id: string } }>('/internal/history/:id', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const params = StopParams.safeParse(req.params);
-    // Unreachable: fastify's router never matches `:id` against an empty
-    // segment, so `id` is always a non-empty string. Kept for defense-in-depth.
-    /* v8 ignore next 3 */
-    if (!params.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: params.error.message });
-    }
-    const q = HistoryQuery.safeParse(req.query);
-    if (!q.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: q.error.message });
-    }
+  app.get<{ Params: { id: string } }>('/internal/history/:id', needsDaemon, async (req) => {
+    const { id } = parse(StopParams, req.params);
+    const q = parse(HistoryQuery, req.query);
     if (!opts.historyFromServer) {
-      return reply
-        .code(503)
-        .send({ error: 'unavailable', message: 'patch_history: no Patch server to read from' });
+      throw refuse(503, 'unavailable', 'patch_history: no Patch server to read from');
     }
-    const caller = q.data.callerChatId !== undefined ? { callerChatId: q.data.callerChatId } : {};
-    try {
-      const result = await opts.historyFromServer({
-        sourceChatId: q.data.callerChatId ?? 'cli',
-        targetChatId: params.data.id,
-        ...(q.data.fromSeq !== undefined ? { fromSeq: q.data.fromSeq } : {}),
-        ...(q.data.limit !== undefined ? { limit: Math.min(200, q.data.limit) } : {}),
-      });
-      toolLog({
-        tool: 'patch_history',
-        ...caller,
-        targetChatId: params.data.id,
-        durationMs: Date.now() - start,
-        ok: true,
-      });
-      return spoken(result);
-    } catch (err) {
-      const code = err instanceof RemoteRelayError ? err.code : 'sdk_error';
-      toolLog({
-        tool: 'patch_history',
-        ...caller,
-        targetChatId: params.data.id,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: code,
-      });
-      return reply.code(code === 'chat_not_found' ? 404 : 502).send({
-        error: code,
-        message: err instanceof Error ? err.message : String(err),
-      });
-    }
+    return logged(
+      { tool: 'patch_history', callerChatId: q.callerChatId, targetChatId: id },
+      async () => {
+        try {
+          return spoken(
+            await opts.historyFromServer!({
+              sourceChatId: q.callerChatId ?? 'cli',
+              targetChatId: id,
+              ...(q.fromSeq !== undefined ? { fromSeq: q.fromSeq } : {}),
+              ...(q.limit !== undefined ? { limit: Math.min(200, q.limit) } : {}),
+            }),
+          );
+        } catch (err) {
+          throw relayFailure(err);
+        }
+      },
+    );
   });
 
   // patch_set_timer / patch_update_timer / patch_cancel_timer / patch_list_timers.
-  app.post('/internal/timers', async (req, reply) => {
-    if (require503(reply)) return;
-    const body = TimerRequestBody.safeParse(req.body);
-    if (!body.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: body.error.message });
-    }
-    if (!opts.timers) {
-      return reply
-        .code(503)
-        .send({ error: 'unavailable', message: 'timers: no Patch server to ask' });
-    }
+  app.post('/internal/timers', needsDaemon, async (req) => {
+    const body = parse(TimerRequestBody, req.body);
+    if (!opts.timers) throw refuse(503, 'unavailable', 'timers: no Patch server to ask');
     try {
-      return { message: await opts.timers(body.data) };
+      return { message: await opts.timers(body) };
     } catch (err) {
-      return reply.code(409).send({
-        error: 'timer_refused',
-        message: err instanceof Error ? err.message : String(err),
-      });
+      throw refuse(409, 'timer_refused', err);
     }
   });
 
   // patch_list_screens / patch_show_on_screen / patch_update_screen / patch_remove_from_screen.
-  app.post('/internal/screens', async (req, reply) => {
-    if (require503(reply)) return;
-    const body = ScreenRequestBody.safeParse(req.body);
-    if (!body.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: body.error.message });
-    }
-    if (!opts.screens) {
-      return reply
-        .code(503)
-        .send({ error: 'unavailable', message: 'screens: no Patch server to ask' });
-    }
+  app.post('/internal/screens', needsDaemon, async (req) => {
+    const body = parse(ScreenRequestBody, req.body);
+    if (!opts.screens) throw refuse(503, 'unavailable', 'screens: no Patch server to ask');
     try {
-      return { message: await opts.screens(body.data) };
+      return { message: await opts.screens(body) };
     } catch (err) {
-      return reply.code(409).send({
-        error: 'screen_refused',
-        message: err instanceof Error ? err.message : String(err),
-      });
+      throw refuse(409, 'screen_refused', err);
     }
   });
 
   // patch_list_chats.
-  app.get('/internal/chats', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const q = ListChatsQuery.safeParse(req.query);
-    if (!q.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: q.error.message });
-    }
+  app.get('/internal/chats', needsDaemon, async (req) => {
+    const q = parse(ListChatsQuery, req.query);
     // spec/03 § Cross-chat tools, spec/12 § Chat status — the list spans the
     // account and every entry carries the server's status, so only the server
     // can answer. NO FALLBACK to this host's own chats: a list that silently
@@ -3333,433 +2648,253 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     // as the truth when it is not. A caller outside a chat (the CLI in a
     // terminal) names none.
     if (!opts.listAccountChats) {
-      return reply
-        .code(503)
-        .send({ error: 'unavailable', message: 'listing chats: no Patch server to ask' });
+      throw refuse(503, 'unavailable', 'listing chats: no Patch server to ask');
     }
-    const caller = q.data.callerChatId;
-    try {
-      const chats = await opts.listAccountChats(caller ?? 'cli', q.data.scope);
-      toolLog({
-        tool: 'patch_list_chats',
-        ...(caller !== undefined ? { callerChatId: caller } : {}),
-        durationMs: Date.now() - start,
-        ok: true,
-      });
-      if (q.data.scope === 'open') {
+    return logged({ tool: 'patch_list_chats', callerChatId: q.callerChatId }, async () => {
+      let chats: Awaited<ReturnType<NonNullable<typeof opts.listAccountChats>>>;
+      try {
+        chats = await opts.listAccountChats!(q.callerChatId ?? 'cli', q.scope);
+      } catch (err) {
+        throw refuse(502, 'server_unreachable', err);
+      }
+      if (q.scope === 'open') {
         const wanted = (v: 'true' | 'false' | undefined): boolean | undefined =>
           v === undefined ? undefined : v === 'true';
-        const narrowed = filterOpen(chats, {
-          hidden: wanted(q.data.hidden),
-          jobs: wanted(q.data.jobs),
-        });
-        return spoken(pageOpenChats(narrowed, q.data.offset ?? 0, q.data.limit ?? OPEN_CHATS_PAGE));
+        const narrowed = filterOpen(chats, { hidden: wanted(q.hidden), jobs: wanted(q.jobs) });
+        return spoken(pageOpenChats(narrowed, q.offset ?? 0, q.limit ?? OPEN_CHATS_PAGE));
       }
       return spoken({ chats });
-    } catch (err) {
-      toolLog({
-        tool: 'patch_list_chats',
-        ...(caller !== undefined ? { callerChatId: caller } : {}),
-        durationMs: Date.now() - start,
-        ok: false,
-        err: 'sdk_error',
-      });
-      return reply.code(502).send({
-        error: 'server_unreachable',
-        message: err instanceof Error ? err.message : String(err),
-      });
-    }
+    });
   });
 
   // patch_search_chats — answered by the server for the whole account; no
   // local fallback, a partial answer would read as "nothing else matches".
-  app.get('/internal/search-chats', async (req, reply) => {
-    const start = Date.now();
-    const q = SearchChatsQuery.safeParse(req.query);
-    if (!q.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: q.error.message });
-    }
-    if (!opts.searchAccountChats) {
-      return reply.code(503).send({ error: 'chat search not configured' });
-    }
-    try {
-      const answer = await opts.searchAccountChats(q.data.callerChatId, q.data.query, q.data.limit);
+  app.get('/internal/search-chats', async (req) => {
+    const q = parse(SearchChatsQuery, req.query);
+    if (!opts.searchAccountChats) throw refuse(503, 'chat search not configured');
+    return logged({ tool: 'patch_search_chats', callerChatId: q.callerChatId }, async () => {
+      let answer: Awaited<ReturnType<NonNullable<typeof opts.searchAccountChats>>>;
+      try {
+        answer = await opts.searchAccountChats!(q.callerChatId, q.query, q.limit);
+      } catch (err) {
+        throw refuse(502, 'search_unavailable', err);
+      }
       // The agent finds a chat by its chatId and reads it with patch_peek /
       // patch_history, which route to the owning machine themselves. Naming the
       // machine here only invites the agent to reason about hosts.
-      const result = {
+      return spoken({
         ...answer,
         results: (answer.results as Array<Record<string, unknown>>).map(
           ({ hostId: _hostId, ...rest }) => rest,
         ),
-      };
-      toolLog({
-        tool: 'patch_search_chats',
-        callerChatId: q.data.callerChatId,
-        durationMs: Date.now() - start,
-        ok: true,
       });
-      return spoken(result);
-    } catch (err) {
-      toolLog({
-        tool: 'patch_search_chats',
-        callerChatId: q.data.callerChatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: 'sdk_error',
-      });
-      return reply.code(502).send({
-        error: 'search_unavailable',
-        message: err instanceof Error ? err.message : String(err),
-      });
-    }
+    });
   });
 
   // patch_activity — gathered server-side from every host's chat logs
   // (spec/06 § Cross-chat toolset): no local fallback exists, unlike
   // patch_list_chats's own-host partial view.
-  app.get('/internal/activity', async (req, reply) => {
-    const start = Date.now();
-    const q = ActivityQuery.safeParse(req.query);
-    if (!q.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: q.error.message });
-    }
-    if (!opts.getActivity) {
-      return reply.code(503).send({ error: 'activity not configured' });
-    }
-    try {
-      const result = await opts.getActivity(
-        q.data.callerChatId,
-        q.data.since,
-        q.data.until,
-        q.data.messagesCursor,
-        q.data.limit,
-        q.data.includeSessions,
-        q.data.sessionsCursor,
-      );
-      toolLog({
-        tool: 'patch_activity',
-        callerChatId: q.data.callerChatId,
-        durationMs: Date.now() - start,
-        ok: true,
-      });
-      return spoken(result);
-    } catch (err) {
-      toolLog({
-        tool: 'patch_activity',
-        callerChatId: q.data.callerChatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: 'sdk_error',
-      });
-      return reply.code(502).send({
-        error: 'activity_unavailable',
-        message: err instanceof Error ? err.message : String(err),
-      });
-    }
+  app.get('/internal/activity', async (req) => {
+    const q = parse(ActivityQuery, req.query);
+    if (!opts.getActivity) throw refuse(503, 'activity not configured');
+    return logged({ tool: 'patch_activity', callerChatId: q.callerChatId }, async () => {
+      try {
+        return spoken(
+          await opts.getActivity!(
+            q.callerChatId,
+            q.since,
+            q.until,
+            q.messagesCursor,
+            q.limit,
+            q.includeSessions,
+            q.sessionsCursor,
+          ),
+        );
+      } catch (err) {
+        throw refuse(502, 'activity_unavailable', err);
+      }
+    });
   });
 
   // patch_stop.
-  app.post<{ Params: { id: string } }>('/internal/stop/:id', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const params = StopParams.safeParse(req.params);
-    // Unreachable: fastify's router never matches `:id` against an empty
-    // segment, so `id` is always a non-empty string and this zod check can
-    // never fail. Kept for defense-in-depth.
-    /* v8 ignore next 3 */
-    if (!params.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: params.error.message });
-    }
+  app.post<{ Params: { id: string } }>('/internal/stop/:id', needsDaemon, async (req) => {
+    const { id } = parse(StopParams, req.params);
     const callerChatId =
       typeof (req.body as { callerChatId?: unknown } | undefined)?.callerChatId === 'string'
         ? ((req.body as { callerChatId?: string }).callerChatId as string)
         : undefined;
-    const limiterKey = callerChatId ?? 'anonymous';
-    if (!limiter.check(`stop:${limiterKey}`)) {
-      toolLog({
-        tool: 'patch_stop',
-        callerChatId,
-        targetChatId: params.data.id,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: 'rate_limited',
-      });
-      return sendRateLimited(reply, `stop:${limiterKey}`);
-    }
-    try {
-      // stopChat is already idempotent (no-op if already idle).
-      // We still prefer to surface chat-not-found so callers learn typos.
-      if (!opts.daemon!.chatState.has(params.data.id)) {
-        // Not on this host: relay to whichever host owns it. NO
-        // FALLBACK — the owner's refusal (or silence) comes back as the error.
-        if (!opts.stopRemoteChat || !callerChatId) throw new ChatNotFoundError(params.data.id);
-        await opts.stopRemoteChat({
-          sourceChatId: callerChatId,
-          targetChatId: params.data.id,
-        });
-        toolLog({
-          tool: 'patch_stop',
-          callerChatId,
-          targetChatId: params.data.id,
-          durationMs: Date.now() - start,
-          ok: true,
-        });
+    return logged({ tool: 'patch_stop', callerChatId, targetChatId: id }, async () => {
+      limit(`stop:${callerChatId ?? 'anonymous'}`);
+      try {
+        // stopChat is already idempotent (no-op if already idle).
+        // We still prefer to surface chat-not-found so callers learn typos.
+        if (!daemon.chatState.has(id)) {
+          // Not on this host: relay to whichever host owns it. NO
+          // FALLBACK — the owner's refusal (or silence) comes back as the error.
+          if (!opts.stopRemoteChat || !callerChatId) throw new ChatNotFoundError(id);
+          await opts.stopRemoteChat({ sourceChatId: callerChatId, targetChatId: id });
+          return { ok: true };
+        }
+        if (daemon.refusals.refuseUnlessCapable(id, 'interrupt')) {
+          throw new Refusal(409, INTERRUPT_UNSUPPORTED);
+        }
+        await daemon.stopChat(id, 'other');
+        if (opts.emitWire && callerChatId) {
+          opts.emitWire({ type: 'patch.stop', sourceChatId: callerChatId, targetChatId: id });
+        }
         return { ok: true };
+      } catch (err) {
+        if (err instanceof Refusal) throw err;
+        const notFound =
+          err instanceof ChatNotFoundError ||
+          (err instanceof RemoteRelayError && err.code === 'chat_not_found');
+        throw refuse(notFound ? 404 : 500, notFound ? 'chat_not_found' : 'sdk_error', err);
       }
-      if (opts.daemon!.refusals.refuseUnlessCapable(params.data.id, 'interrupt')) {
-        return reply.code(409).send(INTERRUPT_UNSUPPORTED);
-      }
-      await opts.daemon!.stopChat(params.data.id, 'other');
-      if (opts.emitWire && callerChatId) {
-        opts.emitWire({
-          type: 'patch.stop',
-          sourceChatId: callerChatId,
-          targetChatId: params.data.id,
-        });
-      }
-      toolLog({
-        tool: 'patch_stop',
-        callerChatId,
-        targetChatId: params.data.id,
-        durationMs: Date.now() - start,
-        ok: true,
-      });
-      return { ok: true };
-    } catch (err) {
-      const code =
-        err instanceof ChatNotFoundError ||
-        (err instanceof RemoteRelayError && err.code === 'chat_not_found')
-          ? 'chat_not_found'
-          : 'sdk_error';
-      toolLog({
-        tool: 'patch_stop',
-        callerChatId,
-        targetChatId: params.data.id,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: code,
-      });
-      return reply.code(code === 'chat_not_found' ? 404 : 500).send({
-        error: code,
-        message: err instanceof Error ? err.message : String(err),
-      });
-    }
+    });
   });
 
   // patch_artifact — publish an HTML file from the chat folder as a page the
   // user can open (spec/14 § Artifacts). Reads the file host-side (Claude
   // runs here), ships it to the server (which owns the public origin), then
   // stamps a slim `chat.artifact` into the chat's stream.
-  app.post('/internal/artifact', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = ArtifactBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { path, title, callerChatId } = parsed.data;
-    const state = opts.daemon!.chatState.get(callerChatId);
-    if (!state) {
-      return reply.code(404).send({
-        error: 'chat_not_found',
-        message: `chat not found: ${callerChatId}`,
-      } satisfies ErrorEnvelope);
-    }
+  app.post('/internal/artifact', needsDaemon, async (req) => {
+    const { path, title, callerChatId } = parse(ArtifactBody, req.body);
+    const state = daemon.chatState.get(callerChatId);
+    if (!state) throw refuse(404, 'chat_not_found', `chat not found: ${callerChatId}`);
     if (!opts.publishArtifact) {
-      return reply.code(503).send({
-        error: 'artifact_publisher_unavailable',
-        message: 'artifact publishing is not wired on this host',
-      } satisfies ErrorEnvelope);
+      throw refuse(
+        503,
+        'artifact_publisher_unavailable',
+        'artifact publishing is not wired on this host',
+      );
     }
-
-    let relPath: string;
-    let html: string;
-    try {
-      const resolved = resolveArtifactPath(state.folder, path);
-      relPath = resolved.relPath;
-      const stat = statSync(resolved.absPath);
-      if (!stat.isFile()) throw new ArtifactInputError(`not a file: ${path}`);
-      if (stat.size > MAX_ARTIFACT_BYTES) {
-        throw new ArtifactInputError(
-          `artifact is ${stat.size} bytes — the limit is ${MAX_ARTIFACT_BYTES}`,
-        );
+    return logged({ tool: 'patch_artifact', callerChatId }, async () => {
+      let relPath: string;
+      let html: string;
+      try {
+        const resolved = resolveArtifactPath(state.folder, path);
+        relPath = resolved.relPath;
+        const stat = statSync(resolved.absPath);
+        if (!stat.isFile()) throw new ArtifactInputError(`not a file: ${path}`);
+        if (stat.size > MAX_ARTIFACT_BYTES) {
+          throw new ArtifactInputError(
+            `artifact is ${stat.size} bytes — the limit is ${MAX_ARTIFACT_BYTES}`,
+          );
+        }
+        html = readFileSync(resolved.absPath, 'utf8');
+        if (html.trim().length === 0) {
+          throw new ArtifactInputError(`artifact file is empty: ${path}`);
+        }
+      } catch (err) {
+        const notFound =
+          (err as NodeJS.ErrnoException).code === 'ENOENT' ||
+          (err as NodeJS.ErrnoException).code === 'ENOTDIR';
+        throw notFound
+          ? new Refusal(404, {
+              error: 'artifact_not_found',
+              message: `file not found in the chat folder: ${path}`,
+            })
+          : refuse(400, 'invalid_input', err);
       }
-      html = readFileSync(resolved.absPath, 'utf8');
-      if (html.trim().length === 0) throw new ArtifactInputError(`artifact file is empty: ${path}`);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      const notFound =
-        (err as NodeJS.ErrnoException).code === 'ENOENT' ||
-        (err as NodeJS.ErrnoException).code === 'ENOTDIR';
-      toolLog({
-        tool: 'patch_artifact',
-        callerChatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: notFound ? 'not_found' : 'invalid_input',
-      });
-      return reply.code(notFound ? 404 : 400).send({
-        error: notFound ? 'artifact_not_found' : 'invalid_input',
-        message: notFound ? `file not found in the chat folder: ${path}` : message,
-      } satisfies ErrorEnvelope);
-    }
-
-    const resolvedTitle = title ?? basename(relPath);
-    const artifactId = artifactIdFor(callerChatId, relPath);
-    let url: string;
-    try {
-      const published = await opts.publishArtifact({
-        chatId: callerChatId,
+      const resolvedTitle = title ?? basename(relPath);
+      const artifactId = artifactIdFor(callerChatId, relPath);
+      let url: string;
+      try {
+        const published = await opts.publishArtifact!({
+          chatId: callerChatId,
+          artifactId,
+          title: resolvedTitle,
+          path: relPath,
+          html: toDocument(html, resolvedTitle),
+        });
+        url = published.url;
+      } catch (err) {
+        throw refuse(502, 'artifact_publish_failed', err);
+      }
+      daemon.chatEvents.artifact(callerChatId, {
         artifactId,
         title: resolvedTitle,
+        url,
         path: relPath,
-        html: toDocument(html, resolvedTitle),
       });
-      url = published.url;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      toolLog({
-        tool: 'patch_artifact',
-        callerChatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: 'publish_failed',
-      });
-      return reply
-        .code(502)
-        .send({ error: 'artifact_publish_failed', message } satisfies ErrorEnvelope);
-    }
-
-    opts.daemon!.chatEvents.artifact(callerChatId, {
-      artifactId,
-      title: resolvedTitle,
-      url,
-      path: relPath,
+      return { ok: true, artifactId, url, title: resolvedTitle, path: relPath };
     });
-    toolLog({
-      tool: 'patch_artifact',
-      callerChatId,
-      durationMs: Date.now() - start,
-      ok: true,
-    });
-    return { ok: true, artifactId, url, title: resolvedTitle, path: relPath };
   });
 
   // patch_pad_* — design spaces the user edits (spec/14 § Pads). The host reads the
   // folder (Claude runs here) and the server owns the Pad. Create, update and
   // reply also stamp a Pad card into the chat (a `chat.artifact` whose id is
   // `pad-<padId>`), so the chat always carries a way into the Pad.
-  app.post('/internal/pad', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = PadBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { op, callerChatId, dir, padId, name, app: appName, device, text, surface } = parsed.data;
-    const state = opts.daemon!.chatState.get(callerChatId);
-    if (!state) {
-      return reply.code(404).send({
-        error: 'chat_not_found',
-        message: `chat not found: ${callerChatId}`,
-      } satisfies ErrorEnvelope);
-    }
-    if (!opts.padRequest) {
-      return reply.code(503).send({
-        error: 'pads_unavailable',
-        message: 'pads are not wired on this host',
-      } satisfies ErrorEnvelope);
-    }
-    let result: unknown;
-    try {
-      if (op === 'create' && !name) throw new PadInputError('name is required');
-      if ((op === 'update' || op === 'reply' || op === 'collect') && !padId)
-        throw new PadInputError('padId is required');
-      if (op === 'reply' && !text) throw new PadInputError('text is required');
-      const files =
-        op === 'create' || op === 'update' ? bundleDir(state.folder, dir ?? '') : undefined;
-      result = await opts.padRequest({
-        op,
-        chatId: callerChatId,
-        ...(padId !== undefined ? { padId } : {}),
-        ...(name !== undefined ? { name } : {}),
-        ...(appName !== undefined ? { app: appName } : {}),
-        ...(device !== undefined ? { device } : {}),
-        ...(files !== undefined ? { files } : {}),
-        ...(text !== undefined ? { text } : {}),
-        ...(surface !== undefined ? { surface } : {}),
-      });
-      if (op === 'capture') result = saveCapture(state.folder, result);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      const input = err instanceof PadInputError;
-      toolLog({
-        tool: `patch_pad_${op}`,
-        callerChatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: input ? 'invalid_input' : 'pad_failed',
-      });
-      return reply
-        .code(input ? 400 : 502)
-        .send({ error: input ? 'invalid_input' : 'pad_failed', message } satisfies ErrorEnvelope);
-    }
-    // A collect's evidence is the [Pad] message it delivers, as an editor Send's is.
-    if (op === 'create' || op === 'update' || op === 'reply') {
-      const pad = result as { id: string; name: string };
-      opts.daemon!.chatEvents.artifact(callerChatId, {
-        artifactId: `pad-${pad.id}`,
-        title: pad.name,
-        url: `/pads/${pad.id}`,
-        path: `pad:${pad.id}`,
-      });
-    }
-    toolLog({ tool: `patch_pad_${op}`, callerChatId, durationMs: Date.now() - start, ok: true });
-    return result;
+  app.post('/internal/pad', needsDaemon, async (req) => {
+    const input = parse(PadBody, req.body);
+    const { op, callerChatId, dir, padId, name, app: appName, device, text, surface } = input;
+    const state = daemon.chatState.get(callerChatId);
+    if (!state) throw refuse(404, 'chat_not_found', `chat not found: ${callerChatId}`);
+    if (!opts.padRequest) throw refuse(503, 'pads_unavailable', 'pads are not wired on this host');
+    return logged({ tool: `patch_pad_${op}`, callerChatId }, async () => {
+      let result: unknown;
+      try {
+        if (op === 'create' && !name) throw new PadInputError('name is required');
+        if ((op === 'update' || op === 'reply' || op === 'collect') && !padId)
+          throw new PadInputError('padId is required');
+        if (op === 'reply' && !text) throw new PadInputError('text is required');
+        const files =
+          op === 'create' || op === 'update' ? bundleDir(state.folder, dir ?? '') : undefined;
+        result = await opts.padRequest!({
+          op,
+          chatId: callerChatId,
+          ...(padId !== undefined ? { padId } : {}),
+          ...(name !== undefined ? { name } : {}),
+          ...(appName !== undefined ? { app: appName } : {}),
+          ...(device !== undefined ? { device } : {}),
+          ...(files !== undefined ? { files } : {}),
+          ...(text !== undefined ? { text } : {}),
+          ...(surface !== undefined ? { surface } : {}),
+        });
+        if (op === 'capture') result = saveCapture(state.folder, result);
+      } catch (err) {
+        throw err instanceof PadInputError
+          ? refuse(400, 'invalid_input', err)
+          : refuse(502, 'pad_failed', err);
+      }
+      // A collect's evidence is the [Pad] message it delivers, as an editor Send's is.
+      if (op === 'create' || op === 'update' || op === 'reply') {
+        const pad = result as { id: string; name: string };
+        daemon.chatEvents.artifact(callerChatId, {
+          artifactId: `pad-${pad.id}`,
+          title: pad.name,
+          url: `/pads/${pad.id}`,
+          path: `pad:${pad.id}`,
+        });
+      }
+      return result;
+    });
   });
 
   // patch_meeting_notes — the agent adds to or edits the notes of the meeting
   // running in its own chat. A refusal (no meeting, unknown point, a figure with
   // no source) goes back to the agent as the error.
-  app.post('/internal/meeting-notes', async (req, reply) => {
-    if (require503(reply)) return;
+  app.post('/internal/meeting-notes', needsDaemon, async (req) => {
     const body = req.body as { callerChatId?: unknown; edit?: unknown };
     const parsed = MeetingAgentNotesEdit.safeParse(body?.edit);
     if (typeof body?.callerChatId !== 'string' || !parsed.success) {
-      return reply.code(400).send({
-        error: 'invalid_input',
-        message: parsed.success ? 'callerChatId is required' : parsed.error.message,
-      } satisfies ErrorEnvelope);
+      throw refuse(
+        400,
+        'invalid_input',
+        parsed.success ? 'callerChatId is required' : parsed.error.message,
+      );
     }
     if (!opts.meetingAgentEdit) {
-      return reply.code(503).send({
-        error: 'meetings_unavailable',
-        message: 'meeting mode is not wired on this host',
-      } satisfies ErrorEnvelope);
+      throw refuse(503, 'meetings_unavailable', 'meeting mode is not wired on this host');
     }
-    try {
-      const label = opts.meetingAgentEdit(body.callerChatId, parsed.data);
-      toolLog({
-        tool: 'patch_meeting_notes',
-        callerChatId: body.callerChatId,
-        durationMs: 0,
-        ok: true,
-      });
-      return { ok: true, changed: label };
-    } catch (err) {
-      toolLog({
-        tool: 'patch_meeting_notes',
-        callerChatId: body.callerChatId,
-        durationMs: 0,
-        ok: false,
-        err: 'meeting_edit_failed',
-      });
-      return reply.code(409).send({
-        error: 'meeting_edit_failed',
-        message: (err as Error).message,
-      } satisfies ErrorEnvelope);
-    }
+    const { callerChatId } = body;
+    return logged({ tool: 'patch_meeting_notes', callerChatId }, () => {
+      try {
+        return { ok: true, changed: opts.meetingAgentEdit!(callerChatId, parsed.data) };
+      } catch (err) {
+        throw refuse(409, 'meeting_edit_failed', err);
+      }
+    });
   });
 
   // view_file — put a file on the USER's screen (spec/14 § Tool calls).
@@ -3770,331 +2905,213 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   // ack naming where it went — the image never enters the model's context.
   // Unlike patch_artifact it does NOT stamp a chat.artifact card: the point is
   // that it renders inline where the call happened.
-  app.post('/internal/view_file', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = ViewFileBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { file_path: filePath, callerChatId } = parsed.data;
-    const state = opts.daemon!.chatState.get(callerChatId);
-    if (!state) {
-      return reply.code(404).send({
-        error: 'chat_not_found',
-        message: `chat not found: ${callerChatId}`,
-      } satisfies ErrorEnvelope);
-    }
+  app.post('/internal/view_file', needsDaemon, async (req) => {
+    const { file_path: filePath, callerChatId } = parse(ViewFileBody, req.body);
+    const state = daemon.chatState.get(callerChatId);
+    if (!state) throw refuse(404, 'chat_not_found', `chat not found: ${callerChatId}`);
     if (!opts.publishArtifact) {
-      return reply.code(503).send({
-        error: 'artifact_publisher_unavailable',
-        message: 'view_file needs artifact publishing, which is not wired on this host',
-      } satisfies ErrorEnvelope);
+      throw refuse(
+        503,
+        'artifact_publisher_unavailable',
+        'view_file needs artifact publishing, which is not wired on this host',
+      );
     }
-
-    let relPath: string;
-    let absPath: string;
-    let kind: ViewFileKind;
-    let size: { width: number; height: number } | undefined;
-    let html: string | undefined;
-    let raw: { contentType: string; base64: string; filename?: string } | undefined;
-    let fileBytes: number | undefined;
-    try {
-      const configDir = opts.daemon!.chatConfigDir(callerChatId);
-      const resolved = resolveViewFilePath(state.folder, filePath, configDir ? [configDir] : []);
-      relPath = resolved.relPath;
-      absPath = resolved.absPath;
-      kind = resolved.kind;
-      const stat = statSync(resolved.absPath);
-      if (!stat.isFile()) throw new ArtifactInputError(`not a file: ${filePath}`);
-      if (kind === 'image') {
-        if (stat.size > MAX_VIEW_IMAGE_BYTES) {
-          throw new ArtifactInputError(
-            `image is ${stat.size} bytes — the limit is ${MAX_VIEW_IMAGE_BYTES}`,
-          );
-        }
-        // Served byte-for-byte with its own content-type, NOT wrapped in an
-        // HTML page: the frontend puts this URL straight into an `<img src>`
-        // for the inline picture + zoom lightbox, which needs real image
-        // bytes to decode — an HTML document at that URL is a broken image
-        // icon, whatever markup it wraps around a data URI.
-        const imageBytes = readFileSync(resolved.absPath);
-        raw = {
-          contentType: resolved.mime,
-          base64: imageBytes.toString('base64'),
-          filename: basename(resolved.relPath),
+    return logged({ tool: 'view_file', callerChatId }, async () => {
+      let relPath: string;
+      let absPath: string;
+      let kind: ViewFileKind;
+      let size: { width: number; height: number } | undefined;
+      let html: string | undefined;
+      let raw: { contentType: string; base64: string; filename?: string } | undefined;
+      let fileBytes: number | undefined;
+      try {
+        const configDir = daemon.chatConfigDir(callerChatId);
+        const resolved = resolveViewFilePath(state.folder, filePath, configDir ? [configDir] : []);
+        relPath = resolved.relPath;
+        absPath = resolved.absPath;
+        kind = resolved.kind;
+        const stat = statSync(absPath);
+        if (!stat.isFile()) throw new ArtifactInputError(`not a file: ${filePath}`);
+        // Everything but a page is served byte-for-byte with its own content-type,
+        // NOT wrapped in an HTML page: an `<img>`, `<video>` or audio player needs
+        // real bytes at its `src`, the browser's PDF viewer will not start inside
+        // the sandboxed frame a wrapper page always is, and a file is offered as a
+        // download under its own name.
+        const limits: Record<ViewFileKind, [label: string, max: number]> = {
+          image: ['image', MAX_VIEW_IMAGE_BYTES],
+          pdf: ['pdf', MAX_VIEW_PDF_BYTES],
+          audio: ['audio', MAX_VIEW_PDF_BYTES],
+          video: ['video', MAX_VIEW_VIDEO_BYTES],
+          file: ['file', MAX_VIEW_FILE_BYTES],
+          html: ['page', MAX_ARTIFACT_BYTES],
         };
-        // The ack carries the picture's real size so the chat can reserve its
-        // box before the <img> loads. Without it the transcript reflows as
-        // each image lands, which is half of what "it scrolls through the
-        // messages one by one" looks like.
-        size = imageSize(imageBytes);
-      } else if (kind === 'pdf' || kind === 'audio') {
-        if (stat.size > MAX_VIEW_PDF_BYTES) {
-          throw new ArtifactInputError(
-            `${kind} is ${stat.size} bytes — the limit is ${MAX_VIEW_PDF_BYTES}`,
-          );
+        const [label, max] = limits[kind];
+        if (stat.size > max) {
+          throw new ArtifactInputError(`${label} is ${stat.size} bytes — the limit is ${max}`);
         }
-        // Served byte-for-byte with its own content-type, NOT wrapped in an
-        // HTML page: the browser's PDF viewer will not start inside a
-        // sandboxed frame (which a wrapper page always is), and an audio
-        // player needs real audio bytes at its `src`.
-        raw = {
-          contentType: resolved.mime,
-          base64: readFileSync(resolved.absPath).toString('base64'),
-          filename: basename(resolved.relPath),
-        };
-      } else if (kind === 'video') {
-        if (stat.size > MAX_VIEW_VIDEO_BYTES) {
-          throw new ArtifactInputError(
-            `video is ${stat.size} bytes — the limit is ${MAX_VIEW_VIDEO_BYTES}`,
-          );
+        if (kind === 'html') {
+          const source = readFileSync(absPath, 'utf8');
+          if (source.trim().length === 0) {
+            throw new ArtifactInputError(`file is empty: ${filePath}`);
+          }
+          html = toDocument(source, basename(relPath));
+        } else {
+          const bytes = readFileSync(absPath);
+          raw = {
+            contentType: resolved.mime,
+            base64: bytes.toString('base64'),
+            filename: basename(relPath),
+          };
+          // The ack carries a picture's real size so the chat can reserve its box
+          // before the <img> loads; otherwise the transcript reflows as each lands.
+          if (kind === 'image') size = imageSize(bytes);
+          if (kind === 'video' || kind === 'file') fileBytes = stat.size;
         }
-        // Served byte-for-byte with its own content-type: the chat puts this
-        // URL straight into a `<video src>`.
-        raw = {
-          contentType: resolved.mime,
-          base64: readFileSync(resolved.absPath).toString('base64'),
-          filename: basename(resolved.relPath),
-        };
-        fileBytes = stat.size;
-      } else if (kind === 'file') {
-        if (stat.size > MAX_VIEW_FILE_BYTES) {
-          throw new ArtifactInputError(
-            `file is ${stat.size} bytes — the limit is ${MAX_VIEW_FILE_BYTES}`,
-          );
-        }
-        // Served byte-for-byte as an attachment under its own name: the chat
-        // shows a download card, not a frame.
-        raw = {
-          contentType: resolved.mime,
-          base64: readFileSync(resolved.absPath).toString('base64'),
-          filename: basename(resolved.relPath),
-        };
-        fileBytes = stat.size;
-      } else {
-        if (stat.size > MAX_ARTIFACT_BYTES) {
-          throw new ArtifactInputError(
-            `page is ${stat.size} bytes — the limit is ${MAX_ARTIFACT_BYTES}`,
-          );
-        }
-        const source = readFileSync(resolved.absPath, 'utf8');
-        if (source.trim().length === 0) throw new ArtifactInputError(`file is empty: ${filePath}`);
-        html = toDocument(source, basename(relPath));
+      } catch (err) {
+        const notFound =
+          (err as NodeJS.ErrnoException).code === 'ENOENT' ||
+          (err as NodeJS.ErrnoException).code === 'ENOTDIR';
+        throw notFound
+          ? new Refusal(404, {
+              error: 'view_file_not_found',
+              message: `file not found in the chat folder: ${filePath}`,
+            })
+          : refuse(400, 'invalid_input', err);
       }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      const notFound =
-        (err as NodeJS.ErrnoException).code === 'ENOENT' ||
-        (err as NodeJS.ErrnoException).code === 'ENOTDIR';
-      toolLog({
-        tool: 'view_file',
-        callerChatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: notFound ? 'not_found' : 'invalid_input',
-      });
-      return reply.code(notFound ? 404 : 400).send({
-        error: notFound ? 'view_file_not_found' : 'invalid_input',
-        message: notFound ? `file not found in the chat folder: ${filePath}` : message,
-      } satisfies ErrorEnvelope);
-    }
 
-    // Namespaced away from `patch_artifact`'s id for the same path, so viewing
-    // a page never overwrites the artifact card published from it.
-    const viewId = artifactIdFor(callerChatId, `view_file\u0000${relPath}`);
-    const name = basename(relPath);
-    let url: string;
-    try {
-      const published = await opts.publishArtifact({
-        chatId: callerChatId,
-        artifactId: viewId,
-        title: name,
+      // Namespaced away from `patch_artifact`'s id for the same path, so viewing
+      // a page never overwrites the artifact card published from it.
+      const name = basename(relPath);
+      let url: string;
+      try {
+        const published = await opts.publishArtifact!({
+          chatId: callerChatId,
+          artifactId: artifactIdFor(callerChatId, `view_file\u0000${relPath}`),
+          title: name,
+          path: relPath,
+          ...(html !== undefined ? { html } : {}),
+          ...(raw !== undefined ? { raw } : {}),
+        });
+        url = published.url;
+      } catch (err) {
+        throw refuse(502, 'view_file_publish_failed', err);
+      }
+
+      // A downloadable file also gets an inline preview page, published under its
+      // own id. A previewable file whose page cannot be built still succeeds as a
+      // download card, but the ack says why there is no preview.
+      const preview =
+        kind === 'file'
+          ? await publishPreview(callerChatId, absPath, name, relPath, 'view_file_preview', relPath)
+          : {};
+      return {
+        ok: true,
+        shown: true,
+        kind,
+        url,
+        name,
         path: relPath,
-        ...(html !== undefined ? { html } : {}),
-        ...(raw !== undefined ? { raw } : {}),
-      });
-      url = published.url;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      toolLog({
-        tool: 'view_file',
-        callerChatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: 'publish_failed',
-      });
-      return reply
-        .code(502)
-        .send({ error: 'view_file_publish_failed', message } satisfies ErrorEnvelope);
-    }
-
-    // A downloadable file also gets an inline preview page, published under its
-    // own id. A previewable file whose page cannot be built still succeeds as a
-    // download card, but the ack says why there is no preview.
-    let previewUrl: string | undefined;
-    let previewError: string | undefined;
-    if (kind === 'file') {
-      const ext = extname(relPath).toLowerCase();
-      if (previewable(ext)) {
-        try {
-          const previewHtml = await buildPreviewHtml(absPath, ext, name);
-          const published = await opts.publishArtifact({
-            chatId: callerChatId,
-            artifactId: artifactIdFor(callerChatId, `view_file_preview\u0000${relPath}`),
-            title: name,
-            path: relPath,
-            html: previewHtml,
-          });
-          previewUrl = published.url;
-        } catch (err) {
-          previewError = err instanceof Error ? err.message : String(err);
-        }
-      }
-    }
-
-    toolLog({ tool: 'view_file', callerChatId, durationMs: Date.now() - start, ok: true });
-    return {
-      ok: true,
-      shown: true,
-      kind,
-      url,
-      name,
-      path: relPath,
-      // Where the file sits on this host: the desktop app opens it from here.
-      absPath,
-      ...(previewUrl !== undefined ? { previewUrl } : {}),
-      ...(previewError !== undefined ? { previewError } : {}),
-      ...(size ?? {}),
-      ...(fileBytes !== undefined ? { size: fileBytes } : {}),
-    };
+        // Where the file sits on this host: the desktop app opens it from here.
+        absPath,
+        ...preview,
+        ...(size ?? {}),
+        ...(fileBytes !== undefined ? { size: fileBytes } : {}),
+      };
+    });
   });
+
+  /** The inline preview page of a previewable file; a preview that cannot be built says why and leaves the card intact. */
+  const publishPreview = async (
+    chatId: string,
+    absPath: string,
+    name: string,
+    path: string,
+    idPrefix: string,
+    idKey: string,
+  ): Promise<{ previewUrl?: string; previewError?: string }> => {
+    const ext = extname(absPath).toLowerCase();
+    if (!previewable(ext)) return {};
+    try {
+      if (!opts.publishArtifact) throw new Error('artifact publishing is not wired on this host');
+      const published = await opts.publishArtifact({
+        chatId,
+        artifactId: artifactIdFor(chatId, `${idPrefix}\u0000${idKey}`),
+        title: name,
+        path,
+        html: await buildPreviewHtml(absPath, ext, name),
+      });
+      return { previewUrl: published.url };
+    } catch (err) {
+      return { previewError: err instanceof Error ? err.message : String(err) };
+    }
+  };
 
   // link_file — point the USER at a file that lives on this host's disk, wherever
   // it is. Nothing is read, copied or published: the ack is the name, absolute
   // path and size, and the desktop app opens it from there (open file / show in
   // folder) when its own host owns the chat. A missing path is a loud 404.
-  app.post('/internal/link_file', async (req, reply) => {
-    const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = LinkFileBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
+  app.post('/internal/link_file', needsDaemon, async (req) => {
+    const { file_path: filePath, callerChatId } = parse(LinkFileBody, req.body);
+    if (!daemon.chatState.get(callerChatId)) {
+      throw refuse(404, 'chat_not_found', `chat not found: ${callerChatId}`);
     }
-    const { file_path: filePath, callerChatId } = parsed.data;
-    if (!opts.daemon!.chatState.get(callerChatId)) {
-      return reply.code(404).send({
-        error: 'chat_not_found',
-        message: `chat not found: ${callerChatId}`,
-      } satisfies ErrorEnvelope);
-    }
-    const expanded =
-      filePath === '~' || filePath.startsWith('~/') ? join(homedir(), filePath.slice(1)) : filePath;
-    if (!isAbsolute(expanded)) {
-      toolLog({
-        tool: 'link_file',
-        callerChatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: 'invalid_input',
-      });
-      return reply.code(400).send({
-        error: 'invalid_input',
-        message: `link_file needs an absolute path (or one starting with ~/): ${filePath}`,
-      } satisfies ErrorEnvelope);
-    }
-    const absPath = resolve(expanded);
-    let stat: Stats;
-    try {
-      stat = statSync(absPath);
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      const notFound = code === 'ENOENT' || code === 'ENOTDIR';
-      toolLog({
-        tool: 'link_file',
-        callerChatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: notFound ? 'not_found' : 'invalid_input',
-      });
-      return reply.code(notFound ? 404 : 400).send({
-        error: notFound ? 'link_file_not_found' : 'invalid_input',
-        message: notFound
-          ? `nothing at ${absPath}`
-          : `cannot read ${absPath}: ${err instanceof Error ? err.message : String(err)}`,
-      } satisfies ErrorEnvelope);
-    }
-    // A previewable file also gets the same inline preview page a view_file
-    // card has, published from here (the file is on this host's disk). A
-    // preview that cannot be built leaves the link intact and says why.
-    let previewUrl: string | undefined;
-    let previewError: string | undefined;
-    const ext = extname(absPath).toLowerCase();
-    if (stat.isFile() && previewable(ext)) {
-      try {
-        if (!opts.publishArtifact) {
-          throw new Error('artifact publishing is not wired on this host');
-        }
-        const previewHtml = await buildPreviewHtml(absPath, ext, basename(absPath));
-        const published = await opts.publishArtifact({
-          chatId: callerChatId,
-          artifactId: artifactIdFor(callerChatId, `link_file_preview\u0000${absPath}`),
-          title: basename(absPath),
-          path: basename(absPath),
-          html: previewHtml,
-        });
-        previewUrl = published.url;
-      } catch (err) {
-        previewError = err instanceof Error ? err.message : String(err);
+    return logged({ tool: 'link_file', callerChatId }, async () => {
+      const expanded =
+        filePath === '~' || filePath.startsWith('~/')
+          ? join(homedir(), filePath.slice(1))
+          : filePath;
+      if (!isAbsolute(expanded)) {
+        throw refuse(
+          400,
+          'invalid_input',
+          `link_file needs an absolute path (or one starting with ~/): ${filePath}`,
+        );
       }
-    }
-    toolLog({ tool: 'link_file', callerChatId, durationMs: Date.now() - start, ok: true });
-    return {
-      ok: true,
-      linked: true,
-      kind: 'link',
-      name: basename(absPath),
-      absPath,
-      isDirectory: stat.isDirectory(),
-      ...(stat.isFile() ? { size: stat.size } : {}),
-      ...(previewUrl !== undefined ? { previewUrl } : {}),
-      ...(previewError !== undefined ? { previewError } : {}),
-    };
+      const absPath = resolve(expanded);
+      let stat: Stats;
+      try {
+        stat = statSync(absPath);
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        throw code === 'ENOENT' || code === 'ENOTDIR'
+          ? refuse(404, 'link_file_not_found', `nothing at ${absPath}`)
+          : refuse(400, 'invalid_input', `cannot read ${absPath}: ${errorMessage(err)}`);
+      }
+      // A previewable file also gets the same inline preview page a view_file
+      // card has, published from here (the file is on this host's disk).
+      const name = basename(absPath);
+      const preview = stat.isFile()
+        ? await publishPreview(callerChatId, absPath, name, name, 'link_file_preview', absPath)
+        : {};
+      return {
+        ok: true,
+        linked: true,
+        kind: 'link',
+        name,
+        absPath,
+        isDirectory: stat.isDirectory(),
+        ...(stat.isFile() ? { size: stat.size } : {}),
+        ...preview,
+      };
+    });
   });
 
   // patch_notify.
-  app.post('/internal/notify', async (req, reply) => {
+  app.post('/internal/notify', needsDaemon, async (req) => {
     const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = NotifyBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { channel, message, priority, deviceId, deepLink, quickReplies, callerChatId } =
-      parsed.data;
-    if (!limiter.check(`notify:${callerChatId}`)) {
-      toolLog({
-        tool: 'patch_notify',
-        callerChatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: 'rate_limited',
-      });
-      return sendRateLimited(reply, `notify:${callerChatId}`);
-    }
-    if (!opts.daemon!.chatState.has(callerChatId)) {
-      return reply.code(404).send({
-        error: 'chat_not_found',
-        message: `chat not found: ${callerChatId}`,
-      } satisfies ErrorEnvelope);
+    const input = parse(NotifyBody, req.body);
+    const { channel, message, priority, deviceId, deepLink, quickReplies, callerChatId } = input;
+    limit(`notify:${callerChatId}`, { tool: 'patch_notify', callerChatId });
+    if (!daemon.chatState.has(callerChatId)) {
+      throw refuse(404, 'chat_not_found', `chat not found: ${callerChatId}`);
     }
     // A notification takes its chat out of Archived only (spec/04 § Current
     // status). It never unhides: Hidden is the user's call.
-    opts.daemon!.lifecycle.unarchiveForNotify(callerChatId);
+    daemon.lifecycle.unarchiveForNotify(callerChatId);
     // An urgent notification is the agent saying the user must see this now, so
     // it ends the snooze (spec/04 § Snooze); every other level leaves it be.
-    if (priority === 'urgent' && isSnoozedNow(opts.daemon!.chatState.get(callerChatId))) {
-      await opts.daemon!.snooze.set(callerChatId, null, { byAgent: true });
+    if (priority === 'urgent' && isSnoozedNow(daemon.chatState.get(callerChatId))) {
+      await daemon.snooze.set(callerChatId, null, { byAgent: true });
     }
     if (opts.emitWire) {
       const event: WireEvent = {
@@ -4113,43 +3130,29 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     }
     // A speakers notify needs nothing more here: the server speaks it on a
     // connected voice device, or pushes it (spec/09 § speakers, spec/16).
-    toolLog({
-      tool: 'patch_notify',
-      callerChatId,
-      durationMs: Date.now() - start,
-      ok: true,
-    });
+    toolLog({ tool: 'patch_notify', callerChatId, durationMs: Date.now() - start, ok: true });
     // A snoozed chat's own alerts still get through (spec/09 § Snoozed chats);
     // tell it it is snoozed.
-    if (isSnoozedNow(opts.daemon!.chatState.get(callerChatId))) return DELIVERED_WHILE_SNOOZED;
+    if (isSnoozedNow(daemon.chatState.get(callerChatId))) return DELIVERED_WHILE_SNOOZED;
     return { ok: true };
   });
 
   // patch_phone (experimental): control the linked phone from a chat.
-  app.post('/internal/phone', async (req, reply) => {
-    if (require503(reply)) return;
+  app.post('/internal/phone', needsDaemon, async (req) => {
     if (!opts.experimentalFeatures?.()) {
-      return reply.code(403).send({
-        error: 'experimental_off',
-        message: 'patch_phone is experimental: turn on Settings → Experimental features first',
-      } satisfies ErrorEnvelope);
+      throw refuse(
+        403,
+        'experimental_off',
+        'patch_phone is experimental: turn on Settings → Experimental features first',
+      );
     }
-    const parsed = PhoneBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { callerChatId, command } = parsed.data;
-    if (!opts.daemon!.chatState.has(callerChatId)) {
-      return reply.code(404).send({
-        error: 'chat_not_found',
-        message: `chat not found: ${callerChatId}`,
-      } satisfies ErrorEnvelope);
+    const input = parse(PhoneBody, req.body);
+    const { callerChatId, command } = input;
+    if (!daemon.chatState.has(callerChatId)) {
+      throw refuse(404, 'chat_not_found', `chat not found: ${callerChatId}`);
     }
     if (!opts.emitWire) {
-      return reply.code(503).send({
-        error: 'not_connected',
-        message: 'this host has no server link to reach the phone through',
-      } satisfies ErrorEnvelope);
+      throw refuse(503, 'not_connected', 'this host has no server link to reach the phone through');
     }
     opts.emitWire({ type: 'phone.control', chatId: callerChatId, command });
     return { ok: true, note: 'sent to the phone; delivery is not confirmed' };
@@ -4161,30 +3164,14 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   // put the bins out. It is not a decision to make and not a tool to approve,
   // so neither existing path fits, and without this an agent in that position
   // can only write into a chat nobody is looking at.
-  app.post('/internal/ask_human', async (req, reply) => {
+  app.post('/internal/ask_human', needsDaemon, async (req) => {
     const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = AskHumanBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { task, why, resumeAt, callerChatId } = parsed.data;
-    if (!limiter.check(`ask_human:${callerChatId}`)) {
-      toolLog({
-        tool: 'patch_ask_human',
-        callerChatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: 'rate_limited',
-      });
-      return sendRateLimited(reply, `ask_human:${callerChatId}`);
-    }
-    const state = opts.daemon!.chatState.get(callerChatId);
+    const input = parse(AskHumanBody, req.body);
+    const { task, why, resumeAt, callerChatId } = input;
+    limit(`ask_human:${callerChatId}`, { tool: 'patch_ask_human', callerChatId });
+    const state = daemon.chatState.get(callerChatId);
     if (!state) {
-      return reply.code(404).send({
-        error: 'chat_not_found',
-        message: `chat not found: ${callerChatId}`,
-      } satisfies ErrorEnvelope);
+      throw refuse(404, 'chat_not_found', `chat not found: ${callerChatId}`);
     }
     // Blocked on a person is the definition of "cannot stay hidden" — and it is
     // the same fact about the chat as an unanswered question, so it is recorded
@@ -4196,9 +3183,9 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     // a notification that had already gone. Miss the push and the chat read as
     // idle like every other — the one chat in a month that genuinely needed a
     // person, indistinguishable from the ones that merely finished.
-    await opts.daemon!.lifecycle.declareStatus(callerChatId, 'question', task);
+    await daemon.lifecycle.declareStatus(callerChatId, 'question', task);
     // An armed goal waits too, rather than being judged impossible meanwhile.
-    opts.daemon!.goals.holdForUser(callerChatId, resumeAt);
+    daemon.goals.holdForUser(callerChatId, resumeAt);
     if (opts.emitWire) {
       const event: WireEvent = {
         type: 'notify',
@@ -4220,26 +3207,17 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   // patch_ask_human with done:true. The agent can see the action it asked for
   // has happened, so it clears its own ask: same effect as the user's Done,
   // minus the "user says they have done this" turn (the agent is the one running).
-  app.post('/internal/ask_human_done', async (req, reply) => {
+  app.post('/internal/ask_human_done', needsDaemon, async (req) => {
     const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = AskHumanDoneBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { callerChatId } = parsed.data;
-    if (!opts.daemon!.chatState.get(callerChatId)) {
-      return reply.code(404).send({
-        error: 'chat_not_found',
-        message: `chat not found: ${callerChatId}`,
-      } satisfies ErrorEnvelope);
+    const input = parse(AskHumanDoneBody, req.body);
+    const { callerChatId } = input;
+    if (!daemon.chatState.get(callerChatId)) {
+      throw refuse(404, 'chat_not_found', `chat not found: ${callerChatId}`);
     }
     try {
-      await opts.daemon!.lifecycle.resolveAsk(callerChatId, 'agent');
+      await daemon.lifecycle.resolveAsk(callerChatId, 'agent');
     } catch (e) {
-      return reply
-        .code(409)
-        .send({ error: 'no_pending_ask', message: (e as Error).message } satisfies ErrorEnvelope);
+      throw refuse(409, 'no_pending_ask', (e as Error).message);
     }
     toolLog({ tool: 'patch_ask_human', callerChatId, durationMs: Date.now() - start, ok: true });
     return { ok: true };
@@ -4254,32 +3232,16 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   //
   // It used to be silent, which meant an agent bringing a chat back had to
   // remember a second call (patch_notify) or the user never found out.
-  app.post('/internal/surface', async (req, reply) => {
+  app.post('/internal/surface', needsDaemon, async (req) => {
     const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = SurfaceBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
+    const input = parse(SurfaceBody, req.body);
+    const { summary, callerChatId } = input;
+    limit(`report:${callerChatId}`, { tool: 'patch_surface', callerChatId });
+    if (!daemon.chatState.has(callerChatId)) {
+      throw refuse(404, 'chat_not_found', `chat not found: ${callerChatId}`);
     }
-    const { summary, callerChatId } = parsed.data;
-    if (!limiter.check(`report:${callerChatId}`)) {
-      toolLog({
-        tool: 'patch_surface',
-        callerChatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: 'rate_limited',
-      });
-      return sendRateLimited(reply, `report:${callerChatId}`);
-    }
-    if (!opts.daemon!.chatState.has(callerChatId)) {
-      return reply.code(404).send({
-        error: 'chat_not_found',
-        message: `chat not found: ${callerChatId}`,
-      } satisfies ErrorEnvelope);
-    }
-    const state = opts.daemon!.chatState.get(callerChatId);
-    await opts.daemon!.lifecycle.declareStatus(callerChatId, 'report', summary);
+    const state = daemon.chatState.get(callerChatId);
+    await daemon.lifecycle.declareStatus(callerChatId, 'report', summary);
     if (opts.emitWire) {
       const event: WireEvent = {
         type: 'notify',
@@ -4296,31 +3258,14 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   });
 
   // patch_call.
-  app.post('/internal/call', async (req, reply) => {
+  app.post('/internal/call', needsDaemon, async (req) => {
     const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = CallBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { callerChatId } = parsed.data;
-    const targetChatId = parsed.data.chatId ?? callerChatId;
-    if (!limiter.check(`call:${callerChatId}`)) {
-      toolLog({
-        tool: 'patch_call',
-        callerChatId,
-        targetChatId,
-        durationMs: Date.now() - start,
-        ok: false,
-        err: 'rate_limited',
-      });
-      return sendRateLimited(reply, `call:${callerChatId}`);
-    }
-    if (!opts.daemon!.chatState.has(targetChatId)) {
-      return reply.code(404).send({
-        error: 'chat_not_found',
-        message: `chat not found: ${targetChatId}`,
-      } satisfies ErrorEnvelope);
+    const input = parse(CallBody, req.body);
+    const { callerChatId } = input;
+    const targetChatId = input.chatId ?? callerChatId;
+    limit(`call:${callerChatId}`, { tool: 'patch_call', callerChatId, targetChatId });
+    if (!daemon.chatState.has(targetChatId)) {
+      throw refuse(404, 'chat_not_found', `chat not found: ${targetChatId}`);
     }
     // spec/07 § Agent-initiated voice — the user has turned agent calls off:
     // nothing rings, nothing is spoken, and the agent is told why.
@@ -4345,14 +3290,14 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     // already on would be the wrong doorbell. This is also the ONLY way a quiet
     // hands-free session ever speaks (spec/07 § Session modes).
     const spokenIntoOpenCall =
-      parsed.data.message !== undefined && parsed.data.message.trim() !== ''
-        ? (opts.interruptOpenCall?.(parsed.data.message) ?? false)
+      input.message !== undefined && input.message.trim() !== ''
+        ? (opts.interruptOpenCall?.(input.message) ?? false)
         : false;
     if (opts.emitWire && !spokenIntoOpenCall) {
       const event: WireEvent = {
         type: 'patch.call',
         chatId: targetChatId,
-        ...(parsed.data.message !== undefined ? { message: parsed.data.message } : {}),
+        ...(input.message !== undefined ? { message: input.message } : {}),
       };
       opts.emitWire(event);
     }
@@ -4367,22 +3312,19 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   });
 
   // patch_end_call.
-  app.post('/internal/end_call', async (req, reply) => {
+  app.post('/internal/end_call', needsDaemon, async (req) => {
     const start = Date.now();
-    if (require503(reply)) return;
-    const parsed = EndCallBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const { callerChatId } = parsed.data;
-    const targetChatId = parsed.data.chatId ?? callerChatId;
+    const input = parse(EndCallBody, req.body);
+    const { callerChatId } = input;
+    const targetChatId = input.chatId ?? callerChatId;
     if (!opts.endOpenCall) {
-      return reply.code(503).send({
-        error: 'voice_unavailable',
-        message: 'this host runs no audio server, so it has no call to end',
-      } satisfies ErrorEnvelope);
+      throw refuse(
+        503,
+        'voice_unavailable',
+        'this host runs no audio server, so it has no call to end',
+      );
     }
-    const ended = await opts.endOpenCall(targetChatId, parsed.data.message);
+    const ended = await opts.endOpenCall(targetChatId, input.message);
     toolLog({
       tool: 'patch_end_call',
       callerChatId,
@@ -4393,186 +3335,100 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     return { ok: true, ended };
   });
 
-  // patch_job_list.
-  app.get('/internal/jobs', async (_req, reply) => {
+  // patch_job_*. The jobs live on the server; these routes are the agent's way to them.
+  const needsJobs = { preHandler: gate(() => opts.jobs !== undefined, 'jobs not configured') };
+  const jobFailure = (err: unknown): unknown => {
+    const name = (err as Error).name;
+    if (err instanceof JobNotFoundError || name === 'JobNotFoundError') {
+      return refuse(404, 'job_not_found', err);
+    }
+    if (err instanceof JobsLinkOfflineError) return refuse(503, 'link_offline', err);
+    if (name === 'JobInvalidInputError') return refuse(400, 'invalid_input', err);
+    return err;
+  };
+  /** A job tool call: logged when it has a tool name, the store's failures answered with their status. */
+  const jobCall = async <T>(tool: string | undefined, call: () => T | Promise<T>): Promise<T> => {
     const start = Date.now();
-    if (!opts.jobs) return reply.code(503).send({ error: 'jobs not configured' });
     try {
-      const jobs = await opts.jobs.list();
-      toolLog({ tool: 'patch_job_list', durationMs: Date.now() - start, ok: true });
-      return { jobs };
+      const value = await call();
+      if (tool) toolLog({ tool, durationMs: Date.now() - start, ok: true });
+      return value;
     } catch (err) {
-      if (err instanceof JobsLinkOfflineError) {
-        return reply.code(503).send({ error: 'link_offline', message: err.message });
-      }
-      throw err;
+      throw jobFailure(err);
     }
+  };
+  app.get('/internal/jobs', needsJobs, async () => ({
+    jobs: await jobCall('patch_job_list', () => opts.jobs!.list()),
+  }));
+  app.post('/internal/jobs', needsJobs, async (req) => {
+    const job = await jobCall('patch_job_create', () =>
+      opts.jobs!.create(parse(JobCreateSchema, req.body)),
+    );
+    return { jobId: job.id, job };
   });
-
-  // patch_job_create.
-  app.post('/internal/jobs', async (req, reply) => {
-    const start = Date.now();
-    if (!opts.jobs) return reply.code(503).send({ error: 'jobs not configured' });
-    const parsed = JobCreateSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    try {
-      const job = await opts.jobs.create(parsed.data);
-      toolLog({ tool: 'patch_job_create', durationMs: Date.now() - start, ok: true });
-      return { jobId: job.id, job };
-    } catch (err) {
-      if (err instanceof JobsLinkOfflineError) {
-        return reply.code(503).send({ error: 'link_offline', message: err.message });
-      }
-      // Semantic validation failure (bad cron / JSONata) surfaced by the
-      // server's canonical store — same single gate the REST surface hits.
-      if ((err as Error).name === 'JobInvalidInputError') {
-        return reply.code(400).send({ error: 'invalid_input', message: (err as Error).message });
-      }
-      throw err;
-    }
+  app.patch<{ Params: { id: string } }>('/internal/jobs/:id', needsJobs, async (req) => {
+    const patch = parse(JobUpdateSchema, req.body);
+    return { job: await jobCall('patch_job_update', () => opts.jobs!.patch(req.params.id, patch)) };
   });
-
-  // patch_job_update.
-  app.patch<{ Params: { id: string } }>('/internal/jobs/:id', async (req, reply) => {
-    const start = Date.now();
-    if (!opts.jobs) return reply.code(503).send({ error: 'jobs not configured' });
-    const parsed = JobUpdateSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    try {
-      const job = await opts.jobs.patch(req.params.id, parsed.data);
-      toolLog({ tool: 'patch_job_update', durationMs: Date.now() - start, ok: true });
-      return { job };
-    } catch (err) {
-      if (err instanceof JobNotFoundError || (err as Error).name === 'JobNotFoundError') {
-        return reply.code(404).send({ error: 'job_not_found', message: (err as Error).message });
-      }
-      if (err instanceof JobsLinkOfflineError) {
-        return reply.code(503).send({ error: 'link_offline', message: err.message });
-      }
-      if ((err as Error).name === 'JobInvalidInputError') {
-        return reply.code(400).send({ error: 'invalid_input', message: (err as Error).message });
-      }
-      throw err;
-    }
+  app.delete<{ Params: { id: string } }>('/internal/jobs/:id', needsJobs, async (req) => {
+    await jobCall('patch_job_delete', async () => {
+      if (!(await opts.jobs!.delete(req.params.id))) throw refuse(404, 'job_not_found');
+    });
+    return { ok: true };
   });
-
-  // patch_job_delete.
-  app.delete<{ Params: { id: string } }>('/internal/jobs/:id', async (req, reply) => {
-    const start = Date.now();
-    if (!opts.jobs) return reply.code(503).send({ error: 'jobs not configured' });
-    try {
-      const ok = await opts.jobs.delete(req.params.id);
-      if (!ok) return reply.code(404).send({ error: 'job_not_found' });
-      toolLog({ tool: 'patch_job_delete', durationMs: Date.now() - start, ok: true });
-      return { ok: true };
-    } catch (err) {
-      if (err instanceof JobNotFoundError || (err as Error).name === 'JobNotFoundError') {
-        return reply.code(404).send({ error: 'job_not_found', message: (err as Error).message });
-      }
-      if (err instanceof JobsLinkOfflineError) {
-        return reply.code(503).send({ error: 'link_offline', message: err.message });
-      }
-      throw err;
-    }
-  });
-
-  // patch_job_enable / disable.
-  app.post<{ Params: { id: string } }>('/internal/jobs/:id/enable', async (req, reply) => {
-    if (!opts.jobs) return reply.code(503).send({ error: 'jobs not configured' });
-    try {
-      const job = await opts.jobs.enable(req.params.id);
-      return { job };
-    } catch (err) {
-      if (err instanceof JobNotFoundError || (err as Error).name === 'JobNotFoundError') {
-        return reply.code(404).send({ error: 'job_not_found', message: (err as Error).message });
-      }
-      if (err instanceof JobsLinkOfflineError) {
-        return reply.code(503).send({ error: 'link_offline', message: err.message });
-      }
-      throw err;
-    }
-  });
-
-  app.get<{ Params: { id: string }; Querystring: { limit?: string } }>(
-    '/internal/jobs/:id/runs',
-    async (req, reply) => {
-      if (!opts.jobs) return reply.code(503).send({ error: 'jobs not configured' });
-      // Validate input before probing backend capability — a malformed limit is
-      // a client error regardless of which store backs the route.
-      const limitResult = parseRunsLimit(req.query?.limit);
-      if (!limitResult.ok) {
-        return reply.code(400).send({ error: 'invalid_input', message: limitResult.message });
-      }
-      const remote = opts.jobs as { runs?: (id: string, limit?: number) => Promise<unknown[]> };
-      if (typeof remote.runs !== 'function') {
-        return reply.code(501).send({ error: 'runs not supported by this jobs store' });
-      }
-      try {
-        const limit = limitResult.value;
-        const runs = await remote.runs(req.params.id, limit);
-        return { runs };
-      } catch (err) {
-        if (err instanceof JobsLinkOfflineError) {
-          return reply.code(503).send({ error: 'link_offline', message: err.message });
+  for (const action of ['enable', 'disable'] as const) {
+    app.post<{ Params: { id: string } }>(
+      `/internal/jobs/:id/${action}`,
+      needsJobs,
+      async (req) => ({
+        job: await jobCall(undefined, () => opts.jobs![action](req.params.id)),
+      }),
+    );
+  }
+  // The run and webhook history are read from stores that keep it (the server's).
+  for (const [what, key] of [
+    ['runs', 'runs'],
+    ['webhooks', 'webhooks'],
+  ] as const) {
+    app.get<{ Params: { id: string }; Querystring: { limit?: string } }>(
+      `/internal/jobs/:id/${what}`,
+      needsJobs,
+      async (req) => {
+        // Validate input before probing backend capability — a malformed limit is
+        // a client error regardless of which store backs the route.
+        const limitResult = parseRunsLimit(req.query?.limit);
+        if (!limitResult.ok) throw refuse(400, 'invalid_input', limitResult.message);
+        const store = opts.jobs as unknown as Record<string, unknown>;
+        const read = store[key] as ((id: string, limit?: number) => Promise<unknown[]>) | undefined;
+        if (typeof read !== 'function') {
+          throw refuse(501, `${what} not supported by this jobs store`);
         }
-        throw err;
-      }
-    },
-  );
-
-  app.get<{ Params: { id: string }; Querystring: { limit?: string } }>(
-    '/internal/jobs/:id/webhooks',
-    async (req, reply) => {
-      if (!opts.jobs) return reply.code(503).send({ error: 'jobs not configured' });
-      const limitResult = parseRunsLimit(req.query?.limit);
-      if (!limitResult.ok) {
-        return reply.code(400).send({ error: 'invalid_input', message: limitResult.message });
-      }
-      const remote = opts.jobs as {
-        webhooks?: (id: string, limit?: number) => Promise<unknown[]>;
-      };
-      if (typeof remote.webhooks !== 'function') {
-        return reply.code(501).send({ error: 'webhooks not supported by this jobs store' });
-      }
-      try {
-        const limit = limitResult.value;
-        const webhooks = await remote.webhooks(req.params.id, limit);
-        return { webhooks };
-      } catch (err) {
-        if (err instanceof JobsLinkOfflineError) {
-          return reply.code(503).send({ error: 'link_offline', message: err.message });
-        }
-        throw err;
-      }
-    },
-  );
+        return {
+          [what]: await jobCall(undefined, () =>
+            read.call(store, req.params.id, limitResult.value),
+          ),
+        };
+      },
+    );
+  }
 
   // Group 19: /internal/files/:chatId?path=<rel> — list directory entries
   // under the chat's pinned folder. Sandbox: any traversal escape returns
   // 400. Read-only; surfaces use this for the file-browser tree.
   app.get<{ Params: { chatId: string }; Querystring: { path?: string } }>(
     '/internal/files/:chatId',
-    async (req, reply) => {
-      if (require503(reply)) return;
-      const state = opts.daemon!.chatState.get(req.params.chatId);
+    needsDaemon,
+    async (req) => {
+      const state = daemon.chatState.get(req.params.chatId);
       if (!state) {
-        return reply.code(404).send({
-          error: 'chat_not_found',
-          message: `chat not found: ${req.params.chatId}`,
-        } satisfies ErrorEnvelope);
+        throw refuse(404, 'chat_not_found', `chat not found: ${req.params.chatId}`);
       }
       const root = resolve(state.folder);
       const rel = (req.query?.path ?? '').replace(/^\/+/, '');
       // Strict traversal check.
       const target = resolve(join(root, rel));
       if (target !== root && !target.startsWith(root + sep)) {
-        return reply
-          .code(400)
-          .send({ error: 'path_escape', message: 'path escapes the chat folder' });
+        throw refuse(400, 'path_escape', 'path escapes the chat folder');
       }
       let entries: { name: string; type: 'file' | 'dir'; size?: number }[];
       try {
@@ -4586,30 +3442,11 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
           return { name: d.name, type: 'file' as const, size };
         });
       } catch (err) {
-        return reply.code(404).send({
-          error: 'not_found',
-          message: (err as Error).message,
-        });
+        throw refuse(404, 'not_found', err);
       }
       return { path: rel, entries };
     },
   );
-
-  app.post<{ Params: { id: string } }>('/internal/jobs/:id/disable', async (req, reply) => {
-    if (!opts.jobs) return reply.code(503).send({ error: 'jobs not configured' });
-    try {
-      const job = await opts.jobs.disable(req.params.id);
-      return { job };
-    } catch (err) {
-      if (err instanceof JobNotFoundError || (err as Error).name === 'JobNotFoundError') {
-        return reply.code(404).send({ error: 'job_not_found', message: (err as Error).message });
-      }
-      if (err instanceof JobsLinkOfflineError) {
-        return reply.code(503).send({ error: 'link_offline', message: err.message });
-      }
-      throw err;
-    }
-  });
 
   return app;
 }
