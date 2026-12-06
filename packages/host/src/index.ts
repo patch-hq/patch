@@ -23,7 +23,6 @@ import { homedir } from 'node:os';
 import { startBootInfra, pairHost } from './bootInfra.js';
 import type { MainTestHooks } from './testing.js';
 import type { WireEvent } from '@patch/wire';
-import { randomUUID } from 'node:crypto';
 import { loadConfig, patchHomeFrom } from './config.js';
 import { buildControl } from './control.js';
 import { createServerAsk } from './serverAsk.js';
@@ -33,15 +32,7 @@ import { RemoteJobsStore } from './jobs-interface.js';
 import { QueuePullClient } from './queuePull.js';
 import { type AutoJobUsageRow } from '@patch/wire';
 import { createMetaStore } from './meta.js';
-import { bootstrapClaudeOAuth } from './registration.js';
-import { seedPatchStore, type LoadClaudeOAuthOptions } from '@patch/auth';
-import {
-  createMockSdkBackend,
-  createRealSdkBackend,
-  type SdkBackend,
-  type VoiceTurnBackend,
-} from './sdkBackend.js';
-import { withBedrockSpend } from './bedrockAccounts.js';
+import { type SdkBackend } from './sdkBackend.js';
 import { createAutoJobLog } from './autoJobUsage.js';
 import type { MeetingManager } from './meeting.js';
 import { createMeetings } from './meetingSetup.js';
@@ -50,7 +41,6 @@ import { WATCHDOG_FLAG, currentVersionOf, runWatchdog } from './updateProbation.
 import { SelfUpdateService } from './selfUpdateService.js';
 import { ClaudeProvision } from './claudeProvision.js';
 import { signalContext } from './runDiag.js';
-import { ClaudeAccounts } from './accounts/claudeAccounts.js';
 import { createAccountService } from './accounts/accountService.js';
 import { claudeProvider } from './accounts/claudeProvider.js';
 import { createClaudeOneShots } from './accounts/claudeOneShots.js';
@@ -89,6 +79,7 @@ import { createVoiceFrames } from './link/voiceFrames.js';
 import { createRequestFrames } from './link/requestFrames.js';
 import { startHostHealth } from './hostHealth.js';
 import { createDaemon } from './daemonHost.js';
+import { bootClaude } from './bootClaude.js';
 import { createVoiceHost } from './speech/voiceHost.js';
 import { createHostDescription } from './hostDescription.js';
 import { createHostSettings } from './hostSettings.js';
@@ -114,10 +105,7 @@ import { createChatVoiceWiring } from './chatVoiceWiring.js';
 import { ChatLookupError } from './audio/chatLookup.js';
 import { UnconfiguredWhisperBackend } from './audio/whisper.js';
 
-/**
- * Where chats on the retired local-model loop kept their history (Codex's
- * format). Read for those chats' history and search only; nothing writes it.
- */
+/** Chats on the retired local-model loop: history and search read it; nothing writes it. */
 
 /** The host's own engine name for each account speech-to-text choice. */
 export async function main(testHooks?: MainTestHooks): Promise<void> {
@@ -127,9 +115,6 @@ export async function main(testHooks?: MainTestHooks): Promise<void> {
   const config = loadConfig({
     speechBackend: new HostStateStore(patchHomeFrom(process.env)).get().speechBackend,
   });
-  // A host already running holds this port. Find out NOW: everything below
-  // (hydrate re-sends each interrupted turn, the control socket is unlinked and
-  // re-bound) acts on state the running host is using, so a second host that
   // One host per state directory, checked before anything is read or written,
   // and let go again if startup fails.
   mkdirSync(config.patchHome, { recursive: true });
@@ -162,9 +147,7 @@ async function startHost(
   });
   // The per-home lock was acquired by main before any state was read.
   mkdirSync(config.patchHome, { recursive: true });
-  // spec/02 § Claude Code settings: settings.json sits one level above the
-  // transcript-history root the host already resolves; reusing that root
-  // means PATCH_CLAUDE_PROJECTS_ROOT sandboxes this too (see claudeSettings.ts).
+  // settings.json sits one level above the transcript-history root, so PATCH_CLAUDE_PROJECTS_ROOT sandboxes it too.
   const claudeHome = claudeHomeFromProjectsRoot(config.claudeProjectsRoot);
   // settings.json is this host's own file (spec/02 § Claude Code settings):
   // read as it is each time it is reported, written only by a surface's edit.
@@ -180,97 +163,15 @@ async function startHost(
   // (spec/02 § Provider keys): no key file, no environment variable.
   const providerKeys = new ProviderKeyStore();
 
-  // 1. Resolve OAuth — log loudly on miss, but don't fail the host process:
-  //    /healthz still has to come up so compose/healthcheck reports a green
-  //    host and the surface can drive `claude login` via the
-  //    daemon.unauthenticated event.
-  // The credential store sits in the host's own state dir, beside daemon.key.
-  // Deriving it from patchHome (PATCH_HOME) rather than hardcoding ~/.patch is what
-  // keeps tests off the developer's real home — a disconnect driven through boot
-  // wrote ~/.patch/claude-oauth.json on this host before it did.
-  const oauthOpts: LoadClaudeOAuthOptions = {
-    storePath: join(config.patchHome, 'claude-oauth.json'),
-    ...(config.claudeCredentialsPath !== undefined ? { path: config.claudeCredentialsPath } : {}),
-  };
-  // First boot only: adopt whatever Claude Code left on this host into patch's own
-  // store (`~/.patch/claude-oauth.json`), so the credential becomes something patch
-  // can actually revoke from Settings. A no-op once the store exists — including
-  // when it is deliberately empty, which is what makes a disconnect survive a
-  // process or container restart (spec/10-auth.md § Claude subscription).
-  try {
-    const seeded = seedPatchStore(oauthOpts);
-    if (seeded) logger.info({}, 'patch-daemon: seeded credential store from host credential');
-  } catch (err) {
-    logger.error({ err: (err as Error).message }, 'patch-daemon: credential store seed failed');
-  }
-  const oauth = bootstrapClaudeOAuth(oauthOpts);
-  if (oauth.error) {
-    // Not an error yet: a new host's accounts arrive in the first settings
-    // snapshot seconds after connecting. It is re-checked, and reported as an
-    // error if still missing, once that snapshot has been applied.
-    logger.warn(
-      { err: oauth.error },
-      'patch-daemon: Claude OAuth not ready; waiting for the first account sync',
-    );
-  } else {
-    logger.info({ source: oauth.credentials?.sourcePath }, 'patch-daemon: Claude OAuth loaded');
-  }
-
-  // 2. SDK backend selection. The mock writes a real JSONL transcript into the
-  // SAME projects root the host's HistoryReader reads, so patch_history
-  // paginates genuine persisted older events on the live stack.
-  const rawSdkBackend: SdkBackend & VoiceTurnBackend =
-    config.sdkBackend === 'real'
-      ? createRealSdkBackend()
-      : createMockSdkBackend({
-          claudeProjectsRoot: config.claudeProjectsRoot,
-          // Hold a genuine working window per turn so stop-a-running-query is
-          // exercisable against the live stack. Abortable: patch_stop unwinds
-          // it immediately. Override with PATCH_MOCK_TURN_DELAY_MS.
-          turnDelayMs:
-            process.env['PATCH_MOCK_TURN_DELAY_MS'] !== undefined &&
-            process.env['PATCH_MOCK_TURN_DELAY_MS'] !== ''
-              ? Number(process.env['PATCH_MOCK_TURN_DELAY_MS'])
-              : 2_500,
-        });
-  logger.info({ backend: config.sdkBackend }, 'patch-daemon: SDK backend selected');
-  const claudeAccounts = new ClaudeAccounts({
+  const { selfHostId, daemonKey, localKey } = await pairHost(config, logger);
+  const { oauth, rawSdkBackend, sdkBackend, claudeAccounts } = bootClaude({
+    config,
     logger,
     lifecycle,
-    oauthOpts,
-    patchHome: config.patchHome,
-    sdkBackend: config.sdkBackend,
-    claudeCredentialsPath: config.claudeCredentialsPath,
-    credentialOk: oauth.error === undefined,
+    hostId: selfHostId,
+    emit: (event) => emit(event),
   });
-  // spec/10 § Spending caps: every run on a Bedrock account, turn or one-shot,
-  // reports what it cost; the server keeps the month's spend.
-  const sdkBackend: SdkBackend = withBedrockSpend(
-    rawSdkBackend,
-    (accountId, costUsd) => {
-      // `emit` is declared further down; nothing runs a turn before it is.
-      emit({
-        type: 'host.account_spend',
-        hostId: selfHostId,
-        accountId,
-        costUsd,
-        at: Date.now(),
-        spendId: randomUUID(),
-      });
-      // The spend is owed to the server until it acknowledges it, and counted
-      // against the cap meanwhile: the next turn must not start past it.
-      claudeAccounts.syncCaps();
-    },
-    (accountId) => claudeAccounts.bedrockRemainingUsd(accountId),
-  );
-
-  // 3. Host registration: dial-in needs an EdDSA-JWT daemonKey.
-  const { selfHostId, daemonKey, localKey } = await pairHost(config, logger);
-  /**
-   * Everything a surface can CHANGE about this host, persisted so the change
-   * outlives the process (spec/02 § Host identity). A rename that reverts on
-   * restart is indistinguishable from an edit that never saved.
-   */
+  /** What a surface can change about this host, persisted so it outlives the process. */
   const hostStateStore = new HostStateStore(config.patchHome, logger);
   const persistedHostState = hostStateStore.get();
   /** The host's shared settings: host.json, then each snapshot (hostSettings.ts). */
@@ -358,9 +259,7 @@ async function startHost(
   });
   lifecycle.own('voice MCP clients', 'edges', () => harness.close());
   if (persistedHostState.harnessClaudeMdEnabled === false) harness.ignoreClaudeMdOff('host.json');
-  // MCP Apps (SEP-1865): the servers a chat's agent sees are the ones its UI
-  // may talk to — this host's enabled list, then Claude Code's own for the folder
-  // — and the ones the voice uses, whose tool calls a chat's tool boxes show too.
+  // MCP Apps: the servers a chat's agent sees are the ones its UI may talk to.
   const mcpApps = new McpApps({
     logger,
     serversFor: (folder) =>
@@ -444,45 +343,26 @@ async function startHost(
     remote;
   const { sendToRemoteChat, stopRemoteChat } = remote;
 
-  // spec/07 § Voice is a per-host capability, spec/03 § Audio relay over the
-  // host link: this host's half of the cross-host audio relay, bridging a
-  // session the server has tunnelled over THIS link to this host's own local
-  // audio WSS — loopback, always reachable, regardless of what `audio.host`
-  // is bound to for a surface dialling in directly.
+  // This host's half of the cross-host audio relay: a session tunnelled over the link to the local audio WSS.
   const audioRelayBridge = new AudioRelayBridge({
     logger: logger.child({ component: 'audio-relay-bridge' }),
     localAudioUrl: `ws://127.0.0.1:${config.audio.port}`,
     sender: (event) => emit(event),
   });
   lifecycle.own('audio relay bridge', 'work', () => audioRelayBridge.dispose());
-  // Forward-declared so the onFrame closure (constructed below, before the
-  // audio server boots) can route `chat.focus_change` into the surface's open
-  // voice session for focus-follow (spec/07 ## Focus-follow). Assigned once the
-  // audio WSS is up at step 8.
+  // Assigned once the audio WSS is up; frames that need it read it lazily.
   let audioServer: AudioServerHandle | undefined;
   // Meeting mode (meeting.ts). Built once the Host exists; the link handler and
   // the preprocessInput hook below only run after full wiring.
   let meetings: MeetingManager | undefined;
-  // Host-owned folder registry (spec/04 § Folders). Assigned once the host
-  // graph is built (below); referenced by the onAuthed / emit closures, which
-  // only run after full wiring. Publishes `folders.list` on connect and
-  // `folders.updated` on change.
+  // Assigned once the host graph is built; the link closures only run after that.
   let folderRegistry: FolderRegistry;
-  // Terminal sessions (spec/02 § Terminal sessions). Shells on the host,
-  // driven from a surface's terminal drawer — the route by which a folder that
-  // isn't on the host yet (a repo to clone) gets there. Its `emit` is bound to
-  // the live link sender inside the onFrame handler, which is the only place a
-  // sender is in scope; sessions are only ever created from a surface frame, so
-  // there is nothing to emit before then.
+  // Terminal sessions: shells on the host, driven from a surface's drawer. Their sender is bound by the first surface frame.
   let terminalSend: ((event: WireEvent) => void) | undefined;
   const terminals = new TerminalSessions({
     // spec/02 § Host restarts: each PTY session's runner and scrollback.
     runDir: join(config.patchHome, 'terminals'),
-    // A session opened with no folder (the new-chat drawer) starts in the first
-    // published project root that actually exists — where a clone is going. The
-    // container's $HOME is /root while the project dirs are mounted elsewhere,
-    // so homing there would land the user somewhere they'd only have to cd out
-    // of. `ready.cwd` still reports whatever it resolved to.
+    // A session with no folder starts in the first published project root that exists, where a clone is going.
     defaultCwd: () =>
       folderRegistry.list().find((f) => {
         try {
@@ -499,19 +379,14 @@ async function startHost(
     logger,
   });
   lifecycle.own('terminals', 'edges', () => terminals.shutdown());
-  // Script job runs (spec/08 § Action — `script`). Each runs detached and is
-  // persisted, so a host restart mid-run picks it up and still reports it
-  // (spec/02 § Host restarts). Results go through the link, which buffers
-  // them while the server is away.
+  // Script job runs: detached and persisted, so a restarted host picks them up and reports them.
   const jobRuns = new JobRuns({
     runDir: join(config.patchHome, 'job-runs'),
     emit: (event) => link.send(event),
     logger: logger.child({ component: 'job-runs' }),
   });
   lifecycle.own('script runs', 'work', () => jobRuns.dispose());
-  // Host search (spec/02 § Host search). Same bound-sender pattern as
-  // `terminals` above — a session only exists downstream of a surface frame,
-  // so the sender is always bound by the time anything needs to emit.
+  // Host search: same bound-sender pattern as terminals.
   let hostSearchSend: ((event: WireEvent) => void) | undefined;
   const hostSearch = new HostSearchManager({
     emit: (event) => {
@@ -565,9 +440,7 @@ async function startHost(
     clientBuiltAt: BUILT_AT,
     logger,
     sleepDetector,
-    // The server speaks a protocol this build cannot read, so the matching
-    // build is (or is about to be) published — go and get it. The update gate
-    // joins repeat calls from each reconnect and waits out running turns.
+    // The server speaks a protocol this build cannot read: fetch the matching build.
     onGreetingUnreadable: () => {
       void selfUpdate.update().then(
         (result) =>
@@ -586,12 +459,7 @@ async function startHost(
   });
   lifecycle.own('server link', 'transport', () => link.close());
 
-  // Group 13: the voice reply bridge — reads a voice turn's streaming +
-  // final assistant text off this host's own outbound event stream. See
-  // audio/replyBridge.ts for why a waiter must be ARMED (chat observed
-  // `running`) before it may settle: resolving on any idle `chat.state`
-  // resolved instantly with an empty reply and dropped every delta, which is
-  // what left voice sessions with zero `audio.tts_chunk` frames.
+  // Reads a voice turn's streaming and final reply off this host's outbound stream.
   const voiceReplies = createVoiceReplyBridge();
 
   // `daemon` and `audioServer` are read lazily: both exist by the time a
@@ -617,24 +485,14 @@ async function startHost(
   let artifactAutoRepublisher: ArtifactAutoRepublisher | undefined;
   function emit(event: import('@patch/wire').WireEvent): void {
     forward(event);
-    // spec/04 § Folders: a freshly-spawned chat may sit in a folder the
-    // published list doesn't have yet. Recompute; `refresh` emits a
-    // `folders.updated` only when the set actually changed.
+    // A freshly spawned chat may sit in a folder the published list lacks yet.
     if (event.type === 'chat.spawned') folderRegistry.refresh();
   }
-  /**
-   * `emit` without the folder recompute. For re-announcing a chat the host
-   * already lists: its folder is already counted, and `refresh` walks every
-   * chat, so recomputing per re-announced chat froze a host with thousands of
-   * chats for a minute on each reconnect — long enough to be dropped as silent.
-   */
+  /** `emit` without the folder recompute, for re-announcing chats already listed (refresh walks every chat). */
   function forward(event: import('@patch/wire').WireEvent): void {
     // spec/14 § Artifacts — editing a published page's source republishes it.
     artifactAutoRepublisher?.observe(event);
-    // spec/02 § Native subagent dispatch — a `patch_delegate` subagent is never
-    // on the wire. `Daemon.emit` withholds its own frames, but title, status,
-    // permission and notify frames reach here by other routes, so gate every
-    // chat-addressed frame. `chat.delegate_update` carries the PARENT's id.
+    // A `patch_delegate` subagent is never on the wire: gate every chat-addressed frame.
     const addressed = (event as { chatId?: unknown }).chatId;
     if (typeof addressed === 'string' && daemon.delegates.isDelegate(addressed)) return;
     voiceReplies.observe(event);
@@ -661,9 +519,7 @@ async function startHost(
   removeRetiredSpeakersFolder(config.patchHome, logger);
   const usageHistory = new UsageHistoryStore(config.patchHome);
   const chatTokens = new ChatTokenReader(join(config.patchHome, 'chats'));
-  // spec/02 § Stack: the special threads' working folders live under the host
-  // user's own ~/.patch, resolved from HOME and nothing else — never from the
-  // working directory, which the service unit does not set.
+  // The special threads' folders live under the host user's own ~/.patch, never the working directory.
   const hostCwd = config.patchHome;
   const providerAdapters: ProviderAdapters = {
     claude: claudeProvider({
@@ -715,9 +571,7 @@ async function startHost(
   const strayProcesses = new StrayProcessTracker();
   const sleepWatch = createSleepWatch({
     logger,
-    // Whatever the server link held across the gap is stale: re-handshake now
-    // rather than waiting for a heartbeat to notice, so fires held for this
-    // host are released as soon as it is running again.
+    // The link held across the gap is stale: re-handshake now.
     onGap: () => {
       link.dropLink();
       // A timer's clock stops while macOS sleeps, so self-wakes would go off
@@ -811,18 +665,13 @@ async function startHost(
   harness.apply();
   void harness.refreshMcpTools();
   daemon.startup.hydrate({ deferWorkUntilReconciled: true });
-  // spec/04 § Folders: the host owns the folder registry. Its list is the
-  // registered project roots first, then folders seen in recent chats. It
-  // publishes `folders.list` on connect (onAuthed, above) and `folders.updated`
-  // whenever the set changes (via `emit` on chat.spawned) over the server link.
+  // The host owns the folder registry: project roots first, then folders of recent chats.
   folderRegistry = new FolderRegistry({
     // Designated project roots survive a restart (`host.folder_add` is a user
     // designation, not a cache).
     registered: persistedHostState.folderRoots ?? [],
     source: {
-      // The loaded chats, then the folders last published for chats that are
-      // not loaded (spec/02 § Chat loading). A host with none published yet
-      // reads every chat's meta once.
+      // The loaded chats, then the folders last published for chats not loaded.
       listChats: () => {
         const loaded = daemon.chatState.list().map((c) => ({
           chatId: c.chatId,
@@ -893,19 +742,13 @@ async function startHost(
     publish: () => publishHost(),
   });
 
-  // 5. UDS control HTTP.
-  // Group 10 BLOCKER B.8: jobs DATA lives on the SERVER. The host's
-  // patch_job_* MCP tools relay through this RemoteJobsStore which
-  // round-trips `patch.jobs.request`/`patch.jobs.response` events over the
-  // server-daemon WS.
+  // Job data lives on the server; the host's job tools relay through this store.
   const jobs = new RemoteJobsStore({
     emit,
     isLinkOnline: () => greeting.online,
   });
 
-  // patch_artifact (spec/14 § Artifacts): the host owns the file, the server
-  // owns the public origin — the page round-trips over
-  // `patch.artifact.publish_request`/`_response` on the same link.
+  // Published pages: the host owns the file, the server the public origin.
   const artifactPublisher = new ArtifactPublisher({
     emit,
     isLinkOnline: () => greeting.online,
@@ -1129,22 +972,9 @@ async function startHost(
       'patch.spawn': (event, sender) => handleCrossHostSpawn(event, spawnServices, sender),
     },
   });
-  // Dial OUT to the patch-server WebSocket AS EARLY as boot allows (spec/12
-  // ## Surface connection state model: "the host should dial the server as
-  // early as startup allows"). Everything the link genuinely needs is now
-  // wired: the daemonKey (step 3), config (serverWsUrl), and the graph the
-  // onAuthed/onFrame closures touch — `daemon`, `folderRegistry`,
-  // `secretsStore`, `jobs`. The remaining startup work (UDS control listen,
-  // /healthz, and the heavy voice stack in step 8) is NOT a prerequisite for a
-  // healthy link, so we dial before it rather than after — a surface no longer
-  // sits in `connecting`/daemon-unknown while the audio models load. Emits
-  // raised during the rest of boot buffer in the link's offline buffer and
-  // flush the instant `auth.ok` lands. Auto-reconnects with a short first
-  // backoff (serverLink BACKOFF_SCHEDULE_MS).
+  // Dial the server as early as the wiring allows; emits before `auth.ok` buffer in the link.
   link.start();
-  // spec/02 § Host restarts: script runs a previous host started are picked up
-  // and reported when they end; one that died with the machine is reported
-  // interrupted.
+  // Script runs a previous host started are picked up and reported when they end.
   try {
     const n = jobRuns.adopt();
     if (n > 0) logger.info({ runs: n }, 'patch-daemon: picked up running script jobs');
@@ -1194,9 +1024,7 @@ async function startHost(
       selfUpdate,
       logger,
     }),
-    // spec/03 § Cross-chat tools — the host roster the server pushes, so an
-    // agent's `patch_spawn` naming a host that is down fails inside the turn
-    // instead of buffering.
+    // A spawn naming a host that is down fails inside the turn instead of buffering.
     isHostOnline: (hostId: string) => hostId === selfHostId || greeting.onlineHosts.has(hostId),
     // spec/03 § Cross-chat tools — a spawn on ANOTHER host resolves on that
     // host's own answer, so a refusal there fails the tool call here.
@@ -1215,9 +1043,7 @@ async function startHost(
     historyFromServer,
     sendToRemoteChat,
     stopRemoteChat,
-    // spec/07 § Agent-initiated voice — an app call already open takes the
-    // message as speech instead of a ring. Late-bound: the audio server starts
-    // after buildControl, and is up long before any tool call lands.
+    // An open app call takes the message as speech instead of a ring; read lazily, the audio server starts later.
     interruptOpenCall: (text: string) => audioServer?.interruptOpenCall(text) ?? false,
     endOpenCall: async (chatId: string, goodbye?: string) =>
       (await audioServer?.endOpenCall(chatId, goodbye)) ?? false,
@@ -1246,10 +1072,7 @@ async function startHost(
   lifecycle.own('control socket', 'transport', () => app.close());
   await listenOnSocket(app, config.socketPath, logger);
 
-  // 8. Voice infrastructure: the speech stack, then the audio WSS at
-  //    :3003/audio/<sessionId>. (The server-link dial happens earlier — right
-  //    after the host graph is wired — so surfaces connect promptly rather than
-  //    waiting on this stack.)
+  // The speech stack, then the audio WSS.
   const speech = await voice.start();
   audioServer = await startAudioHost({
     config,
@@ -1279,9 +1102,7 @@ async function startHost(
 
   // 9. Graceful shutdown.
   const shutdown = async (): Promise<void> => {
-    // spec/12 § Chat status — every stop of the host is one it chose (a
-    // self-update, a service restart, a signal), so the server hears it first
-    // and shows this host's working chats as Host restarting, not Host offline.
+    // Every stop is one the host chose: the server shows its chats as restarting, not offline.
     link.send({ type: 'host.restarting', hostId: selfHostId });
     // Turns outlive the host (spec/02): let go of each one's runner first, so
     // nothing below ends a turn that is meant to carry on under the next host.
@@ -1292,10 +1113,7 @@ async function startHost(
     homeLock.release();
     logger.info('patch-daemon: shutting down');
     const began = Date.now();
-    // spec/04 § History — everything the history log was told is on disk
-    // before the process goes (the batch fsync would otherwise lose up to 1 s).
-    // Only chats that moved are written, so this does not scale with how many
-    // chats the host has loaded.
+    // Everything the history log was told is on disk before the process goes.
     try {
       daemon.events.flush();
     } catch (err) {
@@ -1308,14 +1126,7 @@ async function startHost(
     } catch (err) {
       logger.error({ err }, 'patch-daemon: live-chats list trim failed on shutdown');
     }
-    // Everything else the host built closes in the order its stages name
-    // (hostLifecycle.ts); each close has its own budget, so one that waits on
-    // something outside the host cannot hold up the rest. Terminals and every
-    // other consumer close before the engines and the server link they use.
-    // Every terminal session belongs to its own runner, which keeps running for
-    // the next host to reattach (spec/02 § Host restarts); the host only lets go
-    // of it. Host searches die with the host; script runs keep going and the
-    // next host picks them up.
+    // Everything else closes in the order its stages name (hostLifecycle.ts), each within its own budget.
     await lifecycle.close();
     logger.info({ ms: Date.now() - began }, 'patch-daemon: shutdown steps finished');
     boot.dispose();
