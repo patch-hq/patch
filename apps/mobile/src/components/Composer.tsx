@@ -2636,7 +2636,9 @@ export function Composer({
             by its short name, account, effort. Same order as web. */}
         {/* While dictating the model switch steps aside so camera, photo and
             file stay one tap away. */}
-        {!edit && livePreviewOn ? (
+        {/* Dictation mode between utterances has no words in flight, but +
+            is still Cancel, so the attach buttons must show then too. */}
+        {!edit && (livePreviewOn || dictModeOn) ? (
           <View
             testID="composer-dictating-attach"
             style={{ flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 }}
@@ -2706,7 +2708,7 @@ export function Composer({
             </Pressable>
           </View>
         ) : null}
-        {!edit && !livePreviewOn ? (
+        {!edit && !livePreviewOn && !dictModeOn ? (
           <View
             testID="composer-settings-row"
             style={{ flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 }}

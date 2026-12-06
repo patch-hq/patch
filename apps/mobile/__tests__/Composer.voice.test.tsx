@@ -524,6 +524,16 @@ describe('Composer — dictation mode (long-press the mic)', () => {
     };
   }
 
+  it('dictation mode keeps camera, photo and file reachable between utterances', async () => {
+    const { factory } = makeModeFactory();
+    const r = renderRN(<Composer chatId="c1" folder="work" dictationModeFactory={factory} />);
+    await keepDictating(r);
+    expect(r.root.findAllByProps({ testID: 'dictation-live-words' })).toHaveLength(0);
+    expect(findHost(r.root, byTestId('dictating-photo'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('dictating-camera'))).toBeTruthy();
+    expect(r.root.findAllByProps({ testID: 'composer-settings-row' })).toHaveLength(0);
+  });
+
   it('dictation mode shows interim words greyed while speaking and clears them after', async () => {
     const { factory, calls } = makeModeFactory();
     const r = renderRN(<Composer chatId="c1" folder="work" dictationModeFactory={factory} />);
