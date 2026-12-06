@@ -80,7 +80,7 @@ import { SignInCard } from '../components/SignInCard.js';
 import { ArtifactBar } from '../components/ArtifactBar.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
-import { queueRefusedCopy, stopOffered, turnEndLine, turnEndOffersContinue } from '@patch/wire';
+import { queueRefusedCopy, turnEndLine, turnEndOffersContinue } from '@patch/wire';
 import { attemptPaging, liveAttemptSelection, type AttemptSelection } from '../lib/turnAttempts.js';
 import { isQuestionRowCoveredByCard } from '../lib/askUserQuestion.js';
 import { NeedsYouBar } from '../components/NeedsYouBar.js';
@@ -1124,10 +1124,6 @@ export function ChatRoute({
     setAttemptSel((m) => new Map(m).set(seq, { idx, lastSeq }));
   }, []);
   const [queuedEdit, setQueuedEdit] = useState<{ localId: string; text: string } | null>(null);
-  // Text handed to the mounted composer (a queued edit that lost the race).
-  const [composerInsert, setComposerInsert] = useState<{ text: string; nonce: number } | null>(
-    null,
-  );
   // spec/20-hooks.md § On the user's message — `checking` drives the
   // composer's "Checking…" state; `hookBlock` is the pending send a `block`
   // (or a failed/timed-out hook) held, shown as a card above the composer
@@ -1140,17 +1136,13 @@ export function ChatRoute({
     afterTurn: boolean;
     interrupt: boolean;
   } | null>(null);
-  const [composerReplace, setComposerReplace] = useState<{ text: string; nonce: number } | null>(
-    null,
-  );
   // spec/04 § Branching — the user turn being edited in the main composer
-  // (everything from it down is greyed). `savedDraft` is what was typed in the
-  // composer before, put back when the edit ends.
-  const [turnEdit, setTurnEdit] = useState<{ seq: number; savedDraft: string } | null>(null);
+  // (everything from it down is greyed). The composer's own draft is left
+  // untouched meanwhile and is what shows again when the edit ends.
+  const [turnEdit, setTurnEdit] = useState<{ seq: number; text: string; n: number } | null>(null);
   useEffect(() => {
     setTurnEdit(null);
     setQueuedEdit(null);
-    setComposerInsert(null);
     setHookChecking(false);
     setHookBlock(null);
   }, [chatId]);
@@ -1171,7 +1163,7 @@ export function ChatRoute({
         : errorCopy.title('messageGone'),
       { detail: 'Your edit is in the composer' },
     );
-    setComposerInsert({ text: queuedEdit.text, nonce: Date.now() });
+    useComposerDraftStore.getState().insertLine(chatId, queuedEdit.text);
     setQueuedEdit(null);
   }, [timeline, queuedEdit, pushError, chatId]);
 
@@ -1188,7 +1180,7 @@ export function ChatRoute({
     pushError(refused.title, { detail: refused.detail });
     if (queueRefusal.action === 'edit') {
       const text = sentEdits.current.get(queueRefusal.localId);
-      if (text !== undefined) setComposerInsert({ text, nonce: Date.now() });
+      if (text !== undefined) useComposerDraftStore.getState().insertLine(chatId, text);
     }
     sentEdits.current.delete(queueRefusal.localId);
   }, [queueRefusal, chatId, pushError]);
@@ -1416,22 +1408,12 @@ export function ChatRoute({
 
   // Carry a settled user turn back into the main composer: its text, and every
   // control the composer has (model, approval mode, attachments).
-  const handleEditTurn = useCallback(
-    (seq: number, text: string): void => {
-      setTurnEdit((cur) => ({
-        seq,
-        savedDraft: cur?.savedDraft ?? useComposerDraftStore.getState().get(chatId),
-      }));
-      setComposerReplace({ text, nonce: Date.now() });
-    },
-    [chatId],
-  );
+  const handleEditTurn = useCallback((seq: number, text: string): void => {
+    setTurnEdit((cur) => ({ seq, text, n: (cur?.n ?? 0) + 1 }));
+  }, []);
 
   function endTurnEdit(): void {
-    const edit = turnEdit;
-    if (!edit) return;
     setTurnEdit(null);
-    setComposerReplace({ text: edit.savedDraft, nonce: Date.now() });
   }
 
   const handleSwitchTrack = useCallback(
@@ -1472,7 +1454,6 @@ export function ChatRoute({
       const ok = await handleFork(turnEdit.seq, message.trim(), files ?? []);
       if (!ok) return false;
       setTurnEdit(null);
-      setComposerReplace({ text: turnEdit.savedDraft, nonce: Date.now() });
       return;
     }
     const afterTurn = sendOpts?.afterTurn === true;
@@ -1773,7 +1754,7 @@ export function ChatRoute({
   }
 
   function handleHookUseSuggestion(suggestion: string): void {
-    setComposerReplace({ text: suggestion, nonce: Date.now() });
+    useComposerDraftStore.getState().replaceDraft(chatId, suggestion);
     setHookBlock(null);
   }
 
@@ -2414,24 +2395,13 @@ export function ChatRoute({
               key={chatId}
               ref={composerRef}
               chatId={chatId}
-              hostId={row.hostId}
-              folder={row.folder}
-              onOpenVoiceSettings={() => navigate('/settings/voice')}
-              onOpenDictationSettings={() => navigate('/settings/dictation')}
-              // spec/14 § Composer — unsent text belongs to the chat it was
-              // typed in. Read non-reactively: `initialValue` is seeded once
-              // per mount and the `key={chatId}` remount above is what re-seeds
-              // it, so subscribing here would only re-render the whole route on
-              // every keystroke.
-              initialValue={useComposerDraftStore.getState().get(chatId)}
               onScheduleSend={async (message, at) => {
                 await api.setLoop(chatId, { message, at });
               }}
               onAddToTodo={handleAddToTodo}
-              onValueChange={(t) => {
-                if (!turnEdit) useComposerDraftStore.getState().setDraft(chatId, t);
-              }}
-              {...(turnEdit ? { editingTurn: { onCancel: endTurnEdit } } : {})}
+              {...(turnEdit
+                ? { editingTurn: { text: turnEdit.text, n: turnEdit.n, onCancel: endTurnEdit } }
+                : {})}
               // spec/14 § Composer — opening a chat puts the cursor in the
               // composer, so you can type straight away without clicking it.
               // The `key={chatId}` above is what makes this fire on EVERY
@@ -2441,11 +2411,8 @@ export function ChatRoute({
               // question card, an open modal, a field being typed into).
               autoFocus
               onSend={handleSend}
-              insert={composerInsert}
-              replace={composerReplace}
               checking={hookChecking}
               {...(meetingShown ? { placeholder: 'Ask about the meeting…' } : {})}
-              running={stopOffered(row.chatStatus)}
               {...(modelHasCapability(row.model, 'interrupt') ? { onStop: handleStop } : {})}
             />
           </>

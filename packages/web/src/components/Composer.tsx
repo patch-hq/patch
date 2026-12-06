@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { DateTimeField } from './DateTimeField.js';
 import { LONG_PASTE_CHARS, pastedTextName } from '../lib/pastedText';
 import { editAroundDictation, insertDictation } from '../lib/dictationInsert.js';
@@ -8,7 +8,6 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -33,6 +32,8 @@ import {
 import { EffortControl } from './EffortControl.js';
 import { CloseIcon } from './icons.js';
 import { joinThread, splitThread } from '../lib/composerQuotes.js';
+import { useDraftText } from './composer/useDraftText.js';
+import { appendToDraft } from '../lib/composerDraftText.js';
 import { ImageAnnotator } from './ImageAnnotator.js';
 import { ImageLightbox } from './ImageLightbox.js';
 import { dragHasFiles, filesFromDataTransfer } from '../lib/dropFiles.js';
@@ -44,7 +45,13 @@ import { JobMenu, useJobMenu } from './composer/JobMenu.js';
 import { ChipMirror } from './composer/ChipMirror.js';
 import { useSkillMenu } from './composer/useSkillMenu.js';
 import type { AttachmentRef } from '@patch/wire';
-import { backendIdForModel, accountServesModel, sendLabel, errorCopy } from '@patch/wire';
+import {
+  backendIdForModel,
+  accountServesModel,
+  sendLabel,
+  stopOffered,
+  errorCopy,
+} from '@patch/wire';
 import { useDictationReady } from '../lib/useDictationReady.js';
 import { hostOutage } from '../lib/usage.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -54,8 +61,6 @@ import { openFeatureSetup } from '../lib/featureSetup.js';
 import { CONNECT_PATH, providerNameForModel } from './ClaudeDisconnectedBanner.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { useComposerDraftStore } from '../stores/composerDraftStore.js';
-import { useDraftStore } from '../stores/draftStore.js';
 import {
   useComposerAttachmentStore,
   waitForAttachmentUpload,
@@ -116,10 +121,10 @@ function silenceUnlessAwaited(p: Promise<unknown>): void {
 
 export interface ComposerProps {
   chatId: string;
-  /** The chat's host; null until a new chat has one, when no credential can be asserted. */
-  hostId: string | null;
+  /** A new chat's picked host (null until it has one); an existing chat's comes from the chat store. */
+  hostId?: string | null;
   selectedModel?: string;
-  /** Sources the `/` skill menu. */
+  /** A new chat's picked folder, sourcing the `/` skill menu; an existing chat's comes from the chat store. */
   folder?: string;
   /** Resolve `false` to say the send failed: the composer restores the text and files. */
   onSend(
@@ -137,29 +142,27 @@ export interface ComposerProps {
   newChatDraftId?: string;
   onStartCall?(): void;
   onStartMeeting?(): void;
-  onOpenVoiceSettings?(): void;
-  onOpenDictationSettings?(): void;
   recorderFactory?(deps?: VoiceRecorderDeps): Promise<VoiceRecording>;
   transcribeClip?(clip: Blob): Promise<{ transcript: string }>;
   previewFactory?: typeof startDictationPreview;
   dictationModeFactory?: typeof startDictationMode;
   autoFocus?: boolean;
-  initialValue?: string;
-  onValueChange?(value: string): void;
-  /** Appends `text` on its own line; each new `nonce` inserts once. */
-  insert?: { text: string; nonce: number } | null;
-  /** Replaces the input with `text`; each new `nonce` replaces once. */
-  replace?: { text: string; nonce: number } | null;
-  running?: boolean;
+  /** Stops the running turn; the Stop button shows only when this is given. */
   onStop?(): void;
   /** A hook check is in flight: Send shows "Checking…". */
   checking?: boolean;
   checkingHookNames?: string[];
   placeholder?: string;
   /** Edits a sent message's text: no attachments, call, model or drafts; Cancel/Save replace Send. */
-  edit?: { onSave(text: string): void; onCancel(): void; allowEmpty?: boolean };
-  /** The main composer re-sending an earlier turn; sending forks from it. */
-  editingTurn?: { onCancel(): void };
+  edit?: {
+    initialText: string;
+    onChange?(text: string): void;
+    onSave(text: string): void;
+    onCancel(): void;
+    allowEmpty?: boolean;
+  };
+  /** The main composer re-sending an earlier turn: `text` fills the box (bump `n` to refill); sending forks from it. */
+  editingTurn?: { text: string; n: number; onCancel(): void };
 }
 
 export interface ComposerHandle {
@@ -170,8 +173,8 @@ export interface ComposerHandle {
 export const Composer = forwardRef(function Composer(
   {
     chatId,
-    hostId,
-    folder,
+    hostId: pickedHostId,
+    folder: pickedFolder,
     onSend,
     selectedModel,
     resolveChatId,
@@ -180,18 +183,11 @@ export const Composer = forwardRef(function Composer(
     newChatDraftId,
     onStartCall,
     onStartMeeting,
-    onOpenVoiceSettings,
-    onOpenDictationSettings,
     recorderFactory,
     transcribeClip,
     previewFactory,
     dictationModeFactory,
     autoFocus = false,
-    initialValue,
-    onValueChange,
-    insert,
-    replace,
-    running = false,
     onStop,
     checking = false,
     checkingHookNames,
@@ -206,6 +202,12 @@ export const Composer = forwardRef(function Composer(
   const offline = connection !== 'connected';
   const storedModel = useChatStore((s) => s.chats[chatId]?.model);
   const storedStatus = useChatStore((s) => s.chats[chatId]?.chatStatus);
+  const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? pickedHostId ?? null);
+  const folder = useChatStore((s) => s.chats[chatId]?.folder ?? pickedFolder ?? '');
+  const running = stopOffered(storedStatus);
+  const navigate = useNavigate();
+  const onOpenDictationSettings = (): void => void navigate('/settings/dictation');
+  const onOpenVoiceSettings = (): void => void navigate('/settings/voice');
   const accountModel = selectedModel ?? storedModel;
   const claudeDisconnected =
     usePreferencesStore((s) => providerConnectedForModel(s.shared, accountModel)) === false;
@@ -234,20 +236,18 @@ export const Composer = forwardRef(function Composer(
     return () => window.clearTimeout(id);
   }, [outageResetsAt]);
   const sendBlocked = (offline && isNewChat) || claudeDisconnected;
-  const [value, setValue] = useState(initialValue ?? '');
-  const valueRef = useRef(value);
-  valueRef.current = value;
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   // spec/14 § Composer — quotes: the `> ` blocks of the draft, and the replies
   // typed under them, are drawn above the textarea inside the input; the
   // textarea (with its caret, `/` menu and chips) works on the last reply, the
   // `body`, only.
-  const { thread, body } = useMemo(() => splitThread(value), [value]);
+  const draftText = useDraftText({ chatId, newChatDraftId, inputRef, edit, editingTurn });
+  const { value, setValue, valueRef, thread, body, setBody, setThread } = draftText;
   const [livePartial, setLivePartial] = useState('');
   const [cursorPos, setCursorPos] = useState(0);
   const cursorPosRef = useRef<number | null>(null);
   cursorPosRef.current = livePartial === '' ? null : cursorPos;
   const shownBody = livePartial === '' ? body : insertDictation(body, cursorPos, livePartial).text;
-  const inputRef = useRef<HTMLTextAreaElement>(null);
   const heldCaretRef = useRef(false);
   const actionsRef = useRef<HTMLDivElement>(null);
   const compactActions = useCompactActions(actionsRef);
@@ -302,57 +302,6 @@ export const Composer = forwardRef(function Composer(
     if (el && pos >= el.value.length) el.scrollTop = el.scrollHeight;
     setCursorPos(pos);
   }, [value]);
-  const onValueChangeRef = useRef(onValueChange);
-  onValueChangeRef.current = onValueChange;
-  const didMountValue = useRef(false);
-  useEffect(() => {
-    if (!didMountValue.current) {
-      didMountValue.current = true;
-      return;
-    }
-    onValueChangeRef.current?.(value);
-  }, [value]);
-  const seededOnMount = useRef(initialValue !== undefined);
-  useEffect(() => {
-    if (edit) return;
-    const apply = (): void => {
-      if (useComposerDraftStore.getState().focused[chatId]) return;
-      const next = useComposerDraftStore.getState().drafts[chatId] ?? '';
-      if (next === valueRef.current) return;
-      setValue(next);
-    };
-    if (seededOnMount.current) seededOnMount.current = false;
-    else apply();
-    let last = useComposerDraftStore.getState().drafts[chatId] ?? '';
-    let lastClears = useComposerDraftStore.getState().remoteClears[chatId] ?? 0;
-    return useComposerDraftStore.subscribe((st) => {
-      const clears = st.remoteClears[chatId] ?? 0;
-      if (clears !== lastClears) {
-        lastClears = clears;
-        last = st.drafts[chatId] ?? '';
-        setValue('');
-        return;
-      }
-      const next = st.drafts[chatId] ?? '';
-      if (next === last) return;
-      last = next;
-      apply();
-    });
-  }, [chatId, !!edit]);
-  const insertNonce = insert?.nonce;
-  const insertText = insert?.text;
-  useEffect(() => {
-    if (insertNonce === undefined || insertText === undefined) return;
-    setValue((cur) => (cur.trim().length === 0 ? insertText : `${cur}\n${insertText}`));
-    inputRef.current?.focus();
-  }, [insertNonce, insertText]);
-  const replaceNonce = replace?.nonce;
-  const replaceText = replace?.text;
-  useEffect(() => {
-    if (replaceNonce === undefined || replaceText === undefined) return;
-    setValue(replaceText);
-    inputRef.current?.focus();
-  }, [replaceNonce, replaceText]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // The dictation preview and chip mirror paint the text over a transparent
@@ -411,7 +360,7 @@ export const Composer = forwardRef(function Composer(
   const formRef = useRef<HTMLFormElement>(null);
   // Menu picks write back into the draft and park the caret; `/` and `#` menus share it.
   function applyBody(text: string, cursor: number): void {
-    setValue(joinThread(thread, text));
+    setBody(text);
     pendingCursorRef.current = cursor;
     inputRef.current?.focus();
   }
@@ -556,8 +505,6 @@ export const Composer = forwardRef(function Composer(
   }
   function landWithoutComposer(words: string): void {
     const target = useDictationSessionStore.getState().session?.target;
-    const append = (cur: string): string =>
-      cur.trim().length > 0 ? `${cur.trimEnd()} ${words}` : words;
     const lost = (why: string): void =>
       pushError(errorCopy.title('wordsNotKept'), { detail: `${why}: "${words}"` });
     if (edit) {
@@ -566,27 +513,11 @@ export const Composer = forwardRef(function Composer(
     }
     if (target && target.draftId === undefined && target.id !== chatId) {
       const created = target.id;
-      landLateWords(created, words, () => {
-        const drafts = useComposerDraftStore.getState();
-        drafts.setDraft(created, append(drafts.get(created)));
-      });
-      return;
-    }
-    if (newChatDraftId !== undefined) {
-      landLateWords(dictationKey, words, () => {
-        const draft = useDraftStore.getState().get(newChatDraftId);
-        if (!draft) {
-          lost('the new-chat draft is gone');
-          return;
-        }
-        useDraftStore.getState().update(newChatDraftId, { text: append(draft.text) });
-      });
+      landLateWords(created, words, () => void appendToDraft({ chatId: created }, words));
       return;
     }
     landLateWords(dictationKey, words, () => {
-      const drafts = useComposerDraftStore.getState();
-      const cur = drafts.get(chatId);
-      drafts.setDraft(chatId, append(cur.trim().length > 0 ? cur : valueRef.current));
+      if (!appendToDraft({ chatId, newChatDraftId }, words)) lost('the new-chat draft is gone');
     });
   }
   const showLivePreview = micState !== 'idle' || livePartial !== '';
@@ -1075,7 +1006,7 @@ export const Composer = forwardRef(function Composer(
   function startSkill(): void {
     const at = Math.min(cursorPos, body.length);
     const glue = at > 0 && !/\s/.test(body.charAt(at - 1)) ? ' ' : '';
-    setValue(joinThread(thread, `${body.slice(0, at)}${glue}/${body.slice(at)}`));
+    setBody(`${body.slice(0, at)}${glue}/${body.slice(at)}`);
     pendingCursorRef.current = at + glue.length + 1;
     skills.reopen();
     inputRef.current?.focus();
@@ -1565,10 +1496,11 @@ export const Composer = forwardRef(function Composer(
                   aria-label="remove quote"
                   title="Remove quote"
                   onClick={() => {
-                    const next = thread.filter(
-                      (_, j) => j !== i && !(j === i + 1 && thread[j]?.kind === 'reply'),
+                    setThread(
+                      thread.filter(
+                        (_, j) => j !== i && !(j === i + 1 && thread[j]?.kind === 'reply'),
+                      ),
                     );
-                    setValue(joinThread(next, body));
                   }}
                 >
                   <CloseIcon size={14} />
@@ -1583,11 +1515,8 @@ export const Composer = forwardRef(function Composer(
                 rows={1}
                 value={item.text}
                 onChange={(e) =>
-                  setValue(
-                    joinThread(
-                      thread.map((t, j) => (j === i ? { kind: 'reply', text: e.target.value } : t)),
-                      body,
-                    ),
+                  setThread(
+                    thread.map((t, j) => (j === i ? { kind: 'reply', text: e.target.value } : t)),
                   )
                 }
               />
@@ -1635,13 +1564,13 @@ export const Composer = forwardRef(function Composer(
                     e.target.value = shownBody;
                     return;
                   }
-                  setValue(joinThread(thread, edit.text));
+                  setBody(edit.text);
                   setCursorPos(edit.caret);
                   skills.reopen();
                   jobs.reopen();
                   return;
                 }
-                setValue(joinThread(thread, e.target.value));
+                setBody(e.target.value);
                 skills.reopen();
                 jobs.reopen();
                 syncCursor(e.target);
@@ -1651,14 +1580,8 @@ export const Composer = forwardRef(function Composer(
               onSelect={(e) => syncCursor(e.currentTarget)}
               onPaste={onPaste}
               onScroll={(e) => syncMirrors(e.currentTarget)}
-              onFocus={() => {
-                if (!edit) useComposerDraftStore.getState().setFocused(chatId, true);
-              }}
-              onBlur={() => {
-                if (edit) return;
-                const applied = useComposerDraftStore.getState().setFocused(chatId, false);
-                if (applied !== undefined) setValue(applied);
-              }}
+              onFocus={draftText.onFocus}
+              onBlur={draftText.onBlur}
               onKeyDown={(e) => {
                 if (noteActive && (e.key === 'Escape' || e.key === 'Enter')) {
                   if (e.key === 'Enter' && (e.shiftKey || e.nativeEvent.isComposing)) return;
@@ -1678,12 +1601,7 @@ export const Composer = forwardRef(function Composer(
                     const chip = chipEndingAt(body, el.selectionStart, knownChipNames);
                     if (chip) {
                       e.preventDefault();
-                      setValue(
-                        joinThread(
-                          thread,
-                          body.slice(0, chip.start) + body.slice(el.selectionStart),
-                        ),
-                      );
+                      setBody(body.slice(0, chip.start) + body.slice(el.selectionStart));
                       pendingCursorRef.current = chip.start;
                       return;
                     }

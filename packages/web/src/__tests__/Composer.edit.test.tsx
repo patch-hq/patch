@@ -2,7 +2,8 @@
 // so it has the composer's rich editing (skill menu and chips, quotes, paste).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render } from './renderWithRouter.js';
 import { Composer } from '../components/Composer.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportAccount } from './presenceHelpers.js';
@@ -65,9 +66,8 @@ describe('Composer — edit mode', () => {
         chatId="c1"
         hostId="d1"
         folder="/proj"
-        initialValue={initial}
         onSend={onSend}
-        edit={{ onSave, onCancel, allowEmpty }}
+        edit={{ initialText: initial, onSave, onCancel, allowEmpty }}
       />,
     );
     return {

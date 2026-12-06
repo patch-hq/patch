@@ -2,7 +2,13 @@
 // Keep dictating, and it stays open; each finished utterance is sent as its
 // own message.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { screen, fireEvent, act } from '@testing-library/react';
+import { render } from './renderWithRouter.js';
+const navigate = vi.hoisted(() => vi.fn());
+vi.mock('react-router-dom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router-dom')>()),
+  useNavigate: () => navigate,
+}));
 import { Composer } from '../components/Composer.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportAccount } from './presenceHelpers.js';
@@ -92,19 +98,17 @@ describe('composer dictation mode', () => {
   });
 
   it('right-click offers Dictation settings, which opens them and closes the menu', () => {
-    const onOpenDictationSettings = vi.fn();
     render(
       <Composer
         chatId="c1"
         hostId="d1"
         onSend={vi.fn()}
-        onOpenDictationSettings={onOpenDictationSettings}
         dictationModeFactory={factory as unknown as typeof startDictationMode}
       />,
     );
     fireEvent.contextMenu(mic(), { clientX: 10, clientY: 10 });
     fireEvent.click(screen.getByText('Dictation settings'));
-    expect(onOpenDictationSettings).toHaveBeenCalledOnce();
+    expect(navigate).toHaveBeenCalledWith('/settings/dictation');
     expect(factory).not.toHaveBeenCalled();
     expect(screen.queryByTestId('mic-menu')).toBeNull();
   });

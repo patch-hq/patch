@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { useChatStore } from '../stores/chatStore.js';
+import type { ChatRow } from '../stores/types.js';
+import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { Composer } from '../components/Composer.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -23,6 +26,11 @@ import type { VoiceRecording } from '../lib/voiceRecorder.js';
 import type { startDictationPreview, DictationPreviewCallbacks } from '../lib/dictationPreview.js';
 import { toastText } from './helpers/errorTitle.js';
 
+const navigate = vi.hoisted(() => vi.fn());
+vi.mock('react-router-dom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router-dom')>()),
+  useNavigate: () => navigate,
+}));
 vi.mock('../lib/voiceController.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/voiceController.js')>();
   return { ...actual, startVoiceCall: vi.fn(async () => {}), startCall: vi.fn(async () => {}) };
@@ -62,8 +70,24 @@ vi.mock('../components/ImageAnnotator.js', () => ({
   ),
 }));
 
+function setRunning(running: boolean): void {
+  act(() => {
+    useChatStore.setState({
+      chats: {
+        c1: {
+          chatId: 'c1',
+          hostId: 'd1',
+          folder: '',
+          chatStatus: { state: running ? 'running' : 'idle', since: 0 },
+        } as ChatRow,
+      },
+    });
+  });
+}
+
 describe('Composer', () => {
   beforeEach(() => {
+    useChatStore.setState({ chats: {} });
     clearSharedAccounts();
     usePresenceStore.getState().setConnection('connected');
     // Voice controls require an online host (audio can't be queued — spec/12).
@@ -138,7 +162,8 @@ describe('Composer', () => {
   // promoting the message just sent. Only Stop, Esc and a queued ↑ interrupt.
   describe('sending while a turn runs only queues', () => {
     function renderRunning(onSend = vi.fn(), onStop = vi.fn()) {
-      render(<Composer chatId="c1" hostId="d1" onSend={onSend} running onStop={onStop} />);
+      setRunning(true);
+      render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStop={onStop} />);
       return { onSend, onStop, input: screen.getByTestId('composer-input') as HTMLTextAreaElement };
     }
 
@@ -193,11 +218,9 @@ describe('Composer', () => {
   // Stop control appears, sending still works (queues ahead), and Esc interrupts.
   it('shows a Stop button only while running, and Stop fires onStop', () => {
     const onStop = vi.fn();
-    const { rerender } = render(
-      <Composer chatId="c1" hostId="d1" onSend={() => {}} running={false} onStop={onStop} />,
-    );
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStop={onStop} />);
     expect(screen.queryByTestId('stop-btn')).toBeNull();
-    rerender(<Composer chatId="c1" hostId="d1" onSend={() => {}} running={true} onStop={onStop} />);
+    setRunning(true);
     fireEvent.click(screen.getByTestId('stop-btn'));
     expect(onStop).toHaveBeenCalledTimes(1);
   });
@@ -205,7 +228,8 @@ describe('Composer', () => {
   // Todo: "patch only show stop OR send, never both" — while a turn runs an
   // empty composer shows Stop; typing swaps it for Send (which queues).
   it('shows stop or send while running, never both', () => {
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} running={true} onStop={() => {}} />);
+    setRunning(true);
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStop={() => {}} />);
     expect(screen.getByTestId('stop-btn')).toBeInTheDocument();
     expect(screen.queryByTestId('send-btn')).toBeNull();
     const input = screen.getByTestId('composer-input');
@@ -221,18 +245,15 @@ describe('Composer', () => {
   // `running` flips true → false — the composer input takes focus so the user
   // can immediately type their next message without reaching for the mouse.
   it('focuses the input when a running turn finishes (running true → false)', () => {
-    const { rerender } = render(
-      <Composer chatId="c1" hostId="d1" onSend={() => {}} running={true} onStop={() => {}} />,
-    );
+    setRunning(true);
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStop={() => {}} />);
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     // While running, the input is not force-focused — blur it to prove the
     // transition (not the mount) is what grabs focus.
     input.blur();
     expect(document.activeElement).not.toBe(input);
 
-    rerender(
-      <Composer chatId="c1" hostId="d1" onSend={() => {}} running={false} onStop={() => {}} />,
-    );
+    setRunning(false);
     expect(document.activeElement).toBe(input);
   });
 
@@ -245,10 +266,11 @@ describe('Composer', () => {
     };
     const other = document.createElement('input');
     document.body.appendChild(other);
-    const { rerender } = render(<Composer {...props} running={true} />);
+    setRunning(true);
+    render(<Composer {...props} />);
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     other.focus();
-    rerender(<Composer {...props} running={false} />);
+    setRunning(false);
     expect(document.activeElement).toBe(other);
     expect(document.activeElement).not.toBe(input);
     other.remove();
@@ -257,21 +279,18 @@ describe('Composer', () => {
   // Guard: the "focus after responding" effect must not steal focus on the
   // false → true transition (a turn STARTING), nor while offline.
   it('does not focus the input when a turn starts (running false → true)', () => {
-    const { rerender } = render(
-      <Composer chatId="c1" hostId="d1" onSend={() => {}} running={false} onStop={() => {}} />,
-    );
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStop={() => {}} />);
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     input.blur();
-    rerender(
-      <Composer chatId="c1" hostId="d1" onSend={() => {}} running={true} onStop={() => {}} />,
-    );
+    setRunning(true);
     expect(document.activeElement).not.toBe(input);
   });
 
   it('Esc in the composer interrupts the running turn (parity with Claude Code)', () => {
     const onStop = vi.fn();
     const onSend = vi.fn();
-    render(<Composer chatId="c1" hostId="d1" onSend={onSend} running={true} onStop={onStop} />);
+    setRunning(true);
+    render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStop={onStop} />);
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(onStop).toHaveBeenCalledTimes(1);
@@ -279,7 +298,8 @@ describe('Composer', () => {
 
   it('sending WHILE running is allowed (queues ahead — not blocked)', () => {
     const onSend = vi.fn();
-    render(<Composer chatId="c1" hostId="d1" onSend={onSend} running={true} onStop={() => {}} />);
+    setRunning(true);
+    render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStop={() => {}} />);
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: 'queue me' } });
     fireEvent.click(screen.getByTestId('send-btn'));
@@ -417,7 +437,8 @@ describe('Composer', () => {
   // Item 2: every action button shares ONE icon size (18) so they read as a
   // matched set on a single row.
   it('renders every action icon at one uniform size', () => {
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} running={true} onStop={() => {}} />);
+    setRunning(true);
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStop={() => {}} />);
     const check = (id: string): void => {
       const svg = screen.getByTestId(id).querySelector('svg');
       expect(svg, `${id} icon`).not.toBeNull();
@@ -1937,6 +1958,7 @@ describe('Composer', () => {
 
     it('the draft can be edited while dictating, and the live words follow the caret', async () => {
       const rec = makeRec();
+      useComposerDraftStore.getState().setDraft('c1', 'ab cd');
       render(
         <Composer
           chatId="c1"
@@ -1944,7 +1966,6 @@ describe('Composer', () => {
           onSend={() => {}}
           previewFactory={preview.factory}
           recorderFactory={async () => rec as unknown as VoiceRecording}
-          initialValue="ab cd"
         />,
       );
       const mic = screen.getByTestId('voice-note-btn');
@@ -2823,15 +2844,7 @@ describe('Composer', () => {
 
     it('right-click opens a menu: Call, Hands-free, Voice settings', async () => {
       const { startVoiceCall } = await import('../lib/voiceController.js');
-      const onOpenVoiceSettings = vi.fn();
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          onSend={() => {}}
-          onOpenVoiceSettings={onOpenVoiceSettings}
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       fireEvent.contextMenu(screen.getByTestId('call-btn'));
       const menu = screen.getByTestId('call-menu');
       expect(menu.textContent).toMatch(/Call.*Hands-free.*Voice settings/);
@@ -2840,7 +2853,7 @@ describe('Composer', () => {
       await waitFor(() => expect(startVoiceCall).toHaveBeenCalledWith('c1', 'hands-free'));
       fireEvent.contextMenu(screen.getByTestId('call-btn'));
       fireEvent.click(screen.getByText('Voice settings'));
-      expect(onOpenVoiceSettings).toHaveBeenCalled();
+      expect(navigate).toHaveBeenCalledWith('/settings/voice');
     });
 
     // A not-yet-spawned chat has no real id to call — `resolveChatId` (the
