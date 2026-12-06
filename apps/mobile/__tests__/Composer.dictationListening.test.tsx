@@ -254,14 +254,12 @@ describe('Composer — dictation shown inside the input', () => {
     expect(input.position).toBe('absolute');
   });
 
-  it('keeps camera, photo and file reachable while dictating, with the model switch away', async () => {
+  it('hides nothing while dictating: + and the model switch stay', async () => {
     const { factory } = makeFactory();
     const r = renderRN(<Composer chatId="c1" dictationFactory={factory} />);
     await actAsync(() => mic(r)['onPress']!());
-    expect(findHost(r.root, byTestId('dictating-camera'))).toBeTruthy();
-    expect(findHost(r.root, byTestId('dictating-photo'))).toBeTruthy();
-    expect(findHost(r.root, byTestId('dictating-file'))).toBeTruthy();
-    expect(queryHost(r.root, byTestId('composer-model-pill'))).toBeNull();
+    expect(findHost(r.root, byTestId('composer-add'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('composer-model-pill'))).toBeTruthy();
     expect(findHost(r.root, byTestId('dictation-grip'))).toBeTruthy();
   });
 

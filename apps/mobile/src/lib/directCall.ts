@@ -27,6 +27,7 @@ import {
   cloudSpeechToText,
   cloudTextToSpeech,
   feedAgentReply,
+  replyStartSeq,
   newDirectCallMeter,
   reportDirectCallEnd,
   reportDirectCallStart,
@@ -247,8 +248,8 @@ let line: { runtime: DirectCall; unsubscribe: () => void; deps: DirectCallDeps }
  * read as it streams in, a sentence at a time; tool calls are never read.
  */
 function followChat(chatId: string, runtime: DirectCall): () => void {
-  const first = useChatStore.getState().timelines[chatId];
-  const baseline = first && first.length > 0 ? first[first.length - 1]!.seq : 0;
+  const start = useChatStore.getState();
+  const baseline = replyStartSeq(start.timelines[chatId], isRunning(start.chats[chatId]));
   const check = (): void => {
     const s = useChatStore.getState();
     const row = s.chats[chatId];

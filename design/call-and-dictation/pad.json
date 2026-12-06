@@ -1,0 +1,44 @@
+{
+ "screens": [
+  {
+   "id": "call-now",
+   "name": "Call bar \u2014 now",
+   "path": "call-now.html"
+  },
+  {
+   "id": "call-a",
+   "name": "Call bar A \u2014 one quiet line",
+   "path": "call-a.html"
+  },
+  {
+   "id": "call-a-think",
+   "name": "Call bar A \u2014 while it thinks",
+   "path": "call-a-think.html"
+  },
+  {
+   "id": "call-b",
+   "name": "Call bar B \u2014 two tier",
+   "path": "call-b.html"
+  },
+  {
+   "id": "call-c",
+   "name": "Call bar C \u2014 capsule",
+   "path": "call-c.html"
+  },
+  {
+   "id": "dict-now",
+   "name": "Dictation \u2014 now",
+   "path": "dict-now.html"
+  },
+  {
+   "id": "dict-a",
+   "name": "Dictation A \u2014 waveform above the box",
+   "path": "dict-a.html"
+  },
+  {
+   "id": "dict-b",
+   "name": "Dictation B \u2014 waveform inside the box",
+   "path": "dict-b.html"
+  }
+ ]
+}
