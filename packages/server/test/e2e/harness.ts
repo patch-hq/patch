@@ -56,9 +56,8 @@ import {
   handleDocActionRequest,
   handleDocConvertRequest,
   handleDocExportRequest,
-  answerChatAdopt,
-  answerFoldersCheck,
-} from '../../../host/src/index.js';
+} from '../../../host/src/link/files.js';
+import { answerChatAdopt, answerFoldersCheck } from '../../../host/src/link/surfaceRequests.js';
 import { buildAll, type BuiltApp } from '../../src/app.js';
 import { Registry } from '../../src/registry.js';
 import { fakeAccountService } from '../../../host/src/testingAccountService.js';
