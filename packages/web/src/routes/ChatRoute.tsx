@@ -21,13 +21,12 @@ import {
 } from '@patch/wire';
 import { harnessForModel, isReservedSpecialThread, CONTINUE_TEXT } from '@patch/wire';
 import { draftLinkedChat, linkedChatError } from '../lib/linkedChat.js';
-import { backRecord, sendToCall } from '@patch/wire';
+import { sendToCall } from '@patch/wire';
 import { SnoozeDivider } from '../components/SnoozeDivider.js';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
-import { isHostAway, type WireEvent } from '@patch/wire';
+import { isHostAway } from '@patch/wire';
 import { isLocalIdSettled, useChatStore, type TurnEndMark } from '../stores/chatStore.js';
-import { loadTranscript, dropTranscript, setBranch, trimCache } from '../lib/transcriptCache.js';
 import { ChatHeader } from '../components/ChatHeader.js';
 import { useGroupDrawsHeaderFor } from '../lib/groupHeaderContext.js';
 import { RateLimitCard } from '../components/RateLimitCard.js';
@@ -86,7 +85,8 @@ import { attemptPaging, liveAttemptSelection, type AttemptSelection } from '../l
 import { isQuestionRowCoveredByCard } from '../lib/askUserQuestion.js';
 import { NeedsYouBar } from '../components/NeedsYouBar.js';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { useReadAloud } from '../lib/readAloud.js';
+import { useReadAloudOfFresh } from '../chat/useReadAloudOfFresh.js';
+import { useChatOpen } from '../chat/useChatOpen.js';
 import { isRunning } from '../stores/types.js';
 import { mcpAppCards } from '../chat/timeline/MessageAttachments.js';
 import { SentToCard } from '../chat/timeline/NoticeLines.js';
@@ -185,8 +185,6 @@ const TOUCH_SCROLL_UP_SLOP = 2;
 // rest are mounted as the reader scrolls toward them. Mounting a whole long
 // transcript at once is what made a chat open slow and fill in from the top.
 const TAIL_ENTRIES = 60;
-/** Waits before re-asking for the transcript of an opened chat that is still empty. */
-const EMPTY_RETRY_DELAYS_MS = [3000, 9000, 27000];
 const TAIL_CHUNK = 60;
 // Scrolled within this many px of the top of what is mounted → mount an older chunk.
 const TAIL_NEAR_TOP_PX = 800;
@@ -234,7 +232,6 @@ export function ChatRoute({
         : String(initialSeq);
   useMarkChatNotificationsRead(chatId);
   const row = useChatStore((s) => s.chats[chatId]);
-  const setActiveChat = useChatStore((s) => s.setActiveChat);
   const setGoal = useChatStore((s) => s.setGoal);
   const setReminder = useChatStore((s) => s.setReminder);
   const clearTimeline = useChatStore((s) => s.clearTimeline);
@@ -249,47 +246,8 @@ export function ChatRoute({
   // The chat's agent's answers, drawn inside their hand-off's row rather than again below.
   const handoffAnswerSeqs = useMemo(() => answerSeqsOf(voiceHandoffs), [voiceHandoffs]);
   const pushError = useUiStore((s) => s.pushError);
-  // Read everything: speak each assistant reply that settles while this chat is
-  // open. A reply counts as new only if it is past the seq we saw on arrival AND
-  // the host stamped it within the last minute, so a replay never reads history.
-  const readAll = useReadAloud((s) => s.readAll);
-  // While a call is live on this chat, everything spoken comes through the
-  // call's own voice; the browser's voice stays quiet (spec/07).
-  const callLive = useVoiceStore(
-    (s) =>
-      s.call?.chatId === chatId || Object.values(s.remoteCalls).some((c) => c.chatId === chatId),
-  );
-  const readBaseline = useRef<number | null>(null);
-  useEffect(() => {
-    readBaseline.current = null;
-  }, [chatId]);
-  useEffect(() => {
-    let latest = -1;
-    let fresh: ChatEventEntry | undefined;
-    for (const e of timeline) {
-      if (e.kind !== 'message' || e.role !== 'assistant' || e.streaming) continue;
-      if (e.seq > latest) latest = e.seq;
-      if (
-        readBaseline.current !== null &&
-        e.seq > readBaseline.current &&
-        e.messageAt !== undefined &&
-        Date.now() - e.messageAt < 60_000
-      ) {
-        fresh = e;
-      }
-    }
-    const prev = readBaseline.current;
-    if (timeline.length > 0) readBaseline.current = Math.max(prev ?? -1, latest);
-    if (!readAll || !fresh || callLive) return;
-    try {
-      useReadAloud.getState().speak(`${chatId}:${fresh.seq}`, fresh.content ?? '');
-    } catch (err) {
-      console.error('Read aloud failed', err);
-      pushError(errorCopy.failed('read aloud'), {
-        detail: err instanceof Error ? err.message : String(err),
-      });
-    }
-  }, [timeline, readAll, callLive, chatId, pushError]);
+  useReadAloudOfFresh(chatId, timeline);
+  const replaying = useChatStore((s) => s.replaying[chatId] === true);
   // A message waiting on an away host reads "Waiting"; otherwise "Sending…". The
   // server's status for this chat says which (spec/05 § Chat status), never presence.
   const hostOnline = !useChatStore((st) => isHostAway(st.chats[chatId]?.chatStatus));
@@ -300,160 +258,7 @@ export function ChatRoute({
   const disabledThread: boolean = (row?.disabled ?? false) && chatId !== SPECIAL_THREAD_IDS.manager;
   const composerBlocked: boolean = disabledThread;
 
-  // Only the FOCUSED pane's tab may claim `activeChatId` — with panes and
-  // tabs (spec/14 § Panes and tabs) several `ChatRoute`s can be mounted at
-  // once, but it is a singular "the chat you're looking at right now" concept
-  // (sidebar highlight, notification suppression, voice focus-follow, …).
-  useEffect(() => {
-    if (!focused) return;
-    setActiveChat(chatId);
-    // The chat stays mounted (and "active") across a mere backgrounding —
-    // phone locked, switched app, occluded desktop window — so `chatStore`
-    // stops pinning its read watermark while hidden (see the `activeTabVisible`
-    // guard there), which means a turn that finished off-screen correctly
-    // shows the green `done` dot rather than skipping straight to `read`. That
-    // dot has to clear once the user is actually back looking at this already-
-    // open chat, which nothing else re-triggers: re-run the same mark-read
-    // `setActiveChat` does at mount whenever the tab becomes visible again.
-    const onVisibility = (): void => {
-      if (!document.hidden) setActiveChat(chatId);
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
-      setActiveChat(null);
-    };
-  }, [chatId, focused, setActiveChat]);
-
-  // spec/04 § Snooze → Back: opening a chat that came back from a snooze is the
-  // first interaction with its set, and clears the Back state for all of it. The
-  // host does the clearing and broadcasts it; this only says the chat was opened.
-  const backSetId = row ? (backRecord(row.snoozeRecords)?.setId ?? null) : null;
-  useEffect(() => {
-    if (!focused || backSetId === null) return;
-    api.clearSnoozeBack(chatId).catch((err: unknown) => {
-      pushError(errorCopy.failed('clear snooze'), { detail: (err as Error).message });
-    });
-  }, [chatId, focused, backSetId, pushError]);
-
-  // spec/14 § Batch mode — ending: opening a chat anywhere counts, so this
-  // reports it unconditionally; the server no-ops unless `chatId` is a member
-  // of the running batch. Best-effort: a dropped call just leaves the chat
-  // waiting to be opened again, which is not worth an error toast.
-  useEffect(() => {
-    if (!focused) return;
-    void api.markBatchOpened(chatId).catch(() => undefined);
-  }, [chatId, focused]);
-
-  // Load this chat's transcript on open. The connect-time replay loop only
-  // covers chats known when the socket opened; a chat that first appears
-  // afterward — spawned on another surface (e.g. the phone) and learned about
-  // via the always-on state-level fanout — has an empty transcript until it is
-  // replayed on open, which also subscribes this surface to its live detail
-  // events (spec/12 § Replay vs history cursors, spec/14 § Main chat panel).
-  //
-  // The device's own copy is painted FIRST (spec/12 § Cold start): a chat you
-  // have opened before is on screen immediately, even offline, and the ask
-  // that follows is only for what is newer than the last seq it holds —
-  // `requestHistory` derives its cursor from the timeline, so feeding the
-  // cache in is all it takes. Nothing is re-downloaded just because the app
-  // restarted.
-  useEffect(() => {
-    if (!ws) return;
-    let cancelled = false;
-    void (async () => {
-      // A chat holding only error rows has no transcript: a failed turn's
-      // error reaches every surface, so it can land before the chat is opened.
-      if (!(useChatStore.getState().timelines[chatId] ?? []).some((e) => e.kind !== 'error')) {
-        const cached = await loadTranscript(chatId);
-        if (cancelled) return;
-        if (cached && cached.events.length > 0) {
-          cachedBranch.current = cached.branchId;
-          useChatStore.getState().applyEvents(cached.events as WireEvent[]);
-          // Answers to cached questions carry no seq, so they are not among
-          // the events: re-apply them or the cards come back open and blank.
-          for (const r of cached.resolutions) {
-            for (const step of r.steps) {
-              useChatStore
-                .getState()
-                .resolvePermission(chatId, r.requestId, step.decision, step.answers, {
-                  fromCache: true,
-                });
-            }
-          }
-        }
-      }
-      if (!cancelled) ws.requestHistory(chatId);
-    })();
-    void trimCache();
-    return () => {
-      cancelled = true;
-    };
-  }, [chatId, ws]);
-
-  // A replay can be lost without anyone being told — the host was restarting
-  // when it went out — and the same-cursor guard in `requestHistory` would then
-  // swallow every later ask, leaving "No messages yet" on a chat that has
-  // history. While an opened chat is still empty, ask again with backoff.
-  // Forced, because the cursor is exactly what the lost request carried.
-  const timelineEmpty = useChatStore((s) => (s.timelines[chatId]?.length ?? 0) === 0);
-  const replaying = useChatStore((s) => s.replaying[chatId] === true);
-  useEffect(() => {
-    if (!ws || !timelineEmpty) return;
-    let attempt = 0;
-    let timer: ReturnType<typeof setTimeout>;
-    const schedule = (): void => {
-      if (attempt >= EMPTY_RETRY_DELAYS_MS.length) return;
-      timer = setTimeout(() => {
-        console.warn(
-          `[patch] chat ${chatId} still empty after open — asking for its transcript again`,
-        );
-        ws.requestHistory(chatId, { force: true });
-        attempt += 1;
-        schedule();
-      }, EMPTY_RETRY_DELAYS_MS[attempt]);
-    };
-    schedule();
-    return () => clearTimeout(timer);
-  }, [chatId, ws, timelineEmpty]);
-
-  // The server's record says which track the chat is actually on, and this is
-  // the moment it says so. A fork, an edit or a branch switch makes everything
-  // painted from the cache the WRONG track — so it is thrown away whole and
-  // refetched, never merged into something that looks plausible. Loud,
-  // because a cache disagreeing with its host is worth knowing about.
-  const cachedBranch = useRef<string | null>(null);
-  // The branch an edit made on this screen moved the chat onto — its timeline is
-  // already right, so the stale-cache refetch below must not run for it.
-  const editedToBranchRef = useRef<string | null>(null);
-  const activeBranchId = useChatStore((s) => s.branchGraphs[chatId]?.activeBranchId ?? null);
-  useEffect(() => {
-    if (!ws || activeBranchId === null) return;
-    const stale = cachedBranch.current;
-    if (stale !== null && stale !== activeBranchId) {
-      console.warn(
-        `[patch] cached transcript for ${chatId} is branch ${stale}, host says ${activeBranchId} — refetching`,
-      );
-      cachedBranch.current = null;
-      void dropTranscript(chatId);
-      // An edit made on THIS screen has already trimmed the old track off the
-      // timeline and is streaming the new one in beneath the shared prefix.
-      // Wiping and replaying it here let the live echo and reply land first and
-      // the prefix replay after them — the edited message drawn above the turns
-      // that precede it. The cache is still dropped (it holds the old track).
-      if (editedToBranchRef.current === activeBranchId) {
-        editedToBranchRef.current = null;
-        cachedBranch.current = activeBranchId;
-        void setBranch(chatId, activeBranchId);
-        return;
-      }
-      useChatStore.getState().clearTimeline(chatId);
-      ws.requestHistory(chatId, { force: true });
-      return;
-    }
-    cachedBranch.current = activeBranchId;
-    void setBranch(chatId, activeBranchId);
-  }, [chatId, ws, activeBranchId]);
+  const { editedToBranchRef } = useChatOpen(chatId, ws, focused, row?.snoozeRecords);
 
   // spec/14 ## Main chat panel — the stream is a transcript: opening a chat
   // lands you on the LATEST message (bottom), and a new message/reply scrolls
