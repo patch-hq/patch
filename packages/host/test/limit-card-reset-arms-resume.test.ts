@@ -60,8 +60,8 @@ function setup() {
 describe('the reset the card shows is the reset the resume is armed for', () => {
   it('arms the auto-resume at the account window reset when the failure states none', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
 
     expect(lastOwed(events)?.resetsAt).toBe(ACCOUNT_RESET);
     expect(lastOwed(events)?.resumeAt).toBe(ACCOUNT_RESET);

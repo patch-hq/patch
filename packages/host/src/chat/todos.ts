@@ -12,7 +12,7 @@ import {
 } from '../todos.js';
 import type { ChatPart } from './context.js';
 
-export type ChatTodosHost = ChatPart<'sendInput', 'autoAdvanceTodos'>;
+export type ChatTodosHost = ChatPart<'pump', 'autoAdvanceTodos'>;
 
 /** The chat's task list (patch/todo.md): the agent's TodoWrite mirrored, a surface's edit adopted, and the next item fired at each idle settle. */
 export class ChatTodos {
@@ -74,7 +74,7 @@ export class ChatTodos {
     }
     state.lastFiredTodo = { text: decision.text, occurrence: decision.occurrence };
     // Origin is machine: one request from the user became many turns, and notifying per item would notify per item.
-    this.host
+    this.host.pump
       .sendInput({
         chatId,
         // The reminder tells the agent the item is its own TodoWrite item to close out; it is stripped from the persisted turn.

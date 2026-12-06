@@ -55,7 +55,7 @@ describe('agent edit of a .md file', () => {
     const md = join(folder, 'SKILL.md');
     writeFileSync(md, 'b\n');
     enqueueEdit(sdk, md);
-    await daemon.spawnChat({ folder, prompt: 'go' });
+    await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
     expect(existsSync(sidecarPathFor(md))).toBe(false);
   });
@@ -66,7 +66,7 @@ describe('agent edit of a .md file', () => {
     writeFileSync(md, 'b\n');
     writeSidecar(md, defaultSidecar());
     enqueueEdit(sdk, md);
-    await daemon.spawnChat({ folder, prompt: 'go' });
+    await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
     expect(readSidecar(md).versions.map((v) => v.savedBy)).toEqual(['agent']);
   });

@@ -37,7 +37,7 @@ async function setup(mode: 'auto' | 'default') {
     generateChatId: () => `chat-${++id}`,
     permissionModeDefault: mode,
   });
-  const chatId = await daemon.spawnChat({ folder, permissionMode: mode });
+  const chatId = await daemon.spawner.spawn({ folder, permissionMode: mode });
   const gate: Gate = (...args) => daemon.permissions.request(...args);
   const state = (daemon as unknown as { chatState: Map<string, { turnOrigin?: string }> })
     .chatState;

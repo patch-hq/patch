@@ -44,8 +44,8 @@ function setup(
 describe('setChatPreferredAccount', () => {
   it('sets, announces on chat.state, persists to meta, and clears with null', async () => {
     const { daemon, events, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    daemon.setChatPreferredAccount(chatId, 'a2');
+    const chatId = await daemon.spawner.spawn({ folder });
+    daemon.settings.setPreferredAccount(chatId, 'a2');
     const last = () =>
       [...events].reverse().find((e) => e.type === 'chat.state') as {
         preferredAccountId?: unknown;
@@ -53,13 +53,13 @@ describe('setChatPreferredAccount', () => {
     expect(last().preferredAccountId).toBe('a2');
     expect(metaStore.read(chatId)?.preferredAccountId).toBe('a2');
     expect(chatStateFromMeta(metaStore.read(chatId)!).preferredAccountId).toBe('a2');
-    daemon.setChatPreferredAccount(chatId, null);
+    daemon.settings.setPreferredAccount(chatId, null);
     expect(last().preferredAccountId).toBeNull();
     expect(metaStore.read(chatId)?.preferredAccountId).toBeUndefined();
   });
 
   it('refuses a chat it does not hold', () => {
     const { daemon } = setup();
-    expect(() => daemon.setChatPreferredAccount('nope', 'a1')).toThrow();
+    expect(() => daemon.settings.setPreferredAccount('nope', 'a1')).toThrow();
   });
 });

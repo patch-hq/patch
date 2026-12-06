@@ -65,7 +65,7 @@ function markers(events: WireEvent[]): ChatMessageEvent[] {
 describe('a mid-conversation permission-mode change is recorded in the transcript', () => {
   it('emits one system message naming the mode the chat moved to', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
 
     daemon.permissionMode.set(chatId, 'acceptEdits');
@@ -89,7 +89,7 @@ describe('a mid-conversation permission-mode change is recorded in the transcrip
 
   it('re-picking the mode the chat is already on records nothing', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     // The chat is stamped `auto` at creation, so this is not a change.
     events.length = 0;
     daemon.permissionMode.set(chatId, 'auto');
@@ -98,7 +98,7 @@ describe('a mid-conversation permission-mode change is recorded in the transcrip
 
   it('records each change of a run of them', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
     daemon.permissionMode.set(chatId, 'plan');
     daemon.permissionMode.set(chatId, 'plan');
@@ -110,7 +110,7 @@ describe('a mid-conversation permission-mode change is recorded in the transcrip
 describe('the record survives the host that wrote it', () => {
   it('is persisted to the chat meta with the seq it was emitted under', async () => {
     const { daemon, events, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
     daemon.permissionMode.set(chatId, 'plan');
 
@@ -122,7 +122,7 @@ describe('the record survives the host that wrote it', () => {
 
   it('replays after a restart, when nothing is left in memory to replay it from', async () => {
     const { daemon, folder, home } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.permissionMode.set(chatId, 'bypassPermissions');
 
     const replayed = readBack(restart(home), chatId);
@@ -132,7 +132,7 @@ describe('the record survives the host that wrote it', () => {
 
   it('replays exactly once while the live host still holds it in memory', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.permissionMode.set(chatId, 'plan');
 
     const replayed = readBack(daemon, chatId);
@@ -142,7 +142,7 @@ describe('the record survives the host that wrote it', () => {
 
   it('a surface replaying from a later cursor is not sent a record it already has', async () => {
     const { daemon, events, folder, home } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
     daemon.permissionMode.set(chatId, 'plan');
     const seq = markers(events)[0]?.seq as number;
@@ -154,10 +154,10 @@ describe('the record survives the host that wrote it', () => {
 
   it('replays in the place it happened, not at the end of the transcript', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: 'first' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'first' });
     await new Promise((r) => setTimeout(r, 30));
     daemon.permissionMode.set(chatId, 'plan');
-    await daemon.sendInput({ chatId, message: 'second', localId: 'L1' });
+    await daemon.pump.sendInput({ chatId, message: 'second', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 30));
 
     const replayed = readBack(daemon, chatId);

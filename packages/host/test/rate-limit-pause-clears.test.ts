@@ -86,8 +86,8 @@ afterEach(() => {
 describe('Try now on a chat with nothing parked', () => {
   it('clears the stale pause instead of doing nothing', async () => {
     const { daemon, events, logs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
 
     // First press runs the owed turn.
     expect(daemon.parks.resumeNow(chatId)).toBe(true);

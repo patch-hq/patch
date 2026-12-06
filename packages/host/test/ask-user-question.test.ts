@@ -83,7 +83,7 @@ const QUESTION = 'Which date library should we use?';
 describe('AskUserQuestion: the question reaches the surface', () => {
   it('gates under the default mode and carries the questions/options in the request args', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
 
     const req = permissionRequest(events);
@@ -112,7 +112,7 @@ describe('AskUserQuestion: the question reaches the surface', () => {
 describe('AskUserQuestion: an answered question survives a replay', () => {
   it('replays the card as a request followed by a response carrying the picked answers', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
     const req = permissionRequest(events);
     daemon.permissions.respond({
@@ -140,7 +140,7 @@ describe('AskUserQuestion: an answered question survives a replay', () => {
 describe('AskUserQuestion: answers reach updatedInput via the non-edit branch', () => {
   it('a single-select answer lands on the tool input as answers[question]', async () => {
     const { daemon, events, folder } = setup();
-    await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
     const req = permissionRequest(events);
 
@@ -166,7 +166,7 @@ describe('AskUserQuestion: answers reach updatedInput via the non-edit branch', 
 
   it('a multiSelect answer rides through as one comma-joined string', async () => {
     const { daemon, events, folder } = setup();
-    await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
     const req = permissionRequest(events);
 
@@ -182,7 +182,7 @@ describe('AskUserQuestion: answers reach updatedInput via the non-edit branch', 
 
   it('a free-text "Other" answer rides through unchanged (it is not matched against the options)', async () => {
     const { daemon, events, folder } = setup();
-    await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
     const req = permissionRequest(events);
 
@@ -198,7 +198,7 @@ describe('AskUserQuestion: answers reach updatedInput via the non-edit branch', 
 
   it('settles the chat and echoes the resolution so every surface drops the card', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
     const req = permissionRequest(events);
 
@@ -224,7 +224,7 @@ describe('AskUserQuestion: answers reach updatedInput via the non-edit branch', 
   // option blank.
   it('carries the picked answers on the echo, so a surface that did not send the response can still show them', async () => {
     const { daemon, events, folder } = setup();
-    await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
     const req = permissionRequest(events);
 
@@ -243,7 +243,7 @@ describe('AskUserQuestion: answers reach updatedInput via the non-edit branch', 
 
   it('carries no answers on the echo for a plain deny — there is nothing picked to show', async () => {
     const { daemon, events, folder } = setup();
-    await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
     const req = permissionRequest(events);
 
@@ -260,7 +260,7 @@ describe('AskUserQuestion: answers reach updatedInput via the non-edit branch', 
 describe('AskUserQuestion: cancelling is a real deny', () => {
   it('a deny stops the tool running and reports the denial', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
     const req = permissionRequest(events);
 
@@ -285,7 +285,7 @@ describe('AskUserQuestion: cancelling is a real deny', () => {
     // agent stops the whole turn instead of carrying on with what it can still
     // decide for itself.
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
     const req = permissionRequest(events);
 
@@ -314,7 +314,7 @@ describe('AskUserQuestion: an unusable answer denies loudly, it never approves e
   for (const [label, payload] of bad) {
     it(`denies and raises chat.error for ${label}`, async () => {
       const { daemon, events, folder } = setup();
-      const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+      const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await tick();
       const req = permissionRequest(events);
 
@@ -351,7 +351,7 @@ describe('AskUserQuestion: an unusable answer denies loudly, it never approves e
 
   it('an approve_with_edits naming a tool with no editable argument is refused, not downgraded', async () => {
     const { daemon, events, folder } = setup({ permissionModeDefault: 'default' });
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[bash-permission]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
     await tick();
     const req = permissionRequest(events);
     expect(req.request.tool).toBe('Bash');
@@ -382,7 +382,7 @@ describe('AskUserQuestion: an unanswered question expires', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+      await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
       const req = permissionRequest(events);
       expect(daemon.chatState.get('chat-1')?.activity).toBe('awaiting-permission');
@@ -421,7 +421,7 @@ describe('AskUserQuestion: an unanswered question expires', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+      await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
       const req = permissionRequest(events);
 
@@ -453,7 +453,7 @@ describe('AskUserQuestion: an unanswered question expires', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup({ permissionModeDefault: 'default' });
-      await daemon.spawnChat({ folder, prompt: '[[bash-permission]]' });
+      await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
       await vi.advanceTimersByTimeAsync(50);
       expect(permissionRequest(events).request.tool).toBe('Bash');
 

@@ -35,7 +35,7 @@ function fakeHost(overrides: Record<string, unknown>): Daemon {
   return {
     chatState: new ChatStateMap(),
     // Every provider these fakes stand in for declares every capability.
-    refuseUnlessCapable: () => false,
+    refusals: { refuseUnlessCapable: () => false },
     stateEvent: { activity: () => null },
     ...overrides,
   } as unknown as Daemon;
@@ -121,7 +121,7 @@ function setup() {
 describe('C1 Control IPC: GET /list', () => {
   it('returns active chats (auth required)', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
     try {
       const unauth = await app.inject({ method: 'GET', url: '/list' });
@@ -177,7 +177,7 @@ describe('C1 Control IPC: POST /spawn-chat', () => {
 describe('C1 Control IPC: POST /chats/:id/stop (no body)', () => {
   it('stops a chat with an empty body and no content-type (CLI no-body POST)', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
     try {
       // Mirror the CLI's fixed no-body POST: no body, no content-type header.
@@ -197,7 +197,7 @@ describe('C1 Control IPC: POST /chats/:id/stop (no body)', () => {
 describe('C1 Control IPC: POST /chats/:id/resume-now', () => {
   it('requires auth, 404s an unknown chat, and reports resumed:false when nothing is parked', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
     try {
       const unauth = await app.inject({ method: 'POST', url: `/chats/${chatId}/resume-now` });
@@ -224,7 +224,7 @@ describe('C1 Control IPC: POST /chats/:id/resume-now', () => {
 describe('C1 Control IPC: POST /chats/:id/archive (over UDS)', () => {
   it('archives and unarchives a chat over the local UDS transport', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
     try {
       const unauth = await app.inject({
@@ -340,7 +340,7 @@ describe('C1 Control IPC: archive of a chat on another machine', () => {
 describe('C1 Control IPC: POST /chats/:id/model (over UDS)', () => {
   it('rejects unauthenticated, bodiless and unknown-chat requests', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
     try {
       const unauth = await app.inject({
@@ -370,7 +370,7 @@ describe('C1 Control IPC: POST /chats/:id/model (over UDS)', () => {
 
   it('switches the chat model and persists it on the chat state', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
     try {
       const res = await app.inject({
@@ -416,7 +416,7 @@ describe('C1 Control IPC: POST /internal/jobs/:id/disable (no body)', () => {
 describe('C1 Control IPC: POST /stop-chat', () => {
   it('stops a tracked chat', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
     try {
       const res = await app.inject({
@@ -439,13 +439,13 @@ describe('C1 Control IPC: POST /clean (patch host clean)', () => {
     // Lost chat: it captured a Claude session id, but no transcript exists on
     // disk for it (random session id under a temp folder), so it can never
     // resume — `clean` should drop it.
-    const lost = await daemon.spawnChat({ folder });
+    const lost = await daemon.spawner.spawn({ folder });
     const lostState = daemon.chatState.get(lost);
     expect(lostState).toBeDefined();
     lostState!.sessionId = 'session-that-has-no-transcript-xyz';
 
     // Fresh chat: no session id yet — NOT lost, must be kept.
-    const fresh = await daemon.spawnChat({ folder });
+    const fresh = await daemon.spawner.spawn({ folder });
 
     const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
     try {
@@ -616,7 +616,7 @@ describe('C1 Control IPC: link + resume diagnostics (spec/12 ## Observability)',
 
   it('GET /internal/diag/resume/:id surfaces the SDK resume arg of the last query', async () => {
     const { daemon, sdk, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
     try {
       // No query yet → 404.
@@ -632,7 +632,7 @@ describe('C1 Control IPC: link + resume diagnostics (spec/12 ## Observability)',
         { type: 'assistant', content: 'first' },
         { type: 'result', sessionId: 'sess-resume-diag' },
       ]);
-      await daemon.sendInput({ chatId, message: 'one', localId: 'r-1' });
+      await daemon.pump.sendInput({ chatId, message: 'one', localId: 'r-1' });
       const fresh = await app.inject({
         method: 'GET',
         url: `/internal/diag/resume/${chatId}`,
@@ -646,7 +646,7 @@ describe('C1 Control IPC: link + resume diagnostics (spec/12 ## Observability)',
         { type: 'assistant', content: 'second' },
         { type: 'result', sessionId: 'sess-resume-diag' },
       ]);
-      await daemon.sendInput({ chatId, message: 'two', localId: 'r-2' });
+      await daemon.pump.sendInput({ chatId, message: 'two', localId: 'r-2' });
       const resumed = await app.inject({
         method: 'GET',
         url: `/internal/diag/resume/${chatId}`,
@@ -773,7 +773,7 @@ describe('TC3 control-surface error envelope + rate-limit guidance (/internal/no
   // the {error, message} envelope.
   it('C3-d3 a rate-limited 429 includes Retry-After + window headers + envelope', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     // max:1 so the SECOND notify trips the limiter deterministically.
     const limiter = new RateLimiter({ windowMs: 60_000, max: 1, now: () => 1_000 });
     const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY, rateLimiter: limiter });
@@ -809,7 +809,7 @@ describe('TC3 control-surface error envelope + rate-limit guidance (/internal/no
   // dropped at delivery time.
   it('C3-d2 rejects an over-length message with a 400 up-front', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
     try {
       const res = await app.inject({
@@ -975,7 +975,7 @@ describe('control.ts error handler', () => {
 describe('C1 Control IPC: GET /chats/unreadable', () => {
   it('401s unauthenticated, 503s with no host, and reports only the unreadable chats', async () => {
     const { daemon, jobs, folder } = setup();
-    await daemon.spawnChat({ folder });
+    await daemon.spawner.spawn({ folder });
     const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
     try {
       const unauth = await app.inject({ method: 'GET', url: '/chats/unreadable' });
@@ -1025,9 +1025,9 @@ describe('C1 Control IPC: GET /chats/folders', () => {
   it('recents: most-recent folder first, deduped across chats sharing a folder', async () => {
     const { daemon, jobs, folder } = setup();
     const folder2 = realpathSync(mkdtempSync(join(tmpdir(), 'patch-ctl-folder2-')));
-    const a = await daemon.spawnChat({ folder });
-    const b = await daemon.spawnChat({ folder: folder2 });
-    const c = await daemon.spawnChat({ folder }); // same folder as `a` — deduped
+    const a = await daemon.spawner.spawn({ folder });
+    const b = await daemon.spawner.spawn({ folder: folder2 });
+    const c = await daemon.spawner.spawn({ folder }); // same folder as `a` — deduped
     daemon.chatState.get(a)!.lastUpdated = 100;
     daemon.chatState.get(b)!.lastUpdated = 300;
     daemon.chatState.get(c)!.lastUpdated = 200;
@@ -1164,7 +1164,7 @@ describe('C1 Control IPC: GET /chats/:id', () => {
 
   it('401s, 503s with no host or no server, 404s unknown, and reads even a local chat from the server', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const asked: string[] = [];
     const app = await buildControl({
       daemon,
@@ -1204,7 +1204,7 @@ describe('C1 Control IPC: GET /chats/:id', () => {
 
   it('resolves a unique prefix of a local chat before asking (spec/17-cli.md: "<id> accepts the full ULID or a unique prefix")', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({
       daemon,
       jobs,
@@ -1226,8 +1226,8 @@ describe('C1 Control IPC: GET /chats/:id', () => {
 
   it('404s a prefix matching more than one chat rather than picking one', async () => {
     const { daemon, jobs, folder } = setup();
-    const a = await daemon.spawnChat({ folder });
-    const b = await daemon.spawnChat({ folder });
+    const a = await daemon.spawner.spawn({ folder });
+    const b = await daemon.spawner.spawn({ folder });
     const sharedPrefixLen = [...a].findIndex((c, i) => c !== b[i]);
     const app = await buildControl({
       daemon,
@@ -1251,7 +1251,7 @@ describe('C1 Control IPC: GET /chats/:id', () => {
 describe('C1 Control IPC: POST /chats/:id/stop — auth/daemon guards', () => {
   it('401s unauthenticated; 503s with no host', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
     try {
       const unauth = await app.inject({ method: 'POST', url: `/chats/${chatId}/stop` });
@@ -1290,7 +1290,7 @@ describe('C1 Control IPC: POST /chats/:id/archive — guards + default body', ()
 
   it('defaults to archived:true when no body is sent at all', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
     try {
       const res = await app.inject({
@@ -1414,7 +1414,9 @@ describe('C1 Control IPC: POST /stop-chat — guards + error mapping', () => {
   it('refuses a stop with 409 capability_unsupported where the provider lacks interrupt', async () => {
     let stopped = false;
     const daemon = fakeHost({
-      refuseUnlessCapable: (_chatId: string, capability: string) => capability === 'interrupt',
+      refusals: {
+        refuseUnlessCapable: (_chatId: string, capability: string) => capability === 'interrupt',
+      },
       stopChat: async () => {
         stopped = true;
       },
@@ -1621,7 +1623,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
 
   it('rejects a send-to with no callerChatId (400, not an anonymous reveal)', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
       const res = await app.inject({
@@ -1639,7 +1641,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
 
   it('emits patch.send_to with callerChatId present', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const upstream: WireEvent[] = [];
     const app = await buildControl({
       localKey: LOCAL_KEY,
@@ -1663,7 +1665,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
 
   it('without emitWire wired at all, send-to still succeeds', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
       const res = await app.inject({
@@ -1680,7 +1682,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
 
   it('delivers an identical repeat send-to inside the window only once', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const submit = vi.spyOn(daemon.admission, 'submitInput');
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
@@ -1703,7 +1705,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
 
   it('delivers once when a retry arrives while the first send is still in flight', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const real = daemon.admission.submitInput.bind(daemon.admission);
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
@@ -1734,7 +1736,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
 
   it('lets a retry through after a failed send releases its claim', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const real = daemon.admission.submitInput.bind(daemon.admission);
     const submit = vi
       .spyOn(daemon.admission, 'submitInput')
@@ -1761,8 +1763,8 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
 
   it('keeps a hidden target hidden when the caller is hidden automation', async () => {
     const { daemon, jobs, folder } = setup();
-    const callerChatId = await daemon.spawnChat({ folder, hidden: true });
-    const targetChatId = await daemon.spawnChat({ folder, hidden: true });
+    const callerChatId = await daemon.spawner.spawn({ folder, hidden: true });
+    const targetChatId = await daemon.spawner.spawn({ folder, hidden: true });
     const upstream: WireEvent[] = [];
     const app = await buildControl({
       localKey: LOCAL_KEY,
@@ -1788,8 +1790,8 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
 
   it('reveals a target whose caller is a visible chat', async () => {
     const { daemon, jobs, folder } = setup();
-    const callerChatId = await daemon.spawnChat({ folder });
-    const targetChatId = await daemon.spawnChat({ folder, hidden: true });
+    const callerChatId = await daemon.spawner.spawn({ folder });
+    const targetChatId = await daemon.spawner.spawn({ folder, hidden: true });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
       const res = await app.inject({
@@ -1808,7 +1810,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
   it('accepts an explicit voicePrefix', async () => {
     const { daemon, jobs, folder, sdk } = setup();
     sdk.enqueue([{ type: 'assistant', content: 'ok', sessionId: 'S' }]);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
       const res = await app.inject({
@@ -1825,7 +1827,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
 
   it('rate-limits the 61st call from the same caller (429 envelope)', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const limiter = new RateLimiter({ windowMs: 60_000, max: 1, now: () => 1 });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter });
     try {
@@ -1916,7 +1918,7 @@ describe('C1 Control IPC: POST /internal/wake', () => {
 
   it('400s: whitespace-only message, both in+at, neither in/at, bad at, bad notAfter', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
       const whitespace = await app.inject({
@@ -1966,7 +1968,7 @@ describe('C1 Control IPC: POST /internal/wake', () => {
 
   it('schedules with `in`, with `at`, and with `notAfter` (200 + fireAt/fireAtSpoken)', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
       const withIn = await app.inject({
@@ -2005,7 +2007,7 @@ describe('C1 Control IPC: POST /internal/wake', () => {
 
   it('rate-limits the wake tool per chatId', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const limiter = new RateLimiter({ windowMs: 60_000, max: 1, now: () => 1 });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter });
     try {
@@ -2063,7 +2065,7 @@ describe('C1 Control IPC: POST /internal/wake/cancel', () => {
 
   it('cancelled:true when a wake existed; cancelled:false otherwise', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
       await app.inject({
@@ -2210,7 +2212,7 @@ describe('C1 Control IPC: GET /internal/chats — the server’s list', () => {
       await app.close();
     }
     const { daemon, jobs, folder } = setup();
-    await daemon.spawnChat({ folder });
+    await daemon.spawner.spawn({ folder });
     const noServer = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
       // NO FALLBACK to this host's own chats.
@@ -2223,7 +2225,7 @@ describe('C1 Control IPC: GET /internal/chats — the server’s list', () => {
 
   it('returns the server’s entries with its status, passing the filter and the caller (or none)', async () => {
     const { daemon, jobs, folder } = setup();
-    await daemon.spawnChat({ folder });
+    await daemon.spawner.spawn({ folder });
     const asked: Array<[string, string | undefined]> = [];
     const serverChats = [
       { chatId: 'remote', hostId: 'other', chatStatus: { state: 'host_offline', since: 1 } },
@@ -2375,7 +2377,7 @@ describe('C1 Control IPC: POST /internal/stop/:id', () => {
 
   it('404s an unknown chat; 200s a known one; emits patch.stop only with callerChatId', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const upstream: WireEvent[] = [];
     const app = await buildControl({
       localKey: LOCAL_KEY,
@@ -2417,7 +2419,7 @@ describe('C1 Control IPC: POST /internal/stop/:id', () => {
 
   it('rate-limits per callerChatId (falls back to "anonymous" when absent)', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const limiter = new RateLimiter({ windowMs: 60_000, max: 1, now: () => 1 });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter });
     try {
@@ -2492,7 +2494,7 @@ describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
 
   it('rate-limits per callerChatId', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const limiter = new RateLimiter({ windowMs: 60_000, max: 1, now: () => 1 });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter });
     try {
@@ -2517,7 +2519,7 @@ describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
 
   it('carries priority + deviceId in the emitted notify event when given; omits them otherwise', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const upstream: WireEvent[] = [];
     const app = await buildControl({
       localKey: LOCAL_KEY,
@@ -2562,7 +2564,7 @@ describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
   // spec/06 § `patch_notify`, spec/09 § Notification actions.
   it('carries quickReplies as message actions in the emitted notify event; omits actions otherwise', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const upstream: WireEvent[] = [];
     const app = await buildControl({
       localKey: LOCAL_KEY,
@@ -2606,7 +2608,7 @@ describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
 
   it('rejects more than 2 quickReplies', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
       const res = await app.inject({
@@ -2628,7 +2630,7 @@ describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
 
   it('a speakers-channel notify with NO speakers deps wired rings nothing (no throw)', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
       const res = await app.inject({
@@ -2764,7 +2766,7 @@ describe('C1 Control IPC: POST /internal/call', () => {
 
   it('rate-limits per callerChatId', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const limiter = new RateLimiter({ windowMs: 60_000, max: 1, now: () => 1 });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter });
     try {
@@ -2789,7 +2791,7 @@ describe('C1 Control IPC: POST /internal/call', () => {
 
   it('emits a message field only when one was given', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const upstream: WireEvent[] = [];
     const app = await buildControl({
       localKey: LOCAL_KEY,
@@ -2824,7 +2826,7 @@ describe('C1 Control IPC: POST /internal/call', () => {
 
   it('with no speakers deps wired, still succeeds without ringing anything', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
       const res = await app.inject({
@@ -3461,7 +3463,7 @@ describe('C1 Control IPC: GET /internal/files/:chatId', () => {
     mkdirSync(join(folder, 'subdir'));
     writeFileSync(join(folder, 'a.txt'), 'hello');
     writeFileSync(join(folder, '.hidden'), 'secret');
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
       const res = await app.inject({
@@ -3495,7 +3497,7 @@ describe('C1 Control IPC: GET /internal/files/:chatId', () => {
     const { daemon, jobs, folder } = setup();
     mkdirSync(join(folder, 'sub'));
     writeFileSync(join(folder, 'sub', 'inner.txt'), 'x');
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
       const res = await app.inject({
@@ -3515,7 +3517,7 @@ describe('C1 Control IPC: GET /internal/files/:chatId', () => {
 
   it('rejects a traversal escape with 400 path_escape', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
       const res = await app.inject({
@@ -3533,7 +3535,7 @@ describe('C1 Control IPC: GET /internal/files/:chatId', () => {
 
   it('404s when the target path does not exist on disk', async () => {
     const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
     try {
       const res = await app.inject({
@@ -3592,8 +3594,8 @@ describe('GET /chats/folders recents: defensive lastUpdated ?? 0 fallback', () =
   it('sorts two chats with no lastUpdated value (defensive fallback on both sides)', async () => {
     const { daemon, jobs, folder } = setup();
     const folder2 = realpathSync(mkdtempSync(join(tmpdir(), 'patch-ctl-folder3-')));
-    const a = await daemon.spawnChat({ folder });
-    const b = await daemon.spawnChat({ folder: folder2 });
+    const a = await daemon.spawner.spawn({ folder });
+    const b = await daemon.spawner.spawn({ folder: folder2 });
     // Force the defensive branch: real ChatState always sets a numeric
     // lastUpdated, but /chats/folders casts to a looser type — exercise BOTH
     // sides of the sort comparator's `?? 0` fallback directly (comparator only
@@ -3689,8 +3691,10 @@ describe('non-Error throw handling (err instanceof Error ? err.message : String(
 
   it('wake: a thrown non-Error value is stringified into the message', async () => {
     const daemon = fakeHost({
-      scheduleWake: () => {
-        throw 'plain wake failure';
+      wakes: {
+        schedule: () => {
+          throw 'plain wake failure';
+        },
       },
     });
     const jobs = new MemoryJobsStore();
@@ -3711,8 +3715,10 @@ describe('non-Error throw handling (err instanceof Error ? err.message : String(
 
   it('spawn (internal): a thrown non-Error value is stringified into the message', async () => {
     const daemon = fakeHost({
-      spawnChat: async () => {
-        throw 'plain spawn failure';
+      spawner: {
+        spawn: async () => {
+          throw 'plain spawn failure';
+        },
       },
     });
     const jobs = new MemoryJobsStore();
@@ -3754,7 +3760,7 @@ describe('non-Error throw handling (err instanceof Error ? err.message : String(
     });
     const daemon = {
       chatState,
-      refuseUnlessCapable: () => false,
+      refusals: { refuseUnlessCapable: () => false },
       stopChat: async () => {
         throw 'plain stop failure';
       },

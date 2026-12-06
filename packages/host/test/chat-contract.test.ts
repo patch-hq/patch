@@ -66,9 +66,9 @@ describe('the persisted user turn carries the surface’s localId', () => {
   // to match on, so both copies render and every first message appears twice.
   it('echoes back the localId the surface sent', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
-    await daemon.sendInput({ chatId, message: 'hey', localId: 'surface-abc' });
+    await daemon.pump.sendInput({ chatId, message: 'hey', localId: 'surface-abc' });
     const user = messages(events).filter((m) => m.role === 'user');
     expect(user).toHaveLength(1);
     // NOT toMatchObject: that ignores an absent field, which is exactly how this
@@ -78,9 +78,9 @@ describe('the persisted user turn carries the surface’s localId', () => {
 
   it('emits the user turn exactly once — the surface adds its own optimistic copy', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
-    await daemon.sendInput({ chatId, message: 'hey', localId: 'surface-abc' });
+    await daemon.pump.sendInput({ chatId, message: 'hey', localId: 'surface-abc' });
     expect(messages(events).filter((m) => m.role === 'user' && m.content === 'hey')).toHaveLength(
       1,
     );
@@ -88,7 +88,7 @@ describe('the persisted user turn carries the surface’s localId', () => {
 
   it('a spawn prompt is also echoed once, and is what the transcript opens with', async () => {
     const { daemon, events, folder } = setup();
-    await daemon.spawnChat({ folder, prompt: 'first thing' });
+    await daemon.spawner.spawn({ folder, prompt: 'first thing' });
     // spawnChat returns before the prompt's turn has persisted its echo (the run
     // is deliberately not awaited), so wait for it rather than race it.
     await vi.waitFor(() => expect(messages(events).some((m) => m.role === 'user')).toBe(true));
@@ -104,9 +104,9 @@ describe('a turn that cannot run says so IN THE CHAT', () => {
   // which reads as the app being broken rather than a credential to renew.
   it('emits a chat.error naming the host when the credential will not resolve', async () => {
     const { daemon, events, folder } = setup({ signedIn: false });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
-    await daemon.sendInput({ chatId, message: 'hey', localId: 'x' });
+    await daemon.pump.sendInput({ chatId, message: 'hey', localId: 'x' });
 
     const errors = events.filter(
       (e): e is Extract<WireEvent, { type: 'chat.error' }> => e.type === 'chat.error',
@@ -120,17 +120,17 @@ describe('a turn that cannot run says so IN THE CHAT', () => {
 
   it('still tells Settings, via daemon.unauthenticated', async () => {
     const { daemon, events, folder } = setup({ signedIn: false });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
-    await daemon.sendInput({ chatId, message: 'hey', localId: 'x' });
+    await daemon.pump.sendInput({ chatId, message: 'hey', localId: 'x' });
     expect(events.some((e) => e.type === 'host.unauthenticated')).toBe(true);
   });
 
   it('returns the chat to idle so the composer is usable again', async () => {
     const { daemon, events, folder } = setup({ signedIn: false });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
-    await daemon.sendInput({ chatId, message: 'hey', localId: 'x' });
+    await daemon.pump.sendInput({ chatId, message: 'hey', localId: 'x' });
     const states = asServerSees(events).filter(
       (e): e is Extract<WireEvent, { type: 'chat.state' }> => e.type === 'chat.state',
     );
@@ -146,9 +146,9 @@ describe('a turn that cannot run says so IN THE CHAT', () => {
 
   it('produces NO assistant message — a refused turn must not look answered', async () => {
     const { daemon, events, folder } = setup({ signedIn: false });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
-    await daemon.sendInput({ chatId, message: 'hey', localId: 'x' });
+    await daemon.pump.sendInput({ chatId, message: 'hey', localId: 'x' });
     expect(messages(events).filter((m) => m.role === 'assistant')).toHaveLength(0);
   });
 });
@@ -156,9 +156,9 @@ describe('a turn that cannot run says so IN THE CHAT', () => {
 describe('a turn that CAN run still behaves', () => {
   it('answers, and the reply follows the user turn', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
-    await daemon.sendInput({ chatId, message: 'hey', localId: 'x' });
+    await daemon.pump.sendInput({ chatId, message: 'hey', localId: 'x' });
     const roles = messages(events).map((m) => m.role);
     expect(roles).toContain('assistant');
     expect(roles.indexOf('user')).toBeLessThan(roles.indexOf('assistant'));
@@ -167,8 +167,8 @@ describe('a turn that CAN run still behaves', () => {
 
   it('per-chat seq stays monotonic across a turn', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'hey', localId: 'x' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'hey', localId: 'x' });
     const seqs = messages(events)
       .filter((m) => m.chatId === chatId)
       .map((m) => m.seq);

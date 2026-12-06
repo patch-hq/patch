@@ -45,7 +45,7 @@ describe('accepting an inbox message', () => {
     const projectsRoot = mkdtempSync(join(tmpdir(), 'patch-accept-projects-'));
     mkdirSync(folder, { recursive: true });
     const { daemon } = boot(home, projectsRoot, 400);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     await daemon.admission.submitInput({ chatId, message: 'first message', localId: 'L1' });
     // The turn is still running; the host dies here. Its log is all a restart has.
@@ -61,12 +61,12 @@ describe('accepting an inbox message', () => {
     const projectsRoot = mkdtempSync(join(tmpdir(), 'patch-accept2-projects-'));
     mkdirSync(folder, { recursive: true });
     const first = boot(home, projectsRoot, 0);
-    const chatId = await first.daemon.spawnChat({ folder });
+    const chatId = await first.daemon.spawner.spawn({ folder });
     await first.daemon.admission.submitInput({ chatId, message: 'run me once', localId: 'L1' });
     // Crash between accept and apply: the inbox position was never recorded, so the
     // server sends it again to a host that starts from its log alone.
     const second = boot(home, projectsRoot, 0);
-    await second.daemon.sendInput({ chatId, message: 'run me once', localId: 'L1' });
+    await second.daemon.pump.sendInput({ chatId, message: 'run me once', localId: 'L1' });
     const ran = [...first.events, ...second.events].filter(
       (e) => e.type === 'chat.message' && e.role === 'user' && e.content === 'run me once',
     );
@@ -79,7 +79,7 @@ describe('accepting an inbox message', () => {
     const projectsRoot = mkdtempSync(join(tmpdir(), 'patch-accept3-projects-'));
     mkdirSync(folder, { recursive: true });
     const first = boot(home, projectsRoot, 0);
-    const chatId = await first.daemon.spawnChat({ folder });
+    const chatId = await first.daemon.spawner.spawn({ folder });
     // Accepted, then the host died before the message reached the log: the owed
     // record is the only place the id lives.
     createMetaStore(home).update(chatId, (m) => ({
@@ -87,7 +87,7 @@ describe('accepting an inbox message', () => {
       pendingTurn: { message: 'owed message', localId: 'L9' },
     }));
     const second = boot(home, projectsRoot, 0);
-    await second.daemon.sendInput({ chatId, message: 'owed message', localId: 'L9' });
+    await second.daemon.pump.sendInput({ chatId, message: 'owed message', localId: 'L9' });
     await vi.waitFor(() =>
       expect(second.events.some((e) => e.type === 'chat.message' && e.role === 'assistant')).toBe(
         true,

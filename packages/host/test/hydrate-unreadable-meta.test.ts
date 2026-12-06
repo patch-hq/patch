@@ -41,8 +41,8 @@ describe('hydrate with an unreadable meta.json', () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-unreadable-'));
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-unreadable-folder-')));
     const first = hostAt(home);
-    const good = await first.spawnChat({ folder });
-    const broken = await first.spawnChat({ folder });
+    const good = await first.spawner.spawn({ folder });
+    const broken = await first.spawner.spawn({ folder });
     first.shutdown();
 
     const p = join(home, 'chats', broken, 'meta.json');

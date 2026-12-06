@@ -56,9 +56,9 @@ describe('a downgrade to any OTHER mode still refuses the turn', () => {
         throw new PermissionModeDowngradedError('bypassPermissions', 'default');
       }),
     );
-    const chatId = await daemon.spawnChat({ folder, permissionMode: 'bypassPermissions' });
+    const chatId = await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
     events.length = 0;
-    await daemon.sendInput({ chatId, message: 'go' });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
 
     const errors = events.filter((e): e is ChatErrorEvent => e.type === 'chat.error');
     expect(errors).toHaveLength(1);
@@ -93,9 +93,9 @@ describe('a downgrade to `plan` is not an error', () => {
 
   it('does not raise a chat.error and does not mark the chat errored', async () => {
     const { daemon, events, folder } = setup(planBackend());
-    const chatId = await daemon.spawnChat({ folder, permissionMode: 'bypassPermissions' });
+    const chatId = await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
     events.length = 0;
-    await daemon.sendInput({ chatId, message: 'go' });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
 
     expect(events.some((e) => e.type === 'chat.error')).toBe(false);
     expect(daemon.chatState.get(chatId)?.status).not.toBe('errored');
@@ -104,9 +104,9 @@ describe('a downgrade to `plan` is not an error', () => {
 
   it('lets the turn continue — the real reply still lands in the transcript', async () => {
     const { daemon, events, folder } = setup(planBackend());
-    const chatId = await daemon.spawnChat({ folder, permissionMode: 'bypassPermissions' });
+    const chatId = await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
     events.length = 0;
-    await daemon.sendInput({ chatId, message: 'go' });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
 
     const messages = events.filter((e): e is ChatMessageEvent => e.type === 'chat.message');
     expect(
@@ -116,17 +116,17 @@ describe('a downgrade to `plan` is not an error', () => {
 
   it('stamps the chat onto `plan`, exactly like a person choosing it', async () => {
     const { daemon, folder } = setup(planBackend());
-    const chatId = await daemon.spawnChat({ folder, permissionMode: 'bypassPermissions' });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
 
     expect(daemon.chatState.get(chatId)?.permissionMode).toBe('plan');
   });
 
   it('records the change with the same mode-change event a manual switch uses, marked automatic', async () => {
     const { daemon, events, folder } = setup(planBackend());
-    const chatId = await daemon.spawnChat({ folder, permissionMode: 'bypassPermissions' });
+    const chatId = await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
     events.length = 0;
-    await daemon.sendInput({ chatId, message: 'go' });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
 
     const marks = events.filter(
       (e): e is ChatMessageEvent =>
@@ -149,7 +149,7 @@ describe('a downgrade to `plan` is not an error', () => {
         yield { type: 'result', sessionId: 's1', content: 'done', raw: {} };
       }),
     );
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
     daemon.permissionMode.set(chatId, 'plan');
 

@@ -67,8 +67,8 @@ const stated = (facts: LimitFacts) => (): TurnFailedError =>
 describe('the reset a limit notice is allowed to state', () => {
   it('states none when nothing stated one, and arms nothing either', async () => {
     const { daemon, events, folder } = setup({ err: stated({ kind: 'rate_limit' }) });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     const s = lastOwed(events);
     // The pause is real, but nothing is armed: with no stated reset the account
     // is out, and out of credit waits for the user (spec/10 § Limits) — the
@@ -87,8 +87,8 @@ describe('the reset a limit notice is allowed to state', () => {
     const { daemon, events, folder } = setup({
       err: stated({ kind: 'rate_limit', resetsAt: STATED_RESET }),
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     const s = lastOwed(events);
     expect(s?.resetsAt).toBe(STATED_RESET);
     // The resume is armed for it too — a stated reset is a real wait, not a
@@ -104,8 +104,8 @@ describe('the reset a limit notice is allowed to state', () => {
       err: stated({ kind: 'rate_limit', resetsAt: STATED_RESET }),
       accountResetsAt,
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(lastOwed(events)?.resetsAt).toBe(accountResetsAt);
     daemon.shutdown();
   });
@@ -120,8 +120,8 @@ describe('the reset a limit notice is allowed to state', () => {
       err: stated({ kind: 'rate_limit', resetsAt: STATED_RESET }),
       accountResetsAt: 0,
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     // Falls through to the failure's own stated reset instead of using 0.
     expect(lastOwed(events)?.resetsAt).toBe(STATED_RESET);
     daemon.shutdown();
@@ -132,8 +132,8 @@ describe('the reset a limit notice is allowed to state', () => {
       err: stated({ kind: 'rate_limit' }),
       accountResetsAt: 0,
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     // Same treatment as "nothing stated one" above — never `now - 0`.
     expect(lastOwed(events)?.resetsAt).toBeUndefined();
     daemon.shutdown();

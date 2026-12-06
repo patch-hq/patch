@@ -216,7 +216,7 @@ async function handleServerEvent(
 ): Promise<void> {
   switch (event.type) {
     case 'chat.spawn_request':
-      await daemon.spawnChat({
+      await daemon.spawner.spawn({
         folder: event.folder,
         ...(event.prompt !== undefined ? { prompt: event.prompt } : {}),
         ...(event.chatId !== undefined ? { chatId: event.chatId } : {}),
@@ -224,7 +224,7 @@ async function handleServerEvent(
       });
       return;
     case 'chat.input':
-      await daemon.sendInput({
+      await daemon.pump.sendInput({
         chatId: event.chatId,
         message: event.message,
         localId: event.localId,
@@ -458,7 +458,7 @@ describe('TD3 — offline/reconnect (live mock-backend stack)', () => {
       { type: 'assistant', content: 'buffered-1' },
       { type: 'result', sessionId: 'sess-d4' },
     ]);
-    await stack.daemon.sendInput({ chatId, message: 'while-down', localId: 'd4-1' });
+    await stack.daemon.pump.sendInput({ chatId, message: 'while-down', localId: 'd4-1' });
     expect(stack.link.bufferSizeForTest()).toBeGreaterThan(0);
 
     const got: WireEvent[] = [];

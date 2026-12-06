@@ -172,7 +172,7 @@ describe('Host — compaction boundary on the wire', () => {
       },
       { type: 'assistant', content: 'after', sessionId: 'sess-C' },
     ]);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
 
     const messages = events.filter(
@@ -204,7 +204,7 @@ describe('Host — compaction boundary on the wire', () => {
       },
       { type: 'assistant', content: 'after', sessionId: 'sess-D' },
     ]);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
     expect(daemon.chatState.get(chatId)?.context?.usedTokens).toBe(19000);
   });
@@ -219,7 +219,7 @@ describe('Host — compaction boundary on the wire', () => {
       },
       { type: 'assistant', content: 'one', sessionId: 'sess-E' },
     ]);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
     sdk.enqueue([
       {
@@ -228,7 +228,7 @@ describe('Host — compaction boundary on the wire', () => {
         compaction: { trigger: 'auto', preTokens: 981000 },
       },
     ]);
-    await daemon.sendInput({ chatId, message: 'again' });
+    await daemon.pump.sendInput({ chatId, message: 'again' });
     await new Promise((r) => setTimeout(r, 30));
     expect(daemon.chatState.get(chatId)?.context?.usedTokens).toBeUndefined();
   });
@@ -238,7 +238,7 @@ describe('Host — compaction boundary on the wire', () => {
     // chat-visible content and must stay invisible.
     const { daemon, sdk, events, folder } = setup();
     sdk.enqueue([{ type: 'system' }, { type: 'assistant', content: 'hi' }]);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
     const messages = events.filter(
       (e) => e.type === 'chat.message' && (e as { chatId: string }).chatId === chatId,

@@ -76,11 +76,11 @@ function branchCount(events: WireEvent[]): number {
 describe('spec/04 § Branching — editing a stopped turn Claude never persisted', () => {
   it('forks from just after the previous reply and keeps that conversation', async () => {
     const { daemon, ctl, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
 
     ctl.stall = true;
-    const running = daemon.sendInput({ chatId, message: 'second, stopped', localId: 'l2' });
+    const running = daemon.pump.sendInput({ chatId, message: 'second, stopped', localId: 'l2' });
     await new Promise((r) => setTimeout(r, 20));
     await daemon.stopChat(chatId, 'user');
     await running;
@@ -105,15 +105,15 @@ describe('spec/04 § Branching — editing a stopped turn Claude never persisted
 
   it('forks from the last persisted event when several stopped turns precede it', async () => {
     const { daemon, ctl, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
 
     ctl.stall = true;
     for (const [m, id] of [
       ['second, stopped', 'l2'],
       ['third, stopped', 'l3'],
     ] as const) {
-      const running = daemon.sendInput({ chatId, message: m, localId: id });
+      const running = daemon.pump.sendInput({ chatId, message: m, localId: id });
       await new Promise((r) => setTimeout(r, 20));
       await daemon.stopChat(chatId, 'user');
       await running;
@@ -132,8 +132,8 @@ describe('spec/04 § Branching — editing a stopped turn Claude never persisted
 
   it('still refuses a seq that is not a user turn', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
 
     events.length = 0;
     await forkAt(daemon, { chatId, seq: 999, message: 'nope', localId: 'l2' });

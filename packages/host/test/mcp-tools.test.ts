@@ -289,7 +289,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
   // patch_notify/patch_call below build a freshly spawned chat + its own
   // MCP server rather than reusing the shared, never-spawned `caller-1`.
   it('patch_goal_set → patch_goal_get → patch_goal_clear round-trips through the UDS endpoint', async () => {
-    const goalCallerId = await daemon.spawnChat({ folder });
+    const goalCallerId = await daemon.spawner.spawn({ folder });
     const serverG = buildPatchToolsServer({
       hostSocketPath: socketPath,
       chatId: goalCallerId,
@@ -333,7 +333,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
   });
 
   it('patch_goal_set carries the goals to follow and both cadences, and patch_goal_get reads them back', async () => {
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     const server = buildPatchToolsServer({
       hostSocketPath: socketPath,
       chatId: id,
@@ -538,7 +538,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
   // check chat existence), so this test spawns a fresh chat and builds a
   // second MCP server bound to it.
   it('patch_notify (with and without optional fields) and patch_call (with and without optional fields)', async () => {
-    const notifyCallerId = await daemon.spawnChat({ folder });
+    const notifyCallerId = await daemon.spawner.spawn({ folder });
     const server3 = buildPatchToolsServer({
       hostSocketPath: socketPath,
       chatId: notifyCallerId,
@@ -597,7 +597,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
       expect(JSON.parse(speak.content[0]!.text)).toEqual({ ok: true });
 
       // chatId + message BOTH set (rings a DIFFERENT chat than the caller).
-      const otherChatId = await daemon.spawnChat({ folder });
+      const otherChatId = await daemon.spawner.spawn({ folder });
       const callFull = (await c3.callTool({
         name: 'patch_call',
         arguments: { chatId: otherChatId, message: 'pick up' },

@@ -28,7 +28,7 @@ async function setup(experimental: boolean) {
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,
   });
-  const chatId = await daemon.spawnChat({ folder });
+  const chatId = await daemon.spawner.spawn({ folder });
   const app = await buildControl({
     localKey: LOCAL_KEY,
     daemon,

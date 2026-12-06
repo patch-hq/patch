@@ -597,8 +597,8 @@ describe('Host → history log', () => {
         raw: { type: 'result', usage: { input_tokens: 3 }, total_cost_usd: 0.01 },
       },
     ]);
-    await daemon.spawnChat({ folder, chatId: 'dc' });
-    await daemon.sendInput({ chatId: 'dc', message: 'question', localId: 'L1' });
+    await daemon.spawner.spawn({ folder, chatId: 'dc' });
+    await daemon.pump.sendInput({ chatId: 'dc', message: 'question', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     daemon.shutdown();
     const recs = lines(home, 'dc');
@@ -641,8 +641,8 @@ describe('Host → history log', () => {
     {
       const { daemon, sdk } = makeHost(home);
       sdk.enqueue([{ type: 'assistant', content: 'one', sessionId: 'S' }]);
-      await daemon.spawnChat({ folder, chatId: 'ids' });
-      await daemon.sendInput({ chatId: 'ids', message: 'first', localId: 'L-first' });
+      await daemon.spawner.spawn({ folder, chatId: 'ids' });
+      await daemon.pump.sendInput({ chatId: 'ids', message: 'first', localId: 'L-first' });
       await new Promise((r) => setTimeout(r, 20));
       daemon.shutdown();
     }
@@ -650,7 +650,7 @@ describe('Host → history log', () => {
     {
       const { daemon, sdk, events } = makeHost(home);
       daemon.startup.hydrate();
-      await daemon.sendInput({ chatId: 'ids', message: 'first', localId: 'L-first' });
+      await daemon.pump.sendInput({ chatId: 'ids', message: 'first', localId: 'L-first' });
       expect(sdk.lastOptions()).toBeUndefined();
       expect(events.filter((e) => e.type === 'chat.input_ack')).toHaveLength(1);
       daemon.shutdown();
@@ -672,7 +672,7 @@ describe('Host → history log', () => {
       };
       const { daemon } = makeHost(home, heldOpen);
       daemon.startup.hydrate();
-      void daemon.sendInput({ chatId: 'ids', message: 'second', localId: 'L-second' });
+      void daemon.pump.sendInput({ chatId: 'ids', message: 'second', localId: 'L-second' });
       await new Promise((r) => setTimeout(r, 20));
       daemon.shutdown();
     }
@@ -766,7 +766,7 @@ describe('Host → history log', () => {
       { type: 'assistant', content: 'unrecordable reply', sessionId: 'S' },
       { type: 'assistant', content: 'after it', sessionId: 'S' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'go', chatId: 'fail' });
+    await daemon.spawner.spawn({ folder, prompt: 'go', chatId: 'fail' });
     await new Promise((r) => setTimeout(r, 30));
     const shown = events
       .filter((e) => e.type === 'chat.message')
@@ -796,7 +796,7 @@ describe('Host → history log', () => {
     {
       const { daemon, sdk } = makeHost(home);
       sdk.enqueue([{ type: 'assistant', content: 'fine', sessionId: 'S' }]);
-      await daemon.spawnChat({ folder, prompt: 'go', chatId: 'torn' });
+      await daemon.spawner.spawn({ folder, prompt: 'go', chatId: 'torn' });
       await new Promise((r) => setTimeout(r, 20));
       daemon.shutdown();
     }

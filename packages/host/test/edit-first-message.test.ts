@@ -70,8 +70,8 @@ function branchCount(events: WireEvent[]): number {
 describe('spec/04 § Branching — editing the first message', () => {
   it('a completed first turn can be edited: new track starts from an empty context', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const first = userMessages(replay(daemon, chatId))[0]!;
 
     events.length = 0;
@@ -85,8 +85,8 @@ describe('spec/04 § Branching — editing the first message', () => {
 
   it('the first message can be edited more than once', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const first = userMessages(replay(daemon, chatId))[0]!;
     await forkAt(daemon, { chatId, seq: first.seq, message: 'edit one', localId: 'l2' });
 
@@ -101,8 +101,8 @@ describe('spec/04 § Branching — editing the first message', () => {
 
   it('the edit starts a session of its own, resuming nothing from the original', async () => {
     const { daemon, sdk, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const first = userMessages(replay(daemon, chatId))[0]!;
 
     await forkAt(daemon, { chatId, seq: first.seq, message: 'first, rephrased', localId: 'l2' });
@@ -114,8 +114,8 @@ describe('spec/04 § Branching — editing the first message', () => {
 
   it('a first turn stopped before Claude made a session can still be edited', async () => {
     const { daemon, events, folder } = setup({ turnDelayMs: 200 });
-    const chatId = await daemon.spawnChat({ folder });
-    const running = daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    const running = daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     await daemon.stopChat(chatId, 'user');
     await running;
 
@@ -132,8 +132,8 @@ describe('spec/04 § Branching — editing the first message', () => {
 
   it('a stopped chat with no session still refuses a seq that is not its first turn', async () => {
     const { daemon, events, folder } = setup({ turnDelayMs: 200 });
-    const chatId = await daemon.spawnChat({ folder });
-    const running = daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    const running = daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     await daemon.stopChat(chatId, 'user');
     await running;
 

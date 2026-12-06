@@ -151,7 +151,7 @@ describe('a host restart is a blip', () => {
     const attached: boolean[] = [];
 
     const first = host(fakeClaudeBackend(prompts, attached), cfg);
-    const chatId = await first.spawnChat({ folder, prompt: 'long job' });
+    const chatId = await first.spawner.spawn({ folder, prompt: 'long job' });
     await until(() => inspectTurn(cfg, chatId)?.state === 'live', 'the turn to be running');
     await until(() => agentPidFor(cfg, chatId) !== undefined, 'claude to start');
     const pid = agentPidFor(cfg, chatId);
@@ -362,7 +362,7 @@ describe('other ways a host goes away', () => {
   it('keeps a turn through a host killed outright, with nothing saved on the way out', async () => {
     const { folder, cfg, prompts, attached } = setupLive();
     const first = host(fakeClaudeBackend(prompts, attached), cfg);
-    const chatId = await first.spawnChat({ folder, prompt: 'long job' });
+    const chatId = await first.spawner.spawn({ folder, prompt: 'long job' });
     await until(() => agentPidFor(cfg, chatId) !== undefined, 'claude to start');
     const pid = agentPidFor(cfg, chatId);
 
@@ -404,10 +404,10 @@ describe('other ways a host goes away', () => {
         generateChatId: () => `chat-${++n}`,
       });
     const first = make();
-    const idle = await first.spawnChat({ folder });
-    const snoozed = await first.spawnChat({ folder });
-    const interrupted = await first.spawnChat({ folder });
-    const live = await first.spawnChat({ folder, prompt: 'long job' });
+    const idle = await first.spawner.spawn({ folder });
+    const snoozed = await first.spawner.spawn({ folder });
+    const interrupted = await first.spawner.spawn({ folder });
+    const live = await first.spawner.spawn({ folder, prompt: 'long job' });
     metaStore.update(snoozed, (m) => ({ ...m, snoozedUntil: Date.now() + 3_600_000 }));
     metaStore.update(interrupted, (m) => ({ ...m, interrupted: true }));
     await until(() => agentPidFor(cfg, live) !== undefined, 'claude to start');
@@ -443,7 +443,7 @@ describe('start-up retires a turn directory no owed turn claims', () => {
       runner: { command: 'unused', args: [] },
     };
     const first = host({ async *run() {} }, cfg);
-    const chatId = await first.spawnChat({ folder });
+    const chatId = await first.spawner.spawn({ folder });
     const dir = join(cfg.turnsDir, chatId);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'turn.json'), JSON.stringify({ chatId, localId: 'old' }));

@@ -300,7 +300,7 @@ export class WatchScheduler {
   /**
    * Spawn `command` as a detached process group and persist its record
    * BEFORE returning — mirrors wake.ts's "persisted before armed". `cwd` is
-   * resolved by the caller (Daemon.startWatch defaults it to the chat's own
+   * resolved by the caller (ChatWatches.start defaults it to the chat's own
    * folder); this class has no opinion about it.
    */
   start(opts: {

@@ -56,7 +56,7 @@ function setup(
 describe('Host setName (spec/04 § Name — rename)', () => {
   it('persists the name to meta.json and emits chat.state carrying it', async () => {
     const { daemon, folder, events, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
 
     await daemon.lifecycle.setName(chatId, 'Bed Planner Rework');
@@ -69,7 +69,7 @@ describe('Host setName (spec/04 § Name — rename)', () => {
 
   it('clears the name when set to null (surface falls back to the folder basename)', async () => {
     const { daemon, folder, events, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setName(chatId, 'Temporary Label');
     events.length = 0;
 
@@ -82,7 +82,7 @@ describe('Host setName (spec/04 § Name — rename)', () => {
 
   it('trims surrounding whitespace, and treats an all-whitespace name as a clear', async () => {
     const { daemon, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     await daemon.lifecycle.setName(chatId, '  Spaced Out  ');
     expect(metaStore.read(chatId)?.name).toBe('Spaced Out');
@@ -93,7 +93,7 @@ describe('Host setName (spec/04 § Name — rename)', () => {
 
   it('survives a fresh state hydrate from disk (persisted, not in-memory only)', async () => {
     const { daemon, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setName(chatId, 'Persisted Name');
 
     const events: WireEvent[] = [];
@@ -121,7 +121,7 @@ describe('Host setName (spec/04 § Name — rename)', () => {
 
   it('refuses to rename a special thread (its name is fixed)', async () => {
     const { daemon, folder } = setup();
-    await daemon.spawnChat({ folder, chatId: SPECIAL_THREAD_IDS.manager });
+    await daemon.spawner.spawn({ folder, chatId: SPECIAL_THREAD_IDS.manager });
     await expect(
       daemon.lifecycle.setName(SPECIAL_THREAD_IDS.manager, 'Not Manager'),
     ).rejects.toThrow(/special thread/);
@@ -135,11 +135,11 @@ describe('Host setName (spec/04 § Name — rename)', () => {
         return 'AI Chosen Title';
       },
     });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     await daemon.lifecycle.setName(chatId, 'My Own Name');
     sdk.enqueue([{ type: 'assistant', content: 'hi', sessionId: 's1' }]);
-    await daemon.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 30));
 
     expect(generated).toBe(0);

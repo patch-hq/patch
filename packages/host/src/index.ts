@@ -62,7 +62,8 @@ import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import pino from 'pino';
 import { installCrashGuard } from './crashGuard.js';
-import { Daemon, FolderNotFoundError } from './chatRunner.js';
+import { Daemon } from './chatRunner.js';
+import { FolderNotFoundError } from './chat/errors.js';
 import { type OAuthCheckResult } from './hostOptions.js';
 import { chatInputToSendOptions } from './sendOptions.js';
 import { NoModelCatalogueError, ChatNotFoundError } from './chat/errors.js';
@@ -1700,7 +1701,7 @@ async function startHost(
       updateWaitingForCalls,
       updateStuck: updateStuck.current(latestVersion),
       permissionModeDefault: daemon.permissionMode.default(),
-      permissionOverrides: daemon.permissionOverrideCount(),
+      permissionOverrides: daemon.settings.permissionOverrideCount(),
       ...(defaultModel !== undefined ? { defaultModel } : {}),
       runsManager,
       // This host can take its queued messages from the server (spec/04).
@@ -2625,7 +2626,7 @@ async function startHost(
   const applySpecialThreadModel = (): void => {
     if (specialThreadModel === undefined || !runsManager) return;
     const model = specialThreadModel;
-    daemon.applySpecialThreadModel(model).then(
+    daemon.settings.applySpecialThreadModel(model).then(
       () => logger.info({ model }, 'special thread model applied'),
       (err: unknown) =>
         logger.warn({ model, err: (err as Error).message }, 'special thread model refused'),
@@ -2797,7 +2798,7 @@ async function startHost(
     ) {
       watchCheckInPrompt = shared.watchCheckInPrompt;
       watchCheckInMinutes = shared.watchCheckInMinutes;
-      daemon.setWatchCheckIn({
+      daemon.watches.configureCheckIn({
         intervalMs: watchCheckInMinutes * 60_000,
         prompt: watchCheckInPrompt,
       });
@@ -2818,7 +2819,7 @@ async function startHost(
         );
         return;
       }
-      void daemon
+      void daemon.cleanup
         .cleanupOldData(cutoffMs(Date.now(), shared.cleanupPeriodDays))
         .then((r) =>
           logger.info(
@@ -3576,8 +3577,8 @@ async function startHost(
           event,
           {
             hasChat: (chatId) => daemon.chatState.get(chatId) !== undefined,
-            listWatch: (chatId) => daemon.listWatch(chatId),
-            stopWatch: (chatId, taskId) => daemon.stopWatch(chatId, taskId),
+            listWatch: (chatId) => daemon.watches.list(chatId),
+            stopWatch: (chatId, taskId) => daemon.watches.stop(chatId, taskId),
             setWatchCheckIn: (chatId, taskId, sec) => daemon.watch.setCheckIn(chatId, taskId, sec),
             watchOutput: (chatId, taskId, tail) => daemon.watch.output(chatId, taskId, tail),
           },
@@ -3591,8 +3592,8 @@ async function startHost(
           event,
           {
             hasChat: (chatId) => daemon.chatState.get(chatId) !== undefined,
-            listWatch: (chatId) => daemon.listWatch(chatId),
-            stopWatch: (chatId, taskId) => daemon.stopWatch(chatId, taskId),
+            listWatch: (chatId) => daemon.watches.list(chatId),
+            stopWatch: (chatId, taskId) => daemon.watches.stop(chatId, taskId),
             setWatchCheckIn: (chatId, taskId, sec) => daemon.watch.setCheckIn(chatId, taskId, sec),
             watchOutput: (chatId, taskId, tail) => daemon.watch.output(chatId, taskId, tail),
           },
@@ -3606,8 +3607,8 @@ async function startHost(
           event,
           {
             hasChat: (chatId) => daemon.chatState.get(chatId) !== undefined,
-            listWatch: (chatId) => daemon.listWatch(chatId),
-            stopWatch: (chatId, taskId) => daemon.stopWatch(chatId, taskId),
+            listWatch: (chatId) => daemon.watches.list(chatId),
+            stopWatch: (chatId, taskId) => daemon.watches.stop(chatId, taskId),
             setWatchCheckIn: (chatId, taskId, sec) => daemon.watch.setCheckIn(chatId, taskId, sec),
             watchOutput: (chatId, taskId, tail) => daemon.watch.output(chatId, taskId, tail),
           },
@@ -3637,8 +3638,8 @@ async function startHost(
           event,
           {
             hasChat: (chatId) => daemon.chatState.get(chatId) !== undefined,
-            listWatch: (chatId) => daemon.listWatch(chatId),
-            stopWatch: (chatId, taskId) => daemon.stopWatch(chatId, taskId),
+            listWatch: (chatId) => daemon.watches.list(chatId),
+            stopWatch: (chatId, taskId) => daemon.watches.stop(chatId, taskId),
             setWatchCheckIn: (chatId, taskId, sec) => daemon.watch.setCheckIn(chatId, taskId, sec),
             watchOutput: (chatId, taskId, tail) => daemon.watch.output(chatId, taskId, tail),
           },
@@ -4416,8 +4417,8 @@ async function startHost(
           }
           return;
         }
-        void daemon
-          .spawnChat({
+        void daemon.spawner
+          .spawn({
             folder: event.folder,
             ...(event.model !== undefined ? { model: event.model } : {}),
             ...(event.prompt !== '' ? { prompt: event.prompt } : {}),
@@ -4692,7 +4693,7 @@ async function startHost(
         // Unlike `chat.settings` there is no "clear" reading: a chat is always
         // on some model, so the field is required and always means "switch".
         const { chatId, model, retry } = event;
-        void daemon.setChatModel(chatId, model, retry ? { retry } : undefined).then(
+        void daemon.settings.setModel(chatId, model, retry ? { retry } : undefined).then(
           () => {
             // The acknowledgement is the `chat.state` setChatModel emits, which
             // carries the new model — that is also what makes every OTHER
@@ -4758,7 +4759,7 @@ async function startHost(
             return;
           }
         }
-        daemon.setChatPreferredAccount(chatId, preferredAccountId);
+        daemon.settings.setPreferredAccount(chatId, preferredAccountId);
         logger.info({ chatId, preferredAccountId }, 'chat preferred account set');
         return;
       }
@@ -4766,7 +4767,7 @@ async function startHost(
         // spec/04 § Effort — run this chat at another thinking-effort level
         // from its NEXT turn, or clear the override with `effort: null`.
         const { chatId, effort } = event;
-        void daemon.setChatEffort(chatId, effort).then(
+        void daemon.settings.setEffort(chatId, effort).then(
           () => {
             // The acknowledgement is the `chat.state` setChatEffort emits,
             // which carries the new effort — that is also what makes every
@@ -4896,7 +4897,9 @@ async function startHost(
       get stateEvent() {
         return daemon.stateEvent;
       },
-      sendInput: (req) => daemon.sendInput(req),
+      get pump() {
+        return daemon.pump;
+      },
       get permissions() {
         return daemon.permissions;
       },
@@ -6108,7 +6111,7 @@ async function startHost(
         .filter((id) => !daemon.delegates.isDelegate(id)),
     recordOf: (chatId) => {
       try {
-        return daemon.recordForImport(chatId);
+        return daemon.chatEvents.recordForImport(chatId);
       } catch (err) {
         if (err instanceof ChatNotFoundError) return null;
         throw err;
@@ -6126,7 +6129,7 @@ async function startHost(
     // Read from disk without loading the subagent (spec/02 § Chat loading).
     recordOf: (chatId) => {
       try {
-        return daemon.delegateRecordForImport(chatId);
+        return daemon.chatEvents.delegateRecordForImport(chatId);
       } catch (err) {
         if (err instanceof ChatNotFoundError) return null;
         throw err;
@@ -6137,7 +6140,10 @@ async function startHost(
     pauseMs: 250,
     send: (event) => link.send(event),
   });
-  daemon.setWatchCheckIn({ intervalMs: watchCheckInMinutes * 60_000, prompt: watchCheckInPrompt });
+  daemon.watches.configureCheckIn({
+    intervalMs: watchCheckInMinutes * 60_000,
+    prompt: watchCheckInPrompt,
+  });
   // Meeting mode (meeting.ts). Local Whisper unless the account's meeting engine
   // setting (Settings → Dictation) picks a paid one: a meeting is hours of audio, so a
   // paid STT backend is never picked just because a key exists.
@@ -6290,7 +6296,7 @@ async function startHost(
     startChat: async (parentChatId, message) => {
       const parent = daemon.chatState.get(parentChatId);
       if (!parent) throw new Error(`meeting chat ${parentChatId} is not on this host`);
-      return daemon.spawnChat({
+      return daemon.spawner.spawn({
         folder: parent.folder,
         prompt: message,
         ...(parent.model !== undefined ? { model: parent.model } : {}),
@@ -6442,7 +6448,7 @@ async function startHost(
     // messages, so they join the host's own queue like any other message.
     onLate: (chatId, items) => {
       for (const item of items) {
-        daemon.sendInput(chatInputToSendOptions(item)).catch((err) => {
+        daemon.pump.sendInput(chatInputToSendOptions(item)).catch((err) => {
           logger.error(
             { chatId, localId: item.localId, err },
             'late queue pull: could not deliver',
@@ -7464,7 +7470,7 @@ async function startHost(
       // it THROWS, the turn never ran — fail the waiter loudly instead of
       // leaving the session waiting on a promise nothing will ever resolve.
       try {
-        await daemon.sendInput({ chatId, message, localId, voicePrefix, fromUser: true });
+        await daemon.pump.sendInput({ chatId, message, localId, voicePrefix, fromUser: true });
       } catch (err) {
         voiceReplies.abandon(chatId, err as Error);
         throw err;
@@ -8810,7 +8816,7 @@ export function handleChatMoveRequest(
     // linked chats left here (spec/04 § Moving to another host).
     if (event.op === 'retire' && event.force === true) {
       // Stopping running work takes a moment: answer when done.
-      void daemon
+      void daemon.lifecycle
         .retireTakenOverChat(event.chatId)
         .then(() => sender({ ...base, ok: true }))
         .catch(refuse);
@@ -8983,7 +8989,7 @@ export async function handleServerEvent(
             return;
           }
         }
-        const spawnedChatId = await daemon.spawnChat({
+        const spawnedChatId = await daemon.spawner.spawn({
           folder: event.folder,
           ...(event.prompt !== undefined ? { prompt: event.prompt } : {}),
           ...(event.name !== undefined ? { name: event.name } : {}),
@@ -9011,7 +9017,7 @@ export async function handleServerEvent(
         // armed once at creation on the same scheduler `/loop` reaches.
         if (event.loop !== undefined) {
           try {
-            daemon.scheduleWake(spawnedChatId, {
+            daemon.wakes.schedule(spawnedChatId, {
               message: event.loop.message,
               every: event.loop.every,
             });
@@ -9044,7 +9050,7 @@ export async function handleServerEvent(
         // branch's turn; the plain (no branchId) form is "stop THE CHAT",
         // which ends every branch's turn. Only where the provider declares
         // interrupt (spec/02 § Provider adapters).
-        if (daemon.refuseUnlessCapable(event.chatId, 'interrupt')) return;
+        if (daemon.refusals.refuseUnlessCapable(event.chatId, 'interrupt')) return;
         if (event.branchId !== undefined)
           daemon.sideTurns.stop(event.chatId, event.branchId, 'user');
         else await daemon.sideTurns.stopAll(event.chatId, 'user');
@@ -9058,7 +9064,7 @@ export async function handleServerEvent(
         return;
       }
       case 'chat.tool_cancel_request': {
-        await daemon.cancelToolCall(event.chatId, event.callId);
+        await daemon.toolRuns.cancelBash(event.chatId, event.callId);
         return;
       }
       case 'chat.held_input_expired': {
@@ -9327,9 +9333,9 @@ export async function handleServerEvent(
         // do; `loop: null` cancels (one pending wake per chat, same as the
         // agent path).
         if (event.loop === null) {
-          daemon.cancelWake(event.chatId);
+          daemon.wakes.cancel(event.chatId);
         } else {
-          daemon.scheduleWake(event.chatId, {
+          daemon.wakes.schedule(event.chatId, {
             message: event.loop.message,
             ...(event.loop.every !== undefined ? { every: event.loop.every } : {}),
             ...(event.loop.at !== undefined ? { at: event.loop.at } : {}),

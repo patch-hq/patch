@@ -23,7 +23,7 @@ const UNTIL_DONE_LIMIT_MS = 24 * 60 * 60_000;
 const LIMIT_RECHECK_MS = 60 * 60_000;
 
 export type SnoozeHost = ChatPart<
-  'chatLog' | 'pending' | 'owed' | 'aggregateActivity' | 'goals',
+  'chatLog' | 'pending' | 'owed' | 'stateEvent' | 'goals',
   'snoozeStrandedGraceMs' | 'snoozeUntilDoneLimitMs' | 'draftGoal'
 >;
 
@@ -120,7 +120,7 @@ export class ChatSnooze {
       backCleared: false,
     };
     state.snoozeRecords = [...state.snoozeRecords, record].slice(-MAX_SNOOZE_RECORDS);
-    const activity = this.host.aggregateActivity(chatId);
+    const activity = this.host.stateEvent.aggregateActivity(chatId);
     this.lastActivity.set(chatId, activity);
     if (activity === 'awaiting-permission' || isAskingQuestion(state)) {
       this.waitingAtStart.add(chatId);
@@ -192,7 +192,7 @@ export class ChatSnooze {
     }
     const now = this.host.now();
     const prev = this.lastActivity.get(chatId);
-    const activity = this.host.aggregateActivity(chatId);
+    const activity = this.host.stateEvent.aggregateActivity(chatId);
     this.lastActivity.set(chatId, activity);
     const next: SnoozeRecord = { ...open };
     if (prev === 'running' && activity === 'idle') next.finishedAt = now;
@@ -221,7 +221,7 @@ export class ChatSnooze {
   wakeIfComplete(chatId: string): void {
     const state = this.host.chatState.get(chatId);
     if (!state || state.snoozedUntil !== SNOOZE_UNTIL_COMPLETE) return;
-    const activity = this.host.aggregateActivity(chatId);
+    const activity = this.host.stateEvent.aggregateActivity(chatId);
     const waiting = activity === 'awaiting-permission' || isAskingQuestion(state);
     // Only a stop that begins after the snooze counts.
     if (!waiting) this.waitingAtStart.delete(chatId);
@@ -351,7 +351,7 @@ export class ChatSnooze {
       endedAt,
       backCleared: cleared,
       outcome: deriveSnoozeOutcome({
-        activity: this.host.aggregateActivity(chatId),
+        activity: this.host.stateEvent.aggregateActivity(chatId),
         askingQuestion: isAskingQuestion(state),
         finishedAt: open.finishedAt,
         erroredAt: open.erroredAt,
@@ -467,7 +467,7 @@ export class ChatSnooze {
   resumeAfterAnswer(chatId: string): void {
     const state = this.host.chatState.get(chatId);
     if (!state || isAskingQuestion(state)) return;
-    if (this.host.aggregateActivity(chatId) === 'awaiting-permission') return;
+    if (this.host.stateEvent.aggregateActivity(chatId) === 'awaiting-permission') return;
     const restore = this.restoreTarget(chatId);
     if (restore === null) return;
     void this.resume(chatId, restore).catch((err: unknown) =>

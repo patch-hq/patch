@@ -101,7 +101,7 @@ async function startHost(): Promise<HostStack> {
     daemon,
     upstream,
     capturedPrompts,
-    spawnChat: (folder: string) => daemon.spawnChat({ folder }),
+    spawnChat: (folder: string) => daemon.spawner.spawn({ folder }),
     close: async () => {
       await app.close();
     },
@@ -241,7 +241,7 @@ describe('TC3 [test-runner] special-thread first turn after a host RESTART (real
     try {
       // First user turn arrives on a thread that has never run. It must NOT be
       // refused with claude_session_missing.
-      await daemon.sendInput({
+      await daemon.pump.sendInput({
         chatId: 'thread_manager',
         message: 'hello from the manager',
         localId: 'first-turn-1',

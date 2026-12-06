@@ -91,8 +91,8 @@ async function parkThenRestart(
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-restored-park-f-')));
   const p: Provider = { limited: true, ran: [] };
   const first = host(home, p, { resetsAt: () => resetsAt, behaviour });
-  const chatId = await first.daemon.spawnChat({ folder });
-  await first.daemon.sendInput({ chatId, message: 'the owed turn', localId: 'l1' });
+  const chatId = await first.daemon.spawner.spawn({ folder });
+  await first.daemon.pump.sendInput({ chatId, message: 'the owed turn', localId: 'l1' });
   expect(first.owed(chatId)).toMatchObject({
     accountId: 'work',
     scope: 'session',

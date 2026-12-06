@@ -38,7 +38,7 @@ async function say(
   spoken: boolean,
 ): Promise<string> {
   sdk.enqueue([{ type: 'assistant', content: 'ok', sessionId: 's' }]);
-  await daemon.sendInput({
+  await daemon.pump.sendInput({
     chatId,
     message,
     localId: `L-${message}`,
@@ -58,7 +58,7 @@ describe('the direct call note', () => {
   it('goes on a spoken turn while a direct call is open on the chat, and not otherwise', async () => {
     const onCall = new Set<string>();
     const { daemon, sdk, folder } = setup(onCall);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     expect(await say(daemon, sdk, chatId, 'spoken, no call', true)).not.toContain(NOTE);
 

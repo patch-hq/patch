@@ -99,7 +99,7 @@ describe('background task completion notices', () => {
       },
       { type: 'assistant', content: 'the build is green', sessionId: 'sess-A' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'build it in the background' });
+    await daemon.spawner.spawn({ folder, prompt: 'build it in the background' });
     await new Promise((r) => setTimeout(r, 20));
 
     const system = events.filter(

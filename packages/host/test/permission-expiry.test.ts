@@ -70,7 +70,7 @@ describe('an unanswered tool approval expires', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      const chatId = await daemon.spawnChat({ folder, prompt: '[[bash-permission]]' });
+      const chatId = await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
       await vi.advanceTimersByTimeAsync(50);
       permissionRequest(events);
       expect(daemon.chatState.get(chatId)?.activity).toBe('awaiting-permission');
@@ -103,7 +103,7 @@ describe('an unanswered tool approval expires', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      const chatId = await daemon.spawnChat({ folder, prompt: '[[bash-permission]]' });
+      const chatId = await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
       await vi.advanceTimersByTimeAsync(50);
       const req = permissionRequest(events);
 

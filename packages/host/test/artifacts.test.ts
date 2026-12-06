@@ -49,7 +49,7 @@ async function setup(opts: { publishFails?: boolean } = {}) {
     logger: silent,
     now: () => 1_700_000_000_000,
   });
-  const chatId = await daemon.spawnChat({ folder, prompt: 'hi' });
+  const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
   await new Promise((r) => setTimeout(r, 20));
   const published: PublishCall[] = [];
   const app = await buildControl({
@@ -237,7 +237,7 @@ describe('POST /internal/artifact (patch_artifact)', () => {
       emit: () => undefined,
       logger: silent,
     });
-    const chatId = await daemon.spawnChat({ folder, prompt: 'hi' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
     await new Promise((r) => setTimeout(r, 20));
     const app = await buildControl({ localKey: LOCAL_KEY, daemon });
     try {

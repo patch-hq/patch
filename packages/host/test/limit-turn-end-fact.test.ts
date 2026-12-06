@@ -58,8 +58,8 @@ function setup(resetsAt: number | undefined) {
 describe('a turn that meets a limit is held owed, and the host’s facts say so', () => {
   it('carries the account, pool, reset and the provider words, and the host holds the turn', async () => {
     const { daemon, events, folder } = setup(RESET);
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(lastFacts(events, chatId)?.owed).toMatchObject({
       accountId: 'a1',
       scope: 'session',
@@ -72,8 +72,8 @@ describe('a turn that meets a limit is held owed, and the host’s facts say so'
 
   it('states no reset where none was stated', async () => {
     const { daemon, events, folder } = setup(undefined);
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     const limit = lastFacts(events, chatId)?.owed;
     expect(limit).toMatchObject({ accountId: 'a1', message: LIMIT });
     expect(limit?.resetsAt).toBeUndefined();

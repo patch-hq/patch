@@ -12,9 +12,7 @@ export type AdmissionHost = ChatPart<
   | 'parks'
   | 'turnControl'
   | 'startup'
-  | 'pumping'
-  | 'runningTurn'
-  | 'sendInput',
+  | 'pump',
   'hostId' | 'emit'
 >;
 
@@ -54,7 +52,7 @@ export class Admission {
         )
       : 0;
     const busy =
-      host.pumping.has(chatId) ||
+      host.pump.pumping.has(chatId) ||
       host.owed.parkedOnCredit(chatId) ||
       host.startup.awaitingRecovery.has(chatId);
     if (!busy || this.seen(chatId).has(req.localId)) return false;
@@ -75,7 +73,7 @@ export class Admission {
     const { chatId, localId } = req;
     const seen = this.seen(chatId);
     if (req.own === true) {
-      if (host.runningTurn.get(chatId)?.localId === localId) {
+      if (host.pump.runningTurn.get(chatId)?.localId === localId) {
         host.logger.info({ chatId, localId }, 'owed turn already running: not run a second time');
         return false;
       }
@@ -93,7 +91,7 @@ export class Admission {
     }
     state.disabledTools = req.disabledTools;
     // The facts go before the ack so the server never reads the chat idle between the ack and the turn.
-    if (!host.pumping.has(chatId)) host.owed.accept(chatId);
+    if (!host.pump.pumping.has(chatId)) host.owed.accept(chatId);
     host.hostFacts.emit(chatId);
     this.ack(chatId, localId);
     // The status summary and closing text describe the turn that just settled; a new message makes
@@ -113,7 +111,7 @@ export class Admission {
 
   /** `sendInput`, resolving once the message is accepted rather than when its turn ends; rejects if refused first. */
   async submitInput(req: SendInputOptions): Promise<void> {
-    await this.untilAccepted(req.chatId, req.localId, () => this.host.sendInput(req));
+    await this.untilAccepted(req.chatId, req.localId, () => this.host.pump.sendInput(req));
   }
 
   /** Run `start` and resolve once `localId` is accepted, or the call ends first (a refusal). */

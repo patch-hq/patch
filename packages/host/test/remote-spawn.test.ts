@@ -13,7 +13,7 @@ import {
   REMOTE_SPAWN_TIMEOUT_MS,
 } from '../src/remote-spawn.js';
 import { RemoteSpawnError } from '../src/control.js';
-import { FolderNotFoundError } from '../src/chatRunner.js';
+import { FolderNotFoundError } from '../src/chat/errors.js';
 import { NoModelCatalogueError } from '../src/chat/errors.js';
 
 function harness(timeoutMs?: number) {

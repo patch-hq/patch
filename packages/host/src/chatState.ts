@@ -13,11 +13,13 @@ import type {
   ChatErrorCode,
   ChatStatus,
   EffortLevel,
+  HarnessId,
   ReminderEvery,
   StatusKind,
   TodoItem,
   TurnOrigin,
 } from '@patch/wire';
+import { harnessOfModel } from './harnesses.js';
 import type { ChatMeta } from './meta.js';
 import { ChatNotFoundError } from './chat/errors.js';
 import type { TodoRef } from './todos.js';
@@ -529,6 +531,11 @@ export class ChatStateMap {
     const state = this.get(chatId);
     if (!state) throw new ChatNotFoundError(chatId);
     return state;
+  }
+
+  /** The provider the chat's model belongs to. */
+  harnessOf(chatId: string): HarnessId {
+    return harnessOfModel(this.get(chatId)?.model);
   }
 
   /** Only what is in memory: the chats this host is holding. */

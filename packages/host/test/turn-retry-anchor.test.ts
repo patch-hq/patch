@@ -81,7 +81,7 @@ describe('the SDK-error ladder anchors every rung on the ORIGINAL turn', () => {
   it('delivers every rung to the provider, but records the message once (decision 22)', async () => {
     const { backend, calls } = alwaysThrows('ECONNRESET');
     const { daemon, folder, events } = makeHost(backend, 'anchor');
-    const chatId = await daemon.spawnChat({ folder, prompt: 'check rons messages' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'check rons messages' });
     await vi.advanceTimersByTimeAsync(100);
     // Walk the whole ladder (10s + 30s + 90s) and past the end of it.
     await vi.advanceTimersByTimeAsync(400_000);
@@ -114,7 +114,7 @@ describe('a restart resume names the bubble the dead host drew', () => {
       },
     };
     const { daemon, folder, events, metaStore } = makeHost(backend, 'resume');
-    const chatId = await daemon.spawnChat({ folder, prompt: 'owed work' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'owed work' });
     await new Promise((r) => setTimeout(r, 50));
 
     const original = userMessages(events, chatId)[0]!.seq;
@@ -131,7 +131,7 @@ describe('the record survives a reload', () => {
     const { backend } = alwaysThrows('ECONNRESET');
     const { daemon, folder, events, metaStore } = makeHost(backend, 'marks');
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const chatId = await daemon.spawnChat({ folder, prompt: 'check rons messages' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'check rons messages' });
     await vi.advanceTimersByTimeAsync(400_000);
     expect(userMessages(events, chatId).map((m) => m.content)).toEqual(['check rons messages']);
     expect(metaStore.read(chatId)).not.toHaveProperty('retryMarks');

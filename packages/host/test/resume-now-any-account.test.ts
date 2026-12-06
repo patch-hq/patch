@@ -59,8 +59,8 @@ describe('resume-now on a chat locked to a spent account', () => {
       discoverMcpServers: () => [],
     });
     daemon.parks.setLimitBehaviour('resume_at_reset');
-    const chatId = await daemon.spawnChat({ folder, preferredAccountId: 'default' });
-    await daemon.sendInput({ chatId, message: 'work', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder, preferredAccountId: 'default' });
+    await daemon.pump.sendInput({ chatId, message: 'work', localId: 'l1' });
     await flushUntil(() => asks.length >= 1);
     expect(asks[0]).toBeUndefined();
     await flushUntil(() => daemon.parks.resumeNow(chatId) || false);

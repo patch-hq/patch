@@ -74,8 +74,8 @@ describe('a failure that states its reset in wording patch does not list', () =>
       err: () => new TurnFailedError('Something unrecognised went wrong', { resetsAt: RESETS_AT }),
       autoResume: true,
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(lastOwed(events)?.resumeAt).toBe(RESETS_AT);
     expect(logs.join('\n')).not.toContain('scheduling retry');
     expect(runs.n).toBe(1);
@@ -88,8 +88,8 @@ describe('a failure that states its reset in wording patch does not list', () =>
       err: () => new Error(`Claude Code process exited. It resets at ${iso}.`),
       autoResume: true,
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(lastOwed(events)?.resumeAt ?? null).not.toBe(RESETS_AT);
     daemon.shutdown();
   });
@@ -98,8 +98,8 @@ describe('a failure that states its reset in wording patch does not list', () =>
     const { daemon, folder, logs, runs } = setup({
       err: () => new TurnFailedError('Something unrecognised went wrong', { resetsAt: RESETS_AT }),
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(logs.join('\n')).not.toContain('scheduling retry');
     expect(runs.n).toBe(1);
     daemon.shutdown();
@@ -109,8 +109,8 @@ describe('a failure that states its reset in wording patch does not list', () =>
 describe('a failure that falls through to the retry ladder', () => {
   it('logs the raw error and limit shape loudly', async () => {
     const { daemon, folder, logs } = setup({ err: () => new Error('socket hang up') });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     const line = logs.map((l) => JSON.parse(l)).find((l) => /retry ladder/.test(l.msg));
     expect(line).toBeDefined();
     expect(line.level).toBe(40);
@@ -126,8 +126,8 @@ describe('the block says how the host routes', () => {
       err: () => new TurnFailedError('limit', { status: 'rejected', resetsAt: RESETS_AT }),
       autoResume: true,
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(lastOwed(events)?.routing).toEqual({
       strategy: 'round-robin',
       accounts: 3,

@@ -1,3 +1,6 @@
+import { dirname, join } from 'node:path';
+import { ChatMoveError, setAsideMovedChat, type ChatMovePaths } from '../chatMove.js';
+import { patchHomeOf } from '../meta.js';
 import { randomUUID } from 'node:crypto';
 import { isReservedSpecialThread, type ReminderEvery } from '@patch/wire';
 import type { ChatState } from '../chatState.js';
@@ -21,10 +24,13 @@ export type LifecycleHost = ChatPart<
   | 'goals'
   | 'owed'
   | 'sideTurns'
-  | 'changeChat'
   | 'stopChat'
-  | 'sendInput'
-  | 'persistPendingTurn'
+  | 'chatLog'
+  | 'branches'
+  | 'startup'
+  | 'admission'
+  | 'turnControl'
+  | 'pump'
 >;
 
 export class ChatLifecycle {
@@ -32,10 +38,38 @@ export class ChatLifecycle {
   private readonly rehideOnExpiry = new Set<string>();
   private readonly questionPendingAtUserTurn = new Map<string, object>();
 
+  /** Chats being moved to another host, which take no new turns. */
+  readonly movingOut = new Set<string>();
+
   constructor(private readonly host: LifecycleHost) {}
 
+  /**
+   * `change` edits the state and returns the meta fields to persist, or null when
+   * nothing changed; surfaces get the stored state either way. `touch: false`: not
+   * activity, so `updatedAt` stays. `emit: false`: the caller emits once it is done.
+   */
+  changeChat(
+    chatId: string,
+    change: StateChange,
+    o: { touch?: boolean; emit?: boolean } = {},
+  ): boolean {
+    const state = this.host.chatState.require(chatId);
+    const now = this.host.now();
+    const patch = change(state, now);
+    if (patch !== null) {
+      if (o.touch !== false) state.lastUpdated = now;
+      this.host.metaStore.update(chatId, (m) => ({
+        ...m,
+        ...patch,
+        updatedAt: o.touch === false ? m.updatedAt : now,
+      }));
+    }
+    if (patch === null || o.emit !== false) this.host.emitState(chatId);
+    return patch !== null;
+  }
+
   async setPinned(chatId: string, pinned: boolean): Promise<void> {
-    this.host.changeChat(chatId, (state, now) => {
+    this.changeChat(chatId, (state, now) => {
       if (state.pinned === pinned) return null;
       state.pinned = pinned;
       state.pinnedAt = pinned ? now : null;
@@ -48,7 +82,7 @@ export class ChatLifecycle {
     this.host.chatState.require(chatId);
     assertOrdinaryThread(chatId, 'setName', 'renamed');
     const trimmed = name === null || name.trim() === '' ? null : name.trim();
-    this.host.changeChat(chatId, (state) => {
+    this.changeChat(chatId, (state) => {
       if (state.name === trimmed) return null;
       state.name = trimmed;
       return { name: trimmed };
@@ -61,7 +95,7 @@ export class ChatLifecycle {
     every: ReminderEvery | null = null,
   ): Promise<void> {
     const cadence = reminder === null ? null : every;
-    this.host.changeChat(chatId, (state, now) => {
+    this.changeChat(chatId, (state, now) => {
       if (state.reminder === reminder && sameEvery(state.reminderEvery, cadence)) return null;
       state.reminder = reminder;
       state.reminderEvery = cadence;
@@ -76,7 +110,7 @@ export class ChatLifecycle {
     this.host.chatState.require(chatId);
     if (!isReservedSpecialThread(chatId))
       throw new Error(`setDisabled: ${chatId} is not a special thread`);
-    this.host.changeChat(chatId, (state) => {
+    this.changeChat(chatId, (state) => {
       if (state.disabled === disabled) return null;
       state.disabled = disabled;
       return { disabled };
@@ -116,7 +150,7 @@ export class ChatLifecycle {
   }
 
   private moveTo(chatId: string, desired: ChatState['status'], archived: boolean): boolean {
-    return this.host.changeChat(
+    return this.changeChat(
       chatId,
       (state, now) => {
         if (state.status === desired) return null;
@@ -138,7 +172,7 @@ export class ChatLifecycle {
       );
     }
     this.rehideOnExpiry.delete(chatId);
-    this.host.changeChat(
+    this.changeChat(
       chatId,
       () => {
         if (state.hidden === hidden) return null;
@@ -163,7 +197,7 @@ export class ChatLifecycle {
     host.parks.clear(chatId);
     host.goals.stop(chatId);
     host.owed.unpark(chatId);
-    host.persistPendingTurn(chatId);
+    host.pump.persistPendingTurn(chatId);
     host.sideTurns.cancelAll(chatId);
   }
 
@@ -241,7 +275,7 @@ export class ChatLifecycle {
     this.clearDeclared(chatId, state, true);
     this.host.emitState(chatId);
     if (by === 'user') {
-      await this.host.sendInput({
+      await this.host.pump.sendInput({
         chatId,
         message: rejected
           ? `Rejected: ${task}`
@@ -331,5 +365,52 @@ export class ChatLifecycle {
         err,
       ),
     );
+  }
+
+  private movePaths(): ChatMovePaths {
+    const chatsRoot = dirname(dirname(this.host.metaStore.pathFor('_')));
+    const patchHome = patchHomeOf(this.host.metaStore);
+    return { chatsRoot, movedRoot: join(patchHome, 'moved') };
+  }
+
+  /**
+   * The chat lives on another host now: it stops being one of this host's.
+   * Its directory is set aside, not deleted.
+   */
+  private retireMovedChat(chatId: string): string {
+    if (!this.movingOut.has(chatId)) {
+      throw new ChatMoveError('not_found', `chat ${chatId} is not being moved from this host`);
+    }
+    this.host.chatLog.close(chatId);
+    const keptAt = setAsideMovedChat(chatId, this.movePaths(), this.host.now());
+    this.host.turnControl.forget(chatId);
+    this.host.chatState.delete(chatId);
+    this.host.branches.forget(chatId);
+    this.host.startup.hydratedFromDisk.delete(chatId);
+    this.host.admission.forget(chatId);
+    this.movingOut.delete(chatId);
+    this.host.logger.info({ chatId, keptAt }, 'chat moved to another host; retired here');
+    return keptAt;
+  }
+
+  /**
+   * Another host has taken this chat over from the server's copy, so this one
+   * was never asked to export it. Whatever is running for the chat here is
+   * stopped, it takes no new turns, and its directory is set aside as in any
+   * move. Works mid-turn: the takeover is the user's choice to leave.
+   */
+  async retireTakenOverChat(chatId: string): Promise<string> {
+    if (!this.host.chatState.get(chatId)) {
+      throw new ChatMoveError('not_found', `no chat ${chatId} on this host`);
+    }
+    if (isReservedSpecialThread(chatId)) {
+      throw new ChatMoveError(
+        'unsupported',
+        'a special thread stays on the host that runs the Manager',
+      );
+    }
+    this.movingOut.add(chatId);
+    await this.stopAllWork(chatId);
+    return this.retireMovedChat(chatId);
   }
 }

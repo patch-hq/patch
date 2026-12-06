@@ -13,8 +13,10 @@ import {
 import { heldMessageExpiredText } from '@patch/wire';
 import { ChatLog, HistoryWriteError } from '../chatLog.js';
 import type { NoteItem } from '../notes.js';
+import { recordEntries, restartResendAsOwnMessage } from '../recordEntries.js';
 import { eventIdentity, identityHash } from '../history.js';
 import type { ChatContext, ChatOpts } from './context.js';
+import { ChatNotFoundError } from './errors.js';
 
 export type ChatEventsHost = Pick<
   ChatContext,
@@ -28,7 +30,6 @@ export type ChatEventsHost = Pick<
   | 'permissions'
   | 'toolRuns'
   | 'agentHooks'
-  | 'trackRunningBash'
 > & { readonly opts: Pick<ChatOpts, 'emit'> };
 
 function isLoggedEvent(ev: WireEvent): ev is LoggedEvent {
@@ -80,10 +81,17 @@ function trackKey(chatId: string, track: string | undefined): string {
 }
 
 /** The notices the host raises itself, outside any turn; a module's port leaves them out. */
-type HostNotices = 'heldInputExpired' | 'hostOffline' | 'artifact' | 'reapRefused' | 'notes';
+type HostOnly =
+  | 'heldInputExpired'
+  | 'hostOffline'
+  | 'artifact'
+  | 'reapRefused'
+  | 'notes'
+  | 'recordForImport'
+  | 'delegateRecordForImport';
 
 /** What a module needs of the chat's events. */
-export type ChatEventsPort = { [K in Exclude<keyof ChatEvents, HostNotices>]: ChatEvents[K] };
+export type ChatEventsPort = { [K in Exclude<keyof ChatEvents, HostOnly>]: ChatEvents[K] };
 
 /** The one place a chat's events become history and wire traffic. */
 export class ChatEvents {
@@ -361,7 +369,7 @@ export class ChatEvents {
     if (subagent) return;
     if (event.type === 'chat.tool_call')
       this.host.agentHooks.noteToolCall(event.chatId, event.tool);
-    this.host.trackRunningBash(event);
+    this.host.toolRuns.trackBash(event);
   }
   /** A held message that expired, said in the chat it was for. */
   heldInputExpired(chatId: string, text: string, hostName: string): void {
@@ -440,5 +448,55 @@ export class ChatEvents {
       `The host could not stop the processes this chat's last turn started ` +
         `(${message}). They may still be running on this host.`,
     );
+  }
+
+  /**
+   * The chat's whole record as the server takes it, for the one-time record import (spec/01 § Chat
+   * record): every entry of its log, whole and with its provider id and branch, every turn boundary and
+   * every settled question.
+   */
+  recordForImport(chatId: string): WireEvent[] {
+    const { host } = this;
+    host.chatState.require(chatId);
+    return this.readRecord(chatId);
+  }
+
+  /**
+   * A `patch_agent` subagent's whole record for the one-time subagent import (`01-server.md` § Record
+   * import), read straight from its log on disk. A subagent the host is not holding is NOT loaded to do
+   * it (spec/02 § Chat loading), and its log is released again afterwards. Throws `ChatNotFoundError`
+   * for a chat that is not a subagent on this host.
+   */
+  delegateRecordForImport(chatId: string): WireEvent[] {
+    const { host } = this;
+    if (host.chatState.loaded(chatId)) return this.recordForImport(chatId);
+    if (!host.metaStore.read(chatId)?.subagent) throw new ChatNotFoundError(chatId);
+    const logWasOpen = host.chatLog.isOpen(chatId);
+    try {
+      return this.readRecord(chatId);
+    } finally {
+      if (!logWasOpen) host.chatLog.close(chatId);
+    }
+  }
+
+  private readRecord(chatId: string): WireEvent[] {
+    const { host } = this;
+    let unreadable = 0;
+    const entries = recordEntries(chatId, host.chatLog.read(chatId), {
+      rehydrate: (result) => host.chatLog.rehydrate(result),
+      onUnreadable: () => {
+        unreadable += 1;
+      },
+    });
+    if (unreadable > 0) {
+      host.logger.warn(
+        { chatId, unreadable },
+        'record import: tool results whose stored body is missing are sent as references',
+      );
+    }
+    // An old chat's restart re-sends read as their own messages in the record, as they do in a chat
+    // written since (`restartResendAsOwnMessage`).
+    const restartState = { afterMarker: false };
+    return entries.map((e) => restartResendAsOwnMessage(e, restartState));
   }
 }

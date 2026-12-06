@@ -46,7 +46,7 @@ function setup(opts: { now?: () => number } = {}) {
 describe('Host setReminder (patch/todo.md — Reminders)', () => {
   it('persists the reminder to meta.json and emits chat.state carrying it', async () => {
     const { daemon, folder, events, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
 
     await daemon.lifecycle.setReminder(chatId, 'Do not touch the prod database');
@@ -61,7 +61,7 @@ describe('Host setReminder (patch/todo.md — Reminders)', () => {
 
   it('clears the reminder when set to null', async () => {
     const { daemon, folder, events, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setReminder(chatId, 'do the thing');
     events.length = 0;
 
@@ -74,7 +74,7 @@ describe('Host setReminder (patch/todo.md — Reminders)', () => {
 
   it('survives a fresh state hydrate from disk (persisted, not in-memory only)', async () => {
     const { daemon, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setReminder(chatId, 'persisted reminder');
 
     const events: WireEvent[] = [];

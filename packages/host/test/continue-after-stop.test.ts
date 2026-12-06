@@ -48,12 +48,12 @@ describe('continue after a stopped, unanswered turn', () => {
       nextAccountAfterExhausted: () => undefined,
     });
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-cont-f-')));
-    const chatId = await daemon.spawnChat({ folder });
-    const first = daemon.sendInput({ chatId, message: 'dog, fox or poodle?', localId: 'A' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    const first = daemon.pump.sendInput({ chatId, message: 'dog, fox or poodle?', localId: 'A' });
     await settle();
     await daemon.stopChat(chatId, 'user');
     await first;
-    await daemon.sendInput({ chatId, message: 'Continue', localId: 'B' });
+    await daemon.pump.sendInput({ chatId, message: 'Continue', localId: 'B' });
     await settle(1000);
 
     expect(prompts).toHaveLength(2);

@@ -75,7 +75,7 @@ async function simpleFixtureDocx(): Promise<Buffer> {
 describe('Daemon.convertDocx', () => {
   it('converts a .docx to a sibling .md, leaving the original untouched', async () => {
     const { daemon, folder, events } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const docxBytes = await simpleFixtureDocx();
     writeFileSync(join(folder, 'report.docx'), docxBytes);
 
@@ -97,7 +97,7 @@ describe('Daemon.convertDocx', () => {
 
   it('records what .docx the .md came from, for the reuse check', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'report.docx'), await simpleFixtureDocx());
     await daemon.docs.convertDocx(chatId, 'report.docx');
 
@@ -111,7 +111,7 @@ describe('Daemon.convertDocx', () => {
 
   it('reuses the existing .md without reconverting when the .docx has not changed', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'report.docx'), await simpleFixtureDocx());
     await daemon.docs.convertDocx(chatId, 'report.docx');
 
@@ -131,7 +131,7 @@ describe('Daemon.convertDocx', () => {
 
   it('reconverts, keeping the previous content as a version, when the .docx changed since', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const docxPath = join(folder, 'report.docx');
     writeFileSync(docxPath, await simpleFixtureDocx());
     await daemon.docs.convertDocx(chatId, 'report.docx');
@@ -169,7 +169,7 @@ describe('Daemon.convertDocx', () => {
 
   it('refuses a non-.docx path', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'notes.md'), '# Notes\n');
     const result = await daemon.docs.convertDocx(chatId, 'notes.md');
     expect(result).toEqual({ ok: false, code: 'invalid', message: expect.any(String) });
@@ -185,7 +185,7 @@ describe('Daemon.convertDocx', () => {
 describe('Daemon.exportDoc', () => {
   it('exports to .docx, writing the file beside the .md and returning its bytes', async () => {
     const { daemon, folder, events } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'notes.md'), '# Notes\n\nSome **bold** text.\n');
 
     const result = await daemon.docs.exportDoc(chatId, 'notes.md', 'docx');
@@ -205,7 +205,7 @@ describe('Daemon.exportDoc', () => {
 
   it('exports to .md as the document’s own current bytes, with nothing new written', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'notes.md'), '# Notes\n');
 
     const result = await daemon.docs.exportDoc(chatId, 'notes.md', 'md');
@@ -217,7 +217,7 @@ describe('Daemon.exportDoc', () => {
 
   it('refuses a non-.md path', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'report.docx'), await simpleFixtureDocx());
     const result = await daemon.docs.exportDoc(chatId, 'report.docx', 'docx');
     expect(result).toEqual({ ok: false, code: 'invalid', message: expect.any(String) });
@@ -225,7 +225,7 @@ describe('Daemon.exportDoc', () => {
 
   it('refuses a missing file', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const result = await daemon.docs.exportDoc(chatId, 'missing.md', 'docx');
     expect(result).toEqual({ ok: false, code: 'not_found', message: expect.any(String) });
   });

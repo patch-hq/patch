@@ -34,7 +34,7 @@ async function setup(opts: { serverRefuses?: string } = {}) {
     logger: silent,
     now: () => 1_700_000_000_000,
   });
-  const chatId = await daemon.spawnChat({ folder, prompt: 'hi' });
+  const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
   await new Promise((r) => setTimeout(r, 20));
   const calls: PadRequestInput[] = [];
   const app = await buildControl({

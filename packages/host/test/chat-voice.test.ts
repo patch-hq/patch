@@ -194,7 +194,7 @@ describe('chat voice glue', () => {
 
   it('a fast voice exchange lands in the chat tagged with its surface, the reply streamed', async () => {
     const { daemon, events, folder, glue } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
     const tl = glue.makeTimeline(init(chatId));
     const user = tl.beginTurn(chatId, 'user');
@@ -221,7 +221,7 @@ describe('chat voice glue', () => {
 
   it('a reply carries the words not yet said beside what was said, and drops them once said', async () => {
     const { daemon, events, folder, glue } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
     const reply = glue.makeTimeline(init(chatId)).beginTurn(chatId, 'assistant');
     // Nothing said yet: the whole reply waits, greyed.
@@ -241,7 +241,7 @@ describe('chat voice glue', () => {
 
   it('answer permission: a plain yes or no answers the permission the chat waits on, and nothing else does', async () => {
     const { daemon, folder, glue } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     expect(glue.link.answerPermission(chatId, 'yes')).toBe(false);
     daemon.permissions.inject(chatId, 'Bash', 'run a command');
     expect(glue.link.answerPermission(chatId, 'what does it do')).toBe(false);
@@ -255,7 +255,7 @@ describe('chat voice glue', () => {
 
   it('a reply with no words is not written', async () => {
     const { daemon, events, folder, glue } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
     glue.makeTimeline(init(chatId)).beginTurn(chatId, 'assistant').finish();
     expect(messages(events)).toEqual([]);
@@ -263,14 +263,14 @@ describe('chat voice glue', () => {
 
   it('editing a relay setting changes the next push; each kind uses its own', async () => {
     const { daemon, folder, glue, open } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { session, pushed } = fakeSession(chatId);
     open.push(session);
     relay = { ...relay, unprompted: 'UNPROMPTED-ONE' };
-    await daemon.sendInput({ chatId, message: 'typed one', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'typed one', localId: randomUUID() });
     expect(pushed[0]!.text.startsWith('UNPROMPTED-ONE')).toBe(true);
     relay = { ...relay, unprompted: 'UNPROMPTED-TWO' };
-    await daemon.sendInput({ chatId, message: 'typed two', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'typed two', localId: randomUUID() });
     expect(pushed[1]!.text.startsWith('UNPROMPTED-TWO')).toBe(true);
     expect(glue).toBeDefined();
   });
@@ -292,7 +292,7 @@ describe('chat voice glue', () => {
 
   it('a reply that ends a typed turn is pushed into the call; progress and the call’s own words are not', async () => {
     const { daemon, folder, glue, open } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { session, pushed } = fakeSession(chatId);
     open.push(session);
 
@@ -301,7 +301,7 @@ describe('chat voice glue', () => {
       turn.set('my own words');
       turn.finish();
     }
-    await daemon.sendInput({ chatId, message: 'typed with progress', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'typed with progress', localId: randomUUID() });
 
     expect(pushed).toHaveLength(1);
     expect(pushed[0]!.text).toContain('agent says hi');
@@ -313,7 +313,7 @@ describe('chat voice glue', () => {
 
   it("pass to agent: a long answer is pushed whole, with no cap of Patch's", async () => {
     const { daemon, folder, glue, byId, open, holdTurns, releaseTurns } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { session, pushed } = fakeSession(chatId);
     byId.set('sess-1', session);
     open.push(session);
@@ -328,7 +328,7 @@ describe('chat voice glue', () => {
 
   it('pass to agent: written into the chat at once, and the answer pushed to the call that asked', async () => {
     const { daemon, events, folder, glue, byId, open, holdTurns, releaseTurns } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { session, pushed } = fakeSession(chatId);
     byId.set('sess-1', session);
     open.push(session);
@@ -357,8 +357,8 @@ describe('chat voice glue', () => {
 
   it('a hand-off made after the call moved here says which call it came from', async () => {
     const { daemon, events, folder, glue, byId } = setup();
-    const chatA = await daemon.spawnChat({ folder });
-    const chatB = await daemon.spawnChat({ folder });
+    const chatA = await daemon.spawner.spawn({ folder });
+    const chatB = await daemon.spawner.spawn({ folder });
     const { session } = fakeSession(chatB);
     byId.set('sess-1', session);
     glue.makeTimeline(init(chatA));
@@ -373,7 +373,7 @@ describe('chat voice glue', () => {
 
   it('check status: the hand-off and the chat agent as they stand, from the host', async () => {
     const { daemon, folder, glue, byId, holdTurns, releaseTurns } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { session, pushed } = fakeSession(chatId);
     byId.set('sess-1', session);
     expect(glue.link.checkStatus('sess-1', chatId)).toContain(
@@ -399,7 +399,7 @@ describe('chat voice glue', () => {
 
   it("check status gives the chat agent's last message whole", async () => {
     const { daemon, folder, glue, byId, open, holdTurns, releaseTurns } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { session, pushed } = fakeSession(chatId);
     byId.set('sess-1', session);
     open.push(session);
@@ -414,14 +414,16 @@ describe('chat voice glue', () => {
 
   it('a hand-off that cannot run is failed loudly: pushed to the call and recorded on its row', async () => {
     const { daemon, events, folder, glue, byId } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const { session, pushed } = fakeSession(chatId);
     byId.set('sess-1', session);
     expect(() =>
       glue.link.passToAgent({ sessionId: 'sess-1', chatId: 'no-such-chat', request: 'x', source }),
     ).toThrow();
     // A chat the agent will not take: its turn fails, and the call hears it.
-    const failing = vi.spyOn(daemon, 'sendInput').mockRejectedValueOnce(new Error('folder gone'));
+    const failing = vi
+      .spyOn(daemon.pump, 'sendInput')
+      .mockRejectedValueOnce(new Error('folder gone'));
     glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'Tidy up', source });
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
     expect(pushed[0]!.text).toContain('It failed: folder gone');
@@ -435,8 +437,8 @@ describe('chat voice glue', () => {
 
   it('an answer pushed after the call moved chat is labelled with its own chat', async () => {
     const { daemon, folder, glue, byId, holdTurns, releaseTurns } = setup();
-    const chatA = await daemon.spawnChat({ folder });
-    const chatB = await daemon.spawnChat({ folder });
+    const chatA = await daemon.spawner.spawn({ folder });
+    const chatB = await daemon.spawner.spawn({ folder });
     const { session, pushed } = fakeSession(chatA);
     byId.set('sess-1', session);
     holdTurns();
@@ -474,8 +476,8 @@ describe('chat voice glue', () => {
 
   it('switch chat: moves the call to a chat on this host, with that chat as it stands', async () => {
     const { daemon, folder, glue, listing, retargeted } = setup();
-    const chatA = await daemon.spawnChat({ folder });
-    const chatB = await daemon.spawnChat({ folder });
+    const chatA = await daemon.spawner.spawn({ folder });
+    const chatB = await daemon.spawner.spawn({ folder });
     listing.push(
       { chatId: chatA, name: 'Shopping', folder, status: 'active' },
       { chatId: chatB, name: 'Garden', folder, status: 'active' },
@@ -496,7 +498,7 @@ describe('chat voice glue', () => {
 
   it('send to chat: an ordinary call sends to a chat on another host and its reply comes back once', async () => {
     const { daemon, folder, glue, listing, deliver, awaitReply, replies } = setup();
-    const chatA = await daemon.spawnChat({ folder });
+    const chatA = await daemon.spawner.spawn({ folder });
     listing.push(
       { chatId: chatA, name: 'Shopping', folder, status: 'active' },
       { chatId: 'c-away', name: 'Laptop work', folder: '/x', status: 'active' },
@@ -529,7 +531,7 @@ describe('chat voice glue', () => {
 
   it('send to chat: a chat on an offline host holds the message and no reply is awaited', async () => {
     const { daemon, folder, glue, listing, deliver, awaitReply } = setup();
-    const chatA = await daemon.spawnChat({ folder });
+    const chatA = await daemon.spawner.spawn({ folder });
     listing.push(
       { chatId: chatA, name: 'Shopping', folder, status: 'active' },
       { chatId: 'c-away', name: 'Laptop work', folder: '/x', status: 'active' },
@@ -546,8 +548,8 @@ describe('chat voice glue', () => {
 
   it('send to chat: a busy chat takes the message, queued behind its turn, and runs them in order', async () => {
     const { daemon, events, folder, glue, listing, deliver, holdTurns, releaseTurns } = setup();
-    const caller = await daemon.spawnChat({ folder });
-    const target = await daemon.spawnChat({ folder });
+    const caller = await daemon.spawner.spawn({ folder });
+    const target = await daemon.spawner.spawn({ folder });
     listing.push({
       chatId: target,
       name: 'Delivery Monitor Setup',
@@ -600,7 +602,7 @@ describe('chat voice glue', () => {
 
   it('send to chat: an archived chat is sent to, and the call chat records only the reply', async () => {
     const { daemon, events, folder, glue, listing, deliver, replies } = setup();
-    const chatA = await daemon.spawnChat({ folder });
+    const chatA = await daemon.spawner.spawn({ folder });
     listing.push({ chatId: 'c-old', name: 'Old thing', folder: '/x', status: 'archived' });
     const sent = await glue.link.sendToChat({
       chatId: chatA,
@@ -620,7 +622,7 @@ describe('chat voice glue', () => {
 
   it('send to chat: no chat, several chats, this chat and an empty message send nothing', async () => {
     const { daemon, folder, glue, listing, deliver } = setup();
-    const chatA = await daemon.spawnChat({ folder });
+    const chatA = await daemon.spawner.spawn({ folder });
     listing.push(
       { chatId: chatA, name: 'Shopping', folder, status: 'active' },
       { chatId: 'b1', name: 'Bus one', folder: '/x', status: 'active' },
@@ -641,7 +643,7 @@ describe('chat voice glue', () => {
 
   it('send to chat: a message that was not delivered fails loudly and leaves the chat free', async () => {
     const { daemon, folder, glue, listing, deliver } = setup();
-    const chatA = await daemon.spawnChat({ folder });
+    const chatA = await daemon.spawner.spawn({ folder });
     listing.push({ chatId: 'c-away', name: 'Laptop work', folder: '/x', status: 'active' });
     deliver.mockRejectedValueOnce(new Error('host offline'));
     await expect(
@@ -654,9 +656,9 @@ describe('chat voice glue', () => {
 
   it("start context: the chat's last N messages in full, N from the setting, and no summary", async () => {
     const { daemon, folder, glue, startMessages } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     for (const m of ['one', 'two', 'three']) {
-      await daemon.sendInput({ chatId, message: m, localId: randomUUID() });
+      await daemon.pump.sendInput({ chatId, message: m, localId: randomUUID() });
     }
     startMessages.mockReturnValue(2); // the last message and its reply
     const last = await glue.link.startContext(chatId);
@@ -672,9 +674,9 @@ describe('chat voice glue', () => {
 
   it('costs a call on its voice engine alone, leaves the line in the chat, and records it', async () => {
     const { daemon, events, folder, glue, ledger, onCosted } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     // Agent turns on the chat are the chat's own, not a call's expense.
-    await daemon.sendInput({
+    await daemon.pump.sendInput({
       chatId,
       message: 'one',
       localId: randomUUID(),
@@ -704,7 +706,7 @@ describe('chat voice glue', () => {
 
   it('a direct call ended on its device leaves its line in the chat and is recorded', async () => {
     const { daemon, events, folder, glue, ledger, onCosted } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
     glue.directCallEnded(
       costDirectCall({
@@ -728,7 +730,7 @@ describe('chat voice glue', () => {
 
   it('writes no cost line, only that it never connected, for an ElevenLabs agent that never opened', async () => {
     const { daemon, events, folder, glue, onCosted } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     glue.callEnded({
       init: init(chatId),
       chatId,
@@ -751,7 +753,7 @@ describe('chat voice glue', () => {
 
   it('says why a call ended in error, in the chat, before the call line', async () => {
     const { daemon, events, folder, glue } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const failure = 'ElevenLabs is out of credits. Switch provider in Settings → Voice calls.';
     glue.callEnded({
       init: init(chatId),
@@ -776,7 +778,7 @@ describe('chat voice glue', () => {
 
   it('writes the reason a call was refused before it dialled as one line in the chat', async () => {
     const { daemon, events, folder, glue } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const message = 'OpenAI is out of credits. Switch provider in Settings → Voice calls.';
     glue.callRefused({ chatId, message });
     await new Promise((r) => setTimeout(r, 20));
@@ -785,7 +787,7 @@ describe('chat voice glue', () => {
 
   it('does not write an empty or punctuation-only utterance as the user speaking', async () => {
     const { daemon, events, folder, glue } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const tl = glue.makeTimeline(init(chatId));
     for (const blank of ['', '   ', '…', '...', ' . ', '?']) {
       const turn = tl.beginTurn(chatId, 'user');
@@ -815,7 +817,7 @@ describe('chat voice glue', () => {
 
     it('a call opening leaves a quiet Call started line', async () => {
       const { daemon, events, folder, glue } = setup();
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       events.length = 0;
       glue.callStarted(init(chatId));
       expect(lines(events)).toEqual(['[call] Call started']);
@@ -823,7 +825,7 @@ describe('chat voice glue', () => {
 
     it('a direct call opening leaves the same line', async () => {
       const { daemon, events, folder, glue } = setup();
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       events.length = 0;
       glue.directCallStarted({ chatId });
       expect(lines(events)).toEqual(['[call] Call started']);
@@ -831,7 +833,7 @@ describe('chat voice glue', () => {
 
     it('a provider limit leaves a line saying the call carried on in a new session', async () => {
       const { daemon, events, folder, glue } = setup();
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       events.length = 0;
       glue.providerSessionSwitched({ init: init(chatId), chatId });
       expect(lines(events)).toEqual(['[call] Switched to a new call']);
@@ -839,7 +841,7 @@ describe('chat voice glue', () => {
 
     it('the end line is the cost line, one line, saying a job is still running', async () => {
       const { daemon, events, folder, glue, byId, holdTurns } = setup();
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       const { session } = fakeSession(chatId);
       byId.set('sess-1', session);
       holdTurns();
@@ -851,7 +853,7 @@ describe('chat voice glue', () => {
 
     it('says how many hand-offs are still running when there are several', async () => {
       const { daemon, events, folder, glue, byId, holdTurns } = setup();
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       byId.set('sess-1', fakeSession(chatId).session);
       holdTurns();
       glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'one', source });
@@ -869,7 +871,7 @@ describe('chat voice glue', () => {
             : { credits: 40, usd: null, creditsLeft: 860 },
       );
       const { daemon, events, folder, glue } = setup({ lookupRealCharge: lookup });
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       events.length = 0;
       glue.callEnded({
         init: init(chatId),
@@ -894,7 +896,7 @@ describe('chat voice glue', () => {
 
     it('a call that ends owing nothing says nothing is running', async () => {
       const { daemon, events, folder, glue } = setup();
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       events.length = 0;
       endCall(glue, chatId);
       expect(lines(events)).toEqual(['[call] Call ended · 4:12 · Local · $0']);
@@ -902,7 +904,7 @@ describe('chat voice glue', () => {
 
     it('a hand-off answered after hang-up reaches the user, and is still on its chat row', async () => {
       const { daemon, events, folder, glue, byId, holdTurns, releaseTurns } = setup();
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       byId.set('sess-1', fakeSession(chatId).session);
       holdTurns();
       glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'Add milk', source });
@@ -922,7 +924,7 @@ describe('chat voice glue', () => {
 
     it('a long answer after hang-up reaches the user whole, with no cut', async () => {
       const { daemon, events, folder, glue, byId, holdTurns, releaseTurns } = setup();
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       byId.set('sess-1', fakeSession(chatId).session);
       holdTurns();
       glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'a long answer', source });
@@ -938,7 +940,7 @@ describe('chat voice glue', () => {
 
     it('an answer after a call on a voice device names that device, so it is said there', async () => {
       const { daemon, events, folder, glue, byId, holdTurns, releaseTurns } = setup();
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       byId.set('sess-1', fakeSession(chatId).session);
       holdTurns();
       glue.link.passToAgent({
@@ -956,9 +958,9 @@ describe('chat voice glue', () => {
 
     it('a hand-off that fails after hang-up reaches the user with the failure', async () => {
       const { daemon, events, folder, glue, byId } = setup();
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       byId.set('sess-1', fakeSession(chatId).session);
-      daemon.sendInput = (): Promise<void> => Promise.reject(new Error('the agent is gone'));
+      daemon.pump.sendInput = (): Promise<void> => Promise.reject(new Error('the agent is gone'));
       glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'Add milk', source });
       byId.delete('sess-1');
       endCall(glue, chatId);
@@ -968,7 +970,7 @@ describe('chat voice glue', () => {
 
     it('a call still open gets its answer pushed, not sent after hang-up', async () => {
       const { daemon, events, folder, glue, byId, open, holdTurns, releaseTurns } = setup();
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       const { session, pushed } = fakeSession(chatId);
       byId.set('sess-1', session);
       open.push(session);
@@ -981,8 +983,8 @@ describe('chat voice glue', () => {
 
     it('a message to another chat that has not answered counts as a job still running', async () => {
       const { daemon, events, folder, glue, listing, replies } = setup();
-      const chatId = await daemon.spawnChat({ folder });
-      const other = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
+      const other = await daemon.spawner.spawn({ folder });
       listing.push({ chatId: other, name: 'Garden', status: 'active' } as ChatEntry);
       const sent = await glue.link.sendToChat({
         sessionId: 'sess-1',
@@ -1006,9 +1008,9 @@ describe('chat voice glue', () => {
 
   it('puts the line in the chat the moment the call ends, whatever the agent is doing', async () => {
     const { daemon, events, folder, glue, holdTurns, releaseTurns } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     holdTurns();
-    const turn = daemon.sendInput({
+    const turn = daemon.pump.sendInput({
       chatId,
       message: 'one',
       localId: randomUUID(),

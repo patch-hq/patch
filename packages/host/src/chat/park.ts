@@ -17,7 +17,7 @@ const SUBAGENT_RETRY_BACKOFF_MS = [...SDK_RETRY_BACKOFF_MS, 300_000, 900_000, 1_
 const RESUME_ADMIT_TIMEOUT_MS = 30_000;
 
 export type ParkHost = ChatPart<
-  'owed' | 'accounts' | 'runs' | 'delegates' | 'refusals' | 'startup' | 'persistPendingTurn',
+  'owed' | 'accounts' | 'runs' | 'delegates' | 'refusals' | 'startup' | 'pump',
   'hostOutOfCredit' | 'resumeAdmitTimeoutMs'
 >;
 
@@ -235,7 +235,7 @@ export class ParkRegistry {
     this.sdkRetryCount.delete(chatId);
     this.overloadRetryCount.delete(chatId);
     this.host.owed.unpark(chatId);
-    this.host.persistPendingTurn(chatId);
+    this.host.pump.persistPendingTurn(chatId);
     this.host.logger.info({ chatId }, 'stop: cancelled the retry a failed turn was waiting on');
     this.host.emitState(chatId);
     return true;

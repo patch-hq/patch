@@ -66,10 +66,10 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
   it('an ordinary composer turn carries no jobTrigger', async () => {
     const { backend } = recordingBackend();
     const { daemon, folder, events } = setup(backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    await daemon.sendInput({ chatId, message: 'plan the veg beds', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'plan the veg beds', localId: 'u1' });
     await tick();
 
     expect(userMessages(events, chatId).map((m) => m.jobTrigger)).toEqual([undefined]);
@@ -78,16 +78,16 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
   it("a job's fire into an EXISTING chat carries jobTrigger, even though it is not the chat's first turn", async () => {
     const { backend } = recordingBackend();
     const { daemon, folder, events } = setup(backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
     // Turn 1: the user's own message — the chat is not fresh.
-    await daemon.sendInput({ chatId, message: 'watch this bus route for me', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'watch this bus route for me', localId: 'u1' });
     await tick();
     // Turn 2: the job dispatcher's `continue` action firing a later tick into
     // the SAME chat — exactly what index.ts does for `chat.input.source.kind
     // === 'job'`.
-    await daemon.sendInput({
+    await daemon.pump.sendInput({
       chatId,
       message: '{"route":"36","etaMinutes":4}',
       localId: 'j1',
@@ -114,12 +114,12 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
       },
     };
     const { daemon, folder, events } = setup(backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    const first = daemon.sendInput({ chatId, message: 'from Tom', localId: 'u1' });
+    const first = daemon.pump.sendInput({ chatId, message: 'from Tom', localId: 'u1' });
     await tick();
-    const second = daemon.sendInput({
+    const second = daemon.pump.sendInput({
       chatId,
       message: 'a later job tick',
       localId: 'j1',
@@ -161,11 +161,11 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
       now: () => Date.now(),
       generateChatId: () => 'chat-1',
     });
-    const chatId = await dying.spawnChat({ folder });
+    const chatId = await dying.spawner.spawn({ folder });
     await tick();
-    await dying.sendInput({ chatId, message: 'watch this for me', localId: 'u1' });
+    await dying.pump.sendInput({ chatId, message: 'watch this for me', localId: 'u1' });
     await tick();
-    void dying.sendInput({
+    void dying.pump.sendInput({
       chatId,
       message: 'a job tick killed mid-turn',
       localId: 'j1',

@@ -59,7 +59,7 @@ export function finishedLine(
 type RecordedMessage = { seq: number; role: 'user' | 'assistant'; content: string };
 
 export type SpecialThreadHost = ChatPart<
-  'chatLog' | 'voice' | 'sendInput' | 'startup',
+  'chatLog' | 'voice' | 'pump' | 'startup',
   'hostId' | 'hostName' | 'peekRemoteChat'
 >;
 
@@ -201,7 +201,7 @@ export class SpecialThread {
       this.window ?? DEFAULT_CONTEXT_WINDOW,
     );
     // Patch started the fresh session, not a person.
-    await this.host.sendInput({
+    await this.host.pump.sendInput({
       chatId,
       message: `${handoff.note}Picking up after a scheduled session rotation.`,
       localId: `rotation-${chatId}-${this.host.now()}`,
@@ -236,7 +236,7 @@ export class SpecialThread {
       say(`Folder back to the default · ${handover.folderReset} is on ${handover.fromHostName}`);
     }
     if (handover.message.trim() === '') return;
-    await this.host.sendInput({
+    await this.host.pump.sendInput({
       chatId,
       message: handover.message,
       localId: `handover-${chatId}-${at}`,
@@ -335,7 +335,7 @@ export class SpecialThread {
       }),
     );
     try {
-      await host.sendInput({
+      await host.pump.sendInput({
         chatId: manager,
         message: notes.join('') + finishedLine(req.chats, req.windowMinutes),
         localId: `finished-${req.runId}`,

@@ -59,7 +59,7 @@ describe('file-listing cache invalidation on write', () => {
   it('an editor save (Daemon.writeFile) is reflected by gitDirtyPaths immediately, not after the TTL', async () => {
     const root = freshRepo();
     const { daemon } = setup();
-    const chatId = await daemon.spawnChat({ folder: root });
+    const chatId = await daemon.spawner.spawn({ folder: root });
     // Prime the cache with the clean answer, exactly as a directory listing
     // fired just before the save would have.
     expect((await gitDirtyPaths(root)).has('note.txt')).toBe(false);
@@ -74,7 +74,7 @@ describe('file-listing cache invalidation on write', () => {
   it('a file-browser create (Daemon.fileOp) is reflected by gitDirtyPaths immediately', async () => {
     const root = freshRepo();
     const { daemon } = setup();
-    const chatId = await daemon.spawnChat({ folder: root });
+    const chatId = await daemon.spawner.spawn({ folder: root });
     expect((await gitDirtyPaths(root)).has('fresh.ts')).toBe(false);
 
     const outcome = daemon.files.fileOp({ chatId, op: 'create', path: 'fresh.ts' });
@@ -116,7 +116,7 @@ describe('file-listing cache invalidation on write', () => {
       },
       { type: 'assistant', content: 'done', sessionId: 'sess-A' },
     ]);
-    await daemon.spawnChat({ folder: root, prompt: 'edit note.txt' });
+    await daemon.spawner.spawn({ folder: root, prompt: 'edit note.txt' });
     await new Promise((r) => setTimeout(r, 30));
 
     expect((await gitDirtyPaths(root)).has('note.txt')).toBe(true);
@@ -156,7 +156,7 @@ describe('file-listing cache invalidation on write', () => {
       },
       { type: 'assistant', content: 'could not apply the edit', sessionId: 'sess-A' },
     ]);
-    await daemon.spawnChat({ folder: root, prompt: 'edit note.txt' });
+    await daemon.spawner.spawn({ folder: root, prompt: 'edit note.txt' });
     await new Promise((r) => setTimeout(r, 30));
 
     // Still serving the primed (stale) clean snapshot from before

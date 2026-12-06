@@ -45,7 +45,7 @@ describe('C1 sequence durability', () => {
       { type: 'assistant', content: 'b' },
       { type: 'assistant', content: 'c' },
     ]);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
 
     // The per-emit `seq` file is no longer written — the log is the authority.
@@ -76,7 +76,7 @@ describe('C1 sequence durability', () => {
         { type: 'assistant', content: 'a', sessionId: 'S' },
         { type: 'assistant', content: 'b', sessionId: 'S' },
       ]);
-      await daemon.spawnChat({ folder, prompt: 'first', chatId: 'restart-chat' });
+      await daemon.spawner.spawn({ folder, prompt: 'first', chatId: 'restart-chat' });
       await new Promise((r) => setTimeout(r, 30));
       daemon.shutdown();
     }
@@ -91,7 +91,7 @@ describe('C1 sequence durability', () => {
     expect(sdk.lastOptions()).toBeUndefined();
 
     sdk.enqueue([{ type: 'assistant', content: 'c', sessionId: 'S' }]);
-    await daemon.sendInput({ chatId: 'restart-chat', message: 'again', localId: 'L1' });
+    await daemon.pump.sendInput({ chatId: 'restart-chat', message: 'again', localId: 'L1' });
 
     const seqs = events
       .filter((e) => e.type === 'chat.message')
@@ -133,7 +133,7 @@ describe('C1 sequence durability', () => {
         { type: 'assistant', content: 'a', sessionId: 'S' },
         { type: 'assistant', content: 'b', sessionId: 'S' },
       ]);
-      await daemon.spawnChat({ folder, prompt: 'first', chatId: 'log-chat' });
+      await daemon.spawner.spawn({ folder, prompt: 'first', chatId: 'log-chat' });
       await new Promise((r) => setTimeout(r, 30));
       // Seqs handed out outside a turn are mirrored nowhere but the log.
       daemon.events.allocErrorSeq('log-chat');

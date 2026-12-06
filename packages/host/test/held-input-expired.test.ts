@@ -38,7 +38,7 @@ function setup() {
 describe('a held message that expired is recorded in its chat', () => {
   it('writes a logged chat.error naming the host and the message', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await handleServerEvent(
       {
         type: 'chat.held_input_expired',

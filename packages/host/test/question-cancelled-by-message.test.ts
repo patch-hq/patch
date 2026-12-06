@@ -97,7 +97,7 @@ const TYPED = 'neither — use Temporal, and check the bundle size';
 describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', () => {
   it('denies the question, then runs the typed message as the next turn', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
 
     const req = permissionRequest(events);
@@ -105,7 +105,7 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
     expect(daemon.chatState.get(chatId)?.activity).toBe('awaiting-permission');
     expect(permissionResponses(events)).toHaveLength(0);
 
-    await daemon.sendInput({ chatId, message: TYPED, localId: 'local-1' });
+    await daemon.pump.sendInput({ chatId, message: TYPED, localId: 'local-1' });
     await tick();
 
     // The question was resolved by the host, not by the user's hand: one
@@ -137,9 +137,12 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
     // — and then the agent asks. The question blocks the turn before any tool call
     // happens, so the server hands the message over at once: it answers the question.
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]][[late-ask]]' });
+    const chatId = await daemon.spawner.spawn({
+      folder,
+      prompt: '[[ask-user-question]][[late-ask]]',
+    });
     await tick(20);
-    await daemon.sendInput({ chatId, message: TYPED, localId: 'local-1' });
+    await daemon.pump.sendInput({ chatId, message: TYPED, localId: 'local-1' });
     await tick(400);
 
     expect(toolResult(events, 'AskUserQuestion')).toBe(QUESTION_SUPERSEDED_MESSAGE);
@@ -152,11 +155,14 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
     // message used to sit QUEUED until that reply finished. A question is not a
     // running turn: the message replaces it and runs at once.
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]][[linger]]' });
+    const chatId = await daemon.spawner.spawn({
+      folder,
+      prompt: '[[ask-user-question]][[linger]]',
+    });
     await tick();
     permissionRequest(events);
 
-    await daemon.sendInput({ chatId, message: TYPED, localId: 'local-1' });
+    await daemon.pump.sendInput({ chatId, message: TYPED, localId: 'local-1' });
     await tick(100);
 
     expect(assistantText(events)).toContain(`[mock] echo: ${TYPED}`);
@@ -171,11 +177,11 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
     // section exists to prevent, and would have the agent apologise for asking
     // instead of reading the answer that is sitting in the next turn.
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
     permissionRequest(events);
 
-    await daemon.sendInput({ chatId, message: TYPED, localId: 'local-1' });
+    await daemon.pump.sendInput({ chatId, message: TYPED, localId: 'local-1' });
     await tick();
 
     const result = toolResult(events, 'AskUserQuestion');
@@ -191,7 +197,7 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
 
   it("hands the AGENT the user's own reason when a deny carries one", async () => {
     const { daemon, events, folder } = setup();
-    await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
     const { requestId } = permissionRequest(events);
 
@@ -212,14 +218,14 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
     // leaving any of them pending wedges the turn just as thoroughly as leaving
     // the first. Injected rather than driven through the mock, which asks once.
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     const a = daemon.permissions.inject(chatId, 'AskUserQuestion', 'first question');
     const b = daemon.permissions.inject(chatId, 'AskUserQuestion', 'second question');
     expect(a).toBeDefined();
     expect(b).toBeDefined();
 
-    await daemon.sendInput({ chatId, message: TYPED, localId: 'local-1' });
+    await daemon.pump.sendInput({ chatId, message: TYPED, localId: 'local-1' });
     await tick();
 
     expect(
@@ -232,10 +238,10 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
 
   it('leaves a chat with no question outstanding completely alone', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    await daemon.sendInput({ chatId, message: TYPED, localId: 'local-1' });
+    await daemon.pump.sendInput({ chatId, message: TYPED, localId: 'local-1' });
     await tick();
 
     expect(permissionResponses(events)).toHaveLength(0);
@@ -244,16 +250,16 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
 
   it('a redelivered input does not cancel a question a second time', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
     permissionRequest(events);
 
-    await daemon.sendInput({ chatId, message: TYPED, localId: 'local-1' });
+    await daemon.pump.sendInput({ chatId, message: TYPED, localId: 'local-1' });
     await tick();
     // spec/12 § Guaranteed input delivery — the surface's blind retry. It must
     // stay the no-op it already was: the turn it re-acks has run, and there is
     // no second question for it to answer.
-    await daemon.sendInput({ chatId, message: TYPED, localId: 'local-1' });
+    await daemon.pump.sendInput({ chatId, message: TYPED, localId: 'local-1' });
     await tick();
 
     expect(permissionResponses(events)).toHaveLength(1);
@@ -264,13 +270,13 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
 describe('typing does NOT decide a tool approval (spec/02)', () => {
   it('leaves a pending Bash approval pending, and the message queued behind it', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[bash-permission]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
     await tick();
 
     const req = permissionRequest(events);
     expect(req.request.tool).toBe('Bash');
 
-    await daemon.sendInput({ chatId, message: TYPED, localId: 'local-1' });
+    await daemon.pump.sendInput({ chatId, message: TYPED, localId: 'local-1' });
     await tick();
 
     // Nothing was decided on the user's behalf. An approval left waiting is a
@@ -294,11 +300,16 @@ describe("only a person's message answers a question (spec/02)", () => {
     ['job fire', { jobTrigger: true }],
   ])('a %s leaves the question open, and the user can still answer it', async (_n, extra) => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
     const req = permissionRequest(events);
 
-    await daemon.sendInput({ chatId, message: 'automated nudge', localId: 'local-1', ...extra });
+    await daemon.pump.sendInput({
+      chatId,
+      message: 'automated nudge',
+      localId: 'local-1',
+      ...extra,
+    });
     await tick();
 
     expect(permissionResponses(events)).toHaveLength(0);

@@ -49,8 +49,8 @@ describe('stop while a resumed turn is getting ready', () => {
       now: () => 1_700_000_000_000,
       generateChatId: () => `chat-${++id}`,
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first', localId: 'l1' });
     const runsBefore = runs;
 
     holdNext = true;
@@ -59,7 +59,7 @@ describe('stop while a resumed turn is getting ready', () => {
     ).chatState.get(chatId)!;
     state.sessionId ??= 'sess-1';
 
-    const turn = daemon.sendInput({ chatId, message: 'second', localId: 'l2' });
+    const turn = daemon.pump.sendInput({ chatId, message: 'second', localId: 'l2' });
     await new Promise((r) => setTimeout(r, 20));
     const stop = daemon.stopChat(chatId, 'user');
     releaseLoad();

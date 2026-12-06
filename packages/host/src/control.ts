@@ -49,7 +49,8 @@ import type {
   WireEvent,
 } from '@patch/wire';
 import { processLoopLag } from '@patch/wire/loop-lag';
-import { FolderNotFoundError, type Daemon } from './chatRunner.js';
+import { FolderNotFoundError } from './chat/errors.js';
+import type { Daemon } from './chatRunner.js';
 import { type SpawnChatOptions } from './sendOptions.js';
 import { ChatNotFoundError, NoModelCatalogueError } from './chat/errors.js';
 import { ChatStateMap } from './chatState.js';
@@ -1404,7 +1405,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       }
       return reply.code(404).send({ error: 'not found' });
     }
-    if (opts.daemon.refuseUnlessCapable(state.chatId, 'interrupt')) {
+    if (opts.daemon.refusals.refuseUnlessCapable(state.chatId, 'interrupt')) {
       return reply.code(409).send(INTERRUPT_UNSUPPORTED);
     }
     await opts.daemon.stopChat(state.chatId, 'other');
@@ -1499,7 +1500,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       const state = opts.daemon.chatState.resolve(req.params.id);
       if (!state) return reply.code(404).send({ error: 'not found' });
       try {
-        await opts.daemon.setChatModel(state.chatId, model);
+        await opts.daemon.settings.setModel(state.chatId, model);
       } catch (err) {
         if (err instanceof ChatNotFoundError) {
           return reply.code(404).send({ error: 'not found' });
@@ -1613,7 +1614,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         : {}),
     };
     try {
-      const chatId = await opts.daemon.spawnChat(spawnReq);
+      const chatId = await opts.daemon.spawner.spawn(spawnReq);
       return { chatId };
     } catch (err) {
       if (err instanceof FolderNotFoundError) {
@@ -1642,7 +1643,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       return reply.code(400).send({ error: 'bad_request', detail: parsed.error.flatten() });
     }
     try {
-      if (opts.daemon.refuseUnlessCapable(parsed.data.chatId, 'interrupt')) {
+      if (opts.daemon.refusals.refuseUnlessCapable(parsed.data.chatId, 'interrupt')) {
         return reply.code(409).send(INTERRUPT_UNSUPPORTED);
       }
       await opts.daemon.stopChat(parsed.data.chatId, 'other');
@@ -1662,7 +1663,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     const auth = checkAuth(req);
     if (!auth.ok) return reply.code(401).send({ error: auth.reason });
     if (!opts.daemon) return reply.code(503).send({ error: 'host not initialised' });
-    return opts.daemon.cleanStaleChats();
+    return opts.daemon.cleanup.cleanStaleChats();
   });
 
   // --- Host-scoped controls (spec/02 § Control IPC) -------------------------
@@ -2512,7 +2513,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       return sendRateLimited(reply, `wake:${chatId}`);
     }
     try {
-      const res = opts.daemon!.scheduleWake(chatId, {
+      const res = opts.daemon!.wakes.schedule(chatId, {
         message,
         ...(inDelay !== undefined ? { in: inDelay } : {}),
         ...(at !== undefined ? { at } : {}),
@@ -2579,7 +2580,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
     }
-    const cancelled = opts.daemon!.cancelWake(parsed.data.chatId);
+    const cancelled = opts.daemon!.wakes.cancel(parsed.data.chatId);
     return { ok: true, cancelled };
   });
 
@@ -2721,7 +2722,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       return sendRateLimited(reply, `watch:${chatId}`);
     }
     try {
-      const rec = opts.daemon!.startWatch(chatId, {
+      const rec = opts.daemon!.watches.start(chatId, {
         command,
         description,
         timeoutSec,
@@ -2759,7 +2760,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     if (!chatId) {
       return reply.code(400).send({ error: 'invalid_input', message: 'chatId is required' });
     }
-    const tasks = opts.daemon!.listWatch(chatId);
+    const tasks = opts.daemon!.watches.list(chatId);
     return { tasks };
   });
 
@@ -2797,7 +2798,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
     }
-    const stopped = opts.daemon!.stopWatch(parsed.data.chatId, req.params.taskId);
+    const stopped = opts.daemon!.watches.stop(parsed.data.chatId, req.params.taskId);
     return { ok: true, stopped };
   });
 
@@ -3216,7 +3217,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
         ...(callerChatId !== undefined ? { spawnedByChatId: callerChatId } : {}),
       };
-      const chatId = await opts.daemon!.spawnChat(spawnReq);
+      const chatId = await opts.daemon!.spawner.spawn(spawnReq);
       if (goal !== undefined) {
         try {
           await opts.daemon!.goals.setGoal(chatId, goal);
@@ -3573,7 +3574,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         });
         return { ok: true };
       }
-      if (opts.daemon!.refuseUnlessCapable(params.data.id, 'interrupt')) {
+      if (opts.daemon!.refusals.refuseUnlessCapable(params.data.id, 'interrupt')) {
         return reply.code(409).send(INTERRUPT_UNSUPPORTED);
       }
       await opts.daemon!.stopChat(params.data.id, 'other');

@@ -37,8 +37,8 @@ describe('archive then restore', () => {
       now: () => NOW,
       generateChatId: () => 'chat-1',
     });
-    const chatId = await daemon.spawnChat({ folder });
-    daemon.scheduleWake(chatId, { in: '1h', message: 'check' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    daemon.wakes.schedule(chatId, { in: '1h', message: 'check' });
     const notes = (): string[] =>
       events.flatMap((e) =>
         e.type === 'chat.message' &&

@@ -36,8 +36,7 @@ export type GoalRunnerHost = ChatPart<
   | 'owed'
   | 'permissions'
   | 'stateEvent'
-  | 'changeChat'
-  | 'sendInput',
+  | 'pump',
   'evaluateGoal' | 'goalWatchPollMs'
 >;
 
@@ -117,7 +116,7 @@ export class GoalRunner {
   /** Put `goal` in force with fresh counters, the agent told on its next turn. The old goal's poll goes with it. */
   private armGoal(chatId: string, goal: string | null, plan: Plan): void {
     this.pollTimers.clear(chatId);
-    this.host.changeChat(chatId, (state, now) => {
+    this.host.lifecycle.changeChat(chatId, (state, now) => {
       this.applyGoal(state, goal, plan, now);
       state.goalReminderTurnsSince = 0;
       state.goalReminderLastAt = now;
@@ -604,7 +603,7 @@ export class GoalRunner {
     const unstarted = result.verdict === 'met' ? 0 : state.goalQueue.length;
     const carried = { remindEvery: state.goalReminderEvery, checkInEvery: state.goalCheckInEvery };
     const now = this.host.now();
-    this.host.changeChat(
+    this.host.lifecycle.changeChat(
       chatId,
       () => {
         const none: Plan = { then: [], remindEvery: null, checkInEvery: null };
@@ -669,7 +668,7 @@ export class GoalRunner {
 
   /** The host continuing the goal on its own behalf, not the user (spec/09). `fromUser` stays unset, so a hidden chat stays hidden. */
   private nudge(chatId: string, message: string, reason: string, failure: string): void {
-    void this.host
+    void this.host.pump
       .sendInput({
         chatId,
         message,

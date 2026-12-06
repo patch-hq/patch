@@ -60,10 +60,10 @@ describe('a goal verdict that arrives after archiving', () => {
     const { daemon, folder } = setup(backend, {
       evaluateGoal: () => (++evaluations === 1 ? verdict : Promise.resolve(null)),
     });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'goal x');
-    void daemon.sendInput({ chatId, message: 'hi', localId: 'u1', fromUser: true });
+    void daemon.pump.sendInput({ chatId, message: 'hi', localId: 'u1', fromUser: true });
     await tick(80); // the turn has settled; the evaluator is in flight
     expect(turns).toBe(1);
 
@@ -97,10 +97,10 @@ describe('soft-deleting a chat', () => {
       },
     };
     const { daemon, folder } = setup(backend);
-    const chatId = await daemon.spawnChat({ folder });
-    void daemon.sendInput({ chatId, message: 'hang on this', localId: 'L1', fromUser: true });
+    const chatId = await daemon.spawner.spawn({ folder });
+    void daemon.pump.sendInput({ chatId, message: 'hang on this', localId: 'L1', fromUser: true });
     await tick();
-    void daemon.sendInput({ chatId, message: 'queued behind', localId: 'L2', fromUser: true });
+    void daemon.pump.sendInput({ chatId, message: 'queued behind', localId: 'L2', fromUser: true });
     await tick();
     expect(daemon.chatState.get(chatId)?.activity).toBe('running');
 
@@ -126,12 +126,12 @@ describe('the SDK retry ladder', () => {
     };
     // A moving clock: the retry's idempotency key includes it.
     const { daemon, folder } = setup(backend);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await vi.advanceTimersByTimeAsync(100);
     await vi.advanceTimersByTimeAsync(400_000); // the whole 10s + 30s + 90s ladder and past it
     expect(runs).toBe(4);
 
-    await daemon.sendInput({ chatId, message: 'new', localId: 'u2', fromUser: true });
+    await daemon.pump.sendInput({ chatId, message: 'new', localId: 'u2', fromUser: true });
     await vi.advanceTimersByTimeAsync(400_000);
     // A fresh message gets its own ladder: itself plus three retries.
     expect(runs).toBe(8);
