@@ -192,7 +192,7 @@ import {
   createHostOps,
   refuseHostOp,
 } from './link/hostOps.js';
-import { createChatCommands, runChatFrame } from './link/chatCommands.js';
+import { chatErrorFrame, createChatCommands, runChatFrame } from './link/chatCommands.js';
 import { Outbox } from './outbox.js';
 import { InboxCursor } from './inboxCursor.js';
 import { createHealthSampler } from './healthReport.js';
@@ -2150,15 +2150,13 @@ async function startHost(
         // A spawn is the one case a surface is synchronously waiting on, so it
         // gets the refusal as a frame rather than only a log line.
         if (event.type === 'chat.spawn_request') {
-          sender({
-            type: 'chat.error',
-            chatId: event.chatId ?? 'pending-spawn',
-            error: {
-              code: 'host_not_registered',
-              message: `chat.spawn_request addressed to ${addressed}, but this host is ${selfHostId}`,
-            },
-            seq: OUT_OF_BAND_SEQ,
-          });
+          sender(
+            chatErrorFrame(
+              event.chatId ?? 'pending-spawn',
+              'host_not_registered',
+              `chat.spawn_request addressed to ${addressed}, but this host is ${selfHostId}`,
+            ),
+          );
         }
         return;
       }
@@ -2752,12 +2750,7 @@ async function startHost(
         // through the server, which holds the accounts (spec/01 § Settings).
         const message = `host.backend_add_account: ${event.backendId} accounts are added in Settings → Credit sources, not on a host`;
         logger.warn({ backendId: event.backendId }, message);
-        sender({
-          type: 'chat.error',
-          chatId: 'pending-spawn',
-          error: { code: 'invalid_frame', message },
-          seq: OUT_OF_BAND_SEQ,
-        });
+        sender(chatErrorFrame('pending-spawn', 'invalid_frame', message));
         return;
       }
       if (event.type === 'host.rename') {
@@ -2913,12 +2906,7 @@ async function startHost(
         } catch (err) {
           if (err instanceof ComponentNotOfferedError) {
             logger.warn({ componentId: event.componentId }, err.message);
-            sender({
-              type: 'chat.error',
-              chatId: 'pending-spawn',
-              error: { code: 'component_not_offered', message: err.message },
-              seq: OUT_OF_BAND_SEQ,
-            });
+            sender(chatErrorFrame('pending-spawn', 'component_not_offered', err.message));
             return;
           }
           throw err;
@@ -2945,15 +2933,9 @@ async function startHost(
         }
         if (!result.applied) {
           logger.warn({ reason: result.message }, 'host.update refused');
-          sender({
-            type: 'chat.error',
-            chatId: 'pending-spawn',
-            error: {
-              code: 'invalid_frame',
-              message: describeUpdateRefusal(result.message),
-            },
-            seq: OUT_OF_BAND_SEQ,
-          });
+          sender(
+            chatErrorFrame('pending-spawn', 'invalid_frame', describeUpdateRefusal(result.message)),
+          );
           return;
         }
         logger.info({ result: result.message }, 'host.update applied');
@@ -3240,15 +3222,13 @@ async function startHost(
         // (spec/02 § Permission mode).
         if (event.permissionMode === undefined) {
           logger.warn({ chatId: event.chatId }, 'chat.settings: no permissionMode');
-          sender({
-            type: 'chat.error',
-            chatId: event.chatId,
-            error: {
-              code: 'invalid_frame',
-              message: 'chat.settings carries no permissionMode; there is nothing to set',
-            },
-            seq: OUT_OF_BAND_SEQ,
-          });
+          sender(
+            chatErrorFrame(
+              event.chatId,
+              'invalid_frame',
+              'chat.settings carries no permissionMode; there is nothing to set',
+            ),
+          );
           return;
         }
         try {
@@ -3258,12 +3238,7 @@ async function startHost(
             { chatId: event.chatId, err: (err as Error).message },
             'chat.settings: unknown chat',
           );
-          sender({
-            type: 'chat.error',
-            chatId: event.chatId,
-            error: { code: 'chat_not_found', message: (err as Error).message },
-            seq: OUT_OF_BAND_SEQ,
-          });
+          sender(chatErrorFrame(event.chatId, 'chat_not_found', (err as Error).message));
           return;
         }
         logger.info(
@@ -3290,17 +3265,12 @@ async function startHost(
             // NO FALLBACK: a refused change leaves the chat on the model it was
             // already running, and says so, rather than rounding to a near
             // match or dropping to this host's last-used model.
-            const code = (err as { code?: string }).code ?? 'chat_not_found';
+            const code = ((err as { code?: string }).code ?? 'chat_not_found') as ChatErrorCode;
             logger.warn(
               { chatId, model, err: (err as Error).message },
               'chat model change refused',
             );
-            sender({
-              type: 'chat.error',
-              chatId,
-              error: { code: code as ChatErrorCode, message: (err as Error).message },
-              seq: OUT_OF_BAND_SEQ,
-            });
+            sender(chatErrorFrame(chatId, code, (err as Error).message));
           },
         );
         return;
@@ -3363,17 +3333,12 @@ async function startHost(
           (err: unknown) => {
             // NO FALLBACK: a refused change leaves the chat's effort exactly
             // as it was.
-            const code = (err as { code?: string }).code ?? 'chat_not_found';
+            const code = ((err as { code?: string }).code ?? 'chat_not_found') as ChatErrorCode;
             logger.warn(
               { chatId, effort, err: (err as Error).message },
               'chat effort change refused',
             );
-            sender({
-              type: 'chat.error',
-              chatId,
-              error: { code: code as ChatErrorCode, message: (err as Error).message },
-              seq: OUT_OF_BAND_SEQ,
-            });
+            sender(chatErrorFrame(chatId, code, (err as Error).message));
           },
         );
         return;
@@ -5540,12 +5505,7 @@ export async function handleServerEvent(
             { op, folder: event.folder, reason: spawnAuth.reason },
             'chat.spawn_request refused',
           );
-          sender({
-            type: 'chat.error',
-            chatId: event.chatId ?? 'pending-spawn',
-            error: { code: spawnAuth.code, message: spawnAuth.reason },
-            seq: OUT_OF_BAND_SEQ,
-          });
+          sender(chatErrorFrame(event.chatId ?? 'pending-spawn', spawnAuth.code, spawnAuth.reason));
           return;
         }
         // An account at its cap is not a missing credential: the chat is made
@@ -5603,12 +5563,7 @@ export async function handleServerEvent(
           if (!held.includes(event.preferredAccountId)) {
             const problem = `preferred account ${event.preferredAccountId} is not one of ${daemon.hostId}'s ${providerDescriptor(providerForModel(event.model)).label} accounts (holds: ${held.join(', ') || 'none'})`;
             logger.error({ op, folder: event.folder }, `chat.spawn_request refused: ${problem}`);
-            sender({
-              type: 'chat.error',
-              chatId: event.chatId ?? 'pending-spawn',
-              error: { code: 'account_not_found', message: problem },
-              seq: OUT_OF_BAND_SEQ,
-            });
+            sender(chatErrorFrame(event.chatId ?? 'pending-spawn', 'account_not_found', problem));
             return;
           }
         }
@@ -5731,12 +5686,7 @@ export async function handleServerEvent(
         // tool, triggered directly by the surface instead.
         const result = await daemon.branches.sendBackToParent(event.chatId, event.branchId);
         if (!result.ok) {
-          sender({
-            type: 'chat.error',
-            chatId: event.chatId,
-            error: { code: 'send_back_failed', message: result.error },
-            seq: OUT_OF_BAND_SEQ,
-          });
+          sender(chatErrorFrame(event.chatId, 'send_back_failed', result.error));
         }
         return;
       }
