@@ -88,6 +88,6 @@ test('with the setting off the phone’s position is ignored', async ({ page }) 
   await setSync(page, false);
   await phoneReports(page, { page: 'jobs' });
   await page.waitForTimeout(500);
-  await expect(page.locator('.pane-tab')).toHaveCount(1);
-  await expect(page.locator('.pane-tab')).not.toContainText('Jobs');
+  // A lone chat has no tab row, so nothing is a tab; the page must not have opened as one.
+  await expect(page.locator('.pane-tab')).toHaveCount(0);
 });
