@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { chordLabel, ENTER_LABEL } from './support/keyboard.js';
 
 // spec/14 § Keyboard shortcuts — `⌘↵` commits the field being typed in; and
 // § Discoverability — a control with a shortcut names it in its tooltip.
@@ -6,8 +7,7 @@ import { test, expect, type Page } from '@playwright/test';
 // Proved in a real browser because both halves are about the browser's own
 // behaviour: a chord has to reach a field that is genuinely focused (jsdom fires
 // keydown at whatever element it is told to), and the chord a tooltip prints
-// comes from the platform the page is actually running on. This Chromium runs on
-// Linux, so the un-doctored page is the non-Mac branch taken for real.
+// comes from the platform the page is actually running on.
 const FORKED = '/app/dev-harness.html?chat=chat_forked&ws=fake';
 
 /** Frames the surface has sent, as the harness records them. */
@@ -55,7 +55,7 @@ test.describe('editing a message in the main composer', () => {
     await page.goto(FORKED);
     const { field } = await openEditor(page);
     await field.click();
-    await page.keyboard.press('Control+a');
+    await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('rewritten by keyboard');
     await page.keyboard.press('Enter');
     await expect
@@ -79,21 +79,21 @@ test.describe('tooltips carry their shortcut', () => {
     await expect(page.getByTestId('sidebar')).toBeVisible();
     await expect(page.getByTestId('sidebar-collapse')).toHaveAttribute(
       'title',
-      'Collapse sidebar (Ctrl+/)',
+      `Collapse sidebar (${chordLabel('/')})`,
     );
-    await expect(page.getByTestId('new-chat-fab')).toHaveAttribute('title', 'Ctrl+N');
+    await expect(page.getByTestId('new-chat-fab')).toHaveAttribute('title', chordLabel('N'));
     // New chat is the one labelled button whose shortcut is tooltip-only — no
     // inline chord tag (spec/14 § Discoverability).
     await expect(page.getByTestId('new-chat-fab-chord')).toHaveCount(0);
     await expect(page.getByTestId('archived-toggle')).toHaveAttribute(
       'title',
-      'Archived (Ctrl+Shift+A)',
+      `Archived (${chordLabel('A', { shift: true })})`,
     );
     await expect(page.getByTestId('action-archive')).toHaveAttribute(
       'title',
-      'Archive (Ctrl+Alt+A)',
+      `Archive (${chordLabel('A', { alt: true })})`,
     );
-    await expect(page.getByTestId('send-btn')).toHaveAttribute('title', 'Send (Enter)');
+    await expect(page.getByTestId('send-btn')).toHaveAttribute('title', `Send (${ENTER_LABEL})`);
   });
 
   test('a Mac keyboard is told about ⌘, not Ctrl', async ({ page }) => {
