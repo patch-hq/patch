@@ -34,7 +34,7 @@ export interface RunLoopHost extends ChatHostCore {
   readonly checkAgentResponseHooks: boolean;
   handleEnvelope(run: TurnRun, env: SdkEnvelope): void;
   /** The run is over: forget it as in flight. */
-  forgetRun(chatId: string): void;
+  forgetRun(run: TurnRun): void;
   closeTurnInHistory(run: TurnRun, end: TurnEnd): void;
   persistPendingTurn(chatId: string): void;
   /** Keep what had streamed as the reply. */
@@ -91,22 +91,24 @@ export async function runLoop(
     return false;
     /* v8 ignore next -- coverage-v8 records a phantom always-0 branch at the try/catch->finally boundary; both the try's normal-return and this catch's return are exercised by tests, so this is an instrumentation artifact, not a reachable path. */
   } finally {
-    host.forgetRun(chatId);
+    host.forgetRun(run);
     // The end is recorded first, then the record that the turn is owed is dropped, then the
     // runner's directory goes: a kill before the end finds the directory and reads the turn from
     // the runner's record, where the other order left a finished turn open in the log.
     const end = host.turnControl.settle(chatId, run.naturalEnd, run.track);
     host.closeTurnInHistory(run, end);
-    host.persistPendingTurn(chatId);
-    if (policy.durable && host.durableTurns) {
-      removeFinishedTurn(host.durableTurns, chatId, run.localId);
+    if (policy.durable) {
+      host.persistPendingTurn(chatId);
+      if (host.durableTurns) removeFinishedTurn(host.durableTurns, chatId, run.localId);
     }
     // A refusal has parked the chat again by now, and the resume line holds on that.
     if (policy.parks) host.parks.admit(chatId);
     // A turn cut off before its final `assistant` envelope keeps what had streamed as its reply.
     host.finalisePartialReply(run);
-    if (!host.turnControl.sideTurnRunning(chatId)) host.browser.closeForChat(chatId);
-    host.delegates.onTurnSettled(chatId);
+    if (policy.settlesChat) {
+      if (!host.turnControl.sideTurnRunning(chatId)) host.browser.closeForChat(chatId);
+      host.delegates.onTurnSettled(chatId);
+    }
   }
 }
 

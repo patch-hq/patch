@@ -54,11 +54,11 @@ describe('user stop with turns queued behind it', () => {
     await tick();
     void daemon.sendInput({ chatId, message: 'second', localId: 'u2' });
     await tick();
-    await daemon.stopAllBranches(chatId, 'user');
+    await daemon.sideTurns.stopAll(chatId, 'user');
     await tick();
     // The user's own queued turn went on to run after the first was stopped.
     expect(prompts).toHaveLength(2);
-    await daemon.stopAllBranches(chatId, 'user');
+    await daemon.sideTurns.stopAll(chatId, 'user');
     await running;
   });
 });

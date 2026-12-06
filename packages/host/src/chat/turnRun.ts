@@ -11,13 +11,13 @@ import type { ForkRun, TurnRequest } from './turnRequest.js';
 
 /** What a track's turn does to the chat around it. */
 export interface TurnPolicy {
-  /** Its running and settled `chat.state` frames go out. */
+  /** Its events and its running and settled `chat.state` frames go out live; otherwise they are only logged. */
   broadcast: boolean;
   /** A failure may park it and retry it; it takes a place in the resume line. */
   parks: boolean;
   /** It is owed to the chat across a restart. */
   durable: boolean;
-  /** Its end settles the chat: idle, closing words, title, todos, hooks, goal. */
+  /** It is the chat's own turn: it takes the chat's queue and notes, and its start and end settle the chat (idle, closing words, title, todos, hooks, goal). */
   settlesChat: boolean;
 }
 
@@ -26,6 +26,14 @@ export const MAIN_TRACK_POLICY: TurnPolicy = {
   parks: true,
   durable: true,
   settlesChat: true,
+};
+
+/** A side branch's turn: logged to its own track, owed and parked by nothing, and no business of the chat's. */
+export const SIDE_TRACK_POLICY: TurnPolicy = {
+  broadcast: false,
+  parks: false,
+  durable: false,
+  settlesChat: false,
 };
 
 /** `ChatEvents` for one turn: everything it emits lands on the turn's own track, with its harness message. */
@@ -47,11 +55,17 @@ export class TurnEvents {
     body: Parameters<ChatEvents['record']>[1],
     o: { seq?: number; sync?: boolean; nativeRef?: NativeRef } = {},
   ): boolean {
-    const { branchId } = this.run;
-    return this.events.record(this.run.chatId, body, {
-      ...(branchId !== undefined ? { branchId } : {}),
-      ...o,
-    });
+    const { branchId, turnId } = this.run;
+    return this.events.record(
+      this.run.chatId,
+      body,
+      {
+        ...(branchId !== undefined ? { branchId } : {}),
+        ...(turnId !== undefined ? { turnId } : {}),
+        ...o,
+      },
+      this.run.track,
+    );
   }
 
   notice(content: string, extra: Partial<ChatMessageEvent> = {}): void {
@@ -76,6 +90,8 @@ export class TurnRun {
   prompt: string;
   /** The track this turn writes to, kept even if a fork makes another one active. */
   branchId: string | undefined;
+  /** The id the log knows the turn by, once it has one. */
+  turnId: string | undefined;
   /** The harness message being handled, while one is. */
   ref: NativeRef | undefined;
   /** Between holding the chat and the loop taking over, a throw is the starter's to clean up. */
@@ -126,6 +142,9 @@ export class TurnRun {
   get ctx(): EmitContext {
     return {
       ...(this.branchId !== undefined ? { branchId: this.branchId } : {}),
+      ...(this.turnId !== undefined ? { turnId: this.turnId } : {}),
+      ...(this.track !== undefined ? { track: this.track } : {}),
+      ...(this.policy.broadcast ? {} : { quiet: true }),
       ...(this.ref !== undefined ? { ref: this.ref } : {}),
     };
   }

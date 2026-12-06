@@ -40,6 +40,7 @@ export interface EnvelopeHost
     Pick<
       ChatModules,
       | 'accounts'
+      | 'branches'
       | 'chatLog'
       | 'failures'
       | 'files'
@@ -72,15 +73,16 @@ export class EnvelopeHandler {
     const { chatId } = run;
     // Model output means the provider accepted the turn: a released chat behind it in the resume line may start.
     if (
-      env.type === 'assistant' ||
-      env.type === 'assistant_delta' ||
-      env.type === 'tool_use' ||
-      env.type === 'result'
+      run.policy.parks &&
+      (env.type === 'assistant' ||
+        env.type === 'assistant_delta' ||
+        env.type === 'tool_use' ||
+        env.type === 'result')
     ) {
       host.parks.admit(chatId);
     }
     // The harness's id for this message rides on every record the envelope produces, only while it is handled.
-    const sessionForRef = env.sessionId ?? host.chatState.get(chatId)?.sessionId;
+    const sessionForRef = env.sessionId ?? host.branches.sessionOf(chatId, run.track);
     if (env.nativeId !== undefined && sessionForRef) {
       run.ref = {
         harness: host.harnessOf(chatId),
@@ -93,7 +95,7 @@ export class EnvelopeHandler {
     } finally {
       run.ref = undefined;
     }
-    this.noteContext(chatId, env);
+    if (run.policy.settlesChat) this.noteContext(chatId, env);
   }
 
   /** Fold one envelope into the chat's context reading (spec/14 § Composer): emitted as it moves, written to meta when the result lands. */
@@ -170,61 +172,93 @@ export class EnvelopeHandler {
     run.events.notice(text, { synthetic: true });
   }
 
+  /** The chat's own turn lands in a session: the chat, and the active track it writes to, learn it. */
+  private noteChatSession(run: TurnRun, sessionId: string): void {
+    const { host } = this;
+    const { chatId } = run;
+    const cur = host.chatState.get(chatId);
+    if (cur && cur.sessionId !== sessionId) {
+      const { fork } = run;
+      const previous = cur.sessionId;
+      run.events.record(
+        {
+          k: 'session',
+          harness: host.harnessOf(chatId),
+          model: cur.model ?? null,
+          sessionId,
+          reason: fork ? 'fork' : previous === undefined ? 'start' : 'rotate',
+          ...(fork
+            ? {
+                seed: {
+                  throughNativeId: fork.throughNativeId,
+                  ...(previous !== undefined ? { parentSessionId: previous } : {}),
+                },
+              }
+            : {}),
+        },
+        { sync: true },
+      );
+      cur.sessionId = sessionId;
+      cur.sessionAccountId = host.accounts.ranOn.get(chatId);
+      const sessionFromSeq =
+        run.userMessageSeq ?? Math.max(0, host.chatLog.recordedHighWater(chatId));
+      host.metaStore.update(chatId, (m) => ({
+        // A session the provider moved to itself was handed nothing.
+        ...(previous !== undefined
+          ? { ...m, sessionCarried: undefined, managerPromptNoted: undefined }
+          : m),
+        sessionId,
+        sessionFromSeq,
+        sessionStartedAt: host.now(),
+        ...(cur.sessionAccountId !== undefined ? { sessionAccountId: cur.sessionAccountId } : {}),
+        // `sessionId` mirrors the active branch's, so a fork learns its own.
+        ...(m.branches && m.activeBranchId
+          ? {
+              branches: m.branches.map((b) =>
+                b.branchId === m.activeBranchId ? { ...b, sessionId: sessionId } : b,
+              ),
+            }
+          : {}),
+        updatedAt: host.now(),
+      }));
+    }
+  }
+
+  /** What a tool call sets off in the chat around it: the goal's evidence, the repeat guard, todos, plan mode and the file browser. */
+  private watchToolUse(chatId: string, tool: NonNullable<SdkEnvelope['tool']>): void {
+    const { host } = this;
+    host.goalJudge.noteToolCall(chatId, tool.callId, tool.args);
+    host.repeatFailures.onToolUse(chatId, tool.callId, tool.name, tool.args);
+    host.hostFacts.emit(chatId);
+    host.todos.mirrorWrite(chatId, tool.name, tool.args);
+    // The agent's own `EnterPlanMode` is an immediate SDK mode change, not an approval like `ExitPlanMode`: record it, or the composer
+    // keeps showing the configured mode while the SDK gates every tool call. The mode to restore is kept only on a fresh entry.
+    if (tool.name === 'EnterPlanMode') {
+      const configured = host.permissionMode.of(chatId);
+      if (configured !== 'plan' && !this.planModeRestore.has(chatId)) {
+        this.planModeRestore.set(chatId, configured);
+      }
+      host.permissionMode.automatic(chatId, 'plan');
+    }
+    host.files.noteEditToolUse(
+      chatId,
+      tool.name,
+      tool.callId,
+      (tool.args ?? {}) as Record<string, unknown>,
+    );
+  }
+
   private translate(run: TurnRun, env: SdkEnvelope): void {
     const { host } = this;
     const { chatId } = run;
     if (env.sessionId) {
-      const cur = host.chatState.get(chatId);
-      if (cur && cur.sessionId !== env.sessionId) {
-        const { fork } = run;
-        const previous = cur.sessionId;
-        run.events.record(
-          {
-            k: 'session',
-            harness: host.harnessOf(chatId),
-            model: cur.model ?? null,
-            sessionId: env.sessionId,
-            reason: fork ? 'fork' : previous === undefined ? 'start' : 'rotate',
-            ...(fork
-              ? {
-                  seed: {
-                    throughNativeId: fork.throughNativeId,
-                    ...(previous !== undefined ? { parentSessionId: previous } : {}),
-                  },
-                }
-              : {}),
-          },
-          { sync: true },
-        );
-        cur.sessionId = env.sessionId;
-        cur.sessionAccountId = host.accounts.ranOn.get(chatId);
-        const sessionFromSeq =
-          run.userMessageSeq ?? Math.max(0, host.chatLog.recordedHighWater(chatId));
-        host.metaStore.update(chatId, (m) => ({
-          // A session the provider moved to itself was handed nothing.
-          ...(previous !== undefined
-            ? { ...m, sessionCarried: undefined, managerPromptNoted: undefined }
-            : m),
-          sessionId: env.sessionId,
-          sessionFromSeq,
-          sessionStartedAt: host.now(),
-          ...(cur.sessionAccountId !== undefined ? { sessionAccountId: cur.sessionAccountId } : {}),
-          // `sessionId` mirrors the active branch's, so a fork learns its own.
-          ...(m.branches && m.activeBranchId
-            ? {
-                branches: m.branches.map((b) =>
-                  b.branchId === m.activeBranchId ? { ...b, sessionId: env.sessionId } : b,
-                ),
-              }
-            : {}),
-          updatedAt: host.now(),
-        }));
-      }
+      if (run.track !== undefined) host.branches.noteSession(chatId, run.track, env.sessionId);
+      else this.noteChatSession(run, env.sessionId);
     }
 
     // Recognised by its field, whatever `type` says.
     if (env.permission) {
-      host.permissions.raise(chatId, env.permission);
+      host.permissions.raise(chatId, env.permission, run.track);
       return;
     }
 
@@ -306,7 +340,9 @@ export class EnvelopeHandler {
           createdAt: ts,
           ...(env.compaction ? { compaction: env.compaction } : {}),
         };
-        host.chatState.pushMessage(chatId, { role, content: env.content, seq, ts });
+        if (run.policy.settlesChat) {
+          host.chatState.pushMessage(chatId, { role, content: env.content, seq, ts });
+        }
         run.events.emit(ev);
         return;
       }
@@ -322,26 +358,8 @@ export class EnvelopeHandler {
           seq: run.events.nextSeq(),
           startedAt: Date.now(),
         });
-        host.goalJudge.noteToolCall(chatId, tool.callId, tool.args);
         run.toolsInFlight.set(tool.callId, host.now());
-        host.repeatFailures.onToolUse(chatId, tool.callId, tool.name, tool.args);
-        host.hostFacts.emit(chatId);
-        host.todos.mirrorWrite(chatId, tool.name, tool.args);
-        // The agent's own `EnterPlanMode` is an immediate SDK mode change, not an approval like `ExitPlanMode`: record it, or the composer
-        // keeps showing the configured mode while the SDK gates every tool call. The mode to restore is kept only on a fresh entry.
-        if (tool.name === 'EnterPlanMode') {
-          const configured = host.permissionMode.of(chatId);
-          if (configured !== 'plan' && !this.planModeRestore.has(chatId)) {
-            this.planModeRestore.set(chatId, configured);
-          }
-          host.permissionMode.automatic(chatId, 'plan');
-        }
-        host.files.noteEditToolUse(
-          chatId,
-          tool.name,
-          tool.callId,
-          (tool.args ?? {}) as Record<string, unknown>,
-        );
+        if (run.policy.settlesChat) this.watchToolUse(chatId, tool);
         return;
       }
       case 'tool_result': {
@@ -349,9 +367,12 @@ export class EnvelopeHandler {
         if (!r) return;
         const isError = r.isError === true;
         run.toolsInFlight.delete(r.callId);
-        host.hostFacts.emit(chatId);
-        host.goalJudge.noteToolResult(chatId, r);
-        host.files.noteEditToolResult(chatId, r.name, r.callId, isError);
+        const ownTurn = run.policy.settlesChat;
+        if (ownTurn) {
+          host.hostFacts.emit(chatId);
+          host.goalJudge.noteToolResult(chatId, r);
+          host.files.noteEditToolResult(chatId, r.name, r.callId, isError);
+        }
         run.events.emit({
           type: 'chat.tool_result',
           chatId,
@@ -362,6 +383,7 @@ export class EnvelopeHandler {
           ...(r.isError !== undefined ? { isError: r.isError } : {}),
           seq: run.events.nextSeq(),
         });
+        if (!ownTurn) return;
         const loop = host.repeatFailures.onToolResult(chatId, r.callId, isError);
         if (loop !== undefined) host.stopRepeatingChat(chatId, loop);
         // `ExitPlanMode` waits on the user's approval, so restoring on a denied result would announce a mode change that did not happen.

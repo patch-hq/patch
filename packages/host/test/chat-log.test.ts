@@ -334,11 +334,10 @@ describe('ChatLog', () => {
       log.append(
         'm',
         { k: 'turn.start', harness: 'claude', model: null, origin: 'user' },
-        { branchId },
-        turnId,
+        { branchId, turnId },
       );
     const end = (turnId: string, branchId: string) =>
-      log.append('m', { k: 'turn.end', outcome: 'completed' }, { branchId }, turnId);
+      log.append('m', { k: 'turn.end', outcome: 'completed' }, { branchId, turnId });
     start('t0', 'm-b0');
     end('t0', 'm-b0');
     start('t1', 'm-b0');

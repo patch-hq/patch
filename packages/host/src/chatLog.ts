@@ -105,6 +105,8 @@ export interface AppendOptions {
   dedupeKey?: string;
   /** fsync before returning. */
   sync?: boolean;
+  /** The turn the record belongs to. Defaults to the chat's open turn. */
+  turnId?: string;
 }
 
 export interface HydrateResult {
@@ -247,8 +249,7 @@ export class ChatLog {
     this.append(
       chatId,
       { k: 'turn.end', outcome: 'interrupted' },
-      { branchId: turn.branchId, sync: true },
-      turn.turnId,
+      { branchId: turn.branchId, sync: true, turnId: turn.turnId },
     );
   }
 
@@ -574,9 +575,10 @@ export class ChatLog {
     this.stateOf(chatId).turn?.dedupe.add(key);
   }
 
-  endTurn(chatId: string): void {
+  /** The chat's open turn is over; a `turnId` that is not the open one leaves it be. */
+  endTurn(chatId: string, turnId?: string): void {
     const s = this.chats.get(chatId);
-    if (s) s.turn = undefined;
+    if (s && (turnId === undefined || s.turn?.turnId === turnId)) s.turn = undefined;
   }
 
   /** The turns the log holds open: started, not ended. */
@@ -607,15 +609,15 @@ export class ChatLog {
    * turn already logged (the harness sent the same thing twice). Throws
    * `HistoryWriteError` when the record cannot be written.
    */
-  append(chatId: string, body: LogRecordBody, o: AppendOptions, turnId?: string): boolean {
+  append(chatId: string, body: LogRecordBody, o: AppendOptions): boolean {
     const state = this.stateOf(chatId);
     if (state.broken) throw new HistoryWriteError(chatId, state.broken);
-    if (o.dedupeKey !== undefined && state.turn) {
+    const tid = o.turnId ?? state.turn?.turnId;
+    if (o.dedupeKey !== undefined && state.turn && tid === state.turn.turnId) {
       if (state.turn.dedupe.has(o.dedupeKey)) return false;
       state.turn.dedupe.add(o.dedupeKey);
     }
     this.ensureStarted(chatId, state, o.branchId);
-    const tid = turnId ?? state.turn?.turnId;
     const stored: LogRecordBody =
       body.k === 'event' ? { k: 'event', event: this.externalize(chatId, body.event) } : body;
     const record: LogRecord = {

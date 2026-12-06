@@ -25,6 +25,7 @@ const silent = pino({ level: 'silent' });
 function setup(
   opts: {
     turnDelayMs?: number;
+    onTurnEnd?: (chatId: string, accountId: string | undefined) => void;
     generateTitle?: (input: {
       chatId: string;
       firstUserMessage: string;
@@ -60,6 +61,7 @@ function setup(
     logger: silent,
     now: () => 1_700_000_000_000,
     generateChatId: () => `chat-${++id}`,
+    ...(opts.onTurnEnd ? { onTurnEnd: opts.onTurnEnd } : {}),
     ...(opts.generateTitle ? { generateTitle: opts.generateTitle } : {}),
     ...(opts.summarizeBranchSendBack
       ? { summarizeBranchSendBack: opts.summarizeBranchSendBack }
@@ -364,6 +366,78 @@ describe('spec/04 § Branching — parallel branches', () => {
 
     expect(metaStore.read(chatId)!.branches!.find((b) => b.branchId === sideBranchId)!.name).toBe(
       'My Own Name',
+    );
+  });
+
+  it('a side turn is an ordinary turn: it gets the tools guidance and its end is accounted like any other', async () => {
+    const ended: string[] = [];
+    const { daemon, sdk, folder } = setup({ onTurnEnd: (chatId) => ended.push(chatId) });
+    daemon.setHarnessConfig({ toolsPrompt: 'TOOLS' });
+    const prompts: Array<string | undefined> = [];
+    const realRun = sdk.run.bind(sdk);
+    sdk.run = ((o) => {
+      prompts.push(o.toolsPrompt);
+      return realRun(o);
+    }) as typeof sdk.run;
+    const chatId = await daemon.spawnChat({ folder });
+    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const firstTurn = replies(replay(daemon, chatId))[0]!;
+    await sideAt(daemon, { chatId, seq: firstTurn.seq, message: 'side work', localId: 's1' });
+
+    expect(prompts).toEqual(['TOOLS', 'TOOLS']);
+    expect(ended).toEqual([chatId, chatId]);
+  });
+
+  it('a side turn that fails says so on its own track and leaves the chat as it was', async () => {
+    const { daemon, sdk, events, folder } = setup();
+    const chatId = await daemon.spawnChat({ folder });
+    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const firstTurn = replies(replay(daemon, chatId))[0]!;
+    const realRun = sdk.run.bind(sdk);
+    sdk.run = ((o) => {
+      if (!o.prompt.includes('side boom')) return realRun(o);
+      return (async function* () {
+        yield* [];
+        throw new Error('the side turn broke');
+      })();
+    }) as typeof sdk.run;
+    await sideAt(daemon, { chatId, seq: firstTurn.seq, message: 'side boom', localId: 's1' });
+
+    const sideBranchId = lastBranches(events).branches[1]!.branchId;
+    const ending = daemon.chatLog
+      .read(chatId)
+      .find((r) => r.branchId === sideBranchId && r.rec.k === 'turn.end');
+    expect(ending?.rec).toMatchObject({
+      outcome: 'failed',
+      error: { code: 'sdk_error', message: 'the side turn broke' },
+    });
+    expect(lastState(events).activity).toBe('idle');
+    expect(lastBranches(events).branches.find((b) => b.branchId === sideBranchId)!.running).toBe(
+      undefined,
+    );
+  });
+
+  it('a branch stays running across the messages queued behind its turn, and is cleared once', async () => {
+    const { daemon, events, folder } = setup({ turnDelayMs: 60 });
+    const chatId = await daemon.spawnChat({ folder });
+    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const firstTurn = replies(replay(daemon, chatId))[0]!;
+    const sideRun = sideAt(daemon, { chatId, seq: firstTurn.seq, message: 'one', localId: 's1' });
+    await sleep(15);
+    const sideBranchId = lastBranches(events).branches[1]!.branchId;
+    await daemon.sendInput({ chatId, branchId: sideBranchId, message: 'two', localId: 's2' });
+    await sideRun;
+
+    const flags = events
+      .filter((e): e is ChatBranchesEvent => e.type === 'chat.branches')
+      .map((e) => e.branches.find((b) => b.branchId === sideBranchId)?.running === true);
+    const whileRunning = flags.slice(flags.indexOf(true));
+    expect(whileRunning.filter((on, i) => i === 0 || on !== whileRunning[i - 1])).toEqual([
+      true,
+      false,
+    ]);
+    expect(userMessages(replay(daemon, chatId, sideBranchId)).map((m) => m.content)).toContain(
+      'two',
     );
   });
 });

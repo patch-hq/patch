@@ -157,7 +157,7 @@ export interface FailureHost extends ChatHostCore {
   readonly nextAccountAfterExhausted: HostOptions['nextAccountAfterExhausted'];
   hostOutOfCredit(chatId: string): boolean | undefined;
   /** The host ended the turn on purpose. */
-  stopStated(chatId: string): boolean;
+  stopStated(chatId: string, track?: string): boolean;
   /** The host slept since `since`, or the failure says it did. */
   sleptThrough(errMsg: string, since: number): boolean;
   reportHistoryFailure(chatId: string, failure: Error, causeSeq: number | undefined): void;
@@ -208,8 +208,21 @@ export class FailureHandler {
     );
   }
 
+  /** A side track's turn failed: said on its own track, never on the chat's status, and nothing is parked, failed over or retried for it. */
+  private failOnTrack(chatId: string, err: unknown, turn: TurnRun): FailureOutcome {
+    const { host } = this;
+    if (host.stopStated(chatId, turn.track)) return { turnError: undefined };
+    const history = host.events.historyFailure(chatId, turn.track);
+    const message = history?.message ?? (err as Error).message ?? String(err);
+    host.logger.error({ chatId, branchId: turn.track, err }, 'side branch turn failed');
+    if (history) return { turnError: { code: 'history_write_failed', message } };
+    turn.events.emit(this.emitError(turn, 'sdk_error', message));
+    return { turnError: { code: 'sdk_error', message } };
+  }
+
   handle(chatId: string, err: unknown, turn: TurnRun): FailureOutcome {
     const { host } = this;
+    if (!turn.policy.settlesChat) return this.failOnTrack(chatId, err, turn);
     const errMsg = (err as Error).message ?? String(err);
     const model = host.chatState.get(chatId)?.model;
     const traits = harnessTraitsForModel(model);

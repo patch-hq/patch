@@ -13,8 +13,12 @@ interface PermissionAsk {
 }
 
 export interface SdkOptionsHost extends ChatHostCore {
-  /** The patch tools server for one chat's turn. */
-  mcpServerFor(chatId: string, model: string | undefined): SdkRunOptions['mcpServer'];
+  /** The patch tools server for one turn of a chat, or of one of its side branches. */
+  mcpServerFor(
+    chatId: string,
+    model: string | undefined,
+    branchId?: string,
+  ): SdkRunOptions['mcpServer'];
   /** The host's harness configuration that rides on every turn. */
   harness(): Pick<SdkRunOptions, 'systemPrompt' | 'skills' | 'memoryEnabled'> & {
     patchMcpEnabled?: boolean;
@@ -28,7 +32,12 @@ export interface SdkOptionsHost extends ChatHostCore {
     localId: string | undefined,
   ): Pick<SdkRunOptions, 'durableTurn'>;
   appendedPromptFor(chatId: string): { toolsPrompt?: string };
-  requestPermission(chatId: string, ask: PermissionAsk): Promise<PermissionResult>;
+  requestPermission(
+    chatId: string,
+    ask: PermissionAsk,
+    branchId?: string,
+  ): Promise<PermissionResult>;
+  announceReapRefused(chatId: string, message: string): void;
   /** What the server's queue holds for the chat, if this host has one. */
   pullQueued(chatId: string): Promise<ChatInputEvent[]> | undefined;
   /** Take a queued message into the running turn; `deliver` receives its text. */
@@ -45,7 +54,38 @@ export interface TurnSdkInputs {
   harness: HarnessId;
 }
 
-/** What the SDK is asked to run for one main-track turn. */
+/** At a tool boundary the turn takes in what the server's queue holds for the chat. */
+function toolBoundary(host: SdkOptionsHost, run: TurnRun): () => Promise<string | undefined> {
+  const { chatId } = run;
+  return async () => {
+    // Only a provider that takes input mid-turn is asked; otherwise the queue waits for the turn to end.
+    if (!modelHasCapability(host.chatState.get(chatId)?.model, 'steer')) return undefined;
+    // The server let go of each message as it answered, so one this host cannot take is refused
+    // by name and the rest still go through: a throw here would lose them all without a word.
+    const delivered: string[] = [];
+    for (const waiting of (await host.pullQueued(chatId)) ?? []) {
+      try {
+        await host.takeQueued(waiting, (text) => delivered.push(text));
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        host.logger.error(
+          { chatId, localId: waiting.localId, err: message },
+          'a message pulled from the server queue could not be taken',
+        );
+        run.events.emit({
+          type: 'chat.error',
+          chatId,
+          error: { code: 'sdk_error', message: `A queued message was not delivered: ${message}` },
+          seq: run.events.nextSeq(),
+          rejectedLocalId: waiting.localId,
+        });
+      }
+    }
+    return delivered.length > 0 ? delivered.join('\n\n') : undefined;
+  };
+}
+
+/** What the SDK is asked to run for one turn. */
 export async function buildSdkOptions(
   host: SdkOptionsHost,
   run: TurnRun,
@@ -53,7 +93,7 @@ export async function buildSdkOptions(
 ): Promise<SdkRunOptions> {
   const { chatId, fork } = run;
   const { state, oauth, turnIds } = i;
-  const mcpServer = host.mcpServerFor(chatId, state.model);
+  const mcpServer = host.mcpServerFor(chatId, state.model, run.track);
   const harness = host.harness();
   return {
     prompt: run.prompt,
@@ -77,33 +117,10 @@ export async function buildSdkOptions(
     ...(run.policy.durable ? host.durableTurnFor(chatId, i.harness, run.localId) : {}),
     // Wired for every mode: the SDK can still escalate a safety check under `auto` or
     // `bypassPermissions`, and with nowhere to go the turn hung.
-    onPermissionRequest: (ask: PermissionAsk) => host.requestPermission(chatId, ask),
-    onToolBoundary: async () => {
-      // Only a provider that takes input mid-turn is asked; otherwise the queue waits for the turn to end.
-      if (!modelHasCapability(host.chatState.get(chatId)?.model, 'steer')) return undefined;
-      // The server let go of each message as it answered, so one this host cannot take is refused
-      // by name and the rest still go through: a throw here would lose them all without a word.
-      const delivered: string[] = [];
-      for (const waiting of (await host.pullQueued(chatId)) ?? []) {
-        try {
-          await host.takeQueued(waiting, (text) => delivered.push(text));
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          host.logger.error(
-            { chatId, localId: waiting.localId, err: message },
-            'a message pulled from the server queue could not be taken',
-          );
-          run.events.emit({
-            type: 'chat.error',
-            chatId,
-            error: { code: 'sdk_error', message: `A queued message was not delivered: ${message}` },
-            seq: run.events.nextSeq(),
-            rejectedLocalId: waiting.localId,
-          });
-        }
-      }
-      return delivered.length > 0 ? delivered.join('\n\n') : undefined;
-    },
+    onPermissionRequest: (ask: PermissionAsk) => host.requestPermission(chatId, ask, run.track),
+    onReapRefused: (message: string) => host.announceReapRefused(chatId, message),
+    // The chat's queue is the chat's own turn's.
+    ...(run.policy.settlesChat ? { onToolBoundary: toolBoundary(host, run) } : {}),
     ...(harness.systemPrompt ? { systemPrompt: harness.systemPrompt } : {}),
     // The patch-tools guidance rides as an append, so it adds to whichever prompt is in force.
     ...host.appendedPromptFor(chatId),
