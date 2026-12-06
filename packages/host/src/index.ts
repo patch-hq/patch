@@ -27,7 +27,6 @@ import { homedir } from 'node:os';
 import { startBootInfra, pairHost } from './bootInfra.js';
 import type { MainTestHooks } from './testing.js';
 import { Daemon } from './chatRunner.js';
-import { ChatNotFoundError } from './chat/errors.js';
 import { agentHeldSession, createClaudeSessionProbe, type SessionProbe } from './history.js';
 import type { WireEvent, RateLimitWindow, ProviderId } from '@patch/wire';
 import { providerForSessionId } from '@patch/wire';
@@ -51,7 +50,7 @@ import {
   type SdkBackend,
   type VoiceTurnBackend,
 } from './sdkBackend.js';
-import { checkAwsProfile, withBedrockSpend } from './bedrockAccounts.js';
+import { withBedrockSpend } from './bedrockAccounts.js';
 import { createAutoJobLog } from './autoJobUsage.js';
 import type { MeetingManager } from './meeting.js';
 import { createMeetings } from './meetingSetup.js';
@@ -69,7 +68,7 @@ import { acpProvider } from './acpProvider.js';
 import { localKeyPath } from './localKey.js';
 import { createSleepDetector } from './linkDropCause.js';
 import { createServerLink } from './serverLink.js';
-import { RecordImport } from './recordImport.js';
+import { createRecordImports } from './recordImport.js';
 import { createHostOps } from './link/hostOps.js';
 import { chatErrorFrame } from './link/chatCommands.js';
 import { chatSettingsFrames } from './link/chatSettingsFrames.js';
@@ -85,19 +84,9 @@ import { Outbox } from './outbox.js';
 import { InboxCursor } from './inboxCursor.js';
 import { createHealthSampler } from './healthReport.js';
 import { JobRuns } from './jobExec.js';
-import { handleHostWake } from './hostWake.js';
-import { handleHookCheck } from './hookCheck.js';
 import { FolderRegistry } from './folders.js';
 import { ModelCatalog } from './modelCatalog.js';
-import { handleBackgroundTaskStatsRequest } from './backgroundTaskStats.js';
-import { StrayProcessTracker, handleStrayProcessesRequest } from './strayProcesses.js';
-import {
-  handleWatchCheckInRequest,
-  handleWatchOutputRequest,
-  handleWatchListRequest,
-  handleWatchStopRequest,
-} from './watchRequests.js';
-import { handleDelegateControlRequest } from './delegateControlRequests.js';
+import { StrayProcessTracker } from './strayProcesses.js';
 import { HostStateStore } from './hostState.js';
 import { createHarness } from './harness.js';
 import { createSpecialThreadsHost } from './specialThreadsHost.js';
@@ -107,6 +96,8 @@ import { listenOnSocket, localHostControls } from './controlHost.js';
 import { createSnapshotHost } from './snapshotHost.js';
 import { createRemoteHost } from './link/remoteHost.js';
 import { createAiJobs } from './aiJobs.js';
+import { createVoiceFrames } from './link/voiceFrames.js';
+import { createRequestFrames } from './link/requestFrames.js';
 import { createVoiceHost } from './speech/voiceHost.js';
 import { createHostDescription } from './hostDescription.js';
 import { createHostSettings } from './hostSettings.js';
@@ -114,12 +105,8 @@ import { AudioRelayBridge } from './audio-relay-bridge.js';
 import { appBrowserLink } from './appBrowser.js';
 import { mcpAppServers } from './mcpServers.js';
 import { TerminalSessions } from './terminal.js';
-import { handleHostFilesRequest } from './hostFiles.js';
 import { McpApps, mcpAppConnector } from './mcpApps.js';
-import { handleVoiceprintRequest } from './voiceprints.js';
 import { HostSearchManager } from './hostSearch.js';
-import { handleBlobRequest } from './blobFetch.js';
-import { handleTtsRequest } from './ttsClip.js';
 import { toolLogEvent } from './toolLog.js';
 import { ChatTokenReader, UsageHistoryStore } from './usageHistory.js';
 import { ProviderKeyStore } from './providerKeys.js';
@@ -136,31 +123,6 @@ import { createVoiceReplyBridge } from './audio/replyBridge.js';
 import { createChatVoiceWiring } from './chatVoiceWiring.js';
 import { ChatLookupError, MANAGER_CHAT_ID } from './audio/chatLookup.js';
 import { UnconfiguredWhisperBackend } from './audio/whisper.js';
-import { handleDirectSpeak, handleDirectTranscribe } from './audio/direct-speech.js';
-import { costDirectCall } from './audio/voiceCost.js';
-import { dictationEngineFor, type DictationEngine } from '@patch/wire/audio';
-import {
-  handleSkillsRequest,
-  handleModelsRequest,
-  handleRecurrenceTranslateRequest,
-  handleLinkSummaryRequest,
-  handleFoldersBrowseRequest,
-  answerFoldersCheck,
-  answerChatAdopt,
-  handleChatMoveRequest,
-} from './link/surfaceRequests.js';
-import {
-  handleAttachmentStore,
-  handleAttachmentDelete,
-  handleSecretsMutation,
-  handleFilesRequest,
-  handleFileOpRequest,
-  handleDocRequest,
-  handleDocActionRequest,
-  handleDocConvertRequest,
-  handleDocExportRequest,
-} from './link/files.js';
-import { handleVoiceNoteTranscribe, handleTurnCheck } from './link/voiceRequests.js';
 
 /**
  * Where chats on the retired local-model loop kept their history (Codex's
@@ -436,8 +398,6 @@ async function startHost(
     ...autoJobLog.rows(Date.now()),
     ...voiceLedger.speechRows(Date.now()),
   ];
-  /** Chats a device is on a direct call to, from `patch.voice.direct_call_start` / `_end`. */
-  const directCallChats = new Map<string, number>();
 
   const secretsStore: SecretsStore = createSecretsStore(config.patchHome);
   const harness = createHarness({
@@ -1023,7 +983,7 @@ async function startHost(
     // spec/06 § Bounded context — persisted global preference.
     managerContextWindow: settings.managerContextWindow,
     directCallNote: (chatId) =>
-      directCallChats.has(chatId) ? settings.voiceDirectCallReply : undefined,
+      voiceFrames.onDirectCall(chatId) ? settings.voiceDirectCallReply : undefined,
     openChatsRoster: () => voiceWiring.lookup.openChatsRoster(MANAGER_CHAT_ID),
     onRateLimit: reportUsage,
     onTurnEnd: (_chatId, accountId) => {
@@ -1054,48 +1014,13 @@ async function startHost(
   });
   voiceWiring.attach(daemon);
   queuePull.attach(daemon.pump, logger);
-  const recordImport = new RecordImport({
-    path: join(config.patchHome, 'record-import.json'),
+  const recordImports = createRecordImports({
+    patchHome: config.patchHome,
     logger,
-    // A subagent's chats are never on the wire, so not in the server's record.
-    listChats: () =>
-      daemon.chatState
-        .list()
-        .map((c) => c.chatId)
-        .filter((id) => !daemon.delegates.isDelegate(id)),
-    recordOf: (chatId) => {
-      try {
-        return daemon.chatEvents.recordForImport(chatId);
-      } catch (err) {
-        if (err instanceof ChatNotFoundError) return null;
-        throw err;
-      }
-    },
+    daemon,
     send: (event) => link.send(event),
+    lifecycle,
   });
-  lifecycle.own('record import', 'work', () => recordImport.stop());
-  const delegateRecordImport = new RecordImport({
-    path: join(config.patchHome, 'delegate-record-import.json'),
-    logger,
-    // Every subagent on the host, loaded or not: one that finished long ago
-    // still needs its transcript readable from the server. Read from metas,
-    // so listing them loads none.
-    listChats: () => daemon.delegates.ids(),
-    // Read from disk without loading the subagent (spec/02 § Chat loading).
-    recordOf: (chatId) => {
-      try {
-        return daemon.chatEvents.delegateRecordForImport(chatId);
-      } catch (err) {
-        if (err instanceof ChatNotFoundError) return null;
-        throw err;
-      }
-    },
-    parentOf: (chatId) => daemon.delegates.parentOf(chatId),
-    // Paced, so a few hundred old subagents do not land in one burst at startup.
-    pauseMs: 250,
-    send: (event) => link.send(event),
-  });
-  lifecycle.own('delegate record import', 'work', () => delegateRecordImport.stop());
   daemon.watches.configureCheckIn({
     intervalMs: settings.watchCheckInMinutes * 60_000,
     prompt: settings.watchCheckInPrompt,
@@ -1274,7 +1199,7 @@ async function startHost(
     liveCalls: () => audioServer?.liveCalls() ?? [],
     warmModelCatalog,
     secretsStore,
-    recordImports: [recordImport, delegateRecordImport],
+    recordImports,
     failPending: () => {
       serverEventsClient.endAll('host→server link dropped');
       remote.failReplies('the link to the Patch server dropped before the reply came');
@@ -1301,8 +1226,41 @@ async function startHost(
     stage: (version) => selfUpdate.stage(version),
     update: () => selfUpdate.update(),
   });
+  const voiceFrames = createVoiceFrames({
+    hostId: selfHostId,
+    logger,
+    settings,
+    providerKeys,
+    voice,
+    chatVoice,
+    audioServer: () => audioServer,
+  });
+  const requestFrames = createRequestFrames({
+    hostId: selfHostId,
+    patchHome: config.patchHome,
+    logger,
+    daemon,
+    strayProcesses,
+    watchDeps,
+    modelCatalog,
+    codexAccounts,
+    modelEndpoints,
+    acpRegistry,
+    claudeAccounts,
+    accountService,
+    aiJobs,
+    folderRegistry,
+    mcpApps,
+    secretsStore,
+    usageHistory,
+    chatTokens,
+    routedBackend,
+    describeHost,
+  });
   router.attach({
     open: {
+      ...requestFrames.open,
+      ...voiceFrames.frames.open,
       'patch.jobs.response': (event) => jobs.handleResponse(event),
       'patch.artifact.publish_response': (event) => artifactPublisher.handleResponse(event),
       'host.record_import_ack': (event) => {
@@ -1314,109 +1272,6 @@ async function startHost(
       'patch.events.event': (event) => serverEventsClient.handleEvent(event),
       'patch.accounts.response': (event) => accountsClient.handleResponse(event),
       'patch.pad.response': (event) => padClient.handleResponse(event),
-      'patch.files.request': (event, sender) =>
-        void handleFilesRequest(event, daemon, sender, logger),
-      'patch.file_op.request': (event, sender) => handleFileOpRequest(event, daemon, sender),
-      'patch.doc.request': (event, sender) => handleDocRequest(event, daemon, sender),
-      'patch.doc_action.request': (event, sender) => handleDocActionRequest(event, daemon, sender),
-      'patch.doc_convert.request': (event, sender) =>
-        void handleDocConvertRequest(event, daemon, sender),
-      'patch.doc_export.request': (event, sender) =>
-        void handleDocExportRequest(event, daemon, sender),
-      'patch.background_task_stats.request': (event, sender) =>
-        void handleBackgroundTaskStatsRequest(
-          event,
-          (chatId) => daemon.chatState.get(chatId) !== undefined,
-          sender,
-          logger,
-        ),
-      'patch.stray_processes.request': (event, sender) =>
-        handleStrayProcessesRequest(
-          event,
-          strayProcesses,
-          (chatId) => daemon.chatState.get(chatId) !== undefined,
-          sender,
-          logger,
-        ),
-      'patch.watch_list.request': (event, sender) =>
-        handleWatchListRequest(event, watchDeps, sender, logger),
-      'patch.watch_checkin.request': (event, sender) =>
-        handleWatchCheckInRequest(event, watchDeps, sender, logger),
-      'patch.watch_output.request': (event, sender) =>
-        handleWatchOutputRequest(event, watchDeps, sender, logger),
-      'patch.delegate_control.request': (event, sender) =>
-        void handleDelegateControlRequest(
-          event,
-          {
-            hasChat: (chatId) => daemon.chatState.get(chatId) !== undefined,
-            isDelegateOf: (parent, id) => daemon.delegates.parentOf(id) === parent,
-            pause: (parent, id) => daemon.delegates.pause(parent, id),
-            resume: (parent, id) => daemon.delegates.resume(parent, id),
-            stop: (parent, id) => daemon.delegates.stop(parent, id),
-            spinOff: (parent, id) => daemon.delegates.spinOff(parent, id),
-          },
-          sender,
-          logger,
-        ),
-      'patch.watch_stop.request': (event, sender) =>
-        handleWatchStopRequest(event, watchDeps, sender, logger),
-      'patch.skills.request': (event, sender) => void handleSkillsRequest(event, sender, logger),
-      'patch.backends.request': (event, sender) =>
-        sender({
-          type: 'patch.backends.response',
-          requestId: event.requestId,
-          hostId: selfHostId,
-          backends: describeHost().backends as unknown as Record<string, unknown>[],
-          accounts: claudeAccounts.buildReport().accounts as unknown as Record<string, unknown>[],
-          ...(event.forSurfaceId ? { forSurfaceId: event.forSurfaceId } : {}),
-        }),
-      'patch.models.request': (event, sender) =>
-        void handleModelsRequest(
-          event,
-          modelCatalog,
-          sender,
-          logger,
-          selfHostId,
-          codexAccounts,
-          modelEndpoints,
-          acpRegistry,
-        ),
-      'patch.recurrence.translate.request': (event, sender) =>
-        void handleRecurrenceTranslateRequest(
-          event,
-          aiJobs.translateRecurrenceRule,
-          sender,
-          logger,
-          selfHostId,
-          config.patchHome,
-        ),
-      'patch.link_summary.request': (event, sender) =>
-        void handleLinkSummaryRequest(
-          event,
-          aiJobs.summariseLink,
-          sender,
-          logger,
-          selfHostId,
-          config.patchHome,
-        ),
-      'patch.folders.browse.request': (event, sender) =>
-        void handleFoldersBrowseRequest(event, folderRegistry, sender, logger, selfHostId),
-      'patch.chat_move.request': (event, sender) =>
-        handleChatMoveRequest(event, daemon, sender, logger, selfHostId),
-      'patch.host_files.request': (event, sender) =>
-        void handleHostFilesRequest(event, sender, logger, selfHostId, {
-          onWritten: (absPath) => daemon.files.noteHostFileWritten(absPath),
-        }),
-      'patch.mcp_app.request': (event, sender) => void mcpApps.handle(event, sender, selfHostId),
-      'patch.voiceprint.request': (event, sender) =>
-        void handleVoiceprintRequest(event, sender, logger, selfHostId, {
-          speakerId,
-          recent: recentVoices,
-        }),
-      'patch.tts.request': (event, sender) =>
-        void handleTtsRequest(event, voice.ready().tts.router, sender, logger, selfHostId),
-      'patch.blob.request': (event, sender) =>
-        handleBlobRequest(event, daemon, sender, logger, selfHostId),
       ...rows(
         [
           'patch.terminal.open',
@@ -1436,84 +1291,7 @@ async function startHost(
         hostSearchSend = sender;
         hostSearch.handle(event);
       }),
-      'host.wake_request': (event, sender) => void handleHostWake(event, sender, logger),
       'job.exec_request': (event) => jobRuns.start(event),
-      'hook.check_request': (event, sender) =>
-        void handleHookCheck(event, sender, {
-          sdkBackend: routedBackend,
-          resolveOAuth: accountService.resolveCredential,
-          logger,
-        }),
-      ...rows(
-        ['patch.voice.direct_transcribe_request', 'patch.voice.direct_speak_request'],
-        (event, sender) => {
-          // A device's cloud speech, on the account's key.
-          const deps = {
-            key: (p: 'groq' | 'elevenlabs' | 'openai') => providerKeys.get(p),
-            logger,
-          };
-          if (event.type === 'patch.voice.direct_transcribe_request') {
-            void handleDirectTranscribe(event, deps, sender);
-          } else {
-            void handleDirectSpeak(event, deps, sender);
-          }
-        },
-      ),
-      'patch.voice.direct_call_start': (event) => {
-        // A direct call opened on its device.
-        directCallChats.set(event.chatId, (directCallChats.get(event.chatId) ?? 0) + 1);
-        chatVoice.directCallStarted({ chatId: event.chatId });
-      },
-      'patch.voice.direct_call_end': (event) => {
-        // Prices what the call's cloud engines were sent and leaves its line in the chat.
-        const open = (directCallChats.get(event.chatId) ?? 0) - 1;
-        if (open > 0) directCallChats.set(event.chatId, open);
-        else directCallChats.delete(event.chatId);
-        chatVoice.directCallEnded(
-          costDirectCall({
-            sessionId: event.callId,
-            chatId: event.chatId,
-            surfaceKind: event.surfaceKind,
-            startedAt: event.startedAt,
-            endedAt: event.endedAt,
-            usage: event.usage,
-          }),
-        );
-      },
-      'patch.voice.turn_check_request': (event, sender) =>
-        void handleTurnCheck(event, loadTurnDetector, sender, logger),
-      'patch.voice_note.transcribe_request': (event, sender) => {
-        // Transcribes the uploaded clip; a request before the audio stack is up is reported.
-        let engine: DictationEngine;
-        try {
-          engine = dictationEngineFor(settings.voiceConfig.dictation, event.surfaceKind, {
-            surfaceId: event.surfaceId,
-            deviceDictation: settings.deviceDictation,
-          });
-        } catch (err) {
-          sender({
-            type: 'patch.voice_note.transcribe_response',
-            requestId: event.requestId,
-            ok: false,
-            error: { code: 'internal', message: (err as Error).message },
-          });
-          return;
-        }
-        void handleVoiceNoteTranscribe(
-          event,
-          voice.speech()?.stt.dictation(),
-          engine,
-          sender,
-          logger,
-        );
-      },
-      'patch.attachment.store_request': (event, sender) =>
-        handleAttachmentStore(event, daemon, sender, logger),
-      'patch.attachment.delete_request': (event, sender) =>
-        handleAttachmentDelete(event, daemon, sender, logger),
-      ...rows(['patch.secrets.set_request', 'patch.secrets.delete_request'], (event, sender) =>
-        handleSecretsMutation(event, secretsStore, sender, logger),
-      ),
       'chat.focus_change': (event) => {
         // A voice call stays on the chat it started on.
         const forSurfaceId = (event as { forSurfaceId?: string }).forSurfaceId;
@@ -1523,14 +1301,6 @@ async function startHost(
       },
       'patch.diag.inject_permission': (event) =>
         daemon.permissions.inject(event.chatId, event.tool, event.description),
-      'voice.end_call_request': (event) => {
-        // Ends the session at once; a redelivered end finds none.
-        if (audioServer?.sessionById(event.sessionId) !== undefined) {
-          audioServer.endSessionNow(event.sessionId);
-        }
-      },
-      'patch.diag.voice_inject': (event) =>
-        audioServer?.injectUtterance(event.surfaceId, event.text),
       'host.set_manager': (event, sender) => {
         // The named host runs the Manager, the rest do not.
         const nowHome = event.hostId === selfHostId;
@@ -1554,34 +1324,6 @@ async function startHost(
         ],
         (event) => serverAsk.accept(event),
       ),
-      'patch.browser_use.request': async (event, sender) => {
-        // Reports whether the agent browser is driving this host, or on 'stop' closes it.
-        const { requestId, action } = event;
-        void (async () => {
-          const closed = action === 'stop' ? await daemon.browser.manager.stop() : undefined;
-          const st = daemon.browser.manager.status();
-          sender({
-            type: 'patch.browser_use.response',
-            requestId,
-            active: st.active,
-            ...(st.action ? { actionLabel: st.action } : {}),
-            ...(st.since !== undefined ? { since: st.since } : {}),
-            tabs: st.tabs,
-            ...(st.lastStoppedAt !== undefined ? { lastStoppedAt: st.lastStoppedAt } : {}),
-            ...(closed !== undefined ? { closed } : {}),
-          });
-        })().catch((err: unknown) => {
-          logger.error({ err, requestId }, 'browser_use request failed');
-        });
-      },
-      'patch.usage.read.request': (event, sender) =>
-        sender({
-          type: 'patch.usage.read.response',
-          requestId: event.requestId,
-          hostId: selfHostId,
-          samples: usageHistory.read(event.since, event.until),
-          chats: chatTokens.read(event.since, event.until),
-        }),
       ...remote.frames,
       ...rows(['host.online', 'host.offline'], (event) => {
         // A cross-chat call to a down host must fail inside the turn, so down hosts are tracked.
@@ -1613,6 +1355,8 @@ async function startHost(
       'patch.stop': (event, sender) => handleCrossHostStop(event, spawnServices, sender),
     },
     hostScoped: {
+      ...requestFrames.hostScoped,
+      ...voiceFrames.frames.hostScoped,
       'settings.snapshot': async (event, sender) => {
         const error = await applySnapshot(event);
         sender({
@@ -1627,40 +1371,6 @@ async function startHost(
       },
       ...acpLogins.frames,
       ...hostAdmin,
-      'patch.folders_check.request': (event, sender) =>
-        sender(answerFoldersCheck(event, selfHostId)),
-      'patch.chat_adopt.request': (event, sender) =>
-        sender(answerChatAdopt(event, daemon, logger, selfHostId)),
-      'patch.aws_profile_check.request': (event, sender) => {
-        // Checks a Bedrock profile; only names and a yes/no go back, never a credential.
-        void checkAwsProfile(event.awsProfile, {
-          profiles: () => claudeAccounts.awsProfiles(),
-        }).then(
-          (result) => {
-            sender({
-              type: 'patch.aws_profile_check.response',
-              requestId: event.requestId,
-              hostId: selfHostId,
-              ...result,
-            });
-          },
-          (err: unknown) => {
-            logger.error(
-              { awsProfile: event.awsProfile, err: (err as Error).message },
-              'AWS profile check failed',
-            );
-            sender({
-              type: 'patch.aws_profile_check.response',
-              requestId: event.requestId,
-              hostId: selfHostId,
-              exists: false,
-              signedIn: null,
-              error: `The check failed on this host: ${(err as Error).message}`,
-            });
-          },
-        );
-      },
-      'host.voice_catalog_refresh': (event) => void voiceCatalog.refresh(event.provider),
       'patch.spawn': (event, sender) => handleCrossHostSpawn(event, spawnServices, sender),
     },
   });
