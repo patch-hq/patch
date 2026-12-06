@@ -113,8 +113,14 @@ type EndReason = Extract<WireEvent, { type: 'patch.terminal.exit' }>['reason'];
 
 type SessionKind = 'pty' | 'pipe';
 
-/** How long adopting a restarted host's runner keeps retrying the connect. */
-const ADOPT_WAIT_MS = 2_000;
+/**
+ * How long a connect to an existing runner keeps retrying (adopting after a restart, or a surface
+ * taking a session over). The runner holds one pending connection (listen backlog 1) and serves it
+ * from a single select loop, so a connect is refused while it is busy — replaying a log to the
+ * previous connection, or the machine is loaded. The refusal is transient; a runner that stays
+ * unreachable past this still fails loudly.
+ */
+const ADOPT_WAIT_MS = 5_000;
 
 /** What a session keeps on disk, `<runDir>/<random name>/meta.json`. */
 interface RunnerMeta {
@@ -616,7 +622,7 @@ export class TerminalSessions {
     runner.offset = 0;
     runner.partial = Buffer.alloc(0);
     session.decoders.stdout = new StringDecoder('utf8');
-    RunnerLink.attach(runner.dir, 0, this.linkHandlers(session), 0).then(
+    RunnerLink.attach(runner.dir, 0, this.linkHandlers(session), ADOPT_WAIT_MS).then(
       (link) => {
         this.connected(session, link);
         this.flushMeta(session);

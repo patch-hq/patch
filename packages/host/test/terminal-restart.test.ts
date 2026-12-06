@@ -5,7 +5,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { WireEvent } from '@patch/wire';
@@ -181,6 +181,29 @@ describe('PTY sessions across a host restart', { timeout: 30_000 }, () => {
     expect(second.frames.some((f) => f.type === 'patch.terminal.ready')).toBe(true);
     type(h2, 'echo again-$VAR\r');
     await until(second, 'again-kept-42');
+  });
+
+  it('taking a session over waits out a runner that is momentarily unreachable', async () => {
+    // Under load the runner's single pending connection can be taken when a surface reopens the
+    // session, and the connect is refused. Here the socket is simply out of reach for a while.
+    const first = sink();
+    const h1 = host(first);
+    open(h1);
+    await ready(first);
+    type(h1, 'echo scroll-$((6*7))\r');
+    await until(first, 'scroll-42');
+    await h1.shutdown();
+
+    const second = sink();
+    const h2 = host(second);
+    await h2.adopt();
+    const sock = join(runDir, readdirSync(runDir)[0]!, 'sock');
+    renameSync(sock, `${sock}.away`);
+    open(h2);
+    await sleep(150); // the first connect attempts have already failed
+    renameSync(`${sock}.away`, sock);
+    await until(second, 'scroll-42');
+    expect(second.exits()).toEqual([]);
   });
 
   it('closing a reattached session ends its shell', async () => {

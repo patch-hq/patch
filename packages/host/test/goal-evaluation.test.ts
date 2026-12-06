@@ -19,15 +19,10 @@ import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
-/** Wait for a condition rather than a fixed time: under suite load a fixed sleep ends before the evaluation chain does. */
-const until = async (cond: () => boolean, ms = 15_000): Promise<void> => {
-  const deadline = Date.now() + ms;
-  while (!cond()) {
-    if (Date.now() > deadline) throw new Error('until: condition not met in time');
-    await tick(10);
-  }
-  await tick(40); // let the settle after the last evaluation land
-};
+// A goal turn is real work (meta-store writes, transcript, the pump), so a run of them is waited on
+// by its outcome, with a deadline far past any loaded machine, never by sleeping a guessed time.
+const SETTLED = { timeout: 15_000 };
+const GOALS = { timeout: 20_000 }; // the test's own deadline sits above SETTLED
 
 type GoalVerdict = {
   verdict: 'met' | 'not_met' | 'refused' | 'impossible';
@@ -213,7 +208,7 @@ describe('maybeEvaluateGoal — impossible', () => {
   });
 });
 
-describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock', () => {
+describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock', GOALS, () => {
   it('keeps pushing through turns that use no tools, however many', async () => {
     let n = 0;
     const evaluateGoal: EvaluateGoal = async () => {
@@ -254,7 +249,10 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
     await tick();
     await daemon.goals.setGoal(chatId, 'Run the migration');
     await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await until(() => evaluateGoal.mock.calls.length >= 3);
+    await vi.waitFor(
+      () => expect(daemon.chatState.get(chatId)?.declaredStatus?.kind).toBe('report'),
+      SETTLED,
+    );
 
     expect(evaluateGoal).toHaveBeenCalledTimes(3);
     const state = daemon.chatState.get(chatId);
@@ -435,9 +433,12 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
     await tick();
     await daemon.goals.setGoal(chatId, 'Do the thing');
     await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await vi.waitFor(() => expect(n).toBe(6));
-    await tick();
+    await vi.waitFor(
+      () => expect(daemon.chatState.get(chatId)?.lastGoal?.outcome).toBe('met'),
+      SETTLED,
+    );
 
+    expect(n).toBe(6);
     const state = daemon.chatState.get(chatId);
     expect(state?.lastGoal?.outcome).toBe('met');
     expect(state?.declaredStatus).toBeNull();
@@ -453,7 +454,10 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
     await tick();
     await daemon.goals.setGoal(chatId, 'Do the thing');
     await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await until(() => evaluateGoal.mock.calls.length >= 2);
+    await vi.waitFor(
+      () => expect(daemon.chatState.get(chatId)?.declaredStatus?.kind).toBe('report'),
+      SETTLED,
+    );
 
     expect(evaluateGoal).toHaveBeenCalledTimes(2);
     expect(daemon.chatState.get(chatId)?.declaredStatus?.text).toContain('declined 2 times');
@@ -466,8 +470,10 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
     await tick();
     await daemon.goals.setGoal(chatId, 'First');
     await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(300);
-    expect(daemon.chatState.get(chatId)?.declaredStatus?.text).toContain('deadlocked');
+    await vi.waitFor(
+      () => expect(daemon.chatState.get(chatId)?.declaredStatus?.text).toContain('deadlocked'),
+      SETTLED,
+    );
 
     await daemon.goals.setGoal(chatId, 'Second');
     expect(daemon.chatState.get(chatId)?.goalRefusalStreak).toBe(0);
