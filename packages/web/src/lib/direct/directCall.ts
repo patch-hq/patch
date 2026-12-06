@@ -36,6 +36,7 @@ import { buildSpeechToText, buildTextToSpeech, currentSpeechEngines } from './en
 import { createPcmPlayer, type PcmPlayer } from './pcmPlayer.js';
 import { loadSmartTurn, SMART_TURN_LABEL } from './smartTurn.js';
 import { playCallSound } from '../callSound.js';
+import { useReadAloud } from '../readAloud.js';
 import { errorCopy } from '@patch/wire';
 
 export interface DirectCallDeps {
@@ -116,6 +117,8 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
     return;
   }
   voice.endNote();
+  // A reply already being read aloud is cut: the call reads from here on.
+  if (useReadAloud.getState().speaking !== null) useReadAloud.getState().stop();
   voice.startCall(chatId, 'call', { setup: directCallSummary(resolved.call) });
   call = {
     chatId,
