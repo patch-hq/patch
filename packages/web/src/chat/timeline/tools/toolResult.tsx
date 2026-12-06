@@ -15,23 +15,8 @@ import {
   type ToolBlobRef,
 } from './blobs.js';
 
-/**
- * The tool_result at `i + 1` belonging to the tool_call at `i`, or undefined
- * if the call has no result yet (still running) or the next entry is somebody
- * else's. Matched on `callId` — the id the host pairs them with on the wire
- * (`ChatToolCallEvent.callId` / `ChatToolResultEvent.callId`) — so an
- * interleaved run can never fold the wrong result into a call.
- */
-/**
- * This call's own result, wherever it landed.
- *
- * `pairedResult` takes the result immediately after the call, which is what a
- * lone call looks like. A BATCH does not: the agent emits every call and then
- * every result, so `[call a, call b, result a, result b]` leaves no call
- * adjacent to its own result. That is the ordinary case rather than the odd one
- * — agents batch constantly — and for `view_file` it decides whether the file is
- * rendered at all, so the result is matched by `callId` across the range.
- */
+/** The tool_result at `i + 1` belonging to the tool_call at `i`. */
+/** This call's own result, wherever it landed. */
 export function resultIndexFor(
   timeline: ChatEventEntry[],
   call: ChatEventEntry,
@@ -60,19 +45,7 @@ export function pairedResult(
   return next;
 }
 
-// Generic key/value formatting for a tool call's args or a tool result's
-// payload. spec/14 only requires "click to expand full args + result" — it
-// doesn't mandate a raw JSON dump, and a wall of braces/quotes is hard to
-// scan. Each field gets its own `key: value` row; a nested object/array
-// recurses into its own indented field list rather than collapsing back to a
-// JSON blob. Renders nothing for `null`/`undefined`/`{}` (no empty dl), which
-// keeps the "toolArgs entirely omitted" case an empty detail pane rather than
-// literal "{}" text.
-//
-// spec/14 § Tool calls — an image content block (e.g. from `Read` loading a
-// screenshot) renders as the actual picture instead of recursing into its
-// `source.data` field and dumping a wall of base64 text (User: "is it trying
-// to show an image?" — it wasn't; now it does).
+// Generic key/value formatting for a tool call's args or a tool result's payload.
 export function ToolFields({ value }: { value: unknown }): JSX.Element {
   const chatId = useContext(BlobChatIdContext);
   if (value === null || value === undefined) return <></>;
@@ -83,10 +56,7 @@ export function ToolFields({ value }: { value: unknown }): JSX.Element {
   if (typeof value !== 'object') {
     return <span className="tool-field-scalar">{formatFieldScalar(value)}</span>;
   }
-  // An array's positions are not field names. Labelling them printed a literal
-  // "0:" / "1:" above every element — most visibly under a `Read` image result,
-  // whose payload is the two-element content array [text, image] (User: "0:
-  // artifact"). Elements stack unlabelled; only real object keys get a <dt>.
+  // An array's positions are not field names.
   if (Array.isArray(value)) {
     if (value.length === 0) return <></>;
     return (
@@ -142,16 +112,7 @@ export function ToolResult({ entry }: { entry: ChatEventEntry }): JSX.Element {
   );
 }
 
-/**
- * A tool result whose body replay deliberately left in the blob store
- * (spec/04 § History — blobs). The row shows what it always showed — the
- * start of the text — and fetches the rest only if asked. Most of these are
- * never opened, which is the entire reason the body is not sent.
- *
- * NO FALLBACK: a failed fetch says so and stays failed. Quietly showing the
- * preview as though it were the whole result would turn a truncated tool
- * output into something that reads complete.
- */
+/** A tool result whose body replay deliberately left in the blob store. */
 function ToolBlobBody({ blob }: { blob: ToolBlobRef }): JSX.Element {
   const chatId = useContext(BlobChatIdContext);
   const [state, setState] = useState<
@@ -172,12 +133,7 @@ function ToolBlobBody({ blob }: { blob: ToolBlobRef }): JSX.Element {
       );
   }, [chatId, blob.$blob]);
 
-  // Fetched on MOUNT, and this only mounts when the row is opened — the
-  // detail pane is `{open ? … : null}`. So opening a row reads like opening a
-  // row: no second click to see what the tool actually said. Nothing is
-  // fetched for the rows nobody opens, which is the entire point of replay
-  // not sending the bodies. The sha is the content, so the response is
-  // `immutable` and reopening the row costs nothing.
+  // Fetched on mount, and this mounts only when the row is opened, so unopened rows fetch nothing.
   useEffect(() => load(), [load]);
 
   if (state.phase === 'done') return <ToolFields value={state.value} />;
@@ -190,8 +146,7 @@ function ToolBlobBody({ blob }: { blob: ToolBlobRef }): JSX.Element {
           <span className="tool-blob-error" data-testid="tool-blob-error">
             Could not load the rest: {state.error}
           </span>
-          {/* NO FALLBACK: the preview stays visible but is never passed off as
-              the whole result — there is always something saying it is not. */}
+          {/* NO FALLBACK: the preview stays visible but is never passed off as the whole result — there is always something saying it is not. */}
           <button
             type="button"
             className="tool-blob-load"

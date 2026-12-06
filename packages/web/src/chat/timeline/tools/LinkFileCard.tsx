@@ -60,11 +60,7 @@ export function linkFilePayload(result: unknown): LinkFileView | null {
   return null;
 }
 
-/**
- * A `link_file` card: the file's name and where it is, with open / show-in-folder
- * buttons. They act on the disk the file is on, so they are offered only when
- * this Mac's own host owns the chat; anywhere else the card is the path alone.
- */
+/** A `link_file` card: the file's name and where it is, with open / show-in-folder buttons. */
 export function LinkFileCard({
   link,
   chatId,
@@ -100,8 +96,7 @@ export function LinkFileCard({
       (err: unknown) => setOpenError(err instanceof Error ? err.message : String(err)),
     );
   };
-  // The in-app editor (host-files tab) works on any path on the chat's host,
-  // so unlike open/reveal it needs no desktop bridge.
+  // The in-app editor (host-files tab) works on any path on the chat's host, so unlike open/reveal it needs no desktop bridge.
   const openInEditor = (): void => {
     const cut = link.absPath.lastIndexOf('/');
     const dir = cut > 0 ? link.absPath.slice(0, cut) : '/';

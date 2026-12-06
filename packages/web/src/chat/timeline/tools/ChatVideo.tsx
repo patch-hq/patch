@@ -1,8 +1,7 @@
 import type { JSX } from 'react';
 import { useEffect, useRef } from 'react';
 
-// Playback position per video url, so leaving a chat (which unmounts the
-// player) pauses the video and coming back resumes from the same spot.
+// Playback position per url: leaving a chat unmounts the player, and coming back resumes from here.
 const videoPositions = new Map<string, number>();
 
 export function ChatVideo({ url }: { url: string }): JSX.Element {

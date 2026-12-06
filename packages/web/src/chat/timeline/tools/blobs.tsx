@@ -4,11 +4,6 @@ import { ImageLightbox, imageDownloadName } from '../../../components/ImageLight
 import { thumbUrl } from '../../../lib/thumbUrl.js';
 
 // Which chat's transcript is being drawn, for building blob URLs.
-//
-// Replay sends tool output as a REFERENCE, never a body (spec/04 § History —
-// blobs), so a row that wants its picture or its result has to know the chat
-// to fetch it under. Carried in context rather than threaded as a prop
-// through every nesting level of ToolFields, which recurses arbitrarily deep.
 export const BlobChatIdContext = createContext<string | null>(null);
 
 /** Where a blob's bytes are served from. Immutable — the sha is the content. */
@@ -40,18 +35,7 @@ export function asBlobRef(value: unknown): ToolBlobRef | null {
   return { $blob: sha, bytes, preview };
 }
 
-/**
- * A data: URI for a value shaped like Anthropic's image content block
- * (`{ type: 'image', source: { type: 'base64', media_type, data } }`), or
- * `null` if `value` isn't one. This is the shape a tool result's content
- * carries when e.g. `Read` loads an image file — the only image shape any
- * tool call/result currently produces, so nothing else is treated as one.
- * Matches the `image` variant of `@patch/wire`'s `ChatToolResultContentBlock`
- * (see the doc comment on `ChatToolResultEvent.result`) — checked
- * field-by-field here rather than parsed against that type directly, since a
- * real image block may carry extra fields (e.g. `cache_control`) that must
- * not stop it from being recognised.
- */
+/** A data: URI for a value shaped like Anthropic's image content block. */
 export function imageDataUri(value: unknown, chatId: string | null): ToolImageSource | null {
   if (typeof value !== 'object' || value === null) return null;
   const v = value as Record<string, unknown>;
@@ -64,8 +48,7 @@ export function imageDataUri(value: unknown, chatId: string | null): ToolImageSo
   const width = typeof s['width'] === 'number' ? s['width'] : undefined;
   const height = typeof s['height'] === 'number' ? s['height'] : undefined;
   if (s['type'] === 'blob') {
-    // The common case since replay stopped carrying image bytes: the browser
-    // streams the picture itself, on its own schedule, and caches it for good.
+    // The common case since replay stopped carrying image bytes.
     const sha = s['$blob'];
     if (typeof sha !== 'string' || chatId === null) return null;
     return { src: blobUrl(chatId, sha), width, height, mediaType };
@@ -73,8 +56,7 @@ export function imageDataUri(value: unknown, chatId: string | null): ToolImageSo
   if (s['type'] !== 'base64') return null;
   const data = s['data'];
   if (typeof data !== 'string' || data.length === 0) return null;
-  // Still reached by a LIVE result, which carries its bytes inline — only the
-  // logged copy is externalised.
+  // Still reached by a LIVE result, which carries its bytes inline — only the logged copy is externalised.
   return { src: `data:${mediaType};base64,${data}`, width, height, mediaType };
 }
 
@@ -86,17 +68,10 @@ interface ToolImageSource {
   mediaType?: string | undefined;
 }
 
-// A tool call/result's image content block, expanded inline: same
-// click-to-zoom in-app lightbox as a message's own image attachments
-// (`MessageAttachments`/`ImageLightbox`), so an image renders identically
-// whether the user attached it or a tool call produced it.
+// A tool call/result's image content block, expanded inline.
 export function ToolImage({ src, width, height, mediaType }: ToolImageSource): JSX.Element {
   const [open, setOpen] = useState(false);
-  // The intrinsic `width`/`height` below are what reserve the picture's box
-  // before any of its bytes arrive (with `max-width: 100%; height: auto` in
-  // index.css). Without them a transcript full of images shoves itself around
-  // as each one lands — which is half of what "it scrolls through the
-  // messages one by one" actually looks like.
+  // The intrinsic `width`/`height` below are what reserve the picture's box before any of its bytes arrive.
   return (
     <>
       <button

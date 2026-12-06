@@ -17,11 +17,7 @@ function permissionCommand(args: unknown): string | undefined {
   return typeof command === 'string' && command.length > 0 ? command : undefined;
 }
 
-/**
- * Where an approved request's tool call has got to. The permission entry carries
- * no call id, so the call is the first later one for the same tool with the same
- * arguments. `null` until that call has arrived.
- */
+/** Where an approved request's tool call has got to. */
 export function approvedRunState(
   timeline: readonly ChatEventEntry[],
   perm: ChatEventEntry,
@@ -53,23 +49,19 @@ export function PermissionCard({
   ): void;
   onApproveAll(): void;
 }): JSX.Element {
-  // Plan Mode the agent entered itself (`EnterPlanMode`) gates every call: offer approving this one and dropping back to bypass in one click.
+  // Plan Mode the agent entered itself (`EnterPlanMode`) gates every call.
   const permissionMode = useChatStore((s) => s.chats[chatId]?.permissionMode);
   const showBypassEscape = permissionMode === 'plan';
-  // Under bypass every tool call is already allowed, so a card is only raised
-  // for a safety check (e.g. a delete) that a session-wide allow rule does not
-  // silence. "Allow all <tool>" would promise something it cannot deliver.
-  // Computer use is stored for the host, not the session, so it stays.
+  // Under bypass every tool call is already allowed, so a card is only raised for a safety check.
   const storedForHost = rendererFor(entry.tool)?.allowStoredForHost === true;
   const offerSessionAllow = storedForHost || permissionMode !== 'bypassPermissions';
   function approveAndResumeBypass(requestId: string): void {
     onPermission(requestId, true);
     getActiveWs()?.send({ type: 'chat.settings', chatId, permissionMode: 'bypassPermissions' });
   }
-  // 1 / 2 / 3 fire only while the card is focused. `2` approves every outstanding request, but is drawn only when there is more than one to sweep.
+  // 1 / 2 / 3 fire only while the card is focused.
   const resolved = entry.permissionResolved;
-  // After approval the card is the only thing on screen for this command until
-  // it finishes, so it follows the matching tool call: running, then done or failed.
+  // After approval the card is the only thing on screen for this command until it finishes, so it follows the matching tool call.
   const runState = useChatStore((s) =>
     resolved === 'approve' && !entry.permissionCancelled
       ? approvedRunState(s.timelines[chatId] ?? EMPTY_TIMELINE, entry)
@@ -77,11 +69,7 @@ export function PermissionCard({
   );
   const pendingApprovalCount = useContext(PendingApprovalCountContext);
   const cardRef = useRef<HTMLDivElement>(null);
-  // Auto-focus the card the moment a permission is shown so the documented
-  // `1` / `2` / `3` chords (spec/14 ## Keyboard shortcuts → "Permission shown")
-  // fire immediately — the user shouldn't have to click into the card first.
-  // Mirrors Claude Code's behaviour. Re-focus is keyed on the requestId so a
-  // fresh request re-grabs focus; once resolved we release it.
+  // Auto-focus the card the moment a permission is shown so the documented `1` / `2` / `3` chords fire immediately.
   useEffect(() => {
     if (!resolved && entry.requestId) {
       cardRef.current?.focus();
@@ -195,8 +183,7 @@ export function PermissionCard({
                 entry.requestId && onPermission(entry.requestId, true, undefined, true)
               }
             >
-              {/* 'Computer use' is COMPUTER_USE_TOOL in the daemon's chatRunner.ts: its
-                third option is stored for the host, not the session. */}
+              {/* 'Computer use' is COMPUTER_USE_TOOL in the daemon's chatRunner.ts: its third option is stored for the host, not the session. */}
               {storedForHost
                 ? 'Always allow'
                 : `Yes, allow all ${entry.tool ?? 'tools'} during this session`}{' '}

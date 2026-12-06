@@ -2,12 +2,7 @@ import type { Job, JobTrigger } from '@patch/wire/jobs';
 import { describeTrigger } from '../../../lib/jobDescribe.js';
 import { toolLabel } from '../../../lib/toolsCatalog.js';
 
-/**
- * spec/14 ## Main chat panel — what a `patch_job_*` row announces. A job call
- * changes what runs on a SCHEDULE, so unlike an `ls` its effect outlives the
- * turn and cannot be re-read from the transcript: the row has to say what
- * changed and hand over a way to go and look at it.
- */
+/** What a `patch_job_*` row announces. */
 interface JobCallRow {
   /** Past-tense verb for the mutation — "Job created", "Job disabled". */
   verb: string;
@@ -19,11 +14,7 @@ interface JobCallRow {
   jobId: string | null;
 }
 
-/**
- * The mutating `patch_job_*` tools and what each one DID. Read-only calls
- * (`patch_job_list`, `patch_job_runs`, `patch_job_webhooks`) are deliberately
- * absent: they change nothing, so they stay on the ordinary collapsed row.
- */
+/** The mutating `patch_job_*` tools and what each one DID. */
 export const JOB_CALL_VERBS: Record<string, string> = {
   patch_job_create: 'Job created',
   patch_job_update: 'Job updated',
@@ -42,14 +33,7 @@ function asJobAck(value: unknown): { jobId?: string; job?: Job } | null {
   return { jobId, job };
 }
 
-/**
- * Unwrap a job ack from a tool result. Same three shapes `view_file` has to
- * cope with: the bare object, MCP's `{ content: [{ type: 'text', text }] }`
- * envelope, and the bare content-block ARRAY a live chat delivers (see
- * `viewFilePayload` — `chatRunner.ts` strips the envelope before a surface
- * sees it). Missing the array shape is exactly how a real job create renders
- * as nothing while the test-shaped one renders fine.
- */
+/** Unwrap a job ack from a tool result. */
 function jobAckPayload(result: unknown): { jobId?: string; job?: Job } | null {
   const direct = asJobAck(result);
   if (direct) return direct;
@@ -64,8 +48,7 @@ function jobAckPayload(result: unknown): { jobId?: string; job?: Job } | null {
       const parsed = asJobAck(JSON.parse(text));
       if (parsed) return parsed;
     } catch {
-      // Not this block — a job ack is always valid JSON, so a block that
-      // isn't simply is not the ack.
+      // Not this block — a job ack is always valid JSON, so a block that isn't simply is not the ack.
     }
   }
   return null;
@@ -79,13 +62,7 @@ function asTrigger(value: unknown): JobTrigger | null {
     : null;
 }
 
-/**
- * What a `patch_job_*` call should announce, or null for a call that is not a
- * job mutation. The result is the better source — it carries the job the
- * server actually stored — but a call with no usable result still announces
- * itself from the args it was made with, because "nothing visible happened"
- * is the failure this row exists to fix.
- */
+/** What a `patch_job_*` call should announce, or null for a call that is not a job mutation. */
 export function jobCallRow(
   tool: string | undefined,
   args: Record<string, unknown>,
@@ -114,10 +91,7 @@ function asDelegateAck(value: unknown): { id: string; label: string } | null {
   return null;
 }
 
-/**
- * Unwrap `patch_delegate`'s `{ id, label }` ack from its tool result — same
- * bare-object / MCP-envelope shapes `jobAckPayload` copes with (see there).
- */
+/** Unwrap `patch_delegate`'s `{ id, label }` ack from its tool result. */
 export function delegateAckPayload(result: unknown): { id: string; label: string } | null {
   const direct = asDelegateAck(result);
   if (direct) return direct;

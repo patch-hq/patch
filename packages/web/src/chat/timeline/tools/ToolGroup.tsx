@@ -15,7 +15,7 @@ import { ToolCall } from './ToolCall.js';
 import { rendererFor } from './toolRenderers.js';
 import { ToolResult, pairedResult } from './toolResult.js';
 
-// A run of tool calls and results is one line: the host's AI summary once the run closes, otherwise a count by kind. Expanding mounts the same rows an ungrouped run would. Memoised element-wise, so a live turn re-renders only the group it lands in.
+// A run of tool calls and results is one line: the host's AI summary once the run closes, otherwise a count by kind.
 export const ToolGroup = memo(
   function ToolGroup({ entries, chatId }: { entries: ChatEventEntry[]; chatId: string }) {
     const calls = entries.filter((e) => e.kind === 'tool_call');
@@ -25,19 +25,16 @@ export const ToolGroup = memo(
       const first = calls[0]?.callId;
       return first === undefined ? undefined : s.toolRunSummaries[chatId]?.[first];
     });
-    // The summary names the run it was written for; a run this surface cut
-    // differently (a rule drift) gets the count, not a label for other calls.
+    // The summary names the run it was written for; a run this surface cut differently (a rule drift) gets the count.
     const matched = labelForRun(
       ai,
       calls.map((c) => c.callId),
     );
     const aiSummary = matched?.summary ?? null;
     const aiError = matched?.error;
-    // No label yet (or it failed): the count of work by kind, from the tool
-    // calls alone — never the agent's prose.
+    // No label yet (or it failed): the count of work by kind, from the tool calls alone — never the agent's prose.
     const summary = aiSummary ?? toolRunNarrative(calls);
-    // A collapsed run hides its calls, so the unreturned one's own spinner is
-    // out of sight: surface the oldest still-open call on the run's row.
+    // A collapsed run hides its calls, so the unreturned one's own spinner is out of sight.
     const openCallIds = useChatStore((s) => s.chats[chatId]?.openCallIds);
     const turnSince = useChatStore((s) => turnStartOf(s.timelines[chatId]));
     const runningCall = calls.find(
@@ -47,9 +44,7 @@ export const ToolGroup = memo(
         openCallIds?.includes(c.callId) &&
         !entries.some((e) => e.kind === 'tool_result' && e.callId === c.callId),
     );
-    // The AI label is a guess written a few calls back and stays vague while a
-    // run grows ("Investigating…"), so a chat mid-turn looked stuck. While the
-    // run is live, the newest call's own line rides beside it so the row moves.
+    // The AI label is a guess written a few calls back and stays vague while a run grows ("Investigating…").
     const liveCall =
       matched?.live === true || runningCall !== undefined ? calls[calls.length - 1] : undefined;
     const sources = [...new Set(calls.map((c) => toolSource(c.tool)))].join(', ');
@@ -67,8 +62,7 @@ export const ToolGroup = memo(
         defaultOpen={open}
         summary={summary}
         state={state}
-        // While the run is live the newest call's own line rides under the
-        // label so the row moves; once closed it names where the work came from.
+        // While the run is live the newest call's own line rides under the label so the row moves.
         source={liveCall ? toolCallSummary(liveCall.tool, liveCall.toolArgs, chatNameOf) : sources}
         time={boxTime(calls[0]?.startedAt ?? calls[0]?.at)}
         {...(runningCall ? { runningSince: { at: runningCall.startedAt, turn: turnSince } } : {})}
@@ -83,9 +77,7 @@ export const ToolGroup = memo(
         detail={
           <div className="tool-group-detail">
             {entries.map((e, i) => {
-              // Same call+result folding as the ungrouped path: a result that
-              // belongs to the call above it renders inside that call's row,
-              // not as a second row (it is skipped when reached).
+              // Same call+result folding as the ungrouped path: a result that belongs to the call above it renders inside that call's row.
               if (e.kind === 'tool_call') {
                 const paired = pairedResult(entries, i, entries.length);
                 return (

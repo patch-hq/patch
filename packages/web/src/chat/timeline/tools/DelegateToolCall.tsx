@@ -13,17 +13,7 @@ import {
   liveDelegateForCall,
 } from '../../../lib/delegates.js';
 
-/**
- * spec/14 § Main chat panel — Delegate tool row: a `patch_delegate` call
- * is a collapsible row INSIDE the parent transcript. It carries a live status pill
- * — sourced from `chat.delegate_update`, keyed by the subagent's own chatId
- * (the `id` its own tool result returns) — and a trailing "Open transcript"
- * link, because the subagent is never a chat this surface can open the
- * ordinary way (spec/04 § Chats and folders — Subagent). Until the result
- * lands (a near-instant gap — `patch_delegate` acks synchronously) there is
- * no id to key anything on, so it falls back to the ordinary disclosure row
- * rather than showing a pill with nothing behind it.
- */
+/** Delegate tool row: a `patch_delegate` call is a collapsible row INSIDE the parent transcript. */
 export function DelegateToolCall({
   chatId,
   args,
@@ -38,9 +28,7 @@ export function DelegateToolCall({
   time: string | undefined;
 }): JSX.Element {
   const resultAck = delegateAckPayload(result?.toolResult);
-  // A waiting `patch_agent` (the default) returns nothing until the child
-  // settles, so a RUNNING child has no ack yet: find it in the live updates by
-  // the label the host gave it (the title, else the start of the prompt).
+  // A waiting `patch_agent` (the default) returns nothing until the child settles, so a RUNNING child has no ack yet.
   const updates = useChatStore((s) => s.delegateUpdates[chatId]);
   const ack = resultAck ?? (result ? null : liveDelegateForCall(updates ?? NO_DELEGATES, args));
   const live = ack ? updates?.[ack.id] : undefined;
@@ -68,9 +56,7 @@ export function DelegateToolCall({
   }
 
   const status = live?.status ?? 'running';
-  // Once the call has its result the card records the spawn and nothing more:
-  // later runs of the same child (a follow-up) must not re-colour it. The
-  // child's current state lives in the Agents bar.
+  // Once the call has its result the card records the spawn and nothing more.
   const spawned = resultAck !== null;
   const stateLabel = spawned ? 'Started' : DELEGATE_STATUS_LABEL[status];
 
@@ -100,14 +86,7 @@ interface DelegateHistoryEvent {
   content: string;
 }
 
-/**
- * The read-only transcript a Delegate tool row's "Open transcript" opens
- * (spec/14 § Main chat panel — Delegate tool row): the subagent's own
- * message exchange, no composer, no tool calls, no permission cards — a
- * transcript, not a second chat window. Polls while the subagent is still
- * going, the same way the Side threads panel polls a running branch, since
- * nothing broadcasts a subagent's own traffic to this surface.
- */
+/** The read-only transcript a Delegate tool row's "Open transcript" opens. */
 export function DelegateTranscript({
   parentId,
   delegateId,
@@ -138,8 +117,7 @@ export function DelegateTranscript({
       }
     },
     refetchInterval: live ? 2000 : false,
-    // A failed pull can already have sat out the server's 5s host timeout;
-    // the app-wide retry would double that "Loading…" before the error shows.
+    // A failed pull can already have sat out the server's 5s host timeout.
     retry: false,
   });
   const events = (data?.events ?? []) as unknown as DelegateHistoryEvent[];

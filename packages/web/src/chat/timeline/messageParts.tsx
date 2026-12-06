@@ -19,19 +19,12 @@ import { ToolDisclosure } from '../../components/ToolDisclosure.js';
 import { useReadAloud } from '../../lib/readAloud.js';
 import { splitQuoteLines } from '../../lib/quoteLines.js';
 
-// spec/14 § Messages — Long user messages collapse (accordion). Line/char
-// thresholds, whichever comes first: a long paste is usually many short
-// lines (a list, a log, a stack trace) OR one dense block, so either signal
-// alone must trigger the collapse.
+// Long user messages collapse (accordion).
 export const LONG_MESSAGE_LINE_THRESHOLD = 8;
 
 export const LONG_MESSAGE_CHAR_THRESHOLD = 600;
 
-/**
- * A message's markdown. In a sent user message a `/skill` links to its
- * SKILL.md; the skills query only runs for a message that has a `/word` in it,
- * so ordinary messages cost nothing.
- */
+/** A message's markdown. */
 export function MessageMarkdown({
   role,
   chatId,
@@ -109,19 +102,9 @@ export function MessageReadButton({
   );
 }
 
-/**
- * spec/14 § Messages — hover-revealed copy button in the message gutter. Puts
- * the message's markdown source on the clipboard; the icon becomes a tick for a
- * moment, or a cross when the write fails (NO FALLBACK: a copy that did nothing
- * must say so).
- */
-/**
- * spec/14 § Running-turn controls — where a turn was stopped or cut off by a
- * newer message. Drawn in the transcript at the point the turn ended (after
- * whatever the agent had produced), not under the user's message that started
- * it. Muted, not the danger colour: neither is an error.
- */
-/** The line the host writes where a restart cut a turn off (spec/12 § Continue). */
+/** Hover-revealed copy button in the message gutter. */
+/** Where a turn was stopped or cut off by a newer message. */
+/** The line the host writes where a restart cut a turn off. */
 export const INTERRUPTION_LINE = 'Turn interrupted by restart';
 
 export function TurnStopMarker({
@@ -132,8 +115,7 @@ export function TurnStopMarker({
   onContinueTurn: (() => void) | undefined;
 }): JSX.Element {
   const line = turnEndLine(mark);
-  // Stopped: Continue nudges with a fresh turn rather than resubmitting text
-  // the agent already has in context.
+  // Stopped: Continue nudges with a fresh turn rather than resubmitting text the agent already has in context.
   return (
     <div className="turn-divider" data-testid="turn-stopped" role="separator">
       <span className="lbl">{line}</span>
@@ -214,12 +196,7 @@ export function MessageCopyButton({ text }: { text: string }): JSX.Element {
   );
 }
 
-/**
- * spec/20-hooks.md § On the user's message — a small note naming the hook(s)
- * that advised on this message, expandable to each one's analysis. This
- * surface's own session only (§ Never reaches the agent): client-local state
- * attached to the sent message, not part of the persisted transcript.
- */
+/** A small note naming the hook(s) that advised on this message, expandable to each one's analysis. */
 export function HookAdviseNote({
   advise,
 }: {
@@ -248,13 +225,7 @@ export function HookAdviseNote({
   );
 }
 
-/**
- * spec/14 § Side threads panel — "Side thread · N messages · running" marker
- * under a message that has a side thread forked from it. The message count
- * is read through the same branch-history query the panel itself uses
- * (`['side-thread-history', chatId, branchId]`), so opening the panel right
- * after costs nothing extra — TanStack Query dedupes the identical key.
- */
+/** "Side thread · N messages · running" marker under a message that has a side thread forked from it. */
 export function SideThreadMarker({
   chatId,
   branch,
@@ -290,13 +261,7 @@ export function SideThreadMarker({
   );
 }
 
-/**
- * A note's text, and the legacy disclosure of records written before notes
- * were their own entries (`systemContext` on a user message): every
- * `<system-reminder>` block that turn carried, collapsed by default. Quiet
- * furniture like `CompactionLine`/`JobTriggerLine`, not a banner: it says
- * nothing unless clicked. New notes render as `note` entries instead.
- */
+/** A note's text, and the legacy disclosure of records written before notes were their own entries. */
 export function SystemContextText({ text }: { text: string }): JSX.Element {
   return (
     <div className="system-context-text">
@@ -329,18 +294,7 @@ export function SystemContextDisclosures({ items }: { items: SystemContextItem[]
   );
 }
 
-/**
- * spec/02 § Provider-level context — Claude Code's OWN provider-level context
- * this chat has received (environment, model identity, token counts, ...), as
- * distinct from `SystemContextDisclosures` above (Patch's own five
- * hand-injected reminders, captured per-turn). Chat-scoped rather than
- * per-message: one row per `providerType`, upserted in place as it recurs
- * (`ChatRow.providerContext` — a token-count reminder alone can fire hundreds
- * of times in a session, so this is never "one row per occurrence"). Sits
- * with the chat's other standing banners (GoalBanner, ReminderBanner, ...)
- * above the transcript — sorted by first sighting, so a row's position never
- * jumps as it updates. `null` when the chat has received none.
- */
+/** Claude Code's OWN provider-level context this chat has received. */
 export function ProviderContextPanel({
   row,
 }: {
@@ -374,18 +328,12 @@ export function retriedLabel(retries: number): string {
   return `Retried ${retries} times`;
 }
 
-/** Where in the running turn a mid-turn message reached the agent (spec/04 § Message delivery). */
+/** Where in the running turn a mid-turn message reached the agent. */
 export function midTurnPositionLabel(step: number | undefined): string {
   return step === undefined || step === 0 ? 'at the start' : `after step ${step}`;
 }
 
-/**
- * The real time a message arrived, for the per-message meta strip
- * (`entry.messageAt` — spec/14 § Messages). `HH:MM` when the turn arrived
- * today — the surrounding transcript already gives the day — with the date
- * prepended (`D MMM HH:MM`) when it didn't, so a message from a previous day
- * doesn't read as if it just arrived.
- */
+/** The real time a message arrived, for the per-message meta strip. */
 export function formatMessageTime(at: number, now: number = Date.now()): string {
   return formatWhen(at, now);
 }

@@ -4,12 +4,7 @@ import { useUiStore } from '../../../stores/uiStore.js';
 import { openDiffForFile } from '../../../lib/openDiff.js';
 import { ToolDisclosure } from '../../../components/ToolDisclosure.js';
 
-// File-edit tool-call row: a click-to-open-editor summary plus a chevron
-// that toggles the inline diff preview, collapsed by default like every
-// other tool call (spec/14 ## Main chat panel: "Tool calls: collapsed by
-// default with one-line summary; click to expand"). The chevron and the
-// summary are separate click targets — expanding the preview must not also
-// open the Monaco editor, and vice versa.
+// File-edit tool-call row: a click-to-open-editor summary plus a chevron that toggles the inline diff preview.
 export function EditToolCall({
   chatId,
   filePath,
@@ -57,13 +52,7 @@ export function EditToolCall({
   );
 }
 
-// Inline read-only unified diff for a file-edit tool, computed from the
-// old/new strings carried in the stream's tool-call args (spec/14 ## Main chat
-// panel — "inline unified diff view for file-edit tools (read-only preview
-// from the stream)"). This is the lightweight in-stream preview; the docked
-// Monaco diff editor (opened by clicking the summary) is the full surface.
-// Removed lines are prefixed `−`, added lines `+`, colour-coded via the
-// existing .diff-del / .diff-add styles.
+// Inline read-only unified diff for a file-edit tool.
 function InlineDiff({
   filePath,
   oldStr,

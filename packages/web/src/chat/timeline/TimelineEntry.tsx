@@ -51,11 +51,7 @@ export function answerSeqsOf(handoffs: Record<number, VoiceHandoffView>): Set<nu
   return seqs;
 }
 
-/**
- * Where entry `i` sits in a run of consecutive "<host> was offline" lines for the
- * same host: whether it is the run's last, and the one line that covers the run.
- * Null when `i` is not in a run of two or more.
- */
+/** Where entry `i` sits in a run of consecutive "<host> was offline" lines for the same host. */
 export function hostOfflineRun(
   timeline: readonly ChatEventEntry[],
   i: number,
@@ -76,7 +72,7 @@ export function hostOfflineRun(
   };
 }
 
-// One transcript entry is one memoised render unit: the store keeps the identity of untouched entries, so a streaming delta re-renders only its own entry.
+// One transcript entry is one memoised render unit: the store keeps the identity of untouched entries.
 export const TimelineEntry = memo(function TimelineEntry({
   entry,
   chatId,
@@ -112,13 +108,13 @@ export const TimelineEntry = memo(function TimelineEntry({
 }: {
   entry: ChatEventEntry;
   chatId: string;
-  /** spec/04 § Forking — whether an edit or a side thread here would fork. */
+  /** Whether an edit or a side thread here would fork. */
   branchPoint?: { edit: boolean; side: boolean } | undefined;
-  /** spec/12 § Continue — set on the newest interruption line of an Interrupted chat. */
+  /** Set on the newest interruption line of an Interrupted chat. */
   onContinueInterrupted?(): void;
-  /** spec/08 § Action — this is the job-spawned chat's trigger turn (see `firstUserSeq` above). */
+  /** This is the job-spawned chat's trigger turn (see `firstUserSeq` above). */
   isJobTrigger?: boolean;
-  /** spec/14 § Hand-off rows — where the voice hand-off this entry is stands. */
+  /** Where the voice hand-off this entry is stands. */
   handoff?: VoiceHandoffView | undefined;
   /** 1-based place in the queued block; set only on a queued entry. */
   queuePos?: number;
@@ -134,7 +130,7 @@ export const TimelineEntry = memo(function TimelineEntry({
     reason?: string,
   ): void;
   onApproveAll(): void;
-  /** spec/14 § Question prompts — the user's `AskUserQuestion` selections. */
+  /** The user's `AskUserQuestion` selections. */
   onQuestionAnswer(requestId: string, answers: Record<string, string>): void;
   /** Only when the chat woke from a snooze to ask: answer, then snooze it again. */
   onQuestionAnswerAndSnooze?(requestId: string, answers: Record<string, string>): void;
@@ -142,23 +138,20 @@ export const TimelineEntry = memo(function TimelineEntry({
   onQuestionActivity(): void;
   onUnqueue?(localId: string): void;
   onPromote?(localId: string): void;
-  /**
-   * spec/04 ## Message queueing § Edit — the text in this queued message's
-   * open editor; absent while it is closed. Owned by `ChatRoute`.
-   */
+  /** The text in this queued message's open editor; absent while it is closed. */
   queuedDraft?: string;
   /** Open (text), update (text) or close (null) this queued message's editor. */
   onQueuedDraft?(localId: string, text: string | null): void;
   /** Save a queued message's edit (`chat.edit_queued_request`). */
   onEditQueued?(entry: ChatEventEntry, text: string): void;
   onRetryDelivery?(localId: string): void;
-  /** spec/12 — retry a `turnFailed` message (a brand new turn, not a re-send). */
+  /** Retry a `turnFailed` message (a brand new turn, not a re-send). */
   onRetryTurn?(entry: ChatEventEntry): void;
-  /** spec/14 § Running-turn controls — nudge a `turnStopped` chat onward with a fresh turn. */
+  /** Nudge a `turnStopped` chat onward with a fresh turn. */
   onContinueTurn?(): void;
-  /** spec/04 § Branching — edit this user turn, forking a new track from it. */
+  /** Edit this user turn, forking a new track from it. */
   onEditTurn?(seq: number, text: string): void;
-  /** This turn is the one being edited in the main composer (spec/04 § Branching). */
+  /** This turn is the one being edited in the main composer. */
   editAnchor?: boolean;
   onSwitchTrack?(branchId: string): void;
   /** Set when this turn is a fork point with more than one track. */
@@ -169,15 +162,11 @@ export const TimelineEntry = memo(function TimelineEntry({
   attemptAt?: number;
   onAttemptAt?(seq: number, idx: number, lastSeq: number): void;
 }): JSX.Element {
-  // spec/14 § Background task completions — a completion notice reported by the
-  // layer underneath is its own entry, not a system message the reader has to
-  // decode. A system message that is not one falls through to the ordinary
-  // message render below.
+  // A completion notice reported by the layer underneath is its own entry, not a system message the reader has to decode.
   if (entry.kind === 'message' && entry.role === 'system') {
-    // spec/02 § Per-turn process / warm sessions — a reply Claude Code wrote
-    // itself, not the agent. A muted line that says whose words they are.
+    // A reply Claude Code wrote itself, not the agent.
     if (entry.synthetic) return <SyntheticNoticeLine entry={entry} />;
-    // spec/12 § Chat status — the quiet line the record keeps of a host's absence.
+    // The quiet line the record keeps of a host's absence.
     const away = hostOfflineSpan(entry, formatClock);
     if (away) {
       return (
@@ -187,8 +176,7 @@ export const TimelineEntry = memo(function TimelineEntry({
         </div>
       );
     }
-    // spec/12 § Continue — where a turn was cut off because its machine went
-    // down, with Continue on every surface while the chat is Interrupted.
+    // Where a turn was cut off because its machine went down, with Continue on every surface while the chat is Interrupted.
     if (entry.content === INTERRUPTION_LINE) {
       return (
         <div className="delivery-status interrupted turn-stop-marker" data-testid="turn-cut-off">
@@ -206,8 +194,7 @@ export const TimelineEntry = memo(function TimelineEntry({
         </div>
       );
     }
-    // spec/10 § Backend credentials — a turn that moved to another account is
-    // a status note, the same quiet line as a call's cost.
+    // A turn that moved to another account is a status note, the same quiet line as a call's cost.
     if (entry.accountSwitch) {
       return (
         <div className="call-summary-line" data-testid="account-switch">
@@ -215,7 +202,7 @@ export const TimelineEntry = memo(function TimelineEntry({
         </div>
       );
     }
-    // spec/07 § Call cost — the one quiet line a finished call leaves.
+    // The one quiet line a finished call leaves.
     if ((entry.content ?? '').startsWith('[call] ')) {
       const reply = parseCallReply((entry.content ?? '').slice('[call] '.length));
       if (reply) return <CallReplyCard reply={reply} />;
@@ -227,15 +214,13 @@ export const TimelineEntry = memo(function TimelineEntry({
     }
     const notice = parseBackgroundTaskNotice(entry.content ?? '');
     if (notice) return <BackgroundTaskEntry notice={notice} />;
-    // spec/04 § Goals — a goal resolving met/impossible marks the transcript
-    // with a quiet system-role row rather than a new agent turn (there is
-    // none to tag — see `goalTrigger` below for the `not_met` case, which IS one).
+    // A goal resolving met/impossible marks the transcript with a quiet system-role row rather than a new agent turn.
     const goalOutcome = parseGoalOutcome(entry.content ?? '');
     if (goalOutcome) return <GoalOutcomeLine outcome={goalOutcome} />;
     const goalAppeal = parseGoalAppeal(entry.content ?? '');
     if (goalAppeal) return <GoalAppealLine appeal={goalAppeal} />;
   }
-  // A task completion still wrapped in its raw block (the host lifts it only on the live path) gets the quiet-line treatment, not a user bubble. Checked before the job-trigger branch.
+  // A task completion still wrapped in its raw block (the host lifts it only on the live path) gets the quiet-line treatment.
   if (
     entry.kind === 'message' &&
     entry.role === 'user' &&
@@ -243,11 +228,11 @@ export const TimelineEntry = memo(function TimelineEntry({
   ) {
     return <RawBackgroundTaskLine entry={entry} />;
   }
-  // A job's trigger turn is transcript furniture: one quiet line. `isJobTrigger` catches the chat's first turn (a `spawn` prompt carries no per-message signal); `entry.jobTrigger` catches every later fire.
+  // A job's trigger turn is transcript furniture: one quiet line.
   if (entry.kind === 'message' && entry.role === 'user' && (isJobTrigger || entry.jobTrigger)) {
     return <JobTriggerLine entry={entry} />;
   }
-  // A hook `block` resubmit is transcript furniture too, but names the blocking hook(s); its content is the hook's own analysis, shown collapsed.
+  // A hook `block` resubmit is transcript furniture too, but names the blocking hook(s).
   if (entry.kind === 'message' && entry.role === 'user' && entry.voiceHandoff) {
     return (
       <VoiceHandoffRow
@@ -262,7 +247,7 @@ export const TimelineEntry = memo(function TimelineEntry({
     const send = parseChatSend(entry.content ?? '');
     if (send) return <FromChatCard send={send} />;
   }
-  // spec/04 § Send back — a side thread's conclusion arriving on this track.
+  // A side thread's conclusion arriving on this track.
   if (entry.kind === 'message' && entry.role === 'system' && entry.branchSendBack) {
     const from = entry.branchSendBack.fromBranchName ?? 'a side thread';
     const prefix = `From ${from}: `;
@@ -271,24 +256,19 @@ export const TimelineEntry = memo(function TimelineEntry({
       : (entry.content ?? '');
     return <AgentMessageCard direction="from" name={from} text={text} testid="branch-send-back" />;
   }
-  // A background `patch_agent` finishing: the host delivers its reply as a
-  // machine turn, but nobody typed it, so it is a quiet system row (queued or
-  // not) — never a user bubble.
+  // A background `patch_agent` finishing: the host delivers its reply as a machine turn.
   if (entry.kind === 'message' && entry.role === 'user') {
     const agentReturn = parseAgentReturn(entry.content ?? '');
     if (agentReturn) return <AgentReturnLine agentReturn={agentReturn} />;
   }
-  // Anything else the host started on its own (self-wake, sweep nudge, todo
-  // advancing) is system input too, not a user bubble.
+  // Anything else the host started on its own (self-wake, sweep nudge, todo advancing) is system input too, not a user bubble.
   if (entry.kind === 'message' && entry.role === 'user' && entry.origin === 'machine') {
     return <JobTriggerLine entry={entry} />;
   }
   if (entry.kind === 'message' && entry.role === 'user' && entry.hookTrigger) {
     return <HookTriggerLine entry={entry} />;
   }
-  // spec/04 § Goals — a `not_met` resubmit, the same quiet-furniture
-  // treatment as a hook's `block` (it IS one, functionally): the row's
-  // content is the evaluator's own reason, verbatim.
+  // A `not_met` resubmit, the same quiet-furniture treatment as a hook's `block` (it IS one, functionally).
   if (entry.kind === 'message' && entry.role === 'user' && entry.goalTrigger) {
     return <GoalTriggerLine entry={entry} />;
   }
@@ -362,8 +342,7 @@ export const TimelineEntry = memo(function TimelineEntry({
     return <ToolResult entry={entry} />;
   }
   if (entry.kind === 'permission') {
-    // spec/14 § Question prompts — the agent asking the user to choose is not
-    // an approval, and gets the question card instead of Approve/Deny.
+    // The agent asking the user to choose is not an approval, and gets the question card instead of Approve/Deny.
     if (entry.tool === ASK_USER_QUESTION) {
       return (
         <QuestionCard
@@ -385,9 +364,7 @@ export const TimelineEntry = memo(function TimelineEntry({
     );
   }
   if (entry.kind === 'error') {
-    // A failed turn, rendered in the transcript where the missing reply is
-    // (spec/12 § No fallbacks). The code sits alongside the message because
-    // `sdk_error` is the half that makes a report actionable.
+    // A failed turn, rendered in the transcript where the missing reply is.
     return (
       <div className="turn-error" role="alert" data-testid="turn-error">
         <span className="turn-error-body">{presentFailure(entry.content ?? '')}</span>
@@ -404,12 +381,7 @@ export const TimelineEntry = memo(function TimelineEntry({
   return <div className="system">{entry.content}</div>;
 });
 
-/**
- * A background task the agent layer has finished (spec/14 § Background task
- * completions). The badge is what marks it as coming from the layer underneath
- * rather than from the conversation — without it the line reads as something
- * Patch itself said.
- */
+/** A background task the agent layer has finished. */
 function BackgroundTaskEntry({ notice }: { notice: BackgroundTaskNotice }): JSX.Element {
   const meta = [
     notice.kind,
@@ -429,13 +401,7 @@ function BackgroundTaskEntry({ notice }: { notice: BackgroundTaskNotice }): JSX.
   );
 }
 
-/**
- * A background task completion the surface received as a raw
- * `<task-notification>` user turn (spec/14 § Background task completions). One
- * line: Claude's mark, the block's own summary sentence, and a chevron onto the
- * block itself. A block with no summary reads as a bare `Background task` — the
- * sentence is the block's to give, not ours to invent.
- */
+/** A background task completion the surface received as a raw `<task-notification>` user turn. */
 function RawBackgroundTaskLine({ entry }: { entry: ChatEventEntry }): JSX.Element {
   const content = entry.content ?? '';
   return (
