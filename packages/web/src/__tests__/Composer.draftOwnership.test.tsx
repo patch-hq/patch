@@ -4,27 +4,20 @@
 // text is still there to retry.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
+import { screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
+import { render } from './renderWithRouter.js';
 import { Composer } from '../components/Composer.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportAccount } from './presenceHelpers.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
+import { useDraftStore } from '../stores/draftStore.js';
+import { appendToDraft } from '../lib/composerDraftText.js';
 
-/** Exactly how ChatRoute mounts it. */
 function renderComposer(
   chatId: string,
   onSend: (message: string) => void | boolean | Promise<void | boolean>,
 ) {
-  return render(
-    <Composer
-      key={chatId}
-      chatId={chatId}
-      hostId="d1"
-      onSend={onSend}
-      initialValue={useComposerDraftStore.getState().get(chatId)}
-      onValueChange={(t) => useComposerDraftStore.getState().setDraft(chatId, t)}
-    />,
-  );
+  return render(<Composer key={chatId} chatId={chatId} hostId="d1" onSend={onSend} />);
 }
 
 describe('Composer — per-chat draft ownership', () => {
@@ -128,5 +121,76 @@ describe('Composer — per-chat draft ownership', () => {
       });
       expect(screen.getByTestId('composer-input')).toHaveValue('');
     });
+  });
+
+  describe('written by something other than typing', () => {
+    it('insertLine adds a line under the text, even into a focused composer', () => {
+      useComposerDraftStore.getState().setDraft('c1', 'first');
+      renderComposer('c1', () => {});
+      const input = screen.getByTestId('composer-input');
+      fireEvent.focus(input);
+      act(() => useComposerDraftStore.getState().insertLine('c1', 'second'));
+      expect(input).toHaveValue('first\nsecond');
+      expect(useComposerDraftStore.getState().get('c1')).toBe('first\nsecond');
+    });
+
+    it('replaceDraft swaps the whole text', () => {
+      useComposerDraftStore.getState().setDraft('c1', 'old');
+      renderComposer('c1', () => {});
+      act(() => useComposerDraftStore.getState().replaceDraft('c1', 'new'));
+      expect(screen.getByTestId('composer-input')).toHaveValue('new');
+    });
+
+    it('appendToDraft joins words onto the chat s draft and onto a new-chat draft', () => {
+      useComposerDraftStore.getState().setDraft('c1', 'hello ');
+      expect(appendToDraft({ chatId: 'c1' }, 'world')).toBe(true);
+      expect(useComposerDraftStore.getState().get('c1')).toBe('hello world');
+
+      const id = useDraftStore.getState().create('/p');
+      expect(appendToDraft({ chatId: 'new', newChatDraftId: id }, 'words')).toBe(true);
+      expect(useDraftStore.getState().drafts[id]?.text).toBe('words');
+      expect(appendToDraft({ chatId: 'new', newChatDraftId: 'gone' }, 'lost')).toBe(false);
+    });
+  });
+
+  it('a new chat composer seeds from and writes to its draft', () => {
+    const id = useDraftStore.getState().create('/p');
+    useDraftStore.getState().update(id, { text: 'seeded' });
+    render(<Composer chatId="new" newChatDraftId={id} hostId="d1" onSend={() => {}} />);
+    const input = screen.getByTestId('composer-input');
+    expect(input).toHaveValue('seeded');
+    fireEvent.change(input, { target: { value: 'seeded more' } });
+    expect(useDraftStore.getState().drafts[id]?.text).toBe('seeded more');
+  });
+
+  it('editing an earlier turn leaves the chat s draft alone and brings it back afterwards', () => {
+    useComposerDraftStore.getState().setDraft('c1', 'my draft');
+    const props = { chatId: 'c1', hostId: 'd1', onSend: () => {} };
+    const { rerender } = render(<Composer {...props} />);
+    const input = screen.getByTestId('composer-input');
+    rerender(<Composer {...props} editingTurn={{ text: 'old turn', n: 1, onCancel: () => {} }} />);
+    expect(input).toHaveValue('old turn');
+    fireEvent.change(input, { target: { value: 'old turn, edited' } });
+    expect(useComposerDraftStore.getState().get('c1')).toBe('my draft');
+    rerender(<Composer {...props} />);
+    expect(input).toHaveValue('my draft');
+  });
+
+  it('typing does not reassign the textarea value, so native undo keeps its history', () => {
+    renderComposer('c1', () => {});
+    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
+    const proto = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!;
+    const assigned: string[] = [];
+    Object.defineProperty(input, 'value', {
+      configurable: true,
+      get: () => proto.get!.call(input) as string,
+      set: (v: string) => {
+        assigned.push(v);
+        proto.set!.call(input, v);
+      },
+    });
+    proto.set!.call(input, 'a');
+    fireEvent.change(input, { target: { value: 'ab' } });
+    expect(assigned).toEqual([]);
   });
 });

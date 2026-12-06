@@ -1,15 +1,27 @@
 // Right-click on the send button: "Scheduled send" and
 // "Send, wait until agent finished".
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render } from './renderWithRouter.js';
 import { Composer } from '../components/Composer.js';
+import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportAccount } from './presenceHelpers.js';
 
-function open(
-  props: Partial<React.ComponentProps<typeof Composer>> = {},
-): ReturnType<typeof vi.fn> {
+function open({
+  running = false,
+  ...props
+}: Partial<React.ComponentProps<typeof Composer>> & { running?: boolean } = {}): ReturnType<
+  typeof vi.fn
+> {
   const onSend = vi.fn();
+  useChatStore.setState({
+    chats: running
+      ? ({
+          c1: { chatId: 'c1', hostId: 'd1', chatStatus: { state: 'running', since: 0 } },
+        } as never)
+      : {},
+  });
   render(<Composer chatId="c1" hostId="d1" onSend={onSend} {...props} />);
   fireEvent.change(screen.getByTestId('composer-input'), { target: { value: 'ship it' } });
   fireEvent.contextMenu(screen.getByTestId('send-btn'), { clientX: 50, clientY: 50 });

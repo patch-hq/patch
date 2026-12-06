@@ -324,7 +324,7 @@ describe('composerDraftStore', () => {
       s.setFocused('c1', true);
       s.applyDraftCleared('c1', Date.now() + 10_000);
       expect(useComposerDraftStore.getState().get('c1')).toBe('');
-      expect(useComposerDraftStore.getState().remoteClears['c1']).toBe(1);
+      expect(useComposerDraftStore.getState().external['c1']?.n).toBe(1);
       expect(useComposerDraftStore.getState().pendingRemote['c1']).toBeUndefined();
     });
 

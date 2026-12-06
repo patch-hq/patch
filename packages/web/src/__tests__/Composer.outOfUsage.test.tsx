@@ -3,7 +3,8 @@
 // tooltip says so.
 
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { screen, cleanup, fireEvent } from '@testing-library/react';
+import { render } from './renderWithRouter.js';
 import type { HostAccountSummary } from '@patch/wire';
 import { Composer } from '../components/Composer.js';
 import { usePresenceStore } from '../stores/presenceStore.js';

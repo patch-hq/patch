@@ -29,13 +29,13 @@ function fakeWs(sent: WireEvent[]) {
   return { send: (e: WireEvent) => sent.push(e) } as unknown as Parameters<typeof setActiveWs>[0];
 }
 
-function seedChat(chatId: string, permissionMode: PermissionMode): void {
+function seedChat(chatId: string, permissionMode: PermissionMode, running = false): void {
   const row: ChatRow = {
     chatId,
     name: null,
     hostId: 'd1',
     folder: '/work',
-    chatStatus: { state: 'idle', since: 0 },
+    chatStatus: { state: running ? 'running' : 'idle', since: 0 },
     permissionMode,
     status: 'active',
     pinned: false,
@@ -139,8 +139,8 @@ describe('Composer — approval mode', () => {
   });
 
   it('sits left of stop (which replaces send) while a turn is running', () => {
-    seedChat('c1', 'auto');
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStop={() => {}} running />);
+    seedChat('c1', 'auto', true);
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStop={() => {}} />);
     const actions = screen.getByTestId('composer').querySelector('.composer-actions')!;
     expect(before(selectRow(), screen.getByTestId('stop-btn'))).toBe(true);
     expect(actions.lastElementChild!.lastElementChild).toBe(screen.getByTestId('stop-btn'));

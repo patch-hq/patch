@@ -153,8 +153,6 @@ export function MessageEntry({
   // this row is re-keyed the moment the message starts running.
   const isQueuedEdit = entry.queued === true && entry.localId !== undefined && !!onQueuedDraft;
   const draft = isQueuedEdit ? (queuedDraft ?? null) : null;
-  const editFolder = useChatStore((st) => st.chats[chatId]?.folder ?? '');
-  const editHostId = useChatStore((st) => st.chats[chatId]?.hostId ?? null);
   const setDraft = (text: string | null): void => {
     if (isQueuedEdit) onQueuedDraft!(entry.localId!, text);
   };
@@ -304,14 +302,12 @@ export function MessageEntry({
       {draft !== null ? (
         <Composer
           chatId={chatId}
-          hostId={editHostId}
-          folder={editFolder}
-          initialValue={draft}
-          onValueChange={setDraft}
           onSend={() => {
             throw new Error('an edit composer does not send');
           }}
           edit={{
+            initialText: draft,
+            onChange: setDraft,
             onSave: saveEdit,
             onCancel: () => setDraft(null),
             allowEmpty: isQueuedEdit,

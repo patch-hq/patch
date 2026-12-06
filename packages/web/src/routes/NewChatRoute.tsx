@@ -317,10 +317,6 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
   const continuedFromName = useChatStore((s) =>
     continuedFrom !== undefined ? (s.chats[continuedFrom]?.name ?? null) : null,
   );
-  const seedRef = useRef<{ id: string; text: string } | null>(null);
-  if (seedRef.current?.id !== draftId) {
-    seedRef.current = { id: draftId, text: useDraftStore.getState().drafts[draftId]?.text ?? '' };
-  }
 
   const chats = useChatStore((s) => s.chats);
   const [lastNewChat] = useState(loadLastNewChat);
@@ -1883,14 +1879,8 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
           // chatId yet to scope them under.
           newChatDraftId={draftId}
           onStartMeeting={() => void createThenRun((id) => void startMeeting(id))}
-          onOpenVoiceSettings={() => navigate('/settings/voice')}
-          onOpenDictationSettings={() => navigate('/settings/dictation')}
           autoFocus
           placeholder={folder.trim() === '' ? 'Choose a folder to start' : undefined}
-          // Restore + persist the draft's unsent text (spec/14 § New chat drafts).
-          // Keyed by draftId above, so switching drafts remounts + re-seeds.
-          initialValue={seedRef.current.text}
-          onValueChange={(t) => updateDraft(draftId, { text: t })}
           onSend={handleSend}
         />
       )}
