@@ -287,6 +287,12 @@ describe('requestUpdate: turns do not hold an install', () => {
           : new Response(bytes)) as unknown as typeof fetch;
       const order: string[] = [];
       let onProbation: unknown;
+      let installerArgs: string[] = [];
+      mkdirSync(join(dir, 'home'), { recursive: true });
+      writeFileSync(
+        join(dir, 'home', 'machine.json'),
+        JSON.stringify({ serverUrl: 'http://moved-server/' }),
+      );
       await applyUpdate({
         serverUrl: 'http://s',
         internalToken: 'secret-internal-token',
@@ -303,14 +309,17 @@ describe('requestUpdate: turns do not hold an install', () => {
         onInstallStart: (v) => {
           order.push(`start:${v}`);
         },
-        runInstaller: async () => {
+        runInstaller: async (_cmd: string, args: string[]) => {
           order.push('install');
+          installerArgs = args;
         },
       });
       expect(order).toEqual(['start:0.2.0', 'watchdog', 'install']);
       expect(onProbation).toMatchObject({ from: '0.1.0', to: '0.2.0' });
       // This installer did not move `current`, so the update did not take: no probation left behind.
       expect(readProbation(join(dir, 'home'))).toBeUndefined();
+      // machine.json is the source of truth, not the URL this host booted with
+      expect(installerArgs[installerArgs.indexOf('--server') + 1]).toBe('http://moved-server');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
