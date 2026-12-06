@@ -2377,6 +2377,31 @@ describe('src/index.ts main() — full host boot', () => {
     }
   }, 30_000);
 
+  it('applies the settings after the startup cleanup step when the first snapshot turns cleanup off', async () => {
+    const boot = await bootMain();
+    try {
+      await boot.fakeServer.waitForAuthed();
+      boot.fakeServer.send({
+        type: 'settings.snapshot',
+        hostId: 'd1',
+        version: 45,
+        settings: {
+          ...DEFAULT_SHARED_SETTINGS,
+          cleanupPeriodDays: 0,
+          chatNameInterval: 7,
+          smallJobModels: ['m3'],
+        },
+        secrets: { claude: [], codex: [], providerKeys: {} },
+      } as WireEvent);
+      const hostJson = (): Record<string, unknown> =>
+        JSON.parse(readFileSync(join(boot.home, 'host.json'), 'utf8'));
+      await waitFor(() => hostJson()['chatNameInterval'] === 7);
+      expect(hostJson()['smallJobModels']).toEqual(['m3']);
+    } finally {
+      await boot.cleanup();
+    }
+  }, 30_000);
+
   it('does not start a speech engine whose key is missing, says so, and applies the rest', async () => {
     const boot = await bootMain({}, { hostJson: { speechBackend: undefined } });
     try {

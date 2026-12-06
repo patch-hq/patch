@@ -2,7 +2,6 @@ import { cutoffMs } from './cleanup.js';
 import { removeRetiredNativeCopies } from './retiredNativeCopies.js';
 import { removeRetiredTelegramFolder } from './retiredTelegramThread.js';
 import { removeRetiredSpeakersFolder } from './retiredSpeakersThread.js';
-import type { ElevenLabsTtsModel } from './audio/elevenlabs.js';
 import { applyOwnSettings, ownConfigFile, type OwnConfigFile } from './providerSettings.js';
 import { AccountsClient, ServerApiClient } from './accountsClient.js';
 import { ServerEventsClient } from './serverEventsClient.js';
@@ -18,7 +17,6 @@ import type { AcpLogin } from './acpLogin.js';
 import { AcpBackend } from './acpBackend.js';
 import { CodexAccounts, CODEX_BACKEND_ID } from './codexAccounts.js';
 import { createSleepGuard } from './sleepGuard.js';
-import { setAccountTimeZone } from './accountTime.js';
 import { createSleepWatch } from './sleepWatch.js';
 import { CodexBackend } from './codexBackend.js';
 import { CodexSessions } from './codexSessions.js';
@@ -76,20 +74,16 @@ import type {
   WireEvent,
   RateLimitWindow,
   ProviderId,
-  LimitBehaviour,
 } from '@patch/wire';
 import {
   BACKGROUND_ACCOUNT_AUTO,
   bedrockCapResetsAt,
   bedrockSpentThisMonth,
   isReservedSpecialThread,
-  limitBehaviourFromAutoResume,
   providerForSessionId,
   providerLimitMessage,
 } from '@patch/wire';
 import {
-  DEFAULT_SHARED_SETTINGS,
-  relayFrom,
   isHostAddressedSurfaceEvent,
   OUT_OF_BAND_SEQ,
   providerKeyInfo,
@@ -103,7 +97,6 @@ import {
   acpSettingsId,
   type AcpLoginRequestEvent,
   type AcpLoginUpdateEvent,
-  type AccountStrategy,
   type SharedSecrets,
   type ProviderAccountsKey,
   ACCOUNT_PROVIDERS,
@@ -111,16 +104,6 @@ import {
   providerForBackendId,
   type SharedSettings,
   type SharedSettingsPatch,
-  DEFAULT_MEETING_ACTIONS_PROMPT,
-  DEFAULT_MEETING_NOTES_PROMPT,
-  DEFAULT_MEETING_MODEL,
-  DEFAULT_MEETING_RESEARCH_SECONDS,
-  DEFAULT_MEETING_NOW_PROMPT,
-  DEFAULT_GOAL_MODEL,
-  DEFAULT_GOAL_REFUSAL_LIMIT,
-  DEFAULT_GOAL_STRINGENCY,
-  QUESTION_EXPIRY_SECONDS_DEFAULT,
-  DEFAULT_QUESTION_EXPIRED_PROMPT,
   refusingRateLimitScope,
   rejectedRateLimitScope,
 } from '@patch/wire';
@@ -154,13 +137,8 @@ import {
  * format). Read for those chats' history and search only; nothing writes it.
  */
 const retiredLocalHistoryDir = (patchHome: string): string => join(patchHome, 'local-history');
-import type { ChatInputEvent, GoalStringency } from '@patch/wire';
-import {
-  DEFAULT_AUTO_JOBS,
-  DEFAULT_SMALL_JOB_MODELS,
-  type AutoJobSettings,
-  type AutoJobUsageRow,
-} from '@patch/wire';
+import type { ChatInputEvent } from '@patch/wire';
+import { type AutoJobUsageRow } from '@patch/wire';
 import { createMetaStore } from './meta.js';
 import { readAccountExhaustion, writeAccountExhaustion } from './accountAvailabilityStore.js';
 import { bootstrapClaudeOAuth, makeResolveOAuth } from './registration.js';
@@ -173,7 +151,6 @@ import {
   type LoadClaudeOAuthOptions,
 } from '@patch/auth';
 import type { HostAccountEvent } from '@patch/wire';
-import { DEFAULT_WATCH_CHECK_IN_MINUTES, DEFAULT_WATCH_CHECK_IN_PROMPT } from '@patch/wire';
 import {
   createMockSdkBackend,
   createRealSdkBackend,
@@ -200,7 +177,7 @@ import {
 } from './bedrockAccounts.js';
 import { runClaudeOneShot, type ClaudeOneShotDeps } from './claudeOneShot.js';
 import { createAutoJobLog, meteredBackend } from './autoJobUsage.js';
-import { MeetingManager, MeetingNotice, type MeetingPrompts } from './meeting.js';
+import { MeetingManager, MeetingNotice } from './meeting.js';
 import {
   makeMeetingAnalyser,
   makeMeetingCorrector,
@@ -282,6 +259,8 @@ import {
 } from './watchRequests.js';
 import { handleDelegateControlRequest } from './delegateControlRequests.js';
 import { HostStateStore } from './hostState.js';
+import { createHostSettings } from './hostSettings.js';
+import { createSharedSettingsApplier } from './sharedSettingsTable.js';
 import { AudioRelayBridge } from './audio-relay-bridge.js';
 import { webBotAuthFromServer } from './webBotAuth.js';
 import { appBrowserLink } from './appBrowser.js';
@@ -292,7 +271,7 @@ import {
   seedMcpServers,
   withBrowserToolsEnabled,
 } from './mcpServers.js';
-import { getPatchToolsPrompt, toolsPromptOverride } from './toolsPrompt.js';
+import { getPatchToolsPrompt } from './toolsPrompt.js';
 import { patchToolDescriptions } from './mcp.js';
 import { ComponentManager, ComponentNotOfferedError, componentRuntimeDir } from './components.js';
 import { provisionSidecarRuntime, resolveUv } from './audio/sidecarRuntime.js';
@@ -392,10 +371,6 @@ import { createSileroVadFactory, MockVad, DEFAULT_VAD_CONFIG, type Vad } from '.
 import { clipHasSpeech } from './meetingSpeechGate.js';
 import {
   CALL_SWITCHED_LINE,
-  DEFAULT_VOICE_AGENT,
-  DEFAULT_VOICE_CONFIG,
-  DEFAULT_CALL_MODE,
-  type CallMode,
   hostGaps,
   keyMissingGap,
   refusalMessage,
@@ -404,15 +379,10 @@ import {
   dictationEngineFor,
   type DictationEngine,
   type SpeechToTextEngine,
-  type VideoSharpness,
-  type VoiceAgentSetting,
-  type VoiceConfig,
   type VoiceKeys,
-  type VoiceTones,
   defaultTtsVoice,
 } from '@patch/wire/audio';
 import { VoiceCatalogStore } from './audio/voiceCatalog.js';
-import type { CostLimits } from './audio/call-cost-guard.js';
 
 /**
  * How often to re-warm Kokoro while the host is idle (spec/07 § Latency —
@@ -620,10 +590,8 @@ async function startHost(
       sendAcpReport();
     },
   });
-  /** The shared `accountStrategy.acp`, kept here as each snapshot is applied. */
-  let acpStrategy: AccountStrategy = 'priority';
   const acpRoute = (preferred?: string): AcpRoute => ({
-    strategy: acpStrategy,
+    strategy: settings.accountStrategy.acp ?? 'priority',
     ...(preferred !== undefined ? { preferred } : {}),
     // A lock is absolute: the shared limit behaviour never moves a locked chat
     // (spec/10 § Limits).
@@ -676,46 +644,14 @@ async function startHost(
    */
   const hostStateStore = new HostStateStore(config.patchHome, logger);
   const persistedHostState = hostStateStore.get();
-  /** This host's user-editable label (`host.rename`). */
-  let hostName = persistedHostState.hostName ?? config.hostName;
-  /** Does the server have this host running the Manager (`host.set_manager`)? */
-  let runsManager = persistedHostState.runsManager ?? false;
-  /** Agents can call you, from the last shared-settings snapshot (spec/07 § Agent-initiated voice). */
-  let agentsCanCall = true;
-  /** Which engine speaks (`host.settings` → `ttsBackend`); absent is Kokoro. */
-  let ttsBackend: TtsBackendId = persistedHostState.ttsBackend ?? 'kokoro';
+  /** The host's shared settings: host.json, then each snapshot (hostSettings.ts). */
+  const settings = createHostSettings(hostStateStore, config.hostName);
   /** Latest Kokoro time-to-first-audio; a CPU-only box shows up here as tens of seconds. */
   let kokoroFirstChunkMs: number | undefined;
-  /** The voice chosen for each engine (`host.settings` → `kokoroVoice`, `elevenLabsVoice`, …). */
-  const ttsVoice: Partial<Record<TtsBackendId, string>> = {};
-  for (const id of TtsBackendId.options) {
-    const v = persistedHostState[TTS_VOICE_SETTING[id]];
-    if (v !== undefined) ttsVoice[id] = v;
-  }
-  /** The ElevenLabs speech model (`host.settings` → `elevenLabsModel`); absent keeps the per-purpose defaults. */
-  let elevenLabsModel: ElevenLabsTtsModel | undefined = persistedHostState.elevenLabsModel;
-  /** The ElevenLabs model for speech outside a call (`elevenLabsSpeechModel`); absent keeps the full model. */
-  let elevenLabsSpeechModel: ElevenLabsTtsModel | undefined =
-    persistedHostState.elevenLabsSpeechModel;
-  /**
-   * The voice agent setup and tones (spec/07 § The voice agent), and each
-   * device's dictation engine — shared settings, not persisted: they arrive
-   * with the settings on connect.
-   */
-  let voiceAgent: VoiceAgentSetting = DEFAULT_VOICE_AGENT;
-  let voiceTones: VoiceTones = {};
   /** The ElevenLabs plan's credits as last read (after each ElevenLabs call, and when the voice list is read). */
   let elevenLabsPlan: PlanCredits | undefined;
-  let deviceDictation: Record<string, DictationEngine> | undefined;
   /** What each speech engine's API offered, or why the read failed (`host.host.ttsVoices`). */
   const ttsVoices: HostTtsVoices = {};
-  /**
-   * The account's voice config (shared settings → `voiceConfig`, spec/07):
-   * speech to text, dictation, meetings and how voice devices answer. Not
-   * persisted — it arrives with the settings on connect.
-   */
-  let voiceConfig: VoiceConfig = DEFAULT_VOICE_CONFIG;
-  let callMode: CallMode = DEFAULT_CALL_MODE;
   // Which provider keys this host holds. A surface configured onto a provider
   // whose key is missing does NOT stop the host — voice is one setting, and
   // every chat on this host would go down with it. Instead its sessions are
@@ -751,16 +687,16 @@ async function startHost(
     // for every speech-to-text engine, so none of them needs its key.
     const mock = config.audio.whisperBackend === 'mock';
     return {
-      hostName,
+      hostName: settings.hostName,
       voiceKeys: mock ? { ...keys, groq: true, elevenlabs: true } : keys,
       localEngines: voiceLocal(),
     };
   };
   const voiceSetup = (): VoiceSetup => ({
-    config: voiceConfig,
-    agent: voiceAgent,
-    callMode,
-    ttsBackend,
+    config: settings.voiceConfig,
+    agent: settings.voiceAgent,
+    callMode: settings.callMode,
+    ttsBackend: settings.ttsBackend,
   });
   const logVoiceGaps = (): void => {
     for (const { feature, gap } of hostGaps(voiceSetup(), voiceHostFacts())) {
@@ -792,123 +728,13 @@ async function startHost(
     ...autoJobLog.rows(Date.now()),
     ...voiceLedger.speechRows(Date.now()),
   ];
-  /**
-   * How many user messages between auto-regen of the chat name.
-   * 0 = disabled (title only from first message).
-   */
-  let chatNameInterval: number = persistedHostState.chatNameInterval ?? 0;
-  /** Which automatic AI jobs run (Settings → Chats). */
-  let autoJobs: AutoJobSettings = persistedHostState.autoJobs ?? { ...DEFAULT_AUTO_JOBS };
-  /**
-   * The Manager's bounded context window (spec/06 § Bounded context).
-   * A generous built-in default so a host that hasn't yet heard the
-   * account's own setting from the server doesn't truncate aggressively.
-   */
-  let managerContextWindow: number = persistedHostState.managerContextWindow ?? 200;
-  /** spec/06 § Manager prompt and folder — the last the server sent; absent until the first snapshot. */
-  let managerPrompt: string | undefined = persistedHostState.managerPrompt;
-  let managerFolder: string | undefined = persistedHostState.managerFolder;
-  /** spec/07 § A call to the Manager — `host.settings` → `managerVoicePrompt`. */
-  let managerVoicePrompt: string = DEFAULT_SHARED_SETTINGS.managerVoicePrompt;
-  /** spec/07 § Voice instructions — `host.settings` → `voiceInstructions`. */
-  let voiceInstructions: string = DEFAULT_SHARED_SETTINGS.voiceInstructions;
-  /** spec/07 § Direct calls — `host.settings` → `voiceDirectCallReply`. */
-  let voiceDirectCallReply: string = DEFAULT_SHARED_SETTINGS.voiceDirectCallReply;
   /** Chats a device is on a direct call to, from `patch.voice.direct_call_start` / `_end`. */
   const directCallChats = new Map<string, number>();
-  /** spec/07 § Video on a call and § Spend guards — `host.settings` → `videoSharpness`, `callCostWarnUsd`, `callCostAutoStop`, `callCostAutoStopUsd`. */
-  let videoSharpness: VideoSharpness = DEFAULT_SHARED_SETTINGS.videoSharpness;
-  /** spec/07 § Keeping voice and text as one conversation — `host.settings` → `voiceStartMessages`. */
-  let voiceStartMessages: number = DEFAULT_SHARED_SETTINGS.voiceStartMessages;
-  let callCostLimits: CostLimits = { warnUsd: DEFAULT_SHARED_SETTINGS.callCostWarnUsd };
-  /** spec/07 § Pushes — the four `voiceRelay*` settings, read for each push. */
-  let voiceRelay = relayFrom(DEFAULT_SHARED_SETTINGS);
-  /** spec/16 § Who is speaking — `host.settings` → `voiceProfiles`. */
-  let voiceProfiles: SharedSettings['voiceProfiles'] = [];
-  let voiceGuestPrompt: string = DEFAULT_SHARED_SETTINGS.voiceGuestPrompt;
-  let voiceMatchThreshold: number = DEFAULT_SHARED_SETTINGS.voiceMatchThreshold;
-  // Settings → Goals (spec/04 § Goals): how the goal judge is asked, and when a goal gives up on a refusing agent.
-  let meetingPrompts: MeetingPrompts = {
-    now: DEFAULT_MEETING_NOW_PROMPT,
-    notes: DEFAULT_MEETING_NOTES_PROMPT,
-    actions: DEFAULT_MEETING_ACTIONS_PROMPT,
-  };
-  let meetingModels = {
-    analysis: DEFAULT_MEETING_MODEL,
-    cleanup: DEFAULT_MEETING_MODEL,
-    research: DEFAULT_MEETING_MODEL,
-  };
-  let meetingResearchSeconds = DEFAULT_MEETING_RESEARCH_SECONDS;
-  let meetingTranscriptionModel = '';
-  let goalStringency: GoalStringency = persistedHostState.goalStringency ?? DEFAULT_GOAL_STRINGENCY;
-  let goalGuidance: string = persistedHostState.goalGuidance ?? '';
-  // Settings → Agent: the check-in a running background task sends its agent.
-  let watchCheckInPrompt: string =
-    persistedHostState.watchCheckInPrompt ?? DEFAULT_WATCH_CHECK_IN_PROMPT;
   let cleanupRan = false;
-  let watchCheckInMinutes: number =
-    persistedHostState.watchCheckInMinutes ?? DEFAULT_WATCH_CHECK_IN_MINUTES;
-  let goalModel: string = persistedHostState.goalModel ?? DEFAULT_GOAL_MODEL;
-  let goalRefusalLimit: number = persistedHostState.goalRefusalLimit ?? DEFAULT_GOAL_REFUSAL_LIMIT;
-  /**
-   * Whether this host auto-resumes turns blocked by a Claude API usage/rate
-   * limit (spec/10 § Usage limits). Persisted in host.json; ON unless the user
-   * has explicitly turned it off.
-   *
-   * It used to default off, on the reasoning that auto-resuming would surprise
-   * a first-time user. In practice the surprise runs the other way: a chat
-   * that hits the 5-hour limit is silently abandoned mid-task, and unattended
-   * work (jobs, crons) is lost with no label, no comment and no retry. Waiting
-   * for a known reset time is the unsurprising behaviour; dropping the turn is
-   * not.
-   */
-  let autoResumeRateLimit = persistedHostState.autoResumeRateLimit ?? true;
-  /**
-   * What a turn does after a temporary limit (spec/10 § When an account hits a
-   * limit), from the shared `limitBehaviour`. A host state written before the
-   * setting reads as what its `autoResumeRateLimit` meant, until the server's
-   * first snapshot says.
-   */
-  let limitBehaviour: LimitBehaviour =
-    persistedHostState.limitBehaviour ?? limitBehaviourFromAutoResume(autoResumeRateLimit);
-  // Whether the scheduled check installs a published build itself. A manual
-  // `host.update` and an unreadable server greeting always apply.
-  let autoUpdateHosts = persistedHostState.autoUpdateHosts ?? true;
 
-  /**
-   * Whether an unanswered question on this host expires, and the window it is
-   * given (spec/02 § Questions are not approvals). Persisted in host.json; ON
-   * by default, because a question nobody answers parks the whole chat and the
-   * agent has no way to notice.
-   */
-  let questionExpiry = persistedHostState.questionExpiry ?? true;
-  let questionExpirySeconds =
-    persistedHostState.questionExpirySeconds ?? QUESTION_EXPIRY_SECONDS_DEFAULT;
-  let questionExpiredPrompt =
-    persistedHostState.questionExpiredPrompt ?? DEFAULT_QUESTION_EXPIRED_PROMPT;
-
-  /** Per-host Claude harness config (Task 3). Persisted in host.json. */
-  let harnessSystemPrompt: string | undefined = persistedHostState.harnessSystemPrompt;
-  // Absent means the built-in default; an empty string means the user turned it
-  // off. `effectiveToolsPrompt` collapses the two into what the SDK receives.
-  let harnessToolsPrompt: string | undefined = persistedHostState.harnessToolsPrompt;
   const effectiveToolsPrompt = (): string =>
-    harnessToolsPrompt === undefined ? getPatchToolsPrompt() : harnessToolsPrompt;
-  let harnessSkills: string[] | 'all' | undefined = persistedHostState.harnessSkills;
-  // Edits of Patch tools' descriptions. The MCP child asks the host for them
-  // (`GET /internal/tool-prompts`) as it starts, so each turn's child starts
-  // from the current set.
-  let toolPromptOverrides: Record<string, string> = persistedHostState.toolPromptOverrides ?? {};
+    settings.harnessToolsPrompt === undefined ? getPatchToolsPrompt() : settings.harnessToolsPrompt;
   const toolPromptDefaults = patchToolDescriptions();
-  // The small one-shot jobs' model list (shared `smallJobModels`). Read on
-  // every job, so an edit applies to the next one.
-  let smallJobModels: readonly string[] =
-    persistedHostState.smallJobModels ?? DEFAULT_SMALL_JOB_MODELS;
-  // The three "layer" toggles (spec/14 § Agent behavior). Unlike the fields
-  // above, these always resolve to a concrete boolean — there is no "SDK
-  // default" reading for them to fall back to, only a stated default per
-  // toggle.
-  let harnessMemoryEnabled = persistedHostState.harnessMemoryEnabled ?? false;
   // The MCP servers this host adds to every chat (Settings → MCP). A host
   // that predates the list is seeded ONCE with the pair the old Browser tools
   // toggle wired, enabled as that toggle was, and the seed is persisted so the
@@ -983,10 +809,10 @@ async function startHost(
    */
   const applyHarnessConfig = (): void => {
     daemon.setHarnessConfig({
-      systemPrompt: harnessSystemPrompt,
+      systemPrompt: settings.harnessSystemPrompt,
       toolsPrompt: effectiveToolsPrompt(),
-      skills: harnessSkills,
-      memoryEnabled: harnessMemoryEnabled,
+      skills: settings.harnessSkills,
+      memoryEnabled: settings.harnessMemoryEnabled,
       mcpServers: enabledMcpServers(harnessMcpServers),
       patchMcpEnabled,
       agentToolGroupsOff,
@@ -1099,7 +925,7 @@ async function startHost(
   }
   let staging: Promise<void> | null = null;
   const stageAhead = (version: string): void => {
-    if (!autoUpdateHosts) {
+    if (!settings.autoUpdateHosts) {
       logger.info({ version }, 'self-update: not staging (auto-update is off on this host)');
       return;
     }
@@ -1127,7 +953,7 @@ async function startHost(
    * turns like any update.
    */
   const swapToStaged = (version: string | null): void => {
-    if (!version || version === VERSION || !autoUpdateHosts) return;
+    if (!version || version === VERSION || !settings.autoUpdateHosts) return;
     if (!stagedBuild(config.patchHome, version)) {
       logger.warn(
         { version },
@@ -1369,7 +1195,7 @@ async function startHost(
       ...(link.lastDrop() ? { lastDisconnect: link.lastDrop() } : {}),
       awsProfiles: awsProfilesNow(),
       hostId: selfHostId,
-      hostName,
+      hostName: settings.hostName,
       hostVersion: VERSION,
       // spec/11 § Version reporting: all THREE stamps travel, not just the
       // version — without the commit and build instant a surface cannot tell
@@ -1389,7 +1215,7 @@ async function startHost(
       permissionModeDefault: daemon.permissionMode.default(),
       permissionOverrides: daemon.settings.permissionOverrideCount(),
       ...(defaultModel !== undefined ? { defaultModel } : {}),
-      runsManager,
+      runsManager: settings.runsManager,
       // This host can take its queued messages from the server (spec/04).
       // Script and gate fires get their trigger event (spec/08).
       scriptPayload: true,
@@ -1427,15 +1253,21 @@ async function startHost(
         ...acpRegistry.backendEntries(),
       ],
       components: components.describe(),
-      ttsBackend,
+      ttsBackend: settings.ttsBackend,
       ...(kokoroFirstChunkMs !== undefined ? { kokoroFirstChunkMs } : {}),
       ...Object.fromEntries(
         TtsBackendId.options.flatMap((id) =>
-          ttsVoice[id] !== undefined ? [[TTS_VOICE_SETTING[id], ttsVoice[id]]] : [],
+          settings[TTS_VOICE_SETTING[id]] !== undefined
+            ? [[TTS_VOICE_SETTING[id], settings[TTS_VOICE_SETTING[id]]]]
+            : [],
         ),
       ),
-      ...(elevenLabsModel !== undefined ? { elevenLabsModel } : {}),
-      ...(elevenLabsSpeechModel !== undefined ? { elevenLabsSpeechModel } : {}),
+      ...(settings.elevenLabsModel !== undefined
+        ? { elevenLabsModel: settings.elevenLabsModel }
+        : {}),
+      ...(settings.elevenLabsSpeechModel !== undefined
+        ? { elevenLabsSpeechModel: settings.elevenLabsSpeechModel }
+        : {}),
       ttsVoices: { ...ttsVoices },
       voiceLocal: voiceLocal(),
       voiceCatalog: voiceCatalog.snapshot(),
@@ -1446,21 +1278,25 @@ async function startHost(
           : {}),
       },
       voiceLimits: providerLimits.list(),
-      chatNameInterval,
-      autoJobs,
+      chatNameInterval: settings.chatNameInterval,
+      autoJobs: settings.autoJobs,
       autoJobUsage: autoJobRows(),
-      autoResumeRateLimit: autoResumeRateLimit || undefined,
+      autoResumeRateLimit: settings.autoResumeRateLimit || undefined,
       // Both stated UNCONDITIONALLY. `|| undefined` would erase a deliberate
       // `false`, and Settings reads the absence of these two as "this host
       // is too old to have the setting" rather than as "off".
-      questionExpiry,
-      questionExpirySeconds,
-      ...(harnessSystemPrompt !== undefined ? { harnessSystemPrompt } : {}),
-      ...(harnessToolsPrompt !== undefined ? { harnessToolsPrompt } : {}),
+      questionExpiry: settings.questionExpiry,
+      questionExpirySeconds: settings.questionExpirySeconds,
+      ...(settings.harnessSystemPrompt !== undefined
+        ? { harnessSystemPrompt: settings.harnessSystemPrompt }
+        : {}),
+      ...(settings.harnessToolsPrompt !== undefined
+        ? { harnessToolsPrompt: settings.harnessToolsPrompt }
+        : {}),
       harnessToolsPromptDefault: getPatchToolsPrompt(),
       toolPromptDefaults,
-      ...(harnessSkills !== undefined ? { harnessSkills } : {}),
-      harnessMemoryEnabled,
+      ...(settings.harnessSkills !== undefined ? { harnessSkills: settings.harnessSkills } : {}),
+      harnessMemoryEnabled: settings.harnessMemoryEnabled,
       harnessBrowserToolsEnabled: browserToolsEnabledOf(harnessMcpServers),
       harnessMcpServers,
       unsupportedMcpEntries: unsupportedClaudeMcpEntries(),
@@ -1527,9 +1363,6 @@ async function startHost(
    */
   let defaultModel: string | undefined = persistedHostState.defaultModel;
 
-  /** The account's `agentDefaultModel`, mirrored down over `host.settings`. Not persisted: a delegate cannot start before the first push. */
-  let agentDefaultModel: string | undefined;
-
   /** Take the account default the server just sent, and tell the surfaces. */
   const setDefaultModel = (model: string): void => {
     if (model === defaultModel) return;
@@ -1552,7 +1385,7 @@ async function startHost(
       if (usesKeys || !probe) continue;
       const known = acpAccounts.hostLogin(agent.id) !== undefined;
       if (!known && !probe.loginMethods?.length) continue;
-      const label = `${agent.label} · signed in on ${hostName} only`;
+      const label = `${agent.label} · signed in on ${settings.hostName} only`;
       if (probe.state.state === 'ready' || probe.state.state === 'near_limit')
         acpAccounts.setLogin(agent.id, label, true);
       else if (probe.state.state === 'signed_out') acpAccounts.setLogin(agent.id, label, false);
@@ -1578,14 +1411,14 @@ async function startHost(
     if (!agent || !acpRegistry.command(agent)) {
       update({
         status: 'failed',
-        message: `${agent?.label ?? req.agentId} is not installed on ${hostName}`,
+        message: `${agent?.label ?? req.agentId} is not installed on ${settings.hostName}`,
       });
       return;
     }
     if ([...acpLogins.values()].some((l) => l.agentId === agent.id)) {
       update({
         status: 'failed',
-        message: `A sign-in to ${agent.label} is already running on ${hostName}`,
+        message: `A sign-in to ${agent.label} is already running on ${settings.hostName}`,
       });
       return;
     }
@@ -1603,7 +1436,7 @@ async function startHost(
       });
       return;
     }
-    const label = `${agent.label} · signed in on ${hostName} only`;
+    const label = `${agent.label} · signed in on ${settings.hostName} only`;
     const login = acpRegistry.login(agent, req.methodId, (u) => {
       update({
         status: u.status,
@@ -1681,8 +1514,8 @@ async function startHost(
   // so loudly when it cannot.
   const elevenlabs = createElevenLabs({
     apiKey: () => providerKeys.get('elevenlabs'),
-    getModel: () => elevenLabsModel,
-    getSpeechModel: () => elevenLabsSpeechModel,
+    getModel: () => settings.elevenLabsModel,
+    getSpeechModel: () => settings.elevenLabsSpeechModel,
     logger: logger.child({ component: 'elevenlabs' }),
     onUsage: (usage) => {
       voiceLedger.recordSpeech(usage);
@@ -2146,314 +1979,17 @@ async function startHost(
     logger,
   });
   lifecycle.own('host searches', 'work', () => hostSearch.cancelAll());
-  // The outbound server link owns its own offline buffer (cap 10k, drop-oldest;
-  // spec/12). `emit` always routes through it — buffered while offline, sent
-  // live once authed.
-  /**
-   * Run on the shared settings (spec/01 § Settings): every setting the snapshot
-   * carries replaces this host's, so the host does what Settings says rather
-   * than what it was last told locally.
-   */
-  /**
-   * How each backend picks the account a turn starts on (spec/10 § Backend
-   * credentials — account strategy). Priority until the first snapshot says.
-   */
-  let accountStrategy: SharedSettings['accountStrategy'] = DEFAULT_SHARED_SETTINGS.accountStrategy;
-  /** The Claude account titles and status summaries run on, or `auto` (spec/10 § Choosing an account). */
-  let backgroundAccount: SharedSettings['backgroundAccount'] =
-    DEFAULT_SHARED_SETTINGS.backgroundAccount;
-  let webBotAuthEnabled = false;
-  let experimentalFeatures = false;
 
-  // The account's Manager model (Settings → Manager). Undefined
-  // until the server's first settings push; applied again whenever it changes
-  // and once the threads exist, so neither order loses it.
-  let specialThreadModel: string | undefined;
   const applySpecialThreadModel = (): void => {
-    if (specialThreadModel === undefined || !runsManager) return;
-    const model = specialThreadModel;
+    if (settings.specialThreadModel === undefined || !settings.runsManager) return;
+    const model = settings.specialThreadModel;
     daemon.settings.applySpecialThreadModel(model).then(
       () => logger.info({ model }, 'special thread model applied'),
       (err: unknown) =>
         logger.warn({ model, err: (err as Error).message }, 'special thread model refused'),
     );
   };
-  /** The endpoints and their keys, as the last settings snapshot gave them. */
-  let endpointSettings: SharedSettings['modelEndpoints'];
   let endpointKeys: Record<string, string> | undefined;
-  const applySharedHostSettings = (shared: SharedSettings): void => {
-    experimentalFeatures = shared.experimentalFeatures;
-    setAccountTimeZone(shared.timezone);
-    if (shared.agentIdentity.enabled !== webBotAuthEnabled) {
-      webBotAuthEnabled = shared.agentIdentity.enabled;
-      daemon.browser.manager.setWebBotAuth(webBotAuthEnabled ? webBotAuth : undefined);
-      logger.info({ enabled: webBotAuthEnabled }, 'Web Bot Auth browser signing changed');
-    }
-    if (shared.permissionModeDefault !== daemon.permissionMode.default()) {
-      daemon.permissionMode.setDefault(shared.permissionModeDefault);
-      hostStateStore.update({ permissionModeDefault: shared.permissionModeDefault });
-      logger.info(
-        { permissionModeDefault: shared.permissionModeDefault },
-        'default permission mode changed',
-      );
-    }
-    daemon.permissionMode.setProviderDefaults(shared.providerPermissionDefaults);
-    endpointSettings = shared.modelEndpoints;
-    modelEndpoints.apply(endpointSettings, endpointKeys);
-    acpRegistry.setConfigured(shared.acpAgents);
-    setDefaultModel(shared.defaultModel);
-    agentDefaultModel = shared.agentDefaultModel;
-    if (shared.specialThreadModel !== specialThreadModel) {
-      specialThreadModel = shared.specialThreadModel;
-      applySpecialThreadModel();
-    }
-    agentsCanCall = shared.agentsCanCall;
-    if (JSON.stringify(shared.voiceConfig) !== JSON.stringify(voiceConfig)) {
-      voiceConfig = shared.voiceConfig;
-      logger.info({ voiceConfig }, 'voice config changed');
-      logVoiceGaps();
-    }
-    if (shared.callMode !== callMode) {
-      callMode = shared.callMode;
-      logger.info({ callMode }, 'call mode changed');
-      logVoiceGaps();
-    }
-    if (shared.ttsBackend !== undefined && shared.ttsBackend !== ttsBackend) {
-      ttsBackend = shared.ttsBackend;
-      hostStateStore.update({ ttsBackend });
-      logger.info({ ttsBackend }, 'speech engine changed');
-    }
-    for (const id of TtsBackendId.options) {
-      const setting = TTS_VOICE_SETTING[id];
-      const voice = shared[setting];
-      if (voice !== undefined && voice !== ttsVoice[id]) {
-        ttsVoice[id] = voice;
-        hostStateStore.update({ [setting]: voice });
-        logger.info({ engine: id, voice }, 'speech voice changed');
-      }
-    }
-    if (shared.elevenLabsModel !== undefined && shared.elevenLabsModel !== elevenLabsModel) {
-      elevenLabsModel = shared.elevenLabsModel;
-      hostStateStore.update({ elevenLabsModel });
-      logger.info({ elevenLabsModel }, 'elevenlabs model changed');
-    }
-    if (
-      shared.elevenLabsSpeechModel !== undefined &&
-      shared.elevenLabsSpeechModel !== elevenLabsSpeechModel
-    ) {
-      elevenLabsSpeechModel = shared.elevenLabsSpeechModel;
-      hostStateStore.update({ elevenLabsSpeechModel });
-      logger.info({ elevenLabsSpeechModel }, 'elevenlabs speech model changed');
-    }
-    if (JSON.stringify(shared.voiceAgent) !== JSON.stringify(voiceAgent)) {
-      voiceAgent = shared.voiceAgent;
-      logger.info({ voiceAgent }, 'voice agent setup changed');
-      logVoiceGaps();
-    }
-    voiceTones = shared.voiceTones;
-    if (JSON.stringify(shared.deviceDictation) !== JSON.stringify(deviceDictation)) {
-      deviceDictation = shared.deviceDictation;
-      logger.info({ deviceDictation }, 'per-device dictation engines changed');
-    }
-    if (shared.managerVoicePrompt !== managerVoicePrompt) {
-      managerVoicePrompt = shared.managerVoicePrompt;
-      logger.info('manager voice prompt changed');
-    }
-    if (shared.voiceInstructions !== voiceInstructions) {
-      voiceInstructions = shared.voiceInstructions;
-      logger.info('voice instructions changed');
-    }
-    if (shared.voiceDirectCallReply !== voiceDirectCallReply) {
-      voiceDirectCallReply = shared.voiceDirectCallReply;
-      logger.info('direct call reply note changed');
-    }
-    videoSharpness = shared.videoSharpness;
-    voiceStartMessages = shared.voiceStartMessages;
-    callCostLimits = {
-      warnUsd: shared.callCostWarnUsd,
-      ...(shared.callCostAutoStop ? { autoStopUsd: shared.callCostAutoStopUsd } : {}),
-    };
-    voiceRelay = relayFrom(shared);
-    if (JSON.stringify(shared.voiceProfiles) !== JSON.stringify(voiceProfiles)) {
-      voiceProfiles = shared.voiceProfiles;
-      logger.info(
-        {
-          profiles: voiceProfiles.map((p) => ({
-            name: p.name,
-            access: p.access,
-            samples: p.samples,
-          })),
-        },
-        'voice profiles changed',
-      );
-    }
-    if (shared.voiceGuestPrompt !== voiceGuestPrompt) {
-      voiceGuestPrompt = shared.voiceGuestPrompt;
-      logger.info('voice guest prompt changed');
-    }
-    if (shared.voiceMatchThreshold !== voiceMatchThreshold) {
-      voiceMatchThreshold = shared.voiceMatchThreshold;
-      logger.info({ voiceMatchThreshold }, 'voice match threshold changed');
-    }
-    if (shared.managerPrompt !== managerPrompt || shared.managerFolder !== managerFolder) {
-      managerPrompt = shared.managerPrompt;
-      managerFolder = shared.managerFolder;
-      hostStateStore.update({ managerPrompt, managerFolder });
-      applyManagerSettings();
-      logger.info({ managerFolder }, 'manager prompt or folder changed');
-    }
-    if (shared.managerContextWindow !== managerContextWindow) {
-      managerContextWindow = shared.managerContextWindow;
-      daemon.specialThread.setContextWindow(managerContextWindow);
-      hostStateStore.update({ managerContextWindow });
-      logger.info({ managerContextWindow }, 'manager context window changed');
-    }
-    if (
-      shared.goalGuidance !== goalGuidance ||
-      shared.goalModel !== goalModel ||
-      shared.goalRefusalLimit !== goalRefusalLimit ||
-      shared.goalStringency !== goalStringency
-    ) {
-      goalGuidance = shared.goalGuidance;
-      goalModel = shared.goalModel;
-      goalRefusalLimit = shared.goalRefusalLimit;
-      goalStringency = shared.goalStringency;
-      daemon.goals.setRefusalLimit(goalRefusalLimit);
-      hostStateStore.update({ goalGuidance, goalModel, goalRefusalLimit, goalStringency });
-      logger.info({ goalModel, goalRefusalLimit, goalStringency }, 'goal settings changed');
-    }
-    meetingPrompts = {
-      now: shared.meetingNowPrompt,
-      notes: shared.meetingNotesPrompt,
-      actions: shared.meetingActionsPrompt,
-    };
-    meetingModels = {
-      analysis: shared.meetingAnalysisModel,
-      cleanup: shared.meetingCleanupModel,
-      research: shared.meetingResearchModel,
-    };
-    meetingResearchSeconds = shared.meetingResearchSeconds;
-    if (shared.meetingTranscriptionModel !== meetingTranscriptionModel) {
-      meetingTranscriptionModel = shared.meetingTranscriptionModel;
-      whisper?.useModel?.(meetingTranscriptionModel);
-      logger.info({ meetingTranscriptionModel }, 'meeting transcription model changed');
-    }
-    if (
-      shared.watchCheckInPrompt !== watchCheckInPrompt ||
-      shared.watchCheckInMinutes !== watchCheckInMinutes
-    ) {
-      watchCheckInPrompt = shared.watchCheckInPrompt;
-      watchCheckInMinutes = shared.watchCheckInMinutes;
-      daemon.watches.configureCheckIn({
-        intervalMs: watchCheckInMinutes * 60_000,
-        prompt: watchCheckInPrompt,
-      });
-      hostStateStore.update({ watchCheckInPrompt, watchCheckInMinutes });
-      logger.info({ watchCheckInMinutes }, 'watch check-in settings changed');
-    }
-    if (!cleanupRan) {
-      // Once per host start, on the first settings snapshot (carries the period).
-      cleanupRan = true;
-      if (shared.cleanupPeriodDays === 0) {
-        logger.info('startup cleanup off: cleanupPeriodDays is 0 (never)');
-        return;
-      }
-      if (!Number.isInteger(shared.cleanupPeriodDays) || shared.cleanupPeriodDays < 1) {
-        logger.error(
-          { period: shared.cleanupPeriodDays },
-          'startup cleanup skipped: server sent no valid cleanupPeriodDays',
-        );
-        return;
-      }
-      void daemon.cleanup
-        .cleanupOldData(cutoffMs(Date.now(), shared.cleanupPeriodDays))
-        .then((r) =>
-          logger.info(
-            {
-              chats: r.chats.length,
-              worktrees: r.worktrees.removed.length,
-              kept: r.worktrees.kept.length,
-            },
-            'startup cleanup done',
-          ),
-        )
-        .catch((err) => logger.error({ err }, 'startup cleanup failed'));
-    }
-    if (shared.chatNameInterval !== chatNameInterval) {
-      chatNameInterval = shared.chatNameInterval;
-      hostStateStore.update({ chatNameInterval });
-    }
-    if (JSON.stringify(shared.autoJobs) !== JSON.stringify(autoJobs)) {
-      autoJobs = shared.autoJobs;
-      daemon.setAutoJobs(autoJobs);
-      hostStateStore.update({ autoJobs });
-    }
-    if (shared.autoResumeRateLimit !== autoResumeRateLimit) {
-      autoResumeRateLimit = shared.autoResumeRateLimit;
-      hostStateStore.update({ autoResumeRateLimit });
-    }
-    if (shared.limitBehaviour !== limitBehaviour) {
-      limitBehaviour = shared.limitBehaviour;
-      daemon.parks.setLimitBehaviour(limitBehaviour);
-      hostStateStore.update({ limitBehaviour });
-      logger.info({ limitBehaviour }, 'limit behaviour changed');
-    }
-    if (shared.autoUpdateHosts !== autoUpdateHosts) {
-      autoUpdateHosts = shared.autoUpdateHosts;
-      hostStateStore.update({ autoUpdateHosts });
-    }
-    if (
-      shared.questionExpiry !== questionExpiry ||
-      shared.questionExpirySeconds !== questionExpirySeconds ||
-      shared.questionExpiredPrompt !== questionExpiredPrompt
-    ) {
-      questionExpiry = shared.questionExpiry;
-      questionExpirySeconds = shared.questionExpirySeconds;
-      questionExpiredPrompt = shared.questionExpiredPrompt;
-      daemon.permissions.setQuestionExpiry({
-        enabled: questionExpiry,
-        seconds: questionExpirySeconds,
-        expiredPrompt: questionExpiredPrompt,
-      });
-      hostStateStore.update({ questionExpiry, questionExpirySeconds, questionExpiredPrompt });
-    }
-    const systemPrompt = shared.harnessSystemPrompt || undefined;
-    const toolsPrompt = toolsPromptOverride(shared.harnessToolsPrompt);
-    const skills = shared.harnessSkills ?? undefined;
-    if (
-      systemPrompt !== harnessSystemPrompt ||
-      toolsPrompt !== harnessToolsPrompt ||
-      JSON.stringify(skills) !== JSON.stringify(harnessSkills) ||
-      shared.harnessMemoryEnabled !== harnessMemoryEnabled
-    ) {
-      harnessSystemPrompt = systemPrompt;
-      harnessToolsPrompt = toolsPrompt;
-      harnessSkills = skills;
-      harnessMemoryEnabled = shared.harnessMemoryEnabled;
-      hostStateStore.update({
-        harnessSystemPrompt,
-        harnessToolsPrompt,
-        harnessSkills,
-        harnessMemoryEnabled,
-      });
-      applyHarnessConfig();
-      logger.info('agent behaviour layers changed');
-    }
-    if (JSON.stringify(shared.toolPromptOverrides) !== JSON.stringify(toolPromptOverrides)) {
-      toolPromptOverrides = shared.toolPromptOverrides;
-      hostStateStore.update({ toolPromptOverrides });
-      logger.info('tool prompt overrides changed');
-    }
-    if (JSON.stringify(shared.smallJobModels) !== JSON.stringify(smallJobModels)) {
-      smallJobModels = shared.smallJobModels;
-      hostStateStore.update({ smallJobModels: [...smallJobModels] });
-      logger.info({ smallJobModels }, 'small-job models changed');
-    }
-    applySpeechEngine();
-    accountStrategy = shared.accountStrategy;
-    backgroundAccount = shared.backgroundAccount;
-    acpStrategy = shared.accountStrategy.acp ?? 'priority';
-  };
 
   /**
    * A Bedrock account at its monthly cap is limited until the first of next
@@ -2618,6 +2154,49 @@ async function startHost(
     }
     if (failed.length > 0) throw new Error(`could not be written: ${failed.join('; ')}`);
   };
+  const applySharedHostSettings = createSharedSettingsApplier({
+    settings,
+    logger,
+    store: hostStateStore,
+    daemon: () => daemon,
+    webBotAuth,
+    useWhisperModel: (model) => whisper?.useModel?.(model),
+    applyEndpoints: (shared) => modelEndpoints.apply(shared.modelEndpoints, endpointKeys),
+    setAcpAgents: (agents) => acpRegistry.setConfigured(agents),
+    setDefaultModel,
+    applySpecialThreadModel,
+    applyManagerSettings,
+    applyHarnessConfig,
+    applySpeechEngine: () => applySpeechEngine(),
+    logVoiceGaps,
+  });
+  // Once per host start, on the first settings snapshot (which carries the period).
+  const runStartupCleanup = (cleanupPeriodDays: number): void => {
+    if (cleanupPeriodDays === 0) {
+      logger.info('startup cleanup off: cleanupPeriodDays is 0 (never)');
+      return;
+    }
+    if (!Number.isInteger(cleanupPeriodDays) || cleanupPeriodDays < 1) {
+      logger.error(
+        { period: cleanupPeriodDays },
+        'startup cleanup skipped: server sent no valid cleanupPeriodDays',
+      );
+      return;
+    }
+    void daemon.cleanup
+      .cleanupOldData(cutoffMs(Date.now(), cleanupPeriodDays))
+      .then((r) =>
+        logger.info(
+          {
+            chats: r.chats.length,
+            worktrees: r.worktrees.removed.length,
+            kept: r.worktrees.kept.length,
+          },
+          'startup cleanup done',
+        ),
+      )
+      .catch((err) => logger.error({ err }, 'startup cleanup failed'));
+  };
   const applySnapshot = async (snapshot: SettingsSnapshotEvent): Promise<string | undefined> => {
     const errors: string[] = [];
     const part = async (name: string, run: () => void | Promise<void>): Promise<void> => {
@@ -2647,6 +2226,10 @@ async function startHost(
       if (acpAccounts.apply(snapshot.secrets.acp ?? [])) onAcpChange();
     });
     await part('settings', () => applySharedHostSettings(snapshot.settings));
+    if (!cleanupRan) {
+      cleanupRan = true;
+      await part('startup cleanup', () => runStartupCleanup(snapshot.settings.cleanupPeriodDays));
+    }
     claudeHeldElsewhere = snapshot.claudeHeldElsewhere ?? [];
     // Each provider with accounts takes its own list, through its entry in
     // `sharedAccountStores`; the loop names no provider.
@@ -2703,7 +2286,7 @@ async function startHost(
       switch (request.kind) {
         case 'import': {
           const state = hostStateStore.get();
-          const settings: SharedSettingsPatch = {
+          const imported: SharedSettingsPatch = {
             ...(state.permissionModeDefault
               ? { permissionModeDefault: state.permissionModeDefault }
               : {}),
@@ -2715,17 +2298,17 @@ async function startHost(
               }),
             ),
             ...(state.elevenLabsModel ? { elevenLabsModel: state.elevenLabsModel } : {}),
-            chatNameInterval,
-            autoJobs,
-            autoResumeRateLimit,
-            limitBehaviour,
-            questionExpiry,
-            questionExpirySeconds,
-            questionExpiredPrompt,
-            harnessSystemPrompt: harnessSystemPrompt ?? '',
-            harnessToolsPrompt: harnessToolsPrompt ?? null,
-            harnessSkills: harnessSkills ?? null,
-            harnessMemoryEnabled,
+            chatNameInterval: settings.chatNameInterval,
+            autoJobs: settings.autoJobs,
+            autoResumeRateLimit: settings.autoResumeRateLimit,
+            limitBehaviour: settings.limitBehaviour,
+            questionExpiry: settings.questionExpiry,
+            questionExpirySeconds: settings.questionExpirySeconds,
+            questionExpiredPrompt: settings.questionExpiredPrompt,
+            harnessSystemPrompt: settings.harnessSystemPrompt ?? '',
+            harnessToolsPrompt: settings.harnessToolsPrompt ?? null,
+            harnessSkills: settings.harnessSkills ?? null,
+            harnessMemoryEnabled: settings.harnessMemoryEnabled,
           };
           const store = readPatchStore(oauthOpts);
           return {
@@ -2734,7 +2317,7 @@ async function startHost(
             result: {
               kind: 'import',
               import: {
-                settings,
+                settings: imported,
                 secrets: {
                   claude: (store?.accounts ?? []).map((a) => ({
                     id: a.id,
@@ -2775,7 +2358,7 @@ async function startHost(
               kind: 'claude-login',
               account: {
                 id: randomUUID(),
-                label: legacy.email ?? `Claude (${hostName})`,
+                label: legacy.email ?? `Claude (${settings.hostName})`,
                 credential: {
                   accessToken: legacy.accessToken,
                   ...(legacy.refreshToken ? { refreshToken: legacy.refreshToken } : {}),
@@ -3515,9 +3098,9 @@ async function startHost(
         // before the audio stack is up is reported, not silently dropped.
         let engine: DictationEngine;
         try {
-          engine = dictationEngineFor(voiceConfig.dictation, event.surfaceKind, {
+          engine = dictationEngineFor(settings.voiceConfig.dictation, event.surfaceKind, {
             surfaceId: event.surfaceId,
-            deviceDictation,
+            deviceDictation: settings.deviceDictation,
           });
         } catch (err) {
           sender({
@@ -3650,9 +3233,8 @@ async function startHost(
         // name; this keeps the host's own self-description and CLI in step,
         // and persists it so a restart does not revert the rename.
         if (!isForThisHost(event.hostId, event.type)) return;
-        hostName = event.hostName;
-        hostStateStore.update({ hostName: event.hostName });
-        logger.info({ hostName }, 'host renamed');
+        settings.set({ hostName: event.hostName });
+        logger.info({ hostName: settings.hostName }, 'host renamed');
         sender(describeHost());
         return;
       }
@@ -3668,9 +3250,8 @@ async function startHost(
           return;
         }
         hostStateStore.update({ managerEpoch: event.epoch });
-        if (!runsManager) {
-          runsManager = true;
-          hostStateStore.update({ runsManager: true });
+        if (!settings.runsManager) {
+          settings.set({ runsManager: true });
         }
         createSpecialThreads();
         announceSpecialThreads();
@@ -3697,10 +3278,9 @@ async function startHost(
         // Sent to a host as it attaches and whenever the server moves the
         // Manager: the named host runs it, the rest do not.
         const nowHome = event.hostId === selfHostId;
-        if (nowHome !== runsManager) {
-          runsManager = nowHome;
-          hostStateStore.update({ runsManager: nowHome });
-          logger.info({ runsManager }, 'manager-host flag changed');
+        if (nowHome !== settings.runsManager) {
+          settings.set({ runsManager: nowHome });
+          logger.info({ runsManager: settings.runsManager }, 'manager-host flag changed');
           if (nowHome) {
             createSpecialThreads();
             announceSpecialThreads();
@@ -4323,7 +3903,7 @@ async function startHost(
         heldAccounts: (model) => heldAccountsFor(model).map((a) => a.id),
         meetings,
         speechSetUp: () =>
-          voiceConfig.meeting !== 'local' ||
+          settings.voiceConfig.meeting !== 'local' ||
           (whisper !== undefined && !(whisper instanceof UnconfiguredWhisperBackend)),
       });
     },
@@ -4411,12 +3991,12 @@ async function startHost(
         return daemon.chatState;
       },
     },
-    runsManager: () => runsManager,
+    runsManager: () => settings.runsManager,
     sendToRemoteChat,
     emitWire: (event) => emit(event),
   });
   const chatVoice = createChatVoice({
-    relayInstructions: () => voiceRelay,
+    relayInstructions: () => settings.voiceRelay,
     daemon: {
       get voice() {
         return daemon.voice;
@@ -4431,7 +4011,7 @@ async function startHost(
         return daemon.permissions;
       },
     },
-    startMessages: () => voiceStartMessages,
+    startMessages: () => settings.voiceStartMessages,
     sessionsOnChat: (chatId) => audioServer?.sessionsOnChat(chatId) ?? [],
     sessionById: (sessionId) => audioServer?.sessionById(sessionId),
     lookup: chatLookup,
@@ -4486,8 +4066,8 @@ async function startHost(
   });
   const managerVoice = createManagerVoiceTools({
     logger: logger.child({ component: 'manager-voice' }),
-    voicePrompt: () => managerVoicePrompt,
-    managerPrompt: () => managerPrompt,
+    voicePrompt: () => settings.managerVoicePrompt,
+    managerPrompt: () => settings.managerPrompt,
     lookup: chatLookup,
     timers: serverAsk.timers,
     screens: serverAsk.screens,
@@ -4746,7 +4326,7 @@ async function startHost(
         : {}),
     })),
     route: {
-      strategy: accountStrategy.claude,
+      strategy: settings.accountStrategy.claude,
       ...(preferredAccountId !== undefined ? { preferred: preferredAccountId } : {}),
       ...(preferredAccountId !== undefined &&
       claudeHeldElsewhere.some((a) => a.id === preferredAccountId)
@@ -5035,7 +4615,7 @@ async function startHost(
           .sort((x, y) => x.at - y.at);
         const next = returns[0];
         return {
-          strategy: accountStrategy.claude,
+          strategy: settings.accountStrategy.claude,
           accounts: store.accounts.length,
           exhausted: out.length,
           ...(next !== undefined
@@ -5068,7 +4648,7 @@ async function startHost(
         try {
           const account = await codexAccounts.resolve(
             {
-              strategy: accountStrategy.codex,
+              strategy: settings.accountStrategy.codex,
               ...(turn?.preferredAccountId ? { preferred: turn.preferredAccountId } : {}),
               ...(turn ? { starting: true } : {}),
             },
@@ -5215,7 +4795,9 @@ async function startHost(
       claudeOneShot,
       label,
       run,
-      backgroundAccount === BACKGROUND_ACCOUNT_AUTO ? undefined : backgroundAccount,
+      settings.backgroundAccount === BACKGROUND_ACCOUNT_AUTO
+        ? undefined
+        : settings.backgroundAccount,
     );
 
   /**
@@ -5321,14 +4903,14 @@ async function startHost(
   const translateRecurrenceRule = makeRecurrenceTranslator({
     sdkBackend,
     runOnAccountWithCredit,
-    smallJobModels: () => smallJobModels,
+    smallJobModels: () => settings.smallJobModels,
     logger,
   });
   // spec/14 § Message links — the Summarise button's one-shot.
   const summariseLink = makeLinkSummariser({
     sdkBackend,
     runOnAccountWithCredit,
-    smallJobModels: () => smallJobModels,
+    smallJobModels: () => settings.smallJobModels,
   });
   let pullQueuedFromServer: ((chatId: string) => Promise<ChatInputEvent[]>) | undefined;
   const strayProcesses = new StrayProcessTracker();
@@ -5349,11 +4931,11 @@ async function startHost(
     ...(durableTurns ? { durableTurns } : {}),
     pullQueued: (chatId) => pullQueuedFromServer?.(chatId) ?? Promise.resolve([]),
     hostId: selfHostId,
-    hostName: () => hostName,
+    hostName: () => settings.hostName,
     // spec/04 § Spawn — a spawn naming no model takes THIS host's last-used
     // model, and every spawn that names one sets it.
     defaultModel: () => defaultModel,
-    agentDefaultModel: () => agentDefaultModel,
+    agentDefaultModel: () => settings.agentDefaultModel,
     // spec/04 § Model — a mid-chat model change is checked against the model
     // list THIS host actually offers, so an id it cannot run is refused
     // naming it rather than handed to the backend to fail obscurely later. The
@@ -5502,7 +5084,7 @@ async function startHost(
       sdkBackend: meteredBackend(sdkBackend, 'title', autoJobLog),
       // On the shared `backgroundAccount` (spec/10 § Choosing an account).
       runOnAccountWithCredit: runOnBackgroundAccount,
-      smallJobModels: () => smallJobModels,
+      smallJobModels: () => settings.smallJobModels,
       // A Codex chat is titled on its own model, like its goal check (below).
       codex: {
         sdkBackend: meteredBackend(routedBackend, 'title', autoJobLog),
@@ -5521,7 +5103,11 @@ async function startHost(
     evaluateGoal: makeGoalEvaluator({
       sdkBackend: meteredBackend(routedBackend, 'goalCheck', autoJobLog),
       resolveOAuth: resolveModelOAuth,
-      settings: () => ({ guidance: goalGuidance, model: goalModel, stringency: goalStringency }),
+      settings: () => ({
+        guidance: settings.goalGuidance,
+        model: settings.goalModel,
+        stringency: settings.goalStringency,
+      }),
       logger,
     }),
     // spec/04 § Snooze — until done: a chat snoozed without a goal gets one
@@ -5529,7 +5115,7 @@ async function startHost(
     draftGoal: makeGoalDrafter({
       sdkBackend,
       runOnAccountWithCredit: runOnBackgroundAccount,
-      smallJobModels: () => smallJobModels,
+      smallJobModels: () => settings.smallJobModels,
       codex: { sdkBackend: routedBackend, resolveOAuth: resolveModelOAuth },
       endpoint: { sdkBackend: routedBackend, resolveOAuth: resolveModelOAuth },
       logger,
@@ -5540,7 +5126,7 @@ async function startHost(
     summarizeToolRun: makeToolRunSummarizer({
       sdkBackend: meteredBackend(sdkBackend, 'toolRunLabels', autoJobLog),
       runOnAccountWithCredit,
-      smallJobModels: () => smallJobModels,
+      smallJobModels: () => settings.smallJobModels,
       logger,
     }),
     // spec/04 § Send back — the one-line summary a side branch's conclusion
@@ -5548,7 +5134,7 @@ async function startHost(
     summarizeBranchSendBack: makeBranchSendBackSummarizer({
       sdkBackend: meteredBackend(sdkBackend, 'sendBackSummary', autoJobLog),
       runOnAccountWithCredit,
-      smallJobModels: () => smallJobModels,
+      smallJobModels: () => settings.smallJobModels,
       logger,
     }),
     // spec/06 § Session rotation — the handoff digest a scheduled rotation
@@ -5605,8 +5191,9 @@ async function startHost(
     // hooks after every turn settles.
     checkAgentResponseHooks: true,
     // spec/06 § Bounded context — persisted global preference.
-    managerContextWindow,
-    directCallNote: (chatId) => (directCallChats.has(chatId) ? voiceDirectCallReply : undefined),
+    managerContextWindow: settings.managerContextWindow,
+    directCallNote: (chatId) =>
+      directCallChats.has(chatId) ? settings.voiceDirectCallReply : undefined,
     openChatsRoster: () => chatLookup.openChatsRoster(MANAGER_CHAT_ID),
     onRateLimit: reportUsage,
     onTurnEnd: (_chatId, accountId) => {
@@ -5673,8 +5260,8 @@ async function startHost(
   });
   lifecycle.own('delegate record import', 'work', () => delegateRecordImport?.stop());
   daemon.watches.configureCheckIn({
-    intervalMs: watchCheckInMinutes * 60_000,
-    prompt: watchCheckInPrompt,
+    intervalMs: settings.watchCheckInMinutes * 60_000,
+    prompt: settings.watchCheckInPrompt,
   });
   // Meeting mode (meeting.ts). Local Whisper unless the account's meeting engine
   // setting (Settings → Dictation) picks a paid one: a meeting is hours of audio, so a
@@ -5723,7 +5310,10 @@ async function startHost(
       // A meeting needs no setup: on a machine with no speech model and no
       // engine chosen, the first clip fetches the model. Until it lands each
       // clip says so (it is not transcribed — never a made-up transcript).
-      if (whisper instanceof UnconfiguredWhisperBackend && voiceConfig.speechToText === 'whisper') {
+      if (
+        whisper instanceof UnconfiguredWhisperBackend &&
+        settings.voiceConfig.speechToText === 'whisper'
+      ) {
         throw preparingSpeechModel();
       }
       return dictationTranscribers.local.transcribeClip(wav, 'wav');
@@ -5735,7 +5325,7 @@ async function startHost(
     // fallback: a missing key or a failed request fails the clip. Usage goes on
     // the voice ledger.
     transcribeVoicesFor: (chosen) => {
-      const engine = chosen ?? voiceConfig.meeting;
+      const engine = chosen ?? settings.voiceConfig.meeting;
       if (engine === 'local') {
         if (!process.env['DIARISE_MODEL_PATH']) return undefined;
         return async (session: string, wav: Buffer) => {
@@ -5792,28 +5382,28 @@ async function startHost(
       sdkBackend,
       runOnAccountWithCredit,
       cwd: hostCwd,
-      model: () => meetingModels.analysis,
+      model: () => settings.meetingModels.analysis,
       onDropped: (chatId, msg) => logger.warn({ chatId }, `meeting: ${msg}`),
     }),
     correct: makeMeetingCorrector({
       sdkBackend,
       runOnAccountWithCredit,
       cwd: hostCwd,
-      model: () => meetingModels.cleanup,
+      model: () => settings.meetingModels.cleanup,
     }),
     writeup: makeMeetingWriteup({
       sdkBackend,
       runOnAccountWithCredit,
       cwd: hostCwd,
-      model: () => meetingModels.analysis,
+      model: () => settings.meetingModels.analysis,
     }),
     research: makeMeetingResearcher({
       sdkBackend,
       runOnAccountWithCredit,
       cwd: hostCwd,
-      model: () => meetingModels.research,
+      model: () => settings.meetingModels.research,
     }),
-    researchSeconds: () => meetingResearchSeconds,
+    researchSeconds: () => settings.meetingResearchSeconds,
     // Optional user glossary: <patchHome>/meetings/glossary.txt, one term per line.
     glossary: () => {
       const f = join(config.patchHome, 'meetings', 'glossary.txt');
@@ -5823,7 +5413,7 @@ async function startHost(
         .map((l) => l.trim())
         .filter((l) => l !== '' && !l.startsWith('#'));
     },
-    prompts: () => meetingPrompts,
+    prompts: () => settings.meetingPrompts,
     emit,
     startChat: async (parentChatId, message) => {
       const parent = daemon.chatState.get(parentChatId);
@@ -5841,14 +5431,14 @@ async function startHost(
   lifecycle.own('meetings', 'work', () => meetings?.dispose());
   // Apply persisted auto-resume setting before hydrate so any in-flight chats
   // restored from disk get the right setting immediately.
-  daemon.setAutoJobs(autoJobs);
-  daemon.parks.setLimitBehaviour(limitBehaviour);
+  daemon.setAutoJobs(settings.autoJobs);
+  daemon.parks.setLimitBehaviour(settings.limitBehaviour);
   daemon.permissions.setQuestionExpiry({
-    enabled: questionExpiry,
-    seconds: questionExpirySeconds,
-    expiredPrompt: questionExpiredPrompt,
+    enabled: settings.questionExpiry,
+    seconds: settings.questionExpirySeconds,
+    expiredPrompt: settings.questionExpiredPrompt,
   });
-  daemon.goals.setRefusalLimit(goalRefusalLimit);
+  daemon.goals.setRefusalLimit(settings.goalRefusalLimit);
   // Apply persisted harness config (Task 3; spec/14 § Agent behavior) before hydrate.
   applyHarnessConfig();
   void refreshMcpTools();
@@ -5907,14 +5497,17 @@ async function startHost(
   /** The Manager's prompt and folder, onto the Manager chat if this host runs it. */
   function applyManagerSettings(): void {
     // A host that no longer runs the Manager leaves its copy where it was.
-    if (!runsManager) return;
-    if (managerPrompt !== undefined) daemon.specialThread.setPrompt(managerPrompt);
-    if (managerFolder === undefined) return;
+    if (!settings.runsManager) return;
+    if (settings.managerPrompt !== undefined)
+      daemon.specialThread.setPrompt(settings.managerPrompt);
+    if (settings.managerFolder === undefined) return;
     daemon.specialThread.setFolder(
-      managerFolder === '' ? specialThreadFolder(hostCwd, 'thread_manager') : managerFolder,
+      settings.managerFolder === ''
+        ? specialThreadFolder(hostCwd, 'thread_manager')
+        : settings.managerFolder,
     );
   }
-  if (runsManager) createSpecialThreads();
+  if (settings.runsManager) createSpecialThreads();
   /** Tell the server about one chat: that it exists, and its current state. */
   function announceSpecialThreads(): void {
     for (const id of Object.values(SPECIAL_THREAD_IDS)) {
@@ -6102,7 +5695,7 @@ async function startHost(
     // already knows how to do this safely: nothing happens with no update
     // published, and turns, watches and terminals outlive the restart
     // (spec/02 § Host restarts), so nothing waits for the host to be idle.
-    if (autoUpdateHosts && (check.available || check.awaitingArtifact)) {
+    if (settings.autoUpdateHosts && (check.available || check.awaitingArtifact)) {
       if (check.version && check.version === hostStateStore.get().lastAutoUpdateAttempt) {
         logger.warn(
           { version: check.version },
@@ -6327,7 +5920,7 @@ async function startHost(
   lifecycle.own('claude cli update timer', 'work', () => clearInterval(claudeCliTimer));
 
   const app = await buildControl({
-    toolPromptOverrides: () => toolPromptOverrides,
+    toolPromptOverrides: () => settings.toolPromptOverrides,
     logger: true,
     daemon,
     localKey,
@@ -6436,7 +6029,7 @@ async function startHost(
     getActivity: serverAsk.activity,
     // spec/03 § Cross-chat tools — patch_peek/patch_history read the server's
     // record; send_to/stop to a chat on another host go to its owner.
-    runsManager: () => runsManager,
+    runsManager: () => settings.runsManager,
     peekFromServer,
     historyFromServer,
     sendToRemoteChat,
@@ -6447,9 +6040,9 @@ async function startHost(
     interruptOpenCall: (text: string) => audioServer?.interruptOpenCall(text) ?? false,
     endOpenCall: async (chatId: string, goodbye?: string) =>
       (await audioServer?.endOpenCall(chatId, goodbye)) ?? false,
-    agentsCanCall: () => agentsCanCall,
+    agentsCanCall: () => settings.agentsCanCall,
     emitWire: emit,
-    experimentalFeatures: () => experimentalFeatures,
+    experimentalFeatures: () => settings.experimentalFeatures,
     publishArtifact: artifactPublisher.publish,
     padRequest: padClient.request,
     accountsRpc: accountsClient.request,
@@ -6555,7 +6148,8 @@ async function startHost(
   };
   const installWhisper = (next: WhisperBackend): void => {
     whisper = next;
-    if (meetingTranscriptionModel !== '') next.useModel?.(meetingTranscriptionModel);
+    if (settings.meetingTranscriptionModel !== '')
+      next.useModel?.(settings.meetingTranscriptionModel);
     dictationTranscribers = createDictationTranscribers({
       logger: logger.child({ component: 'hosted-stt' }),
       local: next,
@@ -6666,7 +6260,7 @@ async function startHost(
   const repickWhisper = (): void => {
     // A host whose own state says `mock` is a test fixture: no setting moves it.
     if (hostStateStore.get().speechBackend === 'mock') return;
-    const named: HostSpeechBackend = HOST_SPEECH_BACKEND[voiceConfig.speechToText];
+    const named: HostSpeechBackend = HOST_SPEECH_BACKEND[settings.voiceConfig.speechToText];
     let speech: HostSpeechBackend = named;
     try {
       if (!whisperFromComponent(named)) {
@@ -6681,7 +6275,7 @@ async function startHost(
       }
     } catch (err) {
       logger.error(
-        { err: String(err), speechToText: voiceConfig.speechToText },
+        { err: String(err), speechToText: settings.voiceConfig.speechToText },
         'speech engine cannot run on this host',
       );
       speech = 'off';
@@ -6689,7 +6283,10 @@ async function startHost(
     if (speech === hostStateStore.get().speechBackend) return;
     hostStateStore.update({ speechBackend: speech });
     config.audio.whisperBackend = speech;
-    logger.info({ speechToText: voiceConfig.speechToText, speech }, 'speech engine changed');
+    logger.info(
+      { speechToText: settings.voiceConfig.speechToText, speech },
+      'speech engine changed',
+    );
     onSpeechBackendChanged();
   };
   onSpeechBackendChanged = (): void => {
@@ -6809,13 +6406,13 @@ async function startHost(
    * engines for everything outside a call).
    */
   const accountVoice = (id: TtsBackendId): string | undefined => {
-    const chosen = ttsVoice[id];
+    const chosen = settings[TTS_VOICE_SETTING[id]];
     if (chosen !== undefined) return chosen;
     const list = ttsVoices[id];
     return list !== undefined && 'voices' in list ? defaultTtsVoice(list.voices)?.id : undefined;
   };
   // Every place that speaks goes through this one router.
-  const ttsRouter = createTtsRouter(ttsBackends, () => ttsBackend, accountVoice);
+  const ttsRouter = createTtsRouter(ttsBackends, () => settings.ttsBackend, accountVoice);
   /** Read each engine's voices from its provider; an engine with no key here has none to list. */
   const refreshTtsVoices = (): void => {
     for (const id of TtsBackendId.options) {
@@ -6967,7 +6564,7 @@ async function startHost(
     // A special thread exists only on the host that runs it (spec/06 § Where
     // special threads run): another host's leftover copy takes no session.
     chatExists: (chatId: string): boolean =>
-      (runsManager || !isReservedSpecialThread(chatId)) &&
+      (settings.runsManager || !isReservedSpecialThread(chatId)) &&
       (daemon.chatState.has(chatId) || metaStore.read(chatId) !== undefined),
     // spec/14 ## Sidebar + spec/16 — a voice-device session opening or
     // closing drives the "mid-session" pill across all surfaces.
@@ -7019,19 +6616,19 @@ async function startHost(
       daemon.permissions.respond({ requestId, decision: approve ? 'approve' : 'deny' }),
     // The voice for whichever engine is chosen, read per utterance so a settings
     // change takes effect on the next one without restarting an open session.
-    getTtsVoice: () => accountVoice(ttsBackend),
+    getTtsVoice: () => accountVoice(settings.ttsBackend),
     // spec/07 § Voice — live read, same pattern as getKokoroVoice above.
-    getVoiceConfig: () => voiceConfig,
+    getVoiceConfig: () => settings.voiceConfig,
     resolveSpeechToText: sttEngineResolver,
-    getCallMode: () => callMode,
+    getCallMode: () => settings.callMode,
     voiceFacts: voiceHostFacts,
-    getTtsBackend: () => ttsBackend,
+    getTtsBackend: () => settings.ttsBackend,
     ttsFor: (id) => ttsBackends[id],
     loadTurnDetector,
-    getVoiceAgent: () => voiceAgent,
-    getVoiceTones: () => voiceTones,
+    getVoiceAgent: () => settings.voiceAgent,
+    getVoiceTones: () => settings.voiceTones,
     getVoiceCatalog: (provider) => voiceCatalog.entry(provider),
-    getDeviceDictation: () => deviceDictation,
+    getDeviceDictation: () => settings.deviceDictation,
     geminiApiKey: () => providerKeys.get('gemini'),
     groqApiKey: () => providerKeys.get('groq'),
     anthropicApiKey: () => providerKeys.get('anthropic'),
@@ -7054,22 +6651,22 @@ async function startHost(
     // spec/07 § The voice agent and the chat's agent — the voice agent's tools the host
     // answers and the chat's start context, the same for every provider.
     voiceAgentLink: chatVoice.link,
-    getVoiceInstructions: () => voiceInstructions,
-    getVideoSharpness: () => videoSharpness,
-    getCallCostLimits: () => callCostLimits,
+    getVoiceInstructions: () => settings.voiceInstructions,
+    getVideoSharpness: () => settings.videoSharpness,
+    getCallCostLimits: () => settings.callCostLimits,
     managerVoice,
     voiceToolbox,
     // spec/16 § Who is speaking — a device is heard by whoever is in the room.
     deviceVoice: () => ({
-      profiles: () => voiceProfiles,
-      guestPrompt: () => voiceGuestPrompt,
-      threshold: () => voiceMatchThreshold,
+      profiles: () => settings.voiceProfiles,
+      guestPrompt: () => settings.voiceGuestPrompt,
+      threshold: () => settings.voiceMatchThreshold,
       ...(speakerId.available()
         ? { embed: (pcm: Int16Array) => speakerId.embed(pcm), warm: () => speakerId.warm() }
         : {}),
       recent: recentVoices,
     }),
-    people: () => ({ profiles: voiceProfiles, guestPrompt: voiceGuestPrompt }),
+    people: () => ({ profiles: settings.voiceProfiles, guestPrompt: settings.voiceGuestPrompt }),
     makeTimeline: (init) => chatVoice.makeTimeline(init),
     onCallStarted: (init) => chatVoice.callStarted(init),
     onProviderSessionSwitched: (info) => chatVoice.providerSessionSwitched(info),
