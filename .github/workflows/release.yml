@@ -339,13 +339,13 @@ jobs:
           set -euo pipefail
           read -r VERSION SHA BUILT < <(node scripts/version.mjs --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(v.version,v.gitSha,v.builtAt)')
           # Maven Central / the Gradle plugin portal answer 429 to shared runner IPs; retry the build.
-          for attempt in 1 2 3; do
+          for attempt in 1 2 3 4 5; do
             if node scripts/build-tv-apk.mjs --version "$VERSION" --sha "$SHA" --built-at "$BUILT" --out "$RUNNER_TEMP/tv" | tee "$RUNNER_TEMP/tv.log"; then
               break
             fi
-            [ "$attempt" = 3 ] && exit 1
+            [ "$attempt" = 5 ] && exit 1
             echo "tv build attempt $attempt failed" >&2
-            sleep $((attempt * 30))
+            sleep $((attempt * 60))
           done
           APK=$(sed -n 's/^##apk //p' "$RUNNER_TEMP/tv.log" | tail -1)
           test -f "$APK"
