@@ -26,9 +26,8 @@ describe('the Daemon as the chat modules’ context', () => {
     });
     const chatId = await daemon.spawnChat({
       folder: realpathSync(mkdtempSync(join(tmpdir(), 'patch-ctx-f-'))),
-      prompt: 'hi',
     });
-    await daemon.runs.get(chatId);
+    await daemon.sendInput({ chatId, message: 'hi', localId: 'l1' });
     expect(daemon.chatState.require(chatId).activity).toBe('idle');
     daemon.shutdown();
   });
