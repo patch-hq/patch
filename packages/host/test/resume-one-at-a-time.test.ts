@@ -95,7 +95,7 @@ async function parkChats(n: number, opts: { admitTimeoutMs?: number } = {}) {
     // one would repeat an id the chat has already seen.
     now: () => NOW + clock++,
     generateChatId: () => `chat-${next++}`,
-    nextAccountAfterExhausted: () => undefined,
+    accountService: { nextAfterExhausted: () => undefined },
     ...(opts.admitTimeoutMs !== undefined ? { resumeAdmitTimeoutMs: opts.admitTimeoutMs } : {}),
   });
   daemon.parks.setLimitBehaviour('other_account');
@@ -231,7 +231,7 @@ describe('a turn resumed onto a session with no transcript', () => {
         return () => (t += 1);
       })(),
       generateChatId: () => 'chat-dead',
-      nextAccountAfterExhausted: () => undefined,
+      accountService: { nextAfterExhausted: () => undefined },
     });
     daemon.parks.setLimitBehaviour('other_account');
     return { daemon, folder, seen, mode };
@@ -301,7 +301,7 @@ describe('a chat that never answered anything', () => {
         return () => (t += 1);
       })(),
       generateChatId: () => 'chat-husk',
-      nextAccountAfterExhausted: () => undefined,
+      accountService: { nextAfterExhausted: () => undefined },
     });
     daemon.parks.setLimitBehaviour('other_account');
     const chatId = await daemon.spawner.spawn({ folder });

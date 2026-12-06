@@ -51,11 +51,13 @@ function setup(opts: { err: () => Error; accountResetsAt?: number }) {
     logger: pino({ level: 'silent' }),
     now: () => NOW,
     generateChatId: () => 'chat-1',
-    accountLimitInfo: () => ({
-      label: 'Default',
-      scope: 'session' as const,
-      ...(opts.accountResetsAt !== undefined ? { resetsAt: opts.accountResetsAt } : {}),
-    }),
+    accountService: {
+      limitInfo: () => ({
+        label: 'Default',
+        scope: 'session' as const,
+        ...(opts.accountResetsAt !== undefined ? { resetsAt: opts.accountResetsAt } : {}),
+      }),
+    },
   });
   daemon.parks.setLimitBehaviour('other_account');
   return { daemon, events, folder };

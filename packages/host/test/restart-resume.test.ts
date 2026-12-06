@@ -442,7 +442,9 @@ describe('resuming turns a host restart interrupted', () => {
       logger: silent,
       now: () => 1_700_000_000_000,
       generateChatId: () => 'chat-1',
-      accountLimitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
+      accountService: {
+        limitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
+      },
     });
     const chatId = await first.spawner.spawn({ folder });
     await first.pump.sendInput({ chatId, message: 'go', localId: 'L1' });

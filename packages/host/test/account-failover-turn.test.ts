@@ -50,7 +50,7 @@ function backendFailingFirst(runs: { n: number }): SdkBackend {
 }
 
 function setup(opts: {
-  nextAccount?: (chatId: string, spent: string | undefined, msg: string) => string | undefined;
+  nextAccount?: (spent: string | undefined, msg: string) => string | undefined;
   /** Which key the host hands this turn, as `resolveOAuth` reports it. */
   runsOn?: string;
 }) {
@@ -74,7 +74,13 @@ function setup(opts: {
     logger: silent,
     now: () => 1_700_000_000_000,
     generateChatId: () => `chat-${++id}`,
-    ...(opts.nextAccount ? { nextAccountAfterExhausted: opts.nextAccount } : {}),
+    ...(opts.nextAccount
+      ? {
+          accountService: {
+            nextAfterExhausted: (_chat, spent, msg) => opts.nextAccount!(spent, msg),
+          },
+        }
+      : {}),
   });
   return { daemon, events, folder, metaStore, runs };
 }
@@ -84,7 +90,7 @@ describe('a spent account moves the chat on and the turn runs again', () => {
     const calls: { spent: string | undefined; msg: string }[] = [];
     const { daemon, folder, metaStore, runs } = setup({
       runsOn: 'a1',
-      nextAccount: (_chatId, spent, msg) => {
+      nextAccount: (spent, msg) => {
         calls.push({ spent, msg });
         return 'a2';
       },
@@ -158,9 +164,11 @@ describe('a spent account moves the chat on and the turn runs again', () => {
       generateChatId: () => 'chat-loop',
       // A rotation that has not learned a2 is spent either — exactly what the
       // real one did, because every failure was attributed to a1.
-      nextAccountAfterExhausted: () => {
-        asked += 1;
-        return 'a2';
+      accountService: {
+        nextAfterExhausted: () => {
+          asked += 1;
+          return 'a2';
+        },
       },
     });
     const chatId = await daemon.spawner.spawn({ folder });
@@ -216,9 +224,11 @@ describe('a spent account moves the chat on and the turn runs again', () => {
       logger: silent,
       now: () => 1_700_000_000_000,
       generateChatId: () => 'chat-limit',
-      nextAccountAfterExhausted: (_chatId, _spent, _msg, limit) => {
-        seen.push(limit);
-        return undefined;
+      accountService: {
+        nextAfterExhausted: (_chatId, _spent, _msg, limit) => {
+          seen.push(limit);
+          return undefined;
+        },
       },
     });
     const chatId = await daemon.spawner.spawn({ folder });
@@ -250,9 +260,11 @@ describe('a spent account moves the chat on and the turn runs again', () => {
       logger: silent,
       now: () => 1_700_000_000_000,
       generateChatId: () => 'chat-x',
-      nextAccountAfterExhausted: () => {
-        asked += 1;
-        return 'a2';
+      accountService: {
+        nextAfterExhausted: () => {
+          asked += 1;
+          return 'a2';
+        },
       },
     });
     const chatId = await daemon.spawner.spawn({ folder });
@@ -279,14 +291,16 @@ describe('which account a turn ran on is said (spec/10 § Backend credentials)',
         resolved += 1;
         return { ok: true as const, accessToken: 'tok', accountId: resolved === 1 ? 'a1' : 'a2' };
       },
-      accountLabel: (_model, id) => ({ a1: 'work', a2: 'personal' })[id],
-      accountSpent: (_model, id) =>
-        opts.bothSpent
-          ? { spent: true, until: 1_700_000_500_000 }
-          : id === 'a1' && opts.spent
-            ? { spent: true, ...(opts.until ? { until: opts.until } : {}) }
-            : { spent: false },
-      nextAccountAfterExhausted: () => 'a2',
+      accountService: {
+        label: (_model, id) => ({ a1: 'work', a2: 'personal' })[id],
+        spent: (_model, id) =>
+          opts.bothSpent
+            ? { spent: true, until: 1_700_000_500_000 }
+            : id === 'a1' && opts.spent
+              ? { spent: true, ...(opts.until ? { until: opts.until } : {}) }
+              : { spent: false },
+        nextAfterExhausted: () => 'a2',
+      },
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -397,7 +411,7 @@ describe('an account switch resumes the same session (spec/10 § Limits)', () =>
       logger: silent,
       now: () => Date.now(),
       generateChatId: () => `chat-${++id}`,
-      nextAccountAfterExhausted: () => 'a2',
+      accountService: { nextAfterExhausted: () => 'a2' },
     });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
@@ -449,15 +463,17 @@ describe('a failure that is not about credit does not spend an account', () => {
         },
       },
       resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-      accountLimitInfo: () => ({
-        scope: 'week' as const,
-        utilization: 0.99,
-        resetsAt: NOW + 3_600_000,
-        estimated: true,
-      }),
-      nextAccountAfterExhausted: (_chatId, spent) => {
-        asked.push(spent ?? '?');
-        return undefined;
+      accountService: {
+        limitInfo: () => ({
+          scope: 'week' as const,
+          utilization: 0.99,
+          resetsAt: NOW + 3_600_000,
+          estimated: true,
+        }),
+        nextAfterExhausted: (_chatId, spent) => {
+          asked.push(spent ?? '?');
+          return undefined;
+        },
       },
       emit: () => undefined,
       logger: silent,
@@ -489,10 +505,12 @@ describe('a failure that is not about credit does not spend an account', () => {
         },
       },
       resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-      accountLimitInfo: () => ({ scope: 'week' as const, resetsAt: NOW + 3_600_000 }),
-      nextAccountAfterExhausted: (_chatId, spent) => {
-        asked.push(spent ?? '?');
-        return undefined;
+      accountService: {
+        limitInfo: () => ({ scope: 'week' as const, resetsAt: NOW + 3_600_000 }),
+        nextAfterExhausted: (_chatId, spent) => {
+          asked.push(spent ?? '?');
+          return undefined;
+        },
       },
       emit: () => undefined,
       logger: silent,

@@ -57,7 +57,7 @@ function setup() {
     logger: silent,
     now: () => Date.now(),
     generateChatId: () => 'chat-q',
-    nextAccountAfterExhausted: () => undefined,
+    accountService: { nextAfterExhausted: () => undefined },
   });
   daemon.parks.setLimitBehaviour('other_account');
   return { daemon, events, folder, metaStore, state };

@@ -45,7 +45,7 @@ describe('continue after a stopped, unanswered turn', () => {
         return () => t++;
       })(),
       generateChatId: () => 'chat-0',
-      nextAccountAfterExhausted: () => undefined,
+      accountService: { nextAfterExhausted: () => undefined },
     });
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-cont-f-')));
     const chatId = await daemon.spawner.spawn({ folder });

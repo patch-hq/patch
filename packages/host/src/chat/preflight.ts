@@ -43,8 +43,7 @@ export type PreflightHost = ChatPart<
   | 'abandonTurnOnHistoryFailure'
   | 'pump',
   | 'hostId'
-  | 'accountSpent'
-  | 'accountLabel'
+  | 'accountService'
   | 'durableTurns'
   | 'sdkBackendKind'
   | 'sleepWatch'
@@ -479,14 +478,14 @@ export class Preflight {
     toId: string,
   ): void {
     const { host } = this;
-    const reason = host.opts.accountSpent?.(model, fromId);
+    const reason = host.opts.accountService?.spent?.(model, fromId);
     if (!reason?.spent) return;
     // Both accounts spent (a shared pool, or a rotation walking a spent host):
     // nothing has credit to move to, so "switched" would be a false claim that
     // flips back and forth every turn. The turn fails with its own limit message.
-    if (host.opts.accountSpent?.(model, toId)?.spent) return;
-    const from = host.opts.accountLabel?.(model, fromId) ?? fromId;
-    const to = host.opts.accountLabel?.(model, toId) ?? toId;
+    if (host.opts.accountService?.spent?.(model, toId)?.spent) return;
+    const from = host.opts.accountService?.label?.(model, fromId) ?? fromId;
+    const to = host.opts.accountService?.label?.(model, toId) ?? toId;
     host.chatEvents.emit({
       type: 'chat.message',
       chatId,

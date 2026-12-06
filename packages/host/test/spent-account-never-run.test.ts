@@ -113,11 +113,13 @@ describe('a turn with nowhere to run does not start', () => {
       metaStore: createMetaStore(home),
       sdkBackend: backend,
       resolveOAuth: () => credential,
-      nextAccountAfterExhausted: (_chatId, spent) => {
-        asked.push(spent);
-        return undefined;
+      accountService: {
+        nextAfterExhausted: (_chatId, spent) => {
+          asked.push(spent);
+          return undefined;
+        },
+        hostOutOfCredit: () => true,
       },
-      hostOutOfCredit: () => true,
       emit: (e) => events.push(e),
       logger: pino({ level: 'silent' }),
       now: () => NOW,

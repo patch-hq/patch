@@ -83,7 +83,7 @@ export type DelegatesHost = ChatPart<
   | 'pump',
   | 'generateChatId'
   | 'agentDefaultModel'
-  | 'accountLabel'
+  | 'accountService'
   | 'delegateOrphanSweepMs'
   | 'delegateIdleNoticeMs'
   | 'delegateActivityRefreshMs'
@@ -133,7 +133,8 @@ export class Delegates {
     const ranOn = this.host.accounts.ranOn.get(chatId);
     return ranOn === undefined
       ? undefined
-      : (this.host.opts.accountLabel?.(this.host.chatState.get(chatId)?.model, ranOn) ?? ranOn);
+      : (this.host.opts.accountService?.label?.(this.host.chatState.get(chatId)?.model, ranOn) ??
+          ranOn);
   }
 
   isDelegate(chatId: string): boolean {

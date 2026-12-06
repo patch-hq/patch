@@ -6,11 +6,7 @@ import { applyOwnSettings, ownConfigFile, type OwnConfigFile } from './providerS
 import { AccountsClient, ServerApiClient } from './accountsClient.js';
 import { ServerEventsClient } from './serverEventsClient.js';
 import { HARNESS_TRAITS } from './harnesses.js';
-import {
-  adapterForModel,
-  type ProviderAdapters,
-  type TurnAccountHint,
-} from './providerAdapters.js';
+import { adapterForModel, type ProviderAdapters } from './providerAdapters.js';
 import { ACP_BACKEND_ID, AcpRegistry } from './acpRegistry.js';
 import { AcpAccounts, type AcpRoute } from './acpAccounts.js';
 import type { AcpLogin } from './acpLogin.js';
@@ -55,7 +51,6 @@ import { runProcess, uvCandidates } from './sidecar.js';
 import type { MainTestHooks } from './testing.js';
 import { Daemon } from './chatRunner.js';
 import { FolderNotFoundError } from './chat/errors.js';
-import { type OAuthCheckResult } from './hostOptions.js';
 import { chatInputToSendOptions } from './sendOptions.js';
 import { NoModelCatalogueError, ChatNotFoundError } from './chat/errors.js';
 import { AttachmentChatNotFoundError } from './chatAttachments.js';
@@ -74,13 +69,7 @@ import type {
   RateLimitWindow,
   ProviderId,
 } from '@patch/wire';
-import {
-  BACKGROUND_ACCOUNT_AUTO,
-  bedrockCapResetsAt,
-  bedrockSpentThisMonth,
-  providerForSessionId,
-  providerLimitMessage,
-} from '@patch/wire';
+import { providerForSessionId, providerLimitMessage } from '@patch/wire';
 import {
   isHostAddressedSurfaceEvent,
   OUT_OF_BAND_SEQ,
@@ -97,12 +86,8 @@ import {
   type SharedSecrets,
   type ProviderAccountsKey,
   ACCOUNT_PROVIDERS,
-  providerAccountKind,
-  providerForBackendId,
   type SharedSettings,
   type SharedSettingsPatch,
-  refusingRateLimitScope,
-  rejectedRateLimitScope,
 } from '@patch/wire';
 import type { Logger } from 'pino';
 import { randomUUID } from 'node:crypto';
@@ -121,10 +106,8 @@ import { RemoteJobsStore } from './jobs-interface.js';
 import { QueuePullClient } from './queuePull.js';
 import {
   HOST_HEALTH_INTERVAL_MS,
-  isEndpointModel,
   isRetiredLocalSessionId,
   providerDescriptor,
-  parseAcpModel,
   providerForModel,
 } from '@patch/wire';
 
@@ -136,16 +119,8 @@ const retiredLocalHistoryDir = (patchHome: string): string => join(patchHome, 'l
 import { type AutoJobUsageRow } from '@patch/wire';
 import { createMetaStore } from './meta.js';
 import { readAccountExhaustion, writeAccountExhaustion } from './accountAvailabilityStore.js';
-import { bootstrapClaudeOAuth, makeResolveOAuth } from './registration.js';
-import {
-  loadLegacyClaudeOAuth,
-  seedPatchStore,
-  readPatchStore,
-  writePatchStore,
-  setAccountOrganization,
-  type LoadClaudeOAuthOptions,
-} from '@patch/auth';
-import type { HostAccountEvent } from '@patch/wire';
+import { bootstrapClaudeOAuth } from './registration.js';
+import { seedPatchStore, type LoadClaudeOAuthOptions } from '@patch/auth';
 import {
   createMockSdkBackend,
   createRealSdkBackend,
@@ -154,20 +129,7 @@ import {
 } from './sdkBackend.js';
 import { makeGoalDrafter } from './goalDraft.js';
 import { makeTitleGenerator } from './titleGen.js';
-import {
-  AWS_SIGN_IN_EXPIRED,
-  BEDROCK_CAP_REACHED,
-  BedrockSignIn,
-  bedrockCapRefusal,
-  bedrockCappedWith,
-  bedrockRunOf,
-  pendingBedrockSpendUsd,
-  checkAwsProfile,
-  claudeAccountsIdentity,
-  readAwsProfiles,
-  withBedrockSpend,
-} from './bedrockAccounts.js';
-import { runClaudeOneShot, type ClaudeOneShotDeps } from './claudeOneShot.js';
+import { checkAwsProfile, withBedrockSpend } from './bedrockAccounts.js';
 import { createAutoJobLog, meteredBackend } from './autoJobUsage.js';
 import type { MeetingManager } from './meeting.js';
 import { createMeetings } from './meetingSetup.js';
@@ -207,16 +169,12 @@ import {
   stagedBuild,
   requestUpdate,
 } from './selfUpdate.js';
-import {
-  AccountRotation,
-  parseLimitResetsAt,
-  spentRefusal,
-  type FailoverAccount,
-  type RouteOptions,
-  type RunOnAccountWithCredit,
-} from './accountFailover.js';
-import { AccountUsageTracker } from './accountUsage.js';
-import { CreditResume } from './creditResume.js';
+import { ClaudeAccounts } from './accounts/claudeAccounts.js';
+import { createAccountService } from './accounts/accountService.js';
+import { claudeProvider } from './accounts/claudeProvider.js';
+import { createClaudeOneShots } from './accounts/claudeOneShots.js';
+import { codexProvider } from './codexProvider.js';
+import { acpProvider } from './acpProvider.js';
 import { localKeyPath } from './localKey.js';
 import {
   CLAUDE_BACKEND_ID,
@@ -298,10 +256,7 @@ import { ChatLookupError, MANAGER_CHAT_ID } from './audio/chatLookup.js';
 import { createSmartTurnDetector, pcmFromWav, type TurnDetector } from './audio/smartTurn.js';
 import { fetchPlanCredits, type PlanCredits } from './audio/elevenlabs-usage.js';
 import { createVoiceLedger } from './audio/voiceLedger.js';
-import {
-  UnsupportedClipFormatError,
-  UnconfiguredWhisperBackend,
-} from './audio/whisper.js';
+import { UnsupportedClipFormatError, UnconfiguredWhisperBackend } from './audio/whisper.js';
 import { handleDirectSpeak, handleDirectTranscribe } from './audio/direct-speech.js';
 import { createElevenLabs } from './audio/elevenlabs.js';
 import { createOpenAiTts } from './audio/openai-tts.js';
@@ -440,6 +395,15 @@ async function startHost(
               : 2_500,
         });
   logger.info({ backend: config.sdkBackend }, 'patch-daemon: SDK backend selected');
+  const claudeAccounts = new ClaudeAccounts({
+    logger,
+    lifecycle,
+    oauthOpts,
+    patchHome: config.patchHome,
+    sdkBackend: config.sdkBackend,
+    claudeCredentialsPath: config.claudeCredentialsPath,
+    credentialOk: oauth.error === undefined,
+  });
   // spec/10 § Spending caps: every run on a Bedrock account, turn or one-shot,
   // reports what it cost; the server keeps the month's spend.
   const sdkBackend: SdkBackend = withBedrockSpend(
@@ -456,15 +420,9 @@ async function startHost(
       });
       // The spend is owed to the server until it acknowledges it, and counted
       // against the cap meanwhile: the next turn must not start past it.
-      syncBedrockCaps(sharedClaude);
+      claudeAccounts.syncCaps();
     },
-    (accountId) => {
-      const a = sharedClaude.find((x) => x.id === accountId);
-      if (a?.bedrock === undefined) return undefined;
-      const now = Date.now();
-      const pending = pendingBedrockSpendUsd(hostOutbox.pending(), a.id, now, a.bedrock.spendIds);
-      return a.bedrock.monthlyCapUsd - bedrockSpentThisMonth(a.bedrock, now) - pending;
-    },
+    (accountId) => claudeAccounts.bedrockRemainingUsd(accountId),
   );
 
   // 3. Host registration: dial-in needs an EdDSA-JWT daemonKey.
@@ -925,175 +883,6 @@ async function startHost(
     });
 
   /**
-   * Whether this host's backend credential actually WORKS — not merely
-   * whether a token file exists. Seeded from the boot check, then corrected by
-   * a real resolve. Reporting the boot snapshot meant an expired token still
-   * read as "Connected" on every surface until someone tried to send, which is
-   * why nothing warned and the whole app looked fine while being unusable.
-   */
-  let credentialOk = oauth.error === undefined;
-
-  /**
-   * Last-reported Claude usage per STORED ACCOUNT, keyed by `accountId` then
-   * by window (spec/10 § Surface in Settings — Usage — "usage is reported per
-   * host per account"). Empty for an account until the SDK's first
-   * `rate_limit_event` for a chat pinned to it; each window updates
-   * independently since the SDK reports one window per event.
-   */
-  let accountUsage: AccountUsageTracker | undefined;
-
-  /**
-   * Build the full `host.account` report for the Claude backend: every
-   * stored account (spec/10 § Backend credentials — multiple accounts) plus
-   * the top-level `connected`/`accountEmail`/`usage` fields mirroring the
-   * ACTIVE one, for a surface that predates multi-account support.
-   *
-   * `activeOverride` lets a connect/disconnect/add report the `connected` state
-   * it just produced immediately, rather than waiting for the next periodic
-   * `refreshCredentialState` pass to catch up — the same "say what is true
-   * NOW" reasoning the single-account code always had. Every OTHER account's
-   * `connected` is read straight off the store (credential present or not),
-   * not a live SDK re-check — re-validating every stored account's token on
-   * every report would mean a network refresh call per account per emission,
-   * which the single active-account gate already avoids by only running on
-   * a real turn / a periodic hour tick.
-   *
-   * The account EMAIL is never overridden: it is read out of the store on every
-   * emission, for every row including the active one. It used to come from
-   * `oauth.credentials`, a snapshot taken once at boot, so any report built
-   * without an explicit override — the hourly credential check, the reconnect
-   * greeting, an add-account, a spawn failure — reverted the displayed name to
-   * the credential in use when the host STARTED. Since the server caches the
-   * last report and replays it in `auth.ok`, a surface opened after that showed
-   * the account the user had switched away from. Reading the store makes the
-   * top-level fields and the `accounts` rows agree by construction.
-   */
-  /**
-   * One account's usage as the wire carries it, or undefined when nothing has
-   * been read yet.
-   *
-   * "Nothing yet" is deliberately absent rather than an empty object: a surface
-   * must be able to say "not reported" instead of drawing an empty gauge that
-   * reads as zero usage.
-   */
-  const usageFor = (
-    accountId: string,
-  ):
-    | {
-        session?: RateLimitWindow;
-        week?: RateLimitWindow;
-        overage?: RateLimitWindow;
-        at?: number;
-      }
-    | undefined => {
-    const entry = accountUsage?.get(accountId);
-    if (!entry) return undefined;
-    const { session, week, overage } = entry.reading.windows;
-    if (session === undefined && week === undefined && overage === undefined) return undefined;
-    return {
-      ...(session ? { session } : {}),
-      ...(week ? { week } : {}),
-      ...(overage ? { overage } : {}),
-      at: entry.reading.at,
-    };
-  };
-
-  /**
-   * The AWS profiles this host has, for `host.host` (spec/10 § Backend
-   * credentials). A config the host cannot read is logged and reported as no
-   * profiles, so the rest of the description still goes out.
-   */
-  const awsProfilesNow = (): import('@patch/wire').AwsProfileInfo[] => {
-    try {
-      return readAwsProfiles();
-    } catch (err) {
-      logger.error({ err: (err as Error).message }, 'could not read the AWS profiles on this host');
-      return [];
-    }
-  };
-  /** Whether each held Bedrock account's AWS profile is signed in (checked every 10 minutes). */
-  const bedrockSignIn = new BedrockSignIn({
-    accounts: () => readPatchStore(oauthOpts)?.accounts ?? [],
-    check: (awsProfile) => checkAwsProfile(awsProfile, { profiles: awsProfilesNow }),
-    onChange: () => emit(buildAccountReport()),
-    logger,
-  });
-  lifecycle.own('bedrock sign-in', 'work', () => bedrockSignIn.stop());
-  if (config.sdkBackend === 'real') bedrockSignIn.start();
-
-  const buildAccountReport = (
-    activeOverride?: { connected: boolean },
-    credentialError?: NonNullable<HostAccountEvent['credentialError']>,
-  ): HostAccountEvent => {
-    const store = readPatchStore(oauthOpts) ?? { accounts: [], activeAccountId: null };
-    const activeId = store.activeAccountId ?? undefined;
-    const topConnected = activeOverride?.connected ?? credentialOk;
-    const activeAccount = activeId ? store.accounts.find((a) => a.id === activeId) : undefined;
-    const activeUsage = activeId ? usageFor(activeId) : undefined;
-    return {
-      type: 'host.account',
-      hostId: selfHostId,
-      backendId: CLAUDE_BACKEND_ID,
-      connected: topConnected,
-      accountEmail: activeAccount?.credential?.email ?? null,
-      ...(activeUsage && Object.keys(activeUsage).length > 0 ? { usage: activeUsage } : {}),
-      accounts: store.accounts.map((a) => {
-        const usage = usageFor(a.id);
-        const spent = accountRotation.snapshot().find((e) => e.accountId === a.id);
-        if (a.bedrock !== undefined) {
-          // Never probed (a probe would be a paid call): its spend against the
-          // cap is the server's, so only the profile's sign-in and a refusal
-          // are this host's to report.
-          const error = bedrockSignIn.error(a.id);
-          return {
-            id: a.id,
-            label: a.label,
-            connected: error === undefined,
-            ...(error !== undefined ? { error } : {}),
-            accountEmail: null,
-            ...(spent
-              ? {
-                  refusal: {
-                    kind: spent.kind,
-                    ...(spent.until !== undefined ? { until: spent.until } : {}),
-                    message: spent.reason || 'refused',
-                    at: spent.at,
-                  },
-                }
-              : {}),
-          };
-        }
-        return {
-          id: a.id,
-          label: a.label,
-          connected: a.id === activeId ? topConnected : a.credential !== null,
-          accountEmail: a.credential?.email ?? null,
-          ...(a.credential?.organizationId !== undefined
-            ? { organizationId: a.credential.organizationId }
-            : {}),
-          ...(usage ? { usage } : {}),
-          ...(spent
-            ? {
-                refusal: {
-                  kind: spent.kind,
-                  ...(spent.until !== undefined ? { until: spent.until } : {}),
-                  message: spent.reason || 'refused',
-                  at: spent.at,
-                },
-              }
-            : {}),
-        };
-      }),
-      ...(activeId !== undefined ? { activeAccountId: activeId } : {}),
-      ...(credentialError ? { credentialError } : {}),
-    };
-  };
-
-  /** The accounts this host holds for the backend `model` runs on, in the shared order. */
-  const heldAccountsFor = (model: string | undefined): Array<{ id: string; label: string }> =>
-    adapterForModel(providerAdapters, model).heldAccounts(model);
-
-  /**
    * This host's `host.host` self-description, rebuilt from live state each
    * time so a surface never renders a stale backend or component list. Emitted
    * on connect and after anything it reports changes.
@@ -1111,7 +900,7 @@ async function startHost(
   const describeHost = (): import('@patch/wire').HostInfoEvent =>
     buildHostDescription({
       ...(link.lastDrop() ? { lastDisconnect: link.lastDrop() } : {}),
-      awsProfiles: awsProfilesNow(),
+      awsProfiles: claudeAccounts.awsProfiles(),
       hostId: selfHostId,
       hostName: settings.hostName,
       hostVersion: VERSION,
@@ -1165,7 +954,7 @@ async function startHost(
           executableResolved: claude.state.state === 'present',
           provision: claude.state,
           version: null,
-          credentialOk,
+          credentialOk: claudeAccounts.credentialOk,
           ...(oauth.error ? { error: oauth.error.message } : {}),
         }),
         ...acpRegistry.backendEntries(),
@@ -1900,77 +1689,6 @@ async function startHost(
   let endpointKeys: Record<string, string> | undefined;
 
   /**
-   * A Bedrock account at its monthly cap is limited until the first of next
-   * month, UTC (spec/10 § Spending caps); one whose cap was raised above its
-   * spend is ready at once. Read from the spend the server keeps, on every
-   * snapshot.
-   */
-  /** Bedrock accounts this host has recorded as at their cap. */
-  const capMarked = new Set<string>();
-  /**
-   * Is this Bedrock account at its cap, counting what this host has spent on it
-   * that the server has not acknowledged (`pendingBedrockSpendUsd`)?
-   */
-  const bedrockAtCap = (
-    a: { id: string; bedrock?: SharedSecrets['claude'][number]['bedrock'] },
-    now: number,
-  ): boolean =>
-    a.bedrock !== undefined &&
-    bedrockCappedWith(
-      a.bedrock,
-      pendingBedrockSpendUsd(hostOutbox.pending(), a.id, now, a.bedrock.spendIds),
-      now,
-    );
-  const syncBedrockCaps = (accounts: readonly SharedSecrets['claude'][number][]): void => {
-    const now = Date.now();
-    let changed = false;
-    let lifted = false;
-    for (const a of accounts) {
-      if (a.bedrock === undefined) continue;
-      const capped = bedrockAtCap(a, now);
-      // A refused turn re-records the account with its own words, which name
-      // the cap; a record from before a restart is found by those words too.
-      const marked =
-        capMarked.has(a.id) ||
-        (accountRotation
-          .snapshot()
-          .find((e) => e.accountId === a.id)
-          ?.reason.includes(BEDROCK_CAP_REACHED) ??
-          false);
-      if (capped) capMarked.add(a.id);
-      else capMarked.delete(a.id);
-      if (capped && !marked) {
-        accountRotation.markExhausted(
-          a.id,
-          BEDROCK_CAP_REACHED,
-          bedrockCapResetsAt(now),
-          undefined,
-          'limit',
-        );
-        changed = true;
-      } else if (!capped && marked) {
-        accountRotation.clear(a.id);
-        changed = true;
-        lifted = true;
-      }
-    }
-    if (!changed) return;
-    // The cap's reset is a known instant: arm for it, as for any stated reset.
-    creditResume.arm();
-    if (lifted) creditResume.credentialChanged('a Bedrock cap was raised above its spend');
-    emit(buildAccountReport());
-  };
-
-  /** The last snapshot's Claude accounts, to tell a refresh on this host from the server's. */
-  let sharedClaude: SharedSecrets['claude'] = [];
-  /**
-   * Claude accounts in the shared settings this host is not sent — Bedrock
-   * accounts on another host (`settings.snapshot.claudeHeldElsewhere`). A chat
-   * locked to one is refused here, not moved onto this host's accounts.
-   */
-  let claudeHeldElsewhere: NonNullable<SettingsSnapshotEvent['claudeHeldElsewhere']> = [];
-
-  /**
    * Apply one `settings.snapshot`. Each part is applied on its own: a part that
    * cannot be applied is named in the returned error, and the rest still take
    * effect, so one refused key does not leave every other setting stale.
@@ -1991,26 +1709,7 @@ async function startHost(
   const sharedAccountStores: {
     [K in ProviderAccountsKey]: (accounts: SharedSecrets[K]) => void | Promise<void>;
   } = {
-    claude: (accounts) => {
-      const before = claudeAccountsIdentity(readPatchStore(oauthOpts)?.accounts ?? []);
-      // The active account (what a check with no account resolves) is a token
-      // account where there is one: a Bedrock profile has no token.
-      const active = accounts.find((a) => a.bedrock === undefined) ?? accounts[0];
-      writePatchStore({ accounts, activeAccountId: active?.id ?? null }, oauthOpts);
-      sharedClaude = accounts;
-      // A Bedrock account's spend moves with every turn; that alone is not new
-      // keys, only (perhaps) a cap reached or lifted.
-      if (claudeAccountsIdentity(accounts) !== before) {
-        void bedrockSignIn.checkAll();
-        // The keys changed: every out-of-credit reading is about keys that may
-        // no longer be the ones held, so it is dropped and read afresh.
-        accountRotation.clearAll();
-        void accountUsage?.refreshAll(true);
-        creditResume.credentialChanged('shared accounts changed');
-        void refreshCredentialState();
-      }
-      syncBedrockCaps(accounts);
-    },
+    claude: (accounts) => claudeAccounts.applyShared(accounts),
     codex: (accounts) => codexAccounts.applyShared(accounts),
   };
   /**
@@ -2138,7 +1837,7 @@ async function startHost(
       cleanupRan = true;
       await part('startup cleanup', () => runStartupCleanup(snapshot.settings.cleanupPeriodDays));
     }
-    claudeHeldElsewhere = snapshot.claudeHeldElsewhere ?? [];
+    claudeAccounts.noteHeldElsewhere(snapshot.claudeHeldElsewhere);
     // Each provider with accounts takes its own list, through its entry in
     // `sharedAccountStores`; the loop names no provider.
     const applyAccounts = <K extends ProviderAccountsKey>(key: K): void | Promise<void> =>
@@ -2149,7 +1848,7 @@ async function startHost(
     // After the accounts: a provider's own files include each account's. A file
     // that cannot be written is reported back in `settings.applied`.
     await part('provider settings', () => applyProviderOwnSettings(snapshot.settings));
-    link.send(buildAccountReport());
+    link.send(claudeAccounts.buildReport());
     publishHost();
     if (!firstSnapshotApplied) {
       firstSnapshotApplied = true;
@@ -2160,7 +1859,7 @@ async function startHost(
       daemon.parks.releaseRestored();
       // The first account and key sync is in: only now is a missing credential
       // or an unreadable catalogue a real fault rather than a host still starting.
-      const result = await resolveOAuth();
+      const result = await claudeAccounts.resolveOAuth();
       if (!result.ok) {
         logger.error(
           { err: result.reason },
@@ -2218,7 +1917,6 @@ async function startHost(
             harnessSkills: settings.harnessSkills ?? null,
             harnessMemoryEnabled: settings.harnessMemoryEnabled,
           };
-          const store = readPatchStore(oauthOpts);
           return {
             ...base,
             ok: true,
@@ -2227,25 +1925,7 @@ async function startHost(
               import: {
                 settings: imported,
                 secrets: {
-                  claude: (store?.accounts ?? []).map((a) => ({
-                    id: a.id,
-                    label: a.label,
-                    credential: a.credential
-                      ? {
-                          accessToken: a.credential.accessToken,
-                          ...(a.credential.refreshToken
-                            ? { refreshToken: a.credential.refreshToken }
-                            : {}),
-                          ...(a.credential.expiresAt !== undefined
-                            ? { expiresAt: a.credential.expiresAt }
-                            : {}),
-                          ...(a.credential.email ? { email: a.credential.email } : {}),
-                          ...(a.credential.organizationId
-                            ? { organizationId: a.credential.organizationId }
-                            : {}),
-                        }
-                      : null,
-                  })),
+                  claude: claudeAccounts.exportAccounts(),
                   codex: codexAccounts.exportAll(),
                   providerKeys: {},
                 },
@@ -2253,30 +1933,15 @@ async function startHost(
             },
           };
         }
-        case 'claude-login': {
-          const legacy = loadLegacyClaudeOAuth(
-            config.claudeCredentialsPath !== undefined
-              ? { path: config.claudeCredentialsPath }
-              : {},
-          );
+        case 'claude-login':
           return {
             ...base,
             ok: true,
             result: {
               kind: 'claude-login',
-              account: {
-                id: randomUUID(),
-                label: legacy.email ?? `Claude (${settings.hostName})`,
-                credential: {
-                  accessToken: legacy.accessToken,
-                  ...(legacy.refreshToken ? { refreshToken: legacy.refreshToken } : {}),
-                  ...(legacy.expiresAt !== undefined ? { expiresAt: legacy.expiresAt } : {}),
-                  ...(legacy.email ? { email: legacy.email } : {}),
-                },
-              },
+              account: claudeAccounts.exportHostLogin(settings.hostName),
             },
           };
-        }
         case 'codex-login':
           return {
             ...base,
@@ -2302,29 +1967,7 @@ async function startHost(
    * done by Claude Code or Codex themselves is caught as well as patch's own.
    */
   const reportRefreshedCredentials = (): void => {
-    if (sharedClaude.length > 0) {
-      for (const account of readPatchStore(oauthOpts)?.accounts ?? []) {
-        const shared = sharedClaude.find((a) => a.id === account.id);
-        if (!shared?.credential || !account.credential) continue;
-        if (account.credential.accessToken === shared.credential.accessToken) continue;
-        const credential = {
-          ...shared.credential,
-          accessToken: account.credential.accessToken,
-          ...(account.credential.refreshToken
-            ? { refreshToken: account.credential.refreshToken }
-            : {}),
-          ...(account.credential.expiresAt !== undefined
-            ? { expiresAt: account.credential.expiresAt }
-            : {}),
-        };
-        shared.credential = credential;
-        link.send({
-          type: 'settings.secret_update',
-          hostId: selfHostId,
-          update: { backendId: 'claude-code', accountId: account.id, credential },
-        });
-      }
-    }
+    claudeAccounts.reportRefreshedCredentials();
     for (const refreshed of codexAccounts.refreshedLogins()) {
       link.send({
         type: 'settings.secret_update',
@@ -2376,7 +2019,7 @@ async function startHost(
     path: join(config.patchHome, 'outbox.jsonl'),
     logger,
     // A spend acknowledged is no longer owed: a cap counted with it may lift.
-    onAck: () => syncBedrockCaps(sharedClaude),
+    onAck: () => claudeAccounts.syncCaps(),
   });
   const link = createServerLink({
     url: config.serverWsUrl,
@@ -2440,7 +2083,7 @@ async function startHost(
       sender(describeHost());
       // spec/10 § Backend credentials — per (host, backend) credential state,
       // so Settings can say which backend on which host needs a login.
-      sender(buildAccountReport());
+      sender(claudeAccounts.buildReport());
       sender(codexAccounts.report());
       sender(acpAccounts.report(selfHostId, ACP_BACKEND_ID));
       for (const state of daemon.chatState.list()) announceChat(state);
@@ -2685,7 +2328,7 @@ async function startHost(
           requestId: event.requestId,
           hostId: selfHostId,
           backends: describeHost().backends as unknown as Record<string, unknown>[],
-          accounts: buildAccountReport().accounts as unknown as Record<string, unknown>[],
+          accounts: claudeAccounts.buildReport().accounts as unknown as Record<string, unknown>[],
           ...(event.forSurfaceId ? { forSurfaceId: event.forSurfaceId } : {}),
         });
         return;
@@ -2833,7 +2476,9 @@ async function startHost(
         // here before it stores or re-points an account. Names and a yes/no
         // go back; never a credential.
         if (!isForThisHost(event.hostId, event.type)) return;
-        void checkAwsProfile(event.awsProfile, { profiles: awsProfilesNow }).then(
+        void checkAwsProfile(event.awsProfile, {
+          profiles: () => claudeAccounts.awsProfiles(),
+        }).then(
           (result) => {
             sender({
               type: 'patch.aws_profile_check.response',
@@ -2935,7 +2580,7 @@ async function startHost(
         // same credential gate a real turn uses — never a separate paid call.
         void handleHookCheck(event, sender, {
           sdkBackend: routedBackend,
-          resolveOAuth: resolveModelOAuth,
+          resolveOAuth: accountService.resolveCredential,
           logger,
         });
         return;
@@ -3097,16 +2742,10 @@ async function startHost(
         // `force` past the per-account floor: a person is watching for this
         // number to change, and a silently-skipped refresh reads as a broken
         // button.
-        await accountUsage?.refreshAll(true);
-        // The usual reason to press Refresh while chats are parked is that
-        // money has just gone in. So a reading that comes back spendable on an
-        // account this host had recorded as spent is acted on here and now:
-        // `force`, because a person asking is an assertion that the situation
-        // changed — the same standing as adding a key — and waiting out the
-        // probe's own "believe a turn over a reading" gap would make the button
-        // look broken in exactly the moment it matters.
-        creditResume.resumeIfCreditReturned({ force: true });
-        sender(buildAccountReport());
+        // A person pressing Refresh asserts the situation changed, so a reading
+        // that comes back spendable on a spent account is acted on at once.
+        await claudeAccounts.refreshAndResume();
+        sender(claudeAccounts.buildReport());
         return;
       }
       if (event.type === 'host.backend_add_account') {
@@ -3424,7 +3063,7 @@ async function startHost(
         // chat that quietly ran on another account is the failure this stops.
         if (
           event.preferredAccountId !== undefined &&
-          !heldAccountsFor(event.model).some((a) => a.id === event.preferredAccountId)
+          !accountService.heldAccounts(event.model).some((a) => a.id === event.preferredAccountId)
         ) {
           const message = `account ${event.preferredAccountId} is not one of ${selfHostId}'s accounts for this backend`;
           logger.error({ sourceChatId: event.sourceChatId }, `cross-host patch.spawn: ${message}`);
@@ -3751,7 +3390,7 @@ async function startHost(
           return;
         }
         if (preferredAccountId !== null) {
-          const held = heldAccountsFor(chat.model).map((a) => a.id);
+          const held = accountService.heldAccounts(chat.model).map((a) => a.id);
           if (!held.includes(preferredAccountId)) {
             refuse(
               'account_not_found',
@@ -3794,8 +3433,8 @@ async function startHost(
         return;
       }
       void handleServerEvent(event, daemon, sender, logger, {
-        buildAccountReport,
-        heldAccounts: (model) => heldAccountsFor(model).map((a) => a.id),
+        buildAccountReport: (override) => claudeAccounts.buildReport(override),
+        heldAccounts: (model) => accountService.heldAccounts(model).map((a) => a.id),
         meetings,
         speechSetUp: () =>
           settings.voiceConfig.meeting !== 'local' ||
@@ -3890,7 +3529,7 @@ async function startHost(
   ): void => {
     const accountId = daemon.accountRunningOn(chatId);
     if (accountId === undefined) return;
-    accountUsage?.observeFromTurn(accountId, scope, window);
+    claudeAccounts.usage.observeFromTurn(accountId, scope, window);
   };
 
   // 4. Host (chat_state owner).
@@ -3918,647 +3557,32 @@ async function startHost(
   // user's own ~/.patch, resolved from HOME and nothing else — never from the
   // working directory, which the service unit does not set.
   const hostCwd = config.patchHome;
-  // OAuth gate (spec/10-auth.md): re-read ~/.claude.json on EVERY query so a
-  // credential that expired or was deleted after boot is caught. NO FALLBACK to
-  // an API key. Shared by the turn path AND the title summariser so both
-  // self-refresh from the same source. Under SDK_BACKEND=mock it is a no-op.
-  /**
-   * Which accounts are out of credit, and what a failing chat moves to next
-   * (spec/10-auth.md § Backend credentials — multiple accounts).
-   *
-   * Priority is the order of the accounts array: failover walks forward from the
-   * account that just failed. Persisted in account-availability.json so a
-   * restart keeps what it knew.
-   */
-  const accountAvailabilityPath = join(config.patchHome, 'account-availability.json');
-  const accountRotation = new AccountRotation(
-    () => Date.now(),
-    readAccountExhaustion(accountAvailabilityPath),
-    (entries) => writeAccountExhaustion(accountAvailabilityPath, entries),
-  );
-  /**
-   * The one sequence that picks stalled work back up, and the timer that waits
-   * for a stated reset (`creditResume.ts`).
-   *
-   * Declared here, above everything that fires it, because the events that can
-   * reveal credit are scattered — a turn failing over, a wire frame, a usage
-   * probe — and each of them used to do its own partial version of this.
-   */
-  const creditResume = new CreditResume({
-    rotation: accountRotation,
-    resumeParked: () => daemon.parks.releaseAll(),
-    refreshUsage: () => void accountUsage?.refreshAll(true),
-    hasOrphanedParks: () => daemon.parks.hasOrphanedCreditParks(),
-    hasCreditParks: () => daemon.parks.hasCreditParks(),
-    report: () => emit(buildAccountReport()),
-    readings: () =>
-      (readPatchStore(oauthOpts)?.accounts ?? []).flatMap((a) => {
-        const entry = accountUsage?.get(a.id);
-        return entry === undefined
-          ? []
-          : [{ accountId: a.id, blocked: entry.reading.blocked, at: entry.reading.at }];
-      }),
-    logger,
-  });
-  /**
-   * The shared Claude keys as failover sees them, and the route that orders
-   * them for one question (spec/10 § Backend credentials — account strategy).
-   * `preferredAccountId` is the chat's, when the question is about a chat that
-   * named one.
-   */
-  /**
-   * A current usage reading that says this account is at a limit (spec/10 §
-   * Account states), so routing skips it before any turn is refused on it. No
-   * reading is no limit.
-   */
-  const usageLimited = (accountId: string): { limited?: { resetsAt?: number } } => {
-    const reading = accountUsage?.get(accountId)?.reading;
-    if (reading?.blocked !== true) return {};
-    const scope = refusingRateLimitScope(reading.windows);
-    const resetsAt = scope !== undefined ? reading.windows[scope]?.resetsAt : undefined;
-    return { limited: resetsAt !== undefined ? { resetsAt } : {} };
-  };
-  const claudeRoute = (
-    store: NonNullable<ReturnType<typeof readPatchStore>>,
-    preferredAccountId?: string,
-    sessionAccountId?: string,
-    anyAccount?: boolean,
-  ): { accounts: FailoverAccount[]; route: RouteOptions } => ({
-    accounts: store.accounts.map((a) => ({
-      id: a.id,
-      // A Bedrock account has no credential: it can run while its profile is signed in.
-      connected: a.bedrock !== undefined ? !bedrockSignIn.signedOut(a.id) : a.credential !== null,
-      ...(a.auto !== undefined ? { auto: a.auto } : {}),
-      ...(bedrockAtCap(a, Date.now()) ? { capped: true } : {}),
-      ...usageLimited(a.id),
-      ...(a.credential?.organizationId !== undefined
-        ? { organizationId: a.credential.organizationId }
-        : {}),
-    })),
-    route: {
-      strategy: settings.accountStrategy.claude,
-      ...(preferredAccountId !== undefined ? { preferred: preferredAccountId } : {}),
-      ...(preferredAccountId !== undefined &&
-      claudeHeldElsewhere.some((a) => a.id === preferredAccountId)
-        ? { preferredHeldElsewhere: true }
-        : {}),
-      ...(sessionAccountId !== undefined ? { sessionAccount: sessionAccountId } : {}),
-      // A lock is absolute: the shared limit behaviour never moves a locked
-      // chat. Only the user's own "continue on another account" for this turn
-      // (`anyAccount`) sets it aside.
-      resumeOnAnyAccount: anyAccount === true,
-      weekResetsAt: (id) => accountUsage?.get(id)?.reading.windows.week?.resetsAt,
-      utilization: (id) => {
-        const w = accountUsage?.get(id)?.reading.windows;
-        const values = [w?.session?.utilization, w?.week?.utilization].filter(
-          (v): v is number => v !== undefined,
-        );
-        return values.length ? Math.max(...values) : undefined;
-      },
-    },
-  });
-  const failoverAccount = (
-    chatId: string,
-    spentAccountId: string | undefined,
-    message: string,
-    limit?: { resetsAt?: number; kind?: string },
-  ): string | undefined => {
-    const store = readPatchStore(oauthOpts);
-    if (!store) return undefined;
-    // The key the failing turn actually ran on, as the host handed it out —
-    // never the chat's preference, which is only where its walk starts.
-    const failed = spentAccountId;
-    const { accounts, route } = claudeRoute(
-      store,
-      daemon.chatState.get(chatId)?.preferredAccountId,
-      undefined,
-      daemon.accounts.runsOnAnyAccount(chatId),
-    );
-    // A turn refused before it started, because its account was already known
-    // to be spent, has taught nothing new: the record (and when it was made,
-    // which a later reading is judged against) stays as it was.
-    const alreadyKnown =
-      failed !== undefined &&
-      accountRotation.isExhausted(failed) &&
-      (limit?.resetsAt === undefined || limit.resetsAt === accountRotation.exhaustedUntil(failed));
-    if (failed !== undefined && !alreadyKnown) {
-      // Siblings sharing this account's organisation are marked with it. They
-      // share its pool, so they have nothing of their own left to try, and
-      // walking onto one is how a single spent account came to be reported as
-      // two.
-      // The failure's OWN reset instant first — `quotaLimits.resetsAt`, an
-      // exact epoch on the same message — and the prose parse only for a
-      // provider that states a reset in words and carries no structured field.
-      // Reading the sentence first is lossy and one wording change from
-      // sidelining an account with no reset at all, which arms nothing.
-      const until = limit?.resetsAt ?? parseLimitResetsAt(message, Date.now());
-      const marked = accountRotation.markExhaustedWithSiblings(
-        accounts,
-        failed,
-        message.slice(0, 200),
-        until,
-        limit?.kind === 'billing_error' ? 'out' : 'limit',
-      );
-      if (marked.length > 1) {
-        logger.warn(
-          { failed, alsoSidelined: marked.slice(1) },
-          'account failover: the key that ran out shares a Claude account with others — they are the same pool, not a fallback',
-        );
-      }
-      // The reset is a known instant, so arm for it here — at the one moment we
-      // learn of it — rather than discovering it later by polling. An
-      // exhaustion that stated NO reset arms nothing: the usage probe seeing it
-      // spendable again is that account's event (`creditResume.ts`).
-      creditResume.arm();
-      // Ask Anthropic what this account actually has left. The turn's own error
-      // says only that it was refused; the probe says by which window and until
-      // when, and it works on an account too spent to run anything.
-      void accountUsage?.refresh(failed, true);
-    }
-    // A key that actually HAS credit, or nothing. Peeked with the chat's own route, so it names where the re-run will
-    // actually start — the re-run's resolution is what moves a round-robin on.
-    const next = accountRotation.usableAccount(accounts, route);
-    if (next === undefined) {
-      logger.warn(
-        {
-          chatId,
-          failed: failed ?? null,
-          accounts: accounts.map((a) => a.id),
-          sidelined: accountRotation.snapshot(),
-        },
-        'account failover: every account is out of credit',
-      );
-      // The host's credential state has changed in a way a person may need to
-      // act on (add or top up an account), so surfaces are told.
-      emit(buildAccountReport());
-      return undefined;
-    }
-    emit(buildAccountReport());
-    return next;
-  };
-
-  const resolveOAuth = makeResolveOAuth(
-    config.claudeCredentialsPath !== undefined
-      ? {
-          sdkBackend: config.sdkBackend,
-          claudeCredentialsPath: config.claudeCredentialsPath,
-          logger,
-        }
-      : { sdkBackend: config.sdkBackend, logger },
-  );
-  // spec/02 § Model catalogue — live model list for the new-chat picker, read
-  // from Anthropic with the same OAuth gate the turn path uses.
-  /**
-   * The OAuth gate every turn goes through: the host's stored keys, in order,
-   * first one with credit (spec/10-auth.md § Backend credentials).
-   *
-   * A chat does not choose, and cannot: the sequence is the host's, and the same
-   * question is asked afresh for every turn. So a key running out is not
-   * something each chat discovers by failing on it — one turn learns key 1 is
-   * spent, and every turn after that simply runs on key 2, until key 1's limit
-   * resets and everything is back on it because it is first in the order.
-   *
-   * The account it settled on rides back on the result: the turn has to be able
-   * to say which key it spent when it fails, and that is the only place that
-   * fact exists.
-   */
-  const resolveOAuthWithCredit = async (turn?: {
-    chatId: string;
-    preferredAccountId?: string;
-    sessionAccountId?: string;
-    anyAccount?: boolean;
-    check?: boolean;
-  }): Promise<OAuthCheckResult> => {
-    const store = readPatchStore(oauthOpts);
-    if (!store || store.accounts.length === 0) {
-      // No store wiring at all (the mock backend in tests): there is no key to
-      // name, and inventing one would put a fiction in the usage report.
-      return resolveOAuth();
-    }
-    const { accounts, route } = claudeRoute(
-      store,
-      turn?.preferredAccountId,
-      turn?.sessionAccountId,
-      turn?.anyAccount,
-    );
-    // Read before `startTurn`, which moves a round-robin on.
-    const first = accountRotation.order(accounts, route)[0]?.id;
-    // Only a starting turn moves the rotation; a credential check peeks.
-    const effective =
-      turn !== undefined && turn.check !== true
-        ? accountRotation.startTurn(accounts, route)
-        : accountRotation.effectiveAccount(accounts, route);
-    if (effective !== undefined && effective !== first) {
-      logger.info(
-        {
-          first: first ?? null,
-          effective,
-          strategy: route.strategy,
-          sidelined: accountRotation.snapshot(),
-        },
-        'account routing: the first key has no credit — running this turn on the next one',
-      );
-    }
-    if (effective === undefined) {
-      // Nowhere this turn may run. Each case says why, rather than resolving
-      // the store's default account, which would run on an account nobody
-      // chose — one with `auto` off, at its cap, or not the chat's lock.
-      const elsewhere = claudeHeldElsewhere.find((a) => a.id === route.preferred);
-      if (route.preferredHeldElsewhere === true && elsewhere !== undefined) {
-        return {
-          ok: false,
-          code: 'account_not_found',
-          reason: `This chat is set to ${elsewhere.label}, an Amazon Bedrock account on another host, so it cannot run here. Choose another account for the chat.`,
-        };
-      }
-      const locked = store.accounts.find((a) => a.id === route.preferred);
-      const ordered = accountRotation.order(accounts, route);
-      // spec/10 § Limits: every account this turn may use is known to have no
-      // credit — recorded spent, at a usage reading's limit, or at a Bedrock
-      // cap (§ Spending caps). The turn does not start on any of them: it
-      // meets the limit without asking a model and pauses until the earliest
-      // reset, or stops and asks when none states one.
-      const now = Date.now();
-      const spent = accountRotation
-        .spentInRoute(accounts, route)
-        .map((s) =>
-          s.capped ? { ...s, kind: 'limit' as const, resetsAt: bedrockCapResetsAt(now) } : s,
-        );
-      if (spent.length > 0) {
-        const soonest = spent
-          .filter((s) => s.resetsAt !== undefined)
-          .sort((x, y) => x.resetsAt! - y.resetsAt!)[0];
-        const blame = soonest ?? spent[0]!;
-        const label = store.accounts.find((a) => a.id === blame.accountId)?.label ?? 'An account';
-        return {
-          ok: false,
-          reason: blame.capped
-            ? bedrockCapRefusal(label, now)
-            : spentRefusal(label, blame.kind, blame.resetsAt),
-          limit: {
-            accountId: blame.accountId,
-            ...(blame.resetsAt !== undefined ? { resetsAt: blame.resetsAt } : {}),
-            ...(blame.resetsAt === undefined ? { kind: blame.kind } : {}),
-            ...(blame.capped ? { rateLimitType: 'monthly_spending_cap' } : {}),
-          },
-        };
-      }
-      // A chat locked to a Bedrock account whose profile is signed out.
-      if (locked?.bedrock !== undefined) {
-        return {
-          ok: false,
-          code: 'claude_oauth_missing',
-          reason: `${locked.label}: ${bedrockSignIn.error(locked.id) ?? AWS_SIGN_IN_EXPIRED}`,
-        };
-      }
-      // Every account has `auto` off and the chat names none of them.
-      if (ordered.length === 0) {
-        return {
-          ok: false,
-          code: 'claude_oauth_missing',
-          reason: 'No account is set to switch to automatically',
-        };
-      }
-      // What is left: every account this turn could run on is signed out.
-      // Named by the first of them; never the store's default, which may be
-      // one nobody chose.
-      const first = store.accounts.find((a) => a.id === ordered[0]!.id)!;
-      return {
-        ok: false,
-        code: 'claude_oauth_missing',
-        reason:
-          first.bedrock !== undefined
-            ? `${first.label}: ${bedrockSignIn.error(first.id) ?? AWS_SIGN_IN_EXPIRED}`
-            : `${first.label} is signed out. Sign in again in Settings > Usage.`,
-      };
-    }
-    const effectiveAccount =
-      effective !== undefined ? store.accounts.find((a) => a.id === effective) : undefined;
-    const bedrock = effectiveAccount !== undefined ? bedrockRunOf(effectiveAccount) : undefined;
-    if (bedrock !== undefined) {
-      return { ok: true, accessToken: '', accountId: bedrock.accountId, bedrock };
-    }
-    const result = await resolveOAuth(effective);
-    return result.ok && effective !== undefined ? { ...result, accountId: effective } : result;
-  };
-
-  // One adapter per provider (spec/02 § Provider adapters): what the host does
-  // per provider lives here, so the wiring never asks which provider a model
-  // belongs to.
   const providerAdapters: ProviderAdapters = {
-    claude: {
-      // A model on an Anthropic-compatible endpoint runs on Claude Code pointed
-      // at that endpoint, with no Claude account (spec/02 § Provider adapters).
-      run: (opts) => {
-        if (!isEndpointModel(opts.model)) return sdkBackend.run(opts);
-        const launch = modelEndpoints.claudeLaunch(opts.model);
-        return sdkBackend.run({
-          ...opts,
-          model: launch.model,
-          oauthAccessToken: '',
-          modelEndpoint: {
-            baseUrl: launch.baseUrl,
-            ...(launch.key !== undefined ? { key: launch.key } : {}),
-          },
-        });
-      },
-      resolveCredential: async (model, turn) =>
-        isEndpointModel(model) ? { ok: true, accessToken: '' } : resolveOAuthWithCredit(turn),
-      heldAccounts: () =>
-        (readPatchStore(oauthOpts)?.accounts ?? []).map((a) => ({ id: a.id, label: a.label })),
-      accountLabel: (accountId) =>
-        readPatchStore(oauthOpts)?.accounts.find((a) => a.id === accountId)?.label,
-      accountSpent: (fromAccountId) => {
-        if (!accountRotation.isExhausted(fromAccountId)) return { spent: false };
-        const until = accountRotation.exhaustedUntil(fromAccountId);
-        return { spent: true, ...(until !== undefined ? { until } : {}) };
-      },
-      nextAccountAfterExhausted: (chatId, id, message, limit) =>
-        failoverAccount(chatId, id, message, limit),
-      accountRouting: () => {
-        const store = readPatchStore(oauthOpts);
-        if (!store) return undefined;
-        const out = store.accounts.filter((a) => accountRotation.isExhausted(a.id));
-        const returns = out
-          .map((a) => ({ label: a.label, at: accountRotation.exhaustedUntil(a.id) }))
-          .filter((r): r is { label: string; at: number } => r.at !== undefined)
-          .sort((x, y) => x.at - y.at);
-        const next = returns[0];
-        return {
-          strategy: settings.accountStrategy.claude,
-          accounts: store.accounts.length,
-          exhausted: out.length,
-          ...(next !== undefined
-            ? { nextResetsAt: next.at, ...(next.label ? { nextLabel: next.label } : {}) }
-            : {}),
-        };
-      },
-      // Claude Code's own settings.json: Settings shows what it holds, so a write is announced.
-      ownConfigs: () => [
-        {
-          label: join(claudeHome, 'settings.json'),
-          read: () => readClaudeSettingsJson(claudeHome),
-          write: (text) => {
-            writeClaudeSettingsJson(claudeHome, text);
-            emit({
-              type: 'claude_settings.updated',
-              hostId: selfHostId,
-              ...claudeSettingsSnapshot(),
-            });
-          },
-        },
-      ],
-    },
-    codex: {
-      run: (opts) => codexBackend.run(opts),
-      resolveCredential: async (model, turn) => {
-        // An endpoint model uses no Codex login; an endpoint that is not set
-        // up is refused by the turn itself, naming it.
-        if (isEndpointModel(model)) return { ok: true, accessToken: '' };
-        try {
-          const account = await codexAccounts.resolve(
-            {
-              strategy: settings.accountStrategy.codex,
-              ...(turn?.preferredAccountId ? { preferred: turn.preferredAccountId } : {}),
-              ...(turn ? { starting: true } : {}),
-            },
-            true,
-            providerAccountKind(providerForBackendId(CODEX_BACKEND_ID), model),
-          );
-          return { ok: true, accessToken: '', accountId: account.accountId };
-        } catch (error) {
-          return { ok: false, reason: (error as Error).message };
-        }
-      },
-      heldAccounts: () =>
-        (codexAccounts.report().accounts ?? []).map((a) => ({ id: a.id, label: a.label })),
-      accountLabel: (accountId) =>
-        codexAccounts.report().accounts?.find((a) => a.id === accountId)?.label,
-      accountSpent: (fromAccountId) => {
-        const info = codexAccounts.limitInfo(fromAccountId);
-        const spent = info?.scope !== undefined;
-        return {
-          spent,
-          ...(spent && info?.resetsAt !== undefined ? { until: info.resetsAt } : {}),
-        };
-      },
-      nextAccountAfterExhausted: (_chatId, id) => codexAccounts.markExhausted(id),
-      accountRouting: () => undefined,
-      // Each CODEX_HOME's config.toml: every account's, and the endpoints'.
-      ownConfigs: () =>
-        codexAccounts.homes().map((home) => ownConfigFile(join(home, 'config.toml'))),
-    },
-    // An ACP agent's credential is its provider key or its own sign-in, which
-    // only the agent can judge: a turn is refused here only for an agent that
-    // is not installed, or one the agent itself last said was signed out.
-    acp: {
-      run: (opts) => acpBackend.run(opts),
-      resolveCredential: async (model, turn) => {
-        const agentId = parseAcpModel(model)?.agentId;
-        const agent = agentId !== undefined ? acpRegistry.agent(agentId) : undefined;
-        if (!agent)
-          return {
-            ok: false,
-            reason: `${model ?? 'This model'} is not an ACP agent this account has.`,
-          };
-        if (!acpRegistry.command(agent))
-          return { ok: false, reason: `${agent.label} is not installed on this host.` };
-        // An agent with accounts runs on one (the API key is the default); one
-        // without runs on its own sign-in on this host, which is an account of
-        // this host's alone, or on a provider key.
-        const account =
-          agent.apiKeyEnv !== undefined
-            ? acpAccounts.resolve(agent.id, acpRoute(turn?.preferredAccountId), turn !== undefined)
-            : undefined;
-        const accountId = account?.id ?? acpAccounts.hostLogin(agent.id)?.id;
-        return { ok: true, accessToken: '', ...(accountId ? { accountId } : {}) };
-      },
-      // A chat on an agent runs on, and can be locked to, that agent's accounts only.
-      heldAccounts: (model) => {
-        const agentId = parseAcpModel(model)?.agentId;
-        return agentId !== undefined
-          ? acpAccounts.forAgent(agentId).map((x) => ({ id: x.id, label: x.label }))
-          : [];
-      },
-      accountLabel: (accountId) =>
-        acpAccounts.get(accountId)?.label ??
-        acpRegistry
-          .agents()
-          .map((a) => acpAccounts.hostLogin(a.id))
-          .find((l) => l?.id === accountId)?.label,
-      accountSpent: (accountId) => ({ spent: acpAccounts.isSkipped(accountId) }),
-      // The agent refused this account with a limit: the turn runs again on the
-      // next of the agent's accounts that has not been refused, if any.
-      nextAccountAfterExhausted: (chatId, id, message) =>
-        id !== undefined
-          ? acpAccounts.markLimited(
-              id,
-              message,
-              acpRoute(daemon.chatState.get(chatId)?.preferredAccountId),
-            )
-          : undefined,
-      accountRouting: () => undefined,
-      // An ACP agent's own files are its own (`AcpAgentConfig.ownSettings`).
-      ownConfigs: () => [],
-    },
+    claude: claudeProvider({
+      claude: claudeAccounts,
+      sdkBackend,
+      modelEndpoints,
+      claudeHome,
+      announceSettings: () =>
+        emit({ type: 'claude_settings.updated', hostId: selfHostId, ...claudeSettingsSnapshot() }),
+    }),
+    codex: codexProvider({
+      codexAccounts,
+      codexBackend,
+      strategy: () => settings.accountStrategy.codex,
+    }),
+    acp: acpProvider({ acpBackend, acpRegistry, acpAccounts, route: acpRoute }),
   };
-
-  /**
-   * Model-aware credential gate (spec/10-auth.md § Backend credentials): a
-   * Codex-prefixed model resolves against the Codex account store, everything
-   * else against `resolveOAuthWithCredit`'s rotation — the same split the
-   * real chat-turn path and `hook.check_request`'s prompt-hook check use, so a
-   * one-shot (a goal evaluation, a prompt hook) never borrows a different
-   * provider's credential than the chat it is judging actually runs on.
-   */
-  const resolveModelOAuth = async (
-    model?: string,
-    turn?: TurnAccountHint,
-  ): Promise<OAuthCheckResult> => {
-    return adapterForModel(providerAdapters, model).resolveCredential(model, turn);
-  };
-
-  /**
-   * The gate EVERY one-shot AI call goes through (spec/10-auth.md § Backend
-   * credentials — multiple accounts): walk the stored keys in priority order
-   * and run on the first that actually completes the call.
-   *
-   * A turn learns an account is spent by failing on it, and the next turn is
-   * routed elsewhere by `resolveOAuthWithCredit`. A one-shot has no next turn.
-   * Resolving once and giving up left title and status generation pinned to a
-   * spent account for a whole night — 76 chats came out of it with no status at
-   * all — while chats either side of them ran normally on the second account.
-   * So a one-shot walks the list itself, and marks what it learns on the way so
-   * the calls behind it skip the spent key rather than each rediscovering it.
-   *
-   * Only an ACCOUNT-EXHAUSTED failure moves to the next key. Anything else —
-   * a timeout, a malformed reply, the SDK falling over — would fail the same
-   * way on every account, and retrying it across all of them turns one failed
-   * call into N.
-   */
-  const claudeOneShot: ClaudeOneShotDeps = {
-    accounts: () => {
-      const store = readPatchStore(oauthOpts);
-      return store ? store.accounts : null;
-    },
-    rotation: accountRotation,
-    route: (preferred) => {
-      const store = readPatchStore(oauthOpts) ?? { accounts: [], activeAccountId: null };
-      return claudeRoute(store, preferred);
-    },
-    resolveOAuth: (accountId) => resolveOAuth(accountId),
-    probeBlocked: (accountId) =>
-      rejectedRateLimitScope(accountUsage?.get(accountId)?.reading.windows) !== undefined,
-    onMarked: () => emit(buildAccountReport()),
-    logger,
-  };
-  const runOnAccountWithCredit: RunOnAccountWithCredit = (label, run, o) =>
-    runClaudeOneShot(claudeOneShot, label, run, undefined, o?.subscriptionOnly === true);
-  /**
-   * Chat titles and status summaries (spec/10 § Choosing an account): on the
-   * account the shared `backgroundAccount` names, or the way any one-shot
-   * chooses when it is `auto`. Naming one is how such a call runs on an
-   * account with `auto` off.
-   */
-  const runOnBackgroundAccount: RunOnAccountWithCredit = (label, run) =>
-    runClaudeOneShot(
-      claudeOneShot,
-      label,
-      run,
-      settings.backgroundAccount === BACKGROUND_ACCOUNT_AUTO
-        ? undefined
-        : settings.backgroundAccount,
-    );
-
-  /**
-   * For calls that spend no credit — the model catalogue is an auth-only
-   * `GET /v1/models`. The credit gate above would refuse them whenever every
-   * account is sidelined by a usage limit, which emptied the Claude half of the
-   * model picker exactly when someone opens it to pick another model. Here
-   * every connected account is tried in stored order, sidelining ignored, and
-   * the first that answers wins. A failure on one (revoked token, 5xx) moves to
-   * the next; if none answers the last error is thrown, so nothing is hidden.
-   * Null only when no account holds a usable credential.
-   */
-  const runOnAnyAccount: RunOnAccountWithCredit = async <T>(
-    label: string,
-    run: (accessToken: string) => Promise<T>,
-  ): Promise<T | null> => {
-    const store = readPatchStore(oauthOpts);
-    const ids: Array<string | undefined> =
-      store && store.accounts.length > 0
-        ? store.accounts.filter((a) => a.credential !== null).map((a) => a.id)
-        : [undefined];
-    let lastError: unknown;
-    for (const accountId of ids) {
-      const resolved = await resolveOAuth(accountId);
-      if (!resolved.ok) {
-        logger.warn({ label, accountId, reason: resolved.reason }, 'ai call: no usable credential');
-        continue;
-      }
-      try {
-        return await run(resolved.accessToken);
-      } catch (err) {
-        lastError = err;
-        logger.warn({ label, accountId, err }, 'ungated call failed on this account');
-      }
-    }
-    if (lastError !== undefined) throw lastError;
-    return null;
-  };
-
-  /**
-   * Every stored account's usage, kept current whether or not it can run a
-   * turn (spec/10 § Surface in Settings — Usage).
-   *
-   * Started here rather than at boot because it needs `resolveOAuth` to get a
-   * token per account and `emit` to publish what it finds.
-   */
-  accountUsage = new AccountUsageTracker({
-    // Never a Bedrock account: its probe would be a paid call (spec/10 § Usage).
-    accounts: () => (readPatchStore(oauthOpts)?.accounts ?? []).filter((a) => !a.bedrock),
-    tokenFor: async (accountId) => {
-      const resolved = await resolveOAuth(accountId);
-      return resolved.ok ? resolved.accessToken : undefined;
-    },
-    onChange: () => emit(buildAccountReport()),
-    // A reading is one of the three events that can restart work stalled on
-    // credit — and the only one that covers an account sidelined with no stated
-    // reset, which arms no timer. `observedUsable` does the deciding: it
-    // resumes nothing for an account nobody was waiting on, and it will not
-    // take a reading over a turn that was refused seconds ago.
-    onReading: (accountId, reading) => {
-      const { session, week } = reading.windows;
-      usageHistory.append({
-        ts: reading.at,
-        accountId,
-        label:
-          readPatchStore(oauthOpts)?.accounts.find((a) => a.id === accountId)?.label ?? accountId,
-        ...(session?.utilization !== undefined ? { session: session.utilization } : {}),
-        ...(week?.utilization !== undefined ? { week: week.utilization } : {}),
-        ...(session?.resetsAt !== undefined ? { sessionResetsAt: session.resetsAt } : {}),
-        ...(week?.resetsAt !== undefined ? { weekResetsAt: week.resetsAt } : {}),
-      });
-      if (reading.blocked) return;
-      creditResume.observedUsable(accountId, reading.at);
-    },
-    rememberOrganization: (accountId, organizationId) => {
-      if (!setAccountOrganization(accountId, organizationId, oauthOpts)) return;
-      logger.info(
-        { accountId, organizationId },
-        'recorded which Claude account this key belongs to',
-      );
-      // The answer to "is there anywhere to fail over to" may have just
-      // changed — two rows can now be seen to be one account.
-      emit(buildAccountReport());
-    },
-    logger,
+  const accountService = createAccountService({
+    adapters: providerAdapters,
+    claude: claudeAccounts,
+    codex: codexAccounts,
   });
-  lifecycle.own('account usage', 'work', () => accountUsage?.stop());
-  // The mock backend has no real credential to probe and no Anthropic to ask;
-  // polling it would spend a request per account per ten minutes to learn
-  // nothing, and would make every test that boots a host hit the network.
-  if (config.sdkBackend === 'real') accountUsage.start();
+  const { runOnAccountWithCredit, runOnBackgroundAccount, runOnAnyAccount } = createClaudeOneShots(
+    claudeAccounts,
+    () => settings.backgroundAccount,
+    logger,
+  );
 
   const modelCatalog = new ModelCatalog({
     // Not the credit gate: listing models costs nothing, so a usage-limited
@@ -4674,80 +3698,8 @@ async function startHost(
     // exercise agent behaviour without a real `claude login`.
     // Routed through the account that has credit, so a spent account is not
     // something every chat has to discover by failing on it.
-    resolveOAuth: resolveModelOAuth,
-    // The ONE turn that discovers the exhaustion still has to be re-run; from
-    // then on `resolveOAuthWithCredit` routes the rest without any of them
-    // failing (spec/10-auth.md § Backend credentials).
-    accountLabel: (model, accountId) =>
-      adapterForModel(providerAdapters, model).accountLabel(accountId),
-    accountSpent: (model, fromAccountId) =>
-      adapterForModel(providerAdapters, model).accountSpent(fromAccountId),
-    nextAccountAfterExhausted: (chatId, id, message, limit) =>
-      adapterForModel(
-        providerAdapters,
-        daemon.chatState.get(chatId)?.model,
-      ).nextAccountAfterExhausted(chatId, id, message, limit),
-    /**
-     * Has this host nowhere to run a turn — every stored key recorded spent?
-     *
-     * The same question `failoverAccount` asks when it has a failure in hand
-     * (`usableAccount` naming nobody), asked without one. A host with no store
-     * at all cannot tell, and answers `false`: there is no account for anything
-     * to be out of credit ON, so nothing should behave as though there were.
-     */
-    hostOutOfCredit: (chatId) => {
-      const store = readPatchStore(oauthOpts);
-      if (!store) return false;
-      // A chat locked to an account has nowhere else to go: for it the host is
-      // out of credit when ITS account is.
-      const { accounts, route } = claudeRoute(
-        store,
-        chatId === undefined ? undefined : daemon.chatState.get(chatId)?.preferredAccountId,
-        undefined,
-        chatId === undefined ? undefined : daemon.accounts.runsOnAnyAccount(chatId),
-      );
-      return accountRotation.usableAccount(accounts, route) === undefined;
-    },
-    // The strategy and how many held keys are out, so a blocked chat says
-    // "Round robin — all 3 accounts out" and not just one account's countdown.
-    accountRouting: (model) => adapterForModel(providerAdapters, model).accountRouting(),
-    /**
-     * What is actually true of the account a blocked turn ran on, so the chat
-     * can say which pool refused rather than replaying Anthropic's sentence.
-     *
-     * Reads the probe first and the store second. Both can be absent — a host
-     * with no store, a probe that has not landed — and absent is reported as
-     * absent: `scope: 'unknown'` is a truthful thing for a surface to render,
-     * an invented "session" is not.
-     */
-    accountLimitInfo: (accountId) => {
-      if (accountId === undefined) return undefined;
-      const codexLimit = codexAccounts.limitInfo(accountId);
-      if (codexLimit) return codexLimit;
-      const store = readPatchStore(oauthOpts);
-      const account = store?.accounts.find((a) => a.id === accountId);
-      const entry = accountUsage?.get(accountId);
-      const windows = entry?.reading.windows;
-      // The pool that RAN OUT — one a person actually spends. Overage is
-      // deliberately not a candidate: it is the overflow that covers for these
-      // two, so naming it as the limit hit produces a headline nobody can act
-      // on. "Extra usage limit on Default" was that headline. Its state
-      // travels separately, because it has a different remedy: the session
-      // limit resets on its own, extra usage being off does not.
-      const refusing = refusingRateLimitScope(windows);
-      const window = refusing ? windows?.[refusing] : undefined;
-      const estimated = refusing !== undefined && rejectedRateLimitScope(windows) === undefined;
-      const overage = windows?.overage;
-      return {
-        ...(account?.label !== undefined ? { label: account.label } : {}),
-        ...(refusing !== undefined ? { scope: refusing } : {}),
-        ...(estimated ? { estimated: true as const } : {}),
-        ...(window?.utilization !== undefined ? { utilization: window.utilization } : {}),
-        ...(window?.resetsAt !== undefined ? { resetsAt: window.resetsAt } : {}),
-        ...(overage?.status === 'rejected' ? { overageBlocked: true } : {}),
-        ...(overage?.disabledReason !== undefined ? { overageReason: overage.disabledReason } : {}),
-      };
-    },
+    resolveOAuth: accountService.resolveCredential,
+    accountService,
     // spec/04 § Name: summarise each chat's opening exchange into a short title
     // once, after the first response — a cheap one-shot Haiku call. Fired async
     // + non-blocking inside the host; a failure leaves the chat unnamed.
@@ -4759,21 +3711,21 @@ async function startHost(
       // A Codex chat is titled on its own model, like its goal check (below).
       codex: {
         sdkBackend: meteredBackend(routedBackend, 'title', autoJobLog),
-        resolveOAuth: resolveModelOAuth,
+        resolveOAuth: accountService.resolveCredential,
       },
       endpoint: {
         sdkBackend: meteredBackend(routedBackend, 'title', autoJobLog),
-        resolveOAuth: resolveModelOAuth,
+        resolveOAuth: accountService.resolveCredential,
       },
       logger,
     }),
     // spec/04 § Goals: after each turn settles on a chat with an active goal,
     // judge the condition against the transcript so far. `routedBackend` +
-    // `resolveModelOAuth` (same pair `hook.check_request`'s prompt check uses)
+    // `accountService.resolveCredential` (same pair `hook.check_request`'s prompt check uses)
     // so a Codex chat's goal is judged on ITS OWN model, not borrowed Haiku.
     evaluateGoal: makeGoalEvaluator({
       sdkBackend: meteredBackend(routedBackend, 'goalCheck', autoJobLog),
-      resolveOAuth: resolveModelOAuth,
+      resolveOAuth: accountService.resolveCredential,
       settings: () => ({
         guidance: settings.goalGuidance,
         model: settings.goalModel,
@@ -4787,8 +3739,8 @@ async function startHost(
       sdkBackend,
       runOnAccountWithCredit: runOnBackgroundAccount,
       smallJobModels: () => settings.smallJobModels,
-      codex: { sdkBackend: routedBackend, resolveOAuth: resolveModelOAuth },
-      endpoint: { sdkBackend: routedBackend, resolveOAuth: resolveModelOAuth },
+      codex: { sdkBackend: routedBackend, resolveOAuth: accountService.resolveCredential },
+      endpoint: { sdkBackend: routedBackend, resolveOAuth: accountService.resolveCredential },
       logger,
     }),
     // spec/14 § Tool runs: label each closed run of tool calls with what it was
@@ -4868,7 +3820,7 @@ async function startHost(
     openChatsRoster: () => voiceWiring.lookup.openChatsRoster(MANAGER_CHAT_ID),
     onRateLimit: reportUsage,
     onTurnEnd: (_chatId, accountId) => {
-      if (accountId !== undefined) void accountUsage?.refreshAfterTurn(accountId);
+      if (accountId !== undefined) void claudeAccounts.usage.refreshAfterTurn(accountId);
     },
     // Computer use is off until granted; Always allow persists to host.json.
     computerUse: {
@@ -4881,12 +3833,17 @@ async function startHost(
       home: homedir(),
       logger: logger.child({ component: 'app-browser' }),
     }),
-    // Initialized from persisted state; toggled by `host.settings`.
-    // Not passed here — `setLimitBehaviour` is called after construction.
-    // spec/10 § Backend credentials — multiple accounts: validates/resolves a
-    // spawn's `accountId` against what this host actually has stored. Reads
-    // the store fresh each call (not cached) so an account added/removed
-    // between spawns is reflected immediately.
+  });
+  claudeAccounts.attach({
+    hostId: selfHostId,
+    daemon,
+    outbox: hostOutbox,
+    settings,
+    metaStore,
+    usageHistory,
+    emit,
+    send: (event) => link.send(event),
+    onCredentialState: () => emit(describeHost()),
   });
   voiceWiring.attach(daemon);
   queuePull.attach(daemon.pump, logger);
@@ -5125,115 +4082,14 @@ async function startHost(
   // POST /stop (control IPC) calls this; assigned once the graceful-shutdown
   // closure is defined below. Until then the endpoint 503s.
   let shutdownHook: (() => void) | undefined;
-  /**
-   * Actually try the credential and report what happened. A token that exists
-   * but cannot be refreshed is NOT a working credential, and saying otherwise
-   * is what let the app look healthy while every turn would fail. Runs on boot
-   * and hourly; the spawn gate corrects it immediately on a real failure.
-   */
-  const refreshCredentialState = async (): Promise<void> => {
-    // A host whose only Claude accounts are on Bedrock has no token to resolve:
-    // its active account is a profile, connected while it is signed in.
-    const store = readPatchStore(oauthOpts);
-    const active = store?.accounts.find((a) => a.id === store.activeAccountId);
-    const ok =
-      active?.bedrock !== undefined
-        ? !bedrockSignIn.signedOut(active.id)
-        : (await resolveOAuth()).ok;
-    if (ok === credentialOk) return;
-    credentialOk = ok;
-    logger.info({ credentialOk }, 'backend credential state changed');
-    emit(buildAccountReport());
-    emit(describeHost());
-  };
-  void refreshCredentialState().catch((err: unknown) => {
-    logger.warn({ err }, 'credential check failed');
-  });
-  const credentialTimer = setInterval(
-    () => {
-      void refreshCredentialState().catch((err: unknown) => {
-        logger.warn({ err }, 'credential check failed');
-      });
-    },
-    60 * 60 * 1000,
-  );
-  credentialTimer.unref?.();
-  lifecycle.own('credential check timer', 'work', () => clearInterval(credentialTimer));
+  claudeAccounts.start();
 
   sleepDetector.start();
   lifecycle.own('sleep detector', 'work', () => sleepDetector.stop());
   selfUpdate.start(applyUpdateOnce);
   claude.start();
-  // Work stalled on a spent account, restarted the MOMENT credit returns
-  // (spec/10-auth.md § Backend credentials). The sequence itself lives in
-  // `creditResume.ts`; what is here is the boot re-arm.
-  //
-  // Event-driven, not polled. The limit message states when it resets
-  // ("resets 8pm (UTC)"), so the reset is a known instant and deserves a timer
-  // armed for exactly it — not a clock that wakes every few minutes to ask
-  // whether anything has changed. There are three events that can make stalled
-  // work runnable again, and every one of them restarts BOTH the parked chats
-  // and the errored ones:
-  //
-  //   1. a limit reaching its stated reset  → `creditResume`'s own timer, armed
-  //      when the exhaustion is recorded and re-armed after it fires;
-  //   2. a person adding or reconnecting a key → handled at those frames;
-  //   3. a usage reading showing an account that was spent is spendable again
-  //      → `onReading` below, off the probe the tracker already takes on its
-  //      own 10-minute refresh and when a person presses Refresh.
-  //
-  // (3) exists because an account exhausted with NO stated reset time arms no
-  // timer — there is no instant to arm for — and before it, such an account
-  // stayed sidelined until someone touched a credential.
-  /**
-   * Re-arm after a restart, from what is on disk.
-   *
-   * Exhaustion is in-memory, so a restart forgets which accounts are out and
-   * arms nothing — and an event-driven retry with no armed event never fires.
-   * The reset time is recoverable though: every chat that failed this way holds
-   * the provider's own message in its persisted `lastError`, reset time and all.
-   * So the boot re-derives the earliest reset still ahead and arms for it.
-   *
-   * Without this, a host restart is the one thing that could leave a failed
-   * chat waiting forever — exactly the behaviour being fixed.
-   */
-  const armCreditRetryFromDisk = (): void => {
-    const now = Date.now();
-    let soonest: number | undefined;
-    for (const state of daemon.chatState.list()) {
-      // Off META, and with no filter on the lifecycle status. This read used to
-      // be `state.status === 'errored'` and then `state.lastError`, and neither
-      // is what a limit leaves: a credit park keeps the status `active` (the
-      // chat has work owed, it is not dead), and the hydrator only rehydrates a
-      // persisted `lastError` for a chat whose stored status says errored. So
-      // the one thing that re-arms the retry after a restart — the restart being
-      // the only way a park can be lost — was reading a field that was always
-      // null by the time it looked.
-      const last = metaStore.read(state.chatId)?.lastError ?? state.lastError;
-      if (!last || last.outOfCredit !== true) continue;
-      const at = parseLimitResetsAt(last.message, last.at);
-      if (at === undefined || at <= now) continue;
-      if (soonest === undefined || at < soonest) {
-        soonest = at;
-      }
-    }
-    if (soonest === undefined) {
-      // Nothing ahead to arm for — but a chat parked across the restart, whose
-      // reset has since passed, still needs a look at what credit there is now.
-      // The reading it triggers resumes it (`creditResume.observedUsable`).
-      if (daemon.parks.hasCreditParks()) void accountUsage?.refreshAll(true);
-      return;
-    }
-    // WHICH key that chat spent is not on disk, so none is sidelined: a guess
-    // blamed the wrong account for the whole host. The reset is armed without
-    // an account, and the probe below says what each account really has.
-    void accountUsage?.refreshAll(true);
-    logger.info({ at: soonest }, 'credit retry: re-armed after restart from a failed chat on disk');
-    creditResume.arm(soonest);
-  };
-
-  // Boot: an event-driven retry needs its event armed, and a restart forgot it.
-  armCreditRetryFromDisk();
+  // A restart forgot which accounts were out; re-arm from the failed chats on disk.
+  claudeAccounts.armCreditRetryFromDisk();
 
   const app = await buildControl({
     toolPromptOverrides: () => settings.toolPromptOverrides,
@@ -5281,7 +4137,7 @@ async function startHost(
       },
       backends: {
         list: () => describeHost().backends,
-        accounts: () => buildAccountReport().accounts,
+        accounts: () => claudeAccounts.buildReport().accounts,
       },
       models: async () => {
         const outcomes = await Promise.allSettled([
@@ -5364,7 +4220,7 @@ async function startHost(
     accountsRpc: accountsClient.request,
     serverApi: serverApiClient.request,
     serverEvents: serverEventsClient,
-    heldAccounts: heldAccountsFor,
+    heldAccounts: accountService.heldAccounts,
     meetingAgentEdit: (chatId, edit) => meetings!.agentEdit(chatId, edit),
     // Live link diagnostics + spec/12 link-drop control on the control UDS.
     serverLink: {

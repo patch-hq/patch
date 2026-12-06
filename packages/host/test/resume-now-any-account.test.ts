@@ -55,7 +55,9 @@ describe('resume-now on a chat locked to a spent account', () => {
       logger: pino({ level: 'silent' }),
       now: () => NOW,
       generateChatId: () => 'chat-1',
-      accountLimitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
+      accountService: {
+        limitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
+      },
       discoverMcpServers: () => [],
     });
     daemon.parks.setLimitBehaviour('resume_at_reset');

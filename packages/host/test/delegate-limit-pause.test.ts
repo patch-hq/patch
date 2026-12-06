@@ -56,7 +56,9 @@ describe.each([true, false])(
         logger: pino({ level: 'silent' }),
         now: () => NOW,
         generateChatId: () => `chat-${++n}`,
-        accountLimitInfo: () => ({ label: 'Work', scope: 'week' as const, resetsAt: RESETS_AT }),
+        accountService: {
+          limitInfo: () => ({ label: 'Work', scope: 'week' as const, resetsAt: RESETS_AT }),
+        },
         discoverMcpServers: () => [],
       });
       daemon.parks.setLimitBehaviour(autoResume ? 'other_account' : 'switch_provider');

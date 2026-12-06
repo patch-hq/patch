@@ -215,9 +215,10 @@ describe('createTtsRouter', () => {
   });
 
   test('uses only the chosen engine and never falls back when it fails', async () => {
-    const backends = Object.fromEntries(
-      TtsBackendId.options.map((id) => [id, fake(id)]),
-    ) as Record<TtsBackendId, TtsBackend>;
+    const backends = Object.fromEntries(TtsBackendId.options.map((id) => [id, fake(id)])) as Record<
+      TtsBackendId,
+      TtsBackend
+    >;
     let choice: TtsBackendId = 'elevenlabs';
     const tts = createTtsRouter(backends, () => choice);
     await expect(tts.synthesize('x', 'v')).rejects.toThrow('elevenlabs down');

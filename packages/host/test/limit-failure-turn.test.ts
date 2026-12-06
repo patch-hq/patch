@@ -61,7 +61,9 @@ function setup(opts: { err: () => Error; autoResume?: boolean }) {
     logger: pino({ level: 'trace' }, { write: (s: string) => logs.push(s) }),
     now: () => NOW,
     generateChatId: () => 'chat-1',
-    accountLimitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
+    accountService: {
+      limitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
+    },
   });
   daemon.parks.setLimitBehaviour(opts.autoResume === true ? 'other_account' : 'switch_provider');
   return { daemon, events, logs, folder, metaStore, runs };

@@ -48,7 +48,7 @@ describe('Snooze until complete across an account failover', () => {
       logger: pino({ level: 'silent' }),
       now: () => 1_700_000_000_000,
       generateChatId: () => `chat-${++id}`,
-      nextAccountAfterExhausted: () => 'b',
+      accountService: { nextAfterExhausted: () => 'b' },
     });
     const chat = await daemon.spawner.spawn({ folder });
     void daemon.pump.sendInput({ chatId: chat, message: 'go', localId: 'L1', origin: 'user' });

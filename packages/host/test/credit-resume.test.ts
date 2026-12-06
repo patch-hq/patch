@@ -297,12 +297,14 @@ describe('the real turn path', () => {
       logger: silent,
       now: () => Date.now(),
       generateChatId: () => 'chat-tried',
-      nextAccountAfterExhausted: (_chatId, spent, message) => {
-        if (spent !== undefined) rotation.markExhausted(spent, message.slice(0, 200), undefined);
-        return rotation.usableAccount([
-          { id: 'a1', connected: true },
-          { id: 'a2', connected: true },
-        ]);
+      accountService: {
+        nextAfterExhausted: (_chatId, spent, message) => {
+          if (spent !== undefined) rotation.markExhausted(spent, message.slice(0, 200), undefined);
+          return rotation.usableAccount([
+            { id: 'a1', connected: true },
+            { id: 'a2', connected: true },
+          ]);
+        },
       },
     });
     daemon.parks.setLimitBehaviour('other_account');
@@ -397,15 +399,17 @@ describe('the real turn path', () => {
       logger: silent,
       now: () => clock.t,
       generateChatId: () => 'chat-credit',
-      nextAccountAfterExhausted: (_chatId, spent, message) => {
-        if (spent !== undefined) {
-          rotation.markExhausted(spent, message.slice(0, 200), undefined);
-          credit.arm();
-        }
-        return rotation.usableAccount([
-          { id: 'a1', connected: true },
-          { id: 'a2', connected: true },
-        ]);
+      accountService: {
+        nextAfterExhausted: (_chatId, spent, message) => {
+          if (spent !== undefined) {
+            rotation.markExhausted(spent, message.slice(0, 200), undefined);
+            credit.arm();
+          }
+          return rotation.usableAccount([
+            { id: 'a1', connected: true },
+            { id: 'a2', connected: true },
+          ]);
+        },
       },
     });
     daemon.parks.setLimitBehaviour('other_account');
@@ -477,7 +481,7 @@ describe('the idempotency guard must not eat the resume', () => {
       now: () => Date.now(),
       generateChatId: () => 'chat-dedupe',
       // Nowhere to fail over to, so the turn parks rather than moving on.
-      nextAccountAfterExhausted: () => undefined,
+      accountService: { nextAfterExhausted: () => undefined },
     });
     daemon.parks.setLimitBehaviour('other_account');
 
@@ -574,8 +578,7 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
       logger: silent,
       now: () => Date.now(),
       generateChatId: () => 'chat-d25',
-      nextAccountAfterExhausted: () => undefined,
-      hostOutOfCredit: () => true,
+      accountService: { nextAfterExhausted: () => undefined, hostOutOfCredit: () => true },
     });
     daemon.parks.setLimitBehaviour(behaviour);
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
@@ -677,8 +680,7 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
         logger: silent,
         now: () => Date.now(),
         generateChatId: () => 'chat-d25r',
-        nextAccountAfterExhausted: () => undefined,
-        hostOutOfCredit: () => true,
+        accountService: { nextAfterExhausted: () => undefined, hostOutOfCredit: () => true },
       });
     const first = make();
     first.parks.setLimitBehaviour('other_account');

@@ -55,14 +55,16 @@ function setup(opts: { err: () => Error; autoResume?: boolean }) {
     logger: pino({ level: 'trace' }, { write: (s: string) => logs.push(s) }),
     now: () => NOW,
     generateChatId: () => 'chat-1',
-    accountLimitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
-    accountRouting: () => ({
-      strategy: 'round-robin' as const,
-      accounts: 3,
-      exhausted: 3,
-      nextResetsAt: RESETS_AT,
-      nextLabel: 'personal',
-    }),
+    accountService: {
+      limitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
+      routing: () => ({
+        strategy: 'round-robin' as const,
+        accounts: 3,
+        exhausted: 3,
+        nextResetsAt: RESETS_AT,
+        nextLabel: 'personal',
+      }),
+    },
   });
   daemon.parks.setLimitBehaviour(opts.autoResume === true ? 'other_account' : 'switch_provider');
   return { daemon, events, logs, folder, metaStore, runs };
