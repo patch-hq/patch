@@ -7,13 +7,13 @@
 // `ArtifactPublisher`. NO FALLBACK: a path outside the chat folder, an empty
 // folder, a downed link or a server-side refusal all raise; nothing pretends.
 
-import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { WireEvent } from '@patch/wire';
 import { PatchPadResponseEvent } from '@patch/wire';
 import { escapesFolder } from './pathEscape.js';
 import type { LinkPort } from './linkPort.js';
+import { PendingRequests } from './pendingRequests.js';
 
 export class PadInputError extends Error {
   override readonly name = 'PadInputError';
@@ -91,20 +91,15 @@ export interface PadClientOptions extends Pick<LinkPort, 'emit' | 'isLinkOnline'
 }
 
 export class PadClient {
-  private readonly pending = new Map<
-    string,
-    { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }
-  >();
-  private readonly emit: (event: WireEvent) => void;
-  private readonly isLinkOnline: () => boolean;
-  private readonly timeoutMs: number;
-  private readonly idGen: () => string;
+  private readonly pending: PendingRequests;
 
   constructor(opts: PadClientOptions) {
-    this.emit = opts.emit;
-    this.isLinkOnline = opts.isLinkOnline;
-    this.timeoutMs = opts.requestTimeoutMs ?? 60_000;
-    this.idGen = opts.idGen ?? ((): string => randomUUID());
+    this.pending = new PendingRequests({
+      emit: opts.emit,
+      isLinkOnline: opts.isLinkOnline,
+      timeoutMs: opts.requestTimeoutMs ?? 60_000,
+      idGen: opts.idGen,
+    });
   }
 
   /** Feed a `patch.pad.response` in. True when it matched a waiting request. */
@@ -112,31 +107,20 @@ export class PadClient {
     if (event.type !== 'patch.pad.response') return false;
     const parsed = PatchPadResponseEvent.safeParse(event);
     if (!parsed.success) return false;
-    const waiter = this.pending.get(parsed.data.requestId);
-    if (!waiter) return false;
-    clearTimeout(waiter.timer);
-    this.pending.delete(parsed.data.requestId);
-    if (parsed.data.ok) waiter.resolve(parsed.data.result);
-    else
-      waiter.reject(
-        new Error(parsed.data.error?.message ?? 'the pad request failed on the server'),
-      );
-    return true;
+    return this.pending.settle(parsed.data.requestId, () => {
+      if (parsed.data.ok) return parsed.data.result;
+      throw new Error(parsed.data.error?.message ?? 'the pad request failed on the server');
+    });
   }
 
-  request: PadRequest = (input) => {
-    if (!this.isLinkOnline()) return Promise.reject(new Error('pad: host→server link is offline'));
-    const requestId = this.idGen();
-    return new Promise<unknown>((resolvePromise, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(requestId);
-        reject(new Error(`pad request timed out after ${this.timeoutMs}ms`));
-      }, this.timeoutMs);
-      timer.unref?.();
-      this.pending.set(requestId, { resolve: resolvePromise, reject, timer });
-      this.emit({ type: 'patch.pad.request', requestId, ...input } as WireEvent);
-    });
-  };
+  request: PadRequest = (input) =>
+    this.pending.send(
+      (requestId) => ({ type: 'patch.pad.request', requestId, ...input }) as WireEvent,
+      {
+        offline: () => new Error('pad: host→server link is offline'),
+        timeout: (ms) => new Error(`pad request timed out after ${ms}ms`),
+      },
+    );
 }
 
 export interface SavedCapture {

@@ -14,7 +14,6 @@
 // `MemoryJobsStore` is retained as a test helper (cross-chat-tools tests
 // and jobs-interface.test.ts use it). It is NOT used in production paths.
 
-import { randomUUID } from 'node:crypto';
 import {
   JobCreateBody as JobCreateBodySchema,
   JobPatchBody as JobPatchBodySchema,
@@ -25,6 +24,7 @@ import {
 } from '@patch/wire/jobs';
 import { PatchJobsResponseEvent, type PatchJobsOp, type WireEvent } from '@patch/wire';
 import type { LinkPort } from './linkPort.js';
+import { PendingRequests } from './pendingRequests.js';
 
 export {
   CronTrigger,
@@ -77,12 +77,6 @@ export class JobsInvalidInputError extends Error {
 // ---------------------------------------------------------------------------
 // RemoteJobsStore — production host implementation.
 
-interface PendingRequest {
-  resolve: (result: unknown) => void;
-  reject: (err: Error) => void;
-  timer: NodeJS.Timeout;
-}
-
 export interface RemoteJobsStoreOptions extends Pick<LinkPort, 'emit' | 'isLinkOnline'> {
   /** Per-request timeout. Tests shorten. Default 10_000ms. */
   requestTimeoutMs?: number;
@@ -91,17 +85,15 @@ export interface RemoteJobsStoreOptions extends Pick<LinkPort, 'emit' | 'isLinkO
 }
 
 export class RemoteJobsStore implements AsyncJobsInterface {
-  private readonly pending = new Map<string, PendingRequest>();
-  private readonly emit: (event: WireEvent) => void;
-  private readonly isLinkOnline: () => boolean;
-  private readonly timeoutMs: number;
-  private readonly idGen: () => string;
+  private readonly pending: PendingRequests;
 
   constructor(opts: RemoteJobsStoreOptions) {
-    this.emit = opts.emit;
-    this.isLinkOnline = opts.isLinkOnline;
-    this.timeoutMs = opts.requestTimeoutMs ?? 10_000;
-    this.idGen = opts.idGen ?? ((): string => randomUUID());
+    this.pending = new PendingRequests({
+      emit: opts.emit,
+      isLinkOnline: opts.isLinkOnline,
+      timeoutMs: opts.requestTimeoutMs ?? 10_000,
+      idGen: opts.idGen,
+    });
   }
 
   /**
@@ -112,13 +104,8 @@ export class RemoteJobsStore implements AsyncJobsInterface {
     if (event.type !== 'patch.jobs.response') return false;
     const parsed = PatchJobsResponseEvent.safeParse(event);
     if (!parsed.success) return false;
-    const pending = this.pending.get(parsed.data.requestId);
-    if (!pending) return false;
-    clearTimeout(pending.timer);
-    this.pending.delete(parsed.data.requestId);
-    if (parsed.data.ok) {
-      pending.resolve(parsed.data.result);
-    } else {
+    return this.pending.settle(parsed.data.requestId, () => {
+      if (parsed.data.ok) return parsed.data.result;
       const err = new Error(parsed.data.error?.message ?? 'jobs response error') as Error & {
         code?: string;
       };
@@ -130,36 +117,28 @@ export class RemoteJobsStore implements AsyncJobsInterface {
           : code === 'invalid_input'
             ? 'JobInvalidInputError'
             : 'JobsResponseError';
-      pending.reject(err);
-    }
-    return true;
+      throw err;
+    });
   }
 
-  private call<T>(op: PatchJobsOp, payload: { jobId?: string; body?: unknown }): Promise<T> {
-    if (!this.isLinkOnline()) {
-      return Promise.reject(new JobsLinkOfflineError());
-    }
-    const requestId = this.idGen();
-    return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(requestId);
-        reject(new Error(`jobs: ${op} timed out after ${this.timeoutMs}ms`));
-      }, this.timeoutMs);
-      timer.unref?.();
-      this.pending.set(requestId, {
-        resolve: (r) => resolve(r as T),
-        reject,
-        timer,
-      });
-      const event: WireEvent = {
+  private call<T>(
+    op: PatchJobsOp,
+    payload: { jobId?: string; body?: unknown; limit?: number },
+  ): Promise<T> {
+    return this.pending.send<T>(
+      (requestId) => ({
         type: 'patch.jobs.request',
         requestId,
         op,
         ...(payload.jobId !== undefined ? { jobId: payload.jobId } : {}),
         ...(payload.body !== undefined ? { body: payload.body } : {}),
-      };
-      this.emit(event);
-    });
+        ...(payload.limit !== undefined ? { limit: payload.limit } : {}),
+      }),
+      {
+        offline: () => new JobsLinkOfflineError(),
+        timeout: (ms) => new Error(`jobs: ${op} timed out after ${ms}ms`),
+      },
+    );
   }
 
   list(): Promise<Job[]> {
@@ -184,34 +163,12 @@ export class RemoteJobsStore implements AsyncJobsInterface {
     return this.call<Job>('disable', { jobId: id });
   }
   runs(id: string, limit?: number): Promise<unknown[]> {
-    return this.callWithLimit<unknown[]>('runs', id, limit);
+    return this.call<unknown[]>('runs', { jobId: id, ...(limit !== undefined ? { limit } : {}) });
   }
   webhooks(id: string, limit?: number): Promise<unknown[]> {
-    return this.callWithLimit<unknown[]>('webhooks', id, limit);
-  }
-
-  private callWithLimit<T>(op: PatchJobsOp, jobId: string, limit?: number): Promise<T> {
-    if (!this.isLinkOnline()) return Promise.reject(new JobsLinkOfflineError());
-    const requestId = this.idGen();
-    return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(requestId);
-        reject(new Error(`jobs: ${op} timed out after ${this.timeoutMs}ms`));
-      }, this.timeoutMs);
-      timer.unref?.();
-      this.pending.set(requestId, {
-        resolve: (r) => resolve(r as T),
-        reject,
-        timer,
-      });
-      const event: WireEvent = {
-        type: 'patch.jobs.request',
-        requestId,
-        op,
-        jobId,
-        ...(limit !== undefined ? { limit } : {}),
-      };
-      this.emit(event);
+    return this.call<unknown[]>('webhooks', {
+      jobId: id,
+      ...(limit !== undefined ? { limit } : {}),
     });
   }
 }

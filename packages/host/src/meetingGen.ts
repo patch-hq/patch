@@ -4,7 +4,8 @@
 // statusGen.ts, except a failure THROWS: the manager puts it on the panel.
 
 import { z } from 'zod';
-import { sdkCredential, type SdkBackend } from './sdkBackend.js';
+import type { SdkBackend } from './sdkBackend.js';
+import { oneShotText } from './oneShotText.js';
 import type { RunOnAccountWithCredit } from './accountFailover.js';
 import {
   DEFAULT_MEETING_MODEL,
@@ -174,33 +175,16 @@ export function makeMeetingAnalyser(opts: {
     const result = await opts.runOnAccountWithCredit(
       `meeting ${input.chatId}`,
       async (accessToken, bedrock) => {
-        const abortController = new AbortController();
-        const timer = setTimeout(
-          () => abortController.abort(),
-          meetingTimeoutMs(input.previous.topics.length),
-        );
-        try {
-          let finalText = '';
-          let deltaText = '';
-          for await (const env of opts.sdkBackend.run({
-            prompt: buildMeetingPrompt(input),
-            inferenceProfile: 'classifier',
-            cwd: opts.cwd,
-            resumeSessionId: undefined,
-            abortController,
-            ...sdkCredential({ accessToken, bedrock }),
-            model: opts.model(),
-            permissionMode: 'bypassPermissions',
-          })) {
-            if (env.type === 'assistant' && env.content) finalText += env.content;
-            else if (env.type === 'assistant_delta' && env.content) deltaText += env.content;
-            else if (env.type === 'error')
-              throw new Error(env.errorMessage ?? 'meeting: SDK error envelope');
-          }
-          return finalText !== '' ? finalText : deltaText;
-        } finally {
-          clearTimeout(timer);
-        }
+        return oneShotText({
+          sdkBackend: opts.sdkBackend,
+          prompt: buildMeetingPrompt(input),
+          cwd: opts.cwd,
+          model: opts.model(),
+          accessToken,
+          bedrock,
+          timeoutMs: meetingTimeoutMs(input.previous.topics.length),
+          errorFallback: 'meeting: SDK error envelope',
+        });
       },
     );
     if (result === null || result === undefined)
@@ -252,30 +236,16 @@ export function makeMeetingCorrector(opts: {
     const result = await opts.runOnAccountWithCredit(
       `meeting correct ${input.chatId}`,
       async (accessToken, bedrock) => {
-        const abortController = new AbortController();
-        const timer = setTimeout(() => abortController.abort(), MEETING_TIMEOUT_MS);
-        try {
-          let finalText = '';
-          let deltaText = '';
-          for await (const env of opts.sdkBackend.run({
-            prompt: buildCorrectionPrompt(input),
-            inferenceProfile: 'classifier',
-            cwd: opts.cwd,
-            resumeSessionId: undefined,
-            abortController,
-            ...sdkCredential({ accessToken, bedrock }),
-            model: opts.model(),
-            permissionMode: 'bypassPermissions',
-          })) {
-            if (env.type === 'assistant' && env.content) finalText += env.content;
-            else if (env.type === 'assistant_delta' && env.content) deltaText += env.content;
-            else if (env.type === 'error')
-              throw new Error(env.errorMessage ?? 'meeting: SDK error envelope');
-          }
-          return finalText !== '' ? finalText : deltaText;
-        } finally {
-          clearTimeout(timer);
-        }
+        return oneShotText({
+          sdkBackend: opts.sdkBackend,
+          prompt: buildCorrectionPrompt(input),
+          cwd: opts.cwd,
+          model: opts.model(),
+          accessToken,
+          bedrock,
+          timeoutMs: MEETING_TIMEOUT_MS,
+          errorFallback: 'meeting: SDK error envelope',
+        });
       },
     );
     if (result === null || result === undefined)
@@ -324,29 +294,17 @@ export function makeMeetingResearcher(opts: {
     const result = await opts.runOnAccountWithCredit(
       `meeting research ${input.chatId}`,
       async (accessToken, bedrock) => {
-        const abortController = new AbortController();
-        const timer = setTimeout(() => abortController.abort(), RESEARCH_TIMEOUT_MS);
-        try {
-          // Searching takes several turns: only the last message is the answer.
-          let last = '';
-          for await (const env of opts.sdkBackend.run({
-            prompt: buildResearchPrompt(input),
-            inferenceProfile: 'research',
-            cwd: opts.cwd,
-            resumeSessionId: undefined,
-            abortController,
-            ...sdkCredential({ accessToken, bedrock }),
-            model: opts.model(),
-            permissionMode: 'bypassPermissions',
-          })) {
-            if (env.type === 'assistant' && env.content) last = env.content;
-            else if (env.type === 'error')
-              throw new Error(env.errorMessage ?? 'meeting: SDK error envelope');
-          }
-          return last;
-        } finally {
-          clearTimeout(timer);
-        }
+        return oneShotText({
+          sdkBackend: opts.sdkBackend,
+          prompt: buildResearchPrompt(input),
+          cwd: opts.cwd,
+          model: opts.model(),
+          accessToken,
+          bedrock,
+          timeoutMs: RESEARCH_TIMEOUT_MS,
+          errorFallback: 'meeting: SDK error envelope',
+          profile: 'research',
+        });
       },
     );
     if (result === null || result === undefined)
@@ -395,30 +353,16 @@ export function makeMeetingWriteup(opts: {
     const result = await opts.runOnAccountWithCredit(
       `meeting write-up ${input.chatId}`,
       async (accessToken, bedrock) => {
-        const abortController = new AbortController();
-        const timer = setTimeout(() => abortController.abort(), WRITEUP_TIMEOUT_MS);
-        try {
-          let finalText = '';
-          let deltaText = '';
-          for await (const env of opts.sdkBackend.run({
-            prompt: buildWriteupPrompt(input),
-            inferenceProfile: 'classifier',
-            cwd: opts.cwd,
-            resumeSessionId: undefined,
-            abortController,
-            ...sdkCredential({ accessToken, bedrock }),
-            model: opts.model(),
-            permissionMode: 'bypassPermissions',
-          })) {
-            if (env.type === 'assistant' && env.content) finalText += env.content;
-            else if (env.type === 'assistant_delta' && env.content) deltaText += env.content;
-            else if (env.type === 'error')
-              throw new Error(env.errorMessage ?? 'meeting: SDK error envelope');
-          }
-          return finalText !== '' ? finalText : deltaText;
-        } finally {
-          clearTimeout(timer);
-        }
+        return oneShotText({
+          sdkBackend: opts.sdkBackend,
+          prompt: buildWriteupPrompt(input),
+          cwd: opts.cwd,
+          model: opts.model(),
+          accessToken,
+          bedrock,
+          timeoutMs: WRITEUP_TIMEOUT_MS,
+          errorFallback: 'meeting: SDK error envelope',
+        });
       },
     );
     if (result === null || result === undefined)
