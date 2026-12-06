@@ -24,17 +24,8 @@ import { detachDurableTurns } from './durableTurn.js';
 import { SHUTDOWN_DEADLINE_MS, shutdownThenExit } from './shutdownDeadline.js';
 import { createLifecycle } from './hostLifecycle.js';
 import type { StepReport } from './shutdownSteps.js';
-import { linkLegacySocket, isNamedPipe } from './legacySocket.js';
-import {
-  mkdirSync,
-  existsSync,
-  unlinkSync,
-  statSync,
-  chmodSync,
-  realpathSync,
-  readlinkSync,
-} from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, existsSync, statSync, realpathSync, readlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { startBootInfra, pairHost } from './bootInfra.js';
 import { runProcess, uvCandidates } from './sidecar.js';
@@ -107,7 +98,7 @@ import { localKeyPath } from './localKey.js';
 import { createSleepDetector } from './linkDropCause.js';
 import { createServerLink } from './serverLink.js';
 import { RecordImport } from './recordImport.js';
-import { LOCAL_FOLDER_POLICY, collectModels, createHostOps } from './link/hostOps.js';
+import { createHostOps } from './link/hostOps.js';
 import { chatErrorFrame } from './link/chatCommands.js';
 import { chatSettingsFrames } from './link/chatSettingsFrames.js';
 import { daemonFrames } from './link/daemonFrames.js';
@@ -140,6 +131,7 @@ import { createHarness } from './harness.js';
 import { createSpecialThreadsHost } from './specialThreadsHost.js';
 import { createAcpLogins } from './acpLogins.js';
 import { createHostAdmin } from './link/hostAdmin.js';
+import { listenOnSocket, localHostControls } from './controlHost.js';
 import { createHostDescription } from './hostDescription.js';
 import { createHostSettings } from './hostSettings.js';
 import { createSharedSettingsApplier } from './sharedSettingsTable.js';
@@ -2536,52 +2528,21 @@ async function startHost(
     daemon,
     localKey,
     jobs,
-    // spec/02 § Control IPC — every host-scoped control this host owns, over
-    // the local socket, driving the SAME operations as the `host.*` wire frames
-    // so `patch` on the host itself needs no round trip through the server.
-    host: {
-      describe: () => describeHost(),
-      folders: {
-        snapshot: () => folderRegistry.split(),
-        add: (path) => hostOps.folders.add(path, emit, LOCAL_FOLDER_POLICY),
-        remove: (path) => hostOps.folders.remove(path, emit, LOCAL_FOLDER_POLICY),
-      },
-      claudeSettings: {
-        snapshot: claudeSettingsSnapshot,
-        set: (text) => hostOps.claude.setSettings(text, emit),
-        deleteMemory: (project, file) => hostOps.claude.deleteMemory(project, file, emit),
-      },
-      backends: {
-        list: () => describeHost().backends,
-        accounts: () => claudeAccounts.buildReport().accounts,
-      },
-      models: () =>
-        collectModels({
-          catalog: modelCatalog,
-          codex: codexAccounts,
-          endpoints: modelEndpoints,
-          acp: acpRegistry,
-        }),
-      components: {
-        install: (componentId) => {
-          components.install(componentId);
-          emit(describeHost());
-        },
-        remove: (componentId) => {
-          components.remove(componentId);
-          emit(describeHost());
-        },
-      },
-      update: async () => {
-        const result = await selfUpdate.update();
-        // A refused apply (nothing newer, bad digest, bad signature) is
-        // reported as refused with the reason — never as a quiet success.
-        if (!result.applied && !result.deferred) {
-          logger.warn({ reason: result.message }, 'host.update refused');
-        }
-        return result;
-      },
-    },
+    host: localHostControls({
+      describe: describeHost,
+      emit,
+      folderRegistry,
+      hostOps,
+      claudeSettingsSnapshot,
+      claudeAccounts,
+      modelCatalog,
+      codexAccounts,
+      modelEndpoints,
+      acpRegistry,
+      components,
+      selfUpdate,
+      logger,
+    }),
     // spec/03 § Cross-chat tools — the host roster the server pushes, so an
     // agent's `patch_spawn` naming a host that is down fails inside the turn
     // instead of buffering.
@@ -2632,26 +2593,7 @@ async function startHost(
     },
   });
   lifecycle.own('control socket', 'transport', () => app.close());
-  const socketDir = dirname(config.socketPath);
-  if (!isNamedPipe(config.socketPath) && !existsSync(socketDir)) {
-    mkdirSync(socketDir, { recursive: true });
-  }
-  // A Windows named pipe is not a file: nothing to unlink or chmod.
-  const socketIsFile = !isNamedPipe(config.socketPath);
-  if (socketIsFile && existsSync(config.socketPath)) {
-    const stat = statSync(config.socketPath);
-    if (!stat.isSocket()) {
-      throw new Error(
-        `Refusing to remove non-socket file at ${config.socketPath}; resolve manually.`,
-      );
-    }
-    unlinkSync(config.socketPath);
-  }
-  await app.listen({ path: config.socketPath });
-  // Lock down the UDS — Fastify's listen({path}) doesn't expose mode.
-  if (socketIsFile) chmodSync(config.socketPath, 0o600);
-  logger.info({ socket: config.socketPath }, 'patch-daemon control listening on UDS');
-  linkLegacySocket(config.socketPath);
+  await listenOnSocket(app, config.socketPath, logger);
 
   // 8. Voice infrastructure: the speech stack, then the audio WSS at
   //    :3003/audio/<sessionId>. (The server-link dial happens earlier — right
