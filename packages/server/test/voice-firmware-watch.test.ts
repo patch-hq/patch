@@ -5,7 +5,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkFirmwareOnce, latestFirmwareTag } from '../src/voice-firmware-watch.js';
+import {
+  checkFirmwareOnce,
+  latestFirmwareTag,
+  startFirmwareWatch,
+} from '../src/voice-firmware-watch.js';
 
 const release = (tag: string, over: Record<string, unknown> = {}): typeof fetch =>
   (async () =>
@@ -73,5 +77,37 @@ describe('voice firmware watch', () => {
   it('a GitHub error is thrown, not swallowed', async () => {
     const f = (async () => new Response('', { status: 500 })) as typeof fetch;
     await expect(latestFirmwareTag(f)).rejects.toThrow('500');
+  });
+
+  it('waits out a rate limit until the reset instead of failing every tick', async () => {
+    vi.useFakeTimers();
+    try {
+      let t = 1_800_000_000_000 - 60_000;
+      let calls = 0;
+      const f = (async () => {
+        calls++;
+        return new Response('', {
+          status: 403,
+          headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1800000000' },
+        });
+      }) as typeof fetch;
+      const logError = vi.fn();
+      const log = vi.fn();
+      const stop = startFirmwareWatch(
+        { stateFile: join(dir, 'seen'), nudge: async () => 0, log, logError, fetchImpl: f },
+        1000,
+        () => t,
+      );
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(calls).toBe(1);
+      expect(logError).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledTimes(1);
+      t += 120_000;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(calls).toBe(2);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

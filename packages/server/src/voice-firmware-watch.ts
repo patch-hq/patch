@@ -12,6 +12,18 @@ import { dirname, join } from 'node:path';
 
 export const FIRMWARE_REPO = 'patch-hq/patch-voice-pe';
 
+/** GitHub's unauthenticated limit is used up; nothing will be answered until `resetAt`. */
+export class RateLimitedError extends Error {
+  constructor(
+    status: number,
+    readonly resetAt: Date | null,
+  ) {
+    super(
+      `GitHub answered ${status} (rate limited${resetAt ? ` until ${resetAt.toISOString()}` : ''})`,
+    );
+  }
+}
+
 export interface FirmwareWatchOptions {
   /** Where the last release seen is remembered. */
   stateFile: string;
@@ -56,8 +68,9 @@ export async function latestFirmwareTag(
   if (!res.ok) {
     const limited = res.headers.get('x-ratelimit-remaining') === '0';
     const reset = res.headers.get('x-ratelimit-reset');
-    const when = reset ? ` until ${new Date(Number(reset) * 1000).toISOString()}` : '';
-    throw new Error(`GitHub answered ${res.status}${limited ? ` (rate limited${when})` : ''}`);
+    if (limited)
+      throw new RateLimitedError(res.status, reset ? new Date(Number(reset) * 1000) : null);
+    throw new Error(`GitHub answered ${res.status}`);
   }
   const r = (await res.json()) as LatestRelease;
   // The device reads manifest.json; a release without it is still being published.
@@ -105,14 +118,27 @@ export async function checkFirmwareOnce(o: FirmwareWatchOptions): Promise<boolea
   return true;
 }
 
-export function startFirmwareWatch(o: FirmwareWatchOptions, everyMs = 10 * 60 * 1000): () => void {
+export function startFirmwareWatch(
+  o: FirmwareWatchOptions,
+  everyMs = 10 * 60 * 1000,
+  now: () => number = Date.now,
+): () => void {
   let running = false;
+  let pausedUntil = 0;
   const tick = async (): Promise<void> => {
-    if (running) return;
+    if (running || now() < pausedUntil) return;
     running = true;
     try {
       await checkFirmwareOnce(o);
     } catch (err) {
+      if (err instanceof RateLimitedError) {
+        // A shared-address quota running out is GitHub's state, not a Patch fault, and
+        // asking again before the reset only repeats it. Say so once, then wait it out;
+        // the device's own six-hourly check is the backstop meanwhile.
+        pausedUntil = err.resetAt ? err.resetAt.getTime() + 1000 : now() + 60 * 60 * 1000;
+        o.log(`voice firmware check paused: ${err.message}`);
+        return;
+      }
       o.logError(
         `voice firmware check FAILED: ${err instanceof Error ? err.message : String(err)}`,
       );
