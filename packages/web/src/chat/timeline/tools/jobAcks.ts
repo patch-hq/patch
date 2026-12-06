@@ -24,7 +24,7 @@ interface JobCallRow {
  * (`patch_job_list`, `patch_job_runs`, `patch_job_webhooks`) are deliberately
  * absent: they change nothing, so they stay on the ordinary collapsed row.
  */
-const JOB_CALL_VERBS: Record<string, string> = {
+export const JOB_CALL_VERBS: Record<string, string> = {
   patch_job_create: 'Job created',
   patch_job_update: 'Job updated',
   patch_job_delete: 'Job deleted',

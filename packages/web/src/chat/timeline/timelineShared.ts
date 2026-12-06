@@ -45,3 +45,14 @@ export function isQuestionTool(tool: string | undefined): boolean {
     tool === ASK_USER_QUESTION || (tool !== undefined && toolLabel(tool) === 'patch_ask_human')
   );
 }
+
+/** A permission request has no call id: it belongs to a call with the same tool and arguments. */
+export function matchesPermission(
+  call: { tool?: string; toolArgs?: unknown },
+  perm: { tool?: string; args?: unknown },
+): boolean {
+  return (
+    call.tool === perm.tool &&
+    JSON.stringify(call.toolArgs ?? {}) === JSON.stringify(perm.args ?? {})
+  );
+}

@@ -35,6 +35,7 @@ import {
   pauseVoiceCall,
   resumeVoiceCall,
 } from '../lib/voiceController.js';
+import { formatStopwatch } from '../lib/elapsed.js';
 import { directCallLine } from '../lib/direct/directCall.js';
 import { CallVideoButtons, CallVideoPreview } from './CallVideoControls.js';
 
@@ -103,7 +104,7 @@ export function VoiceBar(): JSX.Element | null {
           {direct ? 'On call · direct' : MODE_HEAD[call.mode]}
         </span>
         <span className="vb-timer" data-testid="voice-bar-timer">
-          {formatElapsed(
+          {formatStopwatch(
             callElapsedMs({
               startedAt: call.startedAt,
               now,
@@ -353,10 +354,4 @@ export function describeLine(call: LineInput, _chatName: string, addressWord: st
     return { tag: null, text: `Waiting for you to say “${addressWord}”`, state: 'waiting' };
   }
   return { tag: null, text: 'Listening', state: 'listening' };
-}
-
-function formatElapsed(ms: number): string {
-  const total = Math.floor(ms / 1000);
-  const ss = String(total % 60).padStart(2, '0');
-  return `${Math.floor(total / 60)}:${ss}`;
 }

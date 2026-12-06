@@ -3,7 +3,7 @@ import { Fragment, useState } from 'react';
 import { useUiStore } from '../stores/uiStore.js';
 import { StatusPill, StatusRow } from './StatusRow.js';
 import type { DelegateUpdateInfo } from '../stores/chatStore.js';
-import { formatElapsed } from '../lib/backgroundTasks.js';
+import { formatElapsed } from '../lib/elapsed.js';
 import { LoaderCircle } from 'lucide-react';
 import { DelegateTranscript } from '../chat/timeline/tools/DelegateToolCall.js';
 import { isLiveDelegate, useDelegates } from '../lib/delegates.js';

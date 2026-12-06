@@ -21,6 +21,7 @@ import {
 import { createPortal } from 'react-dom';
 import { Eye, Maximize2, X } from 'lucide-react';
 import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
+import { formatStopwatch } from '../lib/elapsed.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore, type PaneNode } from '../stores/layoutStore.js';
 import {
@@ -28,7 +29,6 @@ import {
   clampPreview,
   clampPreviewWidth,
   driveState,
-  formatElapsed,
   loadPreviewPosition,
   loadPreviewWidth,
   PREVIEW_DEFAULT_WIDTH,
@@ -94,7 +94,7 @@ export function BrowserHandoffPanel({ chatId }: { chatId: string }): JSX.Element
   const state = driveState(handoff, status, tabId);
   const site = siteOf(status?.tabs.find((t) => t.tabId === tabId)?.url ?? frame?.url ?? '');
   const summary = browsingSummary(timeline ?? [], summaries) ?? status?.action ?? null;
-  const elapsed = status?.since !== undefined ? formatElapsed(now - status.since) : null;
+  const elapsed = status?.since !== undefined ? formatStopwatch(now - status.since) : null;
 
   // Portalled to the body: a transformed ancestor in the chat pane would otherwise
   // become the containing block of these fixed-position layers.
