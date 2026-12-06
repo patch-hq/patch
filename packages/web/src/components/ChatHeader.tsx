@@ -53,11 +53,14 @@ import {
   Minimize2,
   Settings,
   CircleAlert,
+  Plus,
 } from 'lucide-react';
 import { StatusBadge } from './StatusBadge.js';
 import { JobTickChip } from './JobTickBar.js';
 import { useChatBadge } from './ChatStatusBadge.js';
-import { groupColourClass } from './PaneArea.js';
+import { groupColourClass, useNewTabItems } from './PaneArea.js';
+import { ContextMenu, useContextMenu, type ContextMenuAnchor } from './ContextMenu.js';
+import { usePadsStore } from '../stores/padsStore.js';
 import { findTabByKey, tabKey, type TabDescriptor } from '../stores/layoutStore.js';
 import { useSideThreadsStore } from '../stores/sideThreadsStore.js';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -170,6 +173,33 @@ function GroupTools({ chatId, groupId }: { chatId: string; groupId: string }): J
   );
 }
 
+/** The group's new-tab menu (Browser, artifacts, Pads, other chats, pages). It
+ *  lives in the header because a pane holding only its chat draws no tab row,
+ *  and so no "+". */
+function GroupNewTabMenu({
+  groupId,
+  anchor,
+  onClose,
+}: {
+  groupId: string;
+  anchor: ContextMenuAnchor | null;
+  onClose: () => void;
+}): JSX.Element | null {
+  const group = useLayoutStore((s) => s.groups.find((g) => g.id === groupId));
+  const items = useNewTabItems(group ?? null, anchor !== null);
+  if (!group) return null;
+  return (
+    <ContextMenu
+      anchor={anchor}
+      items={items}
+      onClose={onClose}
+      label="New tab"
+      testId={`tab-new-menu-${groupId}`}
+      searchPlaceholder="Open…"
+    />
+  );
+}
+
 export function ChatHeader({
   row,
   group,
@@ -190,6 +220,11 @@ export function ChatHeader({
   const setTaskAddChatId = useUiStore((s) => s.setTaskAddChatId);
   const navigate = useNavigate();
   const location = useLocation();
+  const newTabMenu = useContextMenu();
+  const openNewTab = (e: React.MouseEvent): void => {
+    void usePadsStore.getState().refresh();
+    newTabMenu.openAt(e);
+  };
   // spec/14 § Side threads panel — "A Threads icon in the chat header opens
   // the panel with all this chat's side threads." Shown only once the chat
   // actually has one (an empty panel with nothing to pick from is a dead end).
@@ -640,6 +675,21 @@ export function ChatHeader({
               </button>
               {menuOpen ? (
                 <div className="head-menu" data-testid="head-menu" role="menu" ref={menuRef}>
+                  {group ? (
+                    <button
+                      type="button"
+                      className="head-menu-item"
+                      data-testid="action-new-tab"
+                      role="menuitem"
+                      onClick={(e) => {
+                        setMenuOpen(false);
+                        openNewTab(e);
+                      }}
+                    >
+                      <Plus size={14} aria-hidden />
+                      New tab…
+                    </button>
+                  ) : null}
                   {/* Tools — opens the per-chat Tools sidebar on the right (§
                   Tools panel): what the agent can call, what each does, its
                   definition, and per-chat on/off switches. Every chat gets
@@ -870,6 +920,21 @@ export function ChatHeader({
                     </button>
                   </>
                 ) : null}
+                {group ? (
+                  <button
+                    type="button"
+                    className="head-menu-item"
+                    data-testid="hamburger-new-tab"
+                    role="menuitem"
+                    onClick={(e) => {
+                      setHamburgerOpen(false);
+                      openNewTab(e);
+                    }}
+                  >
+                    <Plus size={14} aria-hidden />
+                    New tab…
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="head-menu-item head-menu-phone-only"
@@ -1072,6 +1137,13 @@ export function ChatHeader({
           >
             <X size={14} aria-hidden />
           </button>
+        ) : null}
+        {group ? (
+          <GroupNewTabMenu
+            groupId={group.groupId}
+            anchor={newTabMenu.anchor}
+            onClose={newTabMenu.close}
+          />
         ) : null}
         {moveOpen ? <MoveChatModal row={row} onClose={() => setMoveOpen(false)} /> : null}
         {goalOpen ? (

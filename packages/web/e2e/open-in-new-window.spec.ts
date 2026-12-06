@@ -42,13 +42,13 @@ test.describe('chat header — Open chat in new window', () => {
     await popup.close();
   });
 
-  // spec/14 § Chat panel header — it sits beside the title, not in the
-  // action rail, so it stays directly clickable at narrow widths too.
-  test('stays directly clickable at narrow widths', async ({ page }) => {
+  // On a phone the title takes the row: the button moves into the header menu.
+  test('is in the header menu at phone widths', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     await page.goto(CHAT);
-    const btn = page.getByTestId('action-open-window');
-    await expect(btn).toBeVisible();
+    await expect(page.getByTestId('action-open-window')).toBeHidden();
+    await page.getByTestId('action-hamburger').click();
+    const btn = page.getByTestId('hamburger-open-window');
     const [popup] = await Promise.all([page.waitForEvent('popup'), btn.click()]);
     expect(new URL(popup.url()).pathname).toBe('/app/chats/chat_bus');
     await popup.close();
