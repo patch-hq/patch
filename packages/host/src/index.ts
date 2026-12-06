@@ -34,8 +34,6 @@ import { providerForSessionId } from '@patch/wire';
 import { randomUUID } from 'node:crypto';
 import { loadConfig, patchHomeFrom } from './config.js';
 import { buildControl } from './control.js';
-import { createRemoteSpawnCoordinator, type RemoteSpawnRequest } from './remote-spawn.js';
-import { createRemoteRelayCoordinator, RemoteRelayError } from './remote-relay.js';
 import { createServerAsk } from './serverAsk.js';
 import { ArtifactAutoRepublisher, ArtifactPublisher } from './artifacts.js';
 import { PadClient } from './pads.js';
@@ -114,11 +112,11 @@ import { createAcpLogins } from './acpLogins.js';
 import { createHostAdmin } from './link/hostAdmin.js';
 import { listenOnSocket, localHostControls } from './controlHost.js';
 import { createSnapshotHost } from './snapshotHost.js';
+import { createRemoteHost } from './link/remoteHost.js';
 import { createVoiceHost } from './speech/voiceHost.js';
 import { createHostDescription } from './hostDescription.js';
 import { createHostSettings } from './hostSettings.js';
 import { AudioRelayBridge } from './audio-relay-bridge.js';
-import { webBotAuthFromServer } from './webBotAuth.js';
 import { appBrowserLink } from './appBrowser.js';
 import { mcpAppServers } from './mcpServers.js';
 import { TerminalSessions } from './terminal.js';
@@ -545,101 +543,16 @@ async function startHost(
     isOnline: () => greeting.online,
     refusal: (message) => new ChatLookupError(message),
   });
-  /**
-   * Cross-host `patch_spawn`: emits the request and waits for the NAMED
-   * host's own `patch.spawn.response` (see remote-spawn.ts for why a
-   * fire-and-forget spawn was a silent-failure hole).
-   */
-  const remoteSpawns = createRemoteSpawnCoordinator({
+  const remote = createRemoteHost({
+    hostId: selfHostId,
+    serverUrl: config.serverUrl,
+    logger,
     emit: (event) => emit(event),
-    onUnknownResponse: (requestId) =>
-      logger.warn({ requestId }, 'patch.spawn.response for an unknown request; dropping'),
+    isOnline: () => greeting.online,
   });
-  const spawnOnRemoteHost = (req: RemoteSpawnRequest): Promise<{ chatId?: string }> =>
-    remoteSpawns.spawn(req);
-
-  /**
-   * `patch_peek` / `patch_history` (spec/03 § Cross-chat tools): the server
-   * answers both from its own record, for a chat on any host. `patch_send_to`
-   * / `patch_stop` to a chat on another host are relayed to its owner. One
-   * coordinator per tool, each minting ids under its own prefix.
-   */
-  const serverPeeks = createRemoteRelayCoordinator<{
-    chat_state: unknown;
-    events: unknown[];
-    truncated: boolean;
-  }>({
-    emit: (event) => emit(event),
-    idPrefix: 'rpeek',
-    onUnknownResponse: (requestId) =>
-      logger.warn({ requestId }, 'patch.peek.response for an unknown request; dropping'),
-  });
-  const serverHistories = createRemoteRelayCoordinator<{
-    events: WireEvent[];
-    nextFromSeq?: number;
-  }>({
-    emit: (event) => emit(event),
-    idPrefix: 'rhist',
-    onUnknownResponse: (requestId) =>
-      logger.warn({ requestId }, 'patch.history.response for an unknown request; dropping'),
-  });
-  const remoteSendTos = createRemoteRelayCoordinator<{ hostName: string } | undefined>({
-    emit: (event) => emit(event),
-    idPrefix: 'rsend',
-    onUnknownResponse: (requestId) =>
-      logger.warn({ requestId }, 'patch.send_to.response for an unknown request; dropping'),
-  });
-  // The reply to a delivered message, read by the server from its record of
-  // the chat. It comes when the chat has answered, however long that takes;
-  // a dropped link fails every wait (the server forgets them then too).
-  const serverReplies = createRemoteRelayCoordinator<{ text: string }>({
-    emit: (event) => emit(event),
-    idPrefix: 'rreply',
-    timeoutMs: null,
-    onUnknownResponse: (requestId) =>
-      logger.warn({ requestId }, 'patch.reply.response for an unknown request; dropping'),
-  });
-  const replyFromServer = (req: {
-    sourceChatId: string;
-    targetChatId: string;
-    localId: string;
-  }): Promise<string> => {
-    assertServerReads('the reply');
-    return serverReplies
-      .call(
-        (requestId) => ({ type: 'patch.reply.request', requestId, ...req }),
-        () => 'the reply never came',
-      )
-      .then((result) => result.text);
-  };
-  const remoteStops = createRemoteRelayCoordinator<undefined>({
-    emit: (event) => emit(event),
-    idPrefix: 'rstop',
-    onUnknownResponse: (requestId) =>
-      logger.warn({ requestId }, 'patch.stop.response for an unknown request; dropping'),
-  });
-  const webBotAuthSignatures = createRemoteRelayCoordinator<{
-    headers: Record<string, string>;
-  }>({
-    emit: (event) => emit(event),
-    idPrefix: 'wba',
-    onUnknownResponse: (requestId) =>
-      logger.warn({ requestId }, 'web_bot_auth.sign_response for an unknown request; dropping'),
-  });
-  const webBotAuth = webBotAuthFromServer(config.serverUrl, (url, directoryUrl) =>
-    webBotAuthSignatures
-      .call(
-        (requestId) => ({
-          type: 'web_bot_auth.sign_request',
-          hostId: selfHostId,
-          requestId,
-          authority: new URL(url).host,
-          directoryUrl,
-        }),
-        () => `the Patch server did not sign ${new URL(url).host} in time`,
-      )
-      .then((result) => result.headers),
-  );
+  const { webBotAuth, spawnOnRemoteHost, peekFromServer, historyFromServer, replyFromServer } =
+    remote;
+  const { sendToRemoteChat, stopRemoteChat } = remote;
 
   // spec/07 § Voice is a per-host capability, spec/03 § Audio relay over the
   // host link: this host's half of the cross-host audio relay, bridging a
@@ -652,89 +565,6 @@ async function startHost(
     sender: (event) => emit(event),
   });
   lifecycle.own('audio relay bridge', 'work', () => audioRelayBridge.dispose());
-  /**
-   * Refuse a read the server cannot answer right now, at once and in words,
-   * rather than buffering the request until the call times out.
-   */
-  const assertServerReads = (tool: string): void => {
-    if (!greeting.online) {
-      throw new RemoteRelayError(
-        'host_not_registered',
-        `${tool}: the link to the Patch server is down; chats are read from the server`,
-      );
-    }
-  };
-  const peekFromServer = async (req: {
-    sourceChatId: string;
-    targetChatId: string;
-    limit?: number;
-  }): Promise<{ chat_state: unknown; events: unknown[]; truncated: boolean }> => {
-    assertServerReads('patch_peek');
-    return await serverPeeks.call(
-      (requestId) => ({
-        type: 'patch.peek.request',
-        sourceChatId: req.sourceChatId,
-        targetChatId: req.targetChatId,
-        requestId,
-        ...(req.limit !== undefined ? { limit: req.limit } : {}),
-      }),
-      () => `patch_peek: the Patch server did not answer in time`,
-    );
-  };
-  const historyFromServer = async (req: {
-    sourceChatId: string;
-    targetChatId: string;
-    fromSeq?: number;
-    limit?: number;
-  }): Promise<{ events: WireEvent[]; nextFromSeq?: number }> => {
-    assertServerReads('patch_history');
-    return await serverHistories.call(
-      (requestId) => ({
-        type: 'patch.history.request',
-        sourceChatId: req.sourceChatId,
-        targetChatId: req.targetChatId,
-        requestId,
-        ...(req.fromSeq !== undefined ? { fromSeq: req.fromSeq } : {}),
-        ...(req.limit !== undefined ? { limit: req.limit } : {}),
-      }),
-      () => `patch_history: the Patch server did not answer in time`,
-    );
-  };
-  const sendToRemoteChat = (req: {
-    sourceChatId: string;
-    targetChatId: string;
-    message: string;
-    localId: string;
-    voicePrefix?: string;
-    revealTarget: boolean;
-  }): Promise<{ hostName: string } | undefined> =>
-    remoteSendTos.call(
-      (requestId) => ({
-        type: 'patch.send_to',
-        sourceChatId: req.sourceChatId,
-        targetChatId: req.targetChatId,
-        message: req.message,
-        localId: req.localId,
-        requestId,
-        revealTarget: req.revealTarget,
-        ...(req.voicePrefix !== undefined ? { voicePrefix: req.voicePrefix } : {}),
-      }),
-      () => `patch_send_to: chat ${req.targetChatId}'s host did not answer in time`,
-    );
-
-  const stopRemoteChat = (req: { sourceChatId: string; targetChatId: string }): Promise<void> =>
-    remoteStops
-      .call(
-        (requestId) => ({
-          type: 'patch.stop',
-          sourceChatId: req.sourceChatId,
-          targetChatId: req.targetChatId,
-          requestId,
-        }),
-        () => `patch_stop: chat ${req.targetChatId}'s host did not answer in time`,
-      )
-      .then(() => undefined);
-
   // Forward-declared so the onFrame closure (constructed below, before the
   // audio server boots) can route `chat.focus_change` into the surface's open
   // voice session for focus-follow (spec/07 ## Focus-follow). Assigned once the
@@ -1512,10 +1342,7 @@ async function startHost(
     recordImports: [recordImport, delegateRecordImport],
     failPending: () => {
       serverEventsClient.endAll('host→server link dropped');
-      serverReplies.failAll(
-        'host_not_registered',
-        'the link to the Patch server dropped before the reply came',
-      );
+      remote.failReplies('the link to the Patch server dropped before the reply came');
       artifactPublisher.failAll(
         'artifact publish: host→server link dropped before the server answered',
       );
@@ -1782,7 +1609,6 @@ async function startHost(
         }
         sender(describeHost());
       },
-      'patch.spawn.response': (event) => remoteSpawns.resolve(event),
       ...rows(
         [
           'patch.list_chats.response',
@@ -1821,22 +1647,7 @@ async function startHost(
           samples: usageHistory.read(event.since, event.until),
           chats: chatTokens.read(event.since, event.until),
         }),
-      'patch.peek.response': (event) => {
-        // A reply with no requestId is a stray frame.
-        if (event.requestId !== undefined)
-          serverPeeks.resolve({ ...event, requestId: event.requestId });
-      },
-      'patch.history.response': (event) => {
-        if (event.requestId !== undefined)
-          serverHistories.resolve({ ...event, requestId: event.requestId });
-      },
-      'patch.send_to.response': (event) => remoteSendTos.resolve({ ...event, result: event.held }),
-      'patch.reply.response': (event) => serverReplies.resolve(event),
-      'patch.stop.response': (event) => remoteStops.resolve(event),
-      'web_bot_auth.sign_response': (event) => {
-        if (event.hostId !== selfHostId) return;
-        webBotAuthSignatures.resolve(event);
-      },
+      ...remote.frames,
       ...rows(['host.online', 'host.offline'], (event) => {
         // A cross-chat call to a down host must fail inside the turn, so down hosts are tracked.
         if (event.type === 'host.online') greeting.onlineHosts.add(event.hostId);
