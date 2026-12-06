@@ -1,6 +1,4 @@
-// The Claude provider adapter (spec/02 § Provider adapters): run a turn, resolve
-// its credential from the Claude accounts, report them, and expose Claude Code's
-// own settings file.
+// The Claude provider adapter: run a turn, resolve its credential, report accounts, expose Claude Code's settings file.
 
 import { join } from 'node:path';
 import { isEndpointModel } from '@patch/wire';
@@ -20,8 +18,6 @@ export function claudeProvider(o: {
 }): ProviderAdapter {
   const { claude, claudeHome } = o;
   return {
-    // A model on an Anthropic-compatible endpoint runs on Claude Code pointed at
-    // that endpoint, with no Claude account.
     run: (opts) => {
       if (!isEndpointModel(opts.model)) return o.sdkBackend.run(opts);
       const launch = o.modelEndpoints.claudeLaunch(opts.model);

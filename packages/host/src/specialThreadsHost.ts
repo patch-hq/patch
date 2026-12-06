@@ -1,5 +1,4 @@
-// The Manager's chat on this host: created only where the account runs it, and
-// announced to the server so its registry matches.
+// The Manager's chat: created only where the account runs it, and announced to the server.
 
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';

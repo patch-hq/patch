@@ -301,7 +301,7 @@ export async function handleFoldersBrowseRequest(
 }
 
 /** Retires this host's old copy of a chat moved before linked chats; every outcome is answered. */
-/** spec/11 § Replacing a host: the asked folders that are not a directory here. */
+/** The asked folders that are not a directory here. */
 export function answerFoldersCheck(
   event: import('@patch/wire').PatchFoldersCheckRequestEvent,
   hostId: string,

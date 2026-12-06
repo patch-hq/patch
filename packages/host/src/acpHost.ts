@@ -1,7 +1,4 @@
-// The ACP agents this host offers: the accounts they run on, the registry of installed agents,
-// the backend that runs a turn on one, and their sign-ins. Which agents exist is the shared
-// `acpAgents` setting over the built-in list; an agent's credential is its first ACP account,
-// else a shared provider key, else the agent's own sign-in on this host.
+// The ACP agents this host offers: accounts, registry, turn backend and sign-ins. An agent's credential is its first ACP account, else a shared provider key, else its own sign-in.
 
 import { join } from 'node:path';
 import type { WireEvent } from '@patch/wire';

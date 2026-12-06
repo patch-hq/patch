@@ -1,5 +1,4 @@
-// Why a turn has nowhere to run (spec/10 § Limits): never the store's default
-// account, which nobody chose.
+// Why a turn has nowhere to run: never the store's default account, which nobody chose.
 
 import { bedrockCapResetsAt, type SettingsSnapshotEvent } from '@patch/wire';
 import type { readPatchStore } from '@patch/auth';
@@ -31,9 +30,7 @@ export function refuseTurn(c: {
   }
   const locked = store.accounts.find((a) => a.id === route.preferred);
   const ordered = c.rotation.order(accounts, route);
-  // Every account this turn may use is recorded spent, at a usage reading's
-  // limit, or at a Bedrock cap: it pauses until the earliest reset, or stops
-  // and asks when none states one (spec/10 § Limits).
+  // Every usable account is spent: pause until the earliest reset, or stop and ask when none states one.
   const now = Date.now();
   const spent = c.rotation
     .spentInRoute(accounts, route)

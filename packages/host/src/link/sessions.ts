@@ -1,6 +1,4 @@
-// What a surface starts on this host and watches stream back: terminal sessions, host searches
-// and script job runs. Each is bound to the surface that last drove it; a restarted host adopts
-// what the previous one left running.
+// Terminal sessions, host searches and job runs, each bound to the surface that last drove it; a restarted host adopts survivors.
 
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -24,8 +22,6 @@ export interface SessionsDeps {
 
 export function createSessions(d: SessionsDeps) {
   const { logger } = d;
-  // Output reaches the surface that asked: its sender is bound by its first frame. Before any
-  // frame (a session reattached at start) the link's own sender stands in and buffers.
   let terminalSend: ((event: WireEvent) => void) | undefined;
   let searchSend: ((event: WireEvent) => void) | undefined;
 

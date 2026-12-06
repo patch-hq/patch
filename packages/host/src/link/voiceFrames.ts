@@ -14,8 +14,7 @@ import type { VoiceHost } from '../speech/voiceHost.js';
 import type { FrameTables } from './router.js';
 import type { ChatVoice } from '../audio/chatVoice.js';
 
-// The voice frames: a device's cloud speech and direct calls, dictation clips, turn checks,
-// voiceprints, text to speech, ending a call, and a provider catalog refresh.
+// The voice frames: cloud speech, direct calls, dictation, turn checks, voiceprints, TTS, ending a call, catalog refresh.
 
 export interface VoiceFramesDeps {
   hostId: string;

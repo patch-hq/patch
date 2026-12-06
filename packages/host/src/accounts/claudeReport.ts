@@ -1,6 +1,4 @@
-// The `host.account` report for the Claude backend (spec/10 § Backend
-// credentials): every stored account, and the top-level fields mirroring the
-// active one for a surface that predates multiple accounts.
+// The `host.account` report for Claude: every stored account, plus top-level fields mirroring the active one.
 
 import type { ClaudeStoredAccount } from '@patch/auth';
 import { CLAUDE_BACKEND_ID, type HostAccountEvent, type RateLimitWindow } from '@patch/wire';

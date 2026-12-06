@@ -1,5 +1,4 @@
-// The account questions the chat engine asks, answered by the provider adapter
-// for the chat's model (spec/02 § Provider adapters).
+// The account questions the chat engine asks, answered by the adapter for the chat's model.
 
 import {
   adapterForModel,

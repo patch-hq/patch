@@ -1,9 +1,4 @@
-// The host's shared settings, in one place. Seeded from host.json; the account's
-// settings snapshot replaces them (sharedSettingsTable.ts), and the few settings
-// a host owns itself (its name, whether it runs the Manager, its MCP servers and
-// tool groups) change through
-// `set` too. Nothing else assigns to these fields, so a value that survives a
-// restart is persisted by the same call that changes it.
+// The host's shared settings in one place: seeded from host.json, replaced by the account's snapshot, and `set` for the few the host owns (persisted by the same call).
 
 import {
   DEFAULT_SHARED_SETTINGS,

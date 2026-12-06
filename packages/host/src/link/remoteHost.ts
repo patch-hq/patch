@@ -1,6 +1,4 @@
-// Everything this host asks of the server or of another host: reading a chat it does not
-// own, sending to or stopping one, spawning on another host, and signing for web bot auth.
-// Each request waits for its response frame, which `frames` routes back.
+// What this host asks of the server or another host: read, send to or stop a chat it does not own, spawn remotely, web bot auth.
 
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';

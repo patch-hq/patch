@@ -1,6 +1,4 @@
-// The gates every one-shot AI call goes through (spec/10 § Choosing an account),
-// over the Claude accounts. Only an account-exhausted failure moves a one-shot
-// to the next key (`claudeOneShot.ts`).
+// The gates every one-shot AI call goes through; only an account-exhausted failure moves it to the next key.
 
 import type { Logger } from 'pino';
 import { BACKGROUND_ACCOUNT_AUTO, type SharedSettings } from '@patch/wire';
@@ -13,13 +11,7 @@ export interface ClaudeOneShots {
   runOnAccountWithCredit: RunOnAccountWithCredit;
   /** Titles and status summaries: on the shared `backgroundAccount`, or as any one-shot when it is `auto`. */
   runOnBackgroundAccount: RunOnAccountWithCredit;
-  /**
-   * For calls that spend no credit, such as the model catalogue: every
-   * credentialed account is tried in stored order with sidelining ignored, so a
-   * usage limit cannot empty the model picker. A failure moves to the next
-   * account; if none answers the last error is thrown. Null when no account
-   * holds a usable credential.
-   */
+  /** For calls that spend no credit: every credentialed account is tried in order, sidelining ignored; null when none holds a credential. */
   runOnAnyAccount: RunOnAccountWithCredit;
 }
 

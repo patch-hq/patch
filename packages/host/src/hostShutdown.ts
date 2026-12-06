@@ -1,5 +1,4 @@
-// How the host stops: one graceful sequence, reached from a signal or from `POST /stop` on the
-// control socket, with a deadline after which the process exits anyway.
+// One graceful stop, from a signal or `POST /stop`, with a deadline after which the process exits anyway.
 
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
@@ -30,8 +29,6 @@ export function installShutdown(d: HostShutdownDeps) {
   const shutdown = async (): Promise<void> => {
     // Every stop is one the host chose: the server shows its chats as restarting, not offline.
     d.send({ type: 'host.restarting', hostId: d.hostId });
-    // Turns outlive the host: let go of each one's runner first, so nothing below ends a turn
-    // that is meant to carry on under the next host.
     d.stopHealth();
     daemon.beginShutdown();
     const detached = detachDurableTurns();
