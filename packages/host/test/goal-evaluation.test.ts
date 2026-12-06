@@ -19,6 +19,15 @@ import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** Wait for a condition rather than a fixed time: under suite load a fixed sleep ends before the evaluation chain does. */
+const until = async (cond: () => boolean, ms = 15_000): Promise<void> => {
+  const deadline = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > deadline) throw new Error('until: condition not met in time');
+    await tick(10);
+  }
+  await tick(40); // let the settle after the last evaluation land
+};
 
 type GoalVerdict = {
   verdict: 'met' | 'not_met' | 'refused' | 'impossible';
@@ -245,7 +254,7 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
     await tick();
     await daemon.goals.setGoal(chatId, 'Run the migration');
     await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(300);
+    await until(() => evaluateGoal.mock.calls.length >= 3);
 
     expect(evaluateGoal).toHaveBeenCalledTimes(3);
     const state = daemon.chatState.get(chatId);
@@ -444,7 +453,7 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
     await tick();
     await daemon.goals.setGoal(chatId, 'Do the thing');
     await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(300);
+    await until(() => evaluateGoal.mock.calls.length >= 2);
 
     expect(evaluateGoal).toHaveBeenCalledTimes(2);
     expect(daemon.chatState.get(chatId)?.declaredStatus?.text).toContain('declined 2 times');
