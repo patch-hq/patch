@@ -1,16 +1,7 @@
-import { removeRetiredNativeCopies } from './retiredNativeCopies.js';
-import { removeRetiredTelegramFolder } from './retiredTelegramThread.js';
-import { removeRetiredSpeakersFolder } from './retiredSpeakersThread.js';
-import { AccountsClient, ServerApiClient } from './accountsClient.js';
-import { ServerEventsClient } from './serverEventsClient.js';
-import { adapterForModel, type ProviderAdapters } from './providerAdapters.js';
-import { ACP_BACKEND_ID } from './acpRegistry.js';
-import { CodexAccounts } from './codexAccounts.js';
+import { removeRetiredHostState } from './assemble/retired.js';
+import { ServerApiClient } from './accountsClient.js';
 import { createSleepWatch } from './sleepWatch.js';
-import { CodexBackend } from './codexBackend.js';
-import { CodexSessions } from './codexSessions.js';
 import { discoverClaudeMcpServers } from './claudeConfigMcp.js';
-import { ModelEndpointRegistry } from './modelEndpoints.js';
 import { startRelayBridgeFromEnv } from './relayBridge.js';
 import { acquireHomeLock, type HomeLock } from './homeLock.js';
 import { createLifecycle } from './hostLifecycle.js';
@@ -21,16 +12,12 @@ import { homedir } from 'node:os';
 import { startBootInfra, pairHost } from './bootInfra.js';
 import type { MainTestHooks } from './testing.js';
 import { loadConfig, patchHomeFrom } from './config.js';
-import { buildControl } from './control.js';
+import { assembleControl } from './assemble/control.js';
 import { createServerAsk } from './serverAsk.js';
 import type { LinkPort } from './linkPort.js';
-import { ArtifactAutoRepublisher, ArtifactPublisher } from './artifacts.js';
-import { PadClient } from './pads.js';
-import { RemoteJobsStore } from './jobs-interface.js';
 import { QueuePullClient } from './queuePull.js';
 import { type AutoJobUsageRow } from '@patch/wire';
 import { createMetaStore } from './meta.js';
-import { type SdkBackend } from './sdkBackend.js';
 import { createAutoJobLog } from './autoJobUsage.js';
 import type { MeetingManager } from './meeting.js';
 import { createMeetings } from './meetingSetup.js';
@@ -38,41 +25,25 @@ import { BUILD_TARGET, BUILT_AT, GIT_SHA, VERSION } from './version.js';
 import { WATCHDOG_FLAG, currentVersionOf, runWatchdog } from './updateProbation.js';
 import { SelfUpdateService } from './selfUpdateService.js';
 import { ClaudeProvision } from './claudeProvision.js';
-import { createAccountService } from './accounts/accountService.js';
-import { claudeProvider } from './accounts/claudeProvider.js';
-import { createClaudeOneShots } from './accounts/claudeOneShots.js';
-import { codexProvider } from './codexProvider.js';
-import { acpProvider } from './acpProvider.js';
 import { createSleepDetector } from './linkDropCause.js';
 import { createServerLink } from './serverLink.js';
 import { createRecordImports } from './recordImport.js';
 import { createHostOps } from './link/hostOps.js';
 import { chatErrorFrame } from './link/chatCommands.js';
-import { chatSettingsFrames } from './link/chatSettingsFrames.js';
-import { daemonFrames } from './link/daemonFrames.js';
 import { LinkGreeting } from './link/greeting.js';
-import { detach, FrameRouter, rows } from './link/router.js';
-import {
-  handleCrossHostSendTo,
-  handleCrossHostSpawn,
-  handleCrossHostStop,
-} from './link/spawnRequest.js';
+import { FrameRouter } from './link/router.js';
 import { Outbox } from './outbox.js';
 import { InboxCursor } from './inboxCursor.js';
 import { FolderRegistry } from './folders.js';
-import { ModelCatalog } from './modelCatalog.js';
+import { assembleAccounts } from './assemble/accounts.js';
 import { StrayProcessTracker } from './strayProcesses.js';
 import { HostStateStore } from './hostState.js';
 import { createHarness } from './harness.js';
 import { createSpecialThreadsHost } from './specialThreadsHost.js';
-import { createAcpHost } from './acpHost.js';
-import { createHostAdmin } from './link/hostAdmin.js';
-import { listenOnSocket, localHostControls } from './controlHost.js';
+import { assembleLink } from './assemble/link.js';
 import { createSnapshotHost } from './snapshotHost.js';
 import { createRemoteHost } from './link/remoteHost.js';
 import { createAiJobs } from './aiJobs.js';
-import { createVoiceFrames } from './link/voiceFrames.js';
-import { createRequestFrames } from './link/requestFrames.js';
 import { startHostHealth } from './hostHealth.js';
 import { createDaemon } from './daemonHost.js';
 import { bootClaude } from './bootClaude.js';
@@ -84,7 +55,6 @@ import { createHostSettings } from './hostSettings.js';
 import { AudioRelayBridge } from './audio-relay-bridge.js';
 import { mcpAppServers } from './mcpServers.js';
 import { McpApps, mcpAppConnector } from './mcpApps.js';
-import { toolLogEvent } from './toolLog.js';
 import { ChatTokenReader, UsageHistoryStore } from './usageHistory.js';
 import { ProviderKeyStore } from './providerKeys.js';
 import { createSecretsStore, type SecretsStore } from './secrets.js';
@@ -99,7 +69,6 @@ import { startAudioHost } from './audioHost.js';
 import { createVoiceReplyBridge } from './audio/replyBridge.js';
 import { createChatVoiceWiring } from './chatVoiceWiring.js';
 import { ChatLookupError } from './audio/chatLookup.js';
-import { UnconfiguredWhisperBackend } from './audio/whisper.js';
 
 export async function main(testHooks?: MainTestHooks): Promise<void> {
   // A host whose server is reachable only through a relay dials a loopback
@@ -174,44 +143,38 @@ async function startHost(
   const persistedHostState = hostStateStore.get();
   /** The host's shared settings: host.json, then each snapshot (hostSettings.ts). */
   const settings = createHostSettings(hostStateStore, config.hostName, logger);
-  const codexAccounts = new CodexAccounts({
-    root: join(config.patchHome, 'openai'),
-    hostId: selfHostId,
-
-    logger,
-    onChange: () => {
-      link.send(codexAccounts.report());
-      publishHost();
-    },
-    // A ChatGPT sign-in run here is the account's, not this host's: it goes
-    // to the server, which sends it back to every host (spec/01 § Settings).
-    onSignedIn: (requestId, account) =>
-      link.send({ type: 'settings.account_signed_in', hostId: selfHostId, requestId, account }),
-  });
-  lifecycle.own('codex accounts', 'edges', () => codexAccounts.close());
-  const codexSessions = new CodexSessions(join(config.patchHome, 'openai-history'), logger);
-  // spec/02 § Provider adapters — local models and routers are endpoints
-  // inside Codex and Claude Code, set once for the account.
-  const modelEndpoints = new ModelEndpointRegistry();
-  const codexBackend = new CodexBackend(codexAccounts, codexSessions, modelEndpoints);
-  const acp = createAcpHost({
-    hostId: selfHostId,
+  const accounts = assembleAccounts({
     patchHome: config.patchHome,
+    hostId: selfHostId,
     logger,
+    lifecycle,
     settings,
     providerKeys,
+    claudeAccounts,
+    sdkBackend,
+    claudeHome,
     send: port.send,
-    onChange: () => publishHost(),
+    publishHost: () => publishHost(),
+    announceClaudeSettings: () =>
+      emit({ type: 'claude_settings.updated', hostId: selfHostId, ...claudeSettingsSnapshot() }),
+    // The Manager's model is refused while there is no catalogue (no AI
+    // connected yet); the first real read after a sign-in puts it on it.
+    onModelsRefreshed: () => specialThreads.applyModel(),
   });
   const {
-    accounts: acpAccounts,
-    registry: acpRegistry,
-    backend: acpBackend,
-    route: acpRoute,
-  } = acp;
-  const routedBackend: SdkBackend = {
-    run: (opts) => adapterForModel(providerAdapters, opts.model).run(opts),
-  };
+    codexAccounts,
+    codexSessions,
+    modelEndpoints,
+    acp,
+    providerAdapters,
+    routedBackend,
+    accountService,
+    runOnAccountWithCredit,
+    runOnBackgroundAccount,
+    modelCatalog,
+  } = accounts;
+
+  const { accounts: acpAccounts, registry: acpRegistry } = acp;
 
   const voice = createVoiceHost({
     config,
@@ -334,9 +297,7 @@ async function startHost(
     logger,
     ...port,
   });
-  const { webBotAuth, spawnOnRemoteHost, peekFromServer, historyFromServer, replyFromServer } =
-    remote;
-  const { sendToRemoteChat, stopRemoteChat } = remote;
+  const { webBotAuth, peekFromServer, replyFromServer, sendToRemoteChat } = remote;
 
   // This host's half of the cross-host audio relay: a session tunnelled over the link to the local audio WSS.
   const audioRelayBridge = new AudioRelayBridge({
@@ -443,7 +404,8 @@ async function startHost(
     logger,
   });
   const { chatVoice, managerVoice } = voiceWiring;
-  let artifactAutoRepublisher: ArtifactAutoRepublisher | undefined;
+  // Built once the daemon exists; the closures that read it only run after.
+  let linked: ReturnType<typeof assembleLink> | undefined;
   function emit(event: import('@patch/wire').WireEvent): void {
     forward(event);
     // A freshly spawned chat may sit in a folder the published list lacks yet.
@@ -452,7 +414,7 @@ async function startHost(
   /** `emit` without the folder recompute, for re-announcing chats already listed (refresh walks every chat). */
   function forward(event: import('@patch/wire').WireEvent): void {
     // spec/14 § Artifacts — editing a published page's source republishes it.
-    artifactAutoRepublisher?.observe(event);
+    linked?.artifactAutoRepublisher.observe(event);
     // A `patch_delegate` subagent is never on the wire: gate every chat-addressed frame.
     const addressed = (event as { chatId?: unknown }).chatId;
     if (typeof addressed === 'string' && daemon.delegates.isDelegate(addressed)) return;
@@ -463,60 +425,12 @@ async function startHost(
 
   // 4. Host (chat_state owner).
   const metaStore = createMetaStore(config.patchHome);
-  // Once: the pre-migration copies of chats' Claude transcripts (spec/04 § History).
-  removeRetiredNativeCopies({
-    patchHome: config.patchHome,
-    folderOf: (chatId) => {
-      try {
-        return metaStore.read(chatId)?.folder;
-      } catch (err) {
-        logger.warn({ chatId, err: (err as Error).message }, 'chat meta unreadable');
-        return undefined;
-      }
-    },
-    logger,
-  });
-  removeRetiredTelegramFolder(config.patchHome, logger);
-  removeRetiredSpeakersFolder(config.patchHome, logger);
+  removeRetiredHostState(config.patchHome, metaStore, logger);
   const usageHistory = new UsageHistoryStore(config.patchHome);
   const chatTokens = new ChatTokenReader(join(config.patchHome, 'chats'));
   // The special threads' folders live under the host user's own ~/.patch, never the working directory.
   const hostCwd = config.patchHome;
-  const providerAdapters: ProviderAdapters = {
-    claude: claudeProvider({
-      claude: claudeAccounts,
-      sdkBackend,
-      modelEndpoints,
-      claudeHome,
-      announceSettings: () =>
-        emit({ type: 'claude_settings.updated', hostId: selfHostId, ...claudeSettingsSnapshot() }),
-    }),
-    codex: codexProvider({
-      codexAccounts,
-      codexBackend,
-      strategy: () => settings.accountStrategy.codex,
-    }),
-    acp: acpProvider({ acpBackend, acpRegistry, acpAccounts, route: acpRoute }),
-  };
-  const accountService = createAccountService({
-    adapters: providerAdapters,
-    claude: claudeAccounts,
-    codex: codexAccounts,
-  });
-  const { runOnAccountWithCredit, runOnBackgroundAccount, runOnAnyAccount } = createClaudeOneShots(
-    claudeAccounts,
-    () => settings.backgroundAccount,
-    logger,
-  );
 
-  const modelCatalog = new ModelCatalog({
-    // Not the credit gate: listing models costs nothing, so a usage-limited
-    // account must not empty the picker.
-    runOnAccountWithCredit: runOnAnyAccount,
-    // The Manager's model is refused while there is no catalogue (no AI
-    // connected yet); the first real read after a sign-in puts it on it.
-    onRefreshed: () => specialThreads.applyModel(),
-  });
   const aiJobs = createAiJobs({
     logger,
     settings,
@@ -565,7 +479,7 @@ async function startHost(
     voiceReplies,
     chatVoice,
     voiceLookup: voiceWiring.lookup,
-    isDirectCall: (chatId) => voiceFrames.onDirectCall(chatId),
+    isDirectCall: (chatId) => linked!.voiceFrames.onDirectCall(chatId),
     peekFromServer,
     meetings: () => meetings,
     ...port,
@@ -676,7 +590,7 @@ async function startHost(
   });
   if (settings.runsManager) specialThreads.create();
 
-  const { applySnapshot, answerAdopt, warmModelCatalog } = createSnapshotHost({
+  const snapshot = createSnapshotHost({
     hostId: selfHostId,
     logger,
     settings,
@@ -701,211 +615,49 @@ async function startHost(
     publish: () => publishHost(),
   });
 
-  // Job data lives on the server; the host's job tools relay through this store.
-  const jobs = new RemoteJobsStore(port);
-
-  // Published pages: the host owns the file, the server the public origin.
-  const artifactPublisher = new ArtifactPublisher(port);
-  artifactAutoRepublisher = new ArtifactAutoRepublisher({
-    folderOf: (chatId) => daemon.chatState.get(chatId)?.folder,
-    publish: artifactPublisher.publish,
-    emitArtifact: (chatId, a) => daemon.chatEvents.artifact(chatId, a),
-    logger,
-  });
-  // patch_pad_* (spec/14 § Pads): the same round trip, for design spaces.
-  const padClient = new PadClient(port);
-  // The shared accounts, asked of the server over the same link.
-  const accountsClient = new AccountsClient(port);
-  const serverEventsClient = new ServerEventsClient(port);
-
-  const spawnServices = {
-    daemon,
-    logger,
-    buildAccountReport: (override?: { connected: boolean }) => claudeAccounts.buildReport(override),
-    heldAccounts: (model: string | undefined) =>
-      accountService.heldAccounts(model).map((a) => a.id),
-  };
-  const watchDeps = {
-    hasChat: (chatId: string) => daemon.chatState.get(chatId) !== undefined,
-    listWatch: (chatId: string) => daemon.watches.list(chatId),
-    stopWatch: (chatId: string, taskId: string) => daemon.watches.stop(chatId, taskId),
-    setWatchCheckIn: (chatId: string, taskId: string, sec: number) =>
-      daemon.watch.setCheckIn(chatId, taskId, sec),
-    watchOutput: (chatId: string, taskId: string, tail?: number) =>
-      daemon.watch.output(chatId, taskId, tail),
-  };
-  greeting.attach({
-    oauth,
-    describeHost,
-    accountReports: () => [
-      claudeAccounts.buildReport(),
-      codexAccounts.report(),
-      acpAccounts.report(selfHostId, ACP_BACKEND_ID),
-    ],
-    daemon,
-    announceChat: specialThreads.announceChat,
-    folderRegistry,
-    hostStateStore,
-    claudeSettingsSnapshot,
-    liveCalls: () => audioServer?.liveCalls() ?? [],
-    warmModelCatalog,
-    secretsStore,
-    recordImports,
-    failPending: () => {
-      serverEventsClient.endAll('host→server link dropped');
-      remote.failReplies('the link to the Patch server dropped before the reply came');
-      artifactPublisher.failAll(
-        'artifact publish: host→server link dropped before the server answered',
-      );
-    },
-  });
-  const hostAdmin = createHostAdmin({
+  linked = assembleLink({
+    patchHome: config.patchHome,
     hostId: selfHostId,
     logger,
+    port,
+    router,
+    greeting,
     settings,
-    hostState: hostStateStore,
-    describe: describeHost,
-    daemon: () => daemon,
-    specialThreads,
-    harness,
-    sleepGuard,
-    codexAccounts,
     claudeAccounts,
-    claude,
-    components,
-    hostOps,
-    selfUpdate,
-  });
-  const voiceFrames = createVoiceFrames({
-    hostId: selfHostId,
-    logger,
-    settings,
+    accounts,
     providerKeys,
     voice,
     chatVoice,
-    audioServer: () => audioServer,
-  });
-  const requestFrames = createRequestFrames({
-    hostId: selfHostId,
-    patchHome: config.patchHome,
-    logger,
+    audioServerNow: () => audioServer,
     daemon,
-    strayProcesses,
-    watchDeps,
-    modelCatalog,
-    codexAccounts,
-    modelEndpoints,
-    acpRegistry,
-    claudeAccounts,
-    accountService,
-    aiJobs,
     folderRegistry,
+    describeHost,
+    strayProcesses,
+    aiJobs,
     mcpApps,
     secretsStore,
     usageHistory,
     chatTokens,
-    routedBackend,
-    describeHost,
+    specialThreads,
+    harness,
+    sleepGuard,
+    claude,
+    components,
+    hostOps,
+    selfUpdate,
+    hostStateStore,
+    oauth,
+    claudeSettingsSnapshot,
+    recordImports,
+    remote,
+    serverAsk,
+    sessions,
+    snapshot,
+    audioRelayBridge,
+    queuePull,
+    serverApiClient,
+    meetings,
   });
-  router.attach({
-    open: {
-      ...requestFrames.open,
-      ...voiceFrames.frames.open,
-      'patch.jobs.response': (event) => jobs.handleResponse(event),
-      'patch.artifact.publish_response': (event) => artifactPublisher.handleResponse(event),
-      'host.record_import_ack': (event) => {
-        greeting.recordImportAck(event.chatId);
-      },
-      'host.reconciled': () => daemon.startup.resumeAfterReconciliation(),
-      'patch.queue_pull.response': (event) => queuePull.handleResponse(event),
-      'patch.api.response': (event) => serverApiClient.handleResponse(event),
-      'patch.events.event': (event) => serverEventsClient.handleEvent(event),
-      'patch.accounts.response': (event) => accountsClient.handleResponse(event),
-      'patch.pad.response': (event) => padClient.handleResponse(event),
-      ...sessions.frames,
-      'chat.focus_change': (event) => {
-        // A voice call stays on the chat it started on.
-        const forSurfaceId = (event as { forSurfaceId?: string }).forSurfaceId;
-        if (forSurfaceId !== undefined) {
-          daemon.permissions.noteFocus(forSurfaceId, event.chatId);
-        }
-      },
-      'patch.diag.inject_permission': (event) =>
-        daemon.permissions.inject(event.chatId, event.tool, event.description),
-      'host.set_manager': (event, sender) => {
-        // The named host runs the Manager, the rest do not.
-        const nowHome = event.hostId === selfHostId;
-        if (nowHome !== settings.runsManager) {
-          settings.set({ runsManager: nowHome });
-          logger.info({ runsManager: settings.runsManager }, 'manager-host flag changed');
-          if (nowHome) {
-            specialThreads.create();
-            specialThreads.announce();
-          }
-        }
-        sender(describeHost());
-      },
-      ...rows(
-        [
-          'patch.list_chats.response',
-          'patch.search_chats.response',
-          'patch.activity.response',
-          'timers.response',
-          'screens.response',
-        ],
-        (event) => serverAsk.accept(event),
-      ),
-      ...remote.frames,
-      ...rows(['host.online', 'host.offline'], (event) => {
-        // A cross-chat call to a down host must fail inside the turn, so down hosts are tracked.
-        if (event.type === 'host.online') greeting.onlineHosts.add(event.hostId);
-        else greeting.onlineHosts.delete(event.hostId);
-      }),
-      'patch.audio_relay.open': (event) => audioRelayBridge.handleOpen(event),
-      ...rows(['patch.audio_relay.frame', 'patch.audio_relay.close'], (event) => {
-        if (event.type === 'patch.audio_relay.frame') audioRelayBridge.handleFrame(event);
-        else audioRelayBridge.handleClose(event);
-      }),
-      ...detach(
-        daemonFrames({
-          ...spawnServices,
-          meetings,
-          speechSetUp: () =>
-            settings.voiceConfig.meeting !== 'local' ||
-            (voice.speech() !== undefined &&
-              !(voice.speech()?.stt.current() instanceof UnconfiguredWhisperBackend)),
-        }),
-      ),
-      ...chatSettingsFrames({
-        daemon,
-        logger,
-        describeHost,
-        heldAccounts: spawnServices.heldAccounts,
-      }),
-      'patch.send_to': (event, sender) => handleCrossHostSendTo(event, spawnServices, sender),
-      'patch.stop': (event, sender) => handleCrossHostStop(event, spawnServices, sender),
-    },
-    hostScoped: {
-      ...requestFrames.hostScoped,
-      ...voiceFrames.frames.hostScoped,
-      'settings.snapshot': async (event, sender) => {
-        const error = await applySnapshot(event);
-        sender({
-          type: 'settings.applied',
-          hostId: selfHostId,
-          version: event.version,
-          ...(error ? { error } : {}),
-        });
-      },
-      'settings.adopt.request': async (event, sender) => {
-        sender(await answerAdopt(event));
-      },
-      ...acp.logins.frames,
-      ...hostAdmin,
-      'patch.spawn': (event, sender) => handleCrossHostSpawn(event, spawnServices, sender),
-    },
-  });
-  // Dial the server as early as the wiring allows; emits before `auth.ok` buffer in the link.
   link.start();
   sessions.adopt();
   logger.info({ url: config.serverWsUrl }, 'patch-daemon: dialing patch-server WS');
@@ -922,70 +674,33 @@ async function startHost(
   // A restart forgot which accounts were out; re-arm from the failed chats on disk.
   claudeAccounts.armCreditRetryFromDisk();
 
-  const app = await buildControl({
-    toolPromptOverrides: () => settings.toolPromptOverrides,
-    logger: true,
-    daemon,
+  const app = await assembleControl({
+    hostId: selfHostId,
+    socketPath: config.socketPath,
+    logger,
+    lifecycle,
+    settings,
     localKey,
-    jobs,
-    host: localHostControls({
-      describe: describeHost,
-      emit,
-      folderRegistry,
-      hostOps,
-      claudeSettingsSnapshot,
-      claudeAccounts,
-      modelCatalog,
-      codexAccounts,
-      modelEndpoints,
-      acpRegistry,
-      components,
-      selfUpdate,
-      logger,
-    }),
-    // A spawn naming a host that is down fails inside the turn instead of buffering.
-    isHostOnline: (hostId: string) => hostId === selfHostId || greeting.onlineHosts.has(hostId),
-    // spec/03 § Cross-chat tools — a spawn on ANOTHER host resolves on that
-    // host's own answer, so a refusal there fails the tool call here.
-    spawnOnRemoteHost,
-    // The account-wide chat list (every host's chats, each naming its own).
-    listAccountChats: serverAsk.accountChats,
-    searchAccountChats: serverAsk.searchChats,
-    timers: serverAsk.timers,
-    screens: serverAsk.screens,
-    // `patch_activity` — the user's own messages (gathered by the server from every host's chat logs) and, on request, chat dwell sessions.
-    getActivity: serverAsk.activity,
-    // spec/03 § Cross-chat tools — patch_peek/patch_history read the server's
-    // record; send_to/stop to a chat on another host go to its owner.
-    runsManager: () => settings.runsManager,
-    peekFromServer,
-    historyFromServer,
-    sendToRemoteChat,
-    stopRemoteChat,
-    // An open app call takes the message as speech instead of a ring; read lazily, the audio server starts later.
-    interruptOpenCall: (text: string) => audioServer?.interruptOpenCall(text) ?? false,
-    endOpenCall: async (chatId: string, goodbye?: string) =>
-      (await audioServer?.endOpenCall(chatId, goodbye)) ?? false,
-    agentsCanCall: () => settings.agentsCanCall,
-    emitWire: emit,
-    experimentalFeatures: () => settings.experimentalFeatures,
-    publishArtifact: artifactPublisher.publish,
-    padRequest: padClient.request,
-    accountsRpc: accountsClient.request,
-    serverApi: serverApiClient.request,
-    serverEvents: serverEventsClient,
-    heldAccounts: accountService.heldAccounts,
-    meetingAgentEdit: (chatId, edit) => meetings!.agentEdit(chatId, edit),
-    // Live link diagnostics + spec/12 link-drop control on the control UDS.
+    daemon,
+    emit,
     serverLink: link,
+    meetings: meetings!,
+    describeHost,
+    folderRegistry,
+    hostOps,
+    claudeSettingsSnapshot,
+    components,
+    selfUpdate,
+    claudeAccounts,
+    accounts,
+    linked,
+    greeting,
+    remote,
+    serverAsk,
+    serverApiClient,
+    audioServer: () => audioServer,
     onShutdown: () => shutdownHook?.(),
-    toolLogger: (entry) => {
-      logger.info(entry, 'cross-chat tool call');
-      link.send(toolLogEvent({ ts: Date.now(), ...entry }));
-    },
   });
-  lifecycle.own('control socket', 'transport', () => app.close());
-  await listenOnSocket(app, config.socketPath, logger);
 
   // The speech stack, then the audio WSS.
   const speech = await voice.start();
