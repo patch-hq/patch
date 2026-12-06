@@ -7,7 +7,7 @@
 // closes the editor, says so, and puts the edited text in the composer.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, act, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { ChatRoute } from '../routes/ChatRoute.js';
 import { useChatStore, type ChatEventEntry } from '../stores/chatStore.js';
@@ -16,6 +16,14 @@ import { usePresenceStore } from '../stores/presenceStore.js';
 import { deliveryTracker } from '../lib/deliveryTracker.js';
 import { setActiveWs } from '../api/ws.js';
 import { toastText } from './helpers/errorTitle.js';
+
+vi.mock('../api/rest.js', () => ({
+  api: {
+    getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
+    markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
+    checkHooks: vi.fn(async () => ({ decision: 'pass', results: [] })),
+  },
+}));
 
 type Ws = Parameters<typeof ChatRoute>[0]['ws'];
 
@@ -176,5 +184,101 @@ describe('ChatRoute — editing a queued message', () => {
     expect(
       screen.queryAllByTestId('msg').filter((m) => m.getAttribute('data-queued')),
     ).toHaveLength(1);
+  });
+});
+
+describe('ChatRoute — the type-ahead queue', () => {
+  beforeEach(() => {
+    useChatStore.getState()._reset();
+    useUiStore.getState().clearToasts();
+    usePresenceStore.getState().setConnection('connected');
+    usePresenceStore.getState().setHostOnline('d1', true);
+    setActiveWs(null);
+  });
+  afterEach(() => {
+    cleanup();
+    deliveryTracker.reset();
+  });
+
+  const typeAndSend = (text: string): void => {
+    const input = screen.getByTestId('composer-input');
+    fireEvent.change(input, { target: { value: text } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+  };
+
+  it('a message sent while the turn runs is sent and shows queued once the host says so', async () => {
+    const { ws, send } = fakeWs();
+    seed('c-q', [{ seq: 1, kind: 'message', role: 'assistant', content: 'working', at: 0 }]);
+    renderChat('c-q', ws);
+    typeAndSend('do this next');
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    const sent = send.mock.calls[0]![0] as { type: string; localId?: string; message?: string };
+    expect(sent.message).toBe('do this next');
+    expect(sent.localId).toBeDefined();
+    act(() => {
+      useChatStore.getState().applyEvents([
+        {
+          type: 'chat.queued',
+          chatId: 'c-q',
+          localId: sent.localId!,
+          message: 'do this next',
+          queueSeq: 1,
+        },
+      ]);
+    });
+    expect(queuedMsgs()).toHaveLength(1);
+    expect(queuedMsgs()[0]).toHaveTextContent('do this next');
+  });
+
+  it('drains in order: each message leaves the queue as it starts, the rest stay queued', () => {
+    const { ws } = fakeWs();
+    seed('c-q', [queued('Q1', 'one', 1), queued('Q2', 'two', 2), queued('Q3', 'three', 3)]);
+    renderChat('c-q', ws);
+    const dequeue = (localId: string) =>
+      act(() => {
+        useChatStore
+          .getState()
+          .applyEvents([{ type: 'chat.dequeued', chatId: 'c-q', localId, reason: 'running' }]);
+      });
+    expect(queuedMsgs().map((m) => m.textContent)).toEqual([
+      expect.stringContaining('one'),
+      expect.stringContaining('two'),
+      expect.stringContaining('three'),
+    ]);
+    dequeue('Q1');
+    expect(queuedMsgs().map((m) => m.textContent)).toEqual([
+      expect.stringContaining('two'),
+      expect.stringContaining('three'),
+    ]);
+    dequeue('Q2');
+    dequeue('Q3');
+    expect(queuedMsgs()).toHaveLength(0);
+    expect(screen.getAllByTestId('msg').map((m) => m.textContent)).toEqual([
+      expect.stringContaining('one'),
+      expect.stringContaining('two'),
+      expect.stringContaining('three'),
+    ]);
+  });
+
+  it('remove asks the host to unqueue and the message leaves when it cancels', () => {
+    const { ws, send } = fakeWs();
+    seed('c-q', [queued('Q1', 'keep', 1), queued('Q2', 'drop', 2)]);
+    renderChat('c-q', ws);
+    fireEvent.click(queuedMsgs()[1]!.querySelector('[data-testid="queued-remove"]')!);
+    expect(send).toHaveBeenCalledWith({
+      type: 'chat.unqueue_request',
+      chatId: 'c-q',
+      localId: 'Q2',
+    });
+    expect(queuedMsgs()).toHaveLength(2);
+    act(() => {
+      useChatStore
+        .getState()
+        .applyEvents([
+          { type: 'chat.dequeued', chatId: 'c-q', localId: 'Q2', reason: 'cancelled' },
+        ]);
+    });
+    expect(queuedMsgs()).toHaveLength(1);
+    expect(queuedMsgs()[0]).toHaveTextContent('keep');
   });
 });
