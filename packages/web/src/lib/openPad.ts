@@ -2,13 +2,19 @@
 // chat (spec/14 § Pads — "A Pad opens beside its chat"), so the user edits the design
 // with the conversation that will act on it in view. The chat is opened first if
 // it is not already in the layout; a Pad that is already open is only focused.
+// A narrow window has no room for two panes, so there the Pad opens as a tab.
 
 import { useLayoutStore, type TabDescriptor } from '../stores/layoutStore.js';
+import { wideWindow } from './browserLayout.js';
 
 export function openPadBesideChat(padId: string, chatId: string): void {
   const store = useLayoutStore.getState();
   const padTab: TabDescriptor = { kind: 'page', page: 'pad', padId };
   if (store.findTab(padTab)) {
+    store.openTab(padTab);
+    return;
+  }
+  if (!wideWindow()) {
     store.openTab(padTab);
     return;
   }

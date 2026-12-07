@@ -50,6 +50,8 @@ export function PadThumb({ pad }: { pad: PadView }): JSX.Element {
   );
 }
 
+const OTHER = 'Other';
+
 export function PadsPage(): JSX.Element {
   const pads = usePadsStore((s) => s.pads);
   const error = usePadsStore((s) => s.error);
@@ -69,10 +71,11 @@ export function PadsPage(): JSX.Element {
     for (const p of pads ?? []) {
       const hay = `${p.name} ${p.app ?? ''} ${chatName(p.chatId)}`.toLowerCase();
       if (q && !hay.includes(q)) continue;
-      const key = p.app ?? 'No app';
+      const key = p.app ?? OTHER;
       out.set(key, [...(out.get(key) ?? []), p]);
     }
-    return [...out];
+    // Pads for no particular app come after the named apps.
+    return [...out].sort(([a], [b]) => Number(a === OTHER) - Number(b === OTHER));
   }, [pads, query, chats]);
 
   if (error && pads === null) {
@@ -159,8 +162,7 @@ export function PadsPage(): JSX.Element {
             </svg>
             <h2 className="empty-chat-title">No pads yet</h2>
             <p className="empty-chat-line">
-              A Pad is a design you can edit and send back to a chat. Ask an agent to make one, or
-              use New Pad.
+              Designs you edit and send back to a chat. Ask an agent to make one.
             </p>
           </div>
         )
@@ -184,7 +186,8 @@ export function PadsPage(): JSX.Element {
                   <span className="pads-tile-body">
                     <span className="pads-tile-row">
                       <span className="pads-tile-title">
-                        <Layers size={14} aria-hidden /> {p.name}
+                        <Layers size={14} aria-hidden />
+                        <span className="pads-tile-name">{p.name}</span>
                       </span>
                       <PadBadge pad={p} />
                     </span>
