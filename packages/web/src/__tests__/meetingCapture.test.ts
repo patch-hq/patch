@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useMicCapture } from '../lib/micCapture.js';
+import { createFakeMic, type FakeMic } from './helpers/fakeMic.js';
 import {
   ClipBuilder,
   MIN_TAIL_SECONDS,
@@ -73,161 +75,53 @@ describe('ClipBuilder', () => {
 });
 
 describe('startMeetingCapture', () => {
-  class Ctx {
-    static all: Ctx[] = [];
-    sampleRate = 16000;
-    destination = {};
-    proc: { onaudioprocess: ((e: unknown) => void) | null } = { onaudioprocess: null };
-    closed = false;
-    constructor() {
-      Ctx.all.push(this);
-    }
-    resume = () => Promise.resolve();
-    createMediaStreamSource = () => ({ connect() {}, disconnect() {} });
-    createScriptProcessor = () => ({
-      ...this.proc,
-      connect() {},
-      disconnect() {},
-      set onaudioprocess(f: never) {
-        this.__f = f;
-      },
-      get onaudioprocess() {
-        return this.__f;
-      },
-      __f: null as never,
-    });
-    createGain = () => ({ gain: { value: 1 }, connect() {}, disconnect() {} });
-    close = () => {
-      this.closed = true;
-      return Promise.resolve();
-    };
-  }
-  const stream = (tracks = 1) =>
-    ({
-      getAudioTracks: () => Array.from({ length: tracks }, () => ({ addEventListener() {} })),
-      getTracks: () => [{ stop: stopSpy }],
-    }) as unknown as MediaStream;
-  const stopSpy = vi.fn();
+  let mic: FakeMic;
+  beforeEach(() => {
+    mic = createFakeMic();
+    useMicCapture(mic);
+  });
+  afterEach(() => useMicCapture(null));
 
-  it('rejects a stream with no audio track', () => {
-    vi.stubGlobal('MediaStream', function () {});
-    expect(() =>
-      startMeetingCapture({ mic: stream(0) }, () => {}, { AudioContextImpl: Ctx as never }),
-    ).toThrow(/no audio track/);
+  it('rejects when the microphone cannot be opened', async () => {
+    mic.denyNext(new Error('mic denied'));
+    await expect(startMeetingCapture({ mic: true }, () => {})).rejects.toThrow('mic denied');
   });
 
-  describe('following a mic change', () => {
-    const track = () => {
-      const t = {
-        listeners: {} as Record<string, () => void>,
-        stop: vi.fn(),
-        addEventListener(ev: string, f: () => void) {
-          t.listeners[ev] = f;
-        },
-      };
-      return t;
-    };
-    const liveStream = () => {
-      const t = track();
-      return {
-        t,
-        s: { getAudioTracks: () => [t], getTracks: () => [t] } as unknown as MediaStream,
-      };
-    };
-    const devices = () => {
-      let cb: (() => void) | null = null;
-      return {
-        fire: () => cb!(),
-        target: {
-          addEventListener: (_: string, f: () => void) => (cb = f),
-          removeEventListener: () => (cb = null),
-        },
-      };
-    };
-    const flush = () => new Promise((r) => setTimeout(r, 0));
-
-    it('reopens the mic on devicechange and stops the old stream', async () => {
-      vi.stubGlobal('MediaStream', function () {});
-      const first = liveStream();
-      const second = liveStream();
-      const openMic = vi.fn().mockResolvedValue(second.s);
-      const d = devices();
-      startMeetingCapture({ mic: first.s }, () => {}, {
-        AudioContextImpl: Ctx as never,
-        openMic,
-        mediaDevices: d.target,
-      });
-      d.fire();
-      await flush();
-      expect(openMic).toHaveBeenCalledOnce();
-      expect(first.t.stop).toHaveBeenCalled();
-      expect(second.t.stop).not.toHaveBeenCalled();
-    });
-
-    it('reopens when the track ends', async () => {
-      vi.stubGlobal('MediaStream', function () {});
-      const first = liveStream();
-      const openMic = vi.fn().mockResolvedValue(liveStream().s);
-      startMeetingCapture({ mic: first.s }, () => {}, {
-        AudioContextImpl: Ctx as never,
-        openMic,
-        mediaDevices: devices().target,
-      });
-      first.t.listeners.ended!();
-      await flush();
-      expect(openMic).toHaveBeenCalledOnce();
-    });
-
-    it('shows an error when the mic cannot be reopened', async () => {
-      vi.stubGlobal('MediaStream', function () {});
-      const onMicError = vi.fn();
-      const d = devices();
-      startMeetingCapture({ mic: liveStream().s }, () => {}, {
-        AudioContextImpl: Ctx as never,
-        openMic: () => Promise.reject(new Error('NotFoundError')),
-        onMicError,
-        mediaDevices: d.target,
-      });
-      d.fire();
-      await flush();
-      expect(onMicError).toHaveBeenCalledOnce();
-      expect(onMicError.mock.calls[0]![0].message).toMatch(/NotFoundError/);
-    });
-
-    it('shows an error when the track ends and there is no way to reopen', () => {
-      vi.stubGlobal('MediaStream', function () {});
-      const first = liveStream();
-      const onMicError = vi.fn();
-      startMeetingCapture({ mic: first.s }, () => {}, {
-        AudioContextImpl: Ctx as never,
-        onMicError,
-        mediaDevices: devices().target,
-      });
-      first.t.listeners.ended!();
-      expect(onMicError).toHaveBeenCalledOnce();
-    });
-
-    it('says nothing after stop', async () => {
-      vi.stubGlobal('MediaStream', function () {});
-      const first = liveStream();
-      const onMicError = vi.fn();
-      const capture = startMeetingCapture({ mic: first.s }, () => {}, {
-        AudioContextImpl: Ctx as never,
-        onMicError,
-        mediaDevices: devices().target,
-      });
-      capture.stop();
-      first.t.listeners.ended!();
-      expect(onMicError).not.toHaveBeenCalled();
-    });
+  it('cuts mic clips from the shared mic and releases it on stop', async () => {
+    const clips: Array<[string, string]> = [];
+    const capture = await startMeetingCapture(
+      { mic: true },
+      (source, wav) => clips.push([source, wav]),
+      { clipSeconds: 1 },
+    );
+    mic.emit(loud(16000));
+    expect(clips.map(([source]) => source)).toEqual(['mic']);
+    capture.stop();
+    expect(mic.subscribers).toHaveLength(0);
   });
 
-  it('captures system audio from a PCM feed, with no stream or screen involved', () => {
+  it('says so, naming the consequence, when the mic is lost, and nothing after stop', async () => {
+    const onMicError = vi.fn();
+    await startMeetingCapture({ mic: true }, () => {}, { onMicError });
+    mic.fail(new Error('Microphone stopped'));
+    expect(onMicError).toHaveBeenCalledOnce();
+    expect(onMicError.mock.calls[0]![0].message).toBe(
+      'Microphone stopped. Your side is no longer being heard',
+    );
+
+    const quiet = vi.fn();
+    const capture = await startMeetingCapture({ mic: true }, () => {}, { onMicError: quiet });
+    capture.stop();
+    mic.fail(new Error('late'));
+    expect(quiet).not.toHaveBeenCalled();
+  });
+
+  it('captures system audio from a PCM feed, with no stream or screen involved', async () => {
     const clips: Array<[string, string]> = [];
     let push: ((pcm: Int16Array) => void) | null = null;
     const unsubscribe = vi.fn();
     const stopFeed = vi.fn();
-    const capture = startMeetingCapture(
+    const capture = await startMeetingCapture(
       {
         system: {
           subscribe: (cb) => {
@@ -238,7 +132,7 @@ describe('startMeetingCapture', () => {
         },
       },
       (source, wav) => clips.push([source, wav]),
-      { AudioContextImpl: Ctx as never, clipSeconds: 1 },
+      { clipSeconds: 1 },
     );
     push!(loud(16000));
     expect(clips).toHaveLength(1);
@@ -251,25 +145,12 @@ describe('startMeetingCapture', () => {
     expect(stopFeed).toHaveBeenCalledOnce();
   });
 
-  it('cleans the call out of the mic when both are captured, so each utterance is heard once', () => {
-    const procs: Array<{ onaudioprocess: ((e: unknown) => void) | null }> = [];
-    class RecCtx extends Ctx {
-      override createScriptProcessor = (): never => {
-        const p = {
-          onaudioprocess: null as ((e: unknown) => void) | null,
-          connect() {},
-          disconnect() {},
-        };
-        procs.push(p);
-        return p as never;
-      };
-    }
-    vi.stubGlobal('MediaStream', function () {});
+  it('cleans the call out of the mic when both are captured, so each utterance is heard once', async () => {
     const clips: Array<[string, string]> = [];
     let push: ((pcm: Int16Array) => void) | null = null;
-    const capture = startMeetingCapture(
+    const capture = await startMeetingCapture(
       {
-        mic: stream(),
+        mic: true,
         system: {
           subscribe: (cb) => {
             push = cb;
@@ -279,7 +160,7 @@ describe('startMeetingCapture', () => {
         },
       },
       (source, wav) => clips.push([source, wav]),
-      { AudioContextImpl: RecCtx as never, clipSeconds: 4 },
+      { clipSeconds: 4 },
     );
     // Someone on the call talks for 24 s; the laptop speakers put it into the mic 150 ms later.
     let seed = 3;
@@ -296,9 +177,9 @@ describe('startMeetingCapture', () => {
     const chunk = 1600;
     for (let at = 0; at < far.length; at += chunk) {
       push!(far.subarray(at, at + chunk));
-      const mic = new Float32Array(chunk);
-      for (let i = 0; i < chunk; i++) mic[i] = ((far[at + i - 2400] ?? 0) * 0.5) / 32768;
-      procs[0]!.onaudioprocess!({ inputBuffer: { getChannelData: () => mic } });
+      const heardByMic = new Int16Array(chunk);
+      for (let i = 0; i < chunk; i++) heardByMic[i] = (far[at + i - 2400] ?? 0) * 0.5;
+      mic.emit(heardByMic);
     }
     capture.stop();
     const heard = (source: string): number => clips.filter(([s]) => s === source).length;
@@ -307,22 +188,20 @@ describe('startMeetingCapture', () => {
     expect(heard('mic')).toBeLessThanOrEqual(2);
   });
 
-  it('taps the system lane before the silence gate, so a near-silent tap is still recorded', () => {
+  it('taps the system lane before the silence gate, so a near-silent tap is still recorded', async () => {
     const raw: Array<[string, number]> = [];
     let push: ((pcm: Int16Array) => void) | null = null;
-    startMeetingCapture(
+    await startMeetingCapture(
       { system: { subscribe: (cb) => ((push = cb), () => {}), stop: () => {} } },
       () => {},
-      { AudioContextImpl: Ctx as never, onRaw: (lane, pcm) => raw.push([lane, pcm.length]) },
+      { onRaw: (lane, pcm) => raw.push([lane, pcm.length]) },
     );
     push!(new Int16Array(1600));
     expect(raw).toEqual([['system', 1600]]);
   });
 
-  it('rejects when there is nothing to capture', () => {
-    expect(() => startMeetingCapture({}, () => {}, { AudioContextImpl: Ctx as never })).toThrow(
-      /no audio sources/,
-    );
+  it('rejects when there is nothing to capture', async () => {
+    await expect(startMeetingCapture({}, () => {})).rejects.toThrow(/no audio sources/);
   });
 });
 
@@ -342,11 +221,10 @@ describe('auto-end on a long silence', () => {
   };
   const quiet = (s: number): Int16Array => new Int16Array(16000 * s);
 
-  it('fires once when the far end has said nothing for the whole window', () => {
+  it('fires once when the far end has said nothing for the whole window', async () => {
     const f = feed();
     const onSilence = vi.fn();
-    startMeetingCapture({ system: f.src }, () => {}, {
-      AudioContextImpl: class {} as never,
+    await startMeetingCapture({ system: f.src }, () => {}, {
       clipSeconds: 10,
       onSilence,
     });
@@ -358,11 +236,10 @@ describe('auto-end on a long silence', () => {
     expect(onSilence).toHaveBeenCalledTimes(1);
   });
 
-  it('speech resets the window', () => {
+  it('speech resets the window', async () => {
     const f = feed();
     const onSilence = vi.fn();
-    startMeetingCapture({ system: f.src }, () => {}, {
-      AudioContextImpl: class {} as never,
+    await startMeetingCapture({ system: f.src }, () => {}, {
       clipSeconds: 10,
       onSilence,
     });

@@ -4,6 +4,8 @@
 // all with injected fakes (no real WSS, getUserMedia, or AudioContext).
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { useMicCapture } from '../lib/micCapture.js';
+import { createFakeMic, type FakeMic } from './helpers/fakeMic.js';
 import {
   openAudioSession,
   hasVoiceCredential,
@@ -44,19 +46,12 @@ class FakeWebSocket {
   }
 }
 
-interface FakeProcessor {
-  onaudioprocess: ((e: unknown) => void) | null;
-  connect(): void;
-  disconnect(): void;
-}
-
 class FakeAudioContext {
   static instances: FakeAudioContext[] = [];
   sampleRate = 48_000;
   currentTime = 0;
   state = 'running';
   destination = {};
-  lastProcessor: FakeProcessor | null = null;
   lastBufferSourceStart: ((when: number) => void) | null = null;
   bufferSources: Array<{
     buffer: unknown;
@@ -75,20 +70,6 @@ class FakeAudioContext {
   resume(): Promise<void> {
     this.state = 'running';
     return Promise.resolve();
-  }
-  createMediaStreamSource(): { connect(): void; disconnect(): void } {
-    return { connect() {}, disconnect() {} };
-  }
-  createAnalyser(): { fftSize: number; getFloatTimeDomainData(a: Float32Array): void } {
-    return { fftSize: 0, getFloatTimeDomainData() {} };
-  }
-  createScriptProcessor(): FakeProcessor {
-    const p: FakeProcessor = { onaudioprocess: null, connect() {}, disconnect() {} };
-    this.lastProcessor = p;
-    return p;
-  }
-  createGain(): { gain: { value: number }; connect(): void; disconnect(): void } {
-    return { gain: { value: 1 }, connect() {}, disconnect() {} };
   }
   createBuffer(_ch: number, len: number): { getChannelData(): Float32Array; duration: number } {
     return { getChannelData: () => new Float32Array(len), duration: len / 24000 };
@@ -116,14 +97,6 @@ class FakeAudioContext {
   }
 }
 
-const micTrack = { kind: 'audio', enabled: true, stop() {} };
-function fakeStream(): MediaStream {
-  return {
-    getTracks: () => [{ stop() {} }],
-    getAudioTracks: () => [micTrack],
-  } as unknown as MediaStream;
-}
-
 function noopCallbacks(over: Partial<AudioSessionCallbacks> = {}): AudioSessionCallbacks {
   return {
     onTranscriptPartial: () => {},
@@ -143,6 +116,13 @@ const ME = {
   surface: { surfaceId: 'web-1', surfaceKind: 'web', label: 'web:web-1' },
 };
 const TOKEN = { token: 'tok-abc', sessionId: 'sess-9', audioUrl: '/audio/sess-9', expiresAt: 999 };
+
+let mic: FakeMic;
+beforeEach(() => {
+  mic = createFakeMic();
+  useMicCapture(mic);
+});
+afterEach(() => useMicCapture(null));
 
 describe('audioSession', () => {
   beforeEach(() => {
@@ -192,7 +172,6 @@ describe('audioSession', () => {
       ...extra,
       deps: {
         WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
-        getUserMedia: async () => fakeStream(),
         AudioContextImpl: FakeAudioContext as unknown as typeof AudioContext,
         resolveAudioUrl: (path) => `ws://daemon${path}`,
       },
@@ -207,29 +186,10 @@ describe('audioSession', () => {
     return { session: await p, ws };
   }
 
-  it('opens the mic with echo cancellation on and noise suppression and gain control off', async () => {
-    const seen: MediaStreamConstraints[] = [];
-    const p = openAudioSession({
-      chatId: 'c1',
-      role: 'voice-note',
-      callbacks: noopCallbacks(),
-      deps: {
-        WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
-        getUserMedia: async (c) => (seen.push(c), fakeStream()),
-        AudioContextImpl: FakeAudioContext as unknown as typeof AudioContext,
-        resolveAudioUrl: (path) => `ws://daemon${path}`,
-      },
-    });
-    for (let i = 0; i < 50 && FakeWebSocket.instances.length === 0; i++) {
-      await new Promise((r) => setTimeout(r, 0));
-    }
-    FakeWebSocket.instances[0]!.open();
-    await p;
-    expect(seen[0]!.audio).toEqual({
-      echoCancellation: true,
-      noiseSuppression: false,
-      autoGainControl: false,
-    });
+  it('subscribes to the shared mic asking for call processing', async () => {
+    await open(noopCallbacks());
+    expect(mic.subscribers).toHaveLength(1);
+    expect(mic.subscribers[0]!.call).toBe(true);
   });
 
   it('in the desktop app, logs the microphone, output and processing a call ran on', async () => {
@@ -247,10 +207,9 @@ describe('audioSession', () => {
       },
     });
     try {
-      const track = {
+      mic.track = {
         kind: 'audio',
         label: 'Headset Microphone',
-        stop() {},
         getSettings: () => ({
           echoCancellation: true,
           autoGainControl: false,
@@ -264,8 +223,6 @@ describe('audioSession', () => {
         callbacks: noopCallbacks(),
         deps: {
           WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
-          getUserMedia: async () =>
-            ({ getTracks: () => [track], getAudioTracks: () => [track] }) as unknown as MediaStream,
           AudioContextImpl: FakeAudioContext as unknown as typeof AudioContext,
           resolveAudioUrl: (path) => `ws://daemon${path}`,
         },
@@ -321,12 +278,11 @@ describe('audioSession', () => {
   // Dictation's live preview only listens: it must not wake the output device
   // (the whoosh), and speech arriving on it is reported, not silently dropped.
   it('a silent session opens no output device and reports speech it cannot play', async () => {
+    FakeAudioContext.instances = [];
     const onError = vi.fn();
     const { ws } = await open(noopCallbacks({ onError }), { withMic: false, silent: true });
-    const ctx = FakeAudioContext.instances[FakeAudioContext.instances.length - 1]!;
-    expect(ctx.options).toEqual({ sinkId: { type: 'none' } });
+    expect(FakeAudioContext.instances).toHaveLength(0);
     ws.emit('message', { data: new Int16Array([1, 2, 3]).buffer });
-    expect(ctx.bufferSources).toHaveLength(0);
     expect(onError).toHaveBeenCalledWith('speech arrived on a session opened without audio output');
   });
 
@@ -669,64 +625,58 @@ describe('audioSession', () => {
     expect(onError).toHaveBeenCalledWith(expect.stringContaining('malformed audio frame'));
   });
 
-  it('streams mic frames as PCM16 and reports an RMS level, resampling to 16kHz', async () => {
+  it('streams mic frames as PCM16 and reports the input level', async () => {
     const onLevel = vi.fn();
     const { ws } = await open(noopCallbacks({ onLevel }));
-    const ctx = FakeAudioContext.instances[FakeAudioContext.instances.length - 1]!;
-    const processor = ctx.lastProcessor!;
-    expect(processor.onaudioprocess).toBeTypeOf('function');
     const sentBefore = ws.sent.length;
-    const channelData = new Float32Array(512).map((_, i) => Math.sin(i / 10) * 0.5);
-    processor.onaudioprocess!({
-      inputBuffer: { getChannelData: () => channelData },
-    });
-    expect(onLevel).toHaveBeenCalled();
-    const level = onLevel.mock.calls[0]![0] as number;
-    expect(level).toBeGreaterThanOrEqual(0);
-    expect(level).toBeLessThanOrEqual(1);
+    mic.emit([100, -100, 200], 0.4);
+    expect(onLevel).toHaveBeenCalledWith(0.4);
     expect(ws.sent.length).toBe(sentBefore + 1);
     expect(ws.sent[ws.sent.length - 1]).toBeInstanceOf(ArrayBuffer);
   });
 
-  it('mutes: setMuted(true) suppresses mic frame sends; isMuted() reflects it', async () => {
-    const { session, ws } = await open(noopCallbacks());
-    const ctx = FakeAudioContext.instances[FakeAudioContext.instances.length - 1]!;
-    const processor = ctx.lastProcessor!;
+  it('mutes: setMuted(true) suppresses mic frame sends and reads a level of 0; isMuted() reflects it', async () => {
+    const onLevel = vi.fn();
+    const { session, ws } = await open(noopCallbacks({ onLevel }));
     expect(session.isMuted()).toBe(false);
     session.setMuted(true);
     expect(session.isMuted()).toBe(true);
     const sentBefore = ws.sent.length;
-    processor.onaudioprocess!({
-      inputBuffer: { getChannelData: () => new Float32Array(512) },
-    });
+    mic.emit([1, 2, 3], 0.9);
     expect(ws.sent.length).toBe(sentBefore); // suppressed while muted
+    expect(onLevel).toHaveBeenLastCalledWith(0);
     session.setMuted(false);
-    processor.onaudioprocess!({
-      inputBuffer: { getChannelData: () => new Float32Array(512) },
-    });
+    mic.emit([1, 2, 3]);
     expect(ws.sent.length).toBe(sentBefore + 1);
   });
 
-  it('onaudioprocess is a no-op once the socket has closed', async () => {
-    const { ws } = await open(noopCallbacks());
-    const ctx = FakeAudioContext.instances[FakeAudioContext.instances.length - 1]!;
-    const processor = ctx.lastProcessor!;
-    ws.close();
+  it('a mic frame after the session has ended is ignored', async () => {
+    const { session, ws } = await open(noopCallbacks());
+    session.end('committed');
     const sentBefore = ws.sent.length;
-    expect(() =>
-      processor.onaudioprocess!({ inputBuffer: { getChannelData: () => new Float32Array(512) } }),
-    ).not.toThrow();
+    expect(() => mic.emit([1, 2, 3])).not.toThrow();
+    expect(ws.sent.length).toBe(sentBefore);
+    expect(mic.subscribers).toHaveLength(0);
+  });
+
+  it('mic frames are not sent while the socket is not OPEN (mid-handshake readyState)', async () => {
+    const { ws } = await open(noopCallbacks());
+    ws.readyState = 0; // CONNECTING
+    const sentBefore = ws.sent.length;
+    mic.emit([1, 2, 3]);
     expect(ws.sent.length).toBe(sentBefore);
   });
 
-  it('onaudioprocess is a no-op while the socket is not OPEN (mid-handshake readyState)', async () => {
-    const { ws } = await open(noopCallbacks());
-    const ctx = FakeAudioContext.instances[FakeAudioContext.instances.length - 1]!;
-    const processor = ctx.lastProcessor!;
-    ws.readyState = 0; // CONNECTING
-    const sentBefore = ws.sent.length;
-    processor.onaudioprocess!({ inputBuffer: { getChannelData: () => new Float32Array(512) } });
-    expect(ws.sent.length).toBe(sentBefore);
+  it('a lost microphone is reported through onError', async () => {
+    const onError = vi.fn();
+    await open(noopCallbacks({ onError }));
+    mic.fail(new Error('Microphone stopped'));
+    expect(onError).toHaveBeenCalledWith('Microphone stopped');
+  });
+
+  it('a play-only session never touches the microphone', async () => {
+    await open(noopCallbacks(), { withMic: false });
+    expect(mic.subscribers).toHaveLength(0);
   });
 
   it('fires onClose when the WSS closes', async () => {
@@ -743,7 +693,6 @@ describe('audioSession', () => {
       callbacks: noopCallbacks(),
       deps: {
         WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
-        getUserMedia: async () => fakeStream(),
         AudioContextImpl: class extends FakeAudioContext {
           override state = 'suspended';
         } as unknown as typeof AudioContext,
@@ -767,7 +716,6 @@ describe('audioSession', () => {
       callbacks: noopCallbacks(),
       deps: {
         WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
-        getUserMedia: async () => fakeStream(),
         AudioContextImpl: FakeAudioContext as unknown as typeof AudioContext,
         resolveAudioUrl: (path) => `ws://daemon${path}`,
       },
@@ -790,7 +738,6 @@ describe('audioSession', () => {
         callbacks: noopCallbacks(),
         deps: {
           WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
-          getUserMedia: async () => fakeStream(),
           resolveAudioUrl: (path) => `ws://daemon${path}`,
         },
       }),
@@ -801,13 +748,8 @@ describe('audioSession', () => {
   it('uses all default deps (WebSocket/getUserMedia/AudioContext/resolveAudioUrl) when none are injected', async () => {
     const originalWebSocket = window.WebSocket;
     const originalAudioContext = (window as unknown as { AudioContext?: unknown }).AudioContext;
-    const originalMediaDevices = navigator.mediaDevices;
     (window as unknown as { WebSocket: unknown }).WebSocket = FakeWebSocket;
     (window as unknown as { AudioContext: unknown }).AudioContext = FakeAudioContext;
-    Object.defineProperty(navigator, 'mediaDevices', {
-      value: { getUserMedia: async () => fakeStream() },
-      configurable: true,
-    });
 
     const p = openAudioSession({ chatId: 'c1', role: 'voice-note', callbacks: noopCallbacks() });
     for (let i = 0; i < 50 && FakeWebSocket.instances.length === 0; i++) {
@@ -823,23 +765,14 @@ describe('audioSession', () => {
 
     (window as unknown as { WebSocket: unknown }).WebSocket = originalWebSocket;
     (window as unknown as { AudioContext?: unknown }).AudioContext = originalAudioContext;
-    Object.defineProperty(navigator, 'mediaDevices', {
-      value: originalMediaDevices,
-      configurable: true,
-    });
   });
 
   it('defaultResolveAudioUrl uses wss:// when the page is served over https', async () => {
     const originalWebSocket = window.WebSocket;
     const originalAudioContext = (window as unknown as { AudioContext?: unknown }).AudioContext;
-    const originalMediaDevices = navigator.mediaDevices;
     const originalLocation = window.location;
     (window as unknown as { WebSocket: unknown }).WebSocket = FakeWebSocket;
     (window as unknown as { AudioContext: unknown }).AudioContext = FakeAudioContext;
-    Object.defineProperty(navigator, 'mediaDevices', {
-      value: { getUserMedia: async () => fakeStream() },
-      configurable: true,
-    });
     Object.defineProperty(window, 'location', {
       value: { ...originalLocation, protocol: 'https:', host: originalLocation.host },
       configurable: true,
@@ -857,27 +790,11 @@ describe('audioSession', () => {
 
     (window as unknown as { WebSocket: unknown }).WebSocket = originalWebSocket;
     (window as unknown as { AudioContext?: unknown }).AudioContext = originalAudioContext;
-    Object.defineProperty(navigator, 'mediaDevices', {
-      value: originalMediaDevices,
-      configurable: true,
-    });
     Object.defineProperty(window, 'location', {
       value: originalLocation,
       configurable: true,
       writable: true,
     });
-  });
-
-  it('cleanup swallows a throw from processor/source/sink disconnect (best-effort teardown)', async () => {
-    const onClose = vi.fn();
-    const { session, ws } = await open(noopCallbacks({ onClose }));
-    const ctx = FakeAudioContext.instances[FakeAudioContext.instances.length - 1]!;
-    ctx.lastProcessor!.disconnect = () => {
-      throw new Error('already disconnected');
-    };
-    expect(() => session.end('committed')).not.toThrow();
-    expect(ws.readyState).toBe(3);
-    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it('a non-string, non-ArrayBuffer message payload (e.g. a Blob) is ignored, not played', async () => {
@@ -895,7 +812,6 @@ describe('audioSession', () => {
         callbacks: noopCallbacks(),
         deps: {
           WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
-          getUserMedia: async () => fakeStream(),
           AudioContextImpl: FakeAudioContext as unknown as typeof AudioContext,
           resolveAudioUrl: (path) => `ws://daemon${path}`,
         },
@@ -929,6 +845,16 @@ describe('hasVoiceCredential', () => {
       window.localStorage.setItem(
         'patch.credential.v1',
         `${b64url({ alg: 'EdDSA' })}.${b64url({ surface_id: 'web-1', surface_kind: 'web', sub: 'acc-1' })}.sig`,
+      );
+    });
+    beforeEach(() => {
+      vi.stubGlobal(
+        'MediaStream',
+        class {
+          constructor(private tracks: unknown[]) {}
+          getAudioTracks = () => this.tracks;
+          getTracks = () => this.tracks;
+        },
       );
     });
     class FakeChannel {
@@ -982,7 +908,6 @@ describe('hasVoiceCredential', () => {
         callbacks: noopCallbacks({ onError: (m) => errors.push(m) }),
         deps: {
           WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
-          getUserMedia: async () => fakeStream(),
           AudioContextImpl: FakeAudioContext as unknown as typeof AudioContext,
           resolveAudioUrl: (path) => `ws://daemon${path}`,
           RTCPeerConnectionImpl: FakePeer as unknown as typeof RTCPeerConnection,
@@ -996,34 +921,30 @@ describe('hasVoiceCredential', () => {
       const ws = FakeWebSocket.instances[0]!;
       ws.open();
       const session = await p;
-      const processor = FakeAudioContext.instances.at(-1)!.lastProcessor!;
-      const mic = (): void =>
-        processor.onaudioprocess!({
-          inputBuffer: { getChannelData: () => new Float32Array(2048).fill(0.1) },
-        });
+      const speak = (): void => mic.emit(new Array(320).fill(1600));
       const host = (f: Record<string, unknown>): void =>
         ws.emit('message', { data: JSON.stringify(f) });
       const pcmSent = (): number => ws.sent.filter((d) => typeof d !== 'string').length;
-      return { session, ws, mic, host, pcmSent, errors };
+      return { session, ws, speak, host, pcmSent, errors };
     }
 
     it('holds the microphone until the host answers, then sends it on a relay', async () => {
-      const { ws, mic, host, pcmSent } = await call();
-      mic();
-      mic();
+      const { ws, speak, host, pcmSent } = await call();
+      speak();
+      speak();
       expect(pcmSent()).toBe(0);
       host({ type: 'audio.heartbeat', sessionId: 'sess-9', n: 1, at: 1 });
       expect(pcmSent()).toBe(0);
       host({ type: 'audio.state', sessionId: 'sess-9', state: 'listening' });
       expect(pcmSent()).toBe(2);
-      mic();
+      speak();
       expect(pcmSent()).toBe(3);
       expect(ws.sent.some((d) => typeof d === 'string' && d.includes('direct'))).toBe(false);
     });
 
     it('a client secret from the host means the call runs with the provider: no microphone goes up the socket', async () => {
-      const { ws, mic, host, pcmSent, session } = await call();
-      mic();
+      const { ws, speak, host, pcmSent, session } = await call();
+      speak();
       host({
         type: 'audio.direct_session',
         sessionId: 'sess-9',
@@ -1038,8 +959,8 @@ describe('hasVoiceCredential', () => {
           ws.sent.filter((d) => typeof d === 'string' && d.includes('"audio.state"')),
         ).toHaveLength(1),
       );
-      mic();
-      mic();
+      speak();
+      speak();
       expect(pcmSent()).toBe(0);
       // A tool call from the provider reaches the host as a frame.
       FakePeer.last.channel.onmessage!({
@@ -1063,9 +984,10 @@ describe('hasVoiceCredential', () => {
       ]);
       // Muting switches the track off, because the provider hears it itself.
       session.setMuted(true);
-      expect(micTrack.enabled).toBe(false);
+      const heard = mic.clones.at(-1)!;
+      expect(heard.enabled).toBe(false);
       session.setMuted(false);
-      expect(micTrack.enabled).toBe(true);
+      expect(heard.enabled).toBe(true);
       session.end('cancelled');
     });
 

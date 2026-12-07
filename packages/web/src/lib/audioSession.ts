@@ -31,9 +31,9 @@ import {
 import { api, ApiError } from '../api/rest.js';
 import { loadCredential, decodeSurfaceClaims } from './credential.js';
 import { openFeatureSetup } from './featureSetup.js';
-import { createPcm16Downsampler, MIC_SAMPLE_RATE } from './pcmDownsample.js';
+import { MIC_SAMPLE_RATE } from './pcmDownsample.js';
 import { holdAudio } from './audioHold.js';
-import { silentAudioContext } from './silentAudioContext.js';
+import { micTrack, subscribeMic } from './micCapture.js';
 import { openDirectOpenAI, type DirectOpenAI } from './openaiDirect.js';
 
 export { MIC_SAMPLE_RATE };
@@ -114,7 +114,7 @@ export interface OpenAudioSessionOpts {
   /**
    * Open no audio output. For a session that only listens — composer
    * dictation's live preview — so it doesn't wake the output device for
-   * speech it will never play (lib/silentAudioContext.ts). Speech that
+   * speech it will never play. Speech that
    * arrives anyway is reported through `onError`, not dropped.
    */
   silent?: boolean;
@@ -122,19 +122,8 @@ export interface OpenAudioSessionOpts {
   deps?: AudioSessionDeps;
 }
 
-/**
- * The model hears the real room: echo cancellation on (it must not hear its own
- * voice), noise suppression and automatic gain off. All three are explicit.
- */
-export const VOICE_CALL_MIC: MediaTrackConstraints = {
-  echoCancellation: true,
-  noiseSuppression: false,
-  autoGainControl: false,
-};
-
 export interface AudioSessionDeps {
   WebSocketImpl?: typeof WebSocket;
-  getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
   AudioContextImpl?: typeof AudioContext;
   /** Resolve `/audio/<id>` to an absolute ws(s) URL. Defaults to same-origin. */
   resolveAudioUrl?: (path: string) => string;
@@ -191,15 +180,14 @@ function defaultResolveAudioUrl(path: string): string {
  * misbehaves (a barge-in that never lands) is then traceable to the device. Outside the desktop
  * app there is no log to write to, and nothing is done.
  */
-async function logCallAudio(stream: MediaStream, audioCtx: AudioContext): Promise<void> {
+async function logCallAudio(track: MediaStreamTrack, audioCtx: AudioContext | null): Promise<void> {
   const bridge = (window as { patch?: { logCallAudio?: (detail: string) => void } }).patch;
   if (bridge?.logCallAudio === undefined) return;
-  const track = stream.getAudioTracks()[0];
-  const settings = track?.getSettings() ?? {};
+  const settings = track.getSettings();
   let output = 'unknown';
   try {
     const devices = await navigator.mediaDevices.enumerateDevices();
-    const sinkId = (audioCtx as { sinkId?: unknown }).sinkId;
+    const sinkId = (audioCtx as { sinkId?: unknown } | null)?.sinkId;
     const wanted = typeof sinkId === 'string' && sinkId !== '' ? sinkId : 'default';
     output =
       devices.find((d) => d.kind === 'audiooutput' && d.deviceId === wanted)?.label ?? 'unknown';
@@ -208,13 +196,13 @@ async function logCallAudio(stream: MediaStream, audioCtx: AudioContext): Promis
   }
   bridge.logCallAudio(
     [
-      `mic="${track?.label ?? 'none'}"`,
+      `mic="${track.label}"`,
       `out="${output}"`,
       `echoCancellation=${String(settings.echoCancellation)}`,
       `autoGainControl=${String(settings.autoGainControl)}`,
       `noiseSuppression=${String(settings.noiseSuppression)}`,
       `micRate=${String(settings.sampleRate)}`,
-      `ctxRate=${audioCtx.sampleRate}`,
+      `ctxRate=${audioCtx?.sampleRate ?? 'none'}`,
     ].join(' '),
   );
 }
@@ -230,8 +218,6 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
   const deps = opts.deps ?? {};
   const WS = deps.WebSocketImpl ?? WebSocket;
   const resolveUrl = deps.resolveAudioUrl ?? defaultResolveAudioUrl;
-  const getMedia =
-    deps.getUserMedia ?? ((c: MediaStreamConstraints) => navigator.mediaDevices.getUserMedia(c));
   const AudioCtx =
     deps.AudioContextImpl ??
     ((window as unknown as { AudioContext?: typeof AudioContext }).AudioContext as
@@ -259,40 +245,18 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
   });
   callbacks.onSessionId?.(minted.sessionId);
 
-  // 3. Mic capture — skipped entirely for a play-only session, which must not
-  // hold the microphone (spec/07 § Speaking with no session open).
+  // 3. Playback context. A play-only or listen-only session never plays what
+  // it did not ask for; a listen-only one (`silent`) opens no output at all.
   const withMic = opts.withMic !== false;
   const silent = opts.silent === true;
   // A session that listens or speaks pauses other audio for its length. A
   // silent, mic-less one (a preview fed by a recorder that already holds) does neither.
   const release = withMic || !silent ? holdAudio() : () => {};
-  let stream: MediaStream | null;
-  try {
-    stream = withMic ? await getMedia({ audio: VOICE_CALL_MIC }) : null;
-  } catch (e) {
-    release();
-    throw e;
-  }
-  const audioCtx = silent ? silentAudioContext(AudioCtx) : new AudioCtx();
+  const audioCtx = silent ? null : new AudioCtx();
   // A fresh AudioContext starts `suspended` unless created inside a user-gesture
-  // handler. The voice gestures (press-and-hold / tap-toggle / hotkey) ARE user
-  // gestures, but the async `await api.me()` / `await api.voiceToken()` above
-  // breaks out of the gesture's synchronous call stack, so Chrome no longer
-  // treats the context as gesture-initiated and leaves it suspended. A
-  // suspended context never fires `onaudioprocess`, so NO mic PCM is ever
-  // streamed — the host's STT sees silence and the live transcript stays
-  // empty. Explicitly resume; await it so capture is genuinely running before
-  // we resolve. NO FALLBACK: a context that refuses to resume is a hard error.
-  if (audioCtx.state === 'suspended') {
-    await audioCtx.resume();
-  }
-  if (stream) void logCallAudio(stream, audioCtx);
-  const source = stream ? audioCtx.createMediaStreamSource(stream) : null;
-  // ScriptProcessor is deprecated but universally available and works in
-  // headless test browsers; an AudioWorklet would be the modern path but is
-  // not required for the surface-side gesture/transcript UX G5 owns.
-  const BUFFER = 2048;
-  const processor = withMic ? audioCtx.createScriptProcessor(BUFFER, 1, 1) : null;
+  // handler, and the `await`s above leave the gesture's call stack. A suspended
+  // context plays nothing, so resume it and wait: a context that refuses is a hard error.
+  if (audioCtx?.state === 'suspended') await audioCtx.resume();
 
   let muted = false;
   let closed = false;
@@ -303,15 +267,50 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
   let transport: 'pending' | 'relay' | 'direct' = role === 'voice-call' ? 'pending' : 'relay';
   const heldMic: ArrayBuffer[] = [];
   let direct: DirectOpenAI | null = null;
-  let levelTimer: ReturnType<typeof setInterval> | undefined;
+  // The mic starts before the socket exists; frames that arrive first are dropped.
+  let socket: WebSocket | undefined;
+  let unsubscribeMic: () => void = () => {};
+  let directStream: MediaStream | null = null;
+  if (withMic) {
+    try {
+      unsubscribeMic = await subscribeMic({
+        call: true,
+        onFrame: ({ pcm, level }) => {
+          if (closed || !socket) return;
+          callbacks.onLevel(muted ? 0 : level);
+          if (muted || socket.readyState !== WS.OPEN) return;
+          const frame = pcm.slice().buffer as ArrayBuffer;
+          if (transport === 'pending') {
+            if (heldMic.length >= MAX_HELD_MIC_FRAMES) {
+              callbacks.onError('the voice did not answer the call in time');
+              return;
+            }
+            heldMic.push(frame);
+            return;
+          }
+          if (transport === 'direct') return;
+          socket.send(frame);
+        },
+        onError: (err) => callbacks.onError(err.message),
+      });
+    } catch (e) {
+      release();
+      void audioCtx?.close().catch(() => {});
+      throw e;
+    }
+    void logCallAudio(micTrack(), audioCtx);
+  }
 
   const ws: WebSocket = new WS(resolveUrl(minted.audioUrl));
   ws.binaryType = 'arraybuffer';
+  socket = ws;
 
   // TTS playback scheduling: queue 24 kHz PCM16 chunks and play them back to
   // back so the agent's voice is continuous.
   let playHead = 0;
   function playTts(pcm: Int16Array): void {
+    // Only a session with output receives speech (guarded where frames arrive).
+    if (!audioCtx) return;
     const buf = audioCtx.createBuffer(1, pcm.length, TTS_SAMPLE_RATE);
     const ch = buf.getChannelData(0);
     /* v8 ignore next -- `i < pcm.length` is the loop invariant, so `pcm[i]` is always defined; the `?? 0` only exists to satisfy noUncheckedIndexedAccess. */
@@ -336,12 +335,13 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
       node.disconnect();
     }
     scheduled.clear();
-    playHead = audioCtx.currentTime;
+    playHead = audioCtx?.currentTime ?? 0;
   }
   // How long the audio already scheduled still has to play. The host sends a
   // synthesised utterance faster than real time (Kokoro hands over the whole
   // sentence at once), so `tts_end` arrives while the speech is still playing.
-  const unplayedMs = (): number => Math.max(0, (playHead - audioCtx.currentTime) * 1000);
+  const unplayedMs = (): number =>
+    audioCtx ? Math.max(0, (playHead - audioCtx.currentTime) * 1000) : 0;
   // A `tts_end` that arrived early waits here until its speech has been heard.
   let pendingEnd: { timer: ReturnType<typeof setTimeout>; fire: () => void } | undefined;
   function flushPendingEnd(): void {
@@ -350,40 +350,6 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
     pendingEnd = undefined;
     clearTimeout(timer);
     fire();
-  }
-
-  // Mic → PCM16 16 kHz binary frames + level metering for the waveform.
-  const downsample = createPcm16Downsampler(audioCtx.sampleRate);
-  if (processor)
-    processor.onaudioprocess = (e: AudioProcessingEvent): void => {
-      if (closed || muted || ws.readyState !== WS.OPEN) return;
-      const input = e.inputBuffer.getChannelData(0);
-      // RMS level for the visualiser.
-      let sumSq = 0;
-      /* v8 ignore next -- `i < input.length` is the loop invariant, so `input[i]` is always defined; the `?? 0` only exists to satisfy noUncheckedIndexedAccess. */
-      for (let i = 0; i < input.length; i++) sumSq += (input[i] ?? 0) ** 2;
-      const rms = Math.sqrt(sumSq / input.length);
-      callbacks.onLevel(Math.min(1, rms * 4));
-      const pcm = downsample(input).buffer as ArrayBuffer;
-      if (transport === 'pending') {
-        if (heldMic.length >= MAX_HELD_MIC_FRAMES) {
-          callbacks.onError('the voice did not answer the call in time');
-          return;
-        }
-        heldMic.push(pcm);
-        return;
-      }
-      if (transport === 'direct') return;
-      ws.send(pcm);
-    };
-  const sink = audioCtx.createGain();
-  if (source && processor) {
-    source.connect(processor);
-    // ScriptProcessor only fires while connected to the destination; route it
-    // through a muted gain node so we don't loop the mic back to the speaker.
-    sink.gain.value = 0;
-    processor.connect(sink);
-    sink.connect(audioCtx.destination);
   }
 
   // One "end now" for the session: an End, a lost line, a failure or a host
@@ -396,19 +362,12 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
     closed = true;
     if (pendingEnd) clearTimeout(pendingEnd.timer);
     pendingEnd = undefined;
-    if (levelTimer !== undefined) clearInterval(levelTimer);
     direct?.close();
     release();
-    try {
-      processor?.disconnect();
-      source?.disconnect();
-      sink.disconnect();
-    } catch {
-      /* best-effort */
-    }
-    if (stream) for (const t of stream.getTracks()) t.stop();
+    unsubscribeMic();
+    for (const t of directStream?.getTracks() ?? []) t.stop();
     // Closing the context drops whatever it has not yet played.
-    const closeCtx = (): void => void audioCtx.close().catch(() => {});
+    const closeCtx = (): void => void audioCtx?.close().catch(() => {});
     const wait = drain ? unplayedMs() : 0;
     if (wait > 0) setTimeout(closeCtx, wait);
     else closeCtx();
@@ -428,7 +387,7 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
           return;
         }
         playTts(new Int16Array(ab.slice(0, usable)));
-        callbacks.onReplyAudio?.(Math.max(0, (playHead - audioCtx.currentTime) * 1000));
+        callbacks.onReplyAudio?.(unplayedMs());
       }
       return;
     }
@@ -476,28 +435,13 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
   // provider's track, the voice is played by the browser, and what the chat needs
   // goes up the socket as frames.
   function startDirect(secret: AudioDirectSessionEvent): void {
-    if (!stream) {
+    if (!withMic) {
       callbacks.onError('a direct call needs the microphone');
       return;
     }
-    try {
-      processor?.disconnect();
-    } catch {
-      /* best-effort */
-    }
-    if (source) {
-      const analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 1024;
-      source.connect(analyser);
-      const samples = new Float32Array(analyser.fftSize);
-      levelTimer = setInterval(() => {
-        if (muted) return callbacks.onLevel(0);
-        analyser.getFloatTimeDomainData(samples);
-        let sumSq = 0;
-        for (const v of samples) sumSq += v * v;
-        callbacks.onLevel(Math.min(1, Math.sqrt(sumSq / samples.length) * 4));
-      }, 50);
-    }
+    // The provider hears its own clone of the track, so muting it leaves a dictation alone.
+    const stream = new MediaStream([micTrack()]);
+    directStream = stream;
     openDirectOpenAI({
       secret,
       stream,
@@ -548,7 +492,7 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
           muted = m;
           // On a direct call the provider hears the track itself, so muting switches it off.
           if (transport === 'direct')
-            for (const t of stream?.getAudioTracks() ?? []) t.enabled = !m;
+            for (const t of directStream?.getAudioTracks() ?? []) t.enabled = !m;
         },
         isMuted(): boolean {
           return muted;

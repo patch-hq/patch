@@ -41,6 +41,12 @@ export interface MicSubscriber {
 export interface MicCapture {
   /** Resolves once frames are flowing; rejects if the mic cannot be opened. Returns the unsubscribe. */
   subscribe(sub: MicSubscriber): Promise<() => void>;
+  /**
+   * A clone of the open mic's track, for a WebRTC sender that needs the track
+   * itself. It is the caller's to stop, and its `enabled` is its own (muting a
+   * call does not mute a dictation). Throws when nothing is subscribed.
+   */
+  micTrack(): MediaStreamTrack;
 }
 
 /** The WebCodecs class that reads a track as audio frames; not yet in TypeScript's DOM types. */
@@ -50,11 +56,18 @@ export type TrackProcessorCtor = new (init: { track: MediaStreamTrack }) => {
 
 export interface MicCaptureDeps {
   getUserMedia?(constraints: MediaStreamConstraints): Promise<MediaStream>;
+  /** Where `devicechange` fires. Defaults to `navigator.mediaDevices`. */
+  mediaDevices?: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
   TrackProcessor?: TrackProcessorCtor;
 }
 
+/** A mic that ends again sooner than this after opening is broken, not changed under us. */
+const MIN_SESSION_MS = 1000;
+
 interface Session {
   call: boolean;
+  openedAt: number;
+  stopListening(): void;
   dead: boolean;
   stream: MediaStream | null;
   reader: ReadableStreamDefaultReader<AudioData> | null;
@@ -81,18 +94,36 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
 
   function stopSession(s: Session): void {
     s.dead = true;
+    s.stopListening();
     void s.reader?.cancel().catch(() => {});
     for (const t of s.stream?.getTracks() ?? []) t.stop();
     if (session === s) session = null;
   }
 
-  function fail(s: Session, err: Error): void {
-    if (s.dead) return;
-    stopSession(s);
+  function failAll(err: Error): void {
+    if (session) stopSession(session);
     const doomed = [...subs];
     subs.clear();
     if (doomed.length === 0) console.error('[patch-voice] microphone failed with no listener', err);
     for (const sub of doomed) sub.onError?.(err);
+  }
+
+  function fail(s: Session, err: Error): void {
+    if (!s.dead) failAll(err);
+  }
+
+  /** The mic changed under us (unplugged, or the default input switched): carry on with whatever it is now. */
+  function reopen(s: Session): void {
+    if (s.dead || session !== s) return;
+    if (Date.now() - s.openedAt < MIN_SESSION_MS) {
+      fail(s, new Error('Microphone stopped'));
+      return;
+    }
+    stopSession(s);
+    session = open(s.call);
+    session.ready.catch((e: unknown) =>
+      failAll(new Error(`Microphone changed and could not be reopened: ${(e as Error).message}`)),
+    );
   }
 
   async function pump(s: Session, reader: ReadableStreamDefaultReader<AudioData>): Promise<void> {
@@ -133,7 +164,19 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
   }
 
   function open(call: boolean): Session {
-    const s: Session = { call, dead: false, stream: null, reader: null, ready: Promise.resolve() };
+    const devices =
+      deps.mediaDevices ?? (typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined);
+    const onDeviceChange = (): void => reopen(s);
+    const s: Session = {
+      call,
+      openedAt: Date.now(),
+      dead: false,
+      stream: null,
+      reader: null,
+      ready: Promise.resolve(),
+      stopListening: () => devices?.removeEventListener('devicechange', onDeviceChange),
+    };
+    devices?.addEventListener('devicechange', onDeviceChange);
     s.ready = (async () => {
       const Processor =
         deps.TrackProcessor ??
@@ -152,7 +195,7 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
       s.stream = stream;
       const track = stream.getAudioTracks()[0];
       if (!track) throw new Error('Microphone stream has no audio track');
-      track.addEventListener('ended', () => fail(s, new Error('Microphone stopped')));
+      track.addEventListener('ended', () => reopen(s));
       s.reader = new Processor({ track }).readable.getReader();
       void pump(s, s.reader).catch((e: unknown) => fail(s, e as Error));
     })().catch((e: unknown) => {
@@ -171,6 +214,11 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
   }
 
   return {
+    micTrack(): MediaStreamTrack {
+      const track = session?.stream?.getAudioTracks()[0];
+      if (!track) throw new Error('the microphone is not open');
+      return track.clone();
+    },
     async subscribe(sub: MicSubscriber): Promise<() => void> {
       clearTimeout(graceTimer);
       subs.add(sub);
@@ -190,8 +238,7 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
             if (session && subs.size === 0) stopSession(session);
           }, CLOSE_GRACE_MS);
         } else if (session && session.call !== wantsCall()) {
-          const s = session;
-          reconcile().catch((e: unknown) => fail(s, e as Error));
+          reconcile().catch((e: unknown) => failAll(e as Error));
         }
       };
     },
@@ -202,6 +249,10 @@ let current: MicCapture = createMicCapture();
 
 export function subscribeMic(sub: MicSubscriber): Promise<() => void> {
   return current.subscribe(sub);
+}
+
+export function micTrack(): MediaStreamTrack {
+  return current.micTrack();
 }
 
 /** Test seam: replace the capture every consumer shares. Pass null to restore the real one. */
