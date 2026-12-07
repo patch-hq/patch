@@ -12,7 +12,7 @@ import {
 } from '@patch/wire';
 import { parseAgentReturn, parseCallReply, parseChatSend } from '@patch/wire';
 import { AgentMessageCard } from '../../components/AgentMessageCard.js';
-import { hostOfflineSpan } from '@patch/wire';
+import { hostOfflineSpan, isInterruption, recoveryLabel } from '@patch/wire';
 import { CONNECT_PATH } from '../../components/ClaudeDisconnectedBanner.js';
 import { presentFailure } from '../../lib/usage.js';
 import type { ChatEventEntry, VoiceHandoffView } from '../../stores/chatStore.js';
@@ -39,7 +39,7 @@ import {
   stripVoiceTag,
 } from './NoticeLines.js';
 import { PermissionCard } from './PermissionCard.js';
-import { INTERRUPTION_LINE, SystemContextText } from './messageParts.js';
+import { SystemContextText } from './messageParts.js';
 import { ToolCall } from './tools/ToolCall.js';
 import { ToolResult } from './tools/toolResult.js';
 import { TrackNav } from './trackNav.js';
@@ -177,7 +177,7 @@ export const TimelineEntry = memo(function TimelineEntry({
       );
     }
     // Where a turn was cut off because its machine went down, with Continue on every surface while the chat is Interrupted.
-    if (entry.content === INTERRUPTION_LINE) {
+    if (isInterruption(entry)) {
       return (
         <div className="delivery-status interrupted turn-stop-marker" data-testid="turn-cut-off">
           <span>Turn interrupted</span>
@@ -191,6 +191,14 @@ export const TimelineEntry = memo(function TimelineEntry({
               Continue
             </button>
           ) : null}
+        </div>
+      );
+    }
+    // The host retrying a turn, said once in its own words.
+    if (entry.recovery) {
+      return (
+        <div className="call-summary-line" data-testid="recovery-line">
+          {recoveryLabel(entry.recovery)}
         </div>
       );
     }

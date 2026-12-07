@@ -125,7 +125,7 @@ async function* refusedRun(refusal: {
  */
 
 export { OUT_OF_BAND_SEQ } from '@patch/wire';
-import { OUT_OF_BAND_SEQ } from '@patch/wire';
+import { OUT_OF_BAND_SEQ, recoveryLabel } from '@patch/wire';
 import { ChatLog, HistoryWriteError } from './chatLog.js';
 import { readTrack, readTrackRecords } from './readTrack.js';
 import { recordEntries, turnBoundaryOf } from './recordEntries.js';
@@ -195,7 +195,9 @@ export class Daemon implements ChatContext {
     send: (req) => this.pump.sendInput({ ...req, own: true }),
     persist: (chatId) => this.pump.persistPendingTurn(chatId),
     emitState: (chatId) => this.emitState(chatId),
-    recordInterruption: (chatId) => this.chatEvents.notice(chatId, RESTART_INTERRUPTION_MARKER),
+    announce: (chatId, line) =>
+      this.chatEvents.notice(chatId, recoveryLabel(line), { recovery: line }),
+    drawnSeqOf: (chatId, localId) => this.chatLog.drawnSeqOf(chatId, localId),
     setInterruptedFact: (chatId, interrupted) =>
       this.opts.metaStore.update(chatId, (meta) => {
         if (interrupted) return { ...meta, interrupted: true };

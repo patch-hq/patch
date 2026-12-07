@@ -5,6 +5,7 @@ import type {
   MessageCompaction,
   PermissionMode,
   QueueDelivery,
+  RecoveryLine,
   StoppedBy,
   SystemContextItem,
   TurnEndCause,
@@ -128,6 +129,8 @@ export interface ChatEventEntry {
   goalTrigger?: { reason: string };
   /** The quiet "host was offline" line (wire `ChatMessageEvent.hostOffline`). */
   hostOffline?: { hostName: string; from: number; to: number };
+  /** A recovery line the host wrote (wire `ChatMessageEvent.recovery`). */
+  recovery?: RecoveryLine;
   /** A reply Claude Code wrote itself (`model: "<synthetic>"`), not the agent speaking. */
   synthetic?: boolean;
   /** A `system` line marking a turn that moved to another account — a status note, not a message. */

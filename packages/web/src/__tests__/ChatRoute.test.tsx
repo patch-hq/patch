@@ -6099,6 +6099,34 @@ describe('ChatRoute — read watermark follows real visibility, not just mount',
   });
 });
 
+describe('ChatRoute — the recovery line', () => {
+  it('words a typed retry from its field, and a typed interruption offers Continue', () => {
+    seedChat('c-recovery', [
+      {
+        seq: 1,
+        kind: 'message',
+        role: 'system',
+        content: '',
+        recovery: { kind: 'retrying', reason: 'error', attempt: 1, of: 3 },
+        at: 0,
+      },
+      {
+        seq: 2,
+        kind: 'message',
+        role: 'system',
+        content: '',
+        recovery: { kind: 'interrupted' },
+        at: 0,
+      },
+    ]);
+    renderChat('c-recovery');
+    expect(screen.getByTestId('recovery-line')).toHaveTextContent(
+      'Provider error, retrying (attempt 1 of 3)',
+    );
+    expect(screen.getByTestId('turn-cut-off')).toBeInTheDocument();
+  });
+});
+
 describe('ChatRoute — the host was offline line', () => {
   it('renders the record line centred as host and clock span, not as body text', () => {
     seedChat('c-host-line', [

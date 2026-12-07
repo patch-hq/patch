@@ -412,23 +412,8 @@ export class Startup {
             ...(turn.jobTrigger ? { jobTrigger: turn.jobTrigger } : {}),
           }),
         ),
-      owedTurnNotReattached: (chatId, turn, localId, { cutOff, taken }) => {
-        if (turn.waitingFor === 'retry')
-          this.host.events.notice(chatId, 'Host restarted, retrying');
-        const anchorSeq = turn.retryOfSeq ?? this.host.chatLog.drawnSeqOf(chatId, localId);
-        this.refuseVisibly(
-          chatId,
-          this.host.recovery.resend(chatId, turn, localId, {
-            taken,
-            ...(turn.waitingFor === 'retry' ? { retrying: true } : {}),
-            // The persisted record may predate the message being drawn; the log
-            // is what says whether it was.
-            ...(anchorSeq !== undefined ? { anchorSeq } : {}),
-            ...(cutOff ? { cutOff: true } : {}),
-            head: turn,
-          }),
-        );
-      },
+      owedTurnNotReattached: (chatId, turn, localId, place) =>
+        this.refuseVisibly(chatId, this.host.recovery.restarted(chatId, turn, localId, place)),
       turnUnderway: (chatId) => this.host.pump.pumping.has(chatId) || this.host.runs.has(chatId),
       hasOpenTurn: (chatId) => this.host.chatLog.leftOpenTurns(chatId).length > 0,
       turnFinished: (chatId, localId) => this.host.chatLog.turnFinished(chatId, localId),

@@ -1,4 +1,4 @@
-import { DEFAULT_LIMIT_BEHAVIOUR, type LimitBehaviour } from '@patch/wire';
+import { DEFAULT_LIMIT_BEHAVIOUR, type LimitBehaviour, type RecoveryLine } from '@patch/wire';
 import type { LimitNext, TurnLimit } from '@patch/wire';
 import { harnessTraitsForModel } from '../harnesses.js';
 import type { ChatPart } from './context.js';
@@ -114,7 +114,7 @@ export class ParkRegistry {
   ): void {
     const rung = this.host.recovery.nextRung(chatId, chatId, errMsg);
     if (!rung) return;
-    const { attempt: next, delayMs, notice } = rung;
+    const { attempt: next, delayMs, line } = rung;
     this.park(chatId, 'retry', {
       message: prompt,
       localId: undefined,
@@ -122,20 +122,20 @@ export class ParkRegistry {
       taken,
       resumeAt: this.host.now() + delayMs,
     });
-    if (next === 1) this.host.delegates.onRetryScheduled(chatId, errMsg);
+    if (next === 1) this.host.delegates.onRetryScheduled(chatId);
     this.arm(chatId, 'retry', delayMs, () =>
-      this.resendRetried(chatId, `sdk-retry-${chatId}-${next}`, notice),
+      this.resendRetried(chatId, `sdk-retry-${chatId}-${next}`, line),
     );
     this.host.emitState(chatId);
   }
 
-  private resendRetried(chatId: string, localIdPrefix: string, notice: string): void {
+  private resendRetried(chatId: string, localIdPrefix: string, line: RecoveryLine): void {
     const parked = this.host.recovery.parked(chatId);
     // A turn that arrived while we were waiting has already settled the park,
     // and a stop or delete means nobody wants this one any more.
     if (parked?.waitingFor !== 'retry' || !this.host.chatState.get(chatId)) return;
     this.host.recovery.unpark(chatId);
-    this.host.events.notice(chatId, notice);
+    this.host.recovery.announce(chatId, line);
     // A FRESH localId per attempt: (chatId, localId) is the idempotency key, so
     // the failed turn's id would be deduped and the retry never happen.
     this.host.startup.refuseVisibly(
@@ -222,7 +222,7 @@ export class ParkRegistry {
     if (pending) this.host.recovery.markRetrying(chatId);
     this.host.emitState(chatId);
     if (!pending) return true;
-    this.host.events.notice(chatId, 'Retrying now');
+    this.host.recovery.announce(chatId, { kind: 'retrying', reason: 'manual' });
     this.host.startup.refuseVisibly(
       chatId,
       this.host.recovery.resend(chatId, pending, this.resumeLocalId('manual', chatId)),
@@ -241,7 +241,7 @@ export class ParkRegistry {
     if (kind === 'acct') this.host.accounts.forgetTried(chatId);
     this.host.recovery.markRetrying(chatId);
     this.host.emitState(chatId);
-    this.host.events.notice(chatId, 'Usage limit lifted, retrying');
+    this.host.recovery.announce(chatId, { kind: 'retrying', reason: 'limit_lifted' });
     return this.host.recovery.resend(chatId, pending, this.resumeLocalId(kind, chatId));
   }
 

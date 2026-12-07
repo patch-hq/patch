@@ -167,6 +167,3 @@ export function liveDelegateForCall(
   }
   return null;
 }
-
-/** The line the host writes where a restart cut a turn off (spec/12 § Continue). */
-export const INTERRUPTION_LINE = 'Turn interrupted by restart';

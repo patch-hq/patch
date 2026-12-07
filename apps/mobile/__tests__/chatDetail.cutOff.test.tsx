@@ -25,7 +25,10 @@ vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn() }));
 
 let ChatDetailScreen: React.ComponentType;
 
-const seed = (state: string): void => {
+const seed = (
+  state: string,
+  line: Record<string, unknown> = { content: 'Turn interrupted by restart' },
+): void => {
   useChatStore.getState()._reset();
   useChatStore.getState().hydrate([
     {
@@ -44,7 +47,7 @@ const seed = (state: string): void => {
     type: 'chat.message',
     chatId: 'c1',
     role: 'system',
-    content: 'Turn interrupted by restart',
+    ...line,
     seq: 2,
     createdAt: 2,
   } as never);
@@ -73,5 +76,24 @@ describe('interrupted line', () => {
     const r = renderRN(<ChatDetailScreen />);
     expect(findHost(r.root, byTestId('turn-cut-off'))).toBeTruthy();
     expect(queryHost(r.root, byTestId('turn-cut-off-continue'))).toBeNull();
+  });
+});
+
+describe('typed recovery lines', () => {
+  it('draws the interruption from its typed field, with Continue', () => {
+    seed('interrupted', { content: '', recovery: { kind: 'interrupted' } });
+    const r = renderRN(<ChatDetailScreen />);
+    expect(findHost(r.root, byTestId('turn-cut-off-continue'))).toBeTruthy();
+  });
+
+  it('words a typed retry from its field', () => {
+    seed('running', {
+      content: '',
+      recovery: { kind: 'retrying', reason: 'error', attempt: 1, of: 3 },
+    });
+    const r = renderRN(<ChatDetailScreen />);
+    expect(findHost(r.root, byTestId('recovery-line')).props.children).toBe(
+      'Provider error, retrying (attempt 1 of 3)',
+    );
   });
 });

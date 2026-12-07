@@ -2,7 +2,6 @@ import React from 'react';
 import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
 import { ChevronDown, ChevronRight } from 'lucide-react-native';
 import { type Href, useRouter } from 'expo-router';
-import { INTERRUPTION_LINE } from './helpers';
 import { Pressable, Text, View } from 'react-native';
 import { draftLinkedChat, linkedChatError } from '../../../lib/linkedChat';
 import { getWs } from '../../../api/ws';
@@ -10,7 +9,12 @@ import { presentFailure } from '../../../lib/usage';
 import { radii, space, textMin, typography, useTheme } from '../../../lib/theme';
 import { retrySource, retryTurn } from '../../../lib/sendQueue';
 import { showMessageActions } from '../../MessageActions';
-import { systemMessageSummary, taskNotificationSummary, errorCopy } from '@patch/wire';
+import {
+  systemMessageSummary,
+  taskNotificationSummary,
+  errorCopy,
+  isInterruption,
+} from '@patch/wire';
 import { useUiStore } from '../../../stores/uiStore';
 
 // spec/15 ## Chat detail — a background task completion that arrived as a raw `<task-notification>`
@@ -130,7 +134,7 @@ export function CutOffLine({ chatId, seq }: { chatId: string; seq: number }): Re
   const canContinue = useChatStore((s) => {
     if (s.chats[chatId]?.chatStatus?.state !== 'interrupted') return false;
     const lines = (s.timelines[chatId] ?? []).filter(
-      (e) => e.kind === 'message' && e.role === 'system' && e.content === INTERRUPTION_LINE,
+      (e) => e.kind === 'message' && e.role === 'system' && isInterruption(e),
     );
     return lines.at(-1)?.seq === seq;
   });

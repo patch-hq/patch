@@ -68,6 +68,7 @@ function messageFields(e: ChatMessage, spoken: boolean): Partial<ChatEventEntry>
     goalTrigger: e.goalTrigger,
     synthetic: e.synthetic,
     hostOffline: e.hostOffline,
+    recovery: e.recovery,
     accountSwitch: e.accountSwitch ? true : undefined,
     branchSendBack: e.branchSendBack,
     voiceHandoff: e.role === 'user' && isVoiceHandoff(e.content),

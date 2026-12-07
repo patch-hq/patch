@@ -229,6 +229,7 @@ export * from './host-health.js';
 export * from './host-update-stuck.js';
 export * from './chat-status-label.js';
 export * from './notification-display.js';
+export * from './recovery-line.js';
 export * from './turn-states.js';
 export * from './error-copy.js';
 export * from './codepoints.js';

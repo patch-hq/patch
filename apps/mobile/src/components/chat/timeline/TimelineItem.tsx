@@ -13,7 +13,6 @@ import {
   TaskNotificationItem,
   TurnErrorRow,
 } from './SystemRows';
-import { INTERRUPTION_LINE } from './helpers';
 import { clock } from '../status/useAwareItems';
 import { MessageBubble } from './MessageBubble';
 import { PermissionItem } from './PermissionCards';
@@ -27,6 +26,8 @@ import {
   parseCallReply,
   parseChatSend,
   hostOfflineSpan,
+  isInterruption,
+  recoveryLabel,
 } from '@patch/wire';
 import { space, textMin, useTheme } from '../../../lib/theme';
 
@@ -106,7 +107,7 @@ export const TimelineItem = React.memo(function TimelineItem({
       />
     );
   }
-  if (entry.kind === 'message' && entry.role === 'system' && entry.content === INTERRUPTION_LINE) {
+  if (entry.kind === 'message' && entry.role === 'system' && isInterruption(entry)) {
     return <CutOffLine chatId={chatId} seq={entry.seq} />;
   }
   const hostAway =
@@ -148,6 +149,21 @@ export const TimelineItem = React.memo(function TimelineItem({
           text={entry.content ?? ''}
         />
       </View>
+    );
+  }
+  if (entry.kind === 'message' && entry.recovery) {
+    return (
+      <Text
+        testID="recovery-line"
+        style={{
+          fontSize: textMin,
+          color: colors.ink3,
+          marginBottom: space.sm,
+          alignSelf: 'center',
+        }}
+      >
+        {recoveryLabel(entry.recovery)}
+      </Text>
     );
   }
   if (entry.kind === 'message' && entry.accountSwitch) {
