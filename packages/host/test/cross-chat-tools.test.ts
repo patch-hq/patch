@@ -176,6 +176,37 @@ describe('UDS internal endpoints — patch_send_to', () => {
     }
   });
 
+  it('a retry after a relay timeout reuses the localId, so the copy the server took is not delivered twice', async () => {
+    const { daemon, jobs } = setup();
+    const ids: string[] = [];
+    let calls = 0;
+    const app = await buildControl({
+      localKey: LOCAL_KEY,
+      daemon,
+      jobs,
+      sendToRemoteChat: async (req) => {
+        ids.push(req.localId);
+        calls += 1;
+        if (calls === 1) throw new RemoteRelayError('sdk_error', 'the host did not answer in time');
+      },
+    });
+    try {
+      const send = () =>
+        app.inject({
+          method: 'POST',
+          url: '/internal/send-to',
+          headers: AUTH,
+          payload: { chatId: 'elsewhere', message: 'go', callerChatId: 'unknown-caller' },
+        });
+      expect((await send()).statusCode).toBe(502);
+      expect((await send()).statusCode).toBe(200);
+      expect(ids).toHaveLength(2);
+      expect(ids[1]).toBe(ids[0]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('refuses to send to an archived target until the sender confirms', async () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawner.spawn({ folder });

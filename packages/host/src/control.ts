@@ -1245,6 +1245,11 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   // delivering it a second time.
   const SEND_TO_DEDUPE_MS = 30_000;
   const recentSendTos = new Map<string, number>();
+  // A send whose outcome the caller never learned (the relay timed out, or the link
+  // dropped while it waited): the server may well have taken it. The retry reuses its
+  // localId, so whoever already holds the message dedupes it instead of delivering a
+  // second copy; a refusal is definite and leaves nothing here.
+  const unsettledSendTos = new Map<string, { localId: string; at: number }>();
   const toolLog = opts.toolLogger ?? ((): void => undefined);
 
   const { gate, logged, limit } = createRouteKit({
@@ -1882,7 +1887,6 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       // callerChatId is always present (required above); an unknown/stale id
       // still reveals, same safe default as before.
       const revealTarget = daemon.chatState.get(callerChatId)?.hidden !== true;
-      const localId = body.localId ?? randomUUID();
       const dedupeKey = JSON.stringify([
         callerChatId,
         chatId,
@@ -1896,6 +1900,10 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       for (const [k, at] of recentSendTos) {
         if (now - at >= SEND_TO_DEDUPE_MS) recentSendTos.delete(k);
       }
+      for (const [k, u] of unsettledSendTos) {
+        if (now - u.at >= SEND_TO_DEDUPE_MS) unsettledSendTos.delete(k);
+      }
+      const localId = body.localId ?? unsettledSendTos.get(dedupeKey)?.localId ?? randomUUID();
       if (body.localId === undefined && recentSendTos.has(dedupeKey)) {
         return { ok: true, queued: true, duplicate: true };
       }
@@ -1947,6 +1955,14 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
           : { ok: true, queued };
       } catch (err) {
         if (dedupeClaimed) recentSendTos.delete(dedupeKey);
+        const definite =
+          err instanceof ChatNotFoundError ||
+          (err instanceof RemoteRelayError && err.code !== 'sdk_error');
+        if (dedupeClaimed && !definite) {
+          unsettledSendTos.set(dedupeKey, { localId, at: Date.now() });
+        } else {
+          unsettledSendTos.delete(dedupeKey);
+        }
         const code =
           err instanceof RemoteRelayError
             ? err.code
