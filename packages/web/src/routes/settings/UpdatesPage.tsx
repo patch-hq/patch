@@ -242,9 +242,6 @@ export function UpdatesPage(): JSX.Element {
                 {status}
               </span>
             </Row>
-            <Row title="Last updated" testid="version-last-updated">
-              <span className="set-val">{report ? relativeIso(report.server.startedAt) : '—'}</span>
-            </Row>
           </>
         ) : (
           <>
@@ -278,6 +275,9 @@ export function UpdatesPage(): JSX.Element {
             )}
           </>
         )}
+        <Row title="Last updated" testid="version-last-updated">
+          <span className="set-val">{report ? relativeIso(report.server.startedAt) : '—'}</span>
+        </Row>
       </Group>
     </SettingsPage>
   );
