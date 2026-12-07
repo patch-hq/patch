@@ -208,6 +208,7 @@ export class Daemon implements ChatContext {
     model: (chatId) => this.chatState.get(chatId)?.model,
     cannotContinue: (chatId, message) => this.refusals.fail(chatId, 'sdk_error', message),
     isUnattendedChild: (chatId) => this.delegates.isUnattended(chatId),
+    restartPending: (chatId) => this.startup.awaitingRecovery.has(chatId),
     isDelegate: (chatId) => this.delegates.isDelegate(chatId),
   });
   readonly sessionProbe: SessionProbe;

@@ -99,6 +99,8 @@ export interface RecoveryHost {
    * automatic-continue setting (spec/12 § Continue).
    */
   isUnattendedChild(chatId: string): boolean;
+  /** The chat's previous host left a turn that start-up has not yet decided about. */
+  restartPending(chatId: string): boolean;
   /** Whether the chat is a delegated agent, which retries on a longer ladder. */
   isDelegate(chatId: string): boolean;
 }
@@ -166,6 +168,14 @@ export class RecoveryOwner {
 
   isInterrupted(chatId: string): boolean {
     return this.states.get(chatId)?.kind === 'interrupted';
+  }
+
+  /**
+   * The turn is being carried on, or the restart that may carry it on has not decided yet.
+   * Nothing may call a turn gone while this holds: only the owner knows whether it survived.
+   */
+  recovering(chatId: string): boolean {
+    return this.parkedOnCredit(chatId) || this.retrying(chatId) || this.host.restartPending(chatId);
   }
 
   /** Sending or parked: the host still holds a turn for this chat. */

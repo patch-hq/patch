@@ -669,13 +669,7 @@ export class Delegates {
         continue;
       }
       this.idlePendingSince.delete(chatId);
-      if (
-        recovery.parkedOnCredit(chatId) ||
-        this.host.parks.retryArmed(chatId) ||
-        recovery.retrying(chatId)
-      ) {
-        continue;
-      }
+      if (recovery.recovering(chatId)) continue;
       if (this.orphanSeen.has(chatId)) {
         this.host.logger.warn(
           { chatId },
