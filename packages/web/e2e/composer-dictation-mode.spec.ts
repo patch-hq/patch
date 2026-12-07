@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { fakeMicScript } from './support/fakeMic.js';
 
 // Real-browser e2e for dictation mode (spec/07 § Dictation mode): right-click
 // the mic → Keep dictating and it stays open; once the speaker has finished,
@@ -7,20 +8,7 @@ import { test, expect, type Page } from '@playwright/test';
 // getUserMedia returns a REAL MediaStream from Web Audio — a tone for the first
 // second ("speech"), then silence — and the routes answer canned replies. The
 // recorder, the segmenter, the turn check and the composer all run for real.
-const TONE_THEN_SILENCE = `
-  navigator.mediaDevices.getUserMedia = async () => {
-    const ctx = new AudioContext();
-    const dest = ctx.createMediaStreamDestination();
-    const osc = ctx.createOscillator();
-    osc.frequency.value = 220;
-    const gain = ctx.createGain();
-    gain.gain.value = 0.5;
-    osc.connect(gain).connect(dest);
-    osc.start();
-    setTimeout(() => osc.stop(), 1000);
-    return dest.stream;
-  };
-`;
+const TONE_THEN_SILENCE = fakeMicScript(1000);
 
 async function open(
   page: Page,
@@ -46,17 +34,25 @@ async function keepDictating(page: Page): Promise<void> {
   await expect(page.getByTestId('dictation-mode-status')).toBeVisible();
 }
 
-function countTranscribes(page: Page, transcript = 'hello from dictation mode'): () => number {
+/** Counts transcriptions; `.afterSpeech(page)` is how long after the tone began the first one came. */
+function countTranscribes(
+  page: Page,
+  transcript = 'hello from dictation mode',
+): (() => number) & { afterSpeech(page: Page): Promise<number> } {
   let n = 0;
+  let firstAt = 0;
   void page.route('**/api/voice/transcribe*', (r) => {
-    n++;
+    if (n++ === 0) firstAt = Date.now();
     return r.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({ transcript }),
     });
   });
-  return () => n;
+  return Object.assign(() => n, {
+    afterSpeech: async (p: Page) =>
+      firstAt - (await p.evaluate(() => (window as unknown as { __spokeAt: number }).__spokeAt)),
+  });
 }
 
 test.describe('composer dictation mode', () => {
@@ -108,8 +104,9 @@ test.describe('composer dictation mode', () => {
     await open(page, { dictationPauseSeconds: 1, dictationTurnDetection: false });
     await keepDictating(page);
     // One second of tone, then one second of quiet. The three-second pause
-    // could not cut before four seconds.
-    await expect.poll(transcribed, { timeout: 3_600 }).toBe(1);
+    // could not cut before four seconds after the tone began.
+    await expect.poll(transcribed, { timeout: 15_000 }).toBe(1);
+    expect(await transcribed.afterSpeech(page)).toBeLessThan(3_600);
   });
 
   test('with turn detection, a finished turn sends at the first short pause', async ({ page }) => {
@@ -128,7 +125,8 @@ test.describe('composer dictation mode', () => {
     await open(page, { dictationPauseSeconds: 15, dictationTurnDetection: true });
     await keepDictating(page);
     // Well inside the 15 s backstop: the model's verdict sent it.
-    await expect.poll(transcribed, { timeout: 4_000 }).toBe(1);
+    await expect.poll(transcribed, { timeout: 15_000 }).toBe(1);
+    expect(await transcribed.afterSpeech(page)).toBeLessThan(4_000);
     expect(checks).toBe(1);
   });
 

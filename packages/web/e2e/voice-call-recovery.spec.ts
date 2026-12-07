@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { fakeMicScript } from './support/fakeMic.js';
 
 // Real-browser e2e for a dropped call coming back (spec/07 § A dropped call
 // comes back, § Call logs), on the web and desktop app.
@@ -26,10 +27,7 @@ const CREDENTIAL = (() => {
 
 const BOOT = `
   window.localStorage.setItem('patch.credential.v1', ${JSON.stringify(CREDENTIAL)});
-  navigator.mediaDevices.getUserMedia = async () => {
-    const ctx = new AudioContext();
-    return ctx.createMediaStreamDestination().stream;
-  };
+  ${fakeMicScript()}
   window.__audioSockets = [];
   window.__audioSessions = 0;
   window.WebSocket = class extends EventTarget {

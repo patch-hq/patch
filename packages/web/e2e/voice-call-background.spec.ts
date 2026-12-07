@@ -1,4 +1,5 @@
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
+import { fakeMicScript } from './support/fakeMic.js';
 
 // Real-browser e2e: a call keeps going with its tab in the background (spec/07
 // § A call keeps going in the background), on the web and desktop app.
@@ -29,10 +30,7 @@ const CREDENTIAL = (() => {
 
 const BOOT = `
   window.localStorage.setItem('patch.credential.v1', ${JSON.stringify(CREDENTIAL)});
-  navigator.mediaDevices.getUserMedia = async () => {
-    const ctx = new AudioContext();
-    return ctx.createMediaStreamDestination().stream;
-  };
+  ${fakeMicScript()}
 `;
 
 interface FakeSession {

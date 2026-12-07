@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { fakeMicScript } from './support/fakeMic.js';
 
 // Real-browser e2e for the live dictation preview (spec/07 § Dictation into the
 // composer): while the mic runs, the host's interim transcript is painted
@@ -40,10 +41,7 @@ const CREDENTIAL = (() => {
 
 const BOOT = `
   window.localStorage.setItem('patch.credential.v1', ${JSON.stringify(CREDENTIAL)});
-  navigator.mediaDevices.getUserMedia = async () => {
-    const ctx = new AudioContext();
-    return ctx.createMediaStreamDestination().stream; // real stream, real silence
-  };
+  ${fakeMicScript()}
   // A host that re-transcribes the growing prefix: two passes, the second
   // rewriting the first, which is the jitter the preview styling exists for.
   const RealWS = window.WebSocket;

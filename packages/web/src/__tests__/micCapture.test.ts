@@ -1,0 +1,161 @@
+// micCapture: one device, shared by every subscriber, read as input.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  CALL_MIC_PROCESSING,
+  CLOSE_GRACE_MS,
+  createMicCapture,
+  type TrackProcessorCtor,
+} from '../lib/micCapture.js';
+
+class FakeTrack extends EventTarget {
+  stopped = false;
+  readable!: ReadableStream<AudioData>;
+  stop(): void {
+    this.stopped = true;
+  }
+}
+
+interface Opened {
+  constraints: MediaStreamConstraints;
+  track: FakeTrack;
+  push(samples: number[], rate?: number): void;
+}
+
+class FakeProcessor {
+  readable: ReadableStream<AudioData>;
+  constructor({ track }: { track: FakeTrack }) {
+    this.readable = track.readable;
+  }
+}
+
+function harness() {
+  const opened: Opened[] = [];
+  const getUserMedia = vi.fn(async (constraints: MediaStreamConstraints) => {
+    const track = new FakeTrack();
+    let controller!: ReadableStreamDefaultController<AudioData>;
+    track.readable = new ReadableStream<AudioData>({ start: (c) => (controller = c) });
+    opened.push({
+      constraints,
+      track,
+      push: (samples, rate = 16_000) =>
+        controller.enqueue({
+          numberOfFrames: samples.length,
+          sampleRate: rate,
+          copyTo: (dest: Float32Array) => dest.set(samples),
+          close() {},
+        } as unknown as AudioData),
+    });
+    return { getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream;
+  });
+  const mic = createMicCapture({
+    getUserMedia,
+    TrackProcessor: FakeProcessor as unknown as TrackProcessorCtor,
+  });
+  return { mic, opened, getUserMedia };
+}
+
+beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
+afterEach(() => vi.useRealTimers());
+
+describe('micCapture', () => {
+  it('opens the device once for any number of subscribers and gives each the same frames', async () => {
+    const { mic, opened, getUserMedia } = harness();
+    const a: number[] = [];
+    const b: number[] = [];
+    await mic.subscribe({ onFrame: (f) => a.push(f.pcm.length) });
+    await mic.subscribe({ onFrame: (f) => b.push(f.pcm.length) });
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    opened[0]!.push([0.1, 0.2, 0.3]);
+    await vi.waitFor(() => expect(a).toEqual([3]));
+    expect(b).toEqual([3]);
+  });
+
+  it('resamples once to 16 kHz and numbers frames by samples published', async () => {
+    const { mic, opened } = harness();
+    const seen: { n: number; index: number }[] = [];
+    await mic.subscribe({ onFrame: (f) => seen.push({ n: f.pcm.length, index: f.index }) });
+    opened[0]!.push(new Array(480).fill(0.5), 48_000);
+    opened[0]!.push(new Array(480).fill(0.5), 48_000);
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen[0]).toEqual({ n: 160, index: 0 });
+    expect(seen[1]!.index).toBe(160);
+  });
+
+  it('keeps the device through the grace period, then closes it', async () => {
+    const { mic, opened, getUserMedia } = harness();
+    const off = await mic.subscribe({ onFrame: () => {} });
+    off();
+    vi.advanceTimersByTime(CLOSE_GRACE_MS - 1);
+    expect(opened[0]!.track.stopped).toBe(false);
+    const again = await mic.subscribe({ onFrame: () => {} });
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    again();
+    vi.advanceTimersByTime(CLOSE_GRACE_MS);
+    expect(opened[0]!.track.stopped).toBe(true);
+  });
+
+  it('uses the chosen constraints by default and call processing while any subscriber needs it', async () => {
+    const { mic, opened, getUserMedia } = harness();
+    const plain: number[] = [];
+    await mic.subscribe({ onFrame: (f) => plain.push(f.pcm.length) });
+    expect(opened[0]!.constraints).toEqual({ audio: true });
+
+    const offCall = await mic.subscribe({ call: true, onFrame: () => {} });
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(opened[0]!.track.stopped).toBe(true);
+    expect(opened[1]!.constraints).toEqual({ audio: { ...CALL_MIC_PROCESSING } });
+    // The plain subscriber carries on across the reopen.
+    opened[1]!.push([0.1, 0.1]);
+    await vi.waitFor(() => expect(plain).toEqual([2]));
+
+    offCall();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getUserMedia).toHaveBeenCalledTimes(3);
+    expect(opened[2]!.constraints).toEqual({ audio: true });
+  });
+
+  it('tells every subscriber when the mic ends, and drops them', async () => {
+    const { mic, opened } = harness();
+    const errors: string[] = [];
+    await mic.subscribe({ onFrame: () => {}, onError: (e) => errors.push(e.message) });
+    opened[0]!.track.dispatchEvent(new Event('ended'));
+    expect(errors).toEqual(['Microphone stopped']);
+    expect(opened[0]!.track.stopped).toBe(true);
+  });
+
+  it('rejects the subscription when permission is denied, and a later subscribe retries', async () => {
+    const getUserMedia = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('mic denied'))
+      .mockRejectedValueOnce(new Error('mic denied again'));
+    const mic = createMicCapture({
+      getUserMedia,
+      TrackProcessor: class {} as unknown as TrackProcessorCtor,
+    });
+    await expect(mic.subscribe({ onFrame: () => {} })).rejects.toThrow('mic denied');
+    await expect(mic.subscribe({ onFrame: () => {} })).rejects.toThrow('mic denied again');
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails loudly when MediaStreamTrackProcessor is missing', async () => {
+    const mic = createMicCapture({ getUserMedia: vi.fn() });
+    await expect(mic.subscribe({ onFrame: () => {} })).rejects.toThrow(
+      'needs MediaStreamTrackProcessor',
+    );
+  });
+
+  it('a throwing subscriber does not stop the others', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { mic, opened } = harness();
+    const got: number[] = [];
+    await mic.subscribe({
+      onFrame: () => {
+        throw new Error('boom');
+      },
+    });
+    await mic.subscribe({ onFrame: (f) => got.push(f.pcm.length) });
+    opened[0]!.push([0.1, 0.1]);
+    await vi.waitFor(() => expect(got).toEqual([2]));
+    err.mockRestore();
+  });
+});
