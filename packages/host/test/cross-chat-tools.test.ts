@@ -188,6 +188,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
         ids.push(req.localId);
         calls += 1;
         if (calls === 1) throw new RemoteRelayError('sdk_error', 'the host did not answer in time');
+        return { hostName: 'elsewhere-host' };
       },
     });
     try {
