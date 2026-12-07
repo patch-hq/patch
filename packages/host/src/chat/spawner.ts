@@ -47,7 +47,16 @@ export class ChatSpawner {
       }
     }
     const chatId = req.chatId ?? host.opts.generateChatId();
-    if (host.chatState.has(chatId)) {
+    const already = host.chatState.get(chatId);
+    if (already) {
+      // The server redelivers a chat.spawn_request (reconnect, retry) with the
+      // same caller-allocated chatId and no localId. That is the same spawn,
+      // not a clash: answer with the chat it already made. A different folder
+      // is a real id collision and still refuses.
+      if (req.chatId !== undefined && already.folder === folder) {
+        host.logger.info({ chatId }, 'spawnChat: duplicate chatId, returning existing chat');
+        return chatId;
+      }
       throw new Error(`spawnChat: chatId ${chatId} already exists`);
     }
     const now = host.now();
