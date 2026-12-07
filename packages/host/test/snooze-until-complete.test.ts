@@ -426,6 +426,7 @@ describe('Snooze until complete', () => {
         },
       });
       const id = await daemon.spawner.spawn({ folder });
+      daemon.chatState.pushMessage(id, { role: 'user', content: 'get the quote', seq: 1, ts: T0 });
       daemon.watches.start(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
       await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
       expect(drafts).toEqual([id]);
@@ -442,6 +443,7 @@ describe('Snooze until complete', () => {
         },
       });
       const id = await daemon.spawner.spawn({ folder });
+      daemon.chatState.pushMessage(id, { role: 'user', content: 'get the quote', seq: 1, ts: T0 });
       await daemon.goals.setGoal(id, 'ship it');
       await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
       expect(daemon.chatState.get(id)?.goal).toBe('ship it');
@@ -454,6 +456,7 @@ describe('Snooze until complete', () => {
         draftGoal: async () => null,
       });
       const id = await daemon.spawner.spawn({ folder });
+      daemon.chatState.pushMessage(id, { role: 'user', content: 'get the quote', seq: 1, ts: T0 });
       daemon.watches.start(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
       await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(/draft a goal/);
       expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
@@ -466,6 +469,7 @@ describe('Snooze until complete', () => {
         draftGoal: async () => 'Get the quote',
       });
       const id = await daemon.spawner.spawn({ folder });
+      daemon.chatState.pushMessage(id, { role: 'user', content: 'get the quote', seq: 1, ts: T0 });
       const rec = daemon.watches.start(id, {
         command: 'sleep 30',
         description: 'w',
@@ -489,6 +493,7 @@ describe('Snooze until complete', () => {
         (e) => events.push(e as never),
       );
       const id = await daemon.spawner.spawn({ folder });
+      daemon.chatState.pushMessage(id, { role: 'user', content: 'get the quote', seq: 1, ts: T0 });
       const rec = daemon.watches.start(id, {
         command: 'sleep 30',
         description: 'w',
@@ -519,6 +524,7 @@ describe('Snooze until complete', () => {
         (e) => events.push(e as never),
       );
       const id = await daemon.spawner.spawn({ folder });
+      daemon.chatState.pushMessage(id, { role: 'user', content: 'get the quote', seq: 1, ts: T0 });
       const rec = daemon.watches.start(id, {
         command: 'sleep 30',
         description: 'w',
@@ -550,6 +556,7 @@ describe('Snooze until complete', () => {
         (e) => events.push(e as never),
       );
       const id = await daemon.spawner.spawn({ folder });
+      daemon.chatState.pushMessage(id, { role: 'user', content: 'get the quote', seq: 1, ts: T0 });
       daemon.watches.start(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
       await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
       await sleep(400);
