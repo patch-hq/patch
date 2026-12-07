@@ -69,6 +69,7 @@ import {
   Disclosure,
   Field,
   Muted,
+  PickerLine,
   Row,
   SettingsButton,
   ToggleRow,
@@ -521,21 +522,23 @@ function HostedAgentRows({
         }
         stack
       >
-        <CatalogPicker
-          items={entry?.models}
-          value={setup.model}
-          placeholder="Choose a model"
-          disabled={entry === undefined}
-          testID="voice-agent-model"
-          onSelect={(model) => writeSetup({ ...setup, model })}
-        />
-        {view.state === 'ready' || view.state === 'no-key' ? null : (
-          <SettingsButton
-            testID="voice-agent-model-refresh"
-            label="Refresh"
-            onPress={() => refreshVoiceCatalog(provider)}
+        <PickerLine>
+          <CatalogPicker
+            items={entry?.models}
+            value={setup.model}
+            placeholder="Choose a model"
+            disabled={entry === undefined}
+            testID="voice-agent-model"
+            onSelect={(model) => writeSetup({ ...setup, model })}
           />
-        )}
+          {view.state === 'ready' || view.state === 'no-key' ? null : (
+            <SettingsButton
+              testID="voice-agent-model-refresh"
+              label="Refresh"
+              onPress={() => refreshVoiceCatalog(provider)}
+            />
+          )}
+        </PickerLine>
       </Row>
       {setup.model === undefined ? null : (
         <Row title={CALL_ROW.voice} testID="voice-agent-voice-row" stack>

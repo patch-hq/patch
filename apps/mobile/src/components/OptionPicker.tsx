@@ -8,7 +8,15 @@
 // can all reuse ONE picker rather than three separate wrapping-chip rows.
 
 import React from 'react';
-import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, ChevronDown } from 'lucide-react-native';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../lib/theme';
@@ -49,21 +57,53 @@ export function OptionPicker({
 }): React.ReactElement {
   const colors = useTheme();
   const insets = useSafeAreaInsets();
-  const [open, setOpen] = React.useState(false);
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const pillRef = React.useRef<View>(null);
+  // The pill's rect in the window, taken as the list opens; null while closed.
+  const [anchor, setAnchor] = React.useState<{ x: number; y: number; w: number; h: number } | null>(
+    null,
+  );
+  const a = anchor;
+  const open = a !== null;
   const [query, setQuery] = React.useState('');
   const close = (): void => {
-    setOpen(false);
+    setAnchor(null);
     setQuery('');
   };
   const q = query.trim().toLowerCase();
   const shown = q === '' ? options : options.filter((o) => o.label.toLowerCase().includes(q));
 
+  // The list drops from under its pill, left-aligned to it and at least as wide;
+  // when there is more room above than below it opens upward instead.
+  const wanted = searchPlaceholder === undefined ? 360 : 520;
+  const gap = space.xs;
+  const roomBelow = a === null ? 0 : windowHeight - insets.bottom - (a.y + a.h) - gap - space.md;
+  const roomAbove = a === null ? 0 : a.y - insets.top - gap - space.md;
+  const below = roomBelow >= Math.min(wanted, roomAbove) || roomBelow >= wanted;
+  const maxHeight = Math.max(120, Math.min(wanted, below ? roomBelow : roomAbove));
+  const listWidth = a === null ? 0 : Math.min(Math.max(a.w, 240), windowWidth - 2 * space.md);
+  const listLeft =
+    a === null ? 0 : Math.min(Math.max(a.x, space.md), windowWidth - space.md - listWidth);
+  const listPlacement =
+    a === null
+      ? {}
+      : below
+        ? { top: a.y + a.h + gap, left: listLeft, width: listWidth }
+        : {
+            top: 0,
+            height: a.y - gap,
+            justifyContent: 'flex-end' as const,
+            left: listLeft,
+            width: listWidth,
+          };
+
   return (
     <>
       <Pressable
+        ref={pillRef}
         testID={testID}
         disabled={disabled}
-        onPress={() => setOpen(true)}
+        onPress={() => pillRef.current?.measureInWindow((x, y, w, h) => setAnchor({ x, y, w, h }))}
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
@@ -100,113 +140,111 @@ export function OptionPicker({
           onPress={close}
           accessibilityLabel={`Dismiss ${testID} list`}
         >
-          <View
-            style={{
-              position: 'absolute',
-              top: insets.top + 52,
-              left: space.md,
-              right: space.md,
-              maxHeight: searchPlaceholder === undefined ? 360 : 520,
-              backgroundColor: colors.paperRaised,
-              borderRadius: radii.md,
-              borderWidth: 1,
-              borderColor: colors.divider,
-              paddingVertical: space.xs,
-              elevation: 8,
-              shadowColor: fixed.shadow,
-              shadowOpacity: 0.18,
-              shadowRadius: 12,
-              shadowOffset: { width: 0, height: 4 },
-            }}
-          >
-            {searchPlaceholder !== undefined ? (
-              <TextInput
-                testID={`${testID}-search`}
-                placeholder={searchPlaceholder}
-                placeholderTextColor={colors.ink3}
-                value={query}
-                onChangeText={setQuery}
-                autoCorrect={false}
-                autoCapitalize="none"
-                style={{
-                  marginHorizontal: space.md,
-                  marginBottom: space.xs,
-                  paddingHorizontal: space.sm,
-                  paddingVertical: space.xs,
-                  borderWidth: 1,
-                  borderColor: colors.divider,
-                  borderRadius: radii.md,
-                  color: colors.ink,
-                  fontFamily: fonts.body,
-                  fontSize: 15,
-                }}
-              />
-            ) : null}
-            {shown.length === 0 ? (
-              <Text
-                testID={`${testID}-empty`}
-                style={{
-                  color: colors.ink3,
-                  paddingHorizontal: space.md,
-                  paddingVertical: space.sm,
-                  fontSize: textMin,
-                }}
-              >
-                {options.length === 0 ? emptyText : 'Nothing matches'}
-              </Text>
-            ) : (
-              <ScrollView>
-                {shown.map((o, n) => {
-                  const active = o.id === selectedId;
-                  const heading = o.group !== undefined && o.group !== shown[n - 1]?.group;
-                  return (
-                    <React.Fragment key={o.id}>
-                      {heading ? (
-                        <Text
-                          testID={`${testID}-group-${o.group}`}
-                          style={{
-                            color: colors.ink3,
-                            fontFamily: fonts.body,
-                            fontSize: textMin,
+          <View pointerEvents="box-none" style={{ position: 'absolute', ...listPlacement }}>
+            <View
+              style={{
+                maxHeight,
+                backgroundColor: colors.paperRaised,
+                borderRadius: radii.md,
+                borderWidth: 1,
+                borderColor: colors.divider,
+                paddingVertical: space.xs,
+                elevation: 8,
+                shadowColor: fixed.shadow,
+                shadowOpacity: 0.18,
+                shadowRadius: 12,
+                shadowOffset: { width: 0, height: 4 },
+              }}
+            >
+              {searchPlaceholder !== undefined ? (
+                <TextInput
+                  testID={`${testID}-search`}
+                  placeholder={searchPlaceholder}
+                  placeholderTextColor={colors.ink3}
+                  value={query}
+                  onChangeText={setQuery}
+                  autoCorrect={false}
+                  autoCapitalize="none"
+                  style={{
+                    marginHorizontal: space.md,
+                    marginBottom: space.xs,
+                    paddingHorizontal: space.sm,
+                    paddingVertical: space.xs,
+                    borderWidth: 1,
+                    borderColor: colors.divider,
+                    borderRadius: radii.md,
+                    color: colors.ink,
+                    fontFamily: fonts.body,
+                    fontSize: 15,
+                  }}
+                />
+              ) : null}
+              {shown.length === 0 ? (
+                <Text
+                  testID={`${testID}-empty`}
+                  style={{
+                    color: colors.ink3,
+                    paddingHorizontal: space.md,
+                    paddingVertical: space.sm,
+                    fontSize: textMin,
+                  }}
+                >
+                  {options.length === 0 ? emptyText : 'Nothing matches'}
+                </Text>
+              ) : (
+                <ScrollView>
+                  {shown.map((o, n) => {
+                    const active = o.id === selectedId;
+                    const heading = o.group !== undefined && o.group !== shown[n - 1]?.group;
+                    return (
+                      <React.Fragment key={o.id}>
+                        {heading ? (
+                          <Text
+                            testID={`${testID}-group-${o.group}`}
+                            style={{
+                              color: colors.ink3,
+                              fontFamily: fonts.body,
+                              fontSize: textMin,
+                              paddingHorizontal: space.md,
+                              paddingTop: space.sm,
+                            }}
+                          >
+                            {o.group}
+                          </Text>
+                        ) : null}
+                        <Pressable
+                          testID={`${testID}-option-${o.id === '' ? 'default' : o.id}`}
+                          onPress={() => {
+                            close();
+                            onSelect(o.id);
+                          }}
+                          style={({ pressed }) => ({
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            paddingVertical: space.sm,
                             paddingHorizontal: space.md,
-                            paddingTop: space.sm,
-                          }}
+                            backgroundColor: pressed ? colors.accentTint : 'transparent',
+                          })}
                         >
-                          {o.group}
-                        </Text>
-                      ) : null}
-                      <Pressable
-                        testID={`${testID}-option-${o.id === '' ? 'default' : o.id}`}
-                        onPress={() => {
-                          close();
-                          onSelect(o.id);
-                        }}
-                        style={({ pressed }) => ({
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          paddingVertical: space.sm,
-                          paddingHorizontal: space.md,
-                          backgroundColor: pressed ? colors.accentTint : 'transparent',
-                        })}
-                      >
-                        <Text
-                          numberOfLines={1}
-                          style={{
-                            color: active ? colors.leaf : colors.ink,
-                            fontFamily: fonts.body,
-                            flex: 1,
-                            fontSize: 15,
-                          }}
-                        >
-                          {o.label}
-                        </Text>
-                        {active ? <Check size={16} color={colors.leaf} /> : null}
-                      </Pressable>
-                    </React.Fragment>
-                  );
-                })}
-              </ScrollView>
-            )}
+                          <Text
+                            numberOfLines={1}
+                            style={{
+                              color: active ? colors.leaf : colors.ink,
+                              fontFamily: fonts.body,
+                              flex: 1,
+                              fontSize: 15,
+                            }}
+                          >
+                            {o.label}
+                          </Text>
+                          {active ? <Check size={16} color={colors.leaf} /> : null}
+                        </Pressable>
+                      </React.Fragment>
+                    );
+                  })}
+                </ScrollView>
+              )}
+            </View>
           </View>
         </Pressable>
       </Modal>

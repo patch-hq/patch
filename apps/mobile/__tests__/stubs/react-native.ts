@@ -321,13 +321,18 @@ interface PressableProps {
 export const Pressable = React.forwardRef<unknown, PressableProps>((props, ref) => {
   const { style, children, onPress, onLongPress, onPressIn, onPressOut, disabled, ...rest } = props;
   const [pressed, setPressed] = React.useState(false);
+  // No layout under the test renderer: a Pressable's window rect is a fixed one
+  // (x 16, y 300, 200 x 40), so code that anchors to it can be exercised.
+  React.useImperativeHandle(ref, () => ({
+    measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) =>
+      cb(16, 300, 200, 40),
+  }));
   const resolvedStyle = typeof style === 'function' ? style({ pressed }) : style;
   const resolvedChildren = typeof children === 'function' ? children({ pressed }) : children;
   return React.createElement(
     'Pressable',
     {
       ...rest,
-      ref,
       style: resolvedStyle,
       disabled,
       onPress: disabled ? undefined : onPress,

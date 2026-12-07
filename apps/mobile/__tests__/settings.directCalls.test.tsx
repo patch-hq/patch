@@ -179,6 +179,12 @@ describe('Direct calls (phone)', () => {
       "Could not read Groq's models: box: Groq model list failed: HTTP 401",
     );
     expect(queryHost(r.root, byTestId('direct-stt-model-refresh'))).not.toBeNull();
+    // The picker and Refresh share one line: a row-direction parent holds both.
+    const picker = findHost(r.root, byTestId('direct-stt-model'));
+    let line = picker.parent!;
+    while (typeof line.type !== 'string') line = line.parent!;
+    expect(line.props.style.flexDirection).toBe('row');
+    expect(line.findAll(byTestId('direct-stt-model-refresh')).length).toBeGreaterThan(0);
   });
 
   it('a phone that never reported says so', () => {
