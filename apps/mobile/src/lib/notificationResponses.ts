@@ -131,6 +131,13 @@ export const REPRESENTED_KEY = 'represented';
 /** The channel a re-presented notification posts to when the push did not name one. */
 const DEFAULT_CHANNEL = 'patch_messages';
 
+/** A push the app will replace with a copy drawn against the right buttons. */
+export function awaitsRepresentation(data: Record<string, unknown>): boolean {
+  return (
+    data[REPRESENTED_KEY] !== '1' && needsDynamicCategory(parseActionsPayload(data['actions']))
+  );
+}
+
 /**
  * A push whose buttons carry their own text (quickReplies, a question's
  * options) is drawn by the OS from whatever the dynamic category held at that
@@ -149,10 +156,8 @@ export async function presentWithDynamicCategory(notification: {
 }): Promise<void> {
   const { identifier, content } = notification.request;
   const data = content.data ?? {};
-  if (data[REPRESENTED_KEY] === '1') return;
-  const actions = parseActionsPayload(data['actions']);
-  if (!needsDynamicCategory(actions)) return;
-  await registerDynamicCategoryIfNeeded(actions);
+  if (!awaitsRepresentation(data)) return;
+  await registerDynamicCategoryIfNeeded(parseActionsPayload(data['actions']));
   await Notifications.dismissNotificationAsync(identifier);
   const channelId = typeof data['channelId'] === 'string' ? data['channelId'] : DEFAULT_CHANNEL;
   await Notifications.scheduleNotificationAsync({

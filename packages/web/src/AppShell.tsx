@@ -304,13 +304,10 @@ export function AppShell(): JSX.Element {
     };
   }, []);
 
-  // spec/09 § Chat completion — tell the server which chat THIS surface has
-  // open, independent of voice: the chat-completion / awaiting-permission
-  // doorbell withholds its desktop toast from a surface already looking at
-  // the chat that just settled. `null` clears it (sidebar-only view, or no
-  // chat open at all). Best-effort — the socket may not be OPEN yet on first
-  // mount, and a fresh connect resends the current focus itself once
-  // authenticated (`ws.ts`'s `auth.ok` handler), so nothing is lost.
+  // Tell the server which chat THIS surface has open (`null` when none).
+  // Best-effort — the socket may not be OPEN yet on first mount, and a fresh
+  // connect resends the current focus itself once authenticated (`ws.ts`'s
+  // `auth.ok` handler), so nothing is lost.
   useEffect(() => {
     try {
       wsRef.current?.send({ type: 'chat.focus_change', chatId: activeChatId });

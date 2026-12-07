@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PatchWs } from '../api/ws.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import type { PatchDesktopBridge } from '../lib/desktopBridge.js';
 
 class FakeWS {
@@ -133,6 +134,55 @@ describe('ws desktop notify → native toast', () => {
       expect.not.objectContaining({ actions: expect.anything() }),
     );
     close();
+  });
+
+  describe('a chat on screen', () => {
+    let hasFocus: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      useLayoutStore.getState().showChat('c1');
+      hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    });
+
+    afterEach(() => {
+      hasFocus.mockRestore();
+    });
+
+    it.each([['silent'], ['normal'], [undefined]])(
+      'drops a %s notification while the window has focus and shows the chat',
+      async (priority) => {
+        installBridge();
+        const { fake, close } = await connect();
+        fake.receive(notifyFrame({ priority }));
+        expect(notify).not.toHaveBeenCalled();
+        close();
+      },
+    );
+
+    it('shows an urgent notification all the same', async () => {
+      installBridge();
+      const { fake, close } = await connect();
+      fake.receive(notifyFrame({ priority: 'urgent' }));
+      expect(notify).toHaveBeenCalledTimes(1);
+      close();
+    });
+
+    it('shows it when the window does not have focus', async () => {
+      hasFocus.mockReturnValue(false);
+      installBridge();
+      const { fake, close } = await connect();
+      fake.receive(notifyFrame());
+      expect(notify).toHaveBeenCalledTimes(1);
+      close();
+    });
+
+    it('shows it when the chat is not the one showing', async () => {
+      installBridge();
+      const { fake, close } = await connect();
+      fake.receive(notifyFrame({ chatId: 'c2' }));
+      expect(notify).toHaveBeenCalledTimes(1);
+      close();
+    });
   });
 
   describe('plain browser (no desktop bridge)', () => {

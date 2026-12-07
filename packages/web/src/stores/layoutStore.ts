@@ -277,6 +277,20 @@ export function focusedChatId(root: PaneNode, activePaneId: string): string | nu
   return activeChatOf(resolvePane(root, activePaneId));
 }
 
+/** Every chat showing in some pane's active tab, across all groups. */
+export function visibleChatIds(groups: readonly Group[]): Set<string> {
+  const ids = new Set<string>();
+  const walk = (node: PaneNode): void => {
+    if (node.type === 'split') node.children.forEach((c) => walk(c.pane));
+    else {
+      const chatId = activeChatOf(node);
+      if (chatId !== null) ids.add(chatId);
+    }
+  };
+  groups.forEach((g) => walk(g.root));
+  return ids;
+}
+
 /** How many leaf panes the tree currently has — a single pane holding a
  *  single tab draws no tab bar at all (spec/14 § Panes and tabs), so a
  *  pane needs to know whether it's the only one. */

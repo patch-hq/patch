@@ -24,7 +24,7 @@ export function useChatOpen(
   const activeBranchId = useChatStore((s) => s.branchGraphs[chatId]?.activeBranchId ?? null);
 
   // Only the focused pane may claim the singular "chat you are looking at"
-  // (sidebar highlight, notification suppression, voice focus-follow).
+  // (sidebar highlight, voice focus-follow).
   useEffect(() => {
     if (!focused) return;
     setActiveChat(chatId);
