@@ -27,7 +27,7 @@ import type { DirectCallStatus } from '@patch/wire/direct-call-runtime';
 
 /** A direct call's own half of the bar (spec/07 § Direct calls). */
 export interface DirectCallBarState {
-  /** The device's setup in one line (`Parakeet → Kokoro`). */
+  /** The device's setup in one line (`Parakeet · Kokoro voice`). */
   setup: string;
   status: DirectCallStatus;
 }

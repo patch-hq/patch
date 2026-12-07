@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   feedAgentReply,
+  replyStartSeq,
   startDirectCall,
   type DirectCallEngines,
   type DirectCallStatus,
@@ -486,5 +487,28 @@ describe('feedAgentReply', () => {
     expect(said).toEqual([[3, 'Streaming now.', false]]);
     feedAgentReply(call, undefined, 0);
     expect(said.length).toBe(1);
+  });
+});
+
+describe('replyStartSeq', () => {
+  const list = [
+    { seq: 1, kind: 'message', role: 'user', content: 'hi' },
+    { seq: 2, kind: 'message', role: 'assistant', content: 'hello' },
+    { seq: 3, kind: 'message', role: 'user', content: 'how do I cut pine' },
+    { seq: 4, kind: 'tool', content: '' },
+    { seq: 5, kind: 'message', role: 'assistant', content: 'Score it', streaming: true },
+  ];
+  it('an idle chat starts after its last entry', () => {
+    expect(replyStartSeq(list, false)).toBe(5);
+  });
+  it('a chat mid-reply starts after the turn being answered, so the reply is read whole', () => {
+    expect(replyStartSeq(list, true)).toBe(3);
+    const read: string[] = [];
+    feedAgentReply({ agentText: (_i, t) => read.push(t) }, list, replyStartSeq(list, true));
+    expect(read).toEqual(['Score it']);
+  });
+  it('an empty chat starts at zero', () => {
+    expect(replyStartSeq([], true)).toBe(0);
+    expect(replyStartSeq(undefined, false)).toBe(0);
   });
 });

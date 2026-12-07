@@ -20,6 +20,7 @@ import { ChatNotFoundError } from '../src/chat/errors.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { createClaudeSessionProbe } from '../src/history.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const T0 = 1_700_000_000_000;
@@ -36,7 +37,7 @@ function setup(opts: { now?: () => number; home?: string } = {}) {
     hostId: 'd1',
     metaStore,
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: opts.now ?? (() => T0),
@@ -54,7 +55,7 @@ function snoozedUntilOf(events: WireEvent[]): number | null | undefined {
 describe('Host snooze (spec/04 § Snooze)', () => {
   it('setSnoozed persists snoozedUntil to meta.json and emits it on chat.state', async () => {
     const { daemon, folder, events, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     expect(metaStore.read(chatId)?.snoozedUntil ?? null).toBe(null);
     events.length = 0;
     const until = T0 + 60_000;
@@ -68,7 +69,7 @@ describe('Host snooze (spec/04 § Snooze)', () => {
 
   it('a snoozed chat leaves the default list and appears in the snoozed-only list', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(chatId, T0 + 60_000);
     expect(daemon.listWithFilter().some((c) => c.chatId === chatId)).toBe(false);
     expect(daemon.listWithFilter({ snoozed: 'only' }).some((c) => c.chatId === chatId)).toBe(true);
@@ -80,7 +81,7 @@ describe('Host snooze (spec/04 § Snooze)', () => {
 
   it('unsnooze (null) returns the chat to the active list immediately', async () => {
     const { daemon, folder, events, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(chatId, T0 + 60_000);
     events.length = 0;
     await daemon.snooze.set(chatId, null);
@@ -96,7 +97,7 @@ describe('Host snooze (spec/04 § Snooze)', () => {
     try {
       let clock = T0;
       const { daemon, folder, events, metaStore } = setup({ now: () => clock });
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       await daemon.snooze.set(chatId, T0 + 60_000);
       events.length = 0;
       clock = T0 + 60_000;
@@ -115,7 +116,7 @@ describe('Host snooze (spec/04 § Snooze)', () => {
     try {
       let clock = T0;
       const { daemon, folder, metaStore } = setup({ now: () => clock });
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       await daemon.goals.setGoal(chatId, 'Get the quote');
       await daemon.snooze.set(chatId, T0 + 60_000);
       clock = T0 + 60_000;
@@ -133,7 +134,7 @@ describe('Host snooze (spec/04 § Snooze)', () => {
     try {
       let clock = T0;
       const { daemon, folder, events, metaStore } = setup({ now: () => clock });
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       await daemon.snooze.set(chatId, T0 + 3_600_000);
       events.length = 0;
       // The wall clock passes the wake time but the timer's own clock has only
@@ -153,7 +154,7 @@ describe('Host snooze (spec/04 § Snooze)', () => {
     try {
       let clock = T0;
       const { daemon, folder } = setup({ now: () => clock });
-      const chatId = await daemon.spawnChat({ folder });
+      const chatId = await daemon.spawner.spawn({ folder });
       await daemon.snooze.set(chatId, T0 + 60_000);
       const before = daemon.chatState.get(chatId)!.lastUpdated;
       clock = T0 + 60_000;
@@ -167,14 +168,14 @@ describe('Host snooze (spec/04 § Snooze)', () => {
 
   it('rejects a snoozedUntil in the past (NO FALLBACK to "now")', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await expect(daemon.snooze.set(chatId, T0 - 1)).rejects.toThrow(/past/i);
     daemon.shutdown();
   });
 
   it('rejects snoozing a special thread', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, chatId: 'thread_manager' });
+    const chatId = await daemon.spawner.spawn({ folder, chatId: 'thread_manager' });
     await expect(daemon.snooze.set(chatId, T0 + 60_000)).rejects.toThrow(/special/i);
     daemon.shutdown();
   });
@@ -190,8 +191,8 @@ describe('Host snooze (spec/04 § Snooze)', () => {
     try {
       let clock = T0;
       const first = setup({ now: () => clock });
-      const lapsed = await first.daemon.spawnChat({ folder: first.folder });
-      const future = await first.daemon.spawnChat({ folder: first.folder });
+      const lapsed = await first.daemon.spawner.spawn({ folder: first.folder });
+      const future = await first.daemon.spawner.spawn({ folder: first.folder });
       await first.daemon.snooze.set(lapsed, T0 + 10_000);
       await first.daemon.snooze.set(future, T0 + 600_000);
       first.daemon.shutdown();
@@ -220,7 +221,7 @@ describe('Host snooze (spec/04 § Snooze)', () => {
 describe('hide / snooze move lastUpdated (a surface tells them from a stale roster)', () => {
   it('snoozing, unsnoozing and hiding each advance lastUpdated', async () => {
     const { daemon, folder } = setup({ now: () => T0 });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const seen = [daemon.chatState.get(chatId)!.lastUpdated];
     await daemon.snooze.set(chatId, T0 + 60_000);
     seen.push(daemon.chatState.get(chatId)!.lastUpdated);

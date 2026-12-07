@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { chordLabel } from './support/keyboard.js';
 
 // Real-browser e2e (dev harness, real ChatHeader + real CSS, no backend) for
 // spec/14 § Chat panel header: Archive is the direct, default header action and
@@ -18,9 +19,9 @@ test.describe('chat header actions', () => {
     await expect(archive).toBeVisible();
     await expect(archive).toHaveAttribute('aria-label', 'Archive chat');
     // Tooltip carries the chord (spec/14 § Discoverability), named for the
-    // keyboard reading it: this Chromium runs on Linux, so the modifiers are the
-    // words a PC keyboard prints rather than Apple's glyphs.
-    await expect(archive).toHaveAttribute('title', 'Archive (Ctrl+Alt+A)');
+    // keyboard reading it: the modifiers are the glyphs or words of the
+    // keyboard this browser runs on.
+    await expect(archive).toHaveAttribute('title', `Archive (${chordLabel('A', { alt: true })})`);
 
     // Delete is not on the rail at all until the menu is opened.
     await expect(page.getByTestId('action-delete')).toHaveCount(0);
@@ -64,7 +65,7 @@ test.describe('chat header actions', () => {
     await page.getByTestId('action-more').click();
     await expect(page.getByTestId('action-delete')).toHaveCount(0);
     await expect(page.getByTestId('action-tools')).toBeVisible();
-    await expect(page.getByTestId('action-disable')).toBeVisible();
+    await expect(page.getByTestId('action-disable')).toHaveCount(0);
     await expect(page.getByTestId('action-clear-context')).toBeVisible();
   });
 

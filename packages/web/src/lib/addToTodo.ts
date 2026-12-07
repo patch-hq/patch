@@ -43,11 +43,11 @@ export async function addToTodoList(
   const store = useChatStore.getState();
   const prev = store.chats[chatId]?.todos ?? [];
   const next = [...prev, item];
-  store.setTodos(chatId, next);
+  store.patchRow(chatId, { todos: next });
   try {
     await api.setTodos(chatId, next);
   } catch (err) {
-    useChatStore.getState().setTodos(chatId, prev);
+    useChatStore.getState().patchRow(chatId, { todos: prev });
     throw err;
   }
 }

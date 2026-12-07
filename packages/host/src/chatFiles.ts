@@ -12,11 +12,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, resolve as pathResolve, sep } from 'node:path';
-import type { Logger } from 'pino';
 import { OUT_OF_BAND_SEQ } from '@patch/wire';
 import { writeFileAtomicSync } from './atomicWrite.js';
-import type { ChatEventsPort } from './chat/events.js';
-import type { ChatStateMap } from './chatState.js';
 import { invalidateFilesRecursiveCache } from './files-recursive.js';
 import { invalidateGitDirtyCache } from './git-dirty.js';
 import { escapesFolder } from './pathEscape.js';
@@ -218,18 +215,9 @@ function editToolFilePath(tool: string, args: Record<string, unknown>): string |
   return null;
 }
 
-export interface ChatFilesHost {
-  readonly chatState: ChatStateMap;
-  readonly events: ChatEventsPort;
-  readonly logger: Logger;
-  /**
-   * Called with what a write is about to retire (before it lands); the returned
-   * function is called with the new content once the write has landed.
-   */
-  beforeWrite(chatId: string, rel: string, abs: string): (content: string) => void;
-  /** The agent's own tool call changed `abs` on disk. */
-  afterAgentEdit(abs: string): void;
-}
+import type { ChatPart } from './chat/context.js';
+
+export type ChatFilesHost = ChatPart<'docs'>;
 
 /** Everything that touches files inside a chat's folder, and tells the surfaces watching it. */
 export class ChatFiles {
@@ -306,7 +294,7 @@ export class ChatFiles {
     const root = this.rootOf(chatId);
     if (root === undefined) return;
     this.invalidateCaches(root);
-    if (rel !== undefined) this.host.afterAgentEdit(join(root, rel));
+    if (rel !== undefined) this.host.docs.afterAgentEdit(join(root, rel));
   }
 
   /** An unknown chat has no seq stream, so its error is out of band. */
@@ -338,7 +326,7 @@ export class ChatFiles {
       this.host.logger.warn({ chatId, path: relPath }, 'file.write: path rejected');
       return this.rejectWrite(chatId, (err as Error).message);
     }
-    const landed = this.host.beforeWrite(chatId, relPath, target);
+    const landed = this.host.docs.beforeWrite(chatId, relPath, target);
     try {
       writeFileAtomicSync(target, content);
       this.invalidateCaches(root);

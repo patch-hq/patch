@@ -5,7 +5,8 @@
 
 import { Profiler } from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
+import { render } from './renderWithRouter.js';
 import { Composer } from '../components/Composer.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 
@@ -18,12 +19,7 @@ describe('Composer — typing renders', () => {
     let commits = 0;
     render(
       <Profiler id="c" onRender={() => (commits += 1)}>
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          onSend={() => {}}
-          onValueChange={(t) => useComposerDraftStore.getState().setDraft('c1', t)}
-        />
+        <Composer chatId="c1" hostId="d1" onSend={() => {}} />
       </Profiler>,
     );
     const box = screen.getByTestId('composer-input');

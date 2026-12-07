@@ -13,7 +13,8 @@
 // client, because a rule this module cannot confidently produce is exactly
 // the case that must fail loudly rather than save something unconfirmed.
 
-import { sdkCredential, type SdkBackend } from './sdkBackend.js';
+import type { SdkBackend } from './sdkBackend.js';
+import { oneShotText } from './oneShotText.js';
 import type { RunOnAccountWithCredit } from './accountFailover.js';
 import { runSmallJob } from './smallJobModels.js';
 import type { Logger } from 'pino';
@@ -105,47 +106,25 @@ export function makeRecurrenceTranslator(
       opts,
       `recurrence translate ${input.requestId}`,
       async (accessToken, model, bedrock) => {
-        const abortController = new AbortController();
-        const timer = setTimeout(() => abortController.abort(), RECURRENCE_TRANSLATE_TIMEOUT_MS);
-        try {
-          // The real SDK streams a turn twice (deltas + a final assistant
-          // message). Prefer the authoritative final message; fall back to
-          // assembled deltas for a delta-only backend. Same pattern as titleGen.
-          let finalText = '';
-          let deltaText = '';
-          for await (const env of opts.sdkBackend.run({
-            prompt: buildPrompt(input.phrase),
-            inferenceProfile: 'classifier',
-            cwd: input.folder,
-            resumeSessionId: undefined,
-            abortController,
-            ...sdkCredential({ accessToken, bedrock }),
-            model,
-            permissionMode: 'bypassPermissions',
-          })) {
-            if (env.type === 'assistant' && env.content) finalText += env.content;
-            else if (env.type === 'assistant_delta' && env.content) deltaText += env.content;
-            else if (env.type === 'error') {
-              // Thrown, not returned: the runner reads the provider's own
-              // words to tell "this account is spent" (try the next one)
-              // from a real error.
-              throw new Error(env.errorMessage ?? 'recurrence translate: SDK error envelope');
-            }
-          }
-          const text = finalText !== '' ? finalText : deltaText;
-          // The model's own escape hatch for a phrase it can't confidently
-          // express in the narrow field set — NO FALLBACK means honouring
-          // its refusal, not stripping "UNSURE" down to something shorter
-          // and treating that as an answer.
-          if (text.trim().toUpperCase() === 'UNSURE') return null;
-          return sanitizeRecurrenceRule(text);
-          // No catch: a failure belongs to the runner, which decides from the
-          // provider's message whether another account is worth trying.
-          // Swallowing it here is what made a spent account look like an
-          // empty answer (see titleGen.ts).
-        } finally {
-          clearTimeout(timer);
-        }
+        // A failure belongs to the runner, which decides from the provider's
+        // message whether another account is worth trying. Swallowing it here is
+        // what made a spent account look like an empty answer (see titleGen.ts).
+        const text = await oneShotText({
+          sdkBackend: opts.sdkBackend,
+          prompt: buildPrompt(input.phrase),
+          cwd: input.folder,
+          model,
+          accessToken,
+          bedrock,
+          timeoutMs: RECURRENCE_TRANSLATE_TIMEOUT_MS,
+          errorFallback: 'recurrence translate: SDK error envelope',
+        });
+        // The model's own escape hatch for a phrase it can't confidently
+        // express in the narrow field set — NO FALLBACK means honouring
+        // its refusal, not stripping "UNSURE" down to something shorter
+        // and treating that as an answer.
+        if (text.trim().toUpperCase() === 'UNSURE') return null;
+        return sanitizeRecurrenceRule(text);
       },
     );
   };

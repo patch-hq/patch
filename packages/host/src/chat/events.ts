@@ -1,4 +1,3 @@
-import type { Logger } from 'pino';
 import {
   LOGGED_EVENT_TYPES,
   OUT_OF_BAND_SEQ,
@@ -11,24 +10,27 @@ import {
   type TurnOutcome,
   type WireEvent,
 } from '@patch/wire';
+import { heldMessageExpiredText } from '@patch/wire';
 import { ChatLog, HistoryWriteError } from '../chatLog.js';
-import type { ChatStateMap } from '../chatState.js';
+import type { NoteItem } from '../notes.js';
+import { recordEntries, restartResendAsOwnMessage } from '../recordEntries.js';
 import { eventIdentity, identityHash } from '../history.js';
-import type { MetaStore } from '../meta.js';
+import type { ChatContext, ChatOpts } from './context.js';
+import { ChatNotFoundError } from './errors.js';
 
-export interface ChatEventsHost {
-  readonly chatLog: ChatLog;
-  readonly chatState: ChatStateMap;
-  readonly metaStore: MetaStore;
-  readonly logger: Logger;
-  now(): number;
-  send(event: WireEvent): void;
-  turnRunning(chatId: string, track?: string): boolean;
-  failTurn(chatId: string, track?: string): void;
-  onSubagentActivity(chatId: string): void;
-  beforeLog(event: WireEvent): void;
-  afterSend(event: WireEvent, ctx: { skipHistory: boolean; subagent: boolean }): void;
-}
+export type ChatEventsHost = Pick<
+  ChatContext,
+  | 'chatLog'
+  | 'chatState'
+  | 'metaStore'
+  | 'logger'
+  | 'now'
+  | 'turnControl'
+  | 'delegates'
+  | 'permissions'
+  | 'toolRuns'
+  | 'agentHooks'
+> & { readonly opts: Pick<ChatOpts, 'emit'> };
 
 function isLoggedEvent(ev: WireEvent): ev is LoggedEvent {
   return LOGGED_EVENT_TYPES.has(ev.type as LoggedEvent['type']);
@@ -78,8 +80,18 @@ function trackKey(chatId: string, track: string | undefined): string {
   return track === undefined ? chatId : `${chatId}::${track}`;
 }
 
+/** The notices the host raises itself, outside any turn; a module's port leaves them out. */
+type HostOnly =
+  | 'heldInputExpired'
+  | 'hostOffline'
+  | 'artifact'
+  | 'reapRefused'
+  | 'notes'
+  | 'recordForImport'
+  | 'delegateRecordForImport';
+
 /** What a module needs of the chat's events. */
-export type ChatEventsPort = { [K in keyof ChatEvents]: ChatEvents[K] };
+export type ChatEventsPort = { [K in Exclude<keyof ChatEvents, HostOnly>]: ChatEvents[K] };
 
 /** The one place a chat's events become history and wire traffic. */
 export class ChatEvents {
@@ -175,9 +187,12 @@ export class ChatEvents {
   private noteHistoryFailure(chatId: string, err: HistoryWriteError, track?: string): void {
     this.host.logger.error({ chatId, err: err.message }, 'history log append failed');
     const key = trackKey(chatId, track);
-    if (this.host.turnRunning(chatId, track) && !this.historyFailures.has(key)) {
+    if (
+      this.host.turnControl.runOf(chatId, track) !== undefined &&
+      !this.historyFailures.has(key)
+    ) {
       this.historyFailures.set(key, err);
-      this.host.failTurn(chatId, track);
+      this.host.turnControl.end(chatId, { cause: 'failed' }, track);
     }
   }
 
@@ -304,7 +319,7 @@ export class ChatEvents {
 
   emit(event: WireEvent, o: { skipHistory?: boolean; ctx?: EmitContext } = {}): void {
     const skipHistory = o.skipHistory === true;
-    this.host.beforeLog(event);
+    this.host.permissions.noteEcho(event);
     const chatId = (event as { chatId?: unknown }).chatId;
     const seq = (event as { seq?: unknown }).seq;
     let nativeRef: NativeRef | undefined;
@@ -339,17 +354,149 @@ export class ChatEvents {
     const subagent =
       typeof chatId === 'string' ? this.host.chatState.get(chatId)?.subagent : undefined;
     if (subagent) {
-      this.host.onSubagentActivity(chatId as string);
+      this.host.delegates.noteActivity(chatId as string);
       if (isOutboxEvent(event)) {
-        this.host.send({
+        this.host.opts.emit({
           type: 'host.delegate_entry',
           parentChatId: subagent.parentChatId,
           event: stamped(event),
         } as WireEvent);
       }
     } else {
-      this.host.send(stamped(event));
+      this.host.opts.emit(stamped(event));
     }
-    this.host.afterSend(event, { skipHistory, subagent: subagent !== undefined });
+    if (!skipHistory) this.host.toolRuns.track(event);
+    if (subagent) return;
+    if (event.type === 'chat.tool_call')
+      this.host.agentHooks.noteToolCall(event.chatId, event.tool);
+    this.host.toolRuns.trackBash(event);
+  }
+  /** A held message that expired, said in the chat it was for. */
+  heldInputExpired(chatId: string, text: string, hostName: string): void {
+    if (!this.host.chatState.get(chatId)) {
+      this.host.logger.warn(
+        { chatId },
+        'held message expired for a chat this host does not have — nothing to record it in',
+      );
+      return;
+    }
+    this.emit({
+      type: 'chat.error',
+      chatId,
+      error: { code: 'held_message_expired', message: heldMessageExpiredText(hostName, text) },
+      seq: this.nextSeq(chatId),
+    });
+  }
+
+  hostOffline(chatId: string, hostName: string, from: number, to: number): void {
+    if (!this.host.chatState.get(chatId)) {
+      this.host.logger.warn({ chatId }, 'host offline span for a chat this host does not have');
+      return;
+    }
+    this.notice(chatId, '', { hostOffline: { hostName, from, to } });
+  }
+
+  /**
+   * Stamp a published artifact into the chat's stream (spec/14 § Artifacts). Slim by design — the
+   * page body stays on the server; this carries only the URL to fetch it from.
+   */
+  artifact(
+    chatId: string,
+    a: { artifactId: string; title: string; url: string; path: string },
+  ): number {
+    const seq = this.nextSeq(chatId);
+    this.emit({
+      type: 'chat.artifact',
+      chatId,
+      artifactId: a.artifactId,
+      title: a.title,
+      url: a.url,
+      path: a.path,
+      updatedAt: this.host.now(),
+      seq,
+    });
+    return seq;
+  }
+
+  /** The notes a message carries, each as its own `chat.note` entry (spec/04 § Notes). */
+  notes(chatId: string, notes: NoteItem[], ctx?: EmitContext): void {
+    for (const note of notes) {
+      this.emit(
+        {
+          type: 'chat.note',
+          chatId,
+          label: note.label,
+          text: note.text,
+          seq: this.nextSeq(chatId, ctx),
+          createdAt: this.host.now(),
+        },
+        { ctx },
+      );
+    }
+  }
+
+  /**
+   * Say, in the chat, that its Claude process group could not be reaped, so what the turn started
+   * may still be running. Arrives after the turn has ended, from a timer — a chat deleted in the
+   * meantime only gets the log.
+   */
+  reapRefused(chatId: string, message: string): void {
+    this.host.logger.error({ chatId }, message);
+    if (!this.host.chatState.has(chatId)) return;
+    this.notice(
+      chatId,
+      `The host could not stop the processes this chat's last turn started ` +
+        `(${message}). They may still be running on this host.`,
+    );
+  }
+
+  /**
+   * The chat's whole record as the server takes it, for the one-time record import (spec/01 § Chat
+   * record): every entry of its log, whole and with its provider id and branch, every turn boundary and
+   * every settled question.
+   */
+  recordForImport(chatId: string): WireEvent[] {
+    const { host } = this;
+    host.chatState.require(chatId);
+    return this.readRecord(chatId);
+  }
+
+  /**
+   * A `patch_agent` subagent's whole record for the one-time subagent import (`01-server.md` § Record
+   * import), read straight from its log on disk. A subagent the host is not holding is NOT loaded to do
+   * it (spec/02 § Chat loading), and its log is released again afterwards. Throws `ChatNotFoundError`
+   * for a chat that is not a subagent on this host.
+   */
+  delegateRecordForImport(chatId: string): WireEvent[] {
+    const { host } = this;
+    if (host.chatState.loaded(chatId)) return this.recordForImport(chatId);
+    if (!host.metaStore.read(chatId)?.subagent) throw new ChatNotFoundError(chatId);
+    const logWasOpen = host.chatLog.isOpen(chatId);
+    try {
+      return this.readRecord(chatId);
+    } finally {
+      if (!logWasOpen) host.chatLog.close(chatId);
+    }
+  }
+
+  private readRecord(chatId: string): WireEvent[] {
+    const { host } = this;
+    let unreadable = 0;
+    const entries = recordEntries(chatId, host.chatLog.read(chatId), {
+      rehydrate: (result) => host.chatLog.rehydrate(result),
+      onUnreadable: () => {
+        unreadable += 1;
+      },
+    });
+    if (unreadable > 0) {
+      host.logger.warn(
+        { chatId, unreadable },
+        'record import: tool results whose stored body is missing are sent as references',
+      );
+    }
+    // An old chat's restart re-sends read as their own messages in the record, as they do in a chat
+    // written since (`restartResendAsOwnMessage`).
+    const restartState = { afterMarker: false };
+    return entries.map((e) => restartResendAsOwnMessage(e, restartState));
   }
 }

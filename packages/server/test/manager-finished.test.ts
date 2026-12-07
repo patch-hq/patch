@@ -238,7 +238,7 @@ describe('ManagerFinishedCollector', () => {
   });
 
   test('left out: stopped, goal running, snoozed, hidden, archived, special threads', () => {
-    finish('stopped', { turnStopped: true });
+    finish('stopped', { stoppedBy: 'user' });
     finish('goal', { goal: 'Ship it' });
     finish('snoozed', { snoozedUntil: nowMs + 60_000 });
     finish('hidden', { hidden: true });

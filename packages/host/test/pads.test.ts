@@ -16,6 +16,7 @@ import { buildControl } from '../src/control.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { PadClient, bundleDir, PadInputError, type PadRequestInput } from '../src/pads.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const LOCAL_KEY = 'local-secret';
 const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
@@ -29,12 +30,12 @@ async function setup(opts: { serverRefuses?: string } = {}) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'x',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
   });
-  const chatId = await daemon.spawnChat({ folder, prompt: 'hi' });
+  const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
   await new Promise((r) => setTimeout(r, 20));
   const calls: PadRequestInput[] = [];
   const app = await buildControl({

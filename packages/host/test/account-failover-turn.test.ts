@@ -20,6 +20,7 @@ import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/sdkBackend.js';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const SPEND_LIMIT =
@@ -50,8 +51,8 @@ function backendFailingFirst(runs: { n: number }): SdkBackend {
 }
 
 function setup(opts: {
-  nextAccount?: (chatId: string, spent: string | undefined, msg: string) => string | undefined;
-  /** Which key the host hands this turn, as `resolveOAuth` reports it. */
+  nextAccount?: (spent: string | undefined, msg: string) => string | undefined;
+  /** Which key the host hands this turn, as the credential gate reports it. */
   runsOn?: string;
 }) {
   const home = mkdtempSync(join(tmpdir(), 'patch-failover-'));
@@ -65,16 +66,20 @@ function setup(opts: {
     hostId: 'd1',
     metaStore,
     sdkBackend: backendFailingFirst(runs),
-    resolveOAuth: () => ({
-      ok: true as const,
-      accessToken: 'tok',
-      ...(opts.runsOn !== undefined ? { accountId: opts.runsOn } : {}),
+    accountService: fakeAccountService({
+      resolveCredential: async () => ({
+        ok: true as const,
+        accessToken: 'tok',
+        ...(opts.runsOn !== undefined ? { accountId: opts.runsOn } : {}),
+      }),
+      ...(opts.nextAccount
+        ? { nextAfterExhausted: (_chat, spent, msg) => opts.nextAccount!(spent, msg) }
+        : {}),
     }),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
     generateChatId: () => `chat-${++id}`,
-    ...(opts.nextAccount ? { nextAccountAfterExhausted: opts.nextAccount } : {}),
   });
   return { daemon, events, folder, metaStore, runs };
 }
@@ -84,13 +89,13 @@ describe('a spent account moves the chat on and the turn runs again', () => {
     const calls: { spent: string | undefined; msg: string }[] = [];
     const { daemon, folder, metaStore, runs } = setup({
       runsOn: 'a1',
-      nextAccount: (_chatId, spent, msg) => {
+      nextAccount: (spent, msg) => {
         calls.push({ spent, msg });
         return 'a2';
       },
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     // Asked, and told which key ran dry — the one the host handed this turn.
     // Anything else marks a key that is fine and leaves the spent one looking
     // healthy, which is how a host with two spent keys failed over for ever.
@@ -108,8 +113,8 @@ describe('a spent account moves the chat on and the turn runs again', () => {
 
   it('does NOT mark the chat errored — the turn is being retried, not lost', async () => {
     const { daemon, folder } = setup({ nextAccount: () => 'a2' });
-    const chatId = await daemon.spawnChat({ folder, accountId: 'a1' });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, accountId: 'a1' });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(daemon.chatState.get(chatId)?.status).not.toBe('errored');
   });
 
@@ -117,8 +122,8 @@ describe('a spent account moves the chat on and the turn runs again', () => {
     // Nothing to switch to: it must fall through to the ordinary wait, not
     // silently re-run on the same spent account forever.
     const { daemon, folder, runs } = setup({ runsOn: 'a1', nextAccount: () => undefined });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(runs.n).toBe(1);
     expect(daemon.chatState.get(chatId)?.activity).not.toBe('running');
   });
@@ -148,7 +153,13 @@ describe('a spent account moves the chat on and the turn runs again', () => {
           return gen();
         },
       },
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        nextAfterExhausted: () => {
+          asked += 1;
+          return 'a2';
+        },
+      }),
       emit: () => undefined,
       logger: silent,
       // A REAL clock, deliberately: the re-queued failover turn is keyed by a
@@ -158,13 +169,9 @@ describe('a spent account moves the chat on and the turn runs again', () => {
       generateChatId: () => 'chat-loop',
       // A rotation that has not learned a2 is spent either — exactly what the
       // real one did, because every failure was attributed to a1.
-      nextAccountAfterExhausted: () => {
-        asked += 1;
-        return 'a2';
-      },
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     // The failover re-queues the turn asynchronously, so the loop this is about
     // only shows up over time: wait until the runs stop coming rather than
     // reading the count the instant `sendInput` returns (which is 2 either way).
@@ -211,18 +218,20 @@ describe('a spent account moves the chat on and the turn runs again', () => {
           return gen();
         },
       },
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        nextAfterExhausted: (_chatId, _spent, _msg, limit) => {
+          seen.push(limit);
+          return undefined;
+        },
+      }),
       emit: () => undefined,
       logger: silent,
       now: () => 1_700_000_000_000,
       generateChatId: () => 'chat-limit',
-      nextAccountAfterExhausted: (_chatId, _spent, _msg, limit) => {
-        seen.push(limit);
-        return undefined;
-      },
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(seen).toHaveLength(1);
     expect(seen[0]?.resetsAt).toBe(RESETS_AT);
     daemon.shutdown();
@@ -245,18 +254,19 @@ describe('a spent account moves the chat on and the turn runs again', () => {
           return gen();
         },
       },
-      oauthAccessToken: 'tok',
+      accountService: fakeAccountService({
+        nextAfterExhausted: () => {
+          asked += 1;
+          return 'a2';
+        },
+      }),
       emit: () => undefined,
       logger: silent,
       now: () => 1_700_000_000_000,
       generateChatId: () => 'chat-x',
-      nextAccountAfterExhausted: () => {
-        asked += 1;
-        return 'a2';
-      },
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(asked).toBe(0);
   });
 });
@@ -274,19 +284,22 @@ describe('which account a turn ran on is said (spec/10 § Backend credentials)',
       metaStore: createMetaStore(home),
       sdkBackend: backendFailingFirst(runs),
       // The first turn runs on a1; the re-run, a1 being spent, on a2.
-      resolveOAuth: (_model, turn) => {
-        turns.push(turn);
-        resolved += 1;
-        return { ok: true as const, accessToken: 'tok', accountId: resolved === 1 ? 'a1' : 'a2' };
-      },
-      accountLabel: (_model, id) => ({ a1: 'work', a2: 'personal' })[id],
-      accountSpent: (_model, id) =>
-        opts.bothSpent
-          ? { spent: true, until: 1_700_000_500_000 }
-          : id === 'a1' && opts.spent
-            ? { spent: true, ...(opts.until ? { until: opts.until } : {}) }
-            : { spent: false },
-      nextAccountAfterExhausted: () => 'a2',
+      accountService: fakeAccountService({
+        resolveCredential: async (_model, turn) => {
+          turns.push(turn);
+          resolved += 1;
+          return { ok: true as const, accessToken: 'tok', accountId: resolved === 1 ? 'a1' : 'a2' };
+        },
+        label: (_model, id) => ({ a1: 'work', a2: 'personal' })[id],
+        spent: (_model, id) =>
+          opts.bothSpent
+            ? { spent: true, until: 1_700_000_500_000 }
+            : id === 'a1' && opts.spent
+              ? { spent: true, ...(opts.until ? { until: opts.until } : {}) }
+              : { spent: false },
+        nextAfterExhausted: () => 'a2',
+      }),
+
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -297,8 +310,8 @@ describe('which account a turn ran on is said (spec/10 § Backend credentials)',
 
   it('a turn that moved because the last account ran out says so, once, with when it comes back', async () => {
     const { daemon, events, folder } = switching({ spent: true, until: 1_700_000_500_000 });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     await vi.waitFor(() =>
       expect(events.some((e) => e.type === 'chat.message' && e.accountSwitch !== undefined)).toBe(
         true,
@@ -318,8 +331,8 @@ describe('which account a turn ran on is said (spec/10 § Backend credentials)',
 
   it('a move onto an account that is itself spent is not announced as a switch', async () => {
     const { daemon, events, folder } = switching({ spent: true, bothSpent: true });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     await vi.waitFor(() =>
       expect(events.some((e) => e.type === 'chat.idle' || e.type === 'chat.state')).toBe(true),
     );
@@ -331,8 +344,8 @@ describe('which account a turn ran on is said (spec/10 § Backend credentials)',
 
   it('a move that is the strategy working, not a spent account, says nothing', async () => {
     const { daemon, events, folder } = switching({ spent: false });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     await vi.waitFor(() =>
       expect(events.some((e) => e.type === 'chat.state' && e.account?.id === 'a2')).toBe(true),
     );
@@ -343,8 +356,8 @@ describe('which account a turn ran on is said (spec/10 § Backend credentials)',
 
   it('the chat’s state names the account its latest turn ran on', async () => {
     const { daemon, events, folder } = switching({ spent: true });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     await vi.waitFor(() =>
       expect(events.filter((e) => e.type === 'chat.state').at(-1)).toMatchObject({
         account: { id: 'a2', label: 'personal' },
@@ -354,8 +367,8 @@ describe('which account a turn ran on is said (spec/10 § Backend credentials)',
 
   it('asks for the credential with the chat and its preferred account', async () => {
     const { daemon, folder, turns } = switching({ spent: false });
-    const chatId = await daemon.spawnChat({ folder, preferredAccountId: 'a2' });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, preferredAccountId: 'a2' });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(turns[0]).toEqual({ chatId, preferredAccountId: 'a2' });
   });
 });
@@ -392,20 +405,26 @@ describe('an account switch resumes the same session (spec/10 § Limits)', () =>
           return gen();
         },
       },
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: account }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({
+          ok: true as const,
+          accessToken: 'tok',
+          accountId: account,
+        }),
+        nextAfterExhausted: () => 'a2',
+      }),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => Date.now(),
       generateChatId: () => `chat-${++id}`,
-      nextAccountAfterExhausted: () => 'a2',
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     await vi.waitFor(() =>
       expect(events.some((e) => e.type === 'chat.message' && e.role === 'assistant')).toBe(true),
     );
     failNext = true;
-    await daemon.sendInput({ chatId, message: 'second question', localId: 'l2' });
+    await daemon.pump.sendInput({ chatId, message: 'second question', localId: 'l2' });
     await vi.waitFor(() => expect(seen.length).toBeGreaterThanOrEqual(3));
     await vi.waitFor(() => expect(seen.length).toBeGreaterThanOrEqual(3));
     const rerun = seen[2]!;
@@ -448,24 +467,27 @@ describe('a failure that is not about credit does not spend an account', () => {
           return gen();
         },
       },
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-      accountLimitInfo: () => ({
-        scope: 'week' as const,
-        utilization: 0.99,
-        resetsAt: NOW + 3_600_000,
-        estimated: true,
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        limitInfo: () => ({
+          scope: 'week' as const,
+          utilization: 0.99,
+          resetsAt: NOW + 3_600_000,
+          estimated: true,
+        }),
+        nextAfterExhausted: (_chatId, spent) => {
+          asked.push(spent ?? '?');
+          return undefined;
+        },
       }),
-      nextAccountAfterExhausted: (_chatId, spent) => {
-        asked.push(spent ?? '?');
-        return undefined;
-      },
+
       emit: () => undefined,
       logger: silent,
       now: () => NOW,
       generateChatId: () => `chat-${++id}`,
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     await new Promise((r) => setTimeout(r, 100));
     expect(asked).toEqual([]);
   });
@@ -488,19 +510,22 @@ describe('a failure that is not about credit does not spend an account', () => {
           return gen();
         },
       },
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-      accountLimitInfo: () => ({ scope: 'week' as const, resetsAt: NOW + 3_600_000 }),
-      nextAccountAfterExhausted: (_chatId, spent) => {
-        asked.push(spent ?? '?');
-        return undefined;
-      },
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        limitInfo: () => ({ scope: 'week' as const, resetsAt: NOW + 3_600_000 }),
+        nextAfterExhausted: (_chatId, spent) => {
+          asked.push(spent ?? '?');
+          return undefined;
+        },
+      }),
+
       emit: () => undefined,
       logger: silent,
       now: () => NOW,
       generateChatId: () => `chat-${++id}`,
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     await vi.waitFor(() => expect(asked).toEqual(['a1']));
   });
 });

@@ -17,17 +17,17 @@ import type { ChatRow } from '../stores/types.js';
 import { errorCopy } from '@patch/wire';
 
 export function HiddenBanner({ row }: { row: ChatRow }): JSX.Element | null {
-  const setHidden = useChatStore((s) => s.setHidden);
+  const patchRow = useChatStore((s) => s.patchRow);
   const pushError = useUiStore((s) => s.pushError);
 
   if (!isHidden(row)) return null;
 
   async function show(): Promise<void> {
-    setHidden(row.chatId, false);
+    patchRow(row.chatId, { hidden: false });
     try {
       await api.hideChat(row.chatId, false);
     } catch (err) {
-      setHidden(row.chatId, true);
+      patchRow(row.chatId, { hidden: true });
       pushError(errorCopy.failed('show'), { detail: (err as Error).message });
     }
   }

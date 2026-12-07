@@ -1,6 +1,7 @@
 // The Manager coordinates other chats; it has no Meeting button.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
+import { render } from './renderWithRouter.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { Composer } from '../components/Composer.js';
 import { DEFAULT_PREFERENCES, usePreferencesStore } from '../stores/preferencesStore.js';

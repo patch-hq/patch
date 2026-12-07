@@ -12,6 +12,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -37,14 +38,16 @@ describe('wake into a chat errored on credit', () => {
       hostId: 'd-wake-err',
       metaStore: createMetaStore(home),
       sdkBackend: backend,
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      }),
       emit: () => undefined,
       logger: silent,
       now: () => Date.now(),
       generateChatId: () => 'chat-wake-err',
     });
     daemon.parks.setLimitBehaviour('switch_provider');
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await sleep(80);
     // The errored-only shape: failed on credit, with no park or timer left
     // (a park lost to a restart, or retries spent).
@@ -57,11 +60,11 @@ describe('wake into a chat errored on credit', () => {
     const before = runs.n;
     expect(before).toBeGreaterThan(0);
 
-    daemon.scheduleWake(chatId, { in: '0', message: 'tick' });
+    daemon.wakes.schedule(chatId, { in: '0', message: 'tick' });
     await sleep(80);
 
     expect(runs.n).toBe(before);
-    expect(daemon.peekWake(chatId)).not.toBeNull();
+    expect(daemon.wake.peek(chatId)).not.toBeNull();
     daemon.shutdown();
   });
 });

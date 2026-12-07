@@ -19,6 +19,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -38,7 +39,7 @@ function setup(
     hostId: 'd1',
     metaStore,
     sdkBackend: sdk,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -57,7 +58,7 @@ async function tick(ms = 20): Promise<void> {
 describe('permission gating: blocking modes actually hold the tool call', () => {
   it('under "plan" the Bash tool does not run until a permission_request is answered', async () => {
     const { daemon, events, folder } = setup({ permissionModeDefault: 'plan' });
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[bash-permission]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
     await tick();
 
     // The request landed and the chat is parked awaiting a decision — the
@@ -78,7 +79,7 @@ describe('permission gating: blocking modes actually hold the tool call', () => 
 
   it('denying the request under "default" stops the tool from ever running', async () => {
     const { daemon, events, folder } = setup({ permissionModeDefault: 'default' });
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[bash-permission]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
     await tick();
 
     const req = events.find((e) => e.type === 'chat.permission_request') as
@@ -100,7 +101,7 @@ describe('permission gating: blocking modes actually hold the tool call', () => 
 
   it('under "acceptEdits" a Bash call still needs a decision (only file edits are pre-approved)', async () => {
     const { daemon, events, folder } = setup({ permissionModeDefault: 'acceptEdits' });
-    await daemon.spawnChat({ folder, prompt: '[[bash-permission]]' });
+    await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
     await tick();
     expect(events.some((e) => e.type === 'chat.permission_request')).toBe(true);
   });
@@ -109,7 +110,7 @@ describe('permission gating: blocking modes actually hold the tool call', () => 
 describe('permission gating: non-blocking modes never gate an ordinary tool call', () => {
   it('under "auto" the Bash tool runs immediately with no permission_request', async () => {
     const { daemon, events, folder } = setup();
-    await daemon.spawnChat({ folder, prompt: '[[bash-permission]]' });
+    await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
     await tick();
     expect(events.some((e) => e.type === 'chat.permission_request')).toBe(false);
     expect(events.some((e) => e.type === 'chat.tool_call' && e.tool === 'Bash')).toBe(true);
@@ -117,7 +118,7 @@ describe('permission gating: non-blocking modes never gate an ordinary tool call
 
   it('under "bypassPermissions" the Bash tool runs immediately with no permission_request', async () => {
     const { daemon, events, folder } = setup({ permissionModeDefault: 'bypassPermissions' });
-    await daemon.spawnChat({ folder, prompt: '[[bash-permission]]' });
+    await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
     await tick();
     expect(events.some((e) => e.type === 'chat.permission_request')).toBe(false);
     expect(events.some((e) => e.type === 'chat.tool_call' && e.tool === 'Bash')).toBe(true);
@@ -127,7 +128,7 @@ describe('permission gating: non-blocking modes never gate an ordinary tool call
 describe('permission gating: the SDK can still escalate a safety check even under a non-blocking mode', () => {
   it('under "bypassPermissions" a sensitive-file write still produces a permission_request and parks the chat', async () => {
     const { daemon, events, folder } = setup({ permissionModeDefault: 'bypassPermissions' });
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[sensitive-file-permission]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[sensitive-file-permission]]' });
     await tick();
 
     const req = events.find((e) => e.type === 'chat.permission_request');
@@ -145,7 +146,7 @@ describe('permission gating: the SDK can still escalate a safety check even unde
 
   it('under "auto" a sensitive-file write still produces a permission_request and parks the chat', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[sensitive-file-permission]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[sensitive-file-permission]]' });
     await tick();
 
     const req = events.find((e) => e.type === 'chat.permission_request');

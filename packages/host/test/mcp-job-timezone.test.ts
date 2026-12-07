@@ -18,6 +18,7 @@ import { buildControl } from '../src/control.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const LOCAL_KEY = 'test-local-key';
 const silent = pino({ level: 'silent' });
@@ -39,7 +40,7 @@ describe('patch_job_create / patch_job_update carry a cron timezone', () => {
     hostId: 'd1',
     metaStore,
     sdkBackend: sdk,
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: () => undefined,
     logger: silent,
   });

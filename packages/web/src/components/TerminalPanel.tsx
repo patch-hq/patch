@@ -278,7 +278,12 @@ export function TerminalPanel({
           {tailPath(session?.folder || folder)}
         </span>
       </header>
-      <div className="terminal-scroll mono" data-testid="terminal-scroll" ref={scrollRef} onScroll={onTerminalScroll}>
+      <div
+        className="terminal-scroll mono"
+        data-testid="terminal-scroll"
+        ref={scrollRef}
+        onScroll={onTerminalScroll}
+      >
         {(session?.chunks ?? []).map((c, i) => (
           <span key={i} className={`term-${c.stream}`}>
             {c.data}

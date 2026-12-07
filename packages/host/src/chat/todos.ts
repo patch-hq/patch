@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { isReservedSpecialThread, type TodoItem } from '@patch/wire';
-import type { SendInputOptions } from '../sendOptions.js';
 import type { ChatState } from '../chatState.js';
 import {
   TODO_PREFIX,
@@ -11,14 +10,9 @@ import {
   parseTodoWriteArgs,
   selectNextTodo,
 } from '../todos.js';
-import { ChatNotFoundError } from './errors.js';
-import type { ChatHostCore } from './hostCore.js';
+import type { ChatPart } from './context.js';
 
-export interface ChatTodosHost extends ChatHostCore {
-  /** Off by default: the host only mirrors and advances the list when the Manager is enabled. */
-  readonly autoAdvance: boolean;
-  sendInput(req: SendInputOptions): Promise<void>;
-}
+export type ChatTodosHost = ChatPart<'pump', 'autoAdvanceTodos'>;
 
 /** The chat's task list (patch/todo.md): the agent's TodoWrite mirrored, a surface's edit adopted, and the next item fired at each idle settle. */
 export class ChatTodos {
@@ -29,8 +23,7 @@ export class ChatTodos {
    * outside its session, so the edit is flagged and its next turn carries a note to adopt the list.
    */
   set(chatId: string, todos: TodoItem[]): void {
-    const state = this.host.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
+    const state = this.host.chatState.require(chatId);
     state.todosEditedBySurface = true;
     // The user's list supersedes whatever was last fired, even when the head item's text matches it.
     state.lastFiredTodo = null;
@@ -39,7 +32,7 @@ export class ChatTodos {
 
   /** Mirror a native TodoWrite call. Args that are not the TodoWrite shape leave the list untouched. */
   mirrorWrite(chatId: string, toolName: string, args: unknown): void {
-    if (!this.host.autoAdvance || toolName !== 'TodoWrite') return;
+    if (this.host.opts.autoAdvanceTodos !== true || toolName !== 'TodoWrite') return;
     if (isReservedSpecialThread(chatId)) return;
     const state = this.host.chatState.get(chatId);
     if (!state) return;
@@ -61,7 +54,7 @@ export class ChatTodos {
    * progress rather than fired again, which would nag the agent in a loop.
    */
   advance(chatId: string): void {
-    if (!this.host.autoAdvance || isReservedSpecialThread(chatId)) return;
+    if (this.host.opts.autoAdvanceTodos !== true || isReservedSpecialThread(chatId)) return;
     const state = this.host.chatState.get(chatId);
     if (!state) return;
     const decision = selectNextTodo(state.todos, state.lastFiredTodo);
@@ -81,7 +74,7 @@ export class ChatTodos {
     }
     state.lastFiredTodo = { text: decision.text, occurrence: decision.occurrence };
     // Origin is machine: one request from the user became many turns, and notifying per item would notify per item.
-    this.host
+    this.host.pump
       .sendInput({
         chatId,
         // The reminder tells the agent the item is its own TodoWrite item to close out; it is stripped from the persisted turn.

@@ -10,13 +10,16 @@
 // already taken it for its own keys.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, act } from '@testing-library/react';
+import { render, screen, cleanup, act, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate } from 'react-router-dom';
 import { ChatRoute } from '../routes/ChatRoute.js';
 import { useChatStore, type ChatEventEntry } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { setActiveWs } from '../api/ws.js';
+import { useComposerDraftStore } from '../stores/composerDraftStore.js';
+import { useViewPositionStore } from '../stores/viewPositionStore.js';
+import { quoteSelectionIntoComposer } from '../lib/quoteSelection.js';
 
 vi.mock('../api/rest.js', () => ({
   api: {
@@ -55,6 +58,16 @@ function GoTo({ to }: { to: string }): JSX.Element {
     <button type="button" data-testid="go-to" onClick={() => navigate(`/chats/${to}`)}>
       go
     </button>
+  );
+}
+
+function GoToBoth(): JSX.Element {
+  const navigate = useNavigate();
+  return (
+    <>
+      <button type="button" data-testid="go-a" onClick={() => navigate('/chats/c-a')} />
+      <button type="button" data-testid="go-b" onClick={() => navigate('/chats/c-b')} />
+    </>
   );
 }
 
@@ -157,5 +170,131 @@ describe('ChatRoute — composer focus on chat open', () => {
     } finally {
       window.matchMedia = original;
     }
+  });
+
+  // Characterization: what belongs to a chat stays with it across A -> B -> A.
+  describe('switching chats A -> B -> A', () => {
+    const msg = (seq: number, extra: Partial<ChatEventEntry> = {}): ChatEventEntry =>
+      ({
+        seq,
+        kind: 'message',
+        role: seq % 2 === 0 ? 'user' : 'assistant',
+        content: extra.content ?? `message ${seq}`,
+        at: seq,
+        ...extra,
+      }) as ChatEventEntry;
+
+    function renderAB() {
+      const ws = { send() {}, requestHistory() {} } as unknown as Parameters<
+        typeof ChatRoute
+      >[0]['ws'];
+      return render(
+        <MemoryRouter initialEntries={['/chats/c-a']}>
+          <GoToBoth />
+          <Routes>
+            <Route path="/chats/:chatId" element={<ChatRoute ws={ws} />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    }
+    const go = (id: 'go-a' | 'go-b') =>
+      act(() => {
+        screen.getByTestId(id).click();
+      });
+
+    beforeEach(() => {
+      window.localStorage.clear();
+      useComposerDraftStore.getState()._reset();
+      useViewPositionStore.setState({ scroll: null });
+    });
+
+    it("restores A's draft and quote on return, and leaks none of A's state into B", () => {
+      seed(['c-a', 'c-b'], {
+        'c-a': [msg(2), msg(3)],
+        'c-b': [msg(1, { content: 'b one' }), msg(2, { content: 'b two' })],
+      });
+      renderAB();
+
+      act(() => quoteSelectionIntoComposer('c-a', 'quoted from A'));
+      const draftA = useComposerDraftStore.getState().get('c-a');
+      expect(draftA).toContain('quoted from A');
+      // The server's echo of the write is what a mounted composer picks up (applied on blur).
+      fireEvent.blur(composer());
+      act(() => useComposerDraftStore.getState().applyDraftUpdated('c-a', draftA, Date.now()));
+      // A message context menu is open in A.
+      fireEvent.contextMenu(screen.getAllByTestId('msg')[0]!);
+      expect(screen.getByTestId('msg-context-menu')).toBeInTheDocument();
+
+      go('go-b');
+      expect(composer()).toHaveValue('');
+      expect(useComposerDraftStore.getState().get('c-b')).toBe('');
+      expect(screen.queryByTestId('msg-context-menu')).toBeNull();
+      expect(document.body.textContent).not.toContain('quoted from A');
+      expect(screen.getAllByTestId('msg')).toHaveLength(2);
+
+      go('go-a');
+      expect(useComposerDraftStore.getState().get('c-a')).toBe(draftA);
+      expect(screen.queryByTestId('msg-context-menu')).toBeNull();
+      expect(screen.getAllByTestId('msg')).toHaveLength(2);
+    });
+
+    it('a turn edit open in A does not show its banner in B', () => {
+      seed(['c-a', 'c-b'], {
+        'c-a': [msg(2), msg(3)],
+        'c-b': [msg(1, { content: 'b one' }), msg(2, { content: 'b two' })],
+      });
+      renderAB();
+      fireEvent.click(screen.getAllByTestId('msg-edit')[0]!);
+      expect(screen.getByTestId('composer-edit-banner')).toBeInTheDocument();
+      go('go-b');
+      expect(screen.queryByTestId('composer-edit-banner')).toBeNull();
+    });
+
+    it("a turn edit open in A leaves B's composer empty", () => {
+      seed(['c-a', 'c-b'], {
+        'c-a': [msg(2), msg(3)],
+        'c-b': [msg(1, { content: 'b one' }), msg(2, { content: 'b two' })],
+      });
+      renderAB();
+      fireEvent.click(screen.getAllByTestId('msg-edit')[0]!);
+      go('go-b');
+      expect(composer()).toHaveValue('');
+    });
+
+    it("a queued edit open in A leaves B's composer empty", () => {
+      seed(['c-a', 'c-b'], {
+        'c-a': [msg(2), msg(3, { queued: true, localId: 'Q1', role: 'user' })],
+        'c-b': [msg(1, { content: 'b one' }), msg(2, { content: 'b two' })],
+      });
+      renderAB();
+      fireEvent.click(screen.getAllByTestId('msg-content').at(-1)!);
+      expect(screen.getByTestId('msg-edit-input')).toBeInTheDocument();
+      go('go-b');
+      expect(composer()).toHaveValue('');
+    });
+
+    it('reports the open chat as the scroll owner, never the chat just left', () => {
+      seed(['c-a', 'c-b'], {
+        'c-a': Array.from({ length: 5 }, (_, i) => msg(i)),
+        'c-b': Array.from({ length: 5 }, (_, i) => msg(i)),
+      });
+      renderAB();
+      let top = 10;
+      // The first scroll after an open can be our own pin; each one moves the stream.
+      const scrollStream = () => {
+        const stream = screen.getByTestId('chat-stream');
+        top += 10;
+        stream.scrollTop = top;
+        fireEvent.scroll(stream);
+      };
+      scrollStream();
+      expect(useViewPositionStore.getState().scroll?.chatId).toBe('c-a');
+      go('go-b');
+      scrollStream();
+      expect(useViewPositionStore.getState().scroll?.chatId).toBe('c-b');
+      go('go-a');
+      scrollStream();
+      expect(useViewPositionStore.getState().scroll?.chatId).toBe('c-a');
+    });
   });
 });

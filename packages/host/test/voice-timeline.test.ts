@@ -15,6 +15,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createClaudeSessionProbe } from '../src/history.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -45,7 +46,7 @@ function setup(opts: { costPerTurn?: number; gate?: Promise<void> } = {}) {
         }
       },
     },
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -65,7 +66,7 @@ const messages = (events: WireEvent[]) =>
 describe('voice exchanges in the chat timeline', () => {
   it('records a spoken utterance and the fast voice reply as ordinary messages, with no agent turn', async () => {
     const { daemon, events, folder, capturedPrompts } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
 
     daemon.voice.recordMessage({ chatId, role: 'user', content: '[voice • web] what is a nebula' });
@@ -90,7 +91,7 @@ describe('voice exchanges in the chat timeline', () => {
 
   it('a spoken reply is one message at its seq: updating it changes it in place and never adds one', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
 
     const seq = daemon.voice.recordMessage({
@@ -132,13 +133,17 @@ describe('voice exchanges in the chat timeline', () => {
 
   it("tells the agent's next turn what was said by voice, once, as a visible note", async () => {
     const { daemon, events, folder, capturedPrompts } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.voice.recordMessage({ chatId, role: 'user', content: '[voice • web] what is a nebula' });
     daemon.voice.recordMessage({ chatId, role: 'assistant', content: 'A cloud of gas and dust.' });
     events.length = 0;
 
-    await daemon.sendInput({ chatId, message: 'make me notes on that', localId: randomUUID() });
-    await daemon.sendInput({ chatId, message: 'thanks', localId: randomUUID() });
+    await daemon.pump.sendInput({
+      chatId,
+      message: 'make me notes on that',
+      localId: randomUUID(),
+    });
+    await daemon.pump.sendInput({ chatId, message: 'thanks', localId: randomUUID() });
 
     const first = capturedPrompts[0] ?? '';
     expect(first).toContain('[Note: Voice conversation]');
@@ -159,11 +164,11 @@ describe('voice exchanges in the chat timeline', () => {
 
   it('does not replay voice exchanges the agent already saw', async () => {
     const { daemon, folder, capturedPrompts } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.voice.recordMessage({ chatId, role: 'user', content: '[voice • web] one' });
-    await daemon.sendInput({ chatId, message: 'a', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'a', localId: randomUUID() });
     daemon.voice.recordMessage({ chatId, role: 'user', content: '[voice • web] two' });
-    await daemon.sendInput({ chatId, message: 'b', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'b', localId: randomUUID() });
 
     expect(capturedPrompts[1]).toContain('User: two');
     expect(capturedPrompts[1]).not.toContain('User: one');
@@ -173,7 +178,7 @@ describe('voice exchanges in the chat timeline', () => {
 describe('voice context — what the fast voice is seeded with', () => {
   it("returns the chat's MOST RECENT messages within the budget, newest kept, in order", async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     // Far more than one 200-event history page.
     for (let i = 0; i < 260; i++) {
       daemon.voice.recordMessage({
@@ -194,7 +199,7 @@ describe('voice context — what the fast voice is seeded with', () => {
 
   it('gives a call how the chat began, even when that is long ago', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.voice.recordMessage({
       chatId,
       role: 'user',
@@ -215,7 +220,7 @@ describe('voice context — what the fast voice is seeded with', () => {
 
   it('strips the voice tag and leaves out system messages', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.voice.recordMessage({ chatId, role: 'user', content: '[voice • mobile] hello there' });
     const ctx = daemon.voice.context(chatId, { maxChars: 10_000 });
     expect(ctx.turns).toEqual([{ role: 'user', text: 'hello there' }]);
@@ -225,7 +230,7 @@ describe('voice context — what the fast voice is seeded with', () => {
 describe('call summary (spec/07 § Call cost)', () => {
   it('leaves the call summary in the chat as a system note, not a turn', async () => {
     const { daemon, events, folder, capturedPrompts } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
     daemon.voice.recordCallNote(chatId, 'Call 0:52 · Gemini Flash · $0.017');
     expect(capturedPrompts).toEqual([]);
@@ -233,7 +238,7 @@ describe('call summary (spec/07 § Call cost)', () => {
       ['system', '[call] Call 0:52 · Gemini Flash · $0.017'],
     ]);
     // Never owed to the agent as a voice exchange.
-    await daemon.sendInput({ chatId, message: 'x', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'x', localId: randomUUID() });
     expect(capturedPrompts[0]).toBe('x');
   });
 });
@@ -241,14 +246,14 @@ describe('call summary (spec/07 § Call cost)', () => {
 describe("a hand-off turn (spec/07 § The fast voice and the chat's agent)", () => {
   it('tells the agent to do only the spoken request, and a typed turn gets no such note', async () => {
     const { daemon, folder, capturedPrompts } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({
       chatId,
       message: 'ls the folder',
       localId: randomUUID(),
       voicePrefix: '[voice hand-off • web] ',
     });
-    await daemon.sendInput({ chatId, message: 'typed', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'typed', localId: randomUUID() });
     expect(capturedPrompts[0]).toContain('relayed to you by the call');
     expect(capturedPrompts[0]).toContain('do not resume, continue or report on any other work');
     expect(capturedPrompts[0]).toContain('[voice hand-off • web] ls the folder');
@@ -259,7 +264,7 @@ describe("a hand-off turn (spec/07 § The fast voice and the chat's agent)", () 
 describe('looking back in a chat (spec/07 § Keeping voice and text as one conversation)', () => {
   async function chatWith(lines: Array<['user' | 'assistant', string]>) {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     for (const [role, content] of lines) daemon.voice.recordMessage({ chatId, role, content });
     return { daemon, chatId };
   }

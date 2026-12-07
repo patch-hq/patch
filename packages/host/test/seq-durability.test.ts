@@ -14,6 +14,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -25,7 +26,7 @@ function makeHost(home: string, sdk = createMockSdkBackend()) {
     hostId: 'd1',
     metaStore,
     sdkBackend: sdk,
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -45,7 +46,7 @@ describe('C1 sequence durability', () => {
       { type: 'assistant', content: 'b' },
       { type: 'assistant', content: 'c' },
     ]);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
 
     // The per-emit `seq` file is no longer written — the log is the authority.
@@ -76,7 +77,7 @@ describe('C1 sequence durability', () => {
         { type: 'assistant', content: 'a', sessionId: 'S' },
         { type: 'assistant', content: 'b', sessionId: 'S' },
       ]);
-      await daemon.spawnChat({ folder, prompt: 'first', chatId: 'restart-chat' });
+      await daemon.spawner.spawn({ folder, prompt: 'first', chatId: 'restart-chat' });
       await new Promise((r) => setTimeout(r, 30));
       daemon.shutdown();
     }
@@ -91,7 +92,7 @@ describe('C1 sequence durability', () => {
     expect(sdk.lastOptions()).toBeUndefined();
 
     sdk.enqueue([{ type: 'assistant', content: 'c', sessionId: 'S' }]);
-    await daemon.sendInput({ chatId: 'restart-chat', message: 'again', localId: 'L1' });
+    await daemon.pump.sendInput({ chatId: 'restart-chat', message: 'again', localId: 'L1' });
 
     const seqs = events
       .filter((e) => e.type === 'chat.message')
@@ -133,11 +134,11 @@ describe('C1 sequence durability', () => {
         { type: 'assistant', content: 'a', sessionId: 'S' },
         { type: 'assistant', content: 'b', sessionId: 'S' },
       ]);
-      await daemon.spawnChat({ folder, prompt: 'first', chatId: 'log-chat' });
+      await daemon.spawner.spawn({ folder, prompt: 'first', chatId: 'log-chat' });
       await new Promise((r) => setTimeout(r, 30));
       // Seqs handed out outside a turn are mirrored nowhere but the log.
-      daemon.allocErrorSeq('log-chat');
-      daemon.allocErrorSeq('log-chat');
+      daemon.events.allocErrorSeq('log-chat');
+      daemon.events.allocErrorSeq('log-chat');
     }
     // No shutdown: meta.json still says 3.
     const metaStore = createMetaStore(home);

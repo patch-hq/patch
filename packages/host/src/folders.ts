@@ -104,7 +104,7 @@ export interface FolderBrowseResult {
 export interface FolderRegistrySource {
   /**
    * The host's currently-known chats. Only `folder` + `lastUpdated` are read;
-   * this is `Daemon.list()` in production.
+   * this is `daemon.chatState.list()` in production.
    */
   listChats: () => Array<{ chatId: string; folder: string; lastUpdated: number }>;
 }

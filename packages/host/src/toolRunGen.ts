@@ -11,7 +11,8 @@
 // reply — THROWS, and the host stamps the failure itself, so the surface marks
 // the run as unsummarised instead of quietly showing something else.
 
-import { sdkCredential, type SdkBackend } from './sdkBackend.js';
+import type { SdkBackend } from './sdkBackend.js';
+import { oneShotText } from './oneShotText.js';
 import type { RunOnAccountWithCredit } from './accountFailover.js';
 import { runSmallJob } from './smallJobModels.js';
 import type { Logger } from 'pino';
@@ -177,33 +178,20 @@ export function makeToolRunSummarizer(
         opts,
         `tool run summary ${input.chatId}`,
         async (accessToken, model, bedrock) => {
-          const abortController = new AbortController();
-          const timer = setTimeout(() => abortController.abort(), TOOL_RUN_TIMEOUT_MS);
-          try {
-            let finalText = '';
-            let deltaText = '';
-            for await (const env of opts.sdkBackend.run({
+          const parsed = parseToolRunSummary(
+            await oneShotText({
+              sdkBackend: opts.sdkBackend,
               prompt: buildToolRunPrompt(input),
-              inferenceProfile: 'classifier',
               cwd: input.folder,
-              resumeSessionId: undefined,
-              abortController,
-              ...sdkCredential({ accessToken, bedrock }),
               model,
-              permissionMode: 'bypassPermissions',
-            })) {
-              if (env.type === 'assistant' && env.content) finalText += env.content;
-              else if (env.type === 'assistant_delta' && env.content) deltaText += env.content;
-              else if (env.type === 'error') {
-                throw new Error(env.errorMessage ?? 'tool run summary: SDK error envelope');
-              }
-            }
-            const parsed = parseToolRunSummary(finalText !== '' ? finalText : deltaText);
-            if (parsed === null) throw new Error('the model returned an empty summary');
-            return parsed;
-          } finally {
-            clearTimeout(timer);
-          }
+              accessToken,
+              bedrock,
+              timeoutMs: TOOL_RUN_TIMEOUT_MS,
+              errorFallback: 'tool run summary: SDK error envelope',
+            }),
+          );
+          if (parsed === null) throw new Error('the model returned an empty summary');
+          return parsed;
         },
       );
       if (summary === null) throw new Error('no Claude account with credit could answer');

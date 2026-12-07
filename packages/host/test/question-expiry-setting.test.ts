@@ -24,6 +24,7 @@ import {
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { readBack } from './helpers/readBack.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = 1_700_000_000_000;
@@ -38,7 +39,7 @@ function setup(opts: { permissionModeDefault?: 'default' } = {}) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     // FIXED, so a deadline is an exact number rather than a window to be
@@ -81,7 +82,7 @@ describe('the question-expiry setting drives the timer', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+      await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
 
       // The surface is told the absolute instant AND the whole window — see
@@ -103,7 +104,7 @@ describe('the question-expiry setting drives the timer', () => {
     try {
       const { daemon, events, folder } = setup();
       daemon.permissions.setQuestionExpiry({ enabled: true, seconds: 10 });
-      await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+      await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
 
       expect(request(events).expiry).toEqual({ at: NOW + 10_000, windowMs: 10_000 });
@@ -134,7 +135,7 @@ describe('the question-expiry setting drives the timer', () => {
         seconds: 10,
         expiredPrompt: 'Keep going, {seconds}s passed.',
       });
-      await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+      await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(11_000);
       expect(askResult(events)?.result).toBe('Keep going, 10s passed.');
     } finally {
@@ -154,7 +155,7 @@ describe('the question-expiry setting drives the timer', () => {
     try {
       const { daemon, events, folder } = setup();
       daemon.permissions.setQuestionExpiry({ enabled: false });
-      await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+      await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
 
       // Absent, not zero and not a far-future instant: a surface draws no
@@ -180,7 +181,7 @@ describe('the question-expiry setting drives the timer', () => {
     try {
       const { daemon, events, folder } = setup({ permissionModeDefault: 'default' });
       daemon.permissions.setQuestionExpiry({ enabled: false });
-      await daemon.spawnChat({ folder, prompt: '[[bash-permission]]' });
+      await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
       await vi.advanceTimersByTimeAsync(50);
 
       expect(request(events).expiry).toEqual({
@@ -198,7 +199,7 @@ describe('the question-expiry setting drives the timer', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+      const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
       const requestId = request(events).requestId;
       await vi.advanceTimersByTimeAsync(QUESTION_EXPIRY_SECONDS_DEFAULT * 1000 + 1000);

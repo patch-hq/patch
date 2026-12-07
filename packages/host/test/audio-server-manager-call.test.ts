@@ -209,6 +209,7 @@ describe('audio server — a hosted call to the Manager', () => {
     });
     // The shared send, as the host wires it: only the send path of the glue is used here.
     const glue = createChatVoice({
+      replies: createVoiceReplyBridge(),
       relayInstructions: () => relayFrom(DEFAULT_SHARED_SETTINGS),
       daemon: {
         voice: { recordCallNote: (_chatId: string, line: string) => managerNotes.push(line) },

@@ -226,7 +226,7 @@ This is the equivalent of "reply-all goes to the sender" in email. It removes th
 
 ## Composer policy
 
-The Manager's web/mobile composer is fully enabled: text and tap-to-talk. It is the primary actively-driven thread. The composer is replaced by a note only while the thread is disabled (§ Disabled).
+The Manager's web/mobile composer is fully enabled: text and tap-to-talk. It is the primary actively-driven thread. It stays usable whatever Auto manager is set to (§ Auto manager).
 
 ## Changing home
 
@@ -257,9 +257,15 @@ stretches that different hosts ran.
 
 ## Disabled
 
-Special threads hold fixed sidebar slots and have no "off the home screen" state to hold — `archive`/`snooze`/`delete` are all refused for them (enforced server-side and host-side, not just by the UI hiding the affordance; a hand-crafted CLI/API call is refused the same way). Instead it can be **disabled**: a chat-level `disabled` flag (`chat.state`, spec/03), toggled from the header's Power icon (replacing Archive in that slot for a special thread) or `patch chats disable/enable <id>`.
+Special threads hold fixed sidebar slots and have no "off the home screen" state to hold — `archive`/`snooze`/`delete` are all refused for them (enforced server-side and host-side, not just by the UI hiding the affordance; a hand-crafted CLI/API call is refused the same way). Instead it can be **disabled**: a chat-level `disabled` flag (`chat.state`, spec/03), set with `patch chats disable/enable <id>` or, for the Manager, by the Auto manager toggle (§ Auto manager).
 
-Disabling stops the thread's own ingress — finished chats are not collected or delivered for a disabled Manager — without touching anything else: the chat still exists, is still openable, and its history is untouched. The composer shows read-only with a note to re-enable from the header, and the sidebar row greys out (the same visual treatment archived rows get).
+Disabling stops the thread's own automatic work — finished chats are not collected or delivered for a disabled Manager, and scheduled rotation skips it — without touching anything else: the chat still exists, is still openable, still takes messages and calls, and its history is untouched.
+
+## Auto manager
+
+The top of the Manager chat, on web, desktop and phone, carries one toggle, **Auto manager**. It is the `disabled` flag turned the other way round: on is `disabled: false`. Off stops the sweeps (§ Finished chats delivery and scheduled rotation, § Session rotation); it never stops the chat. Whatever it is set to, the composer, tap-to-talk and calls work, and a user turn runs on the home host as for any chat. The sidebar row does not grey out, and the header menu has no Disable / Enable item for the Manager. The flag is unchanged on the wire, so older clients keep working: they still show Disable / Enable and, while it is off, a read-only composer.
+
+Beside the toggle an **Options** control opens a panel, collapsed by default, holding the same rows as Settings → Manager (home, prompts, finished chats, context, quiet hours, address word, model, rotation). Both places draw the same rows, so a change in one shows in the other.
 
 ## Session rotation
 

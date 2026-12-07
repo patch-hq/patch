@@ -49,19 +49,20 @@ import {
   X,
   Volume2,
   Clock,
-  Maximize2,
-  Minimize2,
   Settings,
   CircleAlert,
+  Plus,
 } from 'lucide-react';
 import { StatusBadge } from './StatusBadge.js';
 import { JobTickChip } from './JobTickBar.js';
 import { useChatBadge } from './ChatStatusBadge.js';
-import { groupColourClass } from './PaneArea.js';
+import { groupColourClass, useNewTabItems } from './PaneArea.js';
+import { ContextMenu, useContextMenu, type ContextMenuAnchor } from './ContextMenu.js';
+import { usePadsStore } from '../stores/padsStore.js';
 import { findTabByKey, tabKey, type TabDescriptor } from '../stores/layoutStore.js';
 import { useSideThreadsStore } from '../stores/sideThreadsStore.js';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { DeleteIcon } from './icons.js';
+import { DeleteIcon, YinYangIcon } from './icons.js';
 import { NavHistoryControls } from './NavHistoryControls.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { folderLabel } from '../lib/folderLabel.js';
@@ -170,6 +171,33 @@ function GroupTools({ chatId, groupId }: { chatId: string; groupId: string }): J
   );
 }
 
+/** The group's new-tab menu (Browser, artifacts, Pads, other chats, pages). It
+ *  lives in the header because a pane holding only its chat draws no tab row,
+ *  and so no "+". */
+function GroupNewTabMenu({
+  groupId,
+  anchor,
+  onClose,
+}: {
+  groupId: string;
+  anchor: ContextMenuAnchor | null;
+  onClose: () => void;
+}): JSX.Element | null {
+  const group = useLayoutStore((s) => s.groups.find((g) => g.id === groupId));
+  const items = useNewTabItems(group ?? null, anchor !== null);
+  if (!group) return null;
+  return (
+    <ContextMenu
+      anchor={anchor}
+      items={items}
+      onClose={onClose}
+      label="New tab"
+      testId={`tab-new-menu-${groupId}`}
+      searchPlaceholder="Open…"
+    />
+  );
+}
+
 export function ChatHeader({
   row,
   group,
@@ -180,11 +208,7 @@ export function ChatHeader({
   const experimental = useExperimentalFeatures();
   const pill = headerPill(row.chatStatus);
   const archiveGlyphs = useActionGlyphs('archiveCurrent');
-  const setDeleted = useChatStore((s) => s.setDeleted);
-  const setArchived = useChatStore((s) => s.setArchived);
-  const setHidden = useChatStore((s) => s.setHidden);
-  const setDisabled = useChatStore((s) => s.setDisabled);
-  const setName = useChatStore((s) => s.setName);
+  const patchRow = useChatStore((s) => s.patchRow);
   const setGoal = useChatStore((s) => s.setGoal);
   const [goalOpen, setGoalOpen] = useState(false);
   const pushError = useUiStore((s) => s.pushError);
@@ -194,6 +218,11 @@ export function ChatHeader({
   const setTaskAddChatId = useUiStore((s) => s.setTaskAddChatId);
   const navigate = useNavigate();
   const location = useLocation();
+  const newTabMenu = useContextMenu();
+  const openNewTab = (e: React.MouseEvent): void => {
+    void usePadsStore.getState().refresh();
+    newTabMenu.openAt(e);
+  };
   // spec/14 § Side threads panel — "A Threads icon in the chat header opens
   // the panel with all this chat's side threads." Shown only once the chat
   // actually has one (an empty panel with nothing to pick from is a dead end).
@@ -203,6 +232,9 @@ export function ChatHeader({
   const threadsActiveTab = useSideThreadsStore((s) => s.activeTabByChatId[row.chatId]);
 
   const isSpecial = SPECIAL_THREAD_ID_SET.has(row.chatId);
+  // The Manager is never switched off from here: its chat always works, and
+  // Auto manager (ManagerBar) is what turns its automatic work off.
+  const canDisable = row.chatId !== SPECIAL_THREAD_IDS.manager;
   // For a special thread the label is authoritative and shown once as the title.
   // Otherwise spec/04 § Name: the AI-generated title; until it lands, the folder
   // basename, then "New chat" — never the raw first message or ULID.
@@ -285,9 +317,9 @@ export function ChatHeader({
     setDraft(null);
     if (next === row.name) return;
     const previous = row.name;
-    setName(row.chatId, next);
+    patchRow(row.chatId, { name: next });
     void api.renameChat(row.chatId, next).catch((err: Error) => {
-      setName(row.chatId, previous);
+      patchRow(row.chatId, { name: previous });
       pushError(errorCopy.failed('rename'), { detail: err.message });
     });
   }
@@ -343,11 +375,11 @@ export function ChatHeader({
   async function toggleArchive(): Promise<void> {
     const next = !archived;
     if (next) navigateAfterArchive(navigate, [row.chatId]);
-    setArchived(row.chatId, next);
+    patchRow(row.chatId, { status: next ? 'archived' : 'active' });
     try {
       await api.archiveChat(row.chatId, next);
     } catch (err) {
-      setArchived(row.chatId, !next);
+      patchRow(row.chatId, { status: next ? 'active' : 'archived' });
       pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
     }
   }
@@ -358,11 +390,11 @@ export function ChatHeader({
   // archive, hiding moves you on to the next chat, resolved before the flip.
   async function hide(): Promise<void> {
     navigateAfterArchive(navigate, [row.chatId]);
-    setHidden(row.chatId, true);
+    patchRow(row.chatId, { hidden: true });
     try {
       await api.hideChat(row.chatId, true);
     } catch (err) {
-      setHidden(row.chatId, false);
+      patchRow(row.chatId, { hidden: false });
       pushError(errorCopy.failed('hide'), { detail: (err as Error).message });
     }
   }
@@ -374,11 +406,11 @@ export function ChatHeader({
   // a disabled special thread stays right where it is, just greyed out.
   async function toggleDisabled(): Promise<void> {
     const next = !row.disabled;
-    setDisabled(row.chatId, next);
+    patchRow(row.chatId, { disabled: next });
     try {
       await api.disableChat(row.chatId, next);
     } catch (err) {
-      setDisabled(row.chatId, !next);
+      patchRow(row.chatId, { disabled: !next });
       pushError(errorCopy.failed('update'), { detail: (err as Error).message });
     }
   }
@@ -412,14 +444,14 @@ export function ChatHeader({
     });
     if (!ok) return;
     // Optimistically flip to deleted; revert on failure (NO FALLBACK).
-    setDeleted(row.chatId, true);
+    patchRow(row.chatId, { status: 'deleted' });
     try {
       await api.deleteChat(row.chatId);
       // Deleted for real — its unsent composer text goes with it (spec/14
       // § Composer). After the call, so a failed delete keeps what was typed.
       clearComposerDraft(row.chatId);
     } catch (err) {
-      setDeleted(row.chatId, false);
+      patchRow(row.chatId, { status: 'active' });
       pushError(errorCopy.failed('delete'), { detail: (err as Error).message });
     }
   }
@@ -522,13 +554,13 @@ export function ChatHeader({
             </button>
             <button
               type="button"
-              className="head-action chat-title-zen"
+              className={`head-action chat-title-zen${zen ? ' on' : ''}`}
               data-testid="action-zen"
               aria-label={zen ? 'Leave zen mode' : 'Zen mode'}
               title={zen ? 'Leave zen mode (Esc)' : 'Zen mode'}
               onClick={() => setZenMode(!zen)}
             >
-              {zen ? <Minimize2 size={16} aria-hidden /> : <Maximize2 size={16} aria-hidden />}
+              <YinYangIcon size={16} />
             </button>
             {/* spec/14 § Manager view — the Manager's own settings, one click away. */}
             {row.chatId === SPECIAL_THREAD_IDS.manager ? (
@@ -641,6 +673,21 @@ export function ChatHeader({
               </button>
               {menuOpen ? (
                 <div className="head-menu" data-testid="head-menu" role="menu" ref={menuRef}>
+                  {group ? (
+                    <button
+                      type="button"
+                      className="head-menu-item"
+                      data-testid="action-new-tab"
+                      role="menuitem"
+                      onClick={(e) => {
+                        setMenuOpen(false);
+                        openNewTab(e);
+                      }}
+                    >
+                      <Plus size={14} aria-hidden />
+                      New tab…
+                    </button>
+                  ) : null}
                   {/* Tools — opens the per-chat Tools sidebar on the right (§
                   Tools panel): what the agent can call, what each does, its
                   definition, and per-chat on/off switches. Every chat gets
@@ -709,23 +756,24 @@ export function ChatHeader({
                   ) : null}
                   {isSpecial ? (
                     <>
-                      {/* Disable (spec/06 § Disabled) — the special-thread "off"
-                      switch, since these have no archive/snooze to reach for
-                      instead. Manager especially: the watch loop stops
-                      delivering it turns while disabled. */}
-                      <button
-                        type="button"
-                        className="head-menu-item"
-                        data-testid="action-disable"
-                        role="menuitem"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          void toggleDisabled();
-                        }}
-                      >
-                        <Power size={14} aria-hidden />
-                        {row.disabled ? 'Enable' : 'Disable'}
-                      </button>
+                      {/* Disable (spec/06 § Disabled) — Speakers' "off" switch.
+                      The Manager's is the Auto manager toggle at the top of
+                      its chat (ManagerBar). */}
+                      {canDisable ? (
+                        <button
+                          type="button"
+                          className="head-menu-item"
+                          data-testid="action-disable"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            void toggleDisabled();
+                          }}
+                        >
+                          <Power size={14} aria-hidden />
+                          {row.disabled ? 'Enable' : 'Disable'}
+                        </button>
+                      ) : null}
                       {/* Clear context (spec/06 § Session rotation) — the manual
                       version of the overnight rotation: retire the
                       accumulated session and start fresh with a handoff
@@ -870,6 +918,47 @@ export function ChatHeader({
                     </button>
                   </>
                 ) : null}
+                {group ? (
+                  <button
+                    type="button"
+                    className="head-menu-item"
+                    data-testid="hamburger-new-tab"
+                    role="menuitem"
+                    onClick={(e) => {
+                      setHamburgerOpen(false);
+                      openNewTab(e);
+                    }}
+                  >
+                    <Plus size={14} aria-hidden />
+                    New tab…
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="head-menu-item head-menu-phone-only"
+                  data-testid="hamburger-open-window"
+                  role="menuitem"
+                  onClick={() => {
+                    setHamburgerOpen(false);
+                    openChatInNewWindow(row.chatId, location.search);
+                  }}
+                >
+                  <ExternalLink size={14} aria-hidden />
+                  Open in new window
+                </button>
+                <button
+                  type="button"
+                  className="head-menu-item head-menu-phone-only"
+                  data-testid="hamburger-zen"
+                  role="menuitem"
+                  onClick={() => {
+                    setHamburgerOpen(false);
+                    setZenMode(!zen);
+                  }}
+                >
+                  <YinYangIcon size={14} />
+                  Zen mode
+                </button>
                 <button
                   type="button"
                   className="head-menu-item"
@@ -971,7 +1060,7 @@ export function ChatHeader({
                     Hide
                   </button>
                 ) : null}
-                {isSpecial ? (
+                {isSpecial && canDisable ? (
                   <button
                     type="button"
                     className="head-menu-item"
@@ -1046,6 +1135,13 @@ export function ChatHeader({
           >
             <X size={14} aria-hidden />
           </button>
+        ) : null}
+        {group ? (
+          <GroupNewTabMenu
+            groupId={group.groupId}
+            anchor={newTabMenu.anchor}
+            onClose={newTabMenu.close}
+          />
         ) : null}
         {moveOpen ? <MoveChatModal row={row} onClose={() => setMoveOpen(false)} /> : null}
         {goalOpen ? (

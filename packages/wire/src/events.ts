@@ -2064,7 +2064,7 @@ export const ChatStateEvent = z
      * never sends it, so a chat on that host still announces a stopped turn as
      * finished — the behaviour it already had.
      */
-    turnStopped: z.boolean().optional(),
+    stoppedBy: StoppedBy.optional(),
     /**
      * Whether the host will run this errored turn again on its own — a rung
      * of the SDK-error retry ladder is armed (spec/09 § A turn that failed).
@@ -2196,7 +2196,7 @@ export const ChatStateEvent = z
      * the turn settles, so it rides on the settling frame itself.
      *
      * Describes ONE settled turn: cleared as the next turn goes `running`, like
-     * `turnStopped`, so a settling frame never quotes the previous turn.
+     * `stoppedBy`, so a settling frame never quotes the previous turn.
      *
      * Optional, and absent means "this frame offers no closing text" — a host
      * predating the field never sends it, and its chats must keep announcing
@@ -3097,6 +3097,13 @@ export const SharedSettings = z
     geminiVoice: z.string().min(1).optional(),
     /** The Deepgram Aura-2 voice (its model id, e.g. `aura-2-thalia-en`), from Deepgram's own list. */
     deepgramVoice: z.string().min(1).optional(),
+    deepinfraKokoroVoice: z.string().min(1).optional(),
+    deepinfraChatterboxVoice: z.string().min(1).optional(),
+    deepinfraOrpheusVoice: z.string().min(1).optional(),
+    deepinfraInworldVoice: z.string().min(1).optional(),
+    cartesiaVoice: z.string().min(1).optional(),
+    googleNeural2Voice: z.string().min(1).optional(),
+    googleChirp3Voice: z.string().min(1).optional(),
     /** The ElevenLabs model calls speak with, one the live speech stream accepts. Absent: the low-latency model. */
     elevenLabsModel: z.string().min(1).optional(),
     /** The ElevenLabs model for speech outside a call (alerts, read-aloud): any model ElevenLabs lists. Absent: the full model. */
@@ -3499,6 +3506,9 @@ export const SharedSecrets = z
         elevenlabs: z.string().min(1).optional(),
         groq: z.string().min(1).optional(),
         deepgram: z.string().min(1).optional(),
+        deepinfra: z.string().min(1).optional(),
+        cartesia: z.string().min(1).optional(),
+        googlecloud: z.string().min(1).optional(),
         assemblyai: z.string().min(1).optional(),
         anthropic: z.string().min(1).optional(),
       })
@@ -4148,6 +4158,13 @@ export const HostInfoEvent = z
     geminiVoice: z.string().min(1).optional(),
     /** The Deepgram Aura-2 voice (its model id, e.g. `aura-2-thalia-en`), from Deepgram's own list. */
     deepgramVoice: z.string().min(1).optional(),
+    deepinfraKokoroVoice: z.string().min(1).optional(),
+    deepinfraChatterboxVoice: z.string().min(1).optional(),
+    deepinfraOrpheusVoice: z.string().min(1).optional(),
+    deepinfraInworldVoice: z.string().min(1).optional(),
+    cartesiaVoice: z.string().min(1).optional(),
+    googleNeural2Voice: z.string().min(1).optional(),
+    googleChirp3Voice: z.string().min(1).optional(),
     elevenLabsModel: z.string().min(1).optional(),
     elevenLabsSpeechModel: z.string().min(1).optional(),
     /**
@@ -6087,7 +6104,7 @@ export type ChatReminderRequestEvent = z.infer<typeof ChatReminderRequestEvent>;
  * surface instead of from the model — unlike `/goal`/`/remind`, which are pure
  * user-owned banner state with no agent-tool equivalent, a loop needs to land
  * on the real `WakeScheduler` record, so this carries through to
- * `daemon.scheduleWake`/`cancelWake` exactly like the MCP path.
+ * `daemon.wakes.schedule`/`cancel` exactly like the MCP path.
  * `loop: null` cancels the chat's pending wake (loop or plain one-shot — same
  * one-record-per-chat slot, `02-host.md` § Self-wake); otherwise `every` is
  * the recurring interval in duration-string form (`"10m"`, `"1h30m"`, seconds

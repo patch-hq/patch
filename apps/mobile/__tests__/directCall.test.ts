@@ -117,7 +117,7 @@ describe('a direct call on the phone', () => {
         return {};
       }) as never,
     });
-    expect(useVoiceStore.getState().callDirect?.setup).toBe('Android → Android');
+    expect(useVoiceStore.getState().callDirect?.setup).toBe('Android · Android voice');
     expect(directCallActive()).toBe(true);
     expect(holdAudio).toHaveBeenCalledWith('c1');
     say(200, false);
@@ -242,7 +242,7 @@ describe('direct call refusals and pause', () => {
       mic: fakeMic().mic,
       post: (async () => ({})) as never,
     });
-    expect(useVoiceStore.getState().callDirect?.setup).toBe('Android → Android');
+    expect(useVoiceStore.getState().callDirect?.setup).toBe('Android · Android voice');
   });
 
   it('pause releases the microphone and keeps the call; resume opens it again', async () => {

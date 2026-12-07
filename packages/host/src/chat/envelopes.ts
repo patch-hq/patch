@@ -1,17 +1,14 @@
+import type { RepeatTrip } from '../repeatFailureGuard.js';
 import type {
   ChatErrorEvent,
   ChatMessageDeltaEvent,
   ChatMessageEvent,
   ChatProviderContextEvent,
-  HarnessId,
 } from '@patch/wire';
 import type { SdkPermissionMode } from '../chatState.js';
 import { assistantContextTokens, resultContextWindow } from '../contextUsage.js';
-import type { HostOptions } from '../hostOptions.js';
-import type { RepeatTrip } from '../repeatFailureGuard.js';
 import { isModelOutput, type SdkEnvelope } from '../sdkBackend.js';
-import type { ChatHostCore } from './hostCore.js';
-import type { ChatModules } from './hostModules.js';
+import type { ChatPart } from './context.js';
 import type { TurnRun } from './turnRun.js';
 
 /** What a Claude Code `result` message says the turn cost, for its `turn.end`. */
@@ -34,28 +31,23 @@ function rawUuid(raw: unknown): string | undefined {
   return typeof uuid === 'string' ? uuid : undefined;
 }
 
-export interface EnvelopeHost
-  extends
-    ChatHostCore,
-    Pick<
-      ChatModules,
-      | 'accounts'
-      | 'branches'
-      | 'chatLog'
-      | 'failures'
-      | 'files'
-      | 'goalJudge'
-      | 'hostFacts'
-      | 'parks'
-      | 'permissionMode'
-      | 'permissions'
-      | 'repeatFailures'
-      | 'todos'
-    > {
-  readonly onRateLimit: HostOptions['onRateLimit'];
-  harnessOf(chatId: string): HarnessId;
-  stopRepeatingChat(chatId: string, loop: RepeatTrip): void;
-}
+export type EnvelopeHost = ChatPart<
+  | 'accounts'
+  | 'branches'
+  | 'chatLog'
+  | 'failures'
+  | 'files'
+  | 'goalJudge'
+  | 'hostFacts'
+  | 'parks'
+  | 'permissionMode'
+  | 'permissions'
+  | 'repeatFailures'
+  | 'todos'
+  | 'chatEvents'
+  | 'stopChat',
+  'onRateLimit'
+>;
 
 /** Turns what the harness streams into the chat's events, and runs the side jobs each envelope sets off. */
 export class EnvelopeHandler {
@@ -85,7 +77,7 @@ export class EnvelopeHandler {
     const sessionForRef = env.sessionId ?? host.branches.sessionOf(chatId, run.track);
     if (env.nativeId !== undefined && sessionForRef) {
       run.ref = {
-        harness: host.harnessOf(chatId),
+        harness: host.chatState.harnessOf(chatId),
         sessionId: sessionForRef,
         id: env.nativeId,
       };
@@ -183,7 +175,7 @@ export class EnvelopeHandler {
       run.events.record(
         {
           k: 'session',
-          harness: host.harnessOf(chatId),
+          harness: host.chatState.harnessOf(chatId),
           model: cur.model ?? null,
           sessionId,
           reason: fork ? 'fork' : previous === undefined ? 'start' : 'rotate',
@@ -264,7 +256,7 @@ export class EnvelopeHandler {
 
     // Carries no chat-visible content: reported, then falls through to the switch where it no-ops.
     if (env.rateLimit) {
-      host.onRateLimit?.(chatId, env.rateLimit.scope, env.rateLimit.window);
+      host.opts.onRateLimit?.(chatId, env.rateLimit.scope, env.rateLimit.window);
       // Auto-resume takes the soonest window: a 5-hour limit must not park the retry for the 7-day week's reset.
       if (env.rateLimit.window.resetsAt !== undefined) {
         host.parks.noteScopeReset(chatId, env.rateLimit.scope, env.rateLimit.window.resetsAt);
@@ -385,7 +377,7 @@ export class EnvelopeHandler {
         });
         if (!ownTurn) return;
         const loop = host.repeatFailures.onToolResult(chatId, r.callId, isError);
-        if (loop !== undefined) host.stopRepeatingChat(chatId, loop);
+        if (loop !== undefined) this.stopRepeating(chatId, loop);
         // `ExitPlanMode` waits on the user's approval, so restoring on a denied result would announce a mode change that did not happen.
         const restore =
           r.name === 'ExitPlanMode' && !isError ? this.planModeRestore.get(chatId) : undefined;
@@ -445,5 +437,28 @@ export class EnvelopeHandler {
         return;
       }
     }
+  }
+
+  /**
+   * An agent re-ran the same failing tool call until the guard tripped: end the
+   * turn and tell the user, rather than let it hammer on (a blocked CLI can
+   * raise an OS permission dialog on every attempt).
+   */
+  private stopRepeating(chatId: string, loop: RepeatTrip): void {
+    this.host.logger.error(
+      { chatId, ...loop },
+      'agent repeated the same failing tool call; stopping',
+    );
+    this.host.chatEvents.emit({
+      type: 'notify',
+      chatId,
+      message: `Stopped: the agent ran the same failing ${loop.tool} call ${loop.count} times (${loop.summary})`,
+      priority: 'urgent',
+    });
+    void this.host
+      .stopChat(chatId, 'other')
+      .catch((err: unknown) =>
+        this.host.chatEvents.backgroundFailure(chatId, 'stopping a repeating chat failed', err),
+      );
   }
 }

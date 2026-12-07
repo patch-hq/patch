@@ -7,7 +7,7 @@
 // records, so it asks over the host-link and waits for the matching
 // response.
 //
-// Thin wrappers over `Daemon.listWatch`/`Daemon.stopWatch` (chatRunner.ts),
+// Thin wrappers over `ChatWatches.list`/`ChatWatches.stop` (chat/watches.ts),
 // which are themselves thin wrappers over `WatchScheduler` (watch.ts) — no
 // logic of its own beyond the wire shape and the "does this host know this
 // chat" check every RPC in this family does.

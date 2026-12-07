@@ -37,6 +37,7 @@ import { createMockSdkBackend, type MockSdkBackend } from '../../host/src/sdkBac
 import { createServerLink, type ServerLink } from '../../host/src/serverLink.js';
 import { Outbox } from '../../host/src/outbox.js';
 import { InboxCursor } from '../../host/src/inboxCursor.js';
+import { fakeAccountService } from '../../host/src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const HOST_ID = 'td3-daemon';
@@ -129,11 +130,11 @@ async function startStack(): Promise<Stack> {
       hostId: HOST_ID,
       metaStore,
       sdkBackend: sdk,
-      oauthAccessToken: 'mock-token',
+      accountService: fakeAccountService(),
       emit,
       logger: silent,
     });
-    daemon.hydrate();
+    daemon.startup.hydrate();
     link = createServerLink({
       url: wsUrl,
       daemonKey,
@@ -146,7 +147,7 @@ async function startStack(): Promise<Stack> {
       onAuthed: (sender) => {
         // Mirror index.ts: re-seed the server registry with known chats so
         // chat.state passes the server's spawned-gate after (re)connect.
-        for (const state of daemon.list()) {
+        for (const state of daemon.chatState.list()) {
           sender({
             type: 'chat.spawned',
             hostId: HOST_ID,
@@ -216,7 +217,7 @@ async function handleServerEvent(
 ): Promise<void> {
   switch (event.type) {
     case 'chat.spawn_request':
-      await daemon.spawnChat({
+      await daemon.spawner.spawn({
         folder: event.folder,
         ...(event.prompt !== undefined ? { prompt: event.prompt } : {}),
         ...(event.chatId !== undefined ? { chatId: event.chatId } : {}),
@@ -224,7 +225,7 @@ async function handleServerEvent(
       });
       return;
     case 'chat.input':
-      await daemon.sendInput({
+      await daemon.pump.sendInput({
         chatId: event.chatId,
         message: event.message,
         localId: event.localId,
@@ -458,7 +459,7 @@ describe('TD3 — offline/reconnect (live mock-backend stack)', () => {
       { type: 'assistant', content: 'buffered-1' },
       { type: 'result', sessionId: 'sess-d4' },
     ]);
-    await stack.daemon.sendInput({ chatId, message: 'while-down', localId: 'd4-1' });
+    await stack.daemon.pump.sendInput({ chatId, message: 'while-down', localId: 'd4-1' });
     expect(stack.link.bufferSizeForTest()).toBeGreaterThan(0);
 
     const got: WireEvent[] = [];
@@ -640,7 +641,7 @@ describe('TD3 — offline/reconnect (live mock-backend stack)', () => {
     // `chat.error` never arriving is the assertion; a wait that times out would
     // be the failure, so this settles on state instead.
     await waitFor(() => {
-      const st = restarted.daemon.list().find((c) => c.chatId === chatId);
+      const st = restarted.daemon.chatState.list().find((c) => c.chatId === chatId);
       return st !== undefined && st.activity === 'idle';
     });
     const st = restarted.daemon.chatState.get(chatId)!;

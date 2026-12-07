@@ -10,6 +10,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const tick = (ms = 60): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -36,7 +37,7 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: backend,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     now: () => Date.now(),
@@ -48,11 +49,11 @@ function setup() {
 describe('user stop with turns queued behind it', () => {
   it('keeps a message the user queued themselves', async () => {
     const { daemon, folder, prompts } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    const running = daemon.sendInput({ chatId, message: 'first', localId: 'u1' });
+    const running = daemon.pump.sendInput({ chatId, message: 'first', localId: 'u1' });
     await tick();
-    void daemon.sendInput({ chatId, message: 'second', localId: 'u2' });
+    void daemon.pump.sendInput({ chatId, message: 'second', localId: 'u2' });
     await tick();
     await daemon.sideTurns.stopAll(chatId, 'user');
     await tick();
@@ -66,9 +67,9 @@ describe('user stop with turns queued behind it', () => {
 describe('who stopped the turn', () => {
   async function stoppedBy(by: 'user' | 'other' | 'message') {
     const { daemon, folder, events } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    const running = daemon.sendInput({ chatId, message: 'first', localId: 'u1' });
+    const running = daemon.pump.sendInput({ chatId, message: 'first', localId: 'u1' });
     await tick();
     await daemon.goals.setGoal(chatId, 'finish the job');
     await daemon.stopChat(chatId, by);

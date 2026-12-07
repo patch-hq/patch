@@ -28,6 +28,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = Date.UTC(2023, 10, 14, 12, 0, 0);
@@ -88,22 +89,25 @@ async function parkChats(n: number, opts: { admitTimeoutMs?: number } = {}) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: backend(probe),
-    resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+    accountService: fakeAccountService({
+      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      nextAfterExhausted: () => undefined,
+    }),
     emit: () => {},
     logger: silent,
     // Ticks, because a re-sent turn's id is built from the clock and a frozen
     // one would repeat an id the chat has already seen.
     now: () => NOW + clock++,
     generateChatId: () => `chat-${next++}`,
-    nextAccountAfterExhausted: () => undefined,
+
     ...(opts.admitTimeoutMs !== undefined ? { resumeAdmitTimeoutMs: opts.admitTimeoutMs } : {}),
   });
   daemon.parks.setLimitBehaviour('other_account');
   const ids: string[] = [];
   for (let i = 0; i < n; i += 1) {
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     ids.push(chatId);
-    await daemon.sendInput({ chatId, message: `turn-${i}` });
+    await daemon.pump.sendInput({ chatId, message: `turn-${i}` });
   }
   probe.order.length = 0;
   probe.peak = 0;
@@ -223,7 +227,10 @@ describe('a turn resumed onto a session with no transcript', () => {
           return gen();
         },
       },
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        nextAfterExhausted: () => undefined,
+      }),
       emit: () => {},
       logger: silent,
       now: (() => {
@@ -231,7 +238,6 @@ describe('a turn resumed onto a session with no transcript', () => {
         return () => (t += 1);
       })(),
       generateChatId: () => 'chat-dead',
-      nextAccountAfterExhausted: () => undefined,
     });
     daemon.parks.setLimitBehaviour('other_account');
     return { daemon, folder, seen, mode };
@@ -239,10 +245,10 @@ describe('a turn resumed onto a session with no transcript', () => {
 
   it('an OWED turn that meets a lost session says so and is not re-sent on a fresh one', async () => {
     const { daemon, folder, seen, mode } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first', localId: 'l1' });
     mode.limited = true;
-    await daemon.sendInput({ chatId, message: 'owed turn', localId: 'l2' });
+    await daemon.pump.sendInput({ chatId, message: 'owed turn', localId: 'l2' });
     mode.limited = false;
     seen.length = 0;
 
@@ -259,10 +265,10 @@ describe('a turn resumed onto a session with no transcript', () => {
 
   it('a turn a person just typed still REPORTS a lost session (spec/04)', async () => {
     const { daemon, folder, seen } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first', localId: 'l1' });
     seen.length = 0;
-    await daemon.sendInput({ chatId, message: 'typed', localId: 'l2' });
+    await daemon.pump.sendInput({ chatId, message: 'typed', localId: 'l2' });
 
     expect(seen.map((s) => s.prompt)).toEqual(['typed']);
     expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
@@ -293,7 +299,10 @@ describe('a chat that never answered anything', () => {
           return gen();
         },
       },
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        nextAfterExhausted: () => undefined,
+      }),
       emit: () => {},
       logger: silent,
       now: (() => {
@@ -301,12 +310,11 @@ describe('a chat that never answered anything', () => {
         return () => (t += 1);
       })(),
       generateChatId: () => 'chat-husk',
-      nextAccountAfterExhausted: () => undefined,
     });
     daemon.parks.setLimitBehaviour('other_account');
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     // Its first and only turn dies on the limit: a user prompt in the log, no answer.
-    await daemon.sendInput({ chatId, message: 'the prompt', localId: 'l1' });
+    await daemon.pump.sendInput({ chatId, message: 'the prompt', localId: 'l1' });
     limited = false;
     runs.length = 0;
 

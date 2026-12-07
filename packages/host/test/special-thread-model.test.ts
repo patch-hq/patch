@@ -14,6 +14,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { ensureSpecialThreads } from '../src/specialThreads.js';
 import { asServerSees } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const CATALOGUE = ['claude-sonnet-5', 'claude-opus-5'];
@@ -27,7 +28,7 @@ function setup() {
     hostId: 'd1',
     metaStore,
     sdkBackend: sdk,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -47,7 +48,7 @@ function setup() {
 describe('the Manager model setting', () => {
   it('puts the special thread on the chosen model and announces it', async () => {
     const { daemon, events, metaStore } = setup();
-    await daemon.applySpecialThreadModel('claude-opus-5');
+    await daemon.settings.applySpecialThreadModel('claude-opus-5');
     for (const id of ['thread_manager']) {
       expect(daemon.chatState.get(id)?.model).toBe('claude-opus-5');
       expect(metaStore.read(id)?.model).toBe('claude-opus-5');
@@ -60,15 +61,17 @@ describe('the Manager model setting', () => {
 
   it('changes again when the setting changes, and leaves ordinary chats alone', async () => {
     const { daemon } = setup();
-    await daemon.applySpecialThreadModel('claude-opus-5');
-    await daemon.applySpecialThreadModel('claude-sonnet-5');
+    await daemon.settings.applySpecialThreadModel('claude-opus-5');
+    await daemon.settings.applySpecialThreadModel('claude-sonnet-5');
     expect(daemon.chatState.get('thread_manager')?.model).toBe('claude-sonnet-5');
   });
 
   it('refuses a model the host does not offer, saying so, and leaves the thread as it was', async () => {
     const { daemon } = setup();
-    await daemon.applySpecialThreadModel('claude-opus-5');
-    await expect(daemon.applySpecialThreadModel('not-a-model')).rejects.toThrow(/not-a-model/);
+    await daemon.settings.applySpecialThreadModel('claude-opus-5');
+    await expect(daemon.settings.applySpecialThreadModel('not-a-model')).rejects.toThrow(
+      /not-a-model/,
+    );
     expect(daemon.chatState.get('thread_manager')?.model).toBe('claude-opus-5');
   });
 });

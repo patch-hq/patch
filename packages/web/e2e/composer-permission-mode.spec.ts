@@ -125,4 +125,21 @@ test.describe('Composer approval mode', () => {
     expect(box.y + box.height).toBeLessThanOrEqual(vh);
     expect(box.y + box.height).toBeLessThanOrEqual(trigger.y);
   });
+
+  test('at phone width the mode list and its descriptions stay inside the screen', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto(HARNESS);
+    await page.getByTestId('permission-mode').click();
+    const list = page.getByTestId('permission-mode-list');
+    await expect(list).toBeVisible();
+    for (const box of await Promise.all([
+      list.boundingBox(),
+      ...(await list.locator('.model-option-desc').all()).map((d) => d.boundingBox()),
+    ])) {
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+    }
+  });
 });

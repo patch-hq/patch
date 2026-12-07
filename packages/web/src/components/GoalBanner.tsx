@@ -15,24 +15,10 @@ import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
 import type { ChatRow, GoalPlan } from '../stores/types.js';
+import { formatElapsed } from '../lib/elapsed.js';
 import { formatDateTime } from '../lib/formatDateTime.js';
 import { GoalEditor, planOf, type GoalDraft } from './GoalEditor.js';
 import { StatusPill, StatusRow } from './StatusRow.js';
-
-/**
- * Humanise time elapsed since a goal started: `9m`, `1h 4m`, `3h`. Coarsest
- * two units, no seconds — a running total is read at a glance, not ticked
- * precisely like a countdown to a specific instant (`WakeBar.formatWakeCountdown`).
- */
-export function formatElapsed(ms: number): string {
-  const totalSec = Math.max(0, Math.floor(ms / 1000));
-  const h = Math.floor(totalSec / 3600);
-  const m = Math.floor((totalSec % 3600) / 60);
-  const s = totalSec % 60;
-  if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
-  if (m > 0) return `${m}m`;
-  return `${s}s`;
-}
 
 /** `3 turns`, `1 turn`, `10 minutes`. */
 export function describeEvery(e: { unit: 'turns' | 'minutes'; n: number }): string {
@@ -101,7 +87,7 @@ export function GoalBanner({
   const stopped = goalPausedByStop(row.chatStatus, progress?.pausedByStop);
   const paused = archived || stopped || waiting;
   const meta = progress
-    ? `${formatElapsed(now - progress.startedAt)} · ${progress.turnsEvaluated} check${progress.turnsEvaluated === 1 ? '' : 's'}${(row.goalQueue ?? []).length > 0 ? ` · ${(row.goalQueue ?? []).length} to follow` : ''}`
+    ? `${formatElapsed(progress.startedAt, now)} · ${progress.turnsEvaluated} check${progress.turnsEvaluated === 1 ? '' : 's'}${(row.goalQueue ?? []).length > 0 ? ` · ${(row.goalQueue ?? []).length} to follow` : ''}`
     : null;
   const detail: string[] = [];
   if (progress && progress.tokensSpent > 0)
@@ -274,7 +260,7 @@ export function FinishedGoalBanner({
       sub={
         expanded ? (
           <div data-testid="finished-goal-detail">
-            {formatElapsed(last.endedAt - last.startedAt)} · {last.turns} check
+            {formatElapsed(last.startedAt, last.endedAt)} · {last.turns} check
             {last.turns === 1 ? '' : 's'}
             {last.tokens > 0 ? ` · ${formatTokenCount(last.tokens)} tokens` : ''}. {last.reason}
           </div>

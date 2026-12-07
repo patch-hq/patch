@@ -19,6 +19,7 @@ import { Outbox } from '../src/outbox.js';
 import { InboxCursor } from '../src/inboxCursor.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { sideAt } from './forkPointFromLog.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const dirs: string[] = [];
@@ -41,7 +42,7 @@ function setup() {
     metaStore: createMetaStore(tmp('record-branches-')),
     sdkBackend: sdk,
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     recordOnly: (e) => recorded.push(e),
     logger: silent,
@@ -54,15 +55,17 @@ const settle = () => new Promise((r) => setTimeout(r, 30));
 describe("an entry's branch, for the server's record", () => {
   it('every entry the host sends carries the branch it was logged on', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'question', localId: 'L1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'question', localId: 'L1' });
     await settle();
     const root = daemon.branches.event(chatId).activeBranchId;
     const entries = events.filter((e) => e.type === 'chat.message');
     expect(entries.length).toBeGreaterThan(0);
     for (const e of entries) expect(e).toMatchObject({ branchId: root });
     // The import says the same.
-    for (const e of daemon.recordForImport(chatId).filter((x) => x.type === 'chat.message')) {
+    for (const e of daemon.chatEvents
+      .recordForImport(chatId)
+      .filter((x) => x.type === 'chat.message')) {
       expect(e).toMatchObject({ branchId: root });
     }
     daemon.shutdown();
@@ -70,8 +73,8 @@ describe("an entry's branch, for the server's record", () => {
 
   it("a side branch's entries go to the record only, never out live", async () => {
     const { daemon, events, recorded, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'first question', localId: 'L1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'L1' });
     await settle();
     const first = events.find((e) => e.type === 'chat.message' && e.role === 'assistant') as {
       seq: number;

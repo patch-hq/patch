@@ -10,6 +10,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { type HostOptions } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const NOTE = 'Answer in two short spoken sentences.';
 
@@ -21,7 +22,7 @@ function setup(onCall: Set<string>) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: sdk,
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: () => {},
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,
@@ -38,7 +39,7 @@ async function say(
   spoken: boolean,
 ): Promise<string> {
   sdk.enqueue([{ type: 'assistant', content: 'ok', sessionId: 's' }]);
-  await daemon.sendInput({
+  await daemon.pump.sendInput({
     chatId,
     message,
     localId: `L-${message}`,
@@ -58,7 +59,7 @@ describe('the direct call note', () => {
   it('goes on a spoken turn while a direct call is open on the chat, and not otherwise', async () => {
     const onCall = new Set<string>();
     const { daemon, sdk, folder } = setup(onCall);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     expect(await say(daemon, sdk, chatId, 'spoken, no call', true)).not.toContain(NOTE);
 

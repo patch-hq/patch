@@ -6,7 +6,7 @@ import { test, expect } from '@playwright/test';
 
 const HARNESS = '/app/dev-harness.html?chat=chat_bus';
 
-test('a lone chat is a card with a 1px border, a group header and a tab row', async ({ page }) => {
+test('a lone chat is a card with a 1px border, a group header and no tab row', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 800 });
   await page.goto(HARNESS);
   const card = page.locator('.group-card').first();
@@ -25,12 +25,9 @@ test('a lone chat is a card with a 1px border, a group header and a tab row', as
   // Wide: the buttons carry their labels.
   await expect(card.getByTestId('group-tool-terminal').locator('.group-tool-label')).toBeVisible();
 
-  // The tab row is there for a single chat tab, header above it.
-  const tab = card.locator('.pane-tab').first();
-  await expect(tab).toBeVisible();
-  const headBox = (await head.boundingBox())!;
-  const tabBox = (await tab.boundingBox())!;
-  expect(tabBox.y).toBeGreaterThan(headBox.y + headBox.height - 1);
+  // A single chat tab has no tab row: the header names the chat.
+  await expect(card.locator('.pane-tab')).toHaveCount(0);
+  await expect(card.locator('.pane-tab-bar')).toHaveCount(0);
 });
 
 test('tabs are Chrome-shaped: rounded top, accent on the active tab of the focused pane, a + at the end', async ({

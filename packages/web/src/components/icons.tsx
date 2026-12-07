@@ -67,3 +67,37 @@ export function DeleteIcon({
     </svg>
   );
 }
+
+/**
+ * Zen-mode glyph — a yin-yang: outline circle, an S-curve splitting it, and a
+ * dot in each half. Bespoke SVG (not lucide) in the same stroke style as the
+ * other toolbar icons, so it takes the button's colour via currentColor.
+ */
+export function YinYangIcon({
+  size = 16,
+  className,
+}: {
+  size?: number;
+  className?: string;
+}): JSX.Element {
+  return (
+    <svg
+      data-icon="yin-yang"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      className={className}
+    >
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 2a5 5 0 0 1 0 10a5 5 0 0 0 0 10" />
+      <circle cx="12" cy="7" r="1" fill="currentColor" />
+      <circle cx="12" cy="17" r="1" fill="currentColor" />
+    </svg>
+  );
+}

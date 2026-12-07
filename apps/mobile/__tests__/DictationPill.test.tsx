@@ -45,7 +45,7 @@ describe('DictationPill', () => {
     expect(queryHost(r.root, byTestId('dictation-pill'))).toBeNull();
   });
 
-  it('shows the live words, then Transcribing, then the failure with Try again', () => {
+  it('shows the live words, then Transcribing, then the failure, with no buttons', () => {
     const r = renderRN(<DictationPill />);
     const token = st().begin({ key: 'c1', draft: false, label: 'Chat' }, controls);
     actSync(() => {
@@ -55,21 +55,27 @@ describe('DictationPill', () => {
     expect(textOf(findHost(r.root, byTestId('dictation-pill-text')))).toBe(
       'make the heading bigger please',
     );
-    actSync(() => st().setPhase(token, 'transcribing'));
     expect(queryHost(r.root, byTestId('dictation-pill-keep'))).toBeNull();
+    expect(queryHost(r.root, byTestId('dictation-pill-discard'))).toBeNull();
+    actSync(() => st().setPhase(token, 'transcribing'));
     actSync(() => st().setPhase(token, 'error', 'timeout'));
     expect(textOf(findHost(r.root, byTestId('dictation-pill-text')))).toBe('timeout');
-    findHost(r.root, byTestId('dictation-pill-retry')).props['onPress']();
-    expect(calls).toEqual(['retry']);
+    expect(queryHost(r.root, byTestId('dictation-pill-retry'))).toBeNull();
+    expect(calls).toEqual([]);
   });
 
-  it('Keep and Discard run the session’s controls', () => {
+  it('can be dragged out of the way, and a tap is not a drag', () => {
     const r = renderRN(<DictationPill />);
     const token = st().begin({ key: 'c1', draft: false, label: 'Chat' }, controls);
     actSync(() => st().setVisible(token, false));
-    findHost(r.root, byTestId('dictation-pill-keep')).props['onPress']();
-    findHost(r.root, byTestId('dictation-pill-discard')).props['onPress']();
-    expect(calls).toEqual(['stop', 'cancel']);
+    const drag = () => findHost(r.root, byTestId('dictation-pill-drag'));
+    const ev = (pageX: number, pageY: number) => ({ nativeEvent: { pageX, pageY } });
+    actSync(() => drag().props['onStartShouldSetResponderCapture'](ev(100, 500)));
+    expect(drag().props['onMoveShouldSetResponderCapture'](ev(102, 501))).toBe(false);
+    expect(drag().props['onMoveShouldSetResponderCapture'](ev(100, 400))).toBe(true);
+    actSync(() => drag().props['onResponderMove'](ev(130, 300)));
+    actSync(() => drag().props['onResponderRelease']());
+    expect(drag().props['style'].transform).toEqual([{ translateX: 30 }, { translateY: -200 }]);
   });
 
   it('tapping it goes back to the chat the dictation started in', () => {

@@ -135,7 +135,9 @@ test.describe('sidebar row tools — keyboard', () => {
     await page.evaluate(() => {
       const store = (window as unknown as { __store: { getState: () => Record<string, unknown> } })
         .__store;
-      (store.getState().setDeleted as (id: string, v: boolean) => void)('chat_bus', true);
+      (store.getState().patchRow as (id: string, patch: object) => void)('chat_bus', {
+        status: 'deleted',
+      });
     });
     await page.getByTestId('deleted-toggle').click();
     const row = page.getByTestId('chat-row-chat_bus');

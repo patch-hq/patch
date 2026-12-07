@@ -11,6 +11,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -62,7 +63,7 @@ function setup(backend: SdkBackend) {
     hostId: 'd1',
     metaStore,
     sdkBackend: backend,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => Date.now(),
@@ -77,18 +78,18 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
   it('fires the wake into the same chat as a [wake]-prefixed turn', async () => {
     const b = recordingBackend();
     const { daemon, folder } = setup(b.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick(); // let the (empty) spawn settle
 
-    const { fireAt } = daemon.scheduleWake(chatId, { in: '0', message: 'go to bed' });
+    const { fireAt } = daemon.wakes.schedule(chatId, { in: '0', message: 'go to bed' });
     expect(typeof fireAt).toBe('number');
-    expect(daemon.peekWake(chatId)).not.toBeNull();
+    expect(daemon.wake.peek(chatId)).not.toBeNull();
 
     await tick(60);
     // The wake delivered a turn carrying the prefixed message.
     expect(b.prompts).toContain('[wake] go to bed');
     // One-shot: the pending wake cleared after firing.
-    expect(daemon.peekWake(chatId)).toBeNull();
+    expect(daemon.wake.peek(chatId)).toBeNull();
   });
 
   it('refuses a loop with no interval instead of accepting it and dropping it', async () => {
@@ -97,27 +98,27 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     // without ever firing.
     const b = recordingBackend();
     const { daemon, folder } = setup(b.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
     for (const every of [0, '0', '0s', '0m', 0.0004]) {
-      expect(() => daemon.scheduleWake(chatId, { every, message: 'check' })).toThrow(
+      expect(() => daemon.wakes.schedule(chatId, { every, message: 'check' })).toThrow(
         /'every' must be longer than zero/,
       );
     }
-    expect(daemon.peekWake(chatId)).toBeNull();
+    expect(daemon.wake.peek(chatId)).toBeNull();
     // A real interval still arms.
-    daemon.scheduleWake(chatId, { every: '1h', message: 'check' });
-    expect(daemon.peekWake(chatId)).toMatchObject({ every: 3_600_000 });
+    daemon.wakes.schedule(chatId, { every: '1h', message: 'check' });
+    expect(daemon.wake.peek(chatId)).toMatchObject({ every: 3_600_000 });
   });
 
   it('a wake whose message is a /skill reaches the SDK with the command first', async () => {
     const b = recordingBackend();
     const { daemon, folder } = setup(b.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    daemon.scheduleWake(chatId, { in: '0', message: '/pr-monitor check now' });
+    daemon.wakes.schedule(chatId, { in: '0', message: '/pr-monitor check now' });
     await tick(60);
     expect(b.prompts).toContain('/pr-monitor [wake] check now');
   });
@@ -125,11 +126,11 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
   it('cancelWake stops a pending wake before it fires', async () => {
     const b = recordingBackend();
     const { daemon, folder } = setup(b.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    daemon.scheduleWake(chatId, { in: '1h', message: 'should not fire' });
-    expect(daemon.cancelWake(chatId)).toBe(true);
-    expect(daemon.peekWake(chatId)).toBeNull();
+    daemon.wakes.schedule(chatId, { in: '1h', message: 'should not fire' });
+    expect(daemon.wakes.cancel(chatId)).toBe(true);
+    expect(daemon.wake.peek(chatId)).toBeNull();
     await tick(40);
     expect(b.prompts).not.toContain('[wake] should not fire');
   });
@@ -142,7 +143,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     // moment a wake is scheduled, cancelled or fires.
     const b = recordingBackend();
     const { daemon, folder, events } = setup(b.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
     const lastState = (): { pendingWake?: unknown } | undefined =>
@@ -153,22 +154,22 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     // Nothing armed → explicitly null (not merely absent).
     expect(lastState()?.pendingWake).toBeNull();
 
-    const { fireAt } = daemon.scheduleWake(chatId, { in: '1h', message: 'check the bus' });
+    const { fireAt } = daemon.wakes.schedule(chatId, { in: '1h', message: 'check the bus' });
     expect(lastState()?.pendingWake).toEqual({ message: 'check the bus', fireAt });
 
     // Replacing the wake re-emits with the NEW message/fireAt.
-    const second = daemon.scheduleWake(chatId, { in: '2h', message: 'check it again' });
+    const second = daemon.wakes.schedule(chatId, { in: '2h', message: 'check it again' });
     expect(lastState()?.pendingWake).toEqual({
       message: 'check it again',
       fireAt: second.fireAt,
     });
 
     // Cancelling clears it.
-    daemon.cancelWake(chatId);
+    daemon.wakes.cancel(chatId);
     expect(lastState()?.pendingWake).toBeNull();
 
     // Firing clears it too — the bar disappears as the woken turn lands.
-    daemon.scheduleWake(chatId, { in: '0', message: 'go to bed' });
+    daemon.wakes.schedule(chatId, { in: '0', message: 'go to bed' });
     await tick(60);
     expect(b.prompts).toContain('[wake] go to bed');
     expect(lastState()?.pendingWake).toBeNull();
@@ -177,12 +178,12 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
   it('rejects a wake for an unknown chat, and a missing in/at', async () => {
     const b = recordingBackend();
     const { daemon, folder } = setup(b.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    expect(() => daemon.scheduleWake('nope', { in: '10m', message: 'x' })).toThrow();
-    expect(() => daemon.scheduleWake(chatId, { message: 'x' })).toThrow(/exactly one/);
+    expect(() => daemon.wakes.schedule('nope', { in: '10m', message: 'x' })).toThrow();
+    expect(() => daemon.wakes.schedule(chatId, { message: 'x' })).toThrow(/exactly one/);
     expect(() =>
-      daemon.scheduleWake(chatId, { in: '10m', at: '2030-01-01T00:00:00Z', message: 'x' }),
+      daemon.wakes.schedule(chatId, { in: '10m', at: '2030-01-01T00:00:00Z', message: 'x' }),
     ).toThrow(/exactly one/);
   });
 
@@ -193,16 +194,16 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     // not be dropped or rejected; it queues and runs once the turn finishes.
     const b = gatedBackend();
     const { daemon, folder, events } = setup(b.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
     // Start a turn that blocks (do NOT await — it holds the chat mid-turn).
-    const turn = daemon.sendInput({ chatId, message: 'busy work', localId: 'u1' });
+    const turn = daemon.pump.sendInput({ chatId, message: 'busy work', localId: 'u1' });
     await tick(); // let the turn enter the backend and block
     expect(b.prompts).toContain('busy work');
 
     // Fire a wake NOW, while the first turn is still running.
-    daemon.scheduleWake(chatId, { in: '0', message: 'nag: go to bed' });
+    daemon.wakes.schedule(chatId, { in: '0', message: 'nag: go to bed' });
     await tick(60);
 
     // The wake is HELD (not queued behind the turn): nothing in the queue, record kept waiting.
@@ -212,7 +213,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     );
     expect(queued, 'wake must not stack in the queue').toBeUndefined();
     expect(b.prompts).not.toContain('[wake] nag: go to bed');
-    expect(daemon.peekWake(chatId)?.waiting).toBe(true);
+    expect(daemon.wake.peek(chatId)?.waiting).toBe(true);
 
     // Release the first turn; the held wake is delivered when it ends.
     b.releaseNext(); // release 'busy work'
@@ -237,7 +238,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
         // On the FIRST wake delivery, the "agent" re-arms the next wake once.
         if (opts.prompt.startsWith('[wake]') && !rearmed) {
           rearmed = true;
-          hostRef!.scheduleWake(chatIdRef, { in: '0', message: 'nag again' });
+          hostRef!.wakes.schedule(chatIdRef, { in: '0', message: 'nag again' });
         }
         yield { type: 'result', sessionId: 'sess' };
         yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
@@ -245,11 +246,11 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     };
     const { daemon, folder } = setup(backend);
     hostRef = daemon;
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     chatIdRef = chatId;
     await tick();
 
-    daemon.scheduleWake(chatId, { in: '0', message: 'nag once' });
+    daemon.wakes.schedule(chatId, { in: '0', message: 'nag once' });
     // Wait for the loop to cycle rather than a fixed delay: a loaded runner can
     // take far longer than 80ms to deliver both wakes.
     await vi.waitFor(() => expect(prompts).toContain('[wake] nag again'), { timeout: 10_000 });
@@ -259,7 +260,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     expect(prompts).toContain('[wake] nag once');
     expect(prompts).toContain('[wake] nag again');
     // Loop terminated (the agent stopped re-arming) — no pending wake left.
-    expect(daemon.peekWake(chatId)).toBeNull();
+    expect(daemon.wake.peek(chatId)).toBeNull();
   });
 
   it('persists across a restart: a fresh host re-arms then fires the wake', async () => {
@@ -274,17 +275,17 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: b.backend,
-        oauthAccessToken: 'fake-token',
+        accountService: fakeAccountService(),
         emit: () => {},
         logger: silent,
         now: () => Date.now(),
         generateChatId: () => `chat-${++id}`,
       });
     const d1 = mk();
-    const chatId = await d1.spawnChat({ folder });
+    const chatId = await d1.spawner.spawn({ folder });
     await tick();
     // Schedule slightly in the future, then "crash" before it fires.
-    d1.scheduleWake(chatId, { in: '0.05', message: 'survives restart' }); // 50ms
+    d1.wakes.schedule(chatId, { in: '0.05', message: 'survives restart' }); // 50ms
     d1.shutdown(); // disarms in-memory timer; wake.json remains on disk
     expect(existsSync(join(home, 'chats', chatId, 'wake.json'))).toBe(true);
 
@@ -302,16 +303,16 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     // calling scheduleWake again on each tick.
     const b = recordingBackend();
     const { daemon, folder } = setup(b.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    daemon.scheduleWake(chatId, { every: '0.03', message: 'check on the build' }); // 30ms
+    daemon.wakes.schedule(chatId, { every: '0.03', message: 'check on the build' }); // 30ms
     await tick(60);
     const firstCount = b.prompts.filter((p) => p === '[wake] check on the build').length;
     expect(firstCount).toBeGreaterThanOrEqual(1);
     // Still pending (recurring — not cleared like a one-shot).
-    expect(daemon.peekWake(chatId)).not.toBeNull();
-    expect(daemon.peekWake(chatId)?.every).toBe(30);
+    expect(daemon.wake.peek(chatId)).not.toBeNull();
+    expect(daemon.wake.peek(chatId)?.every).toBe(30);
 
     await tick(90);
     const secondCount = b.prompts.filter((p) => p === '[wake] check on the build').length;
@@ -321,13 +322,13 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     // is that MORE fires land with nothing external re-arming it, not a
     // precise tick count.
     expect(secondCount).toBeGreaterThan(firstCount);
-    expect(daemon.peekWake(chatId)).not.toBeNull();
+    expect(daemon.wake.peek(chatId)).not.toBeNull();
   });
 
   it('chat.state.pendingWake carries `every` for a loop, absent for a plain one-shot', async () => {
     const b = recordingBackend();
     const { daemon, folder, events } = setup(b.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
     const lastState = (): { pendingWake?: unknown } | undefined =>
@@ -335,10 +336,10 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
         | { pendingWake?: unknown }
         | undefined;
 
-    daemon.scheduleWake(chatId, { every: '1h', message: 'loop me' });
+    daemon.wakes.schedule(chatId, { every: '1h', message: 'loop me' });
     expect(lastState()?.pendingWake).toMatchObject({ message: 'loop me', every: 3_600_000 });
 
-    daemon.scheduleWake(chatId, { in: '1h', message: 'one-shot' });
+    daemon.wakes.schedule(chatId, { in: '1h', message: 'one-shot' });
     const oneShot = lastState()?.pendingWake as { every?: number } | undefined;
     expect(oneShot?.every).toBeUndefined();
   });
@@ -353,17 +354,17 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     // longer than `every` stacks one queued wake per missed tick.
     const b = gatedBackend();
     const { daemon, folder, events } = setup(b.backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
     // Start a turn that blocks (holds the chat mid-turn).
-    const turn = daemon.sendInput({ chatId, message: 'busy work', localId: 'u1' });
+    const turn = daemon.pump.sendInput({ chatId, message: 'busy work', localId: 'u1' });
     await tick();
     expect(b.prompts).toContain('busy work');
 
     // Arm a loop while already busy — its first tick (`every` out) lands
     // squarely inside the still-running turn.
-    daemon.scheduleWake(chatId, { every: '0.3', message: 'check it' }); // 300ms — wide margins so a slow CI runner can't flake the post-turn window
+    daemon.wakes.schedule(chatId, { every: '0.3', message: 'check it' }); // 300ms — wide margins so a slow CI runner can't flake the post-turn window
     await tick(700); // two would-be intervals' worth, turn still blocked
 
     // Never queued, never delivered, however many intervals elapsed.
@@ -373,7 +374,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     expect(queued, 'a loop tick must not queue behind the running turn').toBeUndefined();
     expect(b.prompts).not.toContain('[wake] check it');
     // Absorbed into a single `waiting` loop, not several stacked attempts.
-    expect(daemon.peekWake(chatId)).toMatchObject({ waiting: true, every: 300 });
+    expect(daemon.wake.peek(chatId)).toMatchObject({ waiting: true, every: 300 });
 
     // End the running turn.
     b.releaseNext();
@@ -383,7 +384,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     // Not delivered the instant the turn ends either — the fresh interval
     // starts counting from now, it isn't already due.
     expect(b.prompts).not.toContain('[wake] check it');
-    expect(daemon.peekWake(chatId)?.waiting).toBeFalsy();
+    expect(daemon.wake.peek(chatId)?.waiting).toBeFalsy();
 
     // Once the fresh (post-turn) interval elapses, exactly one delivery
     // lands — no catch-up stacking for the tick absorbed while busy.
@@ -406,18 +407,18 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: b.backend,
-        oauthAccessToken: 'fake-token',
+        accountService: fakeAccountService(),
         emit: () => {},
         logger: silent,
         now: () => Date.now(),
         generateChatId: () => `chat-${++id}`,
       });
     const d1 = mk();
-    const chatId = await d1.spawnChat({ folder });
+    const chatId = await d1.spawner.spawn({ folder });
     await tick();
     // Arm a loop, then "crash" the host BEFORE the first fire lands — the
     // in-flight loop itself, not just a single pending wake, must survive.
-    d1.scheduleWake(chatId, { every: '0.05', message: 'mid-loop restart' }); // 50ms
+    d1.wakes.schedule(chatId, { every: '0.05', message: 'mid-loop restart' }); // 50ms
     d1.shutdown();
     expect(existsSync(join(home, 'chats', chatId, 'wake.json'))).toBe(true);
     const onDisk = JSON.parse(readFileSync(join(home, 'chats', chatId, 'wake.json'), 'utf8'));
@@ -429,7 +430,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     expect(b.prompts).toContain('[wake] mid-loop restart');
     // The loop continues after rehydration — a pending wake is still armed,
     // and a SECOND fire lands without anything re-arming it externally.
-    expect(d2.peekWake(chatId)).not.toBeNull();
+    expect(d2.wake.peek(chatId)).not.toBeNull();
     await tick(120);
     expect(b.prompts.filter((p) => p === '[wake] mid-loop restart').length).toBeGreaterThanOrEqual(
       2,

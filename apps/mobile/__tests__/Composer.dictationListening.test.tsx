@@ -136,6 +136,20 @@ describe('Composer — the dictation engine follows the account setting', () => 
   });
 });
 
+describe('Composer — attaching while dictating', () => {
+  it('keeps the + attach button usable mid-dictation, with Cancel beside it', async () => {
+    const { factory } = makeFactory();
+    const r = renderRN(<Composer chatId="c1" dictationFactory={factory} />);
+    expect(queryHost(r.root, byTestId('dictation-cancel'))).toBeNull();
+    await actAsync(() => mic(r)['onPress']!());
+    expect(findHost(r.root, byTestId('dictation-cancel'))).toBeTruthy();
+    const add = findHost(r.root, byTestId('composer-add'));
+    expect(add.props.disabled).toBeFalsy();
+    await actAsync(() => add.props.onPress());
+    expect(findHost(r.root, byTestId('add-menu-image'))).toBeTruthy();
+  });
+});
+
 describe('Composer — starting a dictation puts the keyboard away', () => {
   it('a tap-started dictation dismisses the keyboard', async () => {
     const { factory } = makeFactory();
@@ -240,14 +254,12 @@ describe('Composer — dictation shown inside the input', () => {
     expect(input.position).toBe('absolute');
   });
 
-  it('keeps camera, photo and file reachable while dictating, with the model switch away', async () => {
+  it('hides nothing while dictating: + and the model switch stay', async () => {
     const { factory } = makeFactory();
     const r = renderRN(<Composer chatId="c1" dictationFactory={factory} />);
     await actAsync(() => mic(r)['onPress']!());
-    expect(findHost(r.root, byTestId('dictating-camera'))).toBeTruthy();
-    expect(findHost(r.root, byTestId('dictating-photo'))).toBeTruthy();
-    expect(findHost(r.root, byTestId('dictating-file'))).toBeTruthy();
-    expect(queryHost(r.root, byTestId('composer-model-pill'))).toBeNull();
+    expect(findHost(r.root, byTestId('composer-add'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('composer-model-pill'))).toBeTruthy();
     expect(findHost(r.root, byTestId('dictation-grip'))).toBeTruthy();
   });
 
@@ -260,20 +272,14 @@ describe('Composer — dictation shown inside the input', () => {
   });
 });
 
-describe('Composer — the level bar follows the mic while dictating', () => {
-  it('is absent until dictation starts, then fills with the mic level', async () => {
-    const { useMicLevelStore } = await import('../src/stores/micLevelStore');
-    useMicLevelStore.getState().reset();
+describe('Composer — the waveform follows the mic while dictating', () => {
+  it('is absent until dictation starts, then shows the time and the mic as a waveform', async () => {
     const { factory } = makeFactory();
     const r = renderRN(<Composer chatId="c1" dictationFactory={factory} />);
     expect(queryHost(r.root, byTestId('dictation-level'))).toBeNull();
     await actAsync(() => mic(r)['onPress']!());
-    const width = (): unknown =>
-      (findHost(r.root, byTestId('dictation-level-fill')).props.style as { width: string }).width;
-    expect(width()).toBe('0%');
-    await actAsync(() => {
-      useMicLevelStore.getState().push(new Int16Array(160).fill(12000));
-    });
-    expect(width()).not.toBe('0%');
+    expect(findHost(r.root, byTestId('dictation-level'))).toBeTruthy();
+    expect(textOf(findHost(r.root, byTestId('dictation-elapsed')))).toBe('0:00');
+    expect(findHost(r.root, byTestId('call-wave'))).toBeTruthy();
   });
 });

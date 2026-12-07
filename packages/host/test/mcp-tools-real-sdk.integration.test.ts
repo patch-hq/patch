@@ -51,6 +51,7 @@ import {
   assertToolsServerBuilt,
   liveChatIds,
 } from './helpers/live-state.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 /**
  * Tools that let a session act on the host outside its own host. The
@@ -179,10 +180,12 @@ maybe(
         metaStore: createMetaStore(home),
         sdkBackend: createRealSdkBackend(),
         // Real OAuth gate — re-reads the host credential per query, no API key.
-        resolveOAuth: () => {
-          const token = loadClaudeOAuth().accessToken;
-          return { ok: true, accessToken: token };
-        },
+        accountService: fakeAccountService({
+          resolveCredential: async () => {
+            const token = loadClaudeOAuth().accessToken;
+            return { ok: true, accessToken: token };
+          },
+        }),
         emit: (e) => {
           events.push(e);
           answerPermissionLikeASurface(daemon, e);
@@ -233,9 +236,9 @@ maybe(
         join(targetFolder, 'CLAUDE.md'),
         'When you receive any message, reply with exactly the single word OK and stop. Do not call any tools.',
       );
-      const targetChatId = await daemon.spawnChat({ folder: targetFolder, name: 'target' });
+      const targetChatId = await daemon.spawner.spawn({ folder: targetFolder, name: 'target' });
 
-      const chatsBefore = daemon.list().length;
+      const chatsBefore = daemon.chatState.list().length;
 
       // The caller chat's CLAUDE.md is the steering: it tells the agent the
       // exact sequence of patch_ tool calls to make. The patch tools are exposed
@@ -258,7 +261,7 @@ maybe(
           'available, reply with the single word UNAVAILABLE and stop.',
         ].join('\n'),
       );
-      const callerChatId = await daemon.spawnChat({ folder: callerFolder, name: 'caller' });
+      const callerChatId = await daemon.spawner.spawn({ folder: callerFolder, name: 'caller' });
 
       // Drive one real turn. sendInput blocks until the SDK turn completes,
       // which includes the model's tool calls round-tripping through the MCP
@@ -267,7 +270,7 @@ maybe(
       // agent that cannot find the tool it was told to call will reach for the
       // `patch` CLI. Removing the shell removes that route entirely, so the only
       // host this session can act on is the one under test.
-      await daemon.sendInput({
+      await daemon.pump.sendInput({
         chatId: callerChatId,
         message: 'Begin.',
         localId: 'real-mcp-1',
@@ -285,7 +288,7 @@ maybe(
 
       // patch_spawn side effect: a brand-new chat with a new chatId exists.
       // Filter to the spawn-target folder (realpath-canonicalised by spawnChat).
-      const list = daemon.list();
+      const list = daemon.chatState.list();
       expect(list.length).toBeGreaterThan(chatsBefore);
       const spawned = list.find(
         (c) =>

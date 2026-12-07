@@ -20,10 +20,11 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { handleFileOpRequest } from '../src/index.js';
+import { handleFileOpRequest } from '../src/link/files.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -39,7 +40,7 @@ function setup() {
     metaStore: createMetaStore(home),
     sdkBackend: sdk,
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -51,7 +52,7 @@ function setup() {
 describe('file browser — create', () => {
   it('creates an empty file the editor can then open', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     const out = daemon.files.fileOp({ chatId, op: 'create', path: 'notes.md' });
 
@@ -61,7 +62,7 @@ describe('file browser — create', () => {
 
   it('creates inside an existing subdirectory', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     mkdirSync(join(folder, 'src'));
 
     expect(daemon.files.fileOp({ chatId, op: 'create', path: 'src/a.ts' })).toEqual({
@@ -72,7 +73,7 @@ describe('file browser — create', () => {
 
   it('refuses to create over an existing file — that is the file blanked', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'a.ts'), 'KEEP ME');
 
     const out = daemon.files.fileOp({ chatId, op: 'create', path: 'a.ts' });
@@ -84,7 +85,7 @@ describe('file browser — create', () => {
 
   it('refuses a path whose directory does not exist rather than inventing it', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     const out = daemon.files.fileOp({ chatId, op: 'create', path: 'scr/a.ts' });
 
@@ -94,7 +95,7 @@ describe('file browser — create', () => {
 
   it('makes one directory, and only one', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     expect(daemon.files.fileOp({ chatId, op: 'create_dir', path: 'src' })).toEqual({
       ok: true,
@@ -110,7 +111,7 @@ describe('file browser — create', () => {
 
   it('refuses an existing directory name', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     mkdirSync(join(folder, 'src'));
 
     expect(daemon.files.fileOp({ chatId, op: 'create_dir', path: 'src' })).toMatchObject({
@@ -123,7 +124,7 @@ describe('file browser — create', () => {
 describe('file browser — delete', () => {
   it('deletes a file', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'a.ts'), 'x');
 
     expect(daemon.files.fileOp({ chatId, op: 'delete', path: 'a.ts' })).toEqual({
@@ -135,7 +136,7 @@ describe('file browser — delete', () => {
 
   it('deletes an EMPTY directory', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     mkdirSync(join(folder, 'empty'));
 
     expect(daemon.files.fileOp({ chatId, op: 'delete', path: 'empty' })).toMatchObject({
@@ -146,7 +147,7 @@ describe('file browser — delete', () => {
 
   it('NEVER recurses: a directory with anything in it is refused, contents intact', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     mkdirSync(join(folder, 'src'));
     writeFileSync(join(folder, 'src', 'a.ts'), 'IMPORTANT');
 
@@ -158,7 +159,7 @@ describe('file browser — delete', () => {
 
   it('refuses a path that is not there rather than reporting a silent success', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     expect(daemon.files.fileOp({ chatId, op: 'delete', path: 'gone.ts' })).toMatchObject({
       ok: false,
@@ -170,7 +171,7 @@ describe('file browser — delete', () => {
 describe('file browser — rename', () => {
   it('renames a file, keeping its bytes', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'a.ts'), 'BYTES');
 
     expect(daemon.files.fileOp({ chatId, op: 'rename', path: 'a.ts', to: 'b.ts' })).toEqual({
@@ -183,7 +184,7 @@ describe('file browser — rename', () => {
 
   it('moves a file into an existing directory', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     mkdirSync(join(folder, 'src'));
     writeFileSync(join(folder, 'a.ts'), 'BYTES');
 
@@ -198,7 +199,7 @@ describe('file browser — rename', () => {
 
   it('renames a directory with its contents', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     mkdirSync(join(folder, 'old'));
     writeFileSync(join(folder, 'old', 'a.ts'), 'BYTES');
 
@@ -210,7 +211,7 @@ describe('file browser — rename', () => {
 
   it('NEVER overwrites: an occupied destination is refused and both files survive', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'a.ts'), 'SOURCE');
     writeFileSync(join(folder, 'b.ts'), 'DESTINATION');
 
@@ -223,7 +224,7 @@ describe('file browser — rename', () => {
 
   it('refuses a destination directory that does not exist', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'a.ts'), 'BYTES');
 
     expect(
@@ -237,7 +238,7 @@ describe('file browser — rename', () => {
 
   it('refuses a rename with no destination', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'a.ts'), 'BYTES');
 
     expect(daemon.files.fileOp({ chatId, op: 'rename', path: 'a.ts' })).toMatchObject({
@@ -250,7 +251,7 @@ describe('file browser — rename', () => {
 describe('file browser — the escape guard', () => {
   it('refuses a traversing path on every operation', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const outside = join(folder, '..', 'patch-fop-outside.txt');
     writeFileSync(outside, 'OUTSIDE');
 
@@ -265,7 +266,7 @@ describe('file browser — the escape guard', () => {
 
   it('refuses an absolute path', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     expect(daemon.files.fileOp({ chatId, op: 'delete', path: '/etc/hosts' })).toMatchObject({
       ok: false,
@@ -275,7 +276,7 @@ describe('file browser — the escape guard', () => {
 
   it('refuses a rename whose DESTINATION escapes, leaving the source where it was', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'a.ts'), 'BYTES');
 
     expect(
@@ -286,7 +287,7 @@ describe('file browser — the escape guard', () => {
 
   it('refuses the chat folder itself as a target', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     expect(daemon.files.fileOp({ chatId, op: 'delete', path: '.' })).toMatchObject({
       ok: false,
@@ -296,7 +297,7 @@ describe('file browser — the escape guard', () => {
 
   it('refuses a path reached through a symlinked directory out of the folder', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const outsideDir = mkdtempSync(join(tmpdir(), 'patch-fop-elsewhere-'));
     writeFileSync(join(outsideDir, 'secret.txt'), 'SECRET');
     symlinkSync(outsideDir, join(folder, 'link'));
@@ -328,7 +329,7 @@ describe('handleFileOpRequest', () => {
 
   it('answers a success with the path the operation landed on', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'a.ts'), 'BYTES');
     const { sender, sent } = captureSender();
 
@@ -352,7 +353,7 @@ describe('handleFileOpRequest', () => {
 
   it('answers a refusal with its code and the reason, and changes nothing', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     mkdirSync(join(folder, 'src'));
     writeFileSync(join(folder, 'src', 'a.ts'), 'IMPORTANT');
     const { sender, sent } = captureSender();
@@ -388,7 +389,7 @@ describe('patch.file_changed broadcast', () => {
 
   it('fires with {chatId, path} where path is where the entry LANDED, on create', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     daemon.files.fileOp({ chatId, op: 'create', path: 'notes.md' });
 
@@ -397,7 +398,7 @@ describe('patch.file_changed broadcast', () => {
 
   it('fires with the DESTINATION path on a rename', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     writeFileSync(join(folder, 'old.ts'), 'x');
 
     daemon.files.fileOp({ chatId, op: 'rename', path: 'old.ts', to: 'new.ts' });
@@ -407,7 +408,7 @@ describe('patch.file_changed broadcast', () => {
 
   it('does NOT fire when the op is refused', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     mkdirSync(join(folder, 'src'));
     writeFileSync(join(folder, 'src', 'a.ts'), 'IMPORTANT');
 

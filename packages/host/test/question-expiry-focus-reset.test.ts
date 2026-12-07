@@ -14,6 +14,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { APPROVAL_ANSWER_TIMEOUT_MS } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = 1_700_000_000_000;
@@ -29,7 +30,7 @@ function setup(opts: { permissionModeDefault?: 'default' } = {}) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => NOW,
@@ -66,7 +67,7 @@ describe('a question timer resets on chat.focus_change', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+      const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
       const { requestId } = request(events);
 
@@ -98,7 +99,7 @@ describe('a question timer resets on chat.focus_change', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+      const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
 
       daemon.permissions.noteFocus('surface-1', chatId); // gained: paused
@@ -124,7 +125,7 @@ describe('a question timer resets on chat.focus_change', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+      const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
 
       daemon.permissions.noteFocus('surface-1', chatId);
@@ -146,7 +147,7 @@ describe('a question timer resets on chat.focus_change', () => {
     try {
       const { daemon, events, folder } = setup();
       daemon.permissions.noteFocus('surface-1', 'chat-1'); // the user is already in the chat
-      const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+      const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       expect(chatId).toBe('chat-1');
       await vi.advanceTimersByTimeAsync(50);
       request(events);
@@ -162,7 +163,7 @@ describe('a question timer resets on chat.focus_change', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+      const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
 
       daemon.permissions.noteFocus('surface-1', chatId);
@@ -180,9 +181,12 @@ describe('a question timer resets on chat.focus_change', () => {
       const { daemon, events, folder } = setup();
       const folder2 = realpathSync(mkdtempSync(join(tmpdir(), 'patch-qfocus-folder2-')));
       mkdirSync(folder2, { recursive: true });
-      const chatA = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+      const chatA = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
-      const chatB = await daemon.spawnChat({ folder: folder2, prompt: '[[ask-user-question]]' });
+      const chatB = await daemon.spawner.spawn({
+        folder: folder2,
+        prompt: '[[ask-user-question]]',
+      });
       await vi.advanceTimersByTimeAsync(50);
 
       daemon.permissions.noteFocus('surface-1', chatA);
@@ -199,7 +203,7 @@ describe('a question timer resets on chat.focus_change', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup({ permissionModeDefault: 'default' });
-      const chatId = await daemon.spawnChat({ folder, prompt: '[[bash-permission]]' });
+      const chatId = await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
       await vi.advanceTimersByTimeAsync(50);
 
       daemon.permissions.noteFocus('surface-1', chatId);
@@ -219,7 +223,7 @@ describe('a question timer resets on chat.focus_change', () => {
     try {
       const { daemon, events, folder } = setup();
       daemon.permissions.setQuestionExpiry({ enabled: false });
-      const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+      const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
 
       expect(() => daemon.permissions.noteFocus('surface-1', chatId)).not.toThrow();
@@ -233,7 +237,7 @@ describe('a question timer resets on chat.focus_change', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+      const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
       const { requestId } = request(events);
 
@@ -253,7 +257,7 @@ describe('a question timer resets on question activity', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+      const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
       const { requestId } = request(events);
 

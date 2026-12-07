@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { ProviderCapability, WireEvent } from '@patch/wire';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const WITHHELD: ReadonlySet<ProviderCapability> = new Set(['interrupt', 'steer', 'resume']);
 
@@ -39,7 +40,7 @@ function setup(extra: Partial<import('../src/chatRunner.js').HostOptions> = {}) 
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend({ claudeProjectsRoot: projectsRoot }),
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,
@@ -57,23 +58,23 @@ const codes = (events: WireEvent[]): string[] =>
 describe('interrupt', () => {
   it('is refused, and said, on a provider that does not declare it', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'local/qwen' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'local/qwen' });
     events.length = 0;
-    expect(daemon.refuseUnlessCapable(chatId, 'interrupt')).toBe(true);
+    expect(daemon.refusals.refuseUnlessCapable(chatId, 'interrupt')).toBe(true);
     expect(codes(events)).toEqual(['capability_unsupported']);
   });
 
   it('goes ahead on a provider that declares it', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
-    expect(daemon.refuseUnlessCapable(chatId, 'interrupt')).toBe(false);
+    expect(daemon.refusals.refuseUnlessCapable(chatId, 'interrupt')).toBe(false);
     expect(codes(events)).toEqual([]);
   });
 
   it('a send-now (promote) does not interrupt the running turn without it', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'local/qwen' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'local/qwen' });
     const stop = vi.spyOn(daemon, 'stopChat');
     events.length = 0;
     await daemon.promoteInput(chatId);
@@ -95,8 +96,8 @@ describe('steer', () => {
         },
       },
     });
-    const chatId = await daemon.spawnChat({ folder, model: 'local/qwen' });
-    await daemon.sendInput({ chatId, message: 'go', localId: 'L1' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'local/qwen' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
     // Still waiting on the server: it runs as its own turn when this one ends.
     expect(await boundary?.()).toBeUndefined();
     expect(pull).not.toHaveBeenCalled();

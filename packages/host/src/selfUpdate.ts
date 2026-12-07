@@ -662,6 +662,19 @@ export async function stageUpdate(opts: {
  * artifact's installer (which re-registers the unit and restarts the service —
  * so a successful apply typically ends with this process being replaced).
  */
+/**
+ * The server the installer re-registers against. machine.json is the host's
+ * source of truth: an operator edit to its serverUrl must survive updates, so
+ * it wins over the URL this process happened to start with (which is only
+ * where the build is fetched from).
+ */
+function installerServerUrl(patchHome: string, running: string): string {
+  const path = join(patchHome, 'machine.json');
+  if (!existsSync(path)) return running;
+  const stored = (JSON.parse(readFileSync(path, 'utf8')) as { serverUrl?: string }).serverUrl;
+  return stored && stored.length > 0 ? stored.replace(/\/+$/, '') : running;
+}
+
 export async function applyUpdate(opts: {
   serverUrl: string;
   internalToken: string;
@@ -776,7 +789,13 @@ export async function applyUpdate(opts: {
     try {
       await (opts.runInstaller ?? runDetached)(
         join(extracted, 'install'),
-        ['--non-interactive', '--server', base, '--internal-token', opts.internalToken],
+        [
+          '--non-interactive',
+          '--server',
+          installerServerUrl(opts.patchHome, base),
+          '--internal-token',
+          opts.internalToken,
+        ],
         out,
         ...(opts.timeoutMs ? [opts.timeoutMs] : []),
       );

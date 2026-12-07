@@ -122,7 +122,11 @@ function ManagerSessionRow(): JSX.Element {
   );
 }
 
-export function ManagerPage(): JSX.Element {
+/**
+ * The Manager's options as groups of rows. Settings → Manager and the panel at
+ * the top of the Manager chat both draw them, so a row exists once.
+ */
+export function ManagerOptions(): JSX.Element {
   const preferences = usePreferencesStore((s) => s.preferences);
   const loaded = usePreferencesStore((s) => s.loaded);
   const update = usePreferencesStore((s) => s.update);
@@ -144,12 +148,7 @@ export function ManagerPage(): JSX.Element {
   };
 
   return (
-    <SettingsPage
-      title="Manager"
-      intro="The chat that keeps an eye on all the others: where it runs, what it's told, and its voice."
-      experimental
-      testid="settings-manager-page"
-    >
+    <>
       <ManagerHomeGroup />
 
       <Group label="Prompts" testid="settings-manager-prompts">
@@ -316,6 +315,19 @@ export function ManagerPage(): JSX.Element {
           />
         </Row>
       </Group>
+    </>
+  );
+}
+
+export function ManagerPage(): JSX.Element {
+  return (
+    <SettingsPage
+      title="Manager"
+      intro="The chat that keeps an eye on all the others: where it runs, what it's told, and its voice."
+      experimental
+      testid="settings-manager-page"
+    >
+      <ManagerOptions />
     </SettingsPage>
   );
 }

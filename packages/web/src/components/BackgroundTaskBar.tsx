@@ -23,6 +23,7 @@
 // link is on: a bar that keeps a finished task reads as work that is stuck,
 // which is the one thing this readout must never say by accident.
 
+import { formatElapsed } from '../lib/elapsed.js';
 import { formatClock } from '../lib/formatDateTime.js';
 import { Fragment, useEffect, useRef, useState, type JSX } from 'react';
 import { LoaderCircle, X } from 'lucide-react';
@@ -33,12 +34,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useExperimentalFeatures } from '../stores/preferencesStore.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import {
-  formatElapsed,
-  runningWatchTasks,
-  sortWatchTasks,
-  watchTailCommand,
-} from '../lib/backgroundTasks.js';
+import { runningWatchTasks, sortWatchTasks, watchTailCommand } from '../lib/backgroundTasks.js';
 import { StatusPill, StatusRow } from './StatusRow.js';
 
 /**

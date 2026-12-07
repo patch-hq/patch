@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PendingWork, type PendingWorkSources } from '../src/chat/pendingWork.js';
+import { PendingWork, type PendingWorkHost } from '../src/chat/pendingWork.js';
 import type { WakeRecord } from '../src/wake.js';
 
 function make(
@@ -21,18 +21,18 @@ function make(
     owed: false,
     ...over,
   };
-  const src: PendingWorkSources = {
-    watchCount: () => o.watches,
-    peekWake: () => o.wake as WakeRecord | null,
-    hasRunningDelegates: () => o.delegates,
+  const host = {
+    watch: { count: () => o.watches },
+    wake: { peek: () => o.wake as WakeRecord | null },
+    delegates: { running: () => (o.delegates ? [{}] : []) },
     owed: { isOwed: () => o.owed, isInterrupted: () => false, retrying: () => false },
-    turnRunning: () => false,
-    activity: () => o.activity as 'idle' | 'running',
-    hasGoal: () => o.goal,
-    busy: () => false,
-    goalWorkArmed: () => false,
-  };
-  return new PendingWork(src);
+    turnControl: { isRunning: () => false },
+    stateEvent: { aggregateActivity: () => o.activity as 'idle' | 'running' },
+    chatState: { get: () => (o.goal ? { goal: 'g' } : { goal: null }) },
+    pump: { pumping: new Set<string>() },
+    goals: { workArmed: () => false },
+  } as unknown as PendingWorkHost;
+  return new PendingWork(host);
 }
 
 describe('PendingWork', () => {

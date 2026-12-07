@@ -18,6 +18,7 @@ import { type OAuthCheckResult } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { lastOwed } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const NOW = Date.UTC(2026, 10, 23, 15);
 const HOUR = 3_600_000;
@@ -112,12 +113,15 @@ describe('a turn with nowhere to run does not start', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: backend,
-      resolveOAuth: () => credential,
-      nextAccountAfterExhausted: (_chatId, spent) => {
-        asked.push(spent);
-        return undefined;
-      },
-      hostOutOfCredit: () => true,
+      accountService: fakeAccountService({
+        resolveCredential: async () => credential,
+        nextAfterExhausted: (_chatId, spent) => {
+          asked.push(spent);
+          return undefined;
+        },
+        hostOutOfCredit: () => true,
+      }),
+
       emit: (e) => events.push(e),
       logger: pino({ level: 'silent' }),
       now: () => NOW,
@@ -133,8 +137,8 @@ describe('a turn with nowhere to run does not start', () => {
       reason: spentRefusal('B', 'limit', resetsAt),
       limit: { accountId: 'b', resetsAt },
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(calls.n).toBe(0);
     // The limit is blamed on the account it waits on.
     expect(asked).toEqual(['b']);
@@ -150,8 +154,8 @@ describe('a turn with nowhere to run does not start', () => {
       reason: spentRefusal('A', 'out', undefined),
       limit: { accountId: 'a', kind: 'out' },
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(calls.n).toBe(0);
     expect(daemon.chatState.get(chatId)?.activity).not.toBe('running');
     expect(lastOwed(events, chatId)?.resumeAt).toBeUndefined();

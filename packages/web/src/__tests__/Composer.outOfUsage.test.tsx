@@ -3,7 +3,8 @@
 // tooltip says so.
 
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { screen, cleanup, fireEvent } from '@testing-library/react';
+import { render } from './renderWithRouter.js';
 import type { HostAccountSummary } from '@patch/wire';
 import { Composer } from '../components/Composer.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -33,7 +34,7 @@ const unread = (id: string): HostAccountSummary => ({
 });
 
 function mount(onSend: (m: string) => Promise<boolean>) {
-  render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} />);
+  render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
   const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
   fireEvent.change(input, { target: { value: 'hello' } });
   return input;

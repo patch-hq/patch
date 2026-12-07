@@ -15,6 +15,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -29,7 +30,7 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: sdk,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -62,7 +63,7 @@ describe('patch.file_changed broadcast — completed Edit/Write/NotebookEdit too
       { type: 'tool_result', toolResult: { name: 'Edit', callId: 'c1', result: 'ok' } },
       { type: 'result', sessionId: 'sess-edit' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'go' });
+    await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
 
     const changed = fileChanged(events);
@@ -85,7 +86,7 @@ describe('patch.file_changed broadcast — completed Edit/Write/NotebookEdit too
       { type: 'tool_result', toolResult: { name: 'Write', callId: 'c2', result: 'ok' } },
       { type: 'result', sessionId: 'sess-write' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'go' });
+    await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
 
     expect(fileChanged(events)).toEqual([
@@ -112,7 +113,7 @@ describe('patch.file_changed broadcast — completed Edit/Write/NotebookEdit too
       { type: 'tool_result', toolResult: { name: 'NotebookEdit', callId: 'c3', result: 'ok' } },
       { type: 'result', sessionId: 'sess-nb' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'go' });
+    await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
 
     expect(fileChanged(events)).toEqual([
@@ -138,7 +139,7 @@ describe('patch.file_changed broadcast — completed Edit/Write/NotebookEdit too
       },
       { type: 'result', sessionId: 'sess-err' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'go' });
+    await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
 
     expect(fileChanged(events)).toEqual([]);
@@ -155,7 +156,7 @@ describe('patch.file_changed broadcast — completed Edit/Write/NotebookEdit too
       { type: 'tool_result', toolResult: { name: 'Read', callId: 'c5', result: 'contents' } },
       { type: 'result', sessionId: 'sess-read' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'go' });
+    await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
 
     expect(fileChanged(events)).toEqual([]);
@@ -177,7 +178,7 @@ describe('patch.file_changed broadcast — completed Edit/Write/NotebookEdit too
       { type: 'tool_result', toolResult: { name: 'Edit', callId: 'c6', result: 'ok' } },
       { type: 'result', sessionId: 'sess-outside' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'go' });
+    await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
 
     expect(fileChanged(events)).toEqual([]);

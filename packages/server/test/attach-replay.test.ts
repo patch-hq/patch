@@ -26,6 +26,7 @@ import { Registry } from '../src/registry.js';
 import type { HostLink } from '../src/host-link.js';
 // The REAL TUI transport — the exact code ChatView mounts behind.
 import { PatchWsClient } from '../../cli/src/transport/ws.js';
+import { fakeAccountService } from '../../host/src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -54,7 +55,7 @@ class WiredHostLink implements HostLink {
   private async handle(event: WireEvent): Promise<void> {
     switch (event.type) {
       case 'chat.spawn_request':
-        await this.daemon.spawnChat({
+        await this.daemon.spawner.spawn({
           folder: event.folder,
           ...(event.prompt !== undefined ? { prompt: event.prompt } : {}),
           ...(event.chatId !== undefined ? { chatId: event.chatId } : {}),
@@ -62,7 +63,7 @@ class WiredHostLink implements HostLink {
         });
         return;
       case 'chat.input':
-        await this.daemon.sendInput({
+        await this.daemon.pump.sendInput({
           chatId: event.chatId,
           message: event.message,
           localId: event.localId,
@@ -169,7 +170,7 @@ describe('G1-15: attach path renders the existing wire stream (real PatchWsClien
       hostId: 'd1',
       metaStore: createMetaStore(patchHome),
       sdkBackend: sdk,
-      oauthAccessToken: 'fake',
+      accountService: fakeAccountService(),
       emit: (e) => link.emit(e),
       logger: silent,
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: claudeRoot }),
@@ -273,7 +274,7 @@ describe('G1-15: attach path renders the existing wire stream (real PatchWsClien
         hostId: 'd1',
         metaStore: createMetaStore(patchHome),
         sdkBackend: createMockSdkBackend({ claudeProjectsRoot: claudeRoot }),
-        oauthAccessToken: 'fake',
+        accountService: fakeAccountService(),
         emit: (e) => link.emit(e),
         logger: silent,
         sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: claudeRoot }),
@@ -356,7 +357,7 @@ describe('G1-15: attach path renders the existing wire stream (real PatchWsClien
     // Restart the host under the same server.
     daemon.shutdown();
     daemon = startHost();
-    daemon.hydrate();
+    daemon.startup.hydrate();
     // A surface redelivering the first turn's input is recognised across the restart.
     client.sendInput({ chatId, message: '[[tool]] first turn', localId: 'H1' });
     client.sendInput({ chatId, message: 'second turn', localId: 'H2' });

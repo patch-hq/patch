@@ -18,6 +18,7 @@ import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const LOCAL_KEY = 'test-local-key';
 const silent = pino({ level: 'silent' });
@@ -36,7 +37,7 @@ describe('patch_spawn as the agent sees it', () => {
     hostId: 'host-a',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: () => undefined,
     logger: silent,
   });

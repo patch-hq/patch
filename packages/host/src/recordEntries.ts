@@ -151,3 +151,43 @@ function withRef(event: WireEvent, ref: NativeRef | undefined, branchId: string)
     branchId,
   } as WireEvent;
 }
+
+/**
+ * The inline line a restart-interrupted turn leaves in the history, before the
+ * host's automated re-send. Hosts before 2026-11-05 wrote the legacy text on
+ * the same re-send, which the record import recognises so those chats show the same way.
+ */
+export const RESTART_INTERRUPTION_MARKER = 'Turn interrupted by restart';
+const LEGACY_RESTART_INTERRUPTION_MARKER =
+  'Host restarted — the running turn was cut off and has been re-sent';
+
+/**
+ * A chat written before restarts stopped folding: the host's re-send
+ * after a restart carried `retryOfSeq`, which surfaces fold into the original
+ * bubble behind a pager. A re-send that follows the restart marker is drawn as
+ * its own message instead, and the marker's legacy text is rewritten, so an
+ * old chat shows the same history a new one does.
+ */
+export function restartResendAsOwnMessage<E extends { type: string }>(
+  ev: E,
+  state: { afterMarker: boolean },
+): E {
+  if (ev.type !== 'chat.message') return ev;
+  const msg = ev as unknown as { role: string; content: string; retryOfSeq?: number };
+  if (msg.role === 'system') {
+    if (msg.content === LEGACY_RESTART_INTERRUPTION_MARKER) {
+      state.afterMarker = true;
+      return { ...ev, content: RESTART_INTERRUPTION_MARKER } as E;
+    }
+    // Any other message between the marker and a user message means the
+    // automated re-send never landed, so a later retry is a genuine one.
+    state.afterMarker = msg.content === RESTART_INTERRUPTION_MARKER;
+    return ev;
+  }
+  const directlyAfterMarker = state.afterMarker;
+  state.afterMarker = false;
+  if (msg.role !== 'user' || !directlyAfterMarker) return ev;
+  if (msg.retryOfSeq === undefined) return ev;
+  const { retryOfSeq: _folded, ...own } = msg;
+  return own as unknown as E;
+}

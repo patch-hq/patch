@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { OUT_OF_BAND_SEQ, type ChatErrorCode, type HarnessId } from '@patch/wire';
-import type { ChatLog } from '../chatLog.js';
-import type { ChatHostCore } from './hostCore.js';
+import {
+  modelHasCapability,
+  OUT_OF_BAND_SEQ,
+  type ChatErrorCode,
+  type ProviderCapability,
+} from '@patch/wire';
+import { CapabilityUnsupportedError } from './errors.js';
+import type { ChatPart } from './context.js';
 
 export type Refusal = { code: ChatErrorCode; message: string };
 
-export interface RefusalHost extends ChatHostCore {
-  readonly chatLog: ChatLog;
-  harnessOf(chatId: string): HarnessId;
-}
+export type RefusalHost = ChatPart<'chatLog' | 'chatEvents'>;
 
 /**
  * A turn refused before it could start (signed out, folder gone, session gone) is still an
@@ -85,7 +87,7 @@ export class TurnRefusals {
       host.chatLog.beginTurn(chatId, randomUUID());
       host.events.record(chatId, {
         k: 'turn.start',
-        harness: host.harnessOf(chatId),
+        harness: host.chatState.harnessOf(chatId),
         model: state.model ?? null,
         origin: state.turnOrigin ?? 'user',
       });
@@ -98,5 +100,25 @@ export class TurnRefusals {
     } finally {
       host.chatLog.endTurn(chatId);
     }
+  }
+
+  /**
+   * Features follow declared capability (spec/02 § Provider adapters). True when
+   * the chat's provider does not declare `capability`: the refusal has been said
+   * to every surface as `capability_unsupported` and logged, and the caller does
+   * nothing more. False when the provider declares it.
+   */
+  refuseUnlessCapable(chatId: string, capability: ProviderCapability): boolean {
+    const model = this.host.chatState.get(chatId)?.model ?? this.host.metaStore.read(chatId)?.model;
+    if (modelHasCapability(model, capability)) return false;
+    const refused = new CapabilityUnsupportedError(chatId, capability);
+    this.host.chatEvents.emit({
+      type: 'chat.error',
+      chatId,
+      error: { code: refused.code, message: refused.message },
+      seq: OUT_OF_BAND_SEQ,
+    });
+    this.host.logger.warn({ chatId, capability }, `refused: provider lacks ${capability}`);
+    return true;
   }
 }

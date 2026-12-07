@@ -6,7 +6,8 @@
 // attachment and a second ⏎ sent the same message again, queued behind the first.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
+import { screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
+import { render } from './renderWithRouter.js';
 import { Composer } from '../components/Composer.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportAccount } from './presenceHelpers.js';
@@ -47,7 +48,7 @@ describe('Composer — ⏎ pressed twice quickly', () => {
   });
 
   async function setup(onSend: (m: string) => Promise<boolean>) {
-    render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} />);
+    render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
     const fileInput = screen.getByTestId('composer-file-input') as HTMLInputElement;
     fireEvent.change(fileInput, {
       target: { files: [new File(['b'], 'shot.png', { type: 'image/png' })] },

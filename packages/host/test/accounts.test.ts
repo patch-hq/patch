@@ -19,6 +19,7 @@ import {
   resolveAccountRef,
   type AccountsRequest,
 } from '../src/accountsClient.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const KEY = 'local-secret';
 const AUTH = { authorization: `Bearer ${KEY}` };
@@ -35,16 +36,16 @@ function setup() {
     hostId: 'host-a',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'x',
+    accountService: fakeAccountService(),
     emit: () => undefined,
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,
   });
-  const realSpawn = daemon.spawnChat.bind(daemon);
-  daemon.spawnChat = ((req) => {
+  const realSpawn = daemon.spawner.spawn.bind(daemon.spawner);
+  daemon.spawner.spawn = ((req) => {
     spawned.push(req);
     return realSpawn(req);
-  }) as typeof daemon.spawnChat;
+  }) as typeof daemon.spawner.spawn;
   return { daemon, jobs: new MemoryJobsStore({ now: () => 1_700_000_000_000 }), folder, spawned };
 }
 
@@ -85,7 +86,9 @@ describe('/internal/spawn account', () => {
       expect(res.statusCode).toBe(200);
       expect(spawned[0]?.preferredAccountId).toBe('acc-2');
       const chatId = res.json().chatId as string;
-      expect(daemon.list().find((c) => c.chatId === chatId)?.preferredAccountId).toBe('acc-2');
+      expect(daemon.chatState.list().find((c) => c.chatId === chatId)?.preferredAccountId).toBe(
+        'acc-2',
+      );
     } finally {
       await app.close();
     }

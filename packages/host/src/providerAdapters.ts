@@ -51,10 +51,10 @@ export interface ProviderAdapter {
   accountSpent(fromAccountId: string): { spent: boolean; until?: number };
   /** Record an exhausted account and name the one to retry on, if any. */
   nextAccountAfterExhausted(
-    chatId: string,
+    chat: { chatId: string; preferredAccountId?: string },
     spentAccountId: string | undefined,
     message: string,
-    limit?: { resetsAt?: number },
+    limit?: { resetsAt?: number; kind?: string },
   ): string | undefined;
   /** How far through its accounts exhaustion has got; undefined when the provider has nothing to say. */
   accountRouting(): AccountRouting | undefined;
@@ -64,6 +64,20 @@ export interface ProviderAdapter {
    * descriptor declares. Empty for a provider with none here.
    */
   ownConfigs(): OwnConfigFile[];
+}
+
+/** What the host knows of one account's limits right now. */
+export interface AccountLimitInfo {
+  label?: string;
+  /** The pool that RAN OUT, never the overflow pool that covers for these two. */
+  scope?: 'session' | 'week';
+  /** `scope` is a forecast (a pool at 98%+), not a refusal. */
+  estimated?: boolean;
+  utilization?: number;
+  resetsAt?: number;
+  /** Extra usage could not cover it: why this is a stop, not a spill. */
+  overageBlocked?: boolean;
+  overageReason?: string;
 }
 
 export interface AccountRouting {
@@ -81,4 +95,30 @@ export function adapterForModel(
   model: string | null | undefined,
 ): ProviderAdapter {
   return adapters[providerForModel(model)];
+}
+
+/**
+ * What the chat engine asks about accounts, across providers. The model picks
+ * the provider; a question about one account or chat without a model is
+ * Claude's or Codex's by the account's own record.
+ */
+export interface AccountService {
+  /** The accounts a chat on `model` can run on, or be locked to. */
+  heldAccounts(model: string | undefined): Array<{ id: string; label: string }>;
+  label(model: string | undefined, accountId: string): string | undefined;
+  spent(model: string | undefined, accountId: string): { spent: boolean; until?: number };
+  /** Record an exhausted account and name the one to retry on, if any. */
+  nextAfterExhausted(
+    chat: { chatId: string; model: string | undefined; preferredAccountId?: string },
+    spentAccountId: string | undefined,
+    message: string,
+    limit?: { resetsAt?: number; kind?: string },
+  ): string | undefined;
+  routing(model: string | undefined): AccountRouting | undefined;
+  /** The credential a turn on `model` runs under, or why there is none. */
+  resolveCredential(model: string | undefined, turn?: TurnAccountHint): Promise<CredentialResult>;
+  /** Has this host nowhere to run a turn (for `chatId`, nowhere its lock allows)? */
+  hostOutOfCredit(chatId?: string): boolean;
+  /** What is true of the account a blocked turn ran on; undefined for no account. */
+  limitInfo(accountId: string | undefined): AccountLimitInfo | undefined;
 }

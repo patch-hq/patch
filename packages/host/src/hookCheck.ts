@@ -13,7 +13,8 @@ import type { Logger } from 'pino';
 import type { HookCheckRequestEvent, WireEvent } from '@patch/wire';
 import { HookCheckOutcome } from '@patch/wire/hooks';
 import { expandHome } from './expandHome.js';
-import { sdkCredential, type SdkBackend } from './sdkBackend.js';
+import type { SdkBackend } from './sdkBackend.js';
+import { oneShotText } from './oneShotText.js';
 import type { OAuthCheckResult } from './hostOptions.js';
 
 /** Keep stdout/stderr from growing unbounded in the reply. */
@@ -200,28 +201,19 @@ async function runPromptHook(
     return;
   }
   const abortController = new AbortController();
-  const timer = setTimeout(() => abortController.abort(), event.timeoutMs);
   try {
-    let finalText = '';
-    let deltaText = '';
-    for await (const env of deps.sdkBackend.run({
+    const raw = await oneShotText({
+      sdkBackend: deps.sdkBackend,
       prompt: buildPromptHookQuery(event),
-      inferenceProfile: 'classifier',
       images: event.context.images,
       cwd: expandHome(event.context.folder),
-      resumeSessionId: undefined,
-      abortController,
-      ...sdkCredential(auth),
       model: prompt.model,
-      permissionMode: 'bypassPermissions',
-    })) {
-      if (env.type === 'assistant' && env.content) finalText += env.content;
-      else if (env.type === 'assistant_delta' && env.content) deltaText += env.content;
-      else if (env.type === 'error') {
-        throw new Error(env.errorMessage ?? 'hook prompt check: SDK error envelope');
-      }
-    }
-    const raw = finalText !== '' ? finalText : deltaText;
+      accessToken: auth.accessToken,
+      bedrock: auth.bedrock,
+      timeoutMs: event.timeoutMs,
+      errorFallback: 'hook prompt check: SDK error envelope',
+      abortController,
+    });
     const outcome = parseHookOutcome(raw);
     if (outcome === null) {
       reply({
@@ -241,7 +233,5 @@ async function runPromptHook(
       'hook prompt check failed',
     );
     reply({ status: 'failed', error: (err as Error).message });
-  } finally {
-    clearTimeout(timer);
   }
 }

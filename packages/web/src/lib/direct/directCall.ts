@@ -13,6 +13,7 @@ import {
 } from '@patch/wire/direct-call';
 import {
   feedAgentReply,
+  replyStartSeq,
   newDirectCallMeter,
   reportDirectCallEnd,
   reportDirectCallStart,
@@ -35,6 +36,7 @@ import { buildSpeechToText, buildTextToSpeech, currentSpeechEngines } from './en
 import { createPcmPlayer, type PcmPlayer } from './pcmPlayer.js';
 import { loadSmartTurn, SMART_TURN_LABEL } from './smartTurn.js';
 import { playCallSound } from '../callSound.js';
+import { useReadAloud } from '../readAloud.js';
 import { errorCopy } from '@patch/wire';
 
 export interface DirectCallDeps {
@@ -54,17 +56,14 @@ interface Active {
 
 let active: Active | null = null;
 
-function lastSeq(list: readonly { seq: number }[] | undefined): number {
-  return list && list.length > 0 ? list[list.length - 1]!.seq : 0;
-}
-
 /**
  * The agent's state and reply, from this surface's own view of the chat. The
  * reply is read as it streams in: every assistant message after the call began,
  * a sentence at a time; tool calls are other entries and are never read.
  */
 function followChat(chatId: string, runtime: DirectCall): () => void {
-  const baseline = lastSeq(useChatStore.getState().timelines[chatId]);
+  const start = useChatStore.getState();
+  const baseline = replyStartSeq(start.timelines[chatId], isRunning(start.chats[chatId]));
   const check = (): void => {
     const s = useChatStore.getState();
     const row = s.chats[chatId];
@@ -99,24 +98,27 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
     // Nothing starts, and the reason is said where the user is. Navigating
     // away would clear the toast with the route change, leaving a Settings page
     // and no explanation, so a choice to make in Settings is an action on it.
-    if (resolved.settings) {
-      useUiStore.getState().pushNotice(
-        'Can’t call direct',
-        {
-          label: 'Voice settings',
-          run: () => {
-            useUiStore.getState().requestSettingsPage('voice');
-            useLayoutStore.getState().openTab({ kind: 'page', page: 'settings' });
-          },
-        },
-        resolved.reason,
-      );
-      return;
-    }
-    useUiStore.getState().pushError(errorCopy.title('cantCallDirect'), { detail: resolved.reason });
+    // It is an error, not a notice: it stays until dismissed, so the reason is
+    // there to be read.
+    useUiStore.getState().pushError(errorCopy.title('cantCallDirect'), {
+      detail: resolved.reason,
+      ...(resolved.settings
+        ? {
+            action: {
+              label: 'Voice settings',
+              run: () => {
+                useUiStore.getState().requestSettingsPage('voice');
+                useLayoutStore.getState().openTab({ kind: 'page', page: 'settings' });
+              },
+            },
+          }
+        : {}),
+    });
     return;
   }
   voice.endNote();
+  // A reply already being read aloud is cut: the call reads from here on.
+  if (useReadAloud.getState().speaking !== null) useReadAloud.getState().stop();
   voice.startCall(chatId, 'call', { setup: directCallSummary(resolved.call) });
   call = {
     chatId,

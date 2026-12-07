@@ -23,6 +23,7 @@ import { TurnFailedError, type SdkEnvelope, type SdkRunOptions } from '../src/sd
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { fakeAgent } from './fixtures/acpFake.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
@@ -315,18 +316,18 @@ describe('a chat on an ACP model', () => {
         hasSession: (o: { sessionId: string }) => known.has(o.sessionId),
       },
       sessionStoreRoot: join(root, 'projects'),
-      oauthAccessToken: 'tok',
+      accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: pino({ level: 'silent' }),
       now: () => 1_700_000_000_000,
       generateChatId: () => 'chat-1',
     });
-    const chatId = await daemon.spawnChat({
+    const chatId = await daemon.spawner.spawn({
       folder: cwd,
       model: 'acp/fake/fake-pro',
       permissionMode: 'bypassPermissions',
     } as any);
-    await daemon.sendInput({ chatId, message: 'hello', localId: 'l1' });
+    await daemon.pump.sendInput({ chatId, message: 'hello', localId: 'l1' });
     const messages = () =>
       events.flatMap((e) =>
         e.type === 'chat.message' && e.chatId === chatId && e.role === 'assistant'
@@ -340,7 +341,7 @@ describe('a chat on an ACP model', () => {
       true,
     );
 
-    await daemon.sendInput({ chatId, message: 'echo', localId: 'l2' });
+    await daemon.pump.sendInput({ chatId, message: 'echo', localId: 'l2' });
     expect(messages().at(-1)).toBe('heard:hello');
     expect(metaStore.read(chatId)!.sessionId).toBe(session);
   }, 60_000);

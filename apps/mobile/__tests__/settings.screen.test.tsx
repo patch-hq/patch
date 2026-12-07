@@ -11,6 +11,7 @@ import type { ReactTestRenderer } from 'react-test-renderer';
 import SettingsScreen from '../app/(tabs)/settings';
 import SettingsPageScreen from '../app/settings/[page]';
 import LayerEditorScreen from '../app/settings/layer';
+import { TEXT_PROMPTS } from '../src/components/settings/AgentBehaviorSection';
 import MemoryScreen from '../app/settings/memory';
 import McpServerScreen from '../app/settings/mcp-server';
 import HostScreen from '../app/hosts/[hostId]/index';
@@ -440,6 +441,14 @@ describe('the pages’ own routes', () => {
     __setLocalSearchParams({ hostId: 'd1' });
     r = render(<HostScreen />);
     expect(findHost(r.root, byTestId('settings-host-detail'))).toBeTruthy();
+  });
+
+  it('the layer editor opens for every text prompt', () => {
+    for (const layer of Object.keys(TEXT_PROMPTS)) {
+      __setLocalSearchParams({ layer });
+      const r = render(<LayerEditorScreen />);
+      expect(findHost(r.root, byTestId('settings-layer-editor'))).toBeTruthy();
+    }
   });
 
   it('each refuses to open without the params it needs', () => {

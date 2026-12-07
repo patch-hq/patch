@@ -5,7 +5,20 @@
 
 import { z } from 'zod';
 
-export const TtsBackendId = z.enum(['kokoro', 'elevenlabs', 'openai', 'gemini', 'deepgram']);
+export const TtsBackendId = z.enum([
+  'kokoro',
+  'elevenlabs',
+  'openai',
+  'gemini',
+  'deepgram',
+  'deepinfra-kokoro',
+  'deepinfra-chatterbox',
+  'deepinfra-orpheus',
+  'deepinfra-inworld',
+  'cartesia',
+  'google-neural2',
+  'google-chirp3',
+]);
 export type TtsBackendId = z.infer<typeof TtsBackendId>;
 
 /** How each engine is named on every screen. */
@@ -15,6 +28,13 @@ export const TTS_BACKEND_LABEL: Record<TtsBackendId, string> = {
   openai: 'OpenAI',
   gemini: 'Gemini',
   deepgram: 'Deepgram Aura-2',
+  'deepinfra-kokoro': 'Kokoro (DeepInfra)',
+  'deepinfra-chatterbox': 'Chatterbox Turbo (DeepInfra)',
+  'deepinfra-orpheus': 'Orpheus (DeepInfra)',
+  'deepinfra-inworld': 'Inworld TTS 1.5 Mini (DeepInfra)',
+  cartesia: 'Cartesia Sonic',
+  'google-neural2': 'Google Neural2',
+  'google-chirp3': 'Google Chirp 3 HD',
 };
 
 /** The provider whose key an engine speaks with; Kokoro runs on the host and needs none. */
@@ -23,6 +43,13 @@ export const TTS_BACKEND_PROVIDER = {
   openai: 'openai',
   gemini: 'gemini',
   deepgram: 'deepgram',
+  'deepinfra-kokoro': 'deepinfra',
+  'deepinfra-chatterbox': 'deepinfra',
+  'deepinfra-orpheus': 'deepinfra',
+  'deepinfra-inworld': 'deepinfra',
+  cartesia: 'cartesia',
+  'google-neural2': 'googlecloud',
+  'google-chirp3': 'googlecloud',
 } as const satisfies Partial<Record<TtsBackendId, string>>;
 
 /** The account setting that holds the voice chosen for each engine. */
@@ -32,6 +59,13 @@ export const TTS_VOICE_SETTING = {
   openai: 'openaiVoice',
   gemini: 'geminiVoice',
   deepgram: 'deepgramVoice',
+  'deepinfra-kokoro': 'deepinfraKokoroVoice',
+  'deepinfra-chatterbox': 'deepinfraChatterboxVoice',
+  'deepinfra-orpheus': 'deepinfraOrpheusVoice',
+  'deepinfra-inworld': 'deepinfraInworldVoice',
+  cartesia: 'cartesiaVoice',
+  'google-neural2': 'googleNeural2Voice',
+  'google-chirp3': 'googleChirp3Voice',
 } as const satisfies Record<TtsBackendId, string>;
 
 /** One voice an engine can speak in. */

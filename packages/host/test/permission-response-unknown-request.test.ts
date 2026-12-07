@@ -14,6 +14,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 function setup(lines: Array<Record<string, unknown>> = []) {
   const home = mkdtempSync(join(tmpdir(), 'patch-unknown-resp-'));
@@ -24,7 +25,7 @@ function setup(lines: Array<Record<string, unknown>> = []) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: pino(
       { level: 'info' },
@@ -71,7 +72,7 @@ describe('a permission response for a request the host no longer holds', () => {
 
   it('re-sends the ORIGINAL outcome for a redelivered answer, never flipping it to deny', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
     const req = events.find((e) => e.type === 'chat.permission_request') as unknown as {
       requestId: string;
@@ -95,7 +96,7 @@ describe('a permission response for a request the host no longer holds', () => {
   it('logs each answer in arrival order, so an approve landing after a sweep is traceable', async () => {
     const lines: Array<Record<string, unknown>> = [];
     const { daemon, events, folder } = setup(lines);
-    const chatId = await daemon.spawnChat({ folder, prompt: '[[ask-user-question]]' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
     const req = events.find((e) => e.type === 'chat.permission_request') as unknown as {
       requestId: string;

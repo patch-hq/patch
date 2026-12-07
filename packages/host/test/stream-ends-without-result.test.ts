@@ -12,6 +12,7 @@ import type { ChatErrorEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -23,7 +24,7 @@ function makeHost(backend: SdkBackend) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: backend,
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => Date.now(),
@@ -47,7 +48,7 @@ describe('a stream that ends without a result', () => {
       },
     };
     const { daemon, folder, events } = makeHost(backend);
-    await daemon.spawnChat({ folder, prompt: 'x' });
+    await daemon.spawner.spawn({ folder, prompt: 'x' });
     await vi.advanceTimersByTimeAsync(400_000);
     expect(errors(events)[0]?.error.message).toMatch(/ended before the turn finished/);
     expect(calls).toBeGreaterThan(1);
@@ -62,7 +63,7 @@ describe('a stream that ends without a result', () => {
       },
     };
     const { daemon, folder, events } = makeHost(backend);
-    await daemon.spawnChat({ folder, prompt: 'x' });
+    await daemon.spawner.spawn({ folder, prompt: 'x' });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(errors(events)).toHaveLength(0);
     daemon.shutdown();

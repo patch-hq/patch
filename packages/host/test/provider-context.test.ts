@@ -15,6 +15,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, translateSdkMessage } from '../src/sdkBackend.js';
 import { translateAttachment } from '../src/history.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -30,7 +31,7 @@ function setup() {
     hostId: 'd1',
     metaStore,
     sdkBackend: sdk,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -104,7 +105,7 @@ describe('Host — provider-level context on the wire', () => {
       },
       { type: 'assistant', content: 'reply', sessionId: 'sess-P' },
     ]);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
 
     const providerEvents = events.filter(
@@ -131,7 +132,7 @@ describe('Host — provider-level context on the wire', () => {
   it('is a no-op when the envelope names itself provider_context but carries none', async () => {
     const { daemon, sdk, events, folder } = setup();
     sdk.enqueue([{ type: 'provider_context' }, { type: 'assistant', content: 'hi' }]);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
     const providerEvents = events.filter((e) => e.type === 'chat.provider_context');
     expect(providerEvents).toHaveLength(0);
@@ -198,7 +199,7 @@ describe('a file changed outside the agent', () => {
     const { daemon, sdk, events, folder } = setup();
     const [env] = translateSdkMessage(editedText);
     sdk.enqueue([env!, { type: 'assistant', content: 'noted', sessionId: 'sess-F' }]);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
     const got = events.filter(
       (e) => e.type === 'chat.provider_context' && (e as { chatId: string }).chatId === chatId,

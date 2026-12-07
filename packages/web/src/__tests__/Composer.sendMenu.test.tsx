@@ -1,18 +1,28 @@
 // Right-click on the send button: "Scheduled send" and
 // "Send, wait until agent finished".
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render } from './renderWithRouter.js';
 import { Composer } from '../components/Composer.js';
+import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportAccount } from './presenceHelpers.js';
 
-function open(
-  props: Partial<React.ComponentProps<typeof Composer>> = {},
-): ReturnType<typeof vi.fn> {
+function open({
+  running = false,
+  ...props
+}: Partial<React.ComponentProps<typeof Composer>> & { running?: boolean } = {}): ReturnType<
+  typeof vi.fn
+> {
   const onSend = vi.fn();
-  render(
-    <Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} {...props} />,
-  );
+  useChatStore.setState({
+    chats: running
+      ? ({
+          c1: { chatId: 'c1', hostId: 'd1', chatStatus: { state: 'running', since: 0 } },
+        } as never)
+      : {},
+  });
+  render(<Composer chatId="c1" hostId="d1" onSend={onSend} {...props} />);
   fireEvent.change(screen.getByTestId('composer-input'), { target: { value: 'ship it' } });
   fireEvent.contextMenu(screen.getByTestId('send-btn'), { clientX: 50, clientY: 50 });
   return onSend;
@@ -36,7 +46,7 @@ describe('Composer send-button context menu', () => {
     const onStop = vi.fn();
     const onSend = open({ running: true, onStop });
     fireEvent.click(screen.getByText('Send, wait until agent finished'));
-    expect(onSend).toHaveBeenCalledWith('ship it', undefined, undefined, { afterTurn: true });
+    expect(onSend).toHaveBeenCalledWith('ship it', { afterTurn: true });
     expect(onStop).not.toHaveBeenCalled();
   });
 
@@ -126,7 +136,7 @@ describe('Composer send-button menu: interrupt', () => {
   it('"Send, interrupt immediately" sends with interrupt and clears the box', () => {
     const onSend = open({ running: true, onStop: vi.fn() });
     fireEvent.click(screen.getByText('Send, interrupt immediately'));
-    expect(onSend).toHaveBeenCalledWith('ship it', undefined, undefined, { interrupt: true });
+    expect(onSend).toHaveBeenCalledWith('ship it', { interrupt: true });
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).value).toBe('');
   });
 });

@@ -36,6 +36,7 @@
     "zustand": "^5.0.1"
   },
   "devDependencies": {
+    "@patch/host": "workspace:*",
     "@monaco-editor/loader": "^1.7.0",
     "@monaco-editor/react": "^4.7.0",
     "@playwright/test": "^1.61.1",

@@ -293,7 +293,7 @@ The agent's own words come first because nothing else here was written by the th
 
 The chat's first-message preview is not in that list at any level. It says what was asked for once, not what just happened. It still resolves the name, where being a durable label for the chat is exactly the job.
 
-`turnSummary` is read off the settling frame and not off the server's stored state of the chat, for the same reason `turnOrigin` and `turnStopped` are: the stored state is the fold of every frame so far and still holds the last turn's summary until this turn's arrives, while the frame is the one thing that speaks for the turn that just ended. The host clears it as the next turn goes running (`03-wire-protocol.md`), so a settling frame never quotes the turn before it.
+`turnSummary` is read off the settling frame and not off the server's stored state of the chat, for the same reason `turnOrigin` and `stoppedBy` are: the stored state is the fold of every frame so far and still holds the last turn's summary until this turn's arrives, while the frame is the one thing that speaks for the turn that just ended. The host clears it as the next turn goes running (`03-wire-protocol.md`), so a settling frame never quotes the turn before it.
 
 It is optional on the wire, and its absence changes nothing: a host too old to send it leaves the message reading exactly as it did before the field existed. `null` is read the same way, and means the turn genuinely ended with nothing said — it finished on a tool call — in which case no line is invented to cover it.
 
@@ -323,7 +323,7 @@ The rule deliberately does not judge whether a turn's _content_ was interesting.
 
 Stopping a chat (`04-chats-and-folders.md` § Stopping) is silent. The turn did not finish, the user is the one who ended it, and they already know where it got to. Finished chats (`06-threads-manager-speakers.md` § Finished chats) leaves it out for the same reason.
 
-The fact rides on `chat.state` as `turnStopped` (`03-wire-protocol.md`), stamped when the stop aborts the turn and cleared as the next turn goes running. It cannot be inferred from `chat.stopped` instead: the two are emitted independently and their order differs by case — a bare stop settles idle before the stop is announced, while a stop with turns queued behind it announces the stop first and the next idle belongs to the promoted turn, which really did complete and must notify. Optional on the wire, and absent reads as not stopped — the value that preserves the behaviour a host too old to send it already had.
+The fact rides on `chat.state` as `stoppedBy` (`03-wire-protocol.md`), stamped when the stop aborts the turn and cleared as the next turn goes running. It cannot be inferred from `chat.stopped` instead: the two are emitted independently and their order differs by case — a bare stop settles idle before the stop is announced, while a stop with turns queued behind it announces the stop first and the next idle belongs to the promoted turn, which really did complete and must notify. Optional on the wire, and absent reads as not stopped — the value that preserves the behaviour a host too old to send it already had.
 
 Only the stopped turn is silenced. A chat that is stopped and then given a fresh turn notifies when that turn settles, as does the promoted turn a stop exists to start.
 

@@ -17,6 +17,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError, type SdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
 import { asServerSees, lastFacts, lastOwed } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = 1_700_000_000_000;
@@ -62,7 +63,7 @@ function makeHost(backend: SdkBackend, tag: string) {
     hostId: `d-${tag}`,
     metaStore,
     sdkBackend: backend,
-    oauthAccessToken: 'fake',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => NOW,
@@ -92,7 +93,7 @@ describe('a usage limit is recognised from its structured fields', () => {
       'structured',
     );
     daemon.parks.setLimitBehaviour('other_account');
-    const chatId = await daemon.spawnChat({ folder, prompt: 'do the task' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'do the task' });
     await new Promise((r) => setTimeout(r, 40));
 
     expect(resumingAt(events, chatId)).toBeGreaterThan(NOW);
@@ -104,7 +105,7 @@ describe('a usage limit is recognised from its structured fields', () => {
   it('is not recognised from wording alone: the same sentence with no fields is a plain failure', async () => {
     const { daemon, folder, events } = makeHost(throwingOnce(REAL_LIMIT), 'prose');
     daemon.parks.setLimitBehaviour('other_account');
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 40));
     expect(resumingAt(events, chatId) ?? null).toBeNull();
     daemon.shutdown();
@@ -127,7 +128,7 @@ describe('a transient SDK error is retried, not dropped', () => {
       ] as SdkEnvelope[]),
       'retry',
     );
-    const chatId = await daemon.spawnChat({ folder, prompt: 'flaky' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'flaky' });
     await vi.advanceTimersByTimeAsync(100);
     // The failure is still reported — surfaces must see it.
     expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
@@ -146,7 +147,7 @@ describe('a transient SDK error is retried, not dropped', () => {
   it('gives up after the ladder rather than retrying forever', async () => {
     const { backend, calls } = alwaysThrows('ECONNRESET');
     const { daemon, folder } = makeHost(backend, 'giveup');
-    const chatId = await daemon.spawnChat({ folder, prompt: 'never works' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'never works' });
     await vi.advanceTimersByTimeAsync(100);
     // Walk the whole ladder (10s + 30s + 90s) and well past the end of it.
     await vi.advanceTimersByTimeAsync(400_000);
@@ -161,7 +162,7 @@ describe('a transient SDK error is retried, not dropped', () => {
   it('marks every rung but the last as retrying on the frame that errors', async () => {
     const { backend } = alwaysThrows('ECONNRESET');
     const { daemon, folder, events } = makeHost(backend, 'retrying');
-    const chatId = await daemon.spawnChat({ folder, prompt: 'never works' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'never works' });
     await vi.advanceTimersByTimeAsync(100);
     await vi.advanceTimersByTimeAsync(400_000);
     const edges: (boolean | undefined)[] = [];
@@ -193,7 +194,7 @@ describe('an "until complete" snooze waits out the retry ladder', () => {
       ] as SdkEnvelope[]),
       'snz-recover',
     );
-    const chatId = await daemon.spawnChat({ folder, prompt: 'flaky' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'flaky' });
     await daemon.snooze.set(chatId, SNOOZE_UNTIL_COMPLETE);
     await vi.advanceTimersByTimeAsync(100);
     expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
@@ -210,7 +211,7 @@ describe('an "until complete" snooze waits out the retry ladder', () => {
   it('ends with the error once the ladder is exhausted', async () => {
     const { backend } = alwaysThrows('ECONNRESET');
     const { daemon, folder } = makeHost(backend, 'snz-exhaust');
-    const chatId = await daemon.spawnChat({ folder, prompt: 'never works' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'never works' });
     await daemon.snooze.set(chatId, SNOOZE_UNTIL_COMPLETE);
     await vi.advanceTimersByTimeAsync(100);
     expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
@@ -224,7 +225,7 @@ describe('an "until complete" snooze waits out the retry ladder', () => {
 describe('why a chat died survives the host that killed it', () => {
   it('persists lastError for a generic sdk_error, not just an invalid session', async () => {
     const { daemon, folder, metaStore } = makeHost(throwingOnce('kaboom'), 'persist');
-    const chatId = await daemon.spawnChat({ folder, prompt: 'boom' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'boom' });
     await new Promise((r) => setTimeout(r, 40));
     daemon.shutdown();
 
@@ -242,7 +243,7 @@ describe('a restart mid-wait does not lose the turn', () => {
     // the next host reads, so the park has to be written there too.
     const { daemon, folder, metaStore } = makeHost(throwingOnce(REAL_LIMIT), 'park');
     daemon.parks.setLimitBehaviour('other_account');
-    const chatId = await daemon.spawnChat({ folder, prompt: 'owed work' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'owed work' });
     await new Promise((r) => setTimeout(r, 40));
 
     const meta = metaStore.read(chatId);
@@ -252,7 +253,7 @@ describe('a restart mid-wait does not lose the turn', () => {
 
   it('persists a turn parked between backoff steps too', async () => {
     const { daemon, folder, metaStore } = makeHost(throwingOnce('socket hang up'), 'parkb');
-    const chatId = await daemon.spawnChat({ folder, prompt: 'retry me' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'retry me' });
     await new Promise((r) => setTimeout(r, 40));
 
     const meta = metaStore.read(chatId);
@@ -268,7 +269,7 @@ describe('a restart mid-wait does not lose the turn', () => {
       ] as SdkEnvelope[]),
       'unpark',
     );
-    const chatId = await daemon.spawnChat({ folder, prompt: 'transient' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'transient' });
     await new Promise((r) => setTimeout(r, 40));
     expect(metaStore.read(chatId)?.pendingTurn).toBeDefined();
 
@@ -296,7 +297,7 @@ describe('a session the SDK aborted unasked is never re-sent', () => {
       },
     };
     const { daemon, folder, events } = makeHost(backend, 'abort1');
-    const chatId = await daemon.spawnChat({ folder, prompt: 'hung scan' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'hung scan' });
     await new Promise((r) => setTimeout(r, 150));
     expect(prompts.filter((p) => p === 'hung scan')).toHaveLength(1);
     expect(lastFacts(events, chatId)?.retrying).toBeNull();

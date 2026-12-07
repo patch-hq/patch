@@ -27,7 +27,7 @@ import {
   resetSettingsState,
 } from './settingsHarness.js';
 import { loadShared } from './sharedHelpers.js';
-import { PERMISSION_MODES } from '../components/Composer.js';
+import { PERMISSION_MODES } from '../lib/approvalModes.js';
 import { toastText } from './helpers/errorTitle.js';
 
 /** Each page's own testid, so a test can say which page is showing. */
@@ -831,7 +831,8 @@ describe('Settings → Dictation and Voice', () => {
       // The phone is in the other devices, folded until they are opened.
       expect(screen.getByTestId('dictation-others-summary')).toHaveTextContent('1 active');
       expect(screen.queryByTestId('dictation-device-mob-7')).toBeNull();
-      fireEvent.click(screen.getByTestId('dictation-others-toggle'));
+      // The count and chevron on the right open it too, not only the title.
+      fireEvent.click(screen.getByTestId('dictation-others-summary'));
       expect(await screen.findByTestId('dictation-device-mob-7-engine-device')).toHaveTextContent(
         'Built-in speech',
       );

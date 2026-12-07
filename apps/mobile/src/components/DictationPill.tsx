@@ -2,14 +2,15 @@
 // on screen (spec/07 § Dictation into the composer — When the input is off
 // screen; spec/15 § Dictation pill). Modelled on web's dictation pop-up: a dark
 // pill with the live words — settled ones bright, the newest three dimmer —
-// Keep and Discard, and Try again after a failed read. Tapping it goes back to
-// the chat or draft the dictation started in. It appears only while that input
+// scrolled so the newest are always in sight. It has no buttons: tapping it
+// goes back to the chat or draft the dictation started in, where it is kept or
+// discarded, and it can be dragged anywhere out of the way. It appears only while that input
 // is not showing, and goes the moment it is back.
 
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Check, Mic, RotateCcw, X } from 'lucide-react-native';
+import { Mic } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDictationSessionStore } from '../stores/dictationSessionStore';
 import { openDictationTarget } from '../lib/dictationTarget';
@@ -29,44 +30,51 @@ export function DictationPill(): React.ReactElement | null {
   const session = useDictationSessionStore((s) => s.session);
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // Dragged anywhere on screen; it stays where it was put for the app's life.
+  const [offset, setOffset] = React.useState({ x: 0, y: 0 });
+  const drag = React.useRef({ startX: 0, startY: 0, baseX: 0, baseY: 0 });
+  const scroll = React.useRef<ScrollView>(null);
   if (!session || session.targetVisible) return null;
 
   const listening = session.phase === 'listening';
   const { settled, fresh } = splitLiveWords(session.partial);
-  const { controls } = session;
-  const button = (
-    testID: string,
-    label: string,
-    onPress: () => void,
-    icon: React.ReactElement,
-  ): React.ReactElement => (
-    <Pressable
-      key={testID}
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      hitSlop={6}
-      style={{
-        width: 40,
-        height: 40,
-        borderRadius: radii.pill,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: fixed.stripButton,
-      }}
-    >
-      {icon}
-    </Pressable>
-  );
   return (
     <View
+      testID="dictation-pill-drag"
       pointerEvents="box-none"
+      // A tap still opens the target; only a real drag moves the pill.
+      onMoveShouldSetResponderCapture={(e) => {
+        const d = drag.current;
+        if (d.startX === 0 && d.startY === 0) return false;
+        return (
+          Math.abs(e.nativeEvent.pageX - d.startX) + Math.abs(e.nativeEvent.pageY - d.startY) > 6
+        );
+      }}
+      onStartShouldSetResponderCapture={(e) => {
+        drag.current = {
+          startX: e.nativeEvent.pageX,
+          startY: e.nativeEvent.pageY,
+          baseX: offset.x,
+          baseY: offset.y,
+        };
+        return false;
+      }}
+      onResponderMove={(e) => {
+        const d = drag.current;
+        setOffset({
+          x: d.baseX + e.nativeEvent.pageX - d.startX,
+          y: d.baseY + e.nativeEvent.pageY - d.startY,
+        });
+      }}
+      onResponderRelease={() => {
+        drag.current = { startX: 0, startY: 0, baseX: 0, baseY: 0 };
+      }}
       style={{
         position: 'absolute',
         left: space.md,
         right: space.md,
         bottom: insets.bottom + 96,
+        transform: [{ translateX: offset.x }, { translateY: offset.y }],
       }}
     >
       <Pressable
@@ -76,37 +84,44 @@ export function DictationPill(): React.ReactElement | null {
         onPress={() => openDictationTarget(session.target, router)}
         style={{
           flexDirection: 'row',
-          alignItems: 'center',
+          alignItems: 'flex-start',
           gap: space.sm,
-          borderRadius: radii.pill,
+          borderRadius: radii.lg,
           backgroundColor: fixed.stripGround,
           paddingVertical: space.sm,
-          paddingLeft: space.md,
-          paddingRight: space.sm,
-          maxHeight: 220,
+          paddingHorizontal: space.md,
         }}
       >
-        <Mic size={20} color={listening ? fixed.stripAccent : fixed.stripText} />
+        <View style={{ paddingTop: 2 }}>
+          <Mic size={20} color={listening ? fixed.stripAccent : fixed.stripText} />
+        </View>
         <View style={{ flex: 1 }}>
-          <Text
-            testID="dictation-pill-text"
-            numberOfLines={4}
-            style={{ color: fixed.onShade, fontFamily: fonts.body, fontSize: 16 }}
+          {/* The newest words are what matter: it scrolls to the end as they come. */}
+          <ScrollView
+            ref={scroll}
+            style={{ maxHeight: PILL_TEXT_MAX_HEIGHT }}
+            onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
+            showsVerticalScrollIndicator={false}
           >
-            {session.phase === 'error' ? (
-              (session.error ?? '')
-            ) : session.partial === '' ? (
-              <Text style={{ color: fixed.onShade2 }}>
-                {session.phase === 'transcribing' ? 'Transcribing…' : 'Listening…'}
-              </Text>
-            ) : (
-              <>
-                {settled}
-                {settled && fresh ? ' ' : ''}
-                <Text style={{ color: fixed.onShade2 }}>{fresh}</Text>
-              </>
-            )}
-          </Text>
+            <Text
+              testID="dictation-pill-text"
+              style={{ color: fixed.onShade, fontFamily: fonts.body, fontSize: 16 }}
+            >
+              {session.phase === 'error' ? (
+                (session.error ?? '')
+              ) : session.partial === '' ? (
+                <Text style={{ color: fixed.onShade2 }}>
+                  {session.phase === 'transcribing' ? 'Transcribing…' : 'Listening…'}
+                </Text>
+              ) : (
+                <>
+                  {settled}
+                  {settled && fresh ? ' ' : ''}
+                  <Text style={{ color: fixed.onShade2 }}>{fresh}</Text>
+                </>
+              )}
+            </Text>
+          </ScrollView>
           <Text
             numberOfLines={1}
             style={{ color: fixed.stripText, fontFamily: fonts.body, fontSize: textMin }}
@@ -114,31 +129,10 @@ export function DictationPill(): React.ReactElement | null {
             Into {session.target.label}
           </Text>
         </View>
-        {session.phase === 'error' && controls.retry
-          ? button(
-              'dictation-pill-retry',
-              'Try reading it again',
-              () => controls.retry?.(),
-              <RotateCcw size={18} color={fixed.onShade} />,
-            )
-          : null}
-        {listening
-          ? button(
-              'dictation-pill-keep',
-              'Keep what was said',
-              () => controls.stop(),
-              <Check size={18} color={fixed.onShade} />,
-            )
-          : null}
-        {session.phase !== 'transcribing'
-          ? button(
-              'dictation-pill-discard',
-              'Discard',
-              () => controls.cancel(),
-              <X size={18} color={fixed.onShade} />,
-            )
-          : null}
       </Pressable>
     </View>
   );
 }
+
+/** About five lines of words; older ones scroll up out of sight. */
+const PILL_TEXT_MAX_HEIGHT = 120;

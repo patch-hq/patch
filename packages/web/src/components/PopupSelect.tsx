@@ -77,6 +77,14 @@ export function PopupSelect({
     };
   }, [open]);
 
+  // The list is as wide as its longest row; pull it back inside the window when the trigger sits near the right edge.
+  const [left, setLeft] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (!open || rect === null || popupRef.current === null) return;
+    const room = window.innerWidth - popupRef.current.offsetWidth - 8;
+    setLeft(Math.max(8, Math.min(rect.left, room)));
+  }, [open, rect]);
+
   const selected = options.find((o) => o.value === value);
   const popup =
     open && rect !== null ? (
@@ -91,13 +99,13 @@ export function PopupSelect({
             ? {
                 maxHeight: placement.maxHeight,
                 position: 'fixed',
-                left: rect.left,
+                left: left ?? rect.left,
                 top: rect.bottom + 4,
               }
             : {
                 maxHeight: placement.maxHeight,
                 position: 'fixed',
-                left: rect.left,
+                left: left ?? rect.left,
                 bottom: window.innerHeight - rect.top + 4,
               }
         }

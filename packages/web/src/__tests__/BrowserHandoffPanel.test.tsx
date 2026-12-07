@@ -17,7 +17,6 @@ import {
   clampPreviewWidth,
   driveState,
   fitSize,
-  formatElapsed,
   keyForEvent,
   siteOf,
   toViewport,
@@ -486,9 +485,6 @@ describe('browser view helpers', () => {
   it('names sites, times and who has the tab', () => {
     expect(siteOf('https://www.bbc.co.uk/news?x=1')).toBe('bbc.co.uk');
     expect(siteOf('about:blank')).toBe('');
-    expect(formatElapsed(42_000)).toBe('0:42');
-    expect(formatElapsed(725_000)).toBe('12:05');
-    expect(formatElapsed(3_753_000)).toBe('1:02:33');
     const tabs = [{ tabId: 't1', driver: 'user' as const }];
     expect(driveState(undefined, { tabs }, 't1')).toBe('user');
     expect(driveState(undefined, { tabs: [{ tabId: 't1' }] }, 't1')).toBe('agent');

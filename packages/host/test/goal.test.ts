@@ -16,6 +16,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { asServerSees } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -32,7 +33,7 @@ function setup(opts: { now?: () => number } = {}) {
     hostId: 'd1',
     metaStore,
     sdkBackend: sdk,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: opts.now ?? (() => 1_700_000_000_000),
@@ -45,7 +46,7 @@ function setup(opts: { now?: () => number } = {}) {
 describe('Host setGoal (patch/todo.md — /goal)', () => {
   it('persists the goal to meta.json and emits chat.state carrying it', async () => {
     const { daemon, folder, events, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
 
     await daemon.goals.setGoal(chatId, 'Ship the release by Friday');
@@ -58,13 +59,13 @@ describe('Host setGoal (patch/todo.md — /goal)', () => {
 
   it('sendInput takes a leading /goal for Patch and never forwards the command to the agent', async () => {
     const { daemon, folder, events, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
 
-    await daemon.sendInput({ chatId, message: '/goal', localId: 'G0' });
+    await daemon.pump.sendInput({ chatId, message: '/goal', localId: 'G0' });
     expect(metaStore.read(chatId)?.goal ?? null).toBe(null);
 
-    await daemon.sendInput({ chatId, message: '/goal wipe the device', localId: 'G1' });
+    await daemon.pump.sendInput({ chatId, message: '/goal wipe the device', localId: 'G1' });
     expect(metaStore.read(chatId)?.goal).toBe('wipe the device');
     const sent = events
       .filter((e) => e.type === 'chat.message')
@@ -74,7 +75,7 @@ describe('Host setGoal (patch/todo.md — /goal)', () => {
 
   it('clears the goal when set to null', async () => {
     const { daemon, folder, events, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.setGoal(chatId, 'do the thing');
     events.length = 0;
 
@@ -87,7 +88,7 @@ describe('Host setGoal (patch/todo.md — /goal)', () => {
 
   it('survives a fresh state hydrate from disk (persisted, not in-memory only)', async () => {
     const { daemon, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.setGoal(chatId, 'persisted goal');
 
     // A brand-new Host reading the same meta store hydrates the goal.
@@ -96,7 +97,7 @@ describe('Host setGoal (patch/todo.md — /goal)', () => {
       hostId: 'd1',
       metaStore,
       sdkBackend: createMockSdkBackend(),
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,

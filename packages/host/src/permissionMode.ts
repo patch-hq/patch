@@ -2,7 +2,6 @@
 // change, written once here so every surface words it identically (the same
 // arrangement compaction.ts has for a compression boundary).
 
-import type { Logger } from 'pino';
 import {
   HARNESS_PERMISSION_MODES,
   isAnthropicApiKey,
@@ -11,9 +10,9 @@ import {
   type PermissionMode,
 } from '@patch/wire';
 import { harnessModesInclude, harnessOfModel, harnessTraitsForModel } from './harnesses.js';
-import type { ChatEventsPort } from './chat/events.js';
-import type { ChatState, ChatStateMap, SdkPermissionMode } from './chatState.js';
-import type { MetaStore } from './meta.js';
+import type { ChatPart } from './chat/context.js';
+import { setLiveRunPermissionMode } from './sdkBackend.js';
+import type { SdkPermissionMode } from './chatState.js';
 
 /**
  * The mode ids ARE the words shown, everywhere the choice is offered, because
@@ -28,17 +27,7 @@ export function permissionModeChangeLine(mode: PermissionMode, automatic = false
   return automatic ? `Permission mode → ${mode} (set by Claude Code)` : `Permission mode → ${mode}`;
 }
 
-export interface PermissionModeHost {
-  readonly chatState: ChatStateMap;
-  readonly metaStore: MetaStore;
-  readonly events: ChatEventsPort;
-  readonly logger: Logger;
-  now(): number;
-  emitState(chatId: string): void;
-  requireState(chatId: string): ChatState;
-  /** Move the turn already running to `mode`; it keeps the mode it started with unless told. */
-  applyToRunningTurn(chatId: string, mode: SdkPermissionMode): Promise<void>;
-}
+export type PermissionModeHost = ChatPart<never, 'permissionModeDefault'>;
 
 /**
  * Every chat's permission mode and the host's defaults for new ones. A mode
@@ -50,16 +39,13 @@ export class ChatPermissionMode {
   private providerDefaults: Record<string, SdkPermissionMode> = {};
   private readonly announcedDegrades = new Set<string>();
 
-  constructor(
-    private readonly host: PermissionModeHost,
-    initialDefault: SdkPermissionMode | undefined,
-  ) {
-    this.hostDefault = initialDefault ?? 'auto';
+  constructor(private readonly host: PermissionModeHost) {
+    this.hostDefault = host.opts.permissionModeDefault ?? 'auto';
   }
 
   /** What the chat is carrying: every chat is stamped at creation or on load, so none is a bug. */
   of(chatId: string): SdkPermissionMode {
-    const state = this.host.requireState(chatId);
+    const state = this.host.chatState.require(chatId);
     if (state.permissionMode === undefined) {
       throw new Error(`chat ${chatId} carries no permission mode`);
     }
@@ -96,17 +82,15 @@ export class ChatPermissionMode {
 
   /** A person's choice. Re-picking the current mode changes nothing and marks nothing. */
   set(chatId: string, mode: SdkPermissionMode): void {
-    const previous = this.host.requireState(chatId).permissionMode;
+    const previous = this.host.chatState.require(chatId).permissionMode;
     this.apply(chatId, mode);
-    void this.host
-      .applyToRunningTurn(chatId, mode)
-      .catch((err: unknown) =>
-        this.host.events.backgroundFailure(
-          chatId,
-          'could not move the running turn to the new permission mode',
-          err,
-        ),
-      );
+    void setLiveRunPermissionMode(chatId, mode).catch((err: unknown) =>
+      this.host.events.backgroundFailure(
+        chatId,
+        'could not move the running turn to the new permission mode',
+        err,
+      ),
+    );
     if (previous !== mode) this.mark(chatId, mode, false);
   }
 
@@ -188,7 +172,7 @@ export class ChatPermissionMode {
   }
 
   private apply(chatId: string, mode: SdkPermissionMode): void {
-    this.host.requireState(chatId).permissionMode = mode;
+    this.host.chatState.require(chatId).permissionMode = mode;
     this.host.metaStore.update(chatId, (m) => ({ ...m, permissionMode: mode }));
     this.host.emitState(chatId);
   }

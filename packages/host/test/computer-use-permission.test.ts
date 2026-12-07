@@ -12,6 +12,7 @@ import { Daemon, type BrowserManager } from '../src/chatRunner.js';
 import { COMPUTER_USE_TOOL } from '../src/browserService.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -35,7 +36,7 @@ function setup(initiallyAlwaysAllowed = false) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -58,7 +59,7 @@ function lastRequest(events: WireEvent[]): { requestId: string; request: { tool:
 describe('computer use permission', () => {
   it('asks first, and does nothing until answered', async () => {
     const { daemon, events, folder, browser } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: 'hi' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
     await tick();
     const call = daemon.browser.mouse(chatId, 't1', click);
     await tick();
@@ -74,7 +75,7 @@ describe('computer use permission', () => {
 
   it('Deny fails the call and acts on nothing', async () => {
     const { daemon, events, folder, browser } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: 'hi' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
     await tick();
     const call = daemon.browser.key(chatId, 't1', ['Enter']);
     const assertion = expect(call).rejects.toThrow(/denied/i);
@@ -89,7 +90,7 @@ describe('computer use permission', () => {
 
   it('Allow covers the rest of that chat but is not stored for the host', async () => {
     const { daemon, events, folder, setAlwaysAllowed } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: 'hi' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
     await tick();
     const first = daemon.browser.mouse(chatId, 't1', click);
     await tick();
@@ -106,7 +107,7 @@ describe('computer use permission', () => {
 
   it('Always allow is stored, so no chat is asked again', async () => {
     const { daemon, events, folder, setAlwaysAllowed } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: 'hi' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
     await tick();
     const first = daemon.browser.mouse(chatId, 't1', click);
     await tick();
@@ -123,7 +124,7 @@ describe('computer use permission', () => {
 
   it('a standing Always allow skips the question entirely', async () => {
     const { daemon, events, folder, browser } = setup(true);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'hi' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
     await tick();
     await daemon.browser.mouse(chatId, 't1', click);
     expect(browser.pointer).toHaveBeenCalled();

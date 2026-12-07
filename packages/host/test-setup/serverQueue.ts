@@ -38,7 +38,7 @@ vi.mock('../src/chatRunner.js', async (importOriginal) => {
         if (queue?.length && facts.get(chatId)?.requests.some((r) => r.question)) {
           for (const next of queue.splice(0)) {
             setTimeout(() => {
-              self!.sendInput(chatInputToSendOptions(next)).catch(() => undefined);
+              self!.pump.sendInput(chatInputToSendOptions(next)).catch(() => undefined);
             }, 0);
           }
           return;
@@ -47,7 +47,7 @@ vi.mock('../src/chatRunner.js', async (importOriginal) => {
         const next = queue.shift()!;
         inFlight.set(chatId, next.localId);
         setTimeout(() => {
-          self!.sendInput(chatInputToSendOptions(next)).catch(() => undefined);
+          self!.pump.sendInput(chatInputToSendOptions(next)).catch(() => undefined);
         }, 0);
       };
 

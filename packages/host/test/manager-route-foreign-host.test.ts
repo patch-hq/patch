@@ -14,6 +14,7 @@ import { buildControl } from '../src/control.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const KEY = 'local-secret';
 const auth = { authorization: `Bearer ${KEY}` };
@@ -23,7 +24,7 @@ async function setup(runsManager: boolean) {
     hostId: 'd1',
     metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-mgr-'))),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'x',
+    accountService: fakeAccountService(),
     emit: () => {},
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,

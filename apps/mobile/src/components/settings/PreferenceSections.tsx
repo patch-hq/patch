@@ -128,55 +128,62 @@ function TimeField({
 
 // ── Manager ──────────────────────────────────────────────────────────────────
 
+/** The Manager's options as sections: Settings → Manager and the panel on the Manager chat draw the same ones. */
+export function ManagerOptions(): React.ReactElement {
+  return (
+    <WithSettings testID="manager">
+      {(data) => (
+        <>
+          <ManagerHomeSection folder={data.preferences.managerFolder} />
+          <SettingsSection title="Prompts" testID="settings-manager-prompts">
+            <TextPromptLink layer="manager" preferences={data.preferences} />
+            <TextPromptLink layer="manager-voice" preferences={data.preferences} />
+          </SettingsSection>
+          <SettingsSection title="Finished chats" testID="settings-manager-wake">
+            <FinishedChatsControls preferences={data.preferences} />
+          </SettingsSection>
+          <SettingsSection title="Context" testID="settings-manager-context">
+            <ManagerSessionRow />
+            <ContextWindowRow value={data.preferences.managerContextWindow} />
+          </SettingsSection>
+          <SettingsSection title="Manager" testID="settings-manager">
+            <ManagerControls preferences={data.preferences} />
+          </SettingsSection>
+          <SettingsSection title="Manager thread" testID="settings-special-threads">
+            <ModelChoice
+              label="Model"
+              testID="special-thread-model"
+              value={data.preferences.specialThreadModel}
+              onSelect={(id) => writePreferences({ specialThreadModel: id })}
+            />
+            <ToggleRow
+              label="Start a fresh session daily"
+              testID="rotation-enabled"
+              value={data.preferences.rotationEnabled}
+              onChange={(next) => writePreferences({ rotationEnabled: next })}
+            />
+            <Row
+              title="At"
+              right={
+                <TimeField
+                  testID="rotation-time"
+                  label="Fresh session at"
+                  value={data.preferences.rotationTime}
+                  onCommit={(v) => writePreferences({ rotationTime: v })}
+                />
+              }
+            />
+          </SettingsSection>
+        </>
+      )}
+    </WithSettings>
+  );
+}
+
 export function ManagerPage(): React.ReactElement {
   return (
     <SettingsPage title="Manager" testID="settings-page-manager">
-      <WithSettings testID="manager">
-        {(data) => (
-          <>
-            <ManagerHomeSection folder={data.preferences.managerFolder} />
-            <SettingsSection title="Prompts" testID="settings-manager-prompts">
-              <TextPromptLink layer="manager" preferences={data.preferences} />
-              <TextPromptLink layer="manager-voice" preferences={data.preferences} />
-            </SettingsSection>
-            <SettingsSection title="Finished chats" testID="settings-manager-wake">
-              <FinishedChatsControls preferences={data.preferences} />
-            </SettingsSection>
-            <SettingsSection title="Context" testID="settings-manager-context">
-              <ManagerSessionRow />
-              <ContextWindowRow value={data.preferences.managerContextWindow} />
-            </SettingsSection>
-            <SettingsSection title="Manager" testID="settings-manager">
-              <ManagerControls preferences={data.preferences} />
-            </SettingsSection>
-            <SettingsSection title="Manager thread" testID="settings-special-threads">
-              <ModelChoice
-                label="Model"
-                testID="special-thread-model"
-                value={data.preferences.specialThreadModel}
-                onSelect={(id) => writePreferences({ specialThreadModel: id })}
-              />
-              <ToggleRow
-                label="Start a fresh session daily"
-                testID="rotation-enabled"
-                value={data.preferences.rotationEnabled}
-                onChange={(next) => writePreferences({ rotationEnabled: next })}
-              />
-              <Row
-                title="At"
-                right={
-                  <TimeField
-                    testID="rotation-time"
-                    label="Fresh session at"
-                    value={data.preferences.rotationTime}
-                    onCommit={(v) => writePreferences({ rotationTime: v })}
-                  />
-                }
-              />
-            </SettingsSection>
-          </>
-        )}
-      </WithSettings>
+      <ManagerOptions />
     </SettingsPage>
   );
 }

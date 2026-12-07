@@ -544,11 +544,11 @@ describe('chatStore reducer', () => {
   it('setTodos replaces the row’s task list wholesale', () => {
     const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    s.setTodos('c1', [{ text: 'benchmark it', status: 'pending' }]);
+    s.patchRow('c1', { todos: [{ text: 'benchmark it', status: 'pending' }] });
     expect(useChatStore.getState().chats['c1']?.todos).toEqual([
       { text: 'benchmark it', status: 'pending' },
     ]);
-    s.setTodos('c1', []);
+    s.patchRow('c1', { todos: [] });
     expect(useChatStore.getState().chats['c1']?.todos).toEqual([]);
   });
 
@@ -559,9 +559,9 @@ describe('chatStore reducer', () => {
       chatId: 'c1',
       folder: '~/p',
     });
-    useChatStore.getState().setArchived('c1', true);
+    useChatStore.getState().patchRow('c1', { status: 'archived' });
     expect(useChatStore.getState().chats['c1']?.status).toBe('archived');
-    useChatStore.getState().setArchived('c1', false);
+    useChatStore.getState().patchRow('c1', { status: 'active' });
     expect(useChatStore.getState().chats['c1']?.status).toBe('active');
   });
 
@@ -569,11 +569,13 @@ describe('chatStore reducer', () => {
     useChatStore
       .getState()
       .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    useChatStore.getState().setDeleted('c1', true);
+    useChatStore.getState().patchRow('c1', { status: 'deleted' });
     expect(useChatStore.getState().chats['c1']?.status).toBe('deleted');
-    useChatStore.getState().setDeleted('c1', false);
+    useChatStore.getState().patchRow('c1', { status: 'active' });
     expect(useChatStore.getState().chats['c1']?.status).toBe('active');
-    expect(() => useChatStore.getState().setDeleted('never-seen', true)).not.toThrow();
+    expect(() =>
+      useChatStore.getState().patchRow('never-seen', { status: 'deleted' }),
+    ).not.toThrow();
   });
 
   it('chat.permission_request queues a pending permission', () => {
@@ -1975,7 +1977,9 @@ describe('chatStore reducer', () => {
   });
 
   it('setArchived is a no-op when the chat row does not exist', () => {
-    expect(() => useChatStore.getState().setArchived('never-seen', true)).not.toThrow();
+    expect(() =>
+      useChatStore.getState().patchRow('never-seen', { status: 'archived' }),
+    ).not.toThrow();
   });
 
   it('applyEvent ensures a row with an empty folder when a non-spawn event is the first thing seen for a chat', () => {
@@ -2045,20 +2049,17 @@ describe('chatStore reducer', () => {
     expect(useChatStore.getState().timelines['c1']).toBe(before);
   });
 
-  it('removeChat clears activeChatId and openKebabFor only when they point at the removed chat', () => {
+  it('removeChat clears activeChatId only when it points at the removed chat', () => {
     const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
     s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '~/p' });
     s.setActiveChat('c2');
-    s.setKebabOpen('c2');
-    // Removing an unrelated chat leaves activeChatId/openKebabFor untouched.
+    // Removing an unrelated chat leaves activeChatId untouched.
     s.removeChat('c1');
     expect(useChatStore.getState().activeChatId).toBe('c2');
-    expect(useChatStore.getState().openKebabFor).toBe('c2');
-    // Removing the active/kebab-open chat clears both.
+    // Removing the active chat clears it.
     s.removeChat('c2');
     expect(useChatStore.getState().activeChatId).toBeNull();
-    expect(useChatStore.getState().openKebabFor).toBeNull();
   });
 
   it('an unvisited unread chat stays unread across a reload (no auto-mark-read)', () => {
@@ -3651,5 +3652,38 @@ describe('spec/04 § Forking — branchable entries', () => {
     const tl = useChatStore.getState().timelines['cb']!;
     expect(tl.find((e) => e.seq === 1)?.branchable).toBeUndefined();
     expect(tl.find((e) => e.seq === 2)?.branchable).toBe(true);
+  });
+});
+
+describe('chatStore — paging earlier history', () => {
+  beforeEach(() => {
+    useChatStore.getState()._reset();
+    localStorage.removeItem('patch.readState.v1');
+  });
+
+  const message = (seq: number) =>
+    ({
+      type: 'chat.message',
+      chatId: 'c1',
+      role: seq % 2 === 0 ? 'user' : 'assistant',
+      content: `m${seq}`,
+      seq,
+    }) as const;
+  const seqs = (): number[] => (useChatStore.getState().timelines['c1'] ?? []).map((e) => e.seq);
+
+  it('an earlier page lands before the tail in seq order, and an overlapping page adds no duplicates', () => {
+    const s = useChatStore.getState();
+    s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
+    s.applyEvents([message(10), message(11), message(12)]);
+    expect(seqs()).toEqual([10, 11, 12]);
+
+    s.applyEvents([message(7), message(8), message(9)]);
+    expect(seqs()).toEqual([7, 8, 9, 10, 11, 12]);
+
+    // The next page overlaps what is already held.
+    s.applyEvents([message(5), message(6), message(7), message(8)]);
+    expect(seqs()).toEqual([5, 6, 7, 8, 9, 10, 11, 12]);
+    const contents = (useChatStore.getState().timelines['c1'] ?? []).map((e) => e.content);
+    expect(contents).toEqual(seqs().map((n) => `m${n}`));
   });
 });

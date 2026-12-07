@@ -276,7 +276,11 @@ function Footer({
   );
   if (resolved) {
     return (
-      <p className="permission-outcome" data-testid="permission-outcome">
+      <p
+        className="permission-outcome"
+        data-testid="permission-outcome"
+        data-state={resolved === 'approve' && !entry.permissionCancelled ? 'ok' : undefined}
+      >
         {resolved === 'approve'
           ? entry.permissionCancelled
             ? // Resolved optimistically on Send, then the host denied it (the

@@ -70,6 +70,8 @@ describe('isRelayablePath', () => {
     expect(isRelayablePath('/api/usage-report?period=week')).toBe(true);
     expect(isRelayablePath('/api/auth/me')).toBe(true);
     expect(isRelayablePath('/api/auth/pair/start')).toBe(false);
+    expect(isRelayablePath('/api/auth/daemon/pair/start')).toBe(false);
+    expect(isRelayablePath('/api/auth/daemon/join/start')).toBe(true);
     expect(isRelayablePath('/api/settingsX')).toBe(false);
     expect(isRelayablePath('/api/settings/../auth')).toBe(false);
     expect(isRelayablePath('/internal/anything')).toBe(false);

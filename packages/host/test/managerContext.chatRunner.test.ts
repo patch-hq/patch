@@ -14,6 +14,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { type HostOptions } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -28,7 +29,7 @@ function setup(managerContextWindow: number | undefined) {
     hostId: 'd1',
     metaStore,
     sdkBackend: sdk,
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -48,7 +49,7 @@ async function turn(
 ): Promise<void> {
   n += 1;
   sdk.enqueue([{ type: 'assistant', content: `reply ${n}`, sessionId }]);
-  await daemon.sendInput({ chatId, message: `msg ${n}`, localId: `L${n}` });
+  await daemon.pump.sendInput({ chatId, message: `msg ${n}`, localId: `L${n}` });
   await new Promise((r) => setTimeout(r, 30));
 }
 
@@ -56,7 +57,7 @@ describe('the Manager’s bounded context', () => {
   it('resumes the same session while it is within the window', async () => {
     n = 0;
     const { daemon, sdk, folder, events } = setup(40);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await turn(daemon, sdk, chatId);
     await turn(daemon, sdk, chatId);
     expect(sdk.lastOptions()?.resumeSessionId).toBe('native');
@@ -66,7 +67,7 @@ describe('the Manager’s bounded context', () => {
   it('at the window: a fresh session, a divider, and the recent messages in a visible Handoff note', async () => {
     n = 0;
     const { daemon, sdk, folder, events } = setup(4);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await turn(daemon, sdk, chatId);
     await turn(daemon, sdk, chatId); // msg1 + reply1 = 2, within the window
     expect(sdk.lastOptions()?.resumeSessionId).toBe('native');
@@ -107,7 +108,7 @@ describe('the Manager’s bounded context', () => {
   it('a call heard since the last turn is in the Voice conversation note once, not again in the Handoff note', async () => {
     n = 0;
     const { daemon, sdk, folder } = setup(4);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await turn(daemon, sdk, chatId);
     daemon.voice.recordMessage({
       chatId,
@@ -132,7 +133,7 @@ describe('the Manager’s bounded context', () => {
   it('a session holds between half the window and the window, carried messages included', async () => {
     n = 0;
     const { daemon, sdk, folder, events } = setup(8);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const resumed: Array<string | undefined> = [];
     for (let i = 0; i < 12; i++) {
       await turn(daemon, sdk, chatId);
@@ -156,7 +157,7 @@ describe('the Manager’s bounded context', () => {
   it('a host with no window configured never hands over', async () => {
     n = 0;
     const { daemon, sdk, folder } = setup(undefined);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await turn(daemon, sdk, chatId);
     await turn(daemon, sdk, chatId);
     await turn(daemon, sdk, chatId);
@@ -166,7 +167,7 @@ describe('the Manager’s bounded context', () => {
   it('setManagerContextWindow changes the window for the next turn', async () => {
     n = 0;
     const { daemon, sdk, folder } = setup(40);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await turn(daemon, sdk, chatId);
     await turn(daemon, sdk, chatId);
     expect(sdk.lastOptions()?.resumeSessionId).toBe('native');
@@ -185,13 +186,13 @@ describe('the Manager’s bounded context', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: sdk,
-      oauthAccessToken: 'tok',
+      accountService: fakeAccountService(),
       emit: () => {},
       logger: silent,
       now: () => 1_700_000_000_000,
       managerContextWindow: 2,
     });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await turn(daemon, sdk, chatId);
     await turn(daemon, sdk, chatId);
     await turn(daemon, sdk, chatId);

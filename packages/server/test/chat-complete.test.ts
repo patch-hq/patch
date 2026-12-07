@@ -159,7 +159,7 @@ describe('ChatCompletionNotifier', () => {
   // stop button, `patch stop`, the `patch_stop` tool — aborts the turn with
   // nothing queued behind it, so the host settles the chat straight to `idle`
   // and that edge is shaped exactly like a real finish. What tells them apart is
-  // `turnStopped` on the settling frame itself (spec/09 § A turn the user
+  // `stoppedBy` on the settling frame itself (spec/09 § A turn the user
   // stopped); the `chat.stopped` event cannot, because on this path the host
   // emits it AFTER the idle frame, from a different awaiter of the same run.
   // User: "patch turn interrupted when host restarts triggers notifications for
@@ -188,7 +188,7 @@ describe('ChatCompletionNotifier', () => {
   describe('a turn the user stopped', () => {
     test('a stopped turn settling does not ring the doorbell', () => {
       seedRunning('c1');
-      feed(state('c1', { activity: 'idle', turnStopped: true }));
+      feed(state('c1', { activity: 'idle', stoppedBy: 'user' }));
       feed(stopped('c1'));
       expect(routed).toEqual([]);
     });
@@ -244,7 +244,7 @@ describe('ChatCompletionNotifier', () => {
 
     test('a turn that really finished still rings it', () => {
       seedRunning('c1');
-      feed(state('c1', { activity: 'idle', turnStopped: false }));
+      feed(state('c1', { activity: 'idle' }));
       expect(channels()).toEqual(['desktop', 'push']);
     });
 
@@ -252,13 +252,13 @@ describe('ChatCompletionNotifier', () => {
     // the chat would leave it mute for good.
     test('a fresh turn after a stop rings when it completes', () => {
       seedRunning('c1');
-      feed(state('c1', { activity: 'idle', turnStopped: true }));
+      feed(state('c1', { activity: 'idle', stoppedBy: 'user' }));
       feed(stopped('c1'));
       expect(routed).toEqual([]);
 
       // the user types again. The host clears the flag as the turn goes running.
-      feed(state('c1', { activity: 'running', turnStopped: false }));
-      feed(state('c1', { activity: 'idle', turnStopped: false }));
+      feed(state('c1', { activity: 'running' }));
+      feed(state('c1', { activity: 'idle' }));
       expect(channels()).toEqual(['desktop', 'push']);
     });
 
@@ -270,15 +270,15 @@ describe('ChatCompletionNotifier', () => {
     test('a promoted turn that completes after a stop still rings', () => {
       seedRunning('c1');
       feed(stopped('c1'));
-      feed(state('c1', { activity: 'running', turnStopped: false }));
-      feed(state('c1', { activity: 'idle', turnStopped: false }));
+      feed(state('c1', { activity: 'running' }));
+      feed(state('c1', { activity: 'idle' }));
       expect(channels()).toEqual(['desktop', 'push']);
     });
 
     // No fallback to silence: a host whose host predates the field says
     // nothing about stopping, and a chat there keeps the behaviour it had
     // rather than losing notifications for turns that really did complete.
-    test('a host too old to send turnStopped still notifies', () => {
+    test('a host too old to send stoppedBy still notifies', () => {
       seedRunning('c1');
       feed(state('c1', { activity: 'idle' }));
       expect(channels()).toEqual(['desktop', 'push']);
@@ -388,7 +388,7 @@ describe('ChatCompletionNotifier', () => {
       feed(state('machine', { activity: 'idle', turnOrigin: 'machine', ...text }));
 
       seedRunning('stopped');
-      feed(state('stopped', { activity: 'idle', turnStopped: true, ...text }));
+      feed(state('stopped', { activity: 'idle', stoppedBy: 'user', ...text }));
 
       seedRunning('snoozed');
       feed(state('snoozed', { activity: 'idle', snoozedUntil: now + 60_000, ...text }));
@@ -842,8 +842,8 @@ describe('ChatCompletionNotifier', () => {
       seedRunning('c1');
       feed(state('c1', { activity: 'idle', turnOrigin: 'user', backgroundTasks: 1 }));
       feed(state('c1', { activity: 'running', turnOrigin: 'user', backgroundTasks: 1 }));
-      feed(state('c1', { activity: 'idle', turnStopped: true, backgroundTasks: 1 }));
-      feed(state('c1', { activity: 'idle', turnStopped: true, backgroundTasks: 0 }));
+      feed(state('c1', { activity: 'idle', stoppedBy: 'user', backgroundTasks: 1 }));
+      feed(state('c1', { activity: 'idle', stoppedBy: 'user', backgroundTasks: 0 }));
       expect(routed).toEqual([]);
     });
 

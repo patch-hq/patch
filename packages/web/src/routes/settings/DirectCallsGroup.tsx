@@ -5,7 +5,7 @@
 // engine is On device (each device runs its own) or a cloud engine the account
 // has a key for. Nothing is chosen until the user picks it.
 
-import { type JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import {
   DIRECT_TTS_ENGINES,
   changeDirectCall,
@@ -25,6 +25,9 @@ import { useChatStore } from '../../stores/chatStore.js';
 import { Disclosure, Note, Pills, Row } from './ui.js';
 import { PromptRow } from './PromptRow.js';
 import { DEFAULT_VOICE_DIRECT_CALL_REPLY } from '@patch/wire';
+import { getDesktopBridge } from '../../lib/desktopBridge.js';
+import { LOCAL_TTS_TASK, downloadLocalTtsModel } from '../../lib/localTtsModel.js';
+import { useAppTasksStore } from '../../stores/appTasksStore.js';
 import { CatalogLine, SoundControls, useVoiceCatalog } from './VoiceAgentGroup.js';
 
 /** A choice from a provider's list. A stored one the list no longer has stays shown. */
@@ -110,6 +113,55 @@ function AgentRow(): JSX.Element {
   );
 }
 
+/**
+ * "On device" speech in the desktop app needs Kokoro downloaded. Shown only when
+ * it is picked and not installed (or while it downloads); a browser has nothing
+ * to download into, and the call's own error says so.
+ */
+function LocalTtsDownload(): JSX.Element | null {
+  const tts = getDesktopBridge()?.localTts;
+  const [status, setStatus] = useState<{ installed: boolean; downloadBytes: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const task = useAppTasksStore((s) => s.tasks.find((t) => t.id === LOCAL_TTS_TASK));
+  const taskGone = task === undefined;
+  useEffect(() => {
+    if (!tts) return;
+    tts.status().then(setStatus, (e: Error) => setError(e.message));
+  }, [tts, taskGone]);
+  if (!tts) return null;
+  const running = task?.state === 'running';
+  if (!running && status?.installed !== false && error === null && task?.state !== 'failed') {
+    return null;
+  }
+  const mb = (n: number): string => `${Math.round(n / 1_000_000)} MB`;
+  return (
+    <Row title="Kokoro" testid="direct-tts-local-row">
+      <span className="set-sub-line" data-testid="direct-tts-local-status">
+        {error !== null ? <span className="set-sub-error">{error} </span> : null}
+        {task?.state === 'failed' ? <span className="set-sub-error">{task.error} </span> : null}
+        {running ? (
+          `Downloading ${task.figure ?? ''}`.trim()
+        ) : status !== null && !status.installed ? (
+          <>
+            Not downloaded ({mb(status.downloadBytes)}).{' '}
+            <button
+              type="button"
+              className="set-btn"
+              data-testid="direct-tts-local-download"
+              onClick={() => {
+                setError(null);
+                void downloadLocalTtsModel();
+              }}
+            >
+              Download
+            </button>
+          </>
+        ) : null}
+      </span>
+    </Row>
+  );
+}
+
 function Steps({ report }: { report: SpeechEngineReport }): JSX.Element {
   const setup = usePreferencesStore((s) => s.preferences.directCall);
   const tones = usePreferencesStore((s) => s.preferences.voiceTones);
@@ -170,6 +222,7 @@ function Steps({ report }: { report: SpeechEngineReport }): JSX.Element {
           onChange={(engine) => change({ step: 'tts', engine })}
         />
       </Row>
+      {ttsEngine === 'device' ? <LocalTtsDownload /> : null}
       {!ttsCloud ? null : (
         <Row
           title={CALL_ROW.model}

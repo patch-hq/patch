@@ -28,7 +28,7 @@ function mount(chatStatus: Record<string, unknown>, text: string): HTMLElement {
   ]);
   render(
     <MemoryRouter>
-      <Composer chatId="c1" hostId="d1" onSend={async () => true} onStartVoiceNote={() => {}} />
+      <Composer chatId="c1" hostId="d1" onSend={async () => true} />
     </MemoryRouter>,
   );
   if (text) {

@@ -14,7 +14,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.2.19',
+  version: '0.2.20',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -144,7 +144,10 @@ const config: ExpoConfig = {
   //
   // 0.2.19: the status-bar ready chip (plugins/withReadyChip.js) — the JS calls
   // PatchReadyChip and throws when it is missing, so it must not reach a 0.2.18 APK.
-  runtimeVersion: '0.2.19',
+  //
+  // 0.2.20: Android's own voice speaks on the call stream, so a direct call's
+  // reply reaches a headset held as the communication device (PatchDirectCallModule.kt).
+  runtimeVersion: '0.2.20',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no

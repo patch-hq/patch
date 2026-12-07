@@ -128,15 +128,19 @@ interface ComposerDraftStore {
    */
   pendingRemote: Record<string, PendingRemote>;
   /**
-   * chatId -> count of remote clears applied straight through a FOCUSED
-   * composer (the text was sent or emptied on another surface and nothing
-   * typed here is unconfirmed). The composer watches this to empty itself.
+   * chatId -> the last text put into the draft by something other than typing
+   * (insert/replace, or a remote clear applied through a focused composer).
+   * The mounted composer watches `n` and shows `text` even while focused.
    */
-  remoteClears: Record<string, number>;
+  external: Record<string, { text: string; n: number }>;
   /** Record what is currently typed in `chatId`'s composer. */
   setDraft(chatId: string, text: string): void;
   /** Drop `chatId`'s entry (its text was sent, or the chat was deleted). */
   clearDraft(chatId: string): void;
+  /** Add `text` on its own line under what is typed; the mounted composer shows it. */
+  insertLine(chatId: string, text: string): void;
+  /** Make `text` the whole draft; the mounted composer shows it. */
+  replaceDraft(chatId: string, text: string): void;
   /** The text to seed `chatId`'s composer with; '' when there is none. */
   get(chatId: string): string;
   /**
@@ -235,7 +239,7 @@ export const useComposerDraftStore = create<ComposerDraftStore>((set, get) => ({
   drafts: initialDrafts,
   focused: {},
   pendingRemote: {},
-  remoteClears: {},
+  external: {},
 
   setDraft(chatId, text) {
     // An emptied composer is not a draft, and neither is one holding only
@@ -274,6 +278,17 @@ export const useComposerDraftStore = create<ComposerDraftStore>((set, get) => ({
 
   get(chatId) {
     return get().drafts[chatId] ?? '';
+  },
+
+  insertLine(chatId, text) {
+    const cur = get().drafts[chatId] ?? '';
+    get().replaceDraft(chatId, cur.trim().length === 0 ? text : `${cur}\n${text}`);
+  },
+
+  replaceDraft(chatId, text) {
+    get().setDraft(chatId, text);
+    const n = (get().external[chatId]?.n ?? 0) + 1;
+    set({ external: { ...get().external, [chatId]: { text, n } } });
   },
 
   setFocused(chatId, isFocused) {
@@ -360,11 +375,8 @@ export const useComposerDraftStore = create<ComposerDraftStore>((set, get) => ({
         const pendingRemote = { ...get().pendingRemote };
         delete pendingRemote[chatId];
         persistCache(drafts);
-        set({
-          drafts,
-          pendingRemote,
-          remoteClears: { ...get().remoteClears, [chatId]: (get().remoteClears[chatId] ?? 0) + 1 },
-        });
+        const n = (get().external[chatId]?.n ?? 0) + 1;
+        set({ drafts, pendingRemote, external: { ...get().external, [chatId]: { text: '', n } } });
         return;
       }
       // A keystroke made after this update was captured is still owed to the
@@ -397,7 +409,7 @@ export const useComposerDraftStore = create<ComposerDraftStore>((set, get) => ({
     } catch {
       // Nothing to clear if storage is unavailable.
     }
-    set({ drafts: {}, focused: {}, pendingRemote: {}, remoteClears: {} });
+    set({ drafts: {}, focused: {}, pendingRemote: {}, external: {} });
   },
 }));
 

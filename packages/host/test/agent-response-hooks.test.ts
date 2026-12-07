@@ -16,6 +16,7 @@ import type { HookAgentResponseOutcomeEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -45,7 +46,7 @@ function setup(backend: SdkBackend, opts: { checkAgentResponseHooks?: boolean } 
     hostId: 'd1',
     metaStore,
     sdkBackend: backend,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => Date.now(),
@@ -80,9 +81,9 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
   it('checkAgentResponseHooks off (default): no check-request is ever sent', async () => {
     const { backend } = textBackend();
     const { daemon, folder, events } = setup(backend);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    await daemon.sendInput({ chatId, message: 'hi', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'u1' });
     await tick(60);
     expect(lastCheckRequest(events)).toBeUndefined();
   });
@@ -90,9 +91,9 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
   it('checkAgentResponseHooks on: fires a check-request with the full reply and a tool tally', async () => {
     const { backend } = textBackend({ hi: 'the full reply text' });
     const { daemon, folder, events } = setup(backend, { checkAgentResponseHooks: true });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    await daemon.sendInput({ chatId, message: 'hi', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'u1' });
     await tick(60);
     const req = lastCheckRequest(events);
     expect(req).toBeDefined();
@@ -105,9 +106,9 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
   it('fires for a Codex-model chat too — not gated to Claude like the AI status summary is', async () => {
     const { backend } = textBackend({ hi: 'codex reply' });
     const { daemon, folder, events } = setup(backend, { checkAgentResponseHooks: true });
-    const chatId = await daemon.spawnChat({ folder, model: 'openai/gpt-5-codex' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'openai/gpt-5-codex' });
     await tick();
-    await daemon.sendInput({ chatId, message: 'hi', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'u1' });
     await tick(60);
     const req = lastCheckRequest(events);
     expect(req).toBeDefined();
@@ -117,9 +118,9 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
   it('a block outcome resubmits as a visible [hook: blocked] turn carrying the analysis', async () => {
     const { backend, prompts } = textBackend();
     const { daemon, folder, events } = setup(backend, { checkAgentResponseHooks: true });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    await daemon.sendInput({ chatId, message: 'hi', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'u1' });
     await tick(60);
     const req = lastCheckRequest(events);
     daemon.agentHooks.handleOutcome(
@@ -157,9 +158,9 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
   it('an advise outcome does not resubmit, but its note rides the chat’s next turn', async () => {
     const { backend, prompts } = textBackend();
     const { daemon, folder, events } = setup(backend, { checkAgentResponseHooks: true });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    await daemon.sendInput({ chatId, message: 'hi', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'u1' });
     await tick(60);
     const req = lastCheckRequest(events);
     const promptCountBefore = prompts.length;
@@ -179,7 +180,7 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
     // No redo fired by the advise itself.
     expect(prompts.length).toBe(promptCountBefore);
 
-    await daemon.sendInput({ chatId, message: 'thanks', localId: 'u2' });
+    await daemon.pump.sendInput({ chatId, message: 'thanks', localId: 'u2' });
     await tick(60);
     // The model's actual prompt carries the advice (spec/20-hooks.md: "passed
     // to the agent with its next turn").
@@ -204,7 +205,7 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
     expect(advice!.seq).toBeLessThan((persisted as { seq: number }).seq);
 
     // Consumed once — a THIRD turn carries nothing further.
-    await daemon.sendInput({ chatId, message: 'again', localId: 'u3' });
+    await daemon.pump.sendInput({ chatId, message: 'again', localId: 'u3' });
     await tick(60);
     expect(prompts[prompts.length - 1]).toBe('again');
   });
@@ -212,9 +213,9 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
   it('a failed/timeout result is never resubmitted, but still draws a disclosure on the next turn', async () => {
     const { backend, prompts } = textBackend();
     const { daemon, folder, events } = setup(backend, { checkAgentResponseHooks: true });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    await daemon.sendInput({ chatId, message: 'hi', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'u1' });
     await tick(60);
     const req = lastCheckRequest(events);
     const promptCountBefore = prompts.length;
@@ -233,7 +234,7 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
     // Not resubmitted — no new turn fired by the failure itself.
     expect(prompts.length).toBe(promptCountBefore);
 
-    await daemon.sendInput({ chatId, message: 'next turn', localId: 'u2' });
+    await daemon.pump.sendInput({ chatId, message: 'next turn', localId: 'u2' });
     await tick(60);
     const next = prompts[prompts.length - 1]!;
     expect(next).toContain('could not be run');
@@ -249,14 +250,14 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
   it('a stale outcome (superseded checkId) is ignored', async () => {
     const { backend, prompts } = textBackend();
     const { daemon, folder, events } = setup(backend, { checkAgentResponseHooks: true });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    await daemon.sendInput({ chatId, message: 'hi', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'u1' });
     await tick(60);
     const staleReq = lastCheckRequest(events)!;
 
     // A second turn supersedes the pending check.
-    await daemon.sendInput({ chatId, message: 'again', localId: 'u2' });
+    await daemon.pump.sendInput({ chatId, message: 'again', localId: 'u2' });
     await tick(60);
     const promptCountBefore = prompts.length;
 
@@ -279,9 +280,9 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
   it('loop guard: the 4th consecutive block stops resubmitting and surfaces the chat instead', async () => {
     const { backend, prompts } = textBackend();
     const { daemon, folder, events } = setup(backend, { checkAgentResponseHooks: true });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    await daemon.sendInput({ chatId, message: 'hi', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'u1' });
     await tick(60);
 
     const block = (analysis: string): HookAgentResponseOutcomeEvent['results'] => [
@@ -322,9 +323,9 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
   it('a hidden chat: a block resubmits the same quiet way, still hidden', async () => {
     const { backend, prompts } = textBackend();
     const { daemon, folder, events } = setup(backend, { checkAgentResponseHooks: true });
-    const chatId = await daemon.spawnChat({ folder, hidden: true });
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
     await tick();
-    await daemon.sendInput({ chatId, message: 'hi', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'u1' });
     await tick(60);
     const req = lastCheckRequest(events);
     daemon.agentHooks.handleOutcome(
@@ -350,9 +351,9 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
   it('a hidden chat: the loop guard tripping surfaces it (un-hides) when resubmitting stops', async () => {
     const { backend, prompts } = textBackend();
     const { daemon, folder, events } = setup(backend, { checkAgentResponseHooks: true });
-    const chatId = await daemon.spawnChat({ folder, hidden: true });
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
     await tick();
-    await daemon.sendInput({ chatId, message: 'hi', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'u1' });
     await tick(60);
 
     const block = (analysis: string): HookAgentResponseOutcomeEvent['results'] => [
@@ -383,9 +384,9 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
   it('a genuine turn in between resets the loop-guard counter', async () => {
     const { backend, prompts } = textBackend();
     const { daemon, folder, events } = setup(backend, { checkAgentResponseHooks: true });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    await daemon.sendInput({ chatId, message: 'hi', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'u1' });
     await tick(60);
 
     const block = (analysis: string): HookAgentResponseOutcomeEvent['results'] => [
@@ -407,7 +408,7 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
     expect(prompts.filter((p) => p.includes('[hook: blocked]')).length).toBe(3);
 
     // A genuine user turn breaks the streak.
-    await daemon.sendInput({ chatId, message: 'a real follow-up', localId: 'u2' });
+    await daemon.pump.sendInput({ chatId, message: 'a real follow-up', localId: 'u2' });
     await tick(60);
 
     const req = lastCheckRequest(events)!;

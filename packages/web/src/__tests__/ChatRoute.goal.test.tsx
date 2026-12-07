@@ -289,7 +289,7 @@ describe('ChatRoute — /goal command + goal banner', () => {
     });
     renderChat();
     const banner = screen.getByTestId('goal-banner');
-    expect(banner).toHaveTextContent('9m · 3 checks');
+    expect(banner).toHaveTextContent(/9m 0\ds · 3 checks/);
     // Tokens and the evaluator's reason are behind the pill.
     expect(screen.queryByTestId('goal-banner-reason')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('goal-pill'));

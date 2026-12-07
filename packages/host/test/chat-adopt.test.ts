@@ -10,7 +10,8 @@ import pino from 'pino';
 import type { AdoptedChat, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { answerChatAdopt, answerFoldersCheck } from '../src/index.js';
+import { answerChatAdopt, answerFoldersCheck } from '../src/link/surfaceRequests.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -40,12 +41,12 @@ describe('taking over a replaced host’s chats', () => {
           yield { type: 'result', sessionId: 'S1' };
         },
       },
-      oauthAccessToken: 'x',
+      accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => Date.now(),
     } as never);
-    daemon.hydrate?.();
+    daemon.startup.hydrate();
     return { daemon, metaStore, events, home };
   }
 
@@ -86,7 +87,7 @@ describe('taking over a replaced host’s chats', () => {
     // The server hears the chat's state from its new host.
     expect(events.some((e) => e.type === 'chat.state' && e.chatId === 'c1')).toBe(true);
     const before = events.length;
-    await daemon.sendInput({ chatId: 'c1', message: 'carry on', localId: 'l1' });
+    await daemon.pump.sendInput({ chatId: 'c1', message: 'carry on', localId: 'l1' });
     expect(Math.min(...seqsOf(events.slice(before), 'c1'))).toBe(40);
   });
 
@@ -94,7 +95,7 @@ describe('taking over a replaced host’s chats', () => {
     const first = host();
     first.daemon.specialThread.adopt(chat());
     const second = host(first.home);
-    await second.daemon.sendInput({ chatId: 'c1', message: 'after restart', localId: 'l2' });
+    await second.daemon.pump.sendInput({ chatId: 'c1', message: 'after restart', localId: 'l2' });
     expect(Math.min(...seqsOf(second.events, 'c1'))).toBe(40);
   });
 

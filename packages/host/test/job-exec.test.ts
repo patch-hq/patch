@@ -116,21 +116,27 @@ describe('script job runs', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('a chatty command runs to completion: real exit code, output is its tail', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'patch-exec-'));
-    // ~6MiB on each stream, then the last words and a real exit code.
-    const r = await run(
-      'head -c 6291456 /dev/zero | tr "\\0" x; echo; echo "last out"; ' +
-        'head -c 6291456 /dev/zero | tr "\\0" y >&2; echo >&2; echo "last err" >&2; exit 5',
-      dir,
-      20000,
-    );
-    expect(r.error).not.toContain('maxBuffer');
-    expect(r.exitCode).toBe(5);
-    expect(r.stdout.endsWith('last out')).toBe(true);
-    expect(r.stderr.endsWith('last err')).toBe(true);
-    rmSync(dir, { recursive: true, force: true });
-  });
+  // 2MiB on each stream: well past the 1MiB `maxBuffer` that once killed chatty commands and 32x
+  // the tail the host reads back. The command's own deadline is 20s, so the test must outlive it:
+  // vitest's 5s default cut the test off under load while the job was still, correctly, running.
+  it(
+    'a chatty command runs to completion: real exit code, output is its tail',
+    { timeout: 30_000 },
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'patch-exec-'));
+      const r = await run(
+        'head -c 2097152 /dev/zero | tr "\\0" x; echo; echo "last out"; ' +
+          'head -c 2097152 /dev/zero | tr "\\0" y >&2; echo >&2; echo "last err" >&2; exit 5',
+        dir,
+        20000,
+      );
+      expect(r.error).not.toContain('maxBuffer');
+      expect(r.exitCode).toBe(5);
+      expect(r.stdout.endsWith('last out')).toBe(true);
+      expect(r.stderr.endsWith('last err')).toBe(true);
+      rmSync(dir, { recursive: true, force: true });
+    },
+  );
 
   // The bug that made every correct hold look like a crash.
   //

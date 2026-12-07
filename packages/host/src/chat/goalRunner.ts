@@ -4,23 +4,12 @@ import {
   isReservedSpecialThread,
   type ReminderEvery,
 } from '@patch/wire';
-import type { SendInputOptions } from '../sendOptions.js';
 import type { ChatState } from '../chatState.js';
-import {
-  renderAgentStatement,
-  type GoalAppeal,
-  type GoalEvalInput,
-  type GoalEvalResult,
-} from '../goalEval.js';
-import type { OwedTurns } from '../owedTurn.js';
-import type { TurnControl } from '../turnControl.js';
-import { ChatNotFoundError } from './errors.js';
-import type { ChatHostCore } from './hostCore.js';
-import type { GoalJudgeInput, JudgeBase } from './goalJudgeInput.js';
+import { renderAgentStatement, type GoalAppeal, type GoalEvalResult } from '../goalEval.js';
+import type { ChatPart } from './context.js';
+import type { JudgeBase } from './goalJudgeInput.js';
 import { KeyedTimers } from './keyedTimers.js';
-import { sameEvery, type ChatLifecycle, type StateChange } from './lifecycle.js';
-import type { PendingWork } from './pendingWork.js';
-import type { ChatSnooze } from './snooze.js';
+import { sameEvery } from './lifecycle.js';
 
 export const DEFAULT_GOAL_CHECK_IN: ReminderEvery = { unit: 'minutes', n: 120 };
 const WATCH_POLL_MS = 15_000;
@@ -38,20 +27,18 @@ type Ruling = { verdict: string; reason: string };
 type FinalRuling = GoalEvalResult & { verdict: 'met' | 'impossible' };
 type ClaimResult = { accepted: boolean; verdict?: string; reason: string };
 
-export interface GoalRunnerHost extends ChatHostCore {
-  readonly pending: PendingWork;
-  readonly judge: GoalJudgeInput;
-  readonly lifecycle: Pick<ChatLifecycle, 'declareStatus'>;
-  readonly snooze: Pick<ChatSnooze, 'wake' | 'watchForStranded'>;
-  readonly turnControl: Pick<TurnControl, 'holdsGoal'>;
-  readonly owed: Pick<OwedTurns, 'isOwed'>;
-  readonly permissions: { hasPending(chatId: string): boolean };
-  readonly evaluateGoal?: (input: GoalEvalInput) => Promise<GoalEvalResult | null>;
-  readonly watchPollMs?: number;
-  changeChat(chatId: string, change: StateChange, o?: { touch?: boolean; emit?: boolean }): boolean;
-  isRunning(chatId: string): boolean;
-  sendInput(req: SendInputOptions): Promise<void>;
-}
+export type GoalRunnerHost = ChatPart<
+  | 'pending'
+  | 'goalJudge'
+  | 'lifecycle'
+  | 'snooze'
+  | 'turnControl'
+  | 'owed'
+  | 'permissions'
+  | 'stateEvent'
+  | 'pump',
+  'evaluateGoal' | 'goalWatchPollMs'
+>;
 
 const sameQueue = (a: string[], b: string[]) =>
   a.length === b.length && a.every((g, i) => g === b[i]);
@@ -105,8 +92,7 @@ export class GoalRunner {
 
   /** Set (or clear, with `null`) the goal. A new goal starts fresh counters; `lastGoal` is written only when one resolves. */
   async setGoal(chatId: string, goal: string | null, plan: GoalPlan = {}): Promise<void> {
-    const state = this.host.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
+    const state = this.host.chatState.require(chatId);
     const then = goal === null ? [] : (plan.then ?? []);
     const remindEvery = goal === null ? null : (plan.remindEvery ?? null);
     const checkInEvery =
@@ -130,7 +116,7 @@ export class GoalRunner {
   /** Put `goal` in force with fresh counters, the agent told on its next turn. The old goal's poll goes with it. */
   private armGoal(chatId: string, goal: string | null, plan: Plan): void {
     this.pollTimers.clear(chatId);
-    this.host.changeChat(chatId, (state, now) => {
+    this.host.lifecycle.changeChat(chatId, (state, now) => {
       this.applyGoal(state, goal, plan, now);
       state.goalReminderTurnsSince = 0;
       state.goalReminderLastAt = now;
@@ -180,7 +166,7 @@ export class GoalRunner {
     if (!ready.ok) return ready.refusal;
     const { state, condition, evaluator } = ready;
     const base: JudgeBase = {
-      ...this.host.judge.build(chatId, condition),
+      ...this.host.goalJudge.build(chatId, condition),
       agentStatement:
         `The agent is asking to end the goal as "${claimed}" and says: ${claim}\n` +
         'The transcript may not yet include its latest tool calls. Judge the claim yourself: ' +
@@ -218,7 +204,7 @@ export class GoalRunner {
     const ready = this.judgeReady(chatId, 'No goal judge is configured, so nothing was checked.');
     if (!ready.ok) return ready.refusal;
     const { condition, evaluator } = ready;
-    const base = this.host.judge.build(chatId, condition);
+    const base = this.host.goalJudge.build(chatId, condition);
     this.host.events.notice(
       chatId,
       `[goal appeal: appealed]\nThe agent argues for "${appeal.verdict}": ${appeal.argument}`,
@@ -251,12 +237,11 @@ export class GoalRunner {
   }
 
   private judgeReady(chatId: string, noJudge: string) {
-    const state = this.host.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
+    const state = this.host.chatState.require(chatId);
     if (state.goal === null) {
       return { ok: false as const, refusal: refuse('This chat has no goal set.') };
     }
-    const evaluator = this.host.evaluateGoal;
+    const evaluator = this.host.opts.evaluateGoal;
     if (!evaluator) return { ok: false as const, refusal: refuse(noJudge) };
     return { ok: true as const, state, condition: state.goal, evaluator };
   }
@@ -276,7 +261,7 @@ export class GoalRunner {
         if (!s || s.goal === null || !s.goalProgress?.waitingOnUser) return;
         s.goalProgress = { ...s.goalProgress, waitingOnUser: false };
         this.host.emitState(chatId);
-        if (this.host.isRunning(chatId)) return;
+        if (this.host.stateEvent.isRunning(chatId)) return;
         this.nudge(
           chatId,
           buildNotMetMessage(s.goal, 'The time you were waiting for has passed. Carry on.'),
@@ -334,7 +319,7 @@ export class GoalRunner {
 
   /** Judge the goal against the turn that just settled; fire-and-forget. */
   evaluate(chatId: string): void {
-    const evaluator = this.host.evaluateGoal;
+    const evaluator = this.host.opts.evaluateGoal;
     const state = this.host.chatState.get(chatId);
     if (!evaluator || !state || state.goal === null || isReservedSpecialThread(chatId)) return;
     if (this.host.turnControl.holdsGoal(chatId)) return;
@@ -353,7 +338,7 @@ export class GoalRunner {
       this.host.logger.warn({ chatId }, 'goal evaluation unblocked; evaluating now');
     }
     const condition = state.goal;
-    const base = this.host.judge.build(chatId, condition);
+    const base = this.host.goalJudge.build(chatId, condition);
     const every = state.goalCheckInEvery;
     const checkIn =
       every !== null &&
@@ -425,7 +410,7 @@ export class GoalRunner {
     result: GoalEvalResult,
     base: JudgeBase,
   ): Promise<GoalEvalResult | null> {
-    const evaluator = this.host.evaluateGoal;
+    const evaluator = this.host.opts.evaluateGoal;
     if (result.verdict !== 'impossible' || !evaluator) return result;
     const review = await evaluator({
       chatId,
@@ -455,7 +440,7 @@ export class GoalRunner {
   /** Re-check once this chat's background work finishes. */
   private armPoll(chatId: string): void {
     if (this.pollTimers.has(chatId)) return;
-    this.pollTimers.set(chatId, this.host.watchPollMs ?? WATCH_POLL_MS, () => {
+    this.pollTimers.set(chatId, this.host.opts.goalWatchPollMs ?? WATCH_POLL_MS, () => {
       if (this.host.chatState.get(chatId)?.goal != null) this.evaluate(chatId);
     });
   }
@@ -591,7 +576,7 @@ export class GoalRunner {
     }
     this.host.emitState(chatId);
     // A running turn is not stopping; the goal is re-evaluated when it settles.
-    if (this.host.isRunning(chatId)) return;
+    if (this.host.stateEvent.isRunning(chatId)) return;
     this.nudge(
       chatId,
       buildNotMetMessage(condition, result.reason),
@@ -618,7 +603,7 @@ export class GoalRunner {
     const unstarted = result.verdict === 'met' ? 0 : state.goalQueue.length;
     const carried = { remindEvery: state.goalReminderEvery, checkInEvery: state.goalCheckInEvery };
     const now = this.host.now();
-    this.host.changeChat(
+    this.host.lifecycle.changeChat(
       chatId,
       () => {
         const none: Plan = { then: [], remindEvery: null, checkInEvery: null };
@@ -660,7 +645,7 @@ export class GoalRunner {
     }
     if (next === undefined) return;
     this.armGoal(chatId, next, { then: rest, ...carried });
-    if (this.host.isRunning(chatId)) return;
+    if (this.host.stateEvent.isRunning(chatId)) return;
     this.nudge(
       chatId,
       next,
@@ -683,7 +668,7 @@ export class GoalRunner {
 
   /** The host continuing the goal on its own behalf, not the user (spec/09). `fromUser` stays unset, so a hidden chat stays hidden. */
   private nudge(chatId: string, message: string, reason: string, failure: string): void {
-    void this.host
+    void this.host.pump
       .sendInput({
         chatId,
         message,

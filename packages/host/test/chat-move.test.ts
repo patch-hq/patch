@@ -13,6 +13,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { ChatMoveError } from '../src/chatMove.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const settle = () => new Promise((r) => setTimeout(r, 30));
@@ -29,7 +30,7 @@ function host(hostId: string) {
     hostId,
     metaStore,
     sdkBackend: sdk,
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -45,7 +46,7 @@ async function chatWithOneTurn(h: ReturnType<typeof host>): Promise<string> {
     { type: 'result', sessionId: 'sess-1' },
     { type: 'assistant', content: 'the plan is ready', sessionId: 'sess-1' },
   ]);
-  const chatId = await h.daemon.spawnChat({ folder: h.folder, prompt: 'make a plan' });
+  const chatId = await h.daemon.spawner.spawn({ folder: h.folder, prompt: 'make a plan' });
   await settle();
   return chatId;
 }
@@ -55,7 +56,7 @@ describe('retiring an old moved copy', () => {
     const mac = host('mac');
     const chatId = await chatWithOneTurn(mac);
     mac.daemon.chatState.setActivity(chatId, 'running');
-    await mac.daemon.retireTakenOverChat(chatId);
+    await mac.daemon.lifecycle.retireTakenOverChat(chatId);
     expect(mac.daemon.chatState.has(chatId)).toBe(false);
     expect(existsSync(join(mac.home, 'chats', chatId))).toBe(false);
     expect(readdirSync(join(mac.home, 'moved'))).toEqual([`${chatId}-1700000000000`]);
@@ -63,11 +64,11 @@ describe('retiring an old moved copy', () => {
 
   it('a takeover of a chat this host does not have is not_found, and a special thread is refused', async () => {
     const mac = host('mac');
-    await expect(mac.daemon.retireTakenOverChat('nope')).rejects.toMatchObject({
+    await expect(mac.daemon.lifecycle.retireTakenOverChat('nope')).rejects.toMatchObject({
       code: 'not_found',
     });
-    await expect(mac.daemon.retireTakenOverChat(SPECIAL_THREAD_IDS.manager)).rejects.toBeInstanceOf(
-      ChatMoveError,
-    );
+    await expect(
+      mac.daemon.lifecycle.retireTakenOverChat(SPECIAL_THREAD_IDS.manager),
+    ).rejects.toBeInstanceOf(ChatMoveError);
   });
 });

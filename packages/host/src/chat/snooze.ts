@@ -7,15 +7,12 @@ import {
   type ChatActivity,
   type SnoozeRecord,
 } from '@patch/wire';
-import type { ChatLog } from '../chatLog.js';
 import type { ChatState } from '../chatState.js';
-import type { OwedTurns } from '../owedTurn.js';
 import { renderGoalTranscript } from '../goalEval.js';
-import type { ChatHostCore } from './hostCore.js';
-import { assertOrdinaryThread, ChatNotFoundError } from './errors.js';
+import type { ChatPart } from './context.js';
+import { assertOrdinaryThread } from './errors.js';
 import { isAskingQuestion } from './hostFacts.js';
 import { KeyedTimers } from './keyedTimers.js';
-import type { PendingWork } from './pendingWork.js';
 
 /** How often the wall-clock sweep checks for lapsed snoozes. */
 const SWEEP_MS = 30_000;
@@ -25,22 +22,10 @@ const UNTIL_DONE_LIMIT_MS = 24 * 60 * 60_000;
 /** How often a limit that was held off (waiting on an outside party) looks again. */
 const LIMIT_RECHECK_MS = 60 * 60_000;
 
-export interface SnoozeHost extends ChatHostCore {
-  readonly chatLog: Pick<ChatLog, 'recordedHighWater'>;
-  readonly pending: PendingWork;
-  readonly owed: Pick<OwedTurns, 'retrying'>;
-  readonly strandedGraceMs?: number;
-  readonly untilDoneLimitMs?: number;
-  aggregateActivity(chatId: string): ChatActivity;
-  /** Writes the goal for an "until done" snooze on a chat that has none. Null when it cannot. */
-  draftGoal?(input: {
-    chatId: string;
-    transcript: string;
-    folder: string;
-    chatModel?: string;
-  }): Promise<string | null>;
-  setGoal(chatId: string, goal: string): Promise<void>;
-}
+export type SnoozeHost = ChatPart<
+  'chatLog' | 'pending' | 'owed' | 'stateEvent' | 'goals',
+  'snoozeStrandedGraceMs' | 'snoozeUntilDoneLimitMs' | 'draftGoal'
+>;
 
 export interface SnoozeRestore {
   until: number;
@@ -78,8 +63,7 @@ export class ChatSnooze {
     until: number | null,
     opts: { setId?: string; byAgent?: boolean; waitForSet?: boolean } = {},
   ): Promise<void> {
-    const state = this.host.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
+    const state = this.host.chatState.require(chatId);
     assertOrdinaryThread(chatId, 'setSnoozed', 'snoozed');
     const now = this.host.now();
     if (until !== null && until <= now) {
@@ -136,7 +120,7 @@ export class ChatSnooze {
       backCleared: false,
     };
     state.snoozeRecords = [...state.snoozeRecords, record].slice(-MAX_SNOOZE_RECORDS);
-    const activity = this.host.aggregateActivity(chatId);
+    const activity = this.host.stateEvent.aggregateActivity(chatId);
     this.lastActivity.set(chatId, activity);
     if (activity === 'awaiting-permission' || isAskingQuestion(state)) {
       this.waitingAtStart.add(chatId);
@@ -208,7 +192,7 @@ export class ChatSnooze {
     }
     const now = this.host.now();
     const prev = this.lastActivity.get(chatId);
-    const activity = this.host.aggregateActivity(chatId);
+    const activity = this.host.stateEvent.aggregateActivity(chatId);
     this.lastActivity.set(chatId, activity);
     const next: SnoozeRecord = { ...open };
     if (prev === 'running' && activity === 'idle') next.finishedAt = now;
@@ -237,7 +221,7 @@ export class ChatSnooze {
   wakeIfComplete(chatId: string): void {
     const state = this.host.chatState.get(chatId);
     if (!state || state.snoozedUntil !== SNOOZE_UNTIL_COMPLETE) return;
-    const activity = this.host.aggregateActivity(chatId);
+    const activity = this.host.stateEvent.aggregateActivity(chatId);
     const waiting = activity === 'awaiting-permission' || isAskingQuestion(state);
     // Only a stop that begins after the snooze counts.
     if (!waiting) this.waitingAtStart.delete(chatId);
@@ -280,14 +264,18 @@ export class ChatSnooze {
       return;
     }
     if (this.strandedTimers.has(chatId)) return;
-    this.strandedTimers.set(chatId, this.host.strandedGraceMs ?? STRANDED_GRACE_MS, () => {
-      const cur = this.host.chatState.get(chatId);
-      if (cur?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE || !this.host.pending.isStranded(chatId)) {
-        return;
-      }
-      this.host.logger.warn({ chatId }, 'snooze until done: nothing left to wake the chat');
-      this.wake(chatId, 'nothing is left running and the goal is not met');
-    });
+    this.strandedTimers.set(
+      chatId,
+      this.host.opts.snoozeStrandedGraceMs ?? STRANDED_GRACE_MS,
+      () => {
+        const cur = this.host.chatState.get(chatId);
+        if (cur?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE || !this.host.pending.isStranded(chatId)) {
+          return;
+        }
+        this.host.logger.warn({ chatId }, 'snooze until done: nothing left to wake the chat');
+        this.wake(chatId, 'nothing is left running and the goal is not met');
+      },
+    );
   }
 
   private armLimit(chatId: string, recheckInMs?: number): void {
@@ -295,7 +283,7 @@ export class ChatSnooze {
     const state = this.host.chatState.get(chatId);
     const open = state ? openSnoozeRecord(state.snoozeRecords) : null;
     if (!open) return;
-    const limit = this.host.untilDoneLimitMs ?? UNTIL_DONE_LIMIT_MS;
+    const limit = this.host.opts.snoozeUntilDoneLimitMs ?? UNTIL_DONE_LIMIT_MS;
     const delay = recheckInMs ?? Math.max(0, open.startedAt + limit - this.host.now());
     this.limitTimers.set(chatId, delay, () => {
       const cur = this.host.chatState.get(chatId);
@@ -320,8 +308,9 @@ export class ChatSnooze {
 
   private async draftGoal(chatId: string, state: ChatState): Promise<void> {
     // Optional so host tests never touch the SDK; the real host always sets it.
-    if (!this.host.draftGoal) return;
-    const goal = await this.host.draftGoal({
+    const { draftGoal } = this.host.opts;
+    if (!draftGoal) return;
+    const goal = await draftGoal({
       chatId,
       transcript: renderGoalTranscript(state.lastMessages),
       folder: state.folder,
@@ -330,7 +319,7 @@ export class ChatSnooze {
     if (goal === null) {
       throw new Error('setSnoozed: could not draft a goal from this chat, so it was not snoozed');
     }
-    await this.host.setGoal(chatId, goal);
+    await this.host.goals.setGoal(chatId, goal);
   }
 
   /** Chats snoozed until complete as part of one project snooze (same set id). */
@@ -362,7 +351,7 @@ export class ChatSnooze {
       endedAt,
       backCleared: cleared,
       outcome: deriveSnoozeOutcome({
-        activity: this.host.aggregateActivity(chatId),
+        activity: this.host.stateEvent.aggregateActivity(chatId),
         askingQuestion: isAskingQuestion(state),
         finishedAt: open.finishedAt,
         erroredAt: open.erroredAt,
@@ -478,7 +467,7 @@ export class ChatSnooze {
   resumeAfterAnswer(chatId: string): void {
     const state = this.host.chatState.get(chatId);
     if (!state || isAskingQuestion(state)) return;
-    if (this.host.aggregateActivity(chatId) === 'awaiting-permission') return;
+    if (this.host.stateEvent.aggregateActivity(chatId) === 'awaiting-permission') return;
     const restore = this.restoreTarget(chatId);
     if (restore === null) return;
     void this.resume(chatId, restore).catch((err: unknown) =>

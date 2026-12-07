@@ -339,13 +339,13 @@ jobs:
           set -euo pipefail
           read -r VERSION SHA BUILT < <(node scripts/version.mjs --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(v.version,v.gitSha,v.builtAt)')
           # Maven Central / the Gradle plugin portal answer 429 to shared runner IPs; retry the build.
-          for attempt in 1 2 3; do
+          for attempt in 1 2 3 4 5; do
             if node scripts/build-tv-apk.mjs --version "$VERSION" --sha "$SHA" --built-at "$BUILT" --out "$RUNNER_TEMP/tv" | tee "$RUNNER_TEMP/tv.log"; then
               break
             fi
-            [ "$attempt" = 3 ] && exit 1
+            [ "$attempt" = 5 ] && exit 1
             echo "tv build attempt $attempt failed" >&2
-            sleep $((attempt * 30))
+            sleep $((attempt * 60))
           done
           APK=$(sed -n 's/^##apk //p' "$RUNNER_TEMP/tv.log" | tail -1)
           test -f "$APK"
@@ -480,6 +480,12 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           set -euo pipefail
+          # Signing walks the bundled server's node_modules and opens every file at once; even a
+          # 65536 fd limit ran out (EMFILE) once the bundle grew. Lift the kernel ceiling first so
+          # the ulimit takes, and print what applied. No fallback: if this fails the run says so.
+          sudo sysctl -w kern.maxfiles=1048576 kern.maxfilesperproc=1048000
+          ulimit -n 1000000
+          echo "fd limit for signing: $(ulimit -n)"
           # electron-builder wants the name without its "Developer ID Application: " prefix.
           export CSC_NAME="${IDENTITY#Developer ID Application: }" APPLE_API_KEY="$RUNNER_TEMP/AuthKey.p8"
           pnpm turbo build --filter=@patch/desktop... --output-logs=errors-only

@@ -1,31 +1,26 @@
-import type { ChatActivity } from '@patch/wire';
-import type { WakeRecord } from '../wake.js';
+import type { ChatPart } from './context.js';
 
-export interface PendingWorkSources {
-  watchCount(chatId: string): number;
-  peekWake(chatId: string): WakeRecord | null;
-  hasRunningDelegates(chatId: string): boolean;
-  owed: {
-    isOwed(chatId: string): boolean;
-    isInterrupted(chatId: string): boolean;
-    retrying(chatId: string): boolean;
-  };
-  turnRunning(chatId: string): boolean;
-  activity(chatId: string): ChatActivity;
-  hasGoal(chatId: string): boolean;
-  busy(chatId: string): boolean;
-  goalWorkArmed(chatId: string): boolean;
-}
+export type PendingWorkHost = ChatPart<
+  'watch' | 'wake' | 'delegates' | 'owed' | 'turnControl' | 'stateEvent' | 'goals' | 'pump'
+>;
 
 /** Every question about what a chat is still waiting on is answered here. */
 export class PendingWork {
-  constructor(private readonly src: PendingWorkSources) {}
+  constructor(private readonly host: PendingWorkHost) {}
+
+  private hasRunningDelegates(chatId: string): boolean {
+    return this.host.delegates.running(chatId).length > 0;
+  }
+
+  private hasGoal(chatId: string): boolean {
+    return (this.host.chatState.get(chatId)?.goal ?? null) !== null;
+  }
 
   describe(chatId: string): { watches: number; delegates: boolean; oneShotWake: boolean } {
-    const wake = this.src.peekWake(chatId);
+    const wake = this.host.wake.peek(chatId);
     return {
-      watches: this.src.watchCount(chatId),
-      delegates: this.src.hasRunningDelegates(chatId),
+      watches: this.host.watch.count(chatId),
+      delegates: this.hasRunningDelegates(chatId),
       oneShotWake: wake !== null && wake.every === undefined,
     };
   }
@@ -39,33 +34,33 @@ export class PendingWork {
   /** A turn is running, owed, cut off and waiting for Continue, or in a retry. */
   turnPending(chatId: string): boolean {
     return (
-      this.src.activity(chatId) === 'running' ||
-      this.src.turnRunning(chatId) ||
-      this.src.owed.isOwed(chatId) ||
-      this.src.owed.isInterrupted(chatId) ||
-      this.src.owed.retrying(chatId)
+      this.host.stateEvent.aggregateActivity(chatId) === 'running' ||
+      this.host.turnControl.isRunning(chatId) ||
+      this.host.owed.isOwed(chatId) ||
+      this.host.owed.isInterrupted(chatId) ||
+      this.host.owed.retrying(chatId)
     );
   }
 
   hasWorkToComplete(chatId: string): boolean {
-    return this.turnPending(chatId) || this.src.hasGoal(chatId) || this.awaitingOutside(chatId);
+    return this.turnPending(chatId) || this.hasGoal(chatId) || this.awaitingOutside(chatId);
   }
 
   /** A watch or any wake, looping included: something that will run another turn by itself. */
   hasScheduledWork(chatId: string): boolean {
-    return this.src.watchCount(chatId) > 0 || this.src.peekWake(chatId) !== null;
+    return this.host.watch.count(chatId) > 0 || this.host.wake.peek(chatId) !== null;
   }
 
   /** A goal is open but nothing could bring the chat back on its own. */
   isStranded(chatId: string): boolean {
     return (
-      this.src.hasGoal(chatId) &&
-      this.src.activity(chatId) === 'idle' &&
-      !this.src.busy(chatId) &&
+      this.hasGoal(chatId) &&
+      this.host.stateEvent.aggregateActivity(chatId) === 'idle' &&
+      !this.host.pump.pumping.has(chatId) &&
       !this.turnPending(chatId) &&
-      !this.src.goalWorkArmed(chatId) &&
+      !this.host.goals.workArmed(chatId) &&
       !this.hasScheduledWork(chatId) &&
-      !this.src.hasRunningDelegates(chatId)
+      !this.hasRunningDelegates(chatId)
     );
   }
 }

@@ -94,6 +94,13 @@ export interface HostDescriptionInput {
   openaiVoice?: string | undefined;
   geminiVoice?: string | undefined;
   deepgramVoice?: string | undefined;
+  deepinfraKokoroVoice?: string | undefined;
+  deepinfraChatterboxVoice?: string | undefined;
+  deepinfraOrpheusVoice?: string | undefined;
+  deepinfraInworldVoice?: string | undefined;
+  cartesiaVoice?: string | undefined;
+  googleNeural2Voice?: string | undefined;
+  googleChirp3Voice?: string | undefined;
   elevenLabsModel?: ElevenLabsTtsModel | undefined;
   elevenLabsSpeechModel?: ElevenLabsTtsModel | undefined;
   /** What this host read from each speech engine's API: voices, or why not. */
@@ -198,6 +205,25 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.openaiVoice !== undefined ? { openaiVoice: input.openaiVoice } : {}),
     ...(input.geminiVoice !== undefined ? { geminiVoice: input.geminiVoice } : {}),
     ...(input.deepgramVoice !== undefined ? { deepgramVoice: input.deepgramVoice } : {}),
+    ...(input.deepinfraKokoroVoice !== undefined
+      ? { deepinfraKokoroVoice: input.deepinfraKokoroVoice }
+      : {}),
+    ...(input.deepinfraChatterboxVoice !== undefined
+      ? { deepinfraChatterboxVoice: input.deepinfraChatterboxVoice }
+      : {}),
+    ...(input.deepinfraOrpheusVoice !== undefined
+      ? { deepinfraOrpheusVoice: input.deepinfraOrpheusVoice }
+      : {}),
+    ...(input.deepinfraInworldVoice !== undefined
+      ? { deepinfraInworldVoice: input.deepinfraInworldVoice }
+      : {}),
+    ...(input.cartesiaVoice !== undefined ? { cartesiaVoice: input.cartesiaVoice } : {}),
+    ...(input.googleNeural2Voice !== undefined
+      ? { googleNeural2Voice: input.googleNeural2Voice }
+      : {}),
+    ...(input.googleChirp3Voice !== undefined
+      ? { googleChirp3Voice: input.googleChirp3Voice }
+      : {}),
     ...(input.elevenLabsModel !== undefined ? { elevenLabsModel: input.elevenLabsModel } : {}),
     ...(input.elevenLabsSpeechModel !== undefined
       ? { elevenLabsSpeechModel: input.elevenLabsSpeechModel }
