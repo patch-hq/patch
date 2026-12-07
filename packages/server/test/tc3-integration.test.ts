@@ -163,25 +163,6 @@ describe('TC3 [test-runner] push channel — suppression / urgent override (runn
     }
   });
 
-  it('B2 push SUPPRESSED while the user has that chat open (non-urgent)', async () => {
-    const h = await startServer({ dir });
-    h.registry.registerPushToken({
-      surfaceId: 'phone',
-      accountId: ACCOUNT_PUBKEY,
-      token: 'expo-token-aaa',
-      registeredAt: Date.now(),
-    });
-    h.presenceOnline('web-surface');
-    h.app.presence.setFocus(ACCOUNT_PUBKEY, 'web-surface', 'c');
-    try {
-      h.hostLink.emit({ type: 'notify', chatId: 'c', channel: 'push', message: 'quiet' });
-      await sleep(150);
-      expect(h.push.sent.length).toBe(0); // suppressed
-    } finally {
-      await h.close();
-    }
-  });
-
   it('B3 urgent is NOT suppressed while that chat is open', async () => {
     const h = await startServer({ dir });
     h.registry.registerPushToken({

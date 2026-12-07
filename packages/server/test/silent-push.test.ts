@@ -55,7 +55,8 @@ function harness(): {
     },
   };
   const toasts: unknown[] = [];
-  const toast = (_kind: unknown, ...rest: unknown[]): number => {
+  const toast = (kind: unknown, ...rest: unknown[]): number => {
+    if (kind !== 'desktop') return 0;
     toasts.push(rest);
     return 1;
   };
@@ -67,7 +68,6 @@ function harness(): {
       broadcast: () => {},
       broadcastToClientTypes: () => {},
       sendToKind: toast,
-      sendToKindUnlessFocused: toast,
     } as never,
     dataDir,
     pushBackend,
@@ -122,7 +122,7 @@ describe('the server picks the surface, not the agent', () => {
       priority: 'urgent',
     });
     expect(h.sent, 'urgent is never held back for presence').toHaveLength(1);
-    expect(h.toasts, 'and the computer gets the toast too').toHaveLength(2);
+    expect(h.toasts, 'and the computer gets the toast too').toHaveLength(1);
   });
 
   it('gives an urgent push the urgent sound, and nothing else does', async () => {
@@ -140,19 +140,34 @@ describe('the server picks the surface, not the agent', () => {
   });
 });
 
-describe('priority=silent', () => {
-  it('is delivered even while a surface is active, where normal is suppressed', async () => {
-    const a = harness();
-    a.presence.online(a.accountId, 'srf-web', 'surface-web');
-    a.presence.heartbeat(a.accountId, 'srf-web', Date.now());
-    await a.router.route(notify('normal'));
-    expect(a.sent, 'normal should be suppressed by an active surface').toHaveLength(0);
+describe('the rung travels with the push', () => {
+  it('carries priority in the data so the phone can apply its own on-screen rule', async () => {
+    for (const priority of ['silent', 'normal', 'urgent'] as const) {
+      const h = harness();
+      await h.router.route(notify(priority));
+      expect(h.sent[0]?.payload.data).toMatchObject({ priority });
+    }
+    const h = harness();
+    await h.router.route({ ...notify(undefined), kind: 'message' });
+    expect(h.sent[0]?.payload.data).not.toHaveProperty('priority');
+  });
+});
 
-    const b = harness();
-    b.presence.online(b.accountId, 'srf-web', 'surface-web');
-    b.presence.heartbeat(b.accountId, 'srf-web', Date.now());
-    await b.router.route(notify('silent'));
-    expect(b.sent, 'silent must still land — it is for later, not for now').toHaveLength(1);
+describe('priority=silent', () => {
+  it('is routed like normal: to the computer when the user is at one, else the phone', async () => {
+    for (const priority of ['normal', 'silent'] as const) {
+      const event: NotifyEvent = { type: 'notify', chatId: 'chat-1', message: 'm', priority };
+      const atDesk = harness();
+      atDesk.presence.online(atDesk.accountId, 'srf-desktop', 'desktop');
+      atDesk.presence.input(atDesk.accountId, 'srf-desktop', 0);
+      await atDesk.router.route(event);
+      expect(atDesk.toasts, `${priority} at a computer is a toast`).toHaveLength(1);
+      expect(atDesk.sent, `${priority} at a computer is not pushed`).toHaveLength(0);
+
+      const away = harness();
+      await away.router.route(event);
+      expect(away.sent, `${priority} away from a computer is a push`).toHaveLength(1);
+    }
   });
 
   it('carries the quiet channel, no sound and no vibration', async () => {

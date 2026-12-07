@@ -123,10 +123,7 @@ describe('e2e: a stopped chat is silent, the turn after it is not', () => {
       (e) => e.type === 'chat.state' && e.chatId === chatId && e.chatStatus?.state === 'idle',
     );
     expect((finished.at(-1) as { stoppedBy?: string }).stoppedBy).toBeUndefined();
-    expect(raised.filter((n) => n.chatId === chatId).map((n) => n.channel)).toEqual([
-      'desktop',
-      'push',
-    ]);
+    expect(raised.filter((n) => n.chatId === chatId).map((n) => n.channel)).toEqual([undefined]);
 
     await client.close();
   });

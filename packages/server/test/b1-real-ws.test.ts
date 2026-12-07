@@ -291,19 +291,4 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
     expect(ok.type).toBe('auth.ok');
     good.close();
   });
-
-  it("a phone's presence collapses after 30s of no heartbeat; a fresh heartbeat keeps it active", () => {
-    const acct = user.publicKey;
-    const t0 = 1_000_000;
-    presence.online(acct, 'srf-real-1', 'mobile', t0);
-    expect(presence.isActive(acct, t0)).toBe(true);
-    // Within 30s: still active.
-    expect(presence.isActive(acct, t0 + 29_000)).toBe(true);
-    // Past 30s with no heartbeat: collapses.
-    expect(presence.isActive(acct, t0 + 31_000)).toBe(false);
-    // A fresh heartbeat at +25s keeps it active at +40s (within 30s of beat).
-    presence.heartbeat(acct, 'srf-real-1', t0 + 25_000);
-    expect(presence.isActive(acct, t0 + 40_000)).toBe(true);
-    expect(presence.isActive(acct, t0 + 56_000)).toBe(false);
-  });
 });

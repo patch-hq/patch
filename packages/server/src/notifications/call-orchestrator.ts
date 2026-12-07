@@ -261,11 +261,7 @@ export class CallOrchestrator {
   /** Nobody to speak to: the message still reaches the user, as a notification that opens the chat. */
   private async pushInstead(callId: string, chatId: string, message: string): Promise<void> {
     try {
-      // It was meant to be heard and was not, so presence holds nothing back.
-      await this.deps.router.route(
-        { type: 'notify', chatId, channel: 'push', message },
-        { suppressOn: 'none' },
-      );
+      await this.deps.router.route({ type: 'notify', chatId, channel: 'push', message });
     } catch (err) {
       this.deps.logger.warn({ err: (err as Error).message, callId }, 'call: notify failed');
     }

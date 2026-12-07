@@ -10,10 +10,8 @@
 // watching feeds the Manager agent, which then decides whether to interrupt,
 // while this is the unconditional doorbell.
 //
-// Desktop always fires; push fires only when no computer surface is active. The
-// asymmetry is the whole feature: the toast is free when you are at the host
-// (and delivered nowhere when you aren't), the push is what reaches you when
-// you have walked away.
+// It is one normal notification, and the router sends it to where the user is:
+// the toast at a computer, the push when they have walked away.
 
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
@@ -57,14 +55,12 @@ export interface ChatCompletionNotifierDeps {
   chats: ChatRegistry;
   router: NotificationRouter;
   logger: Pick<Logger, 'info' | 'warn'>;
-  now?: () => number;
   jobs?: ChatCompletionJobGate;
   batch?: ChatCompletionBatchGate;
 }
 
 export class ChatCompletionNotifier {
   private readonly deps: ChatCompletionNotifierDeps;
-  private readonly now: () => number;
   /** Last observed activity per chat, so a transition can be told from a repeat. */
   private readonly lastActivity = new Map<string, TurnPhase>();
   /**
@@ -81,7 +77,6 @@ export class ChatCompletionNotifier {
 
   constructor(deps: ChatCompletionNotifierDeps) {
     this.deps = deps;
-    this.now = deps.now ?? (() => Date.now());
   }
 
   /**
@@ -197,22 +192,8 @@ export class ChatCompletionNotifier {
 
     const chat = this.deps.chats.get(chatId);
     const status = event.status ?? chat?.status ?? 'active';
-    if (status !== 'active') return;
-    const snoozedUntil = event.snoozedUntil ?? chat?.snoozedUntil ?? null;
-    if (snoozedUntil !== null && snoozedUntil > this.now()) return;
-    // A hidden chat is a background run (spec/04 § Hidden) — its turns ending
-    // is the ordinary case, not news. It rings once it has come into the list.
-    if (event.hidden ?? chat?.hidden ?? false) return;
-
-    // spec/08 § Action — a job that has turned its doorbell off. Checked here,
-    // and not on the wire: the turn a job fires is a `user` turn (spec/09 §
-    // Whose turn it was — the job dispatched it on the user's behalf), so it
-    // arrives at this notifier exactly like a composer turn and nothing the
-    // host sends distinguishes it. The server is the only side that holds
-    // both the chatId → jobId link and the job definition, so the server gates
-    // it.
-    if (this.suppressedByJob(chatId)) return;
-    if (this.deps.batch?.isSuppressedMember(chatId)) return;
+    if (status !== 'active') return this.skip(chatId, `chat is ${status}`);
+    if (this.quietReason(event)) return;
 
     const name = chat?.name ?? chat?.preview ?? 'unnamed chat';
     // spec/09 § What the message says. The trailing text is taken from the best
@@ -246,11 +227,7 @@ export class ChatCompletionNotifier {
     const summary = event.turnSummary ?? chat?.statusSummary;
     const message = `${name} finished${summary ? `: ${summary}` : ''}`;
 
-    // Each channel is dispatched and failed independently: push throws by design
-    // when no push backend is configured, and that must not take the desktop
-    // toast down with it or reject out of an event handler.
-    this.send('desktop', chatId, message);
-    this.send('push', chatId, message);
+    this.send(chatId, message);
   }
 
   /**
@@ -278,18 +255,45 @@ export class ChatCompletionNotifier {
     // `errored` is itself a status some failures persist (session gone, mode
     // downgraded), so only the statuses that mean "not in the list" skip here.
     const status = event.status ?? chat?.status ?? 'active';
-    if (status === 'archived' || status === 'deleted') return;
-    const snoozedUntil = event.snoozedUntil ?? chat?.snoozedUntil ?? null;
-    if (snoozedUntil !== null && snoozedUntil > this.now()) return;
-    if (event.hidden ?? chat?.hidden ?? false) return;
-    if (this.suppressedByJob(chatId)) return;
-    if (this.deps.batch?.isSuppressedMember(chatId)) return;
+    if (status === 'archived' || status === 'deleted')
+      return this.skip(chatId, `chat is ${status}`);
+    if (this.quietReason(event)) return;
 
     const name = chat?.name ?? chat?.preview ?? 'unnamed chat';
     const reason = event.chatStatus?.message;
     const message = `${name} failed${reason ? `: ${oneLine(reason)}` : ''}`;
-    this.send('desktop', chatId, message, true);
-    this.send('push', chatId, message, true);
+    this.send(chatId, message, true);
+  }
+
+  private skip(chatId: string, reason: string): void {
+    this.deps.logger.info({ chatId, reason }, 'chat-complete: not notifying');
+  }
+
+  /**
+   * Why a chat that finished or failed is still not news, logged, or undefined
+   * when it is. Snooze is the router's to apply; this is what only the server's
+   * chat and job records know.
+   *
+   * - A hidden chat is a background run (spec/04 § Hidden): it rings once it has
+   *   come into the list.
+   * - A job's `notifyOnComplete: false` (spec/08 § Action). The turn a job fires
+   *   is a `user` turn, so nothing on the wire tells it from a composer turn;
+   *   only the server holds both the chatId → jobId link and the job.
+   * - A member of the running batch (spec/14 § Batch mode) is covered by the
+   *   batch's own check-in.
+   */
+  private quietReason(event: Extract<WireEvent, { type: 'chat.state' }>): string | undefined {
+    const chatId = event.chatId;
+    const reason =
+      (event.hidden ?? this.deps.chats.get(chatId)?.hidden ?? false)
+        ? 'chat is hidden'
+        : this.suppressedByJob(chatId)
+          ? 'its job has notifyOnComplete off'
+          : this.deps.batch?.isSuppressedMember(chatId)
+            ? 'chat is in the running batch'
+            : undefined;
+    if (reason) this.skip(chatId, reason);
+    return reason;
   }
 
   /**
@@ -330,20 +334,12 @@ export class ChatCompletionNotifier {
     return 'notifyOnComplete' in job.action && job.action.notifyOnComplete === false;
   }
 
-  private send(
-    channel: 'desktop' | 'push',
-    chatId: string,
-    message: string,
-    needsYou = false,
-  ): void {
+  private send(chatId: string, message: string, needsYou = false): void {
     void this.deps.router
-      .route(
-        { type: 'notify', chatId, channel, message, ...(needsYou ? { needsYou } : {}) },
-        channel === 'push' ? { suppressOn: 'computer' } : { skipDesktopIfFocused: true },
-      )
+      .route({ type: 'notify', chatId, message, ...(needsYou ? { needsYou } : {}) })
       .catch((err: unknown) => {
         this.deps.logger.warn(
-          { chatId, channel, err: (err as Error).message },
+          { chatId, err: (err as Error).message },
           'chat-complete: notify failed',
         );
       });

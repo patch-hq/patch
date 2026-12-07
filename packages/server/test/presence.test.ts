@@ -100,31 +100,6 @@ describe('PresenceTracker', () => {
     expect(() => p.setFocus('acc', 'nope', 'chat-1')).toThrowError(/unknown surface/);
   });
 
-  it('isActive is true for a phone heartbeated within staleMs, false after', () => {
-    const p = new PresenceTracker();
-    p.online('acc', 'srf-1', 'mobile', 1000);
-    expect(p.isActive('acc', 1000 + PRESENCE_STALE_MS - 1)).toBe(true);
-    expect(p.isActive('acc', 1000 + PRESENCE_STALE_MS + 1)).toBe(false);
-  });
-
-  it('isActive skips records for a different account', () => {
-    const p = new PresenceTracker();
-    p.online('other-acc', 'srf-1', 'mobile', 1000);
-    expect(p.isActive('acc', 1000)).toBe(false);
-  });
-
-  it('isActive skips a record whose status is offline even within staleMs', () => {
-    const p = new PresenceTracker();
-    p.online('acc', 'srf-1', 'mobile', 1000);
-    p.offline('acc', 'srf-1');
-    expect(p.isActive('acc', 1000)).toBe(false);
-  });
-
-  it('isActive returns false with no records at all', () => {
-    const p = new PresenceTracker();
-    expect(p.isActive('acc', 1000)).toBe(false);
-  });
-
   // spec/09 ## Presence heuristic — at a computer means TOUCHING it, not a
   // Patch window being open on it.
   describe('isComputerActive', () => {
@@ -134,7 +109,6 @@ describe('PresenceTracker', () => {
         p.online('acc', 'srf-1', kind, 1000);
         p.heartbeat('acc', 'srf-1', 5000);
         expect(p.isComputerActive('acc', 5000)).toBe(false);
-        expect(p.isActive('acc', 5000)).toBe(false);
       }
     });
 
@@ -144,8 +118,6 @@ describe('PresenceTracker', () => {
         p.online('acc', 'srf-1', kind, 0);
         p.input('acc', 'srf-1', AWAY_THRESHOLD_MS['1m'] - 1000, 100_000);
         expect(p.isComputerActive('acc', 100_000)).toBe(true);
-        // The broad check follows it.
-        expect(p.isActive('acc', 100_000)).toBe(true);
       }
     });
 
@@ -173,13 +145,6 @@ describe('PresenceTracker', () => {
       p.input('acc', 'srf-web', 600_000, 1_000_000);
       p.input('acc', 'srf-mac', 3_000, 1_000_000);
       expect(p.isComputerActive('acc', 1_000_000)).toBe(true);
-    });
-
-    it('is false when only the phone is live, though isActive sees the phone', () => {
-      const p = new PresenceTracker();
-      p.online('acc', 'srf-phone', 'mobile', 1000);
-      expect(p.isComputerActive('acc', 1000)).toBe(false);
-      expect(p.isActive('acc', 1000)).toBe(true);
     });
 
     it('ignores a terminal surface', () => {
@@ -353,30 +318,5 @@ describe('PresenceTracker', () => {
       const p = realAccount();
       expect(p.speakTarget('someone-else', NOW)).toBeNull();
     });
-  });
-});
-
-describe('PresenceTracker — a chat open in a hidden window', () => {
-  it('is not on screen, and not open, until the window comes back', () => {
-    const p = new PresenceTracker();
-    p.online('a1', 'mac', 'desktop', 1_000);
-    p.input('a1', 'mac', 0, 1_000);
-    p.setFocus('a1', 'mac', 'c1');
-    expect(p.hasChatOnScreen('a1', 'mac', 'c1')).toBe(true);
-    p.setVisible('a1', 'mac', false);
-    expect(p.hasChatOnScreen('a1', 'mac', 'c1')).toBe(false);
-    expect(p.isChatOpen('a1', 'c1', 1_000)).toBe(false);
-    p.setVisible('a1', 'mac', true);
-    expect(p.hasChatOnScreen('a1', 'mac', 'c1')).toBe(true);
-    expect(p.isChatOpen('a1', 'c1', 1_000)).toBe(true);
-  });
-
-  it('a new connection is read as visible again', () => {
-    const p = new PresenceTracker();
-    p.online('a1', 'mac', 'desktop', 1_000);
-    p.setFocus('a1', 'mac', 'c1');
-    p.setVisible('a1', 'mac', false);
-    p.online('a1', 'mac', 'desktop', 2_000);
-    expect(p.hasChatOnScreen('a1', 'mac', 'c1')).toBe(true);
   });
 });

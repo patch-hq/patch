@@ -137,15 +137,15 @@ describe('BatchNotifier', () => {
     expect(store.current()).toBeNull();
   });
 
-  test('a "time" check-in fires the timer and notifies once, desktop + push', () => {
+  test('a "time" check-in fires the timer and notifies once, wherever the user is', () => {
     store.start({ type: 'time', minutes: 20 });
     notifier.start();
     seedRunning('c1');
     now += 20 * 60_000;
     fireDueTimer();
     expect(store.current()?.checkedIn).toBe(true);
-    expect(routed).toHaveLength(2);
-    expect(routed.map((r) => r.event.channel)).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
+    expect(routed[0]?.event.channel).toBeUndefined();
     for (const r of routed) {
       expect(r.event.chatId).toBe(BATCH_NOTIFY_CHAT_ID);
       expect(r.event.kind).toBe('batch');
@@ -162,7 +162,7 @@ describe('BatchNotifier', () => {
     expect(store.current()?.checkedIn).toBe(false); // c2 still running
     feed(state('c2', { activity: 'idle' }));
     expect(store.current()?.checkedIn).toBe(true);
-    expect(routed).toHaveLength(2);
+    expect(routed).toHaveLength(1);
     expect(routed[0]?.event.message).toBe('Batch ready: 2 done, 0 still running');
   });
 

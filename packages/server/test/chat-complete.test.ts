@@ -51,9 +51,8 @@ interface Routed {
 describe('ChatCompletionNotifier', () => {
   let chats: ChatRegistry;
   let routed: Routed[];
-  let now: number;
   let notifier: ChatCompletionNotifier;
-  let failChannels: Set<string>;
+  let failRouter: boolean;
   /** chatId → jobId, as `jobs/chat-links.ts` records it on every job fire. */
   let links: Map<string, string>;
   /** jobId → stored job, as `JobStore` holds it. */
@@ -65,16 +64,15 @@ describe('ChatCompletionNotifier', () => {
   beforeEach(() => {
     chats = new ChatRegistry({ logger });
     routed = [];
-    failChannels = new Set();
+    failRouter = false;
     links = new Map();
     jobs = new Map();
     warnings = [];
     batchMembers = new Set();
-    now = 1_000_000;
     const router = {
       route: async (event: NotifyEvent, opts: RouteOptions = {}) => {
         routed.push({ event, opts });
-        if (failChannels.has(event.channel)) throw new Error(`${event.channel} is down`);
+        if (failRouter) throw new Error('router is down');
       },
     } as unknown as NotificationRouter;
     notifier = new ChatCompletionNotifier({
@@ -86,7 +84,6 @@ describe('ChatCompletionNotifier', () => {
           warnings.push(args[0]);
         },
       },
-      now: () => now,
       jobs: {
         jobIdForChat: (chatId) => links.get(chatId) ?? null,
         job: (jobId) => jobs.get(jobId) ?? null,
@@ -105,14 +102,10 @@ describe('ChatCompletionNotifier', () => {
     feed(state(chatId, { activity: 'running' }));
   }
 
-  function channels(): string[] {
-    return routed.map((r) => r.event.channel);
-  }
-
-  test('a completed turn notifies desktop and push', () => {
+  test('a completed turn notifies once, leaving the channel to the router', () => {
     seedRunning('c1');
     feed(state('c1', { activity: 'idle' }));
-    expect(channels()).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
     expect(routed.every((r) => r.event.chatId === 'c1')).toBe(true);
   });
 
@@ -128,7 +121,7 @@ describe('ChatCompletionNotifier', () => {
 
     // Turn 2 settles with the queue empty. NOW the chat has finished.
     feed(state('c1', { activity: 'idle' }));
-    expect(channels()).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
   });
 
   // User: "sending a completion notification when a turn is ended via
@@ -152,7 +145,7 @@ describe('ChatCompletionNotifier', () => {
 
     // The promoted turn settles with the queue empty. NOW the chat has finished.
     feed(state('c1', { activity: 'idle' }));
-    expect(channels()).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
   });
 
   // User: "stop a chat shouldnt give finished notification". A bare stop — the
@@ -181,7 +174,7 @@ describe('ChatCompletionNotifier', () => {
       feed(state('c1', { activity: 'idle' }));
       feed(state('c1', { activity: 'running' }));
       feed(state('c1', { activity: 'idle' }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
   });
 
@@ -220,7 +213,7 @@ describe('ChatCompletionNotifier', () => {
       feed(state('c1', { activity: 'idle' }));
       feed(state('c1', { activity: 'running' }));
       feed(state('c1', { activity: 'idle' }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
 
     // The silence belongs to the turn that carried on unanswered. If that turn
@@ -239,13 +232,13 @@ describe('ChatCompletionNotifier', () => {
       routed.length = 0;
       feed(state('c1', { activity: 'running' }));
       feed(state('c1', { activity: 'idle' }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
 
     test('a turn that really finished still rings it', () => {
       seedRunning('c1');
       feed(state('c1', { activity: 'idle' }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
 
     // The suppression belongs to the stopped TURN, not to the chat: silencing
@@ -259,7 +252,7 @@ describe('ChatCompletionNotifier', () => {
       // the user types again. The host clears the flag as the turn goes running.
       feed(state('c1', { activity: 'running' }));
       feed(state('c1', { activity: 'idle' }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
 
     // A promote stops the in-flight turn precisely so a queued one can start,
@@ -272,7 +265,7 @@ describe('ChatCompletionNotifier', () => {
       feed(stopped('c1'));
       feed(state('c1', { activity: 'running' }));
       feed(state('c1', { activity: 'idle' }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
 
     // No fallback to silence: a host whose host predates the field says
@@ -281,23 +274,15 @@ describe('ChatCompletionNotifier', () => {
     test('a host too old to send stoppedBy still notifies', () => {
       seedRunning('c1');
       feed(state('c1', { activity: 'idle' }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
   });
 
-  test('the push carries the narrowed suppression rule, the desktop toast the focused-surface one', () => {
+  test('the notification names no channel and no routing options', () => {
     seedRunning('c1');
     feed(state('c1', { activity: 'idle' }));
-    const push = routed.find((r) => r.event.channel === 'push');
-    const desktop = routed.find((r) => r.event.channel === 'desktop');
-    expect(push?.opts.suppressOn).toBe('computer');
-    expect(push?.opts.skipDesktopIfFocused).toBeUndefined();
-    expect(desktop?.opts.suppressOn).toBeUndefined();
-    // spec/09 § Chat completion — a surface with this exact chat already open
-    // does not get the toast; opted in only for the desktop channel of this
-    // system-raised doorbell, never the push and never an agent's own
-    // `patch_notify`.
-    expect(desktop?.opts.skipDesktopIfFocused).toBe(true);
+    expect(routed[0]?.event.channel).toBeUndefined();
+    expect(routed[0]?.opts).toEqual({});
   });
 
   test('the message names the chat and carries its status summary', () => {
@@ -390,9 +375,6 @@ describe('ChatCompletionNotifier', () => {
       seedRunning('stopped');
       feed(state('stopped', { activity: 'idle', stoppedBy: 'user', ...text }));
 
-      seedRunning('snoozed');
-      feed(state('snoozed', { activity: 'idle', snoozedUntil: now + 60_000, ...text }));
-
       seedRunning('archived');
       feed(state('archived', { activity: 'idle', status: 'archived', ...text }));
 
@@ -421,10 +403,10 @@ describe('ChatCompletionNotifier', () => {
   test('a repeated idle state does not notify again', () => {
     seedRunning('c1');
     feed(state('c1', { activity: 'idle' }));
-    expect(channels()).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
     // The async status summary arrives on a later idle → idle frame.
     feed(state('c1', { activity: 'idle', statusSummary: 'done' }));
-    expect(channels()).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
   });
 
   test('a turn that ends in a permission prompt or an error is not a completion', () => {
@@ -433,10 +415,7 @@ describe('ChatCompletionNotifier', () => {
     seedRunning('c2');
     feed(state('c2', { activity: 'errored' }));
     // The error rings as a failure (§ A turn that failed), never as "finished".
-    expect(routed.map((r) => r.event.message)).toEqual([
-      'unnamed chat failed',
-      'unnamed chat failed',
-    ]);
+    expect(routed.map((r) => r.event.message)).toEqual(['unnamed chat failed']);
   });
 
   test('the special threads are skipped — each already reaches the user', () => {
@@ -448,20 +427,12 @@ describe('ChatCompletionNotifier', () => {
     expect(routed).toEqual([]);
   });
 
-  test('archived, deleted and snoozed chats are skipped', () => {
+  test('archived and deleted chats are skipped', () => {
     seedRunning('c1');
     feed(state('c1', { activity: 'idle', status: 'archived' }));
     seedRunning('c2');
     feed(state('c2', { activity: 'idle', status: 'deleted' }));
-    seedRunning('c3');
-    feed(state('c3', { activity: 'idle', snoozedUntil: now + 60_000 }));
     expect(routed).toEqual([]);
-  });
-
-  test('a lapsed snooze does not skip the chat', () => {
-    seedRunning('c1');
-    feed(state('c1', { activity: 'idle', snoozedUntil: now - 1 }));
-    expect(channels()).toEqual(['desktop', 'push']);
   });
 
   // spec/09 § Whose turn it was — only a turn the user started rings the
@@ -476,13 +447,13 @@ describe('ChatCompletionNotifier', () => {
   test('an explicit user turn notifies', () => {
     seedRunning('c1');
     feed(state('c1', { activity: 'idle', turnOrigin: 'user' }));
-    expect(channels()).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
   });
 
   test('a host too old to send turnOrigin still notifies', () => {
     seedRunning('c1');
     feed(state('c1', { activity: 'idle' }));
-    expect(channels()).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
   });
 
   // Origin is a property of the TURN, not of the chat: a chat that has been
@@ -493,7 +464,7 @@ describe('ChatCompletionNotifier', () => {
     expect(routed).toEqual([]);
     feed(state('c1', { activity: 'running', turnOrigin: 'user' }));
     feed(state('c1', { activity: 'idle', turnOrigin: 'user' }));
-    expect(channels()).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
   });
 
   // spec/08 § Action — `notifyOnComplete`. A job's fire is a `user` turn, so
@@ -526,14 +497,14 @@ describe('ChatCompletionNotifier', () => {
       linkTo('c1', job());
       seedRunning('c1');
       feed(state('c1', { activity: 'idle' }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
 
     test('an explicit notifyOnComplete: true notifies — it means the same as absent', () => {
       linkTo('c1', job({ notifyOnComplete: true }));
       seedRunning('c1');
       feed(state('c1', { activity: 'idle' }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
 
     test('a continue action carries the flag too', () => {
@@ -559,7 +530,7 @@ describe('ChatCompletionNotifier', () => {
       linkTo('c1', job({ notifyOnComplete: false }));
       seedRunning('c2');
       feed(state('c2', { activity: 'idle' }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
 
     // Suppression follows the CHAT, not the turn. Nothing on the wire tells a
@@ -584,7 +555,7 @@ describe('ChatCompletionNotifier', () => {
       // ...and the job's own fire, which is a `user` turn, still rings.
       feed(state('c1', { activity: 'running' }));
       feed(state('c1', { activity: 'idle' }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
 
     // NO FALLBACK. A link pointing at a job that is gone cannot be read as a
@@ -594,7 +565,7 @@ describe('ChatCompletionNotifier', () => {
       links.set('c1', 'j-gone');
       seedRunning('c1');
       feed(state('c1', { activity: 'idle' }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
       expect(warnings).toEqual([{ chatId: 'c1', jobId: 'j-gone' }]);
     });
 
@@ -608,7 +579,7 @@ describe('ChatCompletionNotifier', () => {
       linkTo('c1', stored);
       seedRunning('c1');
       feed(state('c1', { activity: 'idle' }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
       expect(warnings).toEqual([]);
     });
 
@@ -623,7 +594,6 @@ describe('ChatCompletionNotifier', () => {
           },
         } as unknown as NotificationRouter,
         logger,
-        now: () => now,
       });
       links.set('c1', 'j1');
       jobs.set('j1', job({ notifyOnComplete: false }));
@@ -633,15 +603,15 @@ describe('ChatCompletionNotifier', () => {
       bare.observe(state('c1', { activity: 'running' }));
       chats.observe(state('c1', { activity: 'idle' }));
       bare.observe(state('c1', { activity: 'idle' }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
   });
 
-  test('a channel that throws does not take the other down or reject', () => {
-    failChannels.add('desktop');
+  test('a router that rejects does not make the notifier throw', () => {
+    failRouter = true;
     seedRunning('c1');
     expect(() => feed(state('c1', { activity: 'idle' }))).not.toThrow();
-    expect(channels()).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
   });
 
   test('every chat that finishes is reported, not just the first', () => {
@@ -649,12 +619,7 @@ describe('ChatCompletionNotifier', () => {
     seedRunning('c2');
     feed(state('c1', { activity: 'idle' }));
     feed(state('c2', { activity: 'idle' }));
-    expect(routed.map((r) => `${r.event.chatId}:${r.event.channel}`)).toEqual([
-      'c1:desktop',
-      'c1:push',
-      'c2:desktop',
-      'c2:push',
-    ]);
+    expect(routed.map((r) => r.event.chatId)).toEqual(['c1', 'c2']);
   });
 
   describe('a turn that failed (spec/09 § A turn that failed)', () => {
@@ -664,10 +629,10 @@ describe('ChatCompletionNotifier', () => {
       return routed.map((r) => r.event.message);
     }
 
-    test('a final failure notifies desktop and push with the error', () => {
+    test('a final failure notifies with the error', () => {
       seedRunning('c1');
       feed(state('c1', { activity: 'errored', lastError: err('API Error: 500 Internal') }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
       expect(messages()[0]).toMatch(/ failed: API Error: 500 Internal$/);
     });
 
@@ -679,7 +644,7 @@ describe('ChatCompletionNotifier', () => {
       expect(routed).toHaveLength(0);
       feed(state('c1', { activity: 'running' }));
       feed(state('c1', { activity: 'errored', turnRetrying: false, lastError: err('boom') }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
 
     test('a retry that succeeds says finished, never failed', () => {
@@ -687,7 +652,7 @@ describe('ChatCompletionNotifier', () => {
       feed(state('c1', { activity: 'errored', turnRetrying: true, lastError: err('boom') }));
       feed(state('c1', { activity: 'running' }));
       feed(state('c1', { activity: 'idle' }));
-      expect(messages()).toHaveLength(2);
+      expect(messages()).toHaveLength(1);
       expect(messages().every((m) => m.includes(' finished'))).toBe(true);
     });
 
@@ -712,14 +677,14 @@ describe('ChatCompletionNotifier', () => {
       feed(spawned('c1'));
       feed(state('c1', { activity: 'idle' }));
       feed(state('c1', { activity: 'errored', lastError: err('folder is gone') }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
 
     test('a re-sent errored frame does not ring again', () => {
       seedRunning('c1');
       feed(state('c1', { activity: 'errored', lastError: err('boom') }));
       feed(state('c1', { activity: 'errored', lastError: err('boom') }));
-      expect(routed).toHaveLength(2);
+      expect(routed).toHaveLength(1);
     });
 
     test('a failure that persists the errored status still notifies', () => {
@@ -731,7 +696,7 @@ describe('ChatCompletionNotifier', () => {
           lastError: err('session gone', 'claude_session_invalid'),
         }),
       );
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
 
     test('archived and hidden chats are skipped', () => {
@@ -786,7 +751,7 @@ describe('ChatCompletionNotifier', () => {
       batchMembers.add('c1');
       seedRunning('c2');
       feed(state('c2', { activity: 'idle' }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
 
     test('once removed from the batch, the chat notifies again', () => {
@@ -794,7 +759,7 @@ describe('ChatCompletionNotifier', () => {
       seedRunning('c1');
       batchMembers.delete('c1');
       feed(state('c1', { activity: 'idle' }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
   });
 
@@ -814,7 +779,7 @@ describe('ChatCompletionNotifier', () => {
 
       feed(state('c1', { activity: 'running', turnOrigin: 'machine', backgroundTasks: 0 }));
       feed(state('c1', { activity: 'idle', turnOrigin: 'machine', backgroundTasks: 0 }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
 
     test('rings when the goal is met, though no further turn runs', () => {
@@ -827,7 +792,7 @@ describe('ChatCompletionNotifier', () => {
       expect(routed).toEqual([]);
 
       feed(state('c1', { activity: 'idle', turnOrigin: 'machine', goal: null }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
 
     test('rings only once', () => {
@@ -835,7 +800,7 @@ describe('ChatCompletionNotifier', () => {
       feed(state('c1', { activity: 'idle', turnOrigin: 'user', backgroundTasks: 1 }));
       feed(state('c1', { activity: 'idle', turnOrigin: 'user', backgroundTasks: 0 }));
       feed(state('c1', { activity: 'idle', turnOrigin: 'user', backgroundTasks: 0 }));
-      expect(channels()).toEqual(['desktop', 'push']);
+      expect(routed).toHaveLength(1);
     });
 
     test('a stop clears what was owed', () => {

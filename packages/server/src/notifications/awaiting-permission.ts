@@ -14,9 +14,9 @@
 // so one activity edge covers both; dd6f113 treats them as one for the same
 // reason when it unarchives a hidden job's chat.
 //
-// Delivery mirrors chat-completion exactly: desktop always, push only when no
-// computer surface is active, both at normal priority. Being blocked is not a
-// different urgency rung — it is the same doorbell for a different reason.
+// Delivery mirrors chat-completion exactly: one normal notification, routed to
+// where the user is. Being blocked is not a different urgency rung — it is the
+// same doorbell for a different reason.
 
 import type { Logger } from 'pino';
 import type { NotifyActions, WireEvent } from '@patch/wire';
@@ -32,7 +32,6 @@ export interface AwaitingPermissionNotifierDeps {
   chats: ChatRegistry;
   router: NotificationRouter;
   logger: Pick<Logger, 'info' | 'warn' | 'error'>;
-  now?: () => number;
 }
 
 /** What the outstanding `chat.permission_request` was asking for. */
@@ -92,7 +91,6 @@ function questionOptions(args: unknown): string[] | null {
 
 export class AwaitingPermissionNotifier {
   private readonly deps: AwaitingPermissionNotifierDeps;
-  private readonly now: () => number;
   /** Last observed activity per chat, so a transition can be told from a repeat. */
   private readonly lastActivity = new Map<string, TurnPhase>();
   /**
@@ -112,7 +110,6 @@ export class AwaitingPermissionNotifier {
 
   constructor(deps: AwaitingPermissionNotifierDeps) {
     this.deps = deps;
-    this.now = deps.now ?? (() => Date.now());
   }
 
   /** Observe the chat stream and notify each time a chat blocks on the user. */
@@ -182,8 +179,6 @@ export class AwaitingPermissionNotifier {
     // silently.
     const status = event.status ?? chat?.status ?? 'active';
     if (status !== 'active') return;
-    const snoozedUntil = event.snoozedUntil ?? chat?.snoozedUntil ?? null;
-    if (snoozedUntil !== null && snoozedUntil > this.now()) return;
 
     // `turnOrigin` is deliberately NOT consulted here, and that is not an
     // oversight to be tidied into consistency with chat-complete.ts.
@@ -217,12 +212,7 @@ export class AwaitingPermissionNotifier {
         ? `${name} needs you in the browser: ${handoffReason}`
         : this.describe(name, ask!);
     const actions = this.actionsFor(ask);
-
-    // Each channel is dispatched and failed independently: push throws by
-    // design when no push backend is configured, and that must not take the
-    // desktop toast down with it or reject out of an event handler.
-    this.send('desktop', chatId, message, actions);
-    this.send('push', chatId, message, actions);
+    this.send(chatId, message, actions);
   }
 
   /**
@@ -267,27 +257,18 @@ export class AwaitingPermissionNotifier {
     return `${name} needs permission: ${ask.description ?? ask.tool}`;
   }
 
-  private send(
-    channel: 'desktop' | 'push',
-    chatId: string,
-    message: string,
-    actions: NotifyActions | undefined,
-  ): void {
+  private send(chatId: string, message: string, actions: NotifyActions | undefined): void {
     void this.deps.router
-      .route(
-        {
-          type: 'notify',
-          chatId,
-          channel,
-          message,
-          needsYou: true,
-          ...(actions ? { actions } : {}),
-        },
-        channel === 'push' ? { suppressOn: 'computer' } : { skipDesktopIfFocused: true },
-      )
+      .route({
+        type: 'notify',
+        chatId,
+        message,
+        needsYou: true,
+        ...(actions ? { actions } : {}),
+      })
       .catch((err: unknown) => {
         this.deps.logger.warn(
-          { chatId, channel, err: (err as Error).message },
+          { chatId, err: (err as Error).message },
           'awaiting-permission: notify failed',
         );
       });

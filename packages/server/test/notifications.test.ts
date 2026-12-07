@@ -31,14 +31,12 @@ interface FakeWsHub {
   // Mocks for the methods NotificationRouter / CallOrchestrator use.
   sendToKind: (kind: string, ev: WireEvent) => number;
   sendToKinds: (kinds: ReadonlySet<string>, ev: WireEvent) => number;
-  sendToKindUnlessFocused: (kind: string, chatId: string, ev: WireEvent) => number;
   sendToSurface: (id: string, ev: WireEvent) => boolean;
   sendToAll: (ev: WireEvent) => number;
   // Captured for test assertions.
   delivered: {
     kind?: string;
     kinds?: ReadonlySet<string>;
-    unlessFocusedChatId?: string;
     surfaceId?: string;
     all?: true;
     event: WireEvent;
@@ -55,10 +53,6 @@ function makeFakeWsHub(): FakeWsHub {
     },
     sendToKinds: (kinds, ev) => {
       delivered.push({ kinds, event: ev });
-      return 1;
-    },
-    sendToKindUnlessFocused: (kind, chatId, ev) => {
-      delivered.push({ kind, unlessFocusedChatId: chatId, event: ev });
       return 1;
     },
     sendToSurface: (id, ev) => {
@@ -175,7 +169,7 @@ describe('NotificationRouter — push channel', () => {
     expect(push.sent).toHaveLength(1);
   });
 
-  it('suppresses non-urgent push while the user is at a computer', async () => {
+  it('a normal notification goes to the computer, not the phone, while the user is at one', async () => {
     const { dir, registry } = makeRegistryDir();
     const presence = new PresenceTracker();
     presence.online(ACCOUNT.publicKey, 'srf-1', 'web', 1_700_000_000_000);
@@ -206,10 +200,10 @@ describe('NotificationRouter — push channel', () => {
     await router.route({
       type: 'notify',
       chatId: 'c1',
-      channel: 'push',
       message: 'm',
     });
     expect(push.sent).toHaveLength(0);
+    expect(wsHub.delivered.some((d) => d.kind === 'desktop')).toBe(true);
   });
 
   it('fires push when priority=urgent even if surfaces are active', async () => {
@@ -308,62 +302,6 @@ describe('NotificationRouter — push channel', () => {
   // spec/09 § Chat completion — the narrowed suppression window. The phone
   // being in hand is exactly when the push is the point, so it must not
   // suppress; a computer surface must.
-  it('suppressOn=computer still delivers when only the phone is active', async () => {
-    const { dir, registry } = makeRegistryDir();
-    const presence = new PresenceTracker();
-    presence.online(ACCOUNT.publicKey, 'srf-phone', 'mobile', 1_700_000_000_000);
-    presence.heartbeat(ACCOUNT.publicKey, 'srf-phone', 1_700_000_000_000);
-    registry.registerPushToken({
-      surfaceId: 'srf-phone',
-      accountId: ACCOUNT.publicKey,
-      token: 'tok-1',
-      registeredAt: 1,
-    });
-    const push = fakePush();
-    const router = new NotificationRouter({
-      logger: silent,
-      registry,
-      presence,
-      wsHub: makeFakeWsHub() as never,
-      dataDir: dir,
-      pushBackend: push.backend,
-      nowMs: () => 1_700_000_010_000, // 10s after the phone's heartbeat
-    });
-    await router.route(
-      { type: 'notify', chatId: 'c1', channel: 'push', message: 'done' },
-      { suppressOn: 'computer' },
-    );
-    expect(push.sent).toHaveLength(1);
-  });
-
-  it('suppressOn=computer suppresses when the desktop reports recent input', async () => {
-    const { dir, registry } = makeRegistryDir();
-    const presence = new PresenceTracker();
-    presence.online(ACCOUNT.publicKey, 'srf-desk', 'desktop', 1_700_000_000_000);
-    presence.input(ACCOUNT.publicKey, 'srf-desk', 5_000, 1_700_000_000_000);
-    registry.registerPushToken({
-      surfaceId: 'srf-phone',
-      accountId: ACCOUNT.publicKey,
-      token: 'tok-1',
-      registeredAt: 1,
-    });
-    const push = fakePush();
-    const router = new NotificationRouter({
-      logger: silent,
-      registry,
-      presence,
-      wsHub: makeFakeWsHub() as never,
-      dataDir: dir,
-      pushBackend: push.backend,
-      nowMs: () => 1_700_000_010_000,
-    });
-    await router.route(
-      { type: 'notify', chatId: 'c1', channel: 'push', message: 'done' },
-      { suppressOn: 'computer' },
-    );
-    expect(push.sent).toHaveLength(0);
-  });
-
   // the user, 2026-09-28: a Patch window left open on the Mac held every push back
   // while he was away from it. A visible window is not someone at the desk.
   it('a desktop window that is open but idle for over two minutes does not hold the push', async () => {
@@ -392,159 +330,6 @@ describe('NotificationRouter — push channel', () => {
     expect(push.sent).toHaveLength(1);
   });
 
-  // Regression guard: patch_notify's own rule is unchanged by the new option.
-  it('defaults to the any-surface rule, so a live phone still suppresses', async () => {
-    const { dir, registry } = makeRegistryDir();
-    const presence = new PresenceTracker();
-    presence.online(ACCOUNT.publicKey, 'srf-phone', 'mobile', 1_700_000_000_000);
-    presence.heartbeat(ACCOUNT.publicKey, 'srf-phone', 1_700_000_000_000);
-    registry.registerPushToken({
-      surfaceId: 'srf-phone',
-      accountId: ACCOUNT.publicKey,
-      token: 'tok-1',
-      registeredAt: 1,
-    });
-    const push = fakePush();
-    const router = new NotificationRouter({
-      logger: silent,
-      registry,
-      presence,
-      wsHub: makeFakeWsHub() as never,
-      dataDir: dir,
-      pushBackend: push.backend,
-      nowMs: () => 1_700_000_010_000,
-    });
-    await router.route({ type: 'notify', chatId: 'c1', channel: 'push', message: 'done' });
-    expect(push.sent).toHaveLength(0);
-  });
-
-  // spec/09 § `### push` — an agent's patch_notify is held back only while the
-  // user is looking at that very chat; the phone being open elsewhere is not it.
-  describe('suppressOn=chat-open', () => {
-    function setup(focusedChat: string | null) {
-      const { dir, registry } = makeRegistryDir();
-      const presence = new PresenceTracker();
-      presence.online(ACCOUNT.publicKey, 'srf-phone', 'mobile', 1_700_000_000_000);
-      presence.heartbeat(ACCOUNT.publicKey, 'srf-phone', 1_700_000_000_000);
-      if (focusedChat) presence.setFocus(ACCOUNT.publicKey, 'srf-phone', focusedChat);
-      registry.registerPushToken({
-        surfaceId: 'srf-phone',
-        accountId: ACCOUNT.publicKey,
-        token: 'tok-1',
-        registeredAt: 1,
-      });
-      const push = fakePush();
-      const router = new NotificationRouter({
-        logger: silent,
-        registry,
-        presence,
-        wsHub: makeFakeWsHub() as never,
-        dataDir: dir,
-        pushBackend: push.backend,
-        nowMs: () => 1_700_000_010_000,
-      });
-      return { router, push };
-    }
-    const ev = { type: 'notify', chatId: 'c1', channel: 'push', message: 'hi' } as const;
-
-    it('delivers while the phone is open on a different chat', async () => {
-      const { router, push } = setup('c2');
-      await router.route(ev, { suppressOn: 'chat-open' });
-      expect(push.sent).toHaveLength(1);
-    });
-
-    it('delivers while the phone is open but on no chat', async () => {
-      const { router, push } = setup(null);
-      await router.route(ev, { suppressOn: 'chat-open' });
-      expect(push.sent).toHaveLength(1);
-    });
-
-    it('suppresses while the phone has that chat open', async () => {
-      const { router, push } = setup('c1');
-      await router.route(ev, { suppressOn: 'chat-open' });
-      expect(push.sent).toHaveLength(0);
-    });
-
-    it('urgent still delivers while the phone has that chat open', async () => {
-      const { router, push } = setup('c1');
-      await router.route({ ...ev, priority: 'urgent' }, { suppressOn: 'chat-open' });
-      expect(push.sent).toHaveLength(1);
-    });
-
-    it('urgent desktop toast reaches a surface focused on that chat', async () => {
-      const { dir, registry } = makeRegistryDir();
-      const wsHub = makeFakeWsHub();
-      const router = new NotificationRouter({
-        logger: silent,
-        registry,
-        presence: new PresenceTracker(),
-        wsHub: wsHub as never,
-        dataDir: dir,
-        nowMs: () => 1_700_000_010_000,
-      });
-      await router.route(
-        { type: 'notify', chatId: 'c1', channel: 'desktop', message: 'hi', priority: 'urgent' },
-        { suppressOn: 'chat-open' },
-      );
-      expect(wsHub.delivered[0]?.unlessFocusedChatId).toBeUndefined();
-    });
-
-    it('desktop toast skips a surface focused on that chat', async () => {
-      const { dir, registry } = makeRegistryDir();
-      const wsHub = makeFakeWsHub();
-      const router = new NotificationRouter({
-        logger: silent,
-        registry,
-        presence: new PresenceTracker(),
-        wsHub: wsHub as never,
-        dataDir: dir,
-        nowMs: () => 1_700_000_010_000,
-      });
-      await router.route(
-        { type: 'notify', chatId: 'c1', channel: 'desktop', message: 'hi' },
-        { suppressOn: 'chat-open' },
-      );
-      expect(wsHub.delivered[0]?.unlessFocusedChatId).toBe('c1');
-    });
-  });
-
-  // spec/09 § `### push` — deepLink rides along in the push data payload so the
-  // Android app can open it on tap instead of the source chat.
-  it('carries deepLink through to the push data payload', async () => {
-    const { dir, registry } = makeRegistryDir();
-    const presence = new PresenceTracker();
-    registry.registerPushToken({
-      surfaceId: 'srf-1',
-      accountId: ACCOUNT.publicKey,
-      token: 'tok-1',
-      registeredAt: 1,
-    });
-    const wsHub = makeFakeWsHub();
-    const push = fakePush();
-    const router = new NotificationRouter({
-      logger: silent,
-      registry,
-      presence,
-      wsHub: wsHub as never,
-      dataDir: dir,
-      pushBackend: push.backend,
-      nowMs: () => 1_700_000_000_000,
-    });
-    await router.route({
-      type: 'notify',
-      chatId: 'c1',
-      channel: 'push',
-      message: 'Route ready',
-      priority: 'urgent',
-      deepLink: 'citymapper://directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
-    });
-    expect(push.sent).toHaveLength(1);
-    const payload = push.sent[0]?.payload as { data?: Record<string, string> };
-    expect(payload.data?.['deepLink']).toBe(
-      'citymapper://directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
-    );
-  });
-
   // spec/09 § A host's update is stuck — the tap opens that host.
   it('carries the host a host-health push is about, in the push data', async () => {
     const { dir, registry } = makeRegistryDir();
@@ -564,17 +349,14 @@ describe('NotificationRouter — push channel', () => {
       pushBackend: push.backend,
       nowMs: () => 1_700_000_000_000,
     });
-    await router.route(
-      {
-        type: 'notify',
-        chatId: 'host-health',
-        kind: 'host-health',
-        hostId: 'mac',
-        channel: 'push',
-        message: 'Mac can’t update',
-      },
-      { suppressOn: 'none' },
-    );
+    await router.route({
+      type: 'notify',
+      chatId: 'host-health',
+      kind: 'host-health',
+      hostId: 'mac',
+      channel: 'push',
+      message: 'Mac can’t update',
+    });
     const payload = push.sent[0]?.payload as { data?: Record<string, string> };
     expect(payload.data).toMatchObject({ kind: 'host-health', hostId: 'mac' });
   });
@@ -922,25 +704,6 @@ describe('NotificationRouter — desktop / speakers', () => {
 
   // spec/09 § Chat completion / § Waiting on you — opt-in only, and scoped to
   // the exact chatId the caller names.
-  it('desktop: routes via the focused-surface filter only when skipDesktopIfFocused is set', async () => {
-    const { dir, registry } = makeRegistryDir();
-    const presence = new PresenceTracker();
-    const wsHub = makeFakeWsHub();
-    const router = new NotificationRouter({
-      logger: silent,
-      registry,
-      presence,
-      wsHub: wsHub as never,
-      dataDir: dir,
-    });
-    await router.route(
-      { type: 'notify', chatId: 'c1', channel: 'desktop', message: 'm' },
-      { skipDesktopIfFocused: true },
-    );
-    const call = wsHub.delivered.find((d) => d.kind === 'desktop');
-    expect(call?.unlessFocusedChatId).toBe('c1');
-  });
-
   it('desktop: logs info (no throw) when no desktop surfaces are connected', async () => {
     const { dir, registry } = makeRegistryDir();
     const presence = new PresenceTracker();
@@ -948,7 +711,6 @@ describe('NotificationRouter — desktop / speakers', () => {
       delivered: [],
       sendToKind: () => 0,
       sendToKinds: () => 0,
-      sendToKindUnlessFocused: () => 0,
       sendToSurface: () => false,
       sendToAll: () => 0,
     };
@@ -1432,16 +1194,6 @@ describe('Push register REST routes', () => {
   });
 });
 
-describe('PresenceTracker.isActive', () => {
-  it('returns true when a phone heartbeated within staleMs', () => {
-    const p = new PresenceTracker();
-    p.online('a1', 's1', 'mobile', 1_000_000);
-    p.heartbeat('a1', 's1', 1_000_000);
-    expect(p.isActive('a1', 1_010_000)).toBe(true);
-    expect(p.isActive('a1', 1_040_000)).toBe(false);
-  });
-});
-
 // ---------------------------------------------------------------------------
 // Group 12 hardening tests.
 
@@ -1753,7 +1505,6 @@ describe('NotificationRouter — per-device level (Settings → Notifications)',
         calls.push({ event, ...(allow ? { allow } : {}) });
         return 1;
       },
-      sendToKindUnlessFocused: () => 1,
     };
     const router = new NotificationRouter({
       logger: silent,
@@ -1812,12 +1563,6 @@ describe('NotificationRouter — a notification must land somewhere', () => {
     const wsHub = {
       sendToKind: (kind: string, ev: unknown, allow?: (id: string) => boolean) =>
         kind === 'desktop' ? allowed(ev, allow) : 0,
-      sendToKindUnlessFocused: (
-        kind: string,
-        _chat: string,
-        ev: unknown,
-        allow?: (id: string) => boolean,
-      ) => (kind === 'desktop' ? allowed(ev, allow) : 0),
     };
     const router = new NotificationRouter({
       logger: silent,
@@ -1834,32 +1579,27 @@ describe('NotificationRouter — a notification must land somewhere', () => {
 
   it('a computer with notifications off does not take a patch_notify from the phone', async () => {
     const { router, push, toasts } = setup('off');
-    await router.route({ type: 'notify', chatId: 'c1', message: 'm' }, { suppressOn: 'chat-open' });
+    await router.route({ type: 'notify', chatId: 'c1', message: 'm' });
     expect(toasts).toHaveLength(0);
     expect(push.sent).toHaveLength(1);
   });
 
   it('a computer on only-urgent does not hold back the push for a finished chat', async () => {
     const { router, push } = setup('urgent');
-    await router.route(
-      { type: 'notify', chatId: 'c1', channel: 'push', message: 'done' },
-      { suppressOn: 'computer' },
-    );
+    await router.route({ type: 'notify', chatId: 'c1', message: 'done' });
     expect(push.sent).toHaveLength(1);
   });
 
   it('a computer on only-urgent still keeps what needs the user off the phone', async () => {
-    const { router, push } = setup('urgent');
-    await router.route(
-      { type: 'notify', chatId: 'c1', channel: 'push', message: 'approve?', needsYou: true },
-      { suppressOn: 'computer' },
-    );
+    const { router, push, toasts } = setup('urgent');
+    await router.route({ type: 'notify', chatId: 'c1', message: 'approve?', needsYou: true });
+    expect(toasts).toHaveLength(1);
     expect(push.sent).toHaveLength(0);
   });
 
   it('a computer that takes everything still gets the toast and keeps the phone quiet', async () => {
     const { router, push, toasts } = setup(undefined);
-    await router.route({ type: 'notify', chatId: 'c1', message: 'm' }, { suppressOn: 'chat-open' });
+    await router.route({ type: 'notify', chatId: 'c1', message: 'm' });
     expect(toasts).toHaveLength(1);
     expect(push.sent).toHaveLength(0);
   });
@@ -1870,7 +1610,7 @@ describe('NotificationRouter — a notification must land somewhere', () => {
     const { router, push, toasts } = setup(undefined);
     await router.route(
       { type: 'notify', chatId: 'c1', kind: 'ask', message: 'plug in the drive' },
-      { suppressOn: 'chat-open', agentSent: true },
+      { agentSent: true },
     );
     expect(toasts).toHaveLength(1);
     expect(push.sent).toHaveLength(1);

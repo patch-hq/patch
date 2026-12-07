@@ -2028,11 +2028,6 @@ export class WsHub {
         // visibility half of `patch_activity`'s dwell-time reconstruction
         // (activity-log.ts), which presence's current-state-only model can't answer.
         this.deps.presence.heartbeat(conn.accountId, conn.surfaceId);
-        this.deps.presence.setVisible(
-          conn.accountId,
-          conn.surfaceId,
-          event.type === 'surface.foregrounded',
-        );
         this.deps.activity?.recordVisibility(conn.surfaceId, event.type === 'surface.foregrounded');
         return;
       }
@@ -2869,38 +2864,6 @@ export class WsHub {
     for (const conn of this.allConns()) {
       if (conn.surfaceKind !== surfaceKind) continue;
       if (allow && !allow(conn.surfaceId)) continue;
-      try {
-        conn.socket.send(wire);
-        count++;
-      } catch {
-        // ignore write failures — caller does its own retry/log
-      }
-    }
-    return count;
-  }
-
-  /**
-   * Send to every surface of `surfaceKind` EXCEPT one that already has
-   * `chatId` focused (`chat.focus_change` → `PresenceTracker.setFocus`).
-   * Used by `NotificationRouter.routeDesktop` for the chat-completion /
-   * awaiting-permission doorbells (spec/09): a surface already looking at the
-   * chat that just finished or blocked does not need a toast telling it so.
-   * Returns count delivered.
-   */
-  sendToKindUnlessFocused(
-    surfaceKind: string,
-    chatId: string,
-    event: WireEvent,
-    allow?: (surfaceId: string) => boolean,
-  ): number {
-    let count = 0;
-    const wire = encode(event);
-    for (const conn of this.allConns()) {
-      if (conn.surfaceKind !== surfaceKind) continue;
-      if (allow && !allow(conn.surfaceId)) continue;
-      // Only a window that is on screen is looking at the chat: one hidden
-      // behind another app still gets the toast.
-      if (this.deps.presence.hasChatOnScreen(conn.accountId, conn.surfaceId, chatId)) continue;
       try {
         conn.socket.send(wire);
         count++;

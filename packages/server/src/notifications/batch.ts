@@ -161,24 +161,15 @@ export class BatchNotifier {
     const total = batch.members.length;
     const done = batch.members.filter((id) => this.isReady(id)).length;
     const message = `Batch ready: ${done} done, ${total - done} still running`;
-    // Same desktop/push split as spec/09 § Chat completion: desktop fires on
-    // every desktop surface, push only when no computer surface is active.
-    this.send('desktop', message);
-    this.send('push', message);
+    this.send(message);
     this.maybeEnd();
   }
 
-  private send(channel: 'desktop' | 'push', message: string): void {
+  private send(message: string): void {
     void this.deps.router
-      .route(
-        { type: 'notify', chatId: BATCH_NOTIFY_CHAT_ID, channel, message, kind: 'batch' },
-        channel === 'push' ? { suppressOn: 'computer' } : {},
-      )
+      .route({ type: 'notify', chatId: BATCH_NOTIFY_CHAT_ID, message, kind: 'batch' })
       .catch((err: unknown) => {
-        this.deps.logger.warn(
-          { channel, err: (err as Error).message },
-          'batch: check-in notify failed',
-        );
+        this.deps.logger.warn({ err: (err as Error).message }, 'batch: check-in notify failed');
       });
   }
 

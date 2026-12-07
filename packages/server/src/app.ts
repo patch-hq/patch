@@ -1366,7 +1366,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     chats: chatRegistry,
     router: notificationRouter,
     logger: log.child({ component: 'chat-complete' }),
-    ...(opts.nowMs ? { now: opts.nowMs } : {}),
     // spec/08 § Action — a job's `notifyOnComplete: false` silences the
     // doorbell for the chats that job creates. Both halves are server-only
     // state: the chatId → jobId link the dispatcher records, and the stored
@@ -1392,7 +1391,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     chats: chatRegistry,
     router: notificationRouter,
     logger: log.child({ component: 'awaiting-permission' }),
-    ...(opts.nowMs ? { now: opts.nowMs } : {}),
   });
   hostLink.onEvent((event) => awaitingPermissionNotifier.observe(event));
 
@@ -1415,17 +1413,15 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
         ...(event.deepLink ? { deepLink: event.deepLink } : {}),
       });
     }
-    void notificationRouter
-      .route(event, { suppressOn: 'chat-open', agentSent })
-      .catch((err: unknown) => {
-        log.warn({ err: (err as Error).message }, 'notify route failed');
-      });
+    void notificationRouter.route(event, { agentSent }).catch((err: unknown) => {
+      log.warn({ err: (err as Error).message }, 'notify route failed');
+    });
   };
   // spec/09 § A host's update is stuck: told once, in the bell and as a notification.
   const hostUpdateStuck = new HostUpdateStuckNotifier({
     log: notificationLog,
     notify: (event) =>
-      void notificationRouter.route(event, { suppressOn: 'none' }).catch((err: unknown) => {
+      void notificationRouter.route(event).catch((err: unknown) => {
         log.warn({ err: (err as Error).message }, 'host update notify route failed');
       }),
     hostName: (hostId) => registry.hostName(hostId),
