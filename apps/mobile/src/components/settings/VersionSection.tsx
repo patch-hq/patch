@@ -82,6 +82,7 @@ export function UpdatesPage(): React.ReactElement {
   const apk = usePublishedApkStore((s) => s.apk);
   const install = useApkInstallStore((s) => s.state);
   const hosts = usePresenceStore((s) => s.hosts);
+  const [restartError, setRestartError] = React.useState<string | null>(null);
   const [report, setReport] = React.useState<VersionReport | null>(null);
   const [reportError, setReportError] = React.useState<string | null>(null);
 
@@ -133,6 +134,7 @@ export function UpdatesPage(): React.ReactElement {
   else if (install.phase === 'downloading')
     sentence = `Downloading update${install.fraction !== null ? ` · ${Math.round(install.fraction * 100)}%` : ''}`;
   else if (install.phase === 'installing') sentence = 'Installing update…';
+  else if (restartError) sentence = restartError;
   else if (pending) sentence = 'Update ready';
   else if (apkAvailable) sentence = 'Update available';
   else if (sourceProblem) sentence = sourceProblem;
@@ -152,7 +154,12 @@ export function UpdatesPage(): React.ReactElement {
         onPress={() => {
           logUpdater('install-requested', 'Restart to update pressed');
           noteIntentionalRestart();
-          void Updates.reloadAsync();
+          setRestartError(null);
+          // A failed reload is shown, not swallowed.
+          Updates.reloadAsync().catch((e: Error) => {
+            logUpdater('error', `reload failed: ${String(e)}`);
+            setRestartError(`Couldn't restart: ${e.message}`);
+          });
         }}
       />
     );
