@@ -22,11 +22,8 @@ import type { NotifyEvent } from '@patch/wire';
 import { generateUserKeypair } from '@patch/auth';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
-import {
-  NotificationRouter,
-  type PushBackend,
-  type PushPayload,
-} from '../src/notifications/router.js';
+import { NotificationRouter, type PushBackend } from '../src/notifications/router.js';
+import type { PushPayload } from '../src/notifications/policy.js';
 
 const ACCOUNT = generateUserKeypair(() => new Uint8Array(32).fill(11));
 
