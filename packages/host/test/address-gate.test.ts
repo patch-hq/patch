@@ -132,6 +132,7 @@ describe('AddressGate', () => {
           }
           return vad.feed(frame, ms);
         },
+        reset: () => vad.reset(),
         close: () => vad.close(),
       },
     });
