@@ -151,6 +151,34 @@ describe('DeliveryTracker (spec/12 § Guaranteed input delivery)', () => {
     expect(t.size()).toBe(1);
   });
 
+  it("waits on the CHAT's host: another host being online does not turn a queued input into a failure", () => {
+    usePresenceStore.getState().setHostOnline('asleep', false);
+    usePresenceStore.getState().setHostOnline('awake', true);
+    useChatStore.getState().ensureChat('c1', '/w');
+    useChatStore.getState().patchRow('c1', { hostId: 'asleep' });
+    const send = vi.fn();
+    const t = new DeliveryTracker({ send, timeoutMs: 8000, maxAttempts: 3 });
+    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
+    t.submit('c1', 'hi', 'L1');
+
+    vi.advanceTimersByTime(8000 * 6);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(entry('c1', 'L1')?.deliveryFailed).toBeFalsy();
+    expect(t.size()).toBe(1);
+  });
+
+  it("redelivers when the chat's own host is online even if another host is offline", () => {
+    usePresenceStore.getState().setHostOnline('asleep', false);
+    usePresenceStore.getState().setHostOnline('awake', true);
+    useChatStore.getState().ensureChat('c1', '/w');
+    useChatStore.getState().patchRow('c1', { hostId: 'awake' });
+    const send = vi.fn();
+    const t = new DeliveryTracker({ send, timeoutMs: 1000, maxAttempts: 3 });
+    t.submit('c1', 'hi', 'L1');
+    vi.advanceTimersByTime(1000);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
   it('does NOT redeliver while the WS link itself is down', () => {
     usePresenceStore.getState().setConnection('reconnecting');
     const send = vi.fn();
