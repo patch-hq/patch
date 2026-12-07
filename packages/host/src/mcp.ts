@@ -1938,6 +1938,42 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     },
   );
 
+  // ---- patch_artifact_list / patch_artifact_archive -------------------------
+  server.registerTool(
+    'patch_artifact_list',
+    {
+      description:
+        'List the artifacts this chat has published, newest first, as { artifactId, title, path, updatedAt }. Archived ones are hidden unless archived is true (then ONLY the archived ones are listed). Use it to find stale pages before clearing them with patch_artifact_archive.',
+      inputSchema: { archived: z.boolean().optional() },
+    },
+    async ({ archived }) => {
+      const body: Record<string, unknown> = { callerChatId };
+      if (archived !== undefined) body['archived'] = archived;
+      return toolResult(
+        await uds<unknown>({ method: 'POST', path: '/internal/artifact-list', body }),
+      );
+    },
+  );
+
+  server.registerTool(
+    'patch_artifact_archive',
+    {
+      description:
+        "Clear stale artifacts out of this chat's Artifacts list. Pass the artifactIds (from patch_artifact_list or an earlier patch_artifact result). Archiving only hides them from the list — nothing is deleted, cards already in the transcript still open, and republishing the same path brings the page back. restore: true undoes an archive. An unknown id fails the whole call.",
+      inputSchema: {
+        artifactIds: z.array(z.string().min(1)).min(1).max(1000),
+        restore: z.boolean().optional(),
+      },
+    },
+    async ({ artifactIds, restore }) => {
+      const body: Record<string, unknown> = { artifactIds, callerChatId };
+      if (restore !== undefined) body['restore'] = restore;
+      return toolResult(
+        await uds<unknown>({ method: 'POST', path: '/internal/artifact-archive', body }),
+      );
+    },
+  );
+
   // ---- patch_pad_* ---------------------------------------------------------
   const padCall = async (body: Record<string, unknown>): Promise<ReturnType<typeof toolResult>> =>
     toolResult(

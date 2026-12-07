@@ -119,6 +119,9 @@ export function hostTurnFailureReport(event: WireEvent, from: string | null): Is
   if (/terminated by signal SIG(TERM|INT|HUP)\b/.test(message)) return null;
   if (/Could not load AWS credentials|Token is expired|aws sso login/i.test(message)) return null;
   if (/API Error: No response from API/.test(message)) return null;
+  // setSnoozed refuses on purpose (empty chat, no goal drafted, nothing running):
+  // the chat is unchanged and the caller is told why, so it is not a defect.
+  if (/^setSnoozed: /.test(message)) return null;
   return { kind: 'server-error', message, surface: 'host' };
 }
 

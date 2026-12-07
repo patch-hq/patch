@@ -240,6 +240,18 @@ describe('Sidebar — shift-click multi-select', () => {
     expect(useSelectionStore.getState().selected).toEqual([]);
   });
 
+  it('the selection bar offers snooze for the whole selection', () => {
+    seedFour();
+    renderInRouter();
+    fireEvent.click(screen.getByTestId('chat-row-r1'), { button: 0 });
+    shiftClick('chat-row-r2');
+    fireEvent.click(screen.getByTestId('selection-snooze'));
+    expect(useUiStore.getState().snoozeSheet).toEqual({
+      kind: 'chats',
+      chatIds: ['r1', 'r2'],
+    });
+  });
+
   it('cancelling the delete confirm deletes nothing', async () => {
     seedFour();
     const deleteSpy = vi.spyOn(api, 'deleteChat').mockResolvedValue(undefined as never);

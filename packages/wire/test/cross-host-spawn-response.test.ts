@@ -58,15 +58,15 @@ describe('patch.spawn.response', () => {
     expect(PatchSpawnResponseEvent.safeParse(noOk).success).toBe(false);
   });
 
-  it('rejects an unknown error code — refusals use the shared ChatErrorCode set', () => {
-    expect(
-      PatchSpawnResponseEvent.safeParse({
-        ...ok,
-        ok: false,
-        chatId: undefined,
-        error: { code: 'made_up', message: 'nope' },
-      }).success,
-    ).toBe(false);
+  it('reads an error code a newer build added, keeping it — its message still says what happened', () => {
+    const parsed = PatchSpawnResponseEvent.safeParse({
+      ...ok,
+      ok: false,
+      chatId: undefined,
+      error: { code: 'made_up', message: 'nope' },
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.error?.code).toBe('made_up');
   });
 
   it('is strict: an unknown key is a rejected frame, never a silently ignored one', () => {

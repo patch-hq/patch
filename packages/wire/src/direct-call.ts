@@ -12,6 +12,7 @@
 // naming it; nothing is answered by another engine.
 
 import { z } from 'zod';
+import { openEnum, type Open } from './openEnum.js';
 import { TTS_BACKEND_LABEL, TTS_BACKEND_PROVIDER } from './tts.js';
 import {
   voiceCatalogView,
@@ -29,7 +30,9 @@ import {
 } from './voiceEngines.js';
 
 /** Speech to text engines: on the device (Parakeet in the desktop app, Android's recogniser) or in the cloud. */
-export const DirectSttEngine = z.enum([
+// Open: this list grows, and an older reader must not refuse a frame using a new value
+// (spec/03 § Forward compatibility).
+export const DirectSttEngine = openEnum([
   'parakeet',
   'android',
   'groq',
@@ -37,10 +40,12 @@ export const DirectSttEngine = z.enum([
   'deepgram',
   'openai',
 ]);
-export type DirectSttEngine = z.infer<typeof DirectSttEngine>;
+/** A value this build knows. A decoded one may also be `UnknownEnumValue`. */
+export type DirectSttEngine = (typeof DirectSttEngine.options)[number];
 
 /** Text to speech engines: on the device (Kokoro on a computer that has it, Android's voices) or in the cloud. */
-export const DirectTtsEngine = z.enum([
+// Open: engines get added, and an older reader must not refuse a frame naming one.
+export const DirectTtsEngine = openEnum([
   'kokoro',
   'android',
   'elevenlabs',
@@ -56,7 +61,8 @@ export const DirectTtsEngine = z.enum([
   'google-neural2',
   'google-chirp3',
 ]);
-export type DirectTtsEngine = z.infer<typeof DirectTtsEngine>;
+/** An engine this build knows. A decoded value may also be `UnknownEnumValue`. */
+export type DirectTtsEngine = (typeof DirectTtsEngine.options)[number];
 
 export const SpeechEngineWhere = z.enum(['device', 'cloud']);
 export type SpeechEngineWhere = z.infer<typeof SpeechEngineWhere>;
@@ -413,10 +419,22 @@ export const DIRECT_TTS_ENGINES: Record<DirectTtsEngine, VoiceEngine> = {
  * Android's voices), with its own model and voice; the rest are cloud
  * engines, the same on every device.
  */
-export const DirectSttChoice = z.enum(['device', ...CLOUD_STT_ENGINES]);
-export type DirectSttChoice = z.infer<typeof DirectSttChoice>;
-export const DirectTtsChoice = z.enum(['device', ...CLOUD_TTS_ENGINES]);
-export type DirectTtsChoice = z.infer<typeof DirectTtsChoice>;
+// Open: this list grows, and an older reader must not refuse a frame using a new value
+// (spec/03 § Forward compatibility).
+export const DirectSttChoice = openEnum(['device', ...CLOUD_STT_ENGINES], {
+  // A device engine by name is not a choice: On device is.
+  refuse: ['parakeet', 'android'],
+});
+/** A value this build knows. A decoded one may also be `UnknownEnumValue`. */
+export type DirectSttChoice = (typeof DirectSttChoice.options)[number];
+// Open: the account's choice is written by whichever build the user picked it
+// on, and an older one must still read the setup (spec/03 § Forward compatibility).
+export const DirectTtsChoice = openEnum(['device', ...CLOUD_TTS_ENGINES], {
+  // A device engine by name is not a choice: On device is.
+  refuse: ['kokoro', 'android'],
+});
+/** A choice this build knows. A decoded value may also be `UnknownEnumValue`. */
+export type DirectTtsChoice = (typeof DirectTtsChoice.options)[number];
 
 export const ON_DEVICE_LABEL = 'On device';
 const sttChoiceLabel = (c: DirectSttChoice): string =>
@@ -450,6 +468,8 @@ export const DirectCallSetup = z
             });
           return;
         }
+        // An engine from a newer build: its controls are that build's to check.
+        if (!DirectTtsEngine.isKnown(tts.engine)) return;
         const problem = soundProblem(DIRECT_TTS_ENGINES[tts.engine], tts.sound ?? {});
         if (problem) ctx.addIssue({ code: 'custom', path: ['sound'], message: problem });
       })
@@ -485,10 +505,24 @@ export type DirectCallResolution =
 
 /** The one-line summary Settings and the call bar show (`Parakeet · Kokoro voice`). */
 export function directCallSummary(call: {
-  stt: { engine: DirectSttEngine };
-  tts: { engine: DirectTtsEngine };
+  stt: { engine: Open<DirectSttEngine> };
+  tts: { engine: Open<DirectTtsEngine> };
 }): string {
-  return `${STT_ENGINE_LABEL[call.stt.engine]} · ${TTS_ENGINE_LABEL[call.tts.engine]} voice`;
+  return `${sttEngineLabel(call.stt.engine)} · ${ttsEngineLabel(call.tts.engine)} voice`;
+}
+
+/** The label for a decoded engine, which may be one a newer build added: shown as itself. */
+export function sttEngineLabel(engine: Open<DirectSttEngine>): string {
+  return DirectSttEngine.isKnown(engine)
+    ? STT_ENGINE_LABEL[engine]
+    : `${engine} (update this app to use it)`;
+}
+
+/** The label for a decoded engine, which may be one a newer build added: shown as itself. */
+export function ttsEngineLabel(engine: Open<DirectTtsEngine>): string {
+  return DirectTtsEngine.isKnown(engine)
+    ? TTS_ENGINE_LABEL[engine]
+    : `${engine} (update this app to use it)`;
 }
 
 /**
@@ -509,6 +543,37 @@ export function resolveDirectCall(
   }
   if (setup === undefined || setup.tts === undefined) return no(NOT_SET_UP);
   const fix = 'Change it in Settings → Voice calls → Direct calls.';
+  // A setup picked on a newer build can name an engine this one has never heard
+  // of. Nothing here can run it, and no other engine is the one picked.
+  const pickedStt = setup.stt.engine;
+  if (pickedStt !== 'device' && !DirectSttEngine.isKnown(pickedStt)) {
+    return {
+      ok: false,
+      reason: `Direct calls are set to hear you with ${pickedStt}, which this version of the app does not know. Update the app to use it.`,
+      settings: false,
+    };
+  }
+  // Known from here: the check above returned for anything else.
+  const chosenStt = pickedStt as DirectSttEngine | 'device';
+  const reportedStt = report.stt.filter(
+    (e): e is Omit<ReportedSttEngine, 'engine'> & { engine: DirectSttEngine } =>
+      DirectSttEngine.isKnown(e.engine),
+  );
+  const picked = setup.tts.engine;
+  if (picked !== 'device' && !DirectTtsEngine.isKnown(picked)) {
+    return {
+      ok: false,
+      reason: `Direct calls are set to speak with ${picked}, which this version of the app does not know. Update the app to use it.`,
+      settings: false,
+    };
+  }
+  // Known from here: the check above returned for anything else.
+  const chosenTts = picked as DirectTtsEngine | 'device';
+  // Engines a newer host offers that this build does not know cannot be used here.
+  const reportedTts = report.tts.filter(
+    (e): e is Omit<ReportedTtsEngine, 'engine'> & { engine: DirectTtsEngine } =>
+      DirectTtsEngine.isKnown(e.engine),
+  );
   const pick = <E extends { where: SpeechEngineWhere; engine: string }>(
     xs: E[],
     choice: string,
@@ -523,22 +588,22 @@ export function resolveDirectCall(
     const last = unique.pop()!;
     return ` This device can use ${unique.length > 0 ? `${unique.join(', ')} or ${last}` : last}.`;
   };
-  const stt = pick(report.stt, setup.stt.engine);
+  const stt = pick(reportedStt, chosenStt);
   if (!stt) {
-    const instead = usable(report.stt.map((e) => STT_ENGINE_LABEL[e.engine]));
+    const instead = usable(reportedStt.map((e) => STT_ENGINE_LABEL[e.engine]));
     return no(
-      setup.stt.engine === 'device'
+      chosenStt === 'device'
         ? `Direct calls are set to hear you with this device's own speech to text, and none is installed here.${instead} ${fix}`
-        : `Direct calls are set to hear you with ${STT_ENGINE_LABEL[setup.stt.engine]}, and no host has a key for it.${instead} ${fix}`,
+        : `Direct calls are set to hear you with ${STT_ENGINE_LABEL[chosenStt]}, and no host has a key for it.${instead} ${fix}`,
     );
   }
-  const tts = pick(report.tts, setup.tts.engine);
+  const tts = pick(reportedTts, chosenTts);
   if (!tts) {
-    const instead = usable(report.tts.map((e) => TTS_ENGINE_LABEL[e.engine]));
+    const instead = usable(reportedTts.map((e) => TTS_ENGINE_LABEL[e.engine]));
     return no(
-      setup.tts.engine === 'device'
+      chosenTts === 'device'
         ? `Direct calls are set to speak with this device's own voice, and none is installed here.${instead} ${fix}`
-        : `Direct calls are set to speak with ${TTS_ENGINE_LABEL[setup.tts.engine]}, and no host has a key for it.${instead} ${fix}`,
+        : `Direct calls are set to speak with ${TTS_ENGINE_LABEL[chosenTts]}, and no host has a key for it.${instead} ${fix}`,
     );
   }
   for (const [e, label] of [
@@ -710,10 +775,18 @@ export interface DirectEngineOption<E extends string> {
 
 /** Each step of the account's setup: what it offers and what is chosen now. */
 export interface DirectCallSteps {
-  stt: { options: DirectEngineOption<DirectSttChoice>[]; engine: DirectSttChoice | undefined };
+  stt: {
+    options: DirectEngineOption<DirectSttChoice>[];
+    /** Open: a setup picked on a newer build can name an engine this one does not offer. */
+    engine: Open<DirectSttChoice> | undefined;
+  };
   /** A cloud engine's models; empty and not asked for on device. */
   sttModel: { options: string[]; value: string | undefined };
-  tts: { options: DirectEngineOption<DirectTtsChoice>[]; engine: DirectTtsChoice | undefined };
+  tts: {
+    options: DirectEngineOption<DirectTtsChoice>[];
+    /** Open: a setup picked on a newer build can name an engine this one does not offer. */
+    engine: Open<DirectTtsChoice> | undefined;
+  };
   ttsModel: { options: string[]; value: string | undefined };
   voice: { options: string[]; value: string | undefined };
   /** The stored sound of the chosen cloud engine (defaults are the description's). */
@@ -746,11 +819,12 @@ export function directCallSteps(
         { engine: 'device', label: ON_DEVICE_LABEL, ...device },
         ...report.stt
           .filter((e) => e.where === 'cloud')
-          .map((e) => ({
-            engine: e.engine as DirectSttChoice,
-            label: sttChoiceLabel(e.engine as DirectSttChoice),
-            where: 'cloud' as const,
-          })),
+          // An engine a newer host offers that this build does not know cannot be picked here.
+          .flatMap((e) =>
+            DirectSttChoice.isKnown(e.engine)
+              ? [{ engine: e.engine, label: sttChoiceLabel(e.engine), where: 'cloud' as const }]
+              : [],
+          ),
       ],
       engine: sttEngine,
     },
@@ -760,11 +834,12 @@ export function directCallSteps(
         { engine: 'device', label: ON_DEVICE_LABEL, ...device },
         ...report.tts
           .filter((e) => e.where === 'cloud')
-          .map((e) => ({
-            engine: e.engine as DirectTtsChoice,
-            label: ttsChoiceLabel(e.engine as DirectTtsChoice),
-            where: 'cloud' as const,
-          })),
+          // An engine a newer host offers that this build does not know cannot be picked here.
+          .flatMap((e) =>
+            DirectTtsChoice.isKnown(e.engine)
+              ? [{ engine: e.engine, label: ttsChoiceLabel(e.engine), where: 'cloud' as const }]
+              : [],
+          ),
       ],
       engine: ttsEngine,
     },

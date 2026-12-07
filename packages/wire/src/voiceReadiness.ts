@@ -17,21 +17,27 @@ import {
   voiceBackendFor,
   type CallMode,
   type ConversationSurface,
+  DictationEngineSchema,
   type DictationEngine,
   type HostedVoiceBackend,
-  type MeetingEngine,
-  type SpeechToTextEngine,
-  type VoiceBackend,
+  MeetingEngine,
+  SpeechToTextEngine,
+  VoiceBackend,
   type VoiceConfig,
 } from './audio.js';
-import { SUBSCRIPTION_PROVIDER, type VoiceAgentSetting } from './voiceEngines.js';
-import { TTS_BACKEND_PROVIDER, type TtsBackendId } from './tts.js';
+import {
+  LocalModelProvider,
+  SUBSCRIPTION_PROVIDER,
+  type VoiceAgentSetting,
+} from './voiceEngines.js';
+import { TTS_BACKEND_PROVIDER, TtsBackendId } from './tts.js';
+import type { Open } from './openEnum.js';
 
 /** What a person is trying to use. */
 export type VoiceFeature =
   | { feature: 'spoken-alert' }
   | { feature: 'call'; surface: ConversationSurface }
-  | { feature: 'dictation'; engine: DictationEngine }
+  | { feature: 'dictation'; engine: Open<DictationEngine> }
   | { feature: 'meeting'; engine: MeetingEngine };
 
 /** What a feature may need, by what the need is for (which decides the refusal code). */
@@ -47,7 +53,9 @@ export type VoiceNeed =
       role: 'transcribe' | 'speech';
     }
   | { kind: 'mic' }
-  | { kind: 'notifications' };
+  | { kind: 'notifications' }
+  /** An engine set on a newer build that this one does not know: only an update meets it. */
+  | { kind: 'update'; engine: string; role: 'agent' | 'transcribe' | 'speech' };
 
 /** The account settings a feature's needs depend on. */
 export interface VoiceSetup {
@@ -56,7 +64,7 @@ export interface VoiceSetup {
   /** How a voice device answers, like every call button (`callMode`). */
   callMode: CallMode;
   /** The engine that speaks on the host (`host.settings` → `ttsBackend`). */
-  ttsBackend: TtsBackendId;
+  ttsBackend: Open<TtsBackendId>;
 }
 
 /** What one host reports. `localEngines` are the on-device engines it has installed. */
@@ -109,17 +117,27 @@ function featureLabel(f: VoiceFeature): string {
   return FEATURE_LABEL[f.feature];
 }
 
-function ttsNeeds(backend: TtsBackendId): VoiceNeed[] {
+function ttsNeeds(backend: Open<TtsBackendId>): VoiceNeed[] {
+  if (!TtsBackendId.isKnown(backend)) return [{ kind: 'update', engine: backend, role: 'speech' }];
   return backend === 'kokoro'
     ? [{ kind: 'engine', engine: 'kokoro', role: 'speech' }]
     : [{ kind: 'key', provider: TTS_BACKEND_PROVIDER[backend], role: 'speech' }];
+}
+
+function agentNeeds(provider: Open<LocalModelProvider>): VoiceNeed[] {
+  // The subscription model needs no key: a host without a Claude account says so when the call starts.
+  if (provider === SUBSCRIPTION_PROVIDER) return [];
+  if (!LocalModelProvider.isKnown(provider))
+    return [{ kind: 'update', engine: provider, role: 'agent' }];
+  return [{ kind: 'key', provider, role: 'agent' }];
 }
 
 function speechNeeds(setup: VoiceSetup): VoiceNeed[] {
   return ttsNeeds(setup.ttsBackend);
 }
 
-function transcribeNeeds(engine: SpeechToTextEngine): VoiceNeed[] {
+function transcribeNeeds(engine: Open<SpeechToTextEngine>): VoiceNeed[] {
+  if (!SpeechToTextEngine.isKnown(engine)) return [{ kind: 'update', engine, role: 'transcribe' }];
   if (engine === 'groq') return [{ kind: 'key', provider: 'groq', role: 'transcribe' }];
   if (engine === 'elevenlabs') return [{ kind: 'key', provider: 'elevenlabs', role: 'transcribe' }];
   if (engine === 'deepgram') return [{ kind: 'key', provider: 'deepgram', role: 'transcribe' }];
@@ -141,22 +159,16 @@ export function needsFor(f: VoiceFeature, setup: VoiceSetup): VoiceNeed[] {
           : backend === 'cascade'
             ? [
                 ...transcribeNeeds(local.stt.engine),
-                // The subscription model needs no key: a host without a Claude account says so when the call starts.
-                ...(local.model.provider === SUBSCRIPTION_PROVIDER
-                  ? []
-                  : [
-                      {
-                        kind: 'key',
-                        provider: local.model.provider,
-                        role: 'agent',
-                      } satisfies VoiceNeed,
-                    ]),
+                ...agentNeeds(local.model.provider),
                 ...ttsNeeds(local.tts.backend),
               ]
             : [{ kind: 'key', provider: backend, role: 'agent' }];
       return [...needs, { kind: 'mic' }, { kind: 'notifications' }];
     }
     case 'dictation':
+      if (!DictationEngineSchema.isKnown(f.engine)) {
+        return [{ kind: 'update', engine: f.engine, role: 'transcribe' }, { kind: 'mic' }];
+      }
       return [
         ...(f.engine === 'deepgram' || f.engine === 'elevenlabs' || f.engine === 'groq'
           ? ([{ kind: 'key', provider: f.engine, role: 'engine' }] as VoiceNeed[])
@@ -230,13 +242,21 @@ function needMet(
             fix: null,
           }
         : null;
+    case 'update':
+      return {
+        missing: `a version of this app that knows ${need.engine}`,
+        where: 'an update of this app',
+        fix: null,
+      };
   }
 }
 
 function codeFor(need: VoiceNeed): VoiceGap['code'] {
   if (need.kind === 'mic' || need.kind === 'notifications') return 'device_not_ready';
   if (need.role === 'transcribe') return 'whisper_unavailable';
-  if (need.role === 'speech' && need.kind === 'engine') return 'tts_unavailable';
+  if (need.role === 'speech' && (need.kind === 'engine' || need.kind === 'update'))
+    return 'tts_unavailable';
+  if (need.kind === 'update') return 'voice_key_missing';
   return 'voice_key_missing';
 }
 
@@ -327,14 +347,16 @@ export function hostGaps(
 
 /** A Settings row for a choice: the account key it needs and lacks, or null. */
 export function engineSetupLine(need: VoiceNeed, accountKeys: VoiceKeys): string | null {
+  if (need.kind === 'update') return `Update this app to use ${need.engine}.`;
   if (need.kind !== 'key' || accountKeys[need.provider] === true) return null;
   return `Needs ${withArticle(keyLabel(need.provider))}.`;
 }
 
 /** The needs of a Settings choice of backend, for `engineSetupLine`. */
 export function backendNeed(
-  backend: VoiceBackend | DictationEngine | MeetingEngine | SpeechToTextEngine,
+  backend: Open<VoiceBackend | DictationEngine | MeetingEngine | SpeechToTextEngine>,
 ): VoiceNeed | null {
+  if (!isKnownBackend(backend)) return { kind: 'update', engine: backend, role: 'transcribe' };
   if (
     backend === 'local' ||
     backend === 'cascade' ||
@@ -345,14 +367,34 @@ export function backendNeed(
   ) {
     return null;
   }
-  return { kind: 'key', provider: backend, role: 'agent' };
+  return {
+    kind: 'key',
+    provider: backend as Exclude<
+      VoiceBackend | DictationEngine | MeetingEngine | SpeechToTextEngine,
+      'local' | 'cascade' | 'device' | 'host' | 'whisper' | 'parakeet'
+    >,
+    role: 'agent',
+  };
+}
+
+/** Every backend or engine a Settings choice can name in this build. Built on
+ * first use: the schemas come from modules that import this one back. */
+let knownBackends: ReadonlySet<string> | undefined;
+function isKnownBackend(name: string): boolean {
+  knownBackends ??= new Set<string>([
+    ...VoiceBackend.options,
+    ...DictationEngineSchema.options,
+    ...MeetingEngine.options,
+    ...SpeechToTextEngine.options,
+  ]);
+  return knownBackends.has(name);
 }
 
 /** What a host's `host.host` says about speech, as a surface holds it. */
 export interface ReportedVoiceHost {
   hostName: string;
   voiceLocal: VoiceHostFacts['localEngines'];
-  ttsBackend?: TtsBackendId | undefined;
+  ttsBackend?: Open<TtsBackendId> | undefined;
 }
 
 /**
@@ -386,7 +428,7 @@ export function firstGap(
 
 /** Settings' line under a choice of backend or engine: the account key it lacks, or null. */
 export function backendSetupLine(
-  backend: VoiceBackend | DictationEngine | MeetingEngine | SpeechToTextEngine,
+  backend: Open<VoiceBackend | DictationEngine | MeetingEngine | SpeechToTextEngine>,
   accountKeys: VoiceKeys,
 ): string | null {
   const need = backendNeed(backend);

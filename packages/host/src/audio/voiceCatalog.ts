@@ -18,6 +18,7 @@ import {
   CatalogProvider,
   GEMINI_VOICES,
   LOCAL_MODELS,
+  LocalModelProvider,
   SUBSCRIPTION_PROVIDER,
   OPENAI_TTS_VOICES,
   OPENAI_VOICES,
@@ -628,6 +629,9 @@ function localChoiceRefusal(
     return LOCAL_MODELS.some((m) => m.provider === provider && m.id === id)
       ? null
       : `The saved Thinking model, ${id}, is not offered on the Claude subscription. Choose another in Settings → Voice calls → Thinking model.`;
+  }
+  if (!LocalModelProvider.isKnown(provider)) {
+    return `The saved Thinking model's provider, ${provider}, was set on a newer version of Patch, and this host does not know it. Update this host to use it.`;
   }
   if (catalog?.localModels !== undefined && !catalog.localModels.some((m) => m.id === id)) {
     const closed = catalog.unavailableLocalModels?.find((m) => m.id === id);

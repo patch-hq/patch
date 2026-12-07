@@ -3,11 +3,11 @@
 // ("you") and, on the desktop app, system audio ("them").
 //
 // Clips are cut by sample count, not by a timer, so a hidden window's
-// throttled timers cannot stall it: ScriptProcessor callbacks are driven by the
-// audio clock, and the desktop shell turns background throttling off. A clip
-// below the silence floor is dropped here, because Whisper invents words
-// ("Thank you.") from silence. NO FALLBACK: a denied mic or missing Web Audio
-// API rejects `startMeetingCapture`.
+// throttled timers cannot stall it: the frames come from the mic's own input
+// stream (lib/micCapture.ts), and the desktop shell turns background throttling
+// off. A clip below the silence floor is dropped here, because Whisper invents
+// words ("Thank you.") from silence. NO FALLBACK: a denied mic rejects
+// `startMeetingCapture`.
 //
 // When both are captured the call is also audible in the room, so the mic is
 // cleaned of the system audio (`EchoCanceller`) before it is cut into clips:
@@ -17,8 +17,8 @@
 // native helper taps it and hands over 16 kHz PCM (`PcmFeed`), so no screen is
 // ever shared to hear a call.
 
-import { createPcm16Downsampler, MIC_SAMPLE_RATE } from './pcmDownsample.js';
-import { silentAudioContext } from './silentAudioContext.js';
+import { MIC_SAMPLE_RATE } from './pcmDownsample.js';
+import { subscribeMic } from './micCapture.js';
 import { EchoCanceller } from './echoCanceller.js';
 
 export const CLIP_SECONDS = 6;
@@ -123,7 +123,6 @@ export class ClipBuilder {
 }
 
 export interface MeetingCaptureDeps {
-  AudioContextImpl?: typeof AudioContext;
   clipSeconds?: number;
   /** Called once when the far end (system audio, else the mic) has been silent for AUTO_END_SILENCE_SECONDS. */
   onSilence?: () => void;
@@ -133,15 +132,8 @@ export interface MeetingCaptureDeps {
    * the mic as heard, the mic after echo cancellation, and the system tap.
    */
   onRaw?: (lane: 'mic-raw' | 'mic-clean' | 'system', pcm: Int16Array) => void;
-  /**
-   * Opens the mic again on whatever the default input now is. Called when the
-   * input devices change or the mic track ends. Without it a lost mic is only reported.
-   */
-  openMic?: () => Promise<MediaStream>;
   /** The mic stopped and could not be reopened. Shown loudly: the "you" lane is silent from here. */
   onMicError?: (err: Error) => void;
-  /** Where `devicechange` fires. Defaults to `navigator.mediaDevices`. */
-  mediaDevices?: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
 }
 
 /** Audio that is already 16 kHz mono PCM16, e.g. the desktop shell's system-audio tap. */
@@ -152,7 +144,8 @@ export interface PcmFeed {
 }
 
 export interface MeetingSources {
-  mic?: MediaStream;
+  /** Listen to the shared microphone (lib/micCapture.ts). */
+  mic?: boolean;
   system?: PcmFeed;
 }
 
@@ -166,21 +159,15 @@ export interface MeetingCapture {
 }
 
 /**
- * Start capturing. The sources are already acquired so the caller owns
- * permission prompts; every one is stopped on `stop()`.
+ * Start capturing. The system audio is already acquired so the caller owns its
+ * prompt; the mic opens here, and rejects if it cannot. Every source is
+ * released on `stop()`.
  */
-export function startMeetingCapture(
+export async function startMeetingCapture(
   sources: MeetingSources,
   onClip: (source: MeetingSource, wavBase64: string) => void,
   deps: MeetingCaptureDeps = {},
-): MeetingCapture {
-  const AudioCtx =
-    deps.AudioContextImpl ??
-    ((window as unknown as { AudioContext?: typeof AudioContext }).AudioContext as
-      | typeof AudioContext
-      | undefined);
-  if (!AudioCtx) throw new Error('Web Audio API unavailable');
-
+): Promise<MeetingCapture> {
   let paused = false;
   // Silence is counted in captured audio, not wall time: the audio clock keeps
   // running in a hidden window and nothing is counted while paused. The far end
@@ -208,101 +195,22 @@ export function startMeetingCapture(
   const lanes: { builder: ClipBuilder; drain?: () => void; teardown: () => void }[] = [];
 
   if (sources.mic) {
-    const stream = sources.mic;
-    if (stream.getAudioTracks().length === 0) {
-      throw new Error('Microphone stream has no audio track');
-    }
-    const ctx = silentAudioContext(AudioCtx);
-    // A context created after an async getUserMedia may start suspended, and a
-    // suspended context never fires onaudioprocess (it records silence).
-    void ctx.resume();
-    const processor = ctx.createScriptProcessor(4096, 1, 1);
-    const sink = ctx.createGain();
-    sink.gain.value = 0;
-    const downsample = createPcm16Downsampler(ctx.sampleRate);
     const builder = new ClipBuilder((wav) => heard('mic', wav), deps.clipSeconds, quietFor('mic'));
-    processor.onaudioprocess = (e: AudioProcessingEvent): void => {
-      const raw = downsample(e.inputBuffer.getChannelData(0));
-      // While paused the canceller still sees the mic, to keep it in step with the reference.
-      const pcm = aec ? aec.processMic(raw) : raw;
-      deps.onRaw?.('mic-raw', raw);
-      deps.onRaw?.('mic-clean', pcm);
-      if (!paused) builder.push(pcm);
-    };
-    processor.connect(sink);
-    sink.connect(ctx.destination);
-
-    // The mic can change under us (unplugged, or the default input switched).
-    // The context and processor stay; only the stream feeding them is swapped.
-    let current: MediaStream = stream;
-    let src: MediaStreamAudioSourceNode | null = null;
-    let tornDown = false;
-    let reopening = false;
-    const attach = (s: MediaStream): void => {
-      const tracks = s.getAudioTracks();
-      if (tracks.length === 0) throw new Error('Microphone stream has no audio track');
-      current = s;
-      src = ctx.createMediaStreamSource(new MediaStream(tracks));
-      src.connect(processor);
-      for (const t of tracks) t.addEventListener('ended', () => void reopen(s));
-    };
-    const fail = (err: Error): void => {
-      if (!tornDown) deps.onMicError?.(err);
-    };
-    const reopen = async (from?: MediaStream): Promise<void> => {
-      // A stale `ended` from a stream already replaced is not news.
-      if (tornDown || reopening || (from && from !== current)) return;
-      if (!deps.openMic) {
-        if (from) fail(new Error('Microphone stopped. Your side is no longer being heard'));
-        return;
-      }
-      reopening = true;
-      try {
-        const next = await deps.openMic();
-        if (tornDown) {
-          for (const t of next.getTracks()) t.stop();
-          return;
-        }
-        const old = current;
-        try {
-          src?.disconnect();
-        } catch {
-          /* already disconnected */
-        }
-        attach(next);
-        for (const t of old.getTracks()) t.stop();
-      } catch (err) {
-        fail(
-          new Error(
-            `Microphone changed and could not be reopened: ${(err as Error).message}. Your side is no longer being heard`,
-          ),
-        );
-      } finally {
-        reopening = false;
-      }
-    };
-    attach(stream);
-    const devices =
-      deps.mediaDevices ?? (typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined);
-    const onDeviceChange = (): void => void reopen();
-    devices?.addEventListener('devicechange', onDeviceChange);
+    const unsubscribe = await subscribeMic({
+      onFrame: ({ pcm: raw }) => {
+        // While paused the canceller still sees the mic, to keep it in step with the reference.
+        const pcm = aec ? aec.processMic(raw) : raw;
+        deps.onRaw?.('mic-raw', raw);
+        deps.onRaw?.('mic-clean', pcm);
+        if (!paused) builder.push(pcm);
+      },
+      onError: (err) =>
+        deps.onMicError?.(new Error(`${err.message}. Your side is no longer being heard`)),
+    });
     lanes.push({
       builder,
       drain: aec ? () => builder.push(aec.flush()) : undefined,
-      teardown: () => {
-        tornDown = true;
-        devices?.removeEventListener('devicechange', onDeviceChange);
-        processor.onaudioprocess = null;
-        try {
-          processor.disconnect();
-          src?.disconnect();
-          sink.disconnect();
-        } catch {
-          /* already disconnected */
-        }
-        for (const t of current.getTracks()) t.stop();
-        void ctx.close().catch(() => undefined);
-      },
+      teardown: unsubscribe,
     });
   }
 

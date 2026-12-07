@@ -3044,6 +3044,16 @@ function SelectionBar(): JSX.Element | null {
       <button
         type="button"
         className="pin-btn"
+        data-testid="selection-snooze"
+        onClick={() => useUiStore.getState().openSnoozeSheet({ kind: 'chats', chatIds: selected })}
+        title="Snooze selected"
+        aria-label={`snooze ${selected.length} selected chats`}
+      >
+        <Clock size={14} aria-hidden />
+      </button>
+      <button
+        type="button"
+        className="pin-btn"
         data-testid="selection-archive"
         onClick={() => archiveSelected(selected, navigate)}
         title="Archive selected"

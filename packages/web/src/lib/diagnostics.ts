@@ -208,11 +208,35 @@ function waitForWsToSettle(): Promise<void> {
  *     the user is to update this surface — so it FAILS the check.
  */
 function checkProtocol(): DiagnosticCheck {
-  const { unknownTypes, unknownFields } = wireCompatStats();
+  const { unknownTypes, unknownFields, unknownValues, unreadable } = wireCompatStats();
   const types = Object.entries(unknownTypes);
   const fields = Object.entries(unknownFields);
+  const values = Object.entries(unknownValues);
+  const broken = Object.entries(unreadable);
   const render = (pairs: [string, number][]): string =>
     pairs.map(([k, n]) => (n > 1 ? `${k} ×${n}` : k)).join(', ');
+  // Messages that could not be read at all: not drift but a real mismatch (or a
+  // bug). The one result here that means something is broken now.
+  if (broken.length > 0) {
+    return {
+      id: 'protocol',
+      label: 'Wire protocol',
+      status: 'fail',
+      detail: `messages could not be read (${render(broken)}) — a version out of step, or a bug`,
+      fix: 'Update this app; if it is current, the host that sent them is behind and updates on its own.',
+    };
+  }
+  // Values a newer build added (a new engine, a new provider): the frame is
+  // read, but what it names cannot be used here.
+  if (values.length > 0 && types.length === 0) {
+    return {
+      id: 'protocol',
+      label: 'Wire protocol',
+      status: 'fail',
+      detail: `this surface is behind: it was sent values it does not know (${render(values)}) — update this surface`,
+      fix: 'Update this app to the latest version.',
+    };
+  }
   if (types.length > 0) {
     return {
       id: 'protocol',

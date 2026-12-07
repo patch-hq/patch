@@ -25,7 +25,7 @@ import {
   type AccountState,
   type HostBackend,
   type ProviderCapabilities,
-  type ProviderKeyId,
+  ProviderKeyId,
 } from '@patch/wire';
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk';
 import type {
@@ -233,7 +233,9 @@ export class AcpRegistry {
   env(agent: AcpAgentConfig, accountId?: string): Record<string, string | undefined> {
     const env = { ...this.o.baseEnv() };
     for (const [name, key] of Object.entries(agent.keys ?? {})) {
-      const value = this.o.providerKey(key);
+      // A provider a newer build added: this host has no key of that kind to give.
+      // The agent then runs without it and says so itself, as with any key not set.
+      const value = ProviderKeyId.isKnown(key) ? this.o.providerKey(key) : undefined;
       if (value !== undefined) env[name] = value;
     }
     const account =
@@ -244,7 +246,9 @@ export class AcpRegistry {
 
   /** Changes whenever what a probe would see changes: the entry or its keys. */
   private probeKey(agent: AcpAgentConfig): string {
-    const keys = Object.values(agent.keys ?? {}).map((k) => this.o.providerKey(k) ?? '');
+    const keys = Object.values(agent.keys ?? {}).map((k) =>
+      ProviderKeyId.isKnown(k) ? (this.o.providerKey(k) ?? '') : `unknown:${k}`,
+    );
     keys.push(this.o.accountKey?.(agent.id) ?? '');
     return createHash('sha256')
       .update(JSON.stringify([agent, keys, this.command(agent) ?? null]))

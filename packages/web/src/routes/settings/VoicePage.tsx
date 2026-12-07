@@ -29,6 +29,7 @@ import {
   DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
   DEFAULT_VOICE_RELAY_UNPROMPTED,
   TTS_BACKEND_LABEL,
+  ttsBackendLabel,
   TTS_VOICE_SETTING,
   TtsBackendId,
   type TtsVoiceList,
@@ -427,7 +428,7 @@ function SpokenSpeechRows(): JSX.Element {
   return (
     <Disclosure
       title="Spoken alerts"
-      summary={TTS_BACKEND_LABEL[ttsBackend]}
+      summary={ttsBackendLabel(ttsBackend)}
       testid="settings-spoken-speech"
     >
       <Row title="Text to speech" testid="voice-local-tts" className="stack set-row-choices">
@@ -446,7 +447,7 @@ function SpokenSpeechRows(): JSX.Element {
           sub={`${slowKokoro.map((h) => h.hostName).join(', ')}: first audio takes ${Math.round(Math.max(...slowKokoro.map((h) => h.kokoroFirstChunkMs ?? 0)) / 1000)}s on CPU. Local calls will lag; use another engine.`}
         />
       ) : null}
-      <TtsVoiceRow engine={ttsBackend} />
+      {TtsBackendId.isKnown(ttsBackend) ? <TtsVoiceRow engine={ttsBackend} /> : null}
       {ttsBackend === 'elevenlabs' ? <ElevenLabsModelRow use="speech" /> : null}
     </Disclosure>
   );

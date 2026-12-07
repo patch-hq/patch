@@ -4,7 +4,7 @@
 // browser surface simply has no desktop bridge, and callers no-op.
 
 import { useEffect, useState } from 'react';
-import type { NotifyActions, NotifyKind, Timer } from '@patch/wire';
+import type { NotifyActions, NotifyKind, Open, Timer } from '@patch/wire';
 
 /** What main asks the renderer to actually send (spec/09 § Notification actions). */
 export type NotificationSendPayload = {
@@ -53,8 +53,12 @@ export interface PatchDesktopBridge {
     /** `kind: 'host-health'`: the host the click opens in Settings → Hosts. */
     hostId?: string;
     priority?: 'silent' | 'normal' | 'urgent';
-    /** spec/09 § Batch check-in — `'batch'` lands the click on the batch view. */
-    kind?: NotifyKind;
+    /**
+     * spec/09 § Batch check-in — `'batch'` lands the click on the batch view.
+     * Open: a kind a newer server added is passed through; the shell treats a
+     * kind it does not know as a plain chat notification.
+     */
+    kind?: Open<NotifyKind>;
     actions?: NotifyActions;
   }): void;
   /**

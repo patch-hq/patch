@@ -20,8 +20,8 @@
 import { HOST_PING_INTERVAL_MS, HOST_SILENCE_TIMEOUT_MS } from './host-away.js';
 import type WebSocket from 'ws';
 import type { Logger } from 'pino';
+import { IngressReader } from './wire-ingress.js';
 import {
-  decode,
   encode,
   isInboxEvent,
   isOutboxEvent,
@@ -475,6 +475,9 @@ export class InboundHostLink implements HostLink {
       if (ackTimer) clearTimeout(ackTimer);
     });
 
+    // The host can be newer than this server (spec/03 § Forward compatibility):
+    // what it added is read past, and said once per link rather than per frame.
+    const reader = new IngressReader(this.opts.logger, { hostId });
     socket.on('message', (raw: WebSocket.RawData) => {
       lastAlive = Date.now();
       if (link.socket !== socket || broken) return;
@@ -483,26 +486,45 @@ export class InboundHostLink implements HostLink {
       let outboxPosition: number | null = null;
       let rawInner: unknown = null;
       try {
-        event = decode(buf);
+        const read = reader.read(buf);
+        if (read === null) return;
+        event = read;
         if (event.type === 'host.outbox') {
           outboxPosition = event.position;
           rawInner = event.event;
         }
       } catch (err) {
-        this.opts.logger.error(
-          { err: (err as Error).message, hostId },
-          'host frame could not be read; dropped',
+        const message = (err as Error).message;
+        this.opts.logger.error({ err: message, hostId }, 'host frame could not be read; dropped');
+        // Every frame is logged; the user is told once per kind of failure per
+        // link, not once per frame (a stream of identical notices hides the one
+        // that matters).
+        reader.once(`refused:${message.slice(0, 200)}`, () =>
+          this.opts.onRefused?.({
+            hostId,
+            message: `A frame from ${this.opts.hostName?.(hostId) ?? hostId} could not be read and was dropped (${message.slice(0, 120)}).`,
+          }),
         );
-        this.opts.onRefused?.({
-          hostId,
-          message: `A frame from ${this.opts.hostName?.(hostId) ?? hostId} could not be read and was dropped (${(err as Error).message.slice(0, 120)}).`,
-        });
         return;
       }
       if (outboxPosition !== null) {
         // The wrapped event is a frame in its own right: validated as one.
         try {
-          event = decode(JSON.stringify(rawInner));
+          const inner = reader.read(JSON.stringify(rawInner));
+          if (inner === null) {
+            // An entry type this server does not know: the host is newer. It is
+            // kept whole in the dead-letter file rather than dropped, and said.
+            if (this.opts.ingest.alreadyTaken(hostId, outboxPosition)) noteRecorded(outboxPosition);
+            else
+              setAside(
+                'an entry type this server does not know yet; the host is newer than the server',
+                outboxPosition,
+                rawInner,
+                null,
+              );
+            return;
+          }
+          event = inner;
         } catch (err) {
           if (this.opts.ingest.alreadyTaken(hostId, outboxPosition)) noteRecorded(outboxPosition);
           else

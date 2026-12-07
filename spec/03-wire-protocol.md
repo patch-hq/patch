@@ -550,11 +550,11 @@ a newer turn has already superseded) is recognisable and ignored.
 
 ### Control (anywhere ↔ server)
 
-| Type      | Payload                                                                                                                                                                                                                                                                                                                                                                                                           |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hello`   | `{clientType, clientVersion, clientGitSha?, clientBuiltAt?, auth, outbox?, deviceId?, deviceName?}` — first message (`11-deployment.md` § Version reporting); a host sets `outbox: true` (§ Host outbox); every other surface sets `deviceId` and `deviceName` (`10-auth.md` § Surface linking)                                                                                                                   |
-| `auth.ok` | `{surfaceId, hosts[], webBundleHash}` — the server's reply to `hello`: `hosts[]` is `{hostId, online, lastSeenAt, host, accounts[]}` per registered host, carrying its presence and the server's cached `host.host` / `host.account` reports, and the content hash of the web bundle the server serves (`14-design-web.md` § Live updates). To a host it carries `hostOutbox: true` (§ Host outbox). Server only. |
-| `ack`     | `{seq}` — acks a received event                                                                                                                                                                                                                                                                                                                                                                                   |
+| Type      | Payload                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hello`   | `{clientType, clientVersion, clientGitSha?, clientBuiltAt?, auth, outbox?, deviceId?, deviceName?, protocol?}` — first message (`11-deployment.md` § Version reporting); a host sets `outbox: true` (§ Host outbox); every other surface sets `deviceId` and `deviceName` (`10-auth.md` § Surface linking)                                                                                                                                                                                                                                    |
+| `auth.ok` | `{surfaceId, hosts[], webBundleHash, protocol?, serverVersion?}` — the server's reply to `hello`: `hosts[]` is `{hostId, online, lastSeenAt, host, accounts[]}` per registered host, carrying its presence and the server's cached `host.host` / `host.account` reports, and the content hash of the web bundle the server serves (`14-design-web.md` § Live updates). To a host it carries `hostOutbox: true` (§ Host outbox). `protocol` and `serverVersion` let a reader tell which side is behind (§ Forward compatibility). Server only. |
+| `ack`     | `{seq}` — acks a received event                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ## Forward compatibility
 
@@ -566,16 +566,15 @@ sender: a phone that was off during the deploy, a desktop shell that has not
 restarted, a host that OTAs on its own schedule. The rule for what a
 reader does about that is:
 
-Strict at ingress. Tolerant, and narrowly so, at every reader that can be
-older than its sender.
+Every reader is tolerant, narrowly so, because every reader can be older
+than its sender — including the server. The server's deploy does not reach a
+host at the same moment: a host that updates first is a release ahead of the
+server until the server catches up (on 2026-12-06 a host one release ahead had
+every `chat.state` refused for 77 seconds over one added field). So the
+server, the hosts and the surfaces all read with `decodeCompat`. Strict
+`decode` is kept for tests and tools only.
 
-| Reader                          | Decoder        | Why                                                                                                                                                                                                                                       |
-| ------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Server ← surface, server ← host | `decode`       | The server is the protocol's referee, and is never older than anything talking to it: every client artifact is published by the deploy that ships the server. An unknown key arriving here is a typo, not the future, and has to be loud. |
-| Web surface, mobile surface     | `decodeCompat` | Routinely older than the host whose frames they render.                                                                                                                                                                                   |
-| Host ← server                   | `decodeCompat` | Hosts OTA on their own schedule and routinely lag the server.                                                                                                                                                                             |
-
-`decodeCompat` tolerates exactly two things, both of which mean "my sender is
+`decodeCompat` tolerates exactly three things, all of which mean "my sender is
 newer than me", and nothing else:
 
 1. An unknown field on a known event. The key is stripped and the frame is
@@ -584,42 +583,75 @@ newer than me", and nothing else:
 2. An unknown event type. The frame is dropped quietly and counted. There is
    nothing a build can do with an event it has never heard of, and a banner per
    frame is worse than nothing.
+3. An unknown value in an OPEN list (below). The value is kept as it is and
+   counted, and the code reading it has to handle it.
 
-Everything else — a missing required field, a wrong type, a bad enum, invalid
-JSON — still throws `WireDecodeError` and still reaches the user as an error.
-So does a frame that carries an unknown key and a real error: forward
-compatibility is not cover for a bug.
+Everything else — a missing required field, a wrong type, a value outside a
+closed list, invalid JSON — is refused. So is a frame that carries an unknown
+key and a real error: forward compatibility is not cover for a bug.
 
 This is not a fallback, which the principles forbid (`principles.md`). A
 fallback invents a value the sender did not send. This discards a value the
-reader cannot use, and says so: both kinds are counted per process
-(`wireCompatStats()`) and reported by the connection diagnostics screen
-(`12-error-and-offline.md` § Connection diagnostics screen). A tolerated FIELD
-is drift, reported and passing. A dropped event TYPE is a build missing
-behaviour its agent already has, so it FAILS the check and tells the user to
-update that surface — which is the "update me" an explicit protocol-version
-handshake would have bought, without a second thing to keep in step.
+reader cannot use, or carries one it cannot interpret, and says so: every kind
+is counted per process (`wireCompatStats()` — `unknownFields`, `unknownTypes`,
+`unknownValues`, `unreadable`) and reported by the connection diagnostics
+screen (`12-error-and-offline.md` § Connection diagnostics screen). The server
+logs each kind once per sender (`wire-ingress.ts`), not once per frame.
 
-Why not strict everywhere plus a version handshake. A handshake tells a
-stale surface it is stale; it does not let it keep working, and refusing the
-whole session over one added field is a worse outage than the field. It also
-needs a number bumped by hand on every change — a thing to forget — where this
-needs nothing.
+Refused frames are said once, not per frame. A host link tells the user once
+per message kind per connection. A web surface that cannot read a frame
+compares its own bundle with the server's `webBundleHash`: if it is behind, it
+reloads; if it is current, the fault is real and it shows one
+"Versions out of step" error per message type. The phone compares its build
+with the server's `serverVersion` and, if it is behind, fetches its update.
 
-What it does NOT license. A field may be added; a field may not change
-meaning, and a required field may not be removed or narrowed. Tolerance is for
-additions only — an older reader ignoring an addition still renders something
-true, where a reader given a re-used field renders something false. A breaking
-change is still a breaking change, and needs a new event type.
+### Open lists
 
-Adding a VALUE to an existing enum is still breaking, and deliberately so.
-An unknown key can be ignored and leave the frame true; an unknown enum value
-cannot — a new `chat.dequeued.reason` an older surface has never heard of has no
-honest rendering, and picking a near neighbour would be the fallback the
-principles forbid. So `decodeCompat` refuses it, loudly, like any other invalid
-value. Carry the new state as a new optional field instead, or design the field
-open from the start and make every reader handle "something I don't know" as a
-rendered state of its own.
+A list of names that grows as Patch grows — speech engines, model providers,
+provider keys, error codes, notification kinds — is declared with `openEnum`,
+not `z.enum`. Its type is `Open<T>`: the known names plus a branded
+`UnknownEnumValue`, so the compiler makes every reader decide what to do with
+a name it has never heard of. The rules for that decision:
+
+- Show it, labelled as needing an update (`ttsBackendLabel` and friends), and
+  never as a near neighbour.
+- Never act on it: anything that would run it calls `requireKnown`, which
+  throws "…was set on a newer version of Patch… Update this host to use it."
+  Voice readiness reports it as an `update` need.
+- Carry it unchanged: a setting set on a newer surface survives a round trip
+  through an older one.
+
+`openEnum(values, {refuse})` names values that are known to be wrong in that
+position (`auto` where an engine is required) — those are still refused.
+
+A list that is fixed by its meaning (`approve|deny`, a chat's run state) stays
+a closed `z.enum`. Adding a value to a closed list is a break (below).
+
+### Compatibility contract
+
+`packages/wire/compat/contract.json` records the shape of every path of every
+event: its kind, whether it is optional or nullable, and the values of each
+list. The wire tests compare the current schemas against it, and fail on any
+change an older reader on the supported minimum could not read:
+
+- an event removed, or a required field removed;
+- a new required field, or an optional field made required (and the
+  reverse — an older sender leaves it out);
+- `null` newly allowed, or a type changed;
+- a value removed from any list, a value added to a closed list, or an open
+  list made closed.
+
+Additions pass, but must be recorded: `pnpm --filter @patch/wire
+contract:update` adds them to the contract, and the diff goes in the same
+change. A new field is optional; a new setting uses `.default(...)`. A field
+is never renamed or re-used — a breaking change is a new field or a new event.
+
+Breaking on purpose means raising a minimum. `MIN_HOST_PROTOCOL`,
+`MIN_SERVER_PROTOCOL` and `MIN_SURFACE_PROTOCOL` (sent as `hello.protocol`)
+say which peers are still supported; the server closes a surface below the
+minimum with "client too old". Once the lowest of them is above the contract's
+`minProtocol`, `pnpm --filter @patch/wire contract:rebaseline` starts a new
+contract from the current schemas. It refuses otherwise.
 
 ## Meeting events
 

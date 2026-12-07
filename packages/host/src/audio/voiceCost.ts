@@ -5,14 +5,10 @@
 // models from LOCAL_MODELS (US dollars per million tokens, as published). A model that is not in the
 // table is costed as `null` — "price unknown" — never guessed (NO FALLBACK).
 
-import {
-  directCallSummary,
-  type DirectSttEngine,
-  type DirectTtsEngine,
-} from '@patch/wire/direct-call';
+import { directCallSummary, DirectSttEngine, DirectTtsEngine } from '@patch/wire/direct-call';
 import type { DirectCallUsage } from '@patch/wire';
 import { formatUsd, LOCAL_MODELS, voiceModelPrice, type LiveCallCost } from '@patch/wire/audio';
-import type { TtsBackendId } from '@patch/wire';
+import type { Open, TtsBackendId } from '@patch/wire';
 
 /** Tokens one engine used, by kind, summed over the session. */
 export interface EngineTokens {
@@ -128,14 +124,16 @@ const OPENAI_TTS_USD_PER_CHAR: Record<string, number> = {
  */
 export interface DirectCallSpeech {
   stt: {
-    engine: DirectSttEngine;
+    /** Open: a device on a newer build can use an engine this host has no price for. */
+    engine: Open<DirectSttEngine>;
     model: string;
     requests: number;
     audioSeconds: number;
     billedSeconds: number;
   };
   tts: {
-    engine: DirectTtsEngine;
+    /** Open: a device on a newer build can use an engine this host has no price for. */
+    engine: Open<DirectTtsEngine>;
     model: string;
     requests: number;
     characters: number;
@@ -147,27 +145,31 @@ export interface DirectCallSpeech {
 const CLOUD_ENGINES = new Set(['groq', 'elevenlabs', 'deepgram', 'openai']);
 
 /** What Groq bills for one request: at least 10 s, whatever the clip's length; every other engine bills the audio. */
-export function billedSeconds(engine: DirectSttEngine, audioSeconds: number): number {
+export function billedSeconds(engine: Open<DirectSttEngine>, audioSeconds: number): number {
   return engine === 'groq' ? Math.max(GROQ_MIN_BILLED_SECONDS, audioSeconds) : audioSeconds;
 }
 
 /** The dollars `billed` seconds of cloud speech to text cost; `null` when the engine or model has no price here. */
 export function directSttUsd(
-  engine: DirectSttEngine,
+  engine: Open<DirectSttEngine>,
   model: string,
   billed: number,
 ): number | null {
+  // An engine a newer build added has no price here: unknown, said as unknown.
+  if (!DirectSttEngine.isKnown(engine)) return null;
   if (!CLOUD_ENGINES.has(engine)) return 0;
   return sttCostUsd({ requests: 1, audioSeconds: billed, billedSeconds: billed }, model);
 }
 
 /** The dollars `characters` of cloud text to speech cost; `null` when the engine or model has no price here. */
 export function directTtsUsd(
-  engine: DirectTtsEngine,
+  engine: Open<DirectTtsEngine>,
   model: string,
   characters: number,
   audioSeconds?: number,
 ): number | null {
+  // An engine a newer build added has no price here: unknown, said as unknown.
+  if (!DirectTtsEngine.isKnown(engine)) return null;
   if (engine === 'kokoro' || engine === 'android') return 0;
   if (engine === 'elevenlabs') return speechCostUsd(model, characters);
   if (engine === 'gemini') {

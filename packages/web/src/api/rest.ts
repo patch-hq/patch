@@ -498,7 +498,12 @@ export const api = {
   listPads: () => request<{ pads: PadView[] }>('/api/pads'),
   padLibrary: () =>
     request<{ apps: { app: string; screens: PadLibraryScreen[] }[] }>('/api/pads/library'),
-  getChatArtifacts: (chatId: string) =>
+  archiveChatArtifacts: (chatId: string, artifactIds: string[], archived = true) =>
+    request<{ ok: true }>(`/api/chats/${encodeURIComponent(chatId)}/artifacts/archive`, {
+      method: 'POST',
+      body: { artifactIds, archived },
+    }),
+  getChatArtifacts: (chatId: string, archived = false) =>
     request<{
       artifacts: {
         artifactId: string;
@@ -508,7 +513,7 @@ export const api = {
         seq: number;
         updatedAt: number;
       }[];
-    }>(`/api/chats/${encodeURIComponent(chatId)}/artifacts`),
+    }>(`/api/chats/${encodeURIComponent(chatId)}/artifacts${archived ? '?archived=true' : ''}`),
   getPad: (id: string) => request<PadView>(`/api/pads/${encodeURIComponent(id)}`),
   createPad: (body: PadCreateBody) => request<PadView>('/api/pads', { method: 'POST', body }),
   addPadScreens: (id: string, screens: { name: string; html: string; width?: number }[]) =>

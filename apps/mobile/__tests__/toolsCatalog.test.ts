@@ -46,6 +46,8 @@ const EXPECTED_PATCH_TOOLS = [
   'patch_ask_human',
   'patch_surface',
   'patch_artifact',
+  'patch_artifact_archive',
+  'patch_artifact_list',
   'link_file',
   'view_file',
   'patch_call',

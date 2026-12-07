@@ -319,7 +319,7 @@ in-app link is swallowed rather than navigating (§ Links and the web panel).
 - A selected row reads as selected — the `accent-tint` selected-row
   background and `aria-selected`, the same treatment the active row uses.
 - A selection bar replaces nothing and hides nothing: while a selection
-  exists, a bar reading `N selected` with icon actions — archive and delete
+  exists, a bar reading `N selected` with icon actions — snooze, archive and delete
   (the friendly bin, § Icons) — and a × that clears the selection. No
   explainer copy (§ Copy — no helper text); the icons carry tooltips as
   icon-only controls do. It belongs to the fixed top band, directly above the
@@ -775,6 +775,16 @@ when they are showing that very artifact. The page is served `no-store` so the
 reload is never answered from cache. A failed republish is logged, not hidden.
 Tracking is held in memory, so after a host restart a page is tracked again from
 its next `patch_artifact` call.
+
+Archiving. A long chat accumulates artifacts, and the transcript is append-only,
+so stale ones are cleared by archiving, not deleting: the server keeps a per-chat
+set of archived ids (`POST /api/chats/:id/artifacts/archive { artifactIds,
+archived? }`, `archived` default true) and `GET /api/chats/:id/artifacts` leaves
+them out (`?archived=true` lists only them). Nothing is removed: the page is still
+served and a card already in the transcript still opens. Republishing an archived
+path brings it back. An unknown id fails the whole call. The agent uses
+`patch_artifact_list` and `patch_artifact_archive` (`restore: true` undoes it) on
+its own chat; the user archives with the ✕ on a row of the opened Artifacts bar.
 
 In the chat. A published artifact appears in the transcript as its own
 card — title, the source filename, and nothing else (§ Copy — no helper

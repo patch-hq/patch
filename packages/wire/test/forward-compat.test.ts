@@ -160,25 +160,41 @@ describe('forward compatibility is not a fallback', () => {
 
     expect(() => decodeCompat(frame)).toThrow(WireDecodeError);
     // And nothing was counted as tolerated: the frame was refused outright.
-    expect(wireCompatStats()).toEqual({ unknownTypes: {}, unknownFields: {} });
+    expect(wireCompatStats()).toMatchObject({
+      unknownTypes: {},
+      unknownFields: {},
+      unknownValues: {},
+    });
   });
 
   test('a frame this build fully understands is untouched and uncounted', () => {
     const result = decodeCompat(encode(CHAT_STATE));
 
-    expect(result).toEqual({ ok: true, event: CHAT_STATE, tolerated: [] });
-    expect(wireCompatStats()).toEqual({ unknownTypes: {}, unknownFields: {} });
+    expect(result).toEqual({ ok: true, event: CHAT_STATE, tolerated: [], unknownValues: [] });
+    expect(wireCompatStats()).toMatchObject({
+      unknownTypes: {},
+      unknownFields: {},
+      unknownValues: {},
+    });
   });
 });
 
-describe('INGRESS is unchanged — the server still refuses what it does not know', () => {
-  test('strict decode rejects the newer host’s extra field', () => {
+describe('strict decode — for tests and tools that check a frame matches this build exactly', () => {
+  test('rejects an extra field', () => {
     expect(() => decode(fromNewerHost(CHAT_STATE, { limitResetsAt: 1 }))).toThrow(WireDecodeError);
   });
 
-  test('strict decode rejects the newer host’s unknown event type', () => {
+  test('rejects an unknown event type', () => {
     expect(() => decode(JSON.stringify({ type: 'chat.vibes', chatId: 'c1' }))).toThrow(
       WireDecodeError,
     );
+  });
+});
+
+describe('a frame that cannot be read at all', () => {
+  test('is refused and counted as unreadable, by type', () => {
+    expect(() => decodeCompat(JSON.stringify({ type: 'chat.state' }))).toThrow(WireDecodeError);
+    expect(() => decodeCompat('{nope')).toThrow(WireDecodeError);
+    expect(wireCompatStats().unreadable).toEqual({ 'chat.state': 1, '<invalid JSON>': 1 });
   });
 });

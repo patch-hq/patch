@@ -36,6 +36,7 @@ import { z } from 'zod';
 import { WireEvent, type WireEvent as WireEventT } from './events.js';
 import { WireDecodeError } from './errors.js';
 import { headCodePoints } from './codepoints.js';
+import { collectUnknownEnumValues } from './openEnum.js';
 
 /**
  * Host rename, accept-both: the canonical names are `hostId` / `host.*`. A peer
@@ -164,6 +165,12 @@ export type CompatDecodeResult =
        * on the ordinary path, i.e. a sender this build's own age.
        */
       tolerated: string[];
+      /**
+       * Values of open enums (`openEnum`) this build does not know, as
+       * `<event type>.<dotted path>=<value>`. The event carries them through
+       * unchanged, typed as `UnknownEnumValue`; this says they were there.
+       */
+      unknownValues: string[];
     }
   | {
       ok: false;
@@ -188,6 +195,14 @@ export interface WireCompatStats {
   unknownTypes: Record<string, number>;
   /** Unknown keys stripped, counted by `<event type>.<dotted path>`. */
   unknownFields: Record<string, number>;
+  /** Open-enum values this build does not know, counted by `<event type>.<dotted path>=<value>`. */
+  unknownValues: Record<string, number>;
+  /**
+   * Frames that could not be read at all, counted by event type (`<invalid JSON>`
+   * when there was none). Not newer-sender drift: a real mismatch or a bug, and
+   * the one count here that means something is broken.
+   */
+  unreadable: Record<string, number>;
 }
 
 // Prototype-less, so a sender's `type` of 'constructor' or '__proto__' is just
@@ -195,6 +210,8 @@ export interface WireCompatStats {
 const compatStats: WireCompatStats = {
   unknownTypes: Object.create(null) as Record<string, number>,
   unknownFields: Object.create(null) as Record<string, number>,
+  unknownValues: Object.create(null) as Record<string, number>,
+  unreadable: Object.create(null) as Record<string, number>,
 };
 
 /** Snapshot of the running totals — a copy, so callers cannot mutate the source. */
@@ -202,6 +219,8 @@ export function wireCompatStats(): WireCompatStats {
   return {
     unknownTypes: { ...compatStats.unknownTypes },
     unknownFields: { ...compatStats.unknownFields },
+    unknownValues: { ...compatStats.unknownValues },
+    unreadable: { ...compatStats.unreadable },
   };
 }
 
@@ -209,6 +228,8 @@ export function wireCompatStats(): WireCompatStats {
 export function resetWireCompatStats(): void {
   for (const k of Object.keys(compatStats.unknownTypes)) delete compatStats.unknownTypes[k];
   for (const k of Object.keys(compatStats.unknownFields)) delete compatStats.unknownFields[k];
+  for (const k of Object.keys(compatStats.unknownValues)) delete compatStats.unknownValues[k];
+  for (const k of Object.keys(compatStats.unreadable)) delete compatStats.unreadable[k];
 }
 
 /**
@@ -224,10 +245,35 @@ export function decodeCompat(raw: string | Buffer | ArrayBuffer | Uint8Array): C
   try {
     parsed = JSON.parse(text);
   } catch (e) {
+    compatStats.unreadable['<invalid JSON>'] = (compatStats.unreadable['<invalid JSON>'] ?? 0) + 1;
     throw new WireDecodeError('invalid JSON', preview(text), e as SyntaxError);
   }
-  const result = WireEvent.safeParse((parsed = canonicalizeHostNames(parsed)));
-  if (result.success) return { ok: true, event: result.data, tolerated: [] };
+  // Unknown open-enum values seen by the LAST parse attempt (a retry re-walks
+  // the frame, so each attempt starts the list afresh).
+  let seen: string[] = [];
+  const parse = (value: unknown) => {
+    seen = [];
+    return collectUnknownEnumValues(
+      (path, v) => seen.push(`${path.join('.')}=${boundedValue(v)}`),
+      () => WireEvent.safeParse(value),
+    );
+  };
+  const counted = (type: string): string[] => {
+    const qualified = seen.map((p) => `${type}.${p}`).sort();
+    for (const key of qualified) {
+      compatStats.unknownValues[key] = (compatStats.unknownValues[key] ?? 0) + 1;
+    }
+    return qualified;
+  };
+  const result = parse((parsed = canonicalizeHostNames(parsed)));
+  if (result.success) {
+    return {
+      ok: true,
+      event: result.data,
+      tolerated: [],
+      unknownValues: counted(result.data.type),
+    };
+  }
 
   // An unknown discriminator is zod's way of saying no member of the union has
   // this `type` — an event this build has never heard of. Nothing here could
@@ -242,6 +288,8 @@ export function decodeCompat(raw: string | Buffer | ArrayBuffer | Uint8Array): C
   }
 
   const refuse = (): never => {
+    const type = boundedType(parsed);
+    compatStats.unreadable[type] = (compatStats.unreadable[type] ?? 0) + 1;
     throw new WireDecodeError(
       'schema validation failed',
       preview(text),
@@ -267,7 +315,7 @@ export function decodeCompat(raw: string | Buffer | ArrayBuffer | Uint8Array): C
       for (const key of keys) tolerated.push(at === '' ? key : `${at}.${key}`);
       stripKeys(parsed, issue.path, keys);
     }
-    const retry = WireEvent.safeParse(parsed);
+    const retry = parse(parsed);
     if (retry.success) {
       // Sorted so the reported paths (and the counters and diagnostics text
       // built from them) do not depend on the order zod happened to walk the
@@ -276,11 +324,21 @@ export function decodeCompat(raw: string | Buffer | ArrayBuffer | Uint8Array): C
       for (const path of qualified) {
         compatStats.unknownFields[path] = (compatStats.unknownFields[path] ?? 0) + 1;
       }
-      return { ok: true, event: retry.data, tolerated: qualified };
+      return {
+        ok: true,
+        event: retry.data,
+        tolerated: qualified,
+        unknownValues: counted(retry.data.type),
+      };
     }
     issues = retry.error.issues;
   }
   return refuse();
+}
+
+/** A sender-controlled value bound for a counter key and a log line, bounded. */
+function boundedValue(value: string): string {
+  return value.length <= 64 ? value : `${value.slice(0, 64)}…`;
 }
 
 /** Delete `keys` from the object at `path` within `root`, in place. */

@@ -9,6 +9,7 @@
 
 import { AccountRefusal, AccountState } from './accountState.js';
 import { z } from 'zod';
+import { openEnum } from './openEnum.js';
 import { HostUpdateStuck } from './host-update-stuck.js';
 import { isValidTimeZone } from './cron-tz.js';
 import {
@@ -337,7 +338,9 @@ export const OUT_OF_BAND_SEQ = -1;
  * (claude_oauth_missing) etc. `folder_missing` is raised when a resumed
  * chat's pinned folder no longer exists on disk (spec/04 ## Resume).
  */
-export const ChatErrorCode = z.enum([
+// Open: this list grows, and an older reader must not refuse a frame using a new value
+// (spec/03 § Forward compatibility).
+export const ChatErrorCode = openEnum([
   'folder_not_found',
   'chat_not_found',
   'sdk_error',
@@ -475,7 +478,8 @@ export const ChatErrorCode = z.enum([
   // chat; it was set aside in the server's dead-letter file and the chat carries on.
   'record_refused',
 ]);
-export type ChatErrorCode = z.infer<typeof ChatErrorCode>;
+/** A value this build knows. A decoded one may also be `UnknownEnumValue`. */
+export type ChatErrorCode = (typeof ChatErrorCode.options)[number];
 
 /**
  * Chat error codes that describe a TRANSIENT condition of the control plane
@@ -11173,7 +11177,9 @@ export type PatchSecretsResponseEvent = z.infer<typeof PatchSecretsResponseEvent
  * it from the wire; a tap on the phone installs it.
  * Default (omitted) is treated as `'message'`.
  */
-export const NotifyKind = z.enum([
+// Open: this list grows, and an older reader must not refuse a frame using a new value
+// (spec/03 § Forward compatibility).
+export const NotifyKind = openEnum([
   'message',
   'call',
   'batch',
@@ -11183,7 +11189,8 @@ export const NotifyKind = z.enum([
   'host-health',
   'signin-request',
 ]);
-export type NotifyKind = z.infer<typeof NotifyKind>;
+/** A value this build knows. A decoded one may also be `UnknownEnumValue`. */
+export type NotifyKind = (typeof NotifyKind.options)[number];
 
 /**
  * The `chatId` a batch check-in notify carries — there is no source chat, so
@@ -11494,7 +11501,8 @@ export const HelloEvent = z
     /**
      * The wire protocol a host speaks (`WIRE_PROTOCOL_VERSION`). A server refuses
      * a host below `MIN_HOST_PROTOCOL` and says why, rather than carrying a
-     * second way of talking to it. Surfaces send none.
+     * second way of talking to it. A surface sends it too, checked against
+     * `MIN_SURFACE_PROTOCOL`; one that sends none predates the field (3).
      */
     protocol: z.number().int().positive().optional(),
     /**
@@ -11750,6 +11758,8 @@ export const AuthOkEvent = z
      * the link.
      */
     protocol: z.number().int().positive().optional(),
+    /** The server's build version (`1.1.2890`), for saying which side is behind. */
+    serverVersion: z.string().min(1).optional(),
     /**
      * Sent to a surface by a server that answers `chat.history_request` and runs
      * the account feed (`feed.resume`, spec/03 § Account feed). Every current

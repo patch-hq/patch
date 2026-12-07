@@ -10,9 +10,12 @@
 // characters.
 
 import { z } from 'zod';
+import { openEnum, type Open } from './openEnum.js';
 
 /** The keys a host can use, by id. */
-export const ProviderKeyId = z.enum([
+// Open: this list grows, and an older reader must not refuse a frame using a new value
+// (spec/03 § Forward compatibility).
+export const ProviderKeyId = openEnum([
   'gemini',
   'openai',
   'elevenlabs',
@@ -24,7 +27,8 @@ export const ProviderKeyId = z.enum([
   'assemblyai',
   'anthropic',
 ]);
-export type ProviderKeyId = z.infer<typeof ProviderKeyId>;
+/** A value this build knows. A decoded one may also be `UnknownEnumValue`. */
+export type ProviderKeyId = (typeof ProviderKeyId.options)[number];
 
 export interface ProviderKeyInfo {
   id: ProviderKeyId;
@@ -130,9 +134,22 @@ export function anthropicKeyHeaders(
  * voice feature's key exists; hosts hold the same keys from the snapshot.
  */
 export function accountKeyIds(
-  keys: readonly { id: ProviderKeyId; set: boolean }[],
+  keys: readonly { id: Open<ProviderKeyId>; set: boolean }[],
 ): Partial<Record<ProviderKeyId, boolean>> {
-  return Object.fromEntries(keys.map((k) => [k.id, k.set]));
+  return Object.fromEntries(knownProviderKeys(keys).map((k) => [k.id, k.set]));
+}
+
+/**
+ * The entries whose provider this build knows. A provider a newer server added
+ * has no name, check or use here, so it is left out of what this build shows
+ * and decides on until it is updated.
+ */
+export function knownProviderKeys<E extends { id: Open<ProviderKeyId> }>(
+  entries: readonly E[],
+): Array<Omit<E, 'id'> & { id: ProviderKeyId }> {
+  return entries.filter((e): e is Omit<E, 'id'> & { id: ProviderKeyId } & E =>
+    ProviderKeyId.isKnown(e.id),
+  );
 }
 
 /**

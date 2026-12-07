@@ -190,6 +190,17 @@ describe('hostTurnFailureReport', () => {
       ),
     ).toMatchObject({ kind: 'server-error', surface: 'host' });
   });
+  it('ignores a deliberate setSnoozed refusal', () => {
+    expect(
+      hostTurnFailureReport(
+        err(
+          'sdk_error',
+          'setSnoozed: this chat has no conversation to draft a goal from, so it was not snoozed',
+        ),
+        'host-1',
+      ),
+    ).toBeNull();
+  });
   it('ignores server-generated, non-sdk and limit errors', () => {
     expect(hostTurnFailureReport(err('sdk_error', 'boom'), null)).toBeNull();
     expect(hostTurnFailureReport(err('daemon_unavailable', 'lost'), 'host-1')).toBeNull();

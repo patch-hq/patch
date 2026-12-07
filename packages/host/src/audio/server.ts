@@ -47,7 +47,8 @@ import {
   hostedAgent,
   localAgent,
   localModelOf,
-  type CatalogProvider,
+  CatalogProvider,
+  LocalModelProvider,
   type VoiceAgentSetting,
   type VoiceCatalogEntry,
   type VoiceTones,
@@ -55,7 +56,7 @@ import {
   type AudioSessionRole,
   type AudioSurfaceKind,
   type LiveCallCost,
-  type SpeechToTextEngine,
+  SpeechToTextEngine,
   type VideoSharpness,
   type VoiceBackend,
   type VoiceConfig,
@@ -106,6 +107,9 @@ import {
   CLIENT_TOO_OLD_REASON,
   CLOSE_CLIENT_TOO_OLD,
   type TtsBackendId,
+  requireKnownTtsBackend,
+  requireKnown,
+  type Open,
   type VoiceProfile,
 } from '@patch/wire';
 import { SUBSCRIPTION_PROVIDER, type KeyedLocalProvider } from '@patch/wire/audio';
@@ -220,7 +224,7 @@ export interface AudioServerOptions {
    */
   getVoiceCatalog?: (provider: CatalogProvider) => VoiceCatalogEntry | undefined;
   /** Each device's own dictation engine, by surface id (`deviceDictation`), read per session. */
-  getDeviceDictation?: () => Record<string, DictationEngine> | undefined;
+  getDeviceDictation?: () => Record<string, Open<DictationEngine>> | undefined;
   /**
    * Builds the backend for the account's `speechToText` choice (stt-engines.ts),
    * after readiness has said this host can run it. Absent (in-process tests):
@@ -1205,7 +1209,13 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         // asked of paths that read speech with it.
         const resolveStt = (): WhisperBackend =>
           opts.resolveSpeechToText
-            ? opts.resolveSpeechToText(voiceConfig.speechToText)
+            ? opts.resolveSpeechToText(
+                requireKnown(
+                  SpeechToTextEngine,
+                  voiceConfig.speechToText,
+                  'The speech to text engine',
+                ),
+              )
             : opts.whisper;
         // spec/07 § The voice agent — one setup for every voice agent call.
         const agent = claims.agent ?? opts.getVoiceAgent?.() ?? DEFAULT_VOICE_AGENT;
@@ -1405,7 +1415,11 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
               : (chosen?.provider ?? hostedAgent(agent)!.provider);
           const refusal = voiceAgentChoiceRefusal(
             agent,
-            listed === undefined ? undefined : opts.getVoiceCatalog?.(listed),
+            // A provider this host does not know has no catalog here; the call is
+            // refused when the host has to use it (requireKnown below).
+            listed === undefined || !CatalogProvider.isKnown(listed)
+              ? undefined
+              : opts.getVoiceCatalog?.(listed),
           );
           if (refusal === null) return false;
           rejectConn(ws, `${agent.provider}_unavailable`, refusal);
@@ -1462,14 +1476,24 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           extra: string[],
         ): VoiceSessionLike | null => {
           const local = agent.setups.local;
+          // Set on a newer build, the setup can name an engine or provider this
+          // host does not have: refused, naming it, never swapped for another.
+          const sttEngine = requireKnown(
+            SpeechToTextEngine,
+            local.stt.engine,
+            'The speech to text engine',
+          );
+          const modelProvider = requireKnown(
+            LocalModelProvider,
+            local.model.provider,
+            'The model provider',
+          );
           // The price table's entry, when it has one: its reasoning effort. A listed model it does not know runs with the provider's defaults.
           const priced = localModelOf(local);
           if (!opts.ttsFor) throw new Error('audio server: the Local voice agent needs ttsFor');
           const vad = buildVad();
           if (vad === null) return null;
-          const stt = opts.resolveSpeechToText
-            ? opts.resolveSpeechToText(local.stt.engine)
-            : opts.whisper;
+          const stt = opts.resolveSpeechToText ? opts.resolveSpeechToText(sttEngine) : opts.whisper;
           return new CascadeSession(init, {
             logger: sessionLog,
             sendAudio: sendAudioFn,
@@ -1483,32 +1507,30 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             ...(managerCall ? { manager: opts.managerVoice! } : {}),
             makeVad: (): Vad => vad,
             stt,
-            sttEngine: local.stt.engine,
-            tts: opts.ttsFor(local.tts.backend),
-            ttsBackend: local.tts.backend,
+            sttEngine,
+            tts: opts.ttsFor(requireKnownTtsBackend(local.tts.backend)),
+            ttsBackend: requireKnownTtsBackend(local.tts.backend),
             ...(local.tts.voice !== undefined ? { voice: local.tts.voice } : {}),
             model:
-              local.model.provider === SUBSCRIPTION_PROVIDER
+              modelProvider === SUBSCRIPTION_PROVIDER
                 ? claudeSubscriptionModel({
                     model: local.model.id,
                     ...requireClaudeSubscription(),
                   })
                 : chatModel({
-                    provider: local.model.provider,
+                    provider: modelProvider,
                     model: local.model.id,
                     reasoningEffort: priced?.reasoningEffort,
-                    apiKey: localModelKey(local.model.provider),
-                    ...(local.model.provider === 'anthropic' &&
-                    opts.anthropicWorkspaceId !== undefined
+                    apiKey: localModelKey(modelProvider),
+                    ...(modelProvider === 'anthropic' && opts.anthropicWorkspaceId !== undefined
                       ? { workspaceId: opts.anthropicWorkspaceId }
                       : {}),
                     ...(opts.cascadeFetch ? { fetchImpl: opts.cascadeFetch } : {}),
                   }),
             // Tools are declared in the schema dialect of the model family: Claude's, on the subscription.
-            modelProvider:
-              local.model.provider === SUBSCRIPTION_PROVIDER ? 'anthropic' : local.model.provider,
+            modelProvider: modelProvider === SUBSCRIPTION_PROVIDER ? 'anthropic' : modelProvider,
             modelId: local.model.id,
-            ...(local.model.provider === SUBSCRIPTION_PROVIDER ? { subscription: true } : {}),
+            ...(modelProvider === SUBSCRIPTION_PROVIDER ? { subscription: true } : {}),
             ...(opts.loadTurnDetector
               ? { turnDetector: optionalTurnDetector(opts.loadTurnDetector, sessionLog) }
               : {}),

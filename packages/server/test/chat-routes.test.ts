@@ -756,6 +756,66 @@ describe('chat REST routes', () => {
     }
   });
 
+  it('archives artifacts out of the list, restores them, and a republish brings one back', async () => {
+    const artDir = join(dir, 'artifacts');
+    process.env['PATCH_ARTIFACTS_DIR'] = artDir;
+    const { registry, jwt } = await bootstrap();
+    const hostLink = new InProcessHostLink();
+    const built = await makeApp({ registry, hostLink });
+    const auth = { authorization: `Bearer ${jwt}` };
+    try {
+      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-arch', folder: '/work/a' });
+      const art = (artifactId: string, seq: number, updatedAt: number) =>
+        hostLink.emit({
+          type: 'chat.artifact',
+          chatId: 'c-arch',
+          artifactId,
+          title: artifactId,
+          url: `/api/chats/c-arch/artifact/${artifactId}`,
+          path: `${artifactId}.html`,
+          updatedAt,
+          seq,
+        });
+      art('aa', 1, 10);
+      art('bb', 2, 20);
+      const list = async (q = '') =>
+        (
+          (
+            await built.app.inject({
+              method: 'GET',
+              url: `/api/chats/c-arch/artifacts${q}`,
+              headers: auth,
+            })
+          ).json() as { artifacts: Array<{ artifactId: string }> }
+        ).artifacts.map((a) => a.artifactId);
+      const archive = (body: unknown) =>
+        built.app.inject({
+          method: 'POST',
+          url: '/api/chats/c-arch/artifacts/archive',
+          headers: auth,
+          payload: body as object,
+        });
+
+      expect((await archive({ artifactIds: ['aa'] })).statusCode).toBe(200);
+      expect(await list()).toEqual(['bb']);
+      expect(await list('?archived=true')).toEqual(['aa']);
+
+      const unknown = await archive({ artifactIds: ['zz'] });
+      expect(unknown.statusCode).toBe(404);
+
+      // Republished after archiving: back in the list.
+      art('aa', 3, Date.now() + 60_000);
+      expect(await list()).toEqual(['aa', 'bb']);
+
+      expect((await archive({ artifactIds: ['bb'] })).statusCode).toBe(200);
+      expect((await archive({ artifactIds: ['bb'], archived: false })).statusCode).toBe(200);
+      expect(await list()).toEqual(['aa', 'bb']);
+    } finally {
+      delete process.env['PATCH_ARTIFACTS_DIR'];
+      await built.app.close();
+    }
+  });
+
   it('GET /api/chats/:id/history from the record honours limit, and reads everything with no since', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();

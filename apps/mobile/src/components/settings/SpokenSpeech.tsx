@@ -4,7 +4,13 @@
 // with the chat's agent.
 
 import React from 'react';
-import { TTS_BACKEND_LABEL, TTS_VOICE_SETTING, TtsBackendId, type TtsVoiceList } from '@patch/wire';
+import {
+  TTS_BACKEND_LABEL,
+  TTS_VOICE_SETTING,
+  TtsBackendId,
+  ttsBackendLabel,
+  type TtsVoiceList,
+} from '@patch/wire';
 import { ttsVoiceChoices } from '@patch/wire/audio';
 import type { AccountPreferences } from '../../api/rest';
 import { usePresenceStore } from '../../stores/presenceStore';
@@ -105,21 +111,23 @@ export function SpokenSpeechRows(): React.ReactElement {
         return (
           <Disclosure
             title="Spoken alerts"
-            summary={TTS_BACKEND_LABEL[engine]}
+            summary={ttsBackendLabel(engine)}
             testID="settings-spoken-speech"
           >
             <Row title="Text to speech" testID="voice-local-tts" stack>
               <Chips
                 options={TtsBackendId.options}
                 selected={engine}
-                labelOf={(t) => TTS_BACKEND_LABEL[t]}
+                labelOf={ttsBackendLabel}
                 testIDPrefix="tts-backend"
                 labelPrefix="Text to speech"
                 onSelect={(t) => void patchShared('Speech engine', { ttsBackend: t })}
               />
             </Row>
             {engine === 'kokoro' ? <KokoroSlowRow /> : null}
-            <TtsVoiceRow engine={engine} preferences={preferences} />
+            {TtsBackendId.isKnown(engine) ? (
+              <TtsVoiceRow engine={engine} preferences={preferences} />
+            ) : null}
             {engine === 'elevenlabs' ? (
               <ElevenLabsModelRow preferences={preferences} use="speech" />
             ) : null}

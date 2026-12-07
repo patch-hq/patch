@@ -98,7 +98,9 @@
     "typecheck": "tsc -b",
     "clean": "rm -rf dist *.tsbuildinfo",
     "lint": "eslint src test",
-    "test": "vitest run"
+    "test": "vitest run",
+    "contract:update": "WIRE_CONTRACT=update vitest run test/compat-contract.test.ts",
+    "contract:rebaseline": "WIRE_CONTRACT=rebaseline vitest run test/compat-contract.test.ts"
   },
   "dependencies": {
     "zod": "^3.23.8"

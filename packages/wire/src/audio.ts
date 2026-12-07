@@ -12,6 +12,7 @@
 // surface voice modules import this file.
 
 import { z } from 'zod';
+import { openEnum, type Open } from './openEnum.js';
 import {
   LOCAL_MODELS,
   LocalModelProvider,
@@ -179,25 +180,23 @@ export type VoiceBackend = z.infer<typeof VoiceBackend>;
  * also pick `local` — Parakeet run in the desktop app on that computer, never
  * on the host; the host refuses a session that asks for it.
  */
-export const PhoneDictationEngine = z.enum([
-  'device',
-  'deepgram',
-  'elevenlabs',
-  'groq',
-  'host',
-  'whisper',
-]);
-export type PhoneDictationEngine = z.infer<typeof PhoneDictationEngine>;
+// Open: this list grows, and an older reader must not refuse a frame using a new value
+// (spec/03 § Forward compatibility).
+export const PhoneDictationEngine = openEnum(
+  ['device', 'deepgram', 'elevenlabs', 'groq', 'host', 'whisper'],
+  { refuse: ['local', 'parakeet'] },
+);
+/** A value this build knows. A decoded one may also be `UnknownEnumValue`. */
+export type PhoneDictationEngine = (typeof PhoneDictationEngine.options)[number];
 /** A computer has no recogniser of its own, only the one the desktop app carries (`local`). */
-export const ComputerDictationEngine = z.enum([
-  'deepgram',
-  'elevenlabs',
-  'groq',
-  'host',
-  'whisper',
-  'local',
-]);
-export type ComputerDictationEngine = z.infer<typeof ComputerDictationEngine>;
+// Open: this list grows, and an older reader must not refuse a frame using a new value
+// (spec/03 § Forward compatibility).
+export const ComputerDictationEngine = openEnum(
+  ['deepgram', 'elevenlabs', 'groq', 'host', 'whisper', 'local'],
+  { refuse: ['device'] },
+);
+/** A value this build knows. A decoded one may also be `UnknownEnumValue`. */
+export type ComputerDictationEngine = (typeof ComputerDictationEngine.options)[number];
 export type DictationEngine = PhoneDictationEngine | ComputerDictationEngine;
 
 /**
@@ -206,8 +205,9 @@ export type DictationEngine = PhoneDictationEngine | ComputerDictationEngine;
  * phrase read again and swapped in place as dictation goes on.
  */
 export interface DictationConfig {
-  phone: PhoneDictationEngine;
-  computer: ComputerDictationEngine;
+  /** Open: set on a newer build, it can name an engine this one does not know. */
+  phone: Open<PhoneDictationEngine>;
+  computer: Open<ComputerDictationEngine>;
   tidy: boolean;
 }
 
@@ -236,7 +236,9 @@ export const DictationSetting = z.preprocess(
 );
 
 /** Any dictation engine, for a device's own choice (`deviceDictation`). */
-export const DictationEngineSchema = z.enum([
+// Open: this list grows, and an older reader must not refuse a frame using a new value
+// (spec/03 § Forward compatibility).
+export const DictationEngineSchema = openEnum([
   'device',
   'deepgram',
   'elevenlabs',
@@ -253,7 +255,7 @@ export const DictationEngineSchema = z.enum([
  * engine. The others read the whole clip once, or (ElevenLabs) say tidy-up does
  * not apply.
  */
-export function tidyApplies(engine: DictationEngine): boolean {
+export function tidyApplies(engine: Open<DictationEngine>): boolean {
   return engine === 'deepgram' || engine === 'device';
 }
 
@@ -278,10 +280,18 @@ export function dictationEngineFor(
   surfaceKind: AudioSurfaceKind,
   own?: {
     surfaceId?: string | undefined;
-    deviceDictation?: Record<string, DictationEngine> | undefined;
+    deviceDictation?: Record<string, Open<DictationEngine>> | undefined;
   },
 ): DictationEngine {
-  const chosen = own?.surfaceId !== undefined ? own.deviceDictation?.[own.surfaceId] : undefined;
+  const own_ = own?.surfaceId !== undefined ? own.deviceDictation?.[own.surfaceId] : undefined;
+  const setting = surfaceKind === 'mobile' ? dictation.phone : dictation.computer;
+  const engine = own_ ?? setting;
+  if (!DictationEngineSchema.isKnown(engine)) {
+    throw new Error(
+      `The dictation engine ${engine} was set on a newer version of Patch, and this one does not know it. Update it to use that engine.`,
+    );
+  }
+  const chosen = own_ !== undefined ? engine : undefined;
   if (chosen !== undefined) {
     if (!dictationEnginesFor(surfaceKind).includes(chosen)) {
       throw new Error(
@@ -290,7 +300,7 @@ export function dictationEngineFor(
     }
     return chosen;
   }
-  return surfaceKind === 'mobile' ? dictation.phone : dictation.computer;
+  return engine;
 }
 
 /**
@@ -323,7 +333,8 @@ export type CallMode = z.infer<typeof CallMode>;
 export const DEFAULT_CALL_MODE: CallMode = 'proxy';
 
 export interface VoiceConfig {
-  speechToText: SpeechToTextEngine;
+  /** Open: set on a newer build, it can name an engine this one does not know. */
+  speechToText: Open<SpeechToTextEngine>;
   dictation: DictationConfig;
   meeting: MeetingEngine;
 }
@@ -347,8 +358,11 @@ export * from './speechToTextEngine.js';
  * agent providers, Groq (speech to text for a direct call) and Anthropic, which
  * the Local voice agent's text models come from.
  */
-export const CatalogProvider = z.enum(['gemini', 'openai', 'elevenlabs', 'groq', 'anthropic']);
-export type CatalogProvider = z.infer<typeof CatalogProvider>;
+// Open: this list grows, and an older reader must not refuse a frame using a new value
+// (spec/03 § Forward compatibility).
+export const CatalogProvider = openEnum(['gemini', 'openai', 'elevenlabs', 'groq', 'anthropic']);
+/** A value this build knows. A decoded one may also be `UnknownEnumValue`. */
+export type CatalogProvider = (typeof CatalogProvider.options)[number];
 export const CATALOG_PROVIDER_LABEL: Record<CatalogProvider, string> = {
   gemini: 'Gemini',
   openai: 'OpenAI',
@@ -546,7 +560,8 @@ export const CHATS_OWN_AGENT = "The chat's own agent";
 export function localModelGroups(
   hosts: ReadonlyArray<CatalogHost>,
   accountKeys: VoiceKeys,
-  chosen: { provider: LocalModelProvider; id: string },
+  /** Open: chosen on a newer build, its provider may be one this build does not list. */
+  chosen: { provider: Open<LocalModelProvider>; id: string },
   /** The account holds a signed-in Claude subscription (Settings → AI accounts). */
   claudeSubscription: boolean,
 ): { groups: LocalModelGroup[]; notes: string[] } {

@@ -4,8 +4,10 @@
 // account setting that holds each engine's voice.
 
 import { z } from 'zod';
+import { openEnum, type Open } from './openEnum.js';
 
-export const TtsBackendId = z.enum([
+// Open: engines get added, and an older reader must not refuse a frame naming one.
+export const TtsBackendId = openEnum([
   'kokoro',
   'elevenlabs',
   'openai',
@@ -19,7 +21,8 @@ export const TtsBackendId = z.enum([
   'google-neural2',
   'google-chirp3',
 ]);
-export type TtsBackendId = z.infer<typeof TtsBackendId>;
+/** An engine this build knows. A decoded value may also be `UnknownEnumValue`. */
+export type TtsBackendId = (typeof TtsBackendId.options)[number];
 
 /** How each engine is named on every screen. */
 export const TTS_BACKEND_LABEL: Record<TtsBackendId, string> = {
@@ -36,6 +39,26 @@ export const TTS_BACKEND_LABEL: Record<TtsBackendId, string> = {
   'google-neural2': 'Google Neural2',
   'google-chirp3': 'Google Chirp 3 HD',
 };
+
+/**
+ * A decoded engine as one this build can run. An engine a newer build added is
+ * refused, saying so — it is never swapped for another engine.
+ */
+export function requireKnownTtsBackend(id: Open<TtsBackendId>): TtsBackendId {
+  if (TtsBackendId.isKnown(id)) return id;
+  throw new Error(
+    `The speech engine ${id} was chosen on a newer version of Patch, and this host does not have it. Update this host to use it.`,
+  );
+}
+
+/**
+ * The label for a decoded engine, which may be one a newer build added. An
+ * unknown one is shown as itself and says what would make it usable — never as
+ * some other engine.
+ */
+export function ttsBackendLabel(id: Open<TtsBackendId>): string {
+  return TtsBackendId.isKnown(id) ? TTS_BACKEND_LABEL[id] : `${id} (update this app to use it)`;
+}
 
 /** The provider whose key an engine speaks with; Kokoro runs on the host and needs none. */
 export const TTS_BACKEND_PROVIDER = {
@@ -90,7 +113,7 @@ export type TtsVoiceList = z.infer<typeof TtsVoiceList>;
 export const HostTtsVoices = z.preprocess(
   (raw) =>
     raw !== null && typeof raw === 'object' && !Array.isArray(raw)
-      ? Object.fromEntries(Object.entries(raw).filter(([id]) => TtsBackendId.safeParse(id).success))
+      ? Object.fromEntries(Object.entries(raw).filter(([id]) => TtsBackendId.isKnown(id)))
       : raw,
   z.record(TtsBackendId, TtsVoiceList),
 );

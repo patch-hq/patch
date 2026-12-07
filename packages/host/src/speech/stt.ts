@@ -1,7 +1,8 @@
 // Speech to text: the current engine, the transcribers built on it, and the per-call resolver. Engine changes go through `swap`.
 
 import type { Logger } from 'pino';
-import type { SpeechToTextEngine, VoiceHostFacts } from '@patch/wire/audio';
+import { SpeechToTextEngine, type VoiceHostFacts } from '@patch/wire/audio';
+import { requireKnown } from '@patch/wire';
 import type { HostConfig, HostSpeechBackend } from '../config.js';
 import type { HostLifecycle } from '../hostLifecycle.js';
 import type { HostSettings } from '../hostSettings.js';
@@ -124,7 +125,10 @@ export async function createStt(deps: SttDeps): Promise<Stt> {
       const choice = settings.voiceConfig.speechToText;
       let picked: HostSpeechBackend;
       try {
-        picked = sttEngineFor(engineId).pick(choice, deps);
+        picked = sttEngineFor(engineId).pick(
+          requireKnown(SpeechToTextEngine, choice, 'The speech to text engine'),
+          deps,
+        );
       } catch (err) {
         logger.error(
           { err: String(err), speechToText: choice },

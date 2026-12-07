@@ -36,6 +36,7 @@ import {
 import type {
   ChatArtifactEvent,
   ChatErrorCode,
+  Open,
   ChatSpawnRequestEvent,
   ReportedBackend,
   WireEvent,
@@ -54,6 +55,7 @@ import type { ComposerDraftStore } from './composer-drafts.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 import { unknownChatReply } from './unknown-chat.js';
+import { isArchived, readArchived, setArchived } from './artifact-archive.js';
 import { discardComposerDraftAttachments } from './attachments.js';
 
 /**
@@ -115,7 +117,8 @@ const SPAWN_ERROR_WAIT_MS = 20_000;
 const PENDING_SPAWN_PLACEHOLDER = 'pending-spawn';
 
 interface SpawnFailure {
-  code: ChatErrorCode;
+  /** Open: a newer host can refuse with a code this server does not know; its message still says why. */
+  code: Open<ChatErrorCode>;
   message: string;
   /**
    * The chatId the host's `chat.error` actually went out under — the
@@ -169,6 +172,17 @@ function spawnModelField(
   return model === undefined ? {} : { model };
 }
 
+/** The newest `chat.artifact` per artifactId in a chat's transcript. */
+function latestArtifacts(store: ChatLogStore, chatId: string): Map<string, ChatArtifactEvent> {
+  const latest = new Map<string, ChatArtifactEvent>();
+  for (const e of store.read(chatId, -1)) {
+    if (e.type !== 'chat.artifact') continue;
+    const held = latest.get(e.artifactId);
+    if (!held || e.seq > held.seq) latest.set(e.artifactId, e);
+  }
+  return latest;
+}
+
 export interface ChatRoutesDeps {
   logger: Logger;
   registry: Registry;
@@ -195,6 +209,8 @@ export interface ChatRoutesDeps {
    * read for a chat whose host is offline.
    */
   chatLogStore?: ChatLogStore;
+  /** Where artifacts (and their archived-state) live; unset, archiving answers 503. */
+  artifactsDir?: string;
   idGenerator: () => string;
   /**
    * The account's `defaultModel` — the model a spawn that names none runs on.
@@ -803,7 +819,48 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
   // artifactId. The transcript a surface holds is paged, so a long chat's
   // Artifacts row cannot be built from it alone. NO FALLBACK: a server that
   // keeps no log answers 503 rather than an empty list.
-  app.get<{ Params: { id: string } }>('/api/chats/:id/artifacts', async (req, reply) => {
+  app.get<{ Params: { id: string }; Querystring: { archived?: string } }>(
+    '/api/chats/:id/artifacts',
+    async (req, reply) => {
+      try {
+        await requireAuth(req, deps.registry);
+      } catch (e) {
+        return reply
+          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
+          .send({ error: (e as Error).message });
+      }
+      if (!deps.chatRegistry.get(req.params.id)) {
+        return sendUnknownChat(reply, req.params.id);
+      }
+      if (!deps.chatLogStore) return reply.code(503).send({ error: 'chat_log_unavailable' });
+      await deps.chatLogStore.warm(req.params.id);
+      const wantArchived = req.query.archived === 'true';
+      const archivedState = deps.artifactsDir ? readArchived(deps.artifactsDir, req.params.id) : {};
+      const artifacts = [...latestArtifacts(deps.chatLogStore, req.params.id).values()]
+        .filter((e) => isArchived(archivedState, e.artifactId, e.updatedAt) === wantArchived)
+        .sort((a, b) => b.seq - a.seq)
+        .map((e) => ({
+          artifactId: e.artifactId,
+          title: e.title,
+          url: e.url,
+          path: e.path,
+          seq: e.seq,
+          updatedAt: e.updatedAt,
+        }));
+      return reply.code(200).send({ artifacts });
+    },
+  );
+
+  // ---- POST /api/chats/:id/artifacts/archive ----
+  // Hide artifacts from the chat's Artifacts list (or bring them back with
+  // `archived: false`). The pages stay served; republishing one restores it.
+  const ArchiveArtifactsBody = z
+    .object({
+      artifactIds: z.array(z.string().min(1)).min(1).max(1000),
+      archived: z.boolean().default(true),
+    })
+    .strict();
+  app.post<{ Params: { id: string } }>('/api/chats/:id/artifacts/archive', async (req, reply) => {
     try {
       await requireAuth(req, deps.registry);
     } catch (e) {
@@ -811,28 +868,30 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
         .code((e as Error & { statusCode?: number }).statusCode ?? 401)
         .send({ error: (e as Error).message });
     }
-    if (!deps.chatRegistry.get(req.params.id)) {
-      return sendUnknownChat(reply, req.params.id);
+    const parsed = ArchiveArtifactsBody.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
     }
-    if (!deps.chatLogStore) return reply.code(503).send({ error: 'chat_log_unavailable' });
+    if (!deps.chatRegistry.get(req.params.id)) return sendUnknownChat(reply, req.params.id);
+    if (!deps.chatLogStore || !deps.artifactsDir) {
+      return reply.code(503).send({ error: 'chat_log_unavailable' });
+    }
     await deps.chatLogStore.warm(req.params.id);
-    const latest = new Map<string, ChatArtifactEvent>();
-    for (const e of deps.chatLogStore.read(req.params.id, -1)) {
-      if (e.type !== 'chat.artifact') continue;
-      const held = latest.get(e.artifactId);
-      if (!held || e.seq > held.seq) latest.set(e.artifactId, e);
+    const known = latestArtifacts(deps.chatLogStore, req.params.id);
+    const unknown = parsed.data.artifactIds.filter((id) => !known.has(id));
+    if (unknown.length > 0) {
+      return reply.code(404).send({ error: 'artifact_not_found', artifactIds: unknown });
     }
-    const artifacts = [...latest.values()]
-      .sort((a, b) => b.seq - a.seq)
-      .map((e) => ({
-        artifactId: e.artifactId,
-        title: e.title,
-        url: e.url,
-        path: e.path,
-        seq: e.seq,
-        updatedAt: e.updatedAt,
-      }));
-    return reply.code(200).send({ artifacts });
+    setArchived(
+      deps.artifactsDir,
+      req.params.id,
+      parsed.data.artifactIds,
+      parsed.data.archived,
+      Date.now(),
+    );
+    return reply
+      .code(200)
+      .send({ ok: true, artifactIds: parsed.data.artifactIds, archived: parsed.data.archived });
   });
 
   // ---- GET /api/chats/:parentId/delegates/:id/history ----
