@@ -78,7 +78,10 @@ export function NewPadPage({ chatId }: { chatId?: string | undefined }): JSX.Ele
     setter(next);
   };
 
-  const canCreate = name.trim() !== '' && owner !== '' && busy === null;
+  // The default comes from the focused tab, which may be a chat the list leaves
+  // out (Manager and the other special threads): then nothing is chosen yet.
+  const ownerShown = chatOptions.some((c) => c.chatId === owner) ? owner : '';
+  const canCreate = name.trim() !== '' && ownerShown !== '' && busy === null;
 
   async function create(): Promise<void> {
     try {
@@ -99,7 +102,7 @@ export function NewPadPage({ chatId }: { chatId?: string | undefined }): JSX.Ele
         name: name.trim(),
         ...(basedOn !== BLANK ? { app: basedOn } : {}),
         device,
-        chatId: owner,
+        chatId: ownerShown,
         ...(screens.length ? { screens } : {}),
         ...(from.length ? { from } : {}),
       });
@@ -245,10 +248,10 @@ export function NewPadPage({ chatId }: { chatId?: string | undefined }): JSX.Ele
             className="jobs-control"
             data-testid="new-pad-chat"
             aria-label="Owning chat"
-            value={owner}
+            value={ownerShown}
             onChange={(e) => setOwner(e.target.value)}
           >
-            {owner === '' ? <option value="">Choose a chat</option> : null}
+            {ownerShown === '' ? <option value="">Choose a chat</option> : null}
             {chatOptions.map((c) => (
               <option key={c.chatId} value={c.chatId}>
                 {deriveChatTitle(c.name)}

@@ -82,6 +82,20 @@ describe('openPadBesideChat', () => {
     expect(left?.type === 'leaf' && left.tabs[0]?.id).toBe('chat:c1');
     expect(right?.type === 'leaf' && right.tabs[0]?.id).toBe('page:pad:care');
   });
+  it('opens the pad as a tab on a window too narrow for two panes', () => {
+    const width = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 412 });
+    try {
+      openPadBesideChat('care', 'c1');
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+    }
+    const { root } = useLayoutStore.getState();
+    expect(root.type).toBe('leaf');
+    expect(
+      useLayoutStore.getState().findTab({ kind: 'page', page: 'pad', padId: 'care' }),
+    ).not.toBeNull();
+  });
   it('focuses a pad that is already open instead of opening it twice', () => {
     openPadBesideChat('care', 'c1');
     openPadBesideChat('care', 'c1');
@@ -112,7 +126,9 @@ describe('PadsPage', () => {
     wrap(<PadsPage />);
     await screen.findByTestId('pads-group-Dog Log');
     expect(screen.getByTestId('pads-group-Patch')).toBeInTheDocument();
-    expect(screen.getByTestId('pads-group-No app')).toBeInTheDocument();
+    // Pads for no app are grouped as Other, after the named apps.
+    const heads = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(heads.at(-1)).toMatch(/^Other/);
     expect(screen.getByTestId('pad-badge-w')).toHaveTextContent('Working');
     expect(screen.getByTestId('pad-badge-p')).toHaveTextContent('3 changes');
     expect(screen.queryByTestId('pad-badge-care')).not.toBeInTheDocument();
@@ -326,6 +342,21 @@ describe('NewPadPage', () => {
         useLayoutStore.getState().findTab({ kind: 'page', page: 'pad', padId: 'new' }),
       ).not.toBeNull(),
     );
+  });
+
+  it('chooses no chat when the focused tab is a special thread the list leaves out', async () => {
+    useChatStore.getState().applyEvent({
+      type: 'chat.spawned',
+      hostId: 'd1',
+      chatId: 'thread_manager',
+      folder: '/m',
+    } as never);
+    useLayoutStore.getState().openTab({ kind: 'chat', chatId: 'thread_manager' });
+    wrap(<NewPadPage />);
+    fireEvent.change(await screen.findByTestId('new-pad-name'), { target: { value: 'Header' } });
+    expect(screen.getByTestId('new-pad-chat')).toHaveValue('');
+    expect(screen.getByTestId('new-pad-chat')).toHaveDisplayValue('Choose a chat');
+    expect(screen.getByTestId('new-pad-create')).toBeDisabled();
   });
 
   it('a blank pad sends no screens at all', async () => {

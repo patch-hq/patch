@@ -239,9 +239,10 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
       </header>
       {sharing ? (
         <div className="pad-share" data-testid="pad-share-panel">
-          <label>
+          <label className="pad-share-label">
             Who can view
             <select
+              className="jobs-control"
               data-testid="pad-share-mode"
               value={pad.share?.mode ?? 'private'}
               disabled={share.isPending}
@@ -257,6 +258,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
           {pad.share ? (
             <>
               <input
+                className="jobs-search pad-share-url"
                 readOnly
                 aria-label="Share link"
                 data-testid="pad-share-url"
@@ -265,6 +267,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
               />
               <button
                 type="button"
+                className="secondary-btn"
                 data-testid="pad-share-copy"
                 onClick={() => void copyLink(pad.share!.url)}
               >
@@ -273,6 +276,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
               {pad.share.mode === 'link' ? (
                 <button
                   type="button"
+                  className="secondary-btn"
                   data-testid="pad-share-rotate"
                   disabled={share.isPending}
                   onClick={() => share.mutate({ share: 'link', rotate: true })}
