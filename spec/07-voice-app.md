@@ -805,7 +805,7 @@ The host STT/TTS engine above is shared, but the surface→host transport differ
 
 One module owns the microphone in the web app and the desktop app. Nothing else opens it. Dictation, its live preview, voice notes, the voice sample, calls and meeting capture each subscribe and receive 16 kHz mono PCM16 frames with an input level; each keeps whatever of them it needs. Two uses at once share the one open device.
 
-- The mic is read as input with WebCodecs (`MediaStreamTrackProcessor`) and resampled once to 16 kHz. No `AudioContext` takes part: a context with no output device runs at well under real time on macOS Chromium and drops most of the audio, and one with an output device wakes the speakers just to listen.
+- The mic is read as input with WebCodecs (`MediaStreamTrackProcessor`) and resampled once to 16 kHz. It holds 3 s of frames, so a page busy for a moment loses no audio. No `AudioContext` takes part: a context with no output device runs at well under real time on macOS Chromium and drops most of the audio, and one with an output device wakes the speakers just to listen.
 - Echo cancellation follows the subscribers: while any of them is a call, the device is open with call processing (echo cancellation on, noise suppression and gain control off); otherwise it opens with the browser's own defaults. A change reopens the device on the input chosen in Settings, and so does a change of input device; a mic that cannot be reopened is reported to every subscriber.
 - A direct call's WebRTC session gets a clone of the open track, so muting the call mutes only the call.
 - The device stays open for 1.5 s after the last subscriber leaves, so a dictation, its preview and the next clip do not flicker the system's mic indicator.
