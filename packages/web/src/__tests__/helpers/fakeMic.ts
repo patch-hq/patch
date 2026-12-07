@@ -7,6 +7,10 @@ export interface FakeMic extends MicCapture {
   emit(pcm: Int16Array | number[], level?: number): void;
   /** The mic dies: every subscriber is told and dropped. */
   fail(err: Error): void;
+  /** What `micTrack()` hands out; every call returns a fresh clone of it. */
+  track: Partial<MediaStreamTrack>;
+  /** The clones handed out so far. */
+  readonly clones: MediaStreamTrack[];
   /** Make the next subscribe reject, as a denied permission does. */
   denyNext(err: Error): void;
 }
@@ -15,9 +19,17 @@ export function createFakeMic(): FakeMic {
   const subs = new Set<MicSubscriber>();
   let published = 0;
   let deny: Error | null = null;
+  const clones: MediaStreamTrack[] = [];
   return {
+    track: { kind: 'audio', label: 'Fake microphone', getSettings: () => ({}) },
+    clones,
     get subscribers() {
       return [...subs];
+    },
+    micTrack() {
+      const clone = { enabled: true, stop() {}, ...this.track } as unknown as MediaStreamTrack;
+      clones.push(clone);
+      return clone;
     },
     async subscribe(sub) {
       if (deny) {

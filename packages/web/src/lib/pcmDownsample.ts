@@ -1,9 +1,9 @@
 // Mic Float32 → PCM16 at the host's 16 kHz, for anything that streams mic
 // audio over the audio WSS.
 //
-// The AudioContext runs at the hardware's own rate (44.1/48 kHz), the host's
-// Whisper path wants 16 kHz mono PCM16, and a ScriptProcessor hands over a
-// fixed-size buffer whose length is not a whole number of output samples. The
+// The mic runs at the hardware's own rate (44.1/48 kHz), the host's Whisper
+// path wants 16 kHz mono PCM16, and the input arrives in buffers whose length is
+// not a whole number of output samples. The
 // leftover fraction has to be carried into the next callback or the stream
 // drifts, so the resampler is stateful and there is exactly one of it per
 // capture.

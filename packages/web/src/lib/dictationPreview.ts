@@ -11,10 +11,9 @@
 //
 // Two rules follow from that split, and both are deliberate:
 //
-//   - Exactly ONE microphone capture. The session is opened with
-//     `withMic: false` and fed via `sendPcm`, because a second `getUserMedia`
-//     for a preview could disturb the capture the transcript actually depends
-//     on.
+//   - The preview does not capture. The session is opened with
+//     `withMic: false` and fed via `sendPcm` from the recording's own frames, so
+//     the words it was not yet connected for are queued rather than lost.
 //   - A preview failure is NOT a dictation failure, so it must not abort the
 //     recording — but it is not swallowed either. It is reported through
 //     `onPreviewError`, which surfaces it and logs it, so a live path that has

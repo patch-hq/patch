@@ -4,6 +4,7 @@ import {
   CALL_MIC_PROCESSING,
   CLOSE_GRACE_MS,
   createMicCapture,
+  type MicCaptureDeps,
   type TrackProcessorCtor,
 } from '../lib/micCapture.js';
 
@@ -28,7 +29,7 @@ class FakeProcessor {
   }
 }
 
-function harness() {
+function harness(extra: Partial<MicCaptureDeps> = {}) {
   const opened: Opened[] = [];
   const getUserMedia = vi.fn(async (constraints: MediaStreamConstraints) => {
     const track = new FakeTrack();
@@ -50,11 +51,12 @@ function harness() {
   const mic = createMicCapture({
     getUserMedia,
     TrackProcessor: FakeProcessor as unknown as TrackProcessorCtor,
+    ...extra,
   });
   return { mic, opened, getUserMedia };
 }
 
-beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
+beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }));
 afterEach(() => vi.useRealTimers());
 
 describe('micCapture', () => {
@@ -114,13 +116,48 @@ describe('micCapture', () => {
     expect(opened[2]!.constraints).toEqual({ audio: true });
   });
 
-  it('tells every subscriber when the mic ends, and drops them', async () => {
-    const { mic, opened } = harness();
+  it('a mic that ends after running a while is reopened, and subscribers carry on', async () => {
+    const { mic, opened, getUserMedia } = harness();
+    const got: number[] = [];
+    await mic.subscribe({ onFrame: (f) => got.push(f.pcm.length), onError: () => got.push(-1) });
+    vi.advanceTimersByTime(5_000);
+    opened[0]!.track.dispatchEvent(new Event('ended'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(opened[0]!.track.stopped).toBe(true);
+    opened[1]!.push([0.1, 0.1]);
+    await vi.waitFor(() => expect(got).toEqual([2]));
+  });
+
+  it('follows the input when the devices change', async () => {
+    const devices = new EventTarget();
+    const { mic, getUserMedia } = harness({ mediaDevices: devices });
+    await mic.subscribe({ onFrame: () => {} });
+    vi.advanceTimersByTime(5_000);
+    devices.dispatchEvent(new Event('devicechange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+  });
+
+  it('a mic that ends straight after opening is reported, not retried', async () => {
+    const { mic, opened, getUserMedia } = harness();
     const errors: string[] = [];
     await mic.subscribe({ onFrame: () => {}, onError: (e) => errors.push(e.message) });
     opened[0]!.track.dispatchEvent(new Event('ended'));
     expect(errors).toEqual(['Microphone stopped']);
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
     expect(opened[0]!.track.stopped).toBe(true);
+  });
+
+  it('says so when a changed mic cannot be reopened', async () => {
+    const { mic, opened, getUserMedia } = harness();
+    const errors: string[] = [];
+    await mic.subscribe({ onFrame: () => {}, onError: (e) => errors.push(e.message) });
+    vi.advanceTimersByTime(5_000);
+    getUserMedia.mockRejectedValueOnce(new Error('NotFoundError'));
+    opened[0]!.track.dispatchEvent(new Event('ended'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(errors).toEqual(['Microphone changed and could not be reopened: NotFoundError']);
   });
 
   it('rejects the subscription when permission is denied, and a later subscribe retries', async () => {

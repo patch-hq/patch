@@ -158,18 +158,16 @@ function watchSpeakers(bridge: PatchDesktopBridge): void {
  * error about it either.
  */
 export async function acquireSources(opts: { names?: boolean } = {}): Promise<MeetingSources> {
-  const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
   const bridge = getDesktopBridge();
-  if (!bridge) return { mic };
+  if (!bridge) return { mic: true };
   try {
     if (!bridge.startSystemAudio || !bridge.onSystemAudio) {
       throw new Error('this desktop app is too old to hear the call. Update Patch');
     }
     await bridge.startSystemAudio();
     if (opts.names !== false) watchSpeakers(bridge);
-    return { mic, system: systemFeed(bridge) };
+    return { mic: true, system: systemFeed(bridge) };
   } catch (err) {
-    for (const t of mic.getTracks()) t.stop();
     throw new Error(`System audio unavailable: ${(err as Error).message}`);
   }
 }
@@ -219,7 +217,7 @@ async function beginCapture(chatId: string, opts: { names?: boolean } = {}): Pro
   if (chatId === 'new') throw new Error('Send a first message to create the chat, then start it');
   const sources = await acquireSources(opts);
   try {
-    capture = startMeetingCapture(
+    capture = await startMeetingCapture(
       sources,
       (source, audioBase64) => {
         try {
@@ -247,15 +245,12 @@ async function beginCapture(chatId: string, opts: { names?: boolean } = {}): Pro
         clipSeconds: speedSettings(getMeetingSpeed()).clipSeconds,
         // A long silence from the far end: the call is over.
         onSilence: () => endMeeting(chatId),
-        // Follow the mic when the default input changes; say so if that fails.
-        openMic: () => navigator.mediaDevices.getUserMedia({ audio: true }),
         onMicError: (err) =>
           useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: err.message }),
         ...rawTap(),
       },
     );
   } catch (err) {
-    sources.mic?.getTracks().forEach((t) => t.stop());
     sources.system?.stop();
     throw err;
   }
