@@ -74,6 +74,9 @@ function hostStatus(h: HostPresence): string {
   return h.host?.updateAvailable ? 'Update available' : 'Up to date';
 }
 
+/** How long a reload may take to replace this page before it counts as not having happened. */
+const RELOAD_WAIT_MS = 4000;
+
 export function UpdatesPage(): React.ReactElement {
   const { isUpdatePending, isChecking, isDownloading, checkError } = useUpdates();
   const [lastChecked, setLastChecked] = React.useState<string | null>(() => getLastCheckedAt());
@@ -156,10 +159,19 @@ export function UpdatesPage(): React.ReactElement {
           noteIntentionalRestart();
           setRestartError(null);
           // A failed reload is shown, not swallowed.
-          Updates.reloadAsync().catch((e: Error) => {
-            logUpdater('error', `reload failed: ${String(e)}`);
-            setRestartError(`Couldn't restart: ${e.message}`);
-          });
+          Updates.reloadAsync()
+            .then(() => {
+              // A reload that worked tears this page down. Still here after
+              // the wait means the app restarted into nothing new.
+              setTimeout(() => {
+                logUpdater('error', 'reload returned but the app did not restart');
+                setRestartError("Restart didn't apply the update. Close and reopen the app.");
+              }, RELOAD_WAIT_MS);
+            })
+            .catch((e: Error) => {
+              logUpdater('error', `reload failed: ${String(e)}`);
+              setRestartError(`Couldn't restart: ${e.message}`);
+            });
         }}
       />
     );
