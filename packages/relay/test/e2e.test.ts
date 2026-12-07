@@ -417,6 +417,41 @@ describe.skipIf(external)('losing the connection', () => {
   });
 });
 
+describe('a frame the client cannot read', () => {
+  it.skipIf(external)(
+    'ends the session and closes the device’s socket, freeing its slot on the relay',
+    async () => {
+      const made: TappedWebSocket[] = [];
+      class Capturing extends TappedWebSocket {
+        constructor(url: string) {
+          super(url);
+          made.push(this);
+        }
+      }
+      const client = await RelayClient.connect(
+        {
+          url: relayUrl,
+          channel: channelFor(identity.publicKey),
+          serverKey: toBase64Url(identity.publicKey),
+        },
+        { WebSocket: Capturing as unknown as WebSocketCtor },
+      );
+      const ws = made[0]!;
+      await until(() => relay.local!.stats().clients === 1);
+      const reasons: string[] = [];
+      client.onClose((r) => reasons.push(r));
+
+      // A corrupted binary frame arrives from the relay.
+      ws.emit('message', Buffer.from('not a sealed frame, just noise'), true);
+
+      expect(client.closed).toBe(true);
+      expect(reasons).toHaveLength(1);
+      await until(() => ws.readyState === WebSocket.CLOSING || ws.readyState === WebSocket.CLOSED);
+      await until(() => relay.local!.stats().clients === 0);
+    },
+  );
+});
+
 describe('a route that outlives any one session', () => {
   const route = (over: Partial<{ serverKey: string; channel: string }> = {}): RelayConnection =>
     RelayConnection.to(

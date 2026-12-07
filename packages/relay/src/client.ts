@@ -210,11 +210,6 @@ export class RelayClient {
 
   close(): void {
     this.end('closed by this device');
-    try {
-      this.ws.close();
-    } catch {
-      /* already gone */
-    }
   }
 
   private ping(): void {
@@ -368,6 +363,13 @@ export class RelayClient {
     if (this.ended !== null) return;
     this.ended = reason;
     clearInterval(this.keepalive);
+    // Release the relay's slot for this device and stop reading frames on a dead session.
+    this.ws.onmessage = this.ws.onclose = this.ws.onerror = null;
+    try {
+      this.ws.close();
+    } catch {
+      /* already gone */
+    }
     for (const p of this.requests.values()) p.reject(new RelayError(reason));
     this.requests.clear();
     for (const s of this.sockets.values()) s.closed(1006, reason);
