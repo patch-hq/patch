@@ -11,7 +11,15 @@
 // is an error to the agent, never a made-up screen.
 
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -19,6 +27,8 @@ import type { Registry } from './registry.js';
 import { requireSurface } from './client-crash-routes.js';
 
 export const MAX_CAPTURES = 20;
+/** A capture being written, before it is renamed into place. */
+const STAGING = '.staging-';
 const MAX_FILE_CHARS = 12 * 1024 * 1024;
 
 export const CaptureBody = z
@@ -60,11 +70,12 @@ export class CaptureStore {
 
   add(body: CaptureBody, now = Date.now()): CaptureMeta {
     const id = `cap_${now.toString(36)}${randomBytes(3).toString('hex')}`;
-    const root = join(this.dir, id);
-    mkdirSync(root, { recursive: true });
+    // Made aside and renamed into place, so a capture is listed whole or not at all.
+    const staging = join(this.dir, `${STAGING}${id}`);
+    mkdirSync(staging, { recursive: true });
     const files: string[] = [];
     const put = (name: string, data: Buffer): void => {
-      writeFileSync(join(root, name), data);
+      writeFileSync(join(staging, name), data);
       files.push(name);
     };
     if (body.png !== undefined) put('screen.png', Buffer.from(body.png, 'base64'));
@@ -78,14 +89,17 @@ export class CaptureStore {
       takenAt: now,
       files,
     };
-    writeFileSync(join(root, 'meta.json'), JSON.stringify(meta));
+    writeFileSync(join(staging, 'meta.json'), JSON.stringify(meta));
+    renameSync(staging, join(this.dir, id));
     this.prune();
     return meta;
   }
 
+  /** Every capture, newest first. Only finished captures: what else is in the folder is not one. */
   list(): CaptureMeta[] {
     if (!existsSync(this.dir)) return [];
     return readdirSync(this.dir)
+      .filter((id) => id.startsWith('cap_') && existsSync(join(this.dir, id, 'meta.json')))
       .map((id) => JSON.parse(readFileSync(join(this.dir, id, 'meta.json'), 'utf8')) as CaptureMeta)
       .sort((a, b) => b.takenAt - a.takenAt);
   }
@@ -112,6 +126,10 @@ export class CaptureStore {
   private prune(): void {
     for (const m of this.list().slice(MAX_CAPTURES)) {
       rmSync(join(this.dir, m.id), { recursive: true, force: true });
+    }
+    // A capture cut off part-way (a full disk, a crash) is never finished.
+    for (const name of readdirSync(this.dir)) {
+      if (name.startsWith(STAGING)) rmSync(join(this.dir, name), { recursive: true, force: true });
     }
   }
 }
