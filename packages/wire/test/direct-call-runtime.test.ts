@@ -411,6 +411,53 @@ describe('cloud engines', () => {
     ]);
   });
 
+  it('reports the seconds of audio only for an engine billed by it (Gemini)', async () => {
+    const { cloudTextToSpeech, newDirectCallMeter, reportDirectCallEnd } =
+      await import('../src/direct-call-runtime.js');
+    const posts: [string, object][] = [];
+    const post = async <T>(path: string, body: object): Promise<T> => {
+      posts.push([path, body]);
+      // 12,000 samples at 24 kHz: half a second.
+      return {
+        pcmBase64: Buffer.from(new Int16Array(12_000).buffer).toString('base64'),
+        sampleRate: 24_000,
+        costUsd: 0,
+      } as T;
+    };
+    const meter = newDirectCallMeter();
+    const tts = cloudTextToSpeech({
+      post,
+      chatId: 'c1',
+      engine: 'gemini',
+      model: 'gemini-3.8-flash-tts',
+      voice: 'Kore',
+      sound: {},
+      meter,
+      play: () => ({ play: async () => undefined, stop: () => undefined }),
+    });
+    await tts.prepare('Hello.');
+    const call = {
+      stt: { engine: 'groq' as const, where: 'cloud' as const, model: 'm' },
+      tts: {
+        engine: 'gemini' as const,
+        where: 'cloud' as const,
+        model: 'gemini-3.8-flash-tts',
+        voice: 'Kore',
+        sound: {},
+      },
+    };
+    await reportDirectCallEnd({ post, chatId: 'c1', startedAt: 1, call, meter });
+    expect(posts[1]![1]).toMatchObject({ usage: { tts: { audioSeconds: 0.5 } } });
+    await reportDirectCallEnd({
+      post,
+      chatId: 'c1',
+      startedAt: 1,
+      call: { ...call, tts: { ...call.tts, engine: 'cartesia' } },
+      meter,
+    });
+    expect(posts[2]![1]).not.toMatchObject({ usage: { tts: { audioSeconds: expect.anything() } } });
+  });
+
   it('tells the chat’s host a direct call opened', async () => {
     const { reportDirectCallStart } = await import('../src/direct-call-runtime.js');
     const posts: [string, object][] = [];

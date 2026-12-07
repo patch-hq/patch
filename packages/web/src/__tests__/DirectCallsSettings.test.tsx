@@ -138,6 +138,48 @@ describe('Direct calls', () => {
     expect(screen.queryByTestId('direct-mac-2-row')).toBeNull();
   });
 
+  it('offers the host’s own speech engines, each with its one model and the voices read', async () => {
+    const report: SpeechEngineReport = {
+      stt: MAC.stt,
+      tts: [
+        ...MAC.tts,
+        { engine: 'cartesia', where: 'cloud', models: ['sonic-3.6'], voices: ['c-1', 'c-2'] },
+        { engine: 'gemini', where: 'cloud', models: ['gemini-3.8-flash-tts'], voices: [] },
+      ],
+    };
+    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+    usePreferencesStore.setState((st) => ({
+      preferences: {
+        ...st.preferences,
+        callMode: 'direct',
+        directCall: {
+          stt: { engine: 'groq', model: 'whisper-large-v3-turbo' },
+          tts: { engine: 'cartesia', model: 'sonic-3.6', voice: 'c-1' },
+        } as never,
+      },
+    }));
+    vi.stubGlobal(
+      'fetch',
+      makeFetch({ devices: [{ ...DEVICES[0]!, speechEngines: report }] }, server.handler),
+    );
+    renderSettings('/settings/voice');
+    const tts = await screen.findByTestId('direct-tts');
+    expect(
+      within(tts)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['On device', 'ElevenLabs', 'Cartesia Sonic', 'Gemini']);
+    expect(screen.getByTestId('direct-tts-cartesia')).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      within(screen.getByTestId('direct-tts-model')).getByRole('option', { name: 'sonic-3.6' }),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('direct-voice'))
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['c-1', 'c-2']);
+  });
+
   it('Agent names the model of the chat open beside Settings', async () => {
     setup();
     useChatStore.setState({

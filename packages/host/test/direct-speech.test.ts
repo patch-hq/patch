@@ -3,6 +3,13 @@
 // failure names the engine — never another engine's answer.
 import { describe, expect, it, vi } from 'vitest';
 import type { WireEvent } from '@patch/wire';
+import { HOST_TTS_MODEL } from '@patch/wire/direct-call';
+import { CARTESIA_MODEL } from '../src/audio/cartesia-tts.js';
+import { DEEPINFRA_MODELS } from '../src/audio/deepinfra-tts.js';
+import { GEMINI_TTS_MODEL } from '../src/audio/gemini-tts.js';
+import { GOOGLE_VOICE_FAMILY } from '../src/audio/google-tts.js';
+import type { TtsBackend } from '../src/audio/tts.js';
+import { directTtsUsd } from '../src/audio/voiceCost.js';
 import {
   audioTags,
   directSpeak,
@@ -231,5 +238,98 @@ describe('helpers', () => {
   it('voice settings carry only what was set', () => {
     expect(elevenLabsVoiceSettings({})).toEqual({});
     expect(elevenLabsVoiceSettings({ style: 0.2 })).toEqual({ style: 0.2 });
+  });
+});
+
+describe('a direct call spoken by one of the host’s own engines', () => {
+  const pcm = Int16Array.from([1, 2, 3, 4]);
+  const backend = (over: Partial<{ fail: Error; empty: boolean }> = {}) => {
+    const calls: [string, string | undefined][] = [];
+    return {
+      calls,
+      id: 'cartesia',
+      synthesize: async (text: string, voice?: string) => {
+        calls.push([text, voice]);
+        return {
+          iterator: (async function* () {
+            if (over.fail) throw over.fail;
+            if (!over.empty) yield { pcm, first: true };
+          })(),
+          cancel: async () => undefined,
+        };
+      },
+    } as unknown as TtsBackend & { calls: typeof calls };
+  };
+  const req = {
+    engine: 'cartesia' as const,
+    model: HOST_TTS_MODEL.cartesia,
+    voice: 'v-1',
+    sound: {},
+    text: 'Hello there 🙂',
+  };
+
+  it('speaks through the host’s engine with the chosen voice and returns its audio', async () => {
+    const b = backend();
+    const out = await directSpeak(req, { key: keys({}), ttsBackend: () => b, logger });
+    expect(out.byteLength).toBe(8);
+    expect(b.calls).toEqual([[expect.stringContaining('Hello there'), 'v-1']]);
+    expect(b.calls[0]![0]).not.toContain('🙂');
+  });
+
+  it('refuses a model the engine does not speak with, never answering with another', async () => {
+    await expect(
+      directSpeak(
+        { ...req, model: 'sonic-9' },
+        { key: keys({}), ttsBackend: () => backend(), logger },
+      ),
+    ).rejects.toThrow(/sonic-3\.6/);
+  });
+
+  it('answers a failed or empty engine with its reason and prices what it made', async () => {
+    const sent: WireEvent[] = [];
+    const event = {
+      type: 'patch.voice.direct_speak_request' as const,
+      requestId: 'r',
+      chatId: 'c',
+      ...req,
+    };
+    await handleDirectSpeak(
+      event,
+      { key: keys({}), ttsBackend: () => backend({ fail: new Error('no key') }), logger },
+      (e) => sent.push(e),
+    );
+    expect(sent[0]).toMatchObject({
+      ok: false,
+      error: { code: 'engine_failed', message: 'no key' },
+    });
+    await handleDirectSpeak(
+      event,
+      { key: keys({}), ttsBackend: () => backend({ empty: true }), logger },
+      (e) => sent.push(e),
+    );
+    expect(sent[1]).toMatchObject({ ok: false, error: { message: 'it returned no audio' } });
+    await handleDirectSpeak(event, { key: keys({}), ttsBackend: () => backend(), logger }, (e) =>
+      sent.push(e),
+    );
+    expect(sent[2]).toMatchObject({ ok: true, costUsd: 14 * (0.05 / 1000) });
+  });
+
+  it('prices Gemini by the audio it made, and every other host engine by character', () => {
+    expect(directTtsUsd('gemini', 'm', 10, 60)).toBeCloseTo(0.015);
+    expect(directTtsUsd('gemini', 'm', 10)).toBeNull();
+    expect(directTtsUsd('deepgram', 'aura-2', 1000)).toBeCloseTo(0.03);
+    expect(directTtsUsd('google-chirp3', 'Chirp3-HD', 1_000_000)).toBeCloseTo(30);
+    expect(directTtsUsd('deepinfra-orpheus', 'm', 1_000_000)).toBeCloseTo(7);
+  });
+
+  it('keeps the wire’s model names equal to each engine’s own', () => {
+    expect(HOST_TTS_MODEL.gemini).toBe(GEMINI_TTS_MODEL);
+    expect(HOST_TTS_MODEL.cartesia).toBe(CARTESIA_MODEL);
+    for (const [id, m] of Object.entries(DEEPINFRA_MODELS)) {
+      expect(HOST_TTS_MODEL[id as keyof typeof HOST_TTS_MODEL]).toBe(m.model);
+    }
+    for (const [id, family] of Object.entries(GOOGLE_VOICE_FAMILY)) {
+      expect(HOST_TTS_MODEL[id as keyof typeof HOST_TTS_MODEL]).toBe(family);
+    }
   });
 });

@@ -446,6 +446,8 @@ export interface DirectCallMeter {
   utteranceSeconds: number[];
   ttsRequests: number;
   ttsCharacters: number;
+  /** Seconds of audio the spoken pieces came back as (an engine billed by the audio needs it). */
+  ttsAudioSeconds: number;
   /** What the host priced the cloud requests at so far, in US dollars (spec/07 § Call cost). */
   costUsd: number;
   /** A cloud request the host has no price for: `costUsd` is then only what is known. */
@@ -459,6 +461,7 @@ export function newDirectCallMeter(onCost?: (cost: LiveCallCost) => void): Direc
     utteranceSeconds: [],
     ttsRequests: 0,
     ttsCharacters: 0,
+    ttsAudioSeconds: 0,
     costUsd: 0,
     unpriced: false,
     ...(onCost !== undefined ? { onCost } : {}),
@@ -511,6 +514,7 @@ export async function reportDirectCallEnd(args: {
         model: args.call.tts.model,
         requests: args.meter.ttsRequests,
         characters: args.meter.ttsCharacters,
+        ...(args.call.tts.engine === 'gemini' ? { audioSeconds: args.meter.ttsAudioSeconds } : {}),
       },
     },
   });
@@ -570,7 +574,9 @@ export function cloudTextToSpeech(args: {
       args.meter.ttsRequests += 1;
       args.meter.ttsCharacters += text.length;
       meterCost(args.meter, r.costUsd);
-      return args.play(bytesToPcm16(base64ToBytes(r.pcmBase64)), r.sampleRate);
+      const pcm = bytesToPcm16(base64ToBytes(r.pcmBase64));
+      args.meter.ttsAudioSeconds += pcm.length / r.sampleRate;
+      return args.play(pcm, r.sampleRate);
     },
   };
 }

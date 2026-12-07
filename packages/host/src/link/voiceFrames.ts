@@ -4,6 +4,7 @@ import { handleTtsRequest } from '../ttsClip.js';
 import { ProviderKeyStore } from '../providerKeys.js';
 import type { AudioServerHandle } from '../audio/server.js';
 import { handleDirectSpeak, handleDirectTranscribe } from '../audio/direct-speech.js';
+import type { HostTtsEngine } from '@patch/wire/direct-call';
 import { costDirectCall } from '../audio/voiceCost.js';
 import { dictationEngineFor, type DictationEngine } from '@patch/wire/audio';
 import { handleVoiceNoteTranscribe, handleTurnCheck } from './voiceRequests.js';
@@ -50,6 +51,7 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
           // A device's cloud speech, on the account's key.
           const deps = {
             key: (p: 'groq' | 'elevenlabs' | 'openai') => providerKeys.get(p),
+            ttsBackend: (engine: HostTtsEngine) => voice.ready().tts.backends[engine],
             logger,
           };
           if (event.type === 'patch.voice.direct_transcribe_request') {

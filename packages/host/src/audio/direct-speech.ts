@@ -5,7 +5,14 @@
 // that; a failure names the engine and is never answered by another.
 
 import type { Logger } from 'pino';
-import type { DirectTtsSound } from '@patch/wire/direct-call';
+import {
+  HOST_TTS_MODEL,
+  isHostTtsEngine,
+  type DirectTtsSound,
+  type HostTtsEngine,
+} from '@patch/wire/direct-call';
+import { withoutSymbols } from './speechText.js';
+import type { TtsBackend } from './tts.js';
 import { billedSeconds, directSttUsd, directTtsUsd } from './voiceCost.js';
 import type {
   PatchVoiceDirectSpeakRequestEvent,
@@ -22,6 +29,12 @@ const DEFAULT_SCRIBE_MODEL = 'scribe_v2';
 export interface DirectSpeechDeps {
   /** The key this host holds for a provider right now, read per request. */
   key: (provider: 'groq' | 'elevenlabs' | 'openai') => string | undefined;
+  /**
+   * The host's own speech engine for a direct call that names one (Gemini,
+   * Deepgram, DeepInfra, Cartesia, Google Cloud): the same engine, key and
+   * voices as the account's speech everywhere else. Read per request.
+   */
+  ttsBackend?: (engine: HostTtsEngine) => TtsBackend;
   fetchImpl?: typeof fetch;
   logger: Pick<Logger, 'warn'>;
 }
@@ -121,12 +134,42 @@ export function elevenLabsVoiceSettings(sound: DirectTtsSound): Record<string, n
   return out;
 }
 
+/** One piece spoken by one of the host's own engines, which holds its key and voice list. */
+async function hostSpeak(
+  req: Pick<PatchVoiceDirectSpeakRequestEvent, 'model' | 'voice' | 'text'> & {
+    engine: HostTtsEngine;
+  },
+  deps: DirectSpeechDeps,
+): Promise<Buffer> {
+  if (!deps.ttsBackend) {
+    throw new DirectSpeechError('internal', 'this host has no speech engines running');
+  }
+  if (req.model !== HOST_TTS_MODEL[req.engine]) {
+    throw new DirectSpeechError(
+      'engine_failed',
+      `it speaks with ${HOST_TTS_MODEL[req.engine]}, not ${req.model}`,
+    );
+  }
+  const synth = await deps.ttsBackend(req.engine).synthesize(withoutSymbols(req.text), req.voice);
+  const parts: Buffer[] = [];
+  try {
+    for await (const chunk of synth.iterator) {
+      parts.push(Buffer.from(chunk.pcm.buffer, chunk.pcm.byteOffset, chunk.pcm.byteLength));
+    }
+  } catch (err) {
+    await synth.cancel().catch(() => undefined);
+    throw new DirectSpeechError('engine_failed', (err as Error).message);
+  }
+  return Buffer.concat(parts);
+}
+
 /** Speak one piece of a reply with the chosen cloud engine: 24 kHz mono PCM16. */
 export async function directSpeak(
   req: Pick<PatchVoiceDirectSpeakRequestEvent, 'engine' | 'model' | 'voice' | 'sound' | 'text'>,
   deps: DirectSpeechDeps,
 ): Promise<Buffer> {
   const f = deps.fetchImpl ?? fetch;
+  if (isHostTtsEngine(req.engine)) return hostSpeak({ ...req, engine: req.engine }, deps);
   if (req.engine === 'elevenlabs') {
     const key = needKey(deps, 'elevenlabs');
     const tags = req.model.startsWith('eleven_v3') ? audioTags(req.sound.tone) : '';
@@ -225,7 +268,7 @@ export async function handleDirectSpeak(
       requestId: event.requestId,
       ok: true,
       pcmBase64: pcm.toString('base64'),
-      costUsd: directTtsUsd(event.engine, event.model, event.text.length),
+      costUsd: directTtsUsd(event.engine, event.model, event.text.length, pcm.byteLength / 48_000),
     });
   } catch (err) {
     const error = errorOf(err);

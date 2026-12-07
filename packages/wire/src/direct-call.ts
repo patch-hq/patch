@@ -12,6 +12,7 @@
 // naming it; nothing is answered by another engine.
 
 import { z } from 'zod';
+import { TTS_BACKEND_LABEL, TTS_BACKEND_PROVIDER } from './tts.js';
 import {
   voiceCatalogView,
   type CatalogHost,
@@ -32,7 +33,22 @@ export const DirectSttEngine = z.enum(['parakeet', 'android', 'groq', 'elevenlab
 export type DirectSttEngine = z.infer<typeof DirectSttEngine>;
 
 /** Text to speech engines: on the device (Kokoro on a computer that has it, Android's voices) or in the cloud. */
-export const DirectTtsEngine = z.enum(['kokoro', 'android', 'elevenlabs', 'openai']);
+export const DirectTtsEngine = z.enum([
+  'kokoro',
+  'android',
+  'elevenlabs',
+  'openai',
+  // The host's other speech engines (tts.ts `TtsBackendId`), each spoken through the chat's host.
+  'gemini',
+  'deepgram',
+  'deepinfra-kokoro',
+  'deepinfra-chatterbox',
+  'deepinfra-orpheus',
+  'deepinfra-inworld',
+  'cartesia',
+  'google-neural2',
+  'google-chirp3',
+]);
 export type DirectTtsEngine = z.infer<typeof DirectTtsEngine>;
 
 export const SpeechEngineWhere = z.enum(['device', 'cloud']);
@@ -46,6 +62,15 @@ export const CLOUD_STT_ENGINES = [
 export const CLOUD_TTS_ENGINES = [
   'elevenlabs',
   'openai',
+  'gemini',
+  'deepgram',
+  'deepinfra-kokoro',
+  'deepinfra-chatterbox',
+  'deepinfra-orpheus',
+  'deepinfra-inworld',
+  'cartesia',
+  'google-neural2',
+  'google-chirp3',
 ] as const satisfies readonly DirectTtsEngine[];
 export type CloudSttEngine = (typeof CLOUD_STT_ENGINES)[number];
 export type CloudTtsEngine = (typeof CLOUD_TTS_ENGINES)[number];
@@ -61,6 +86,49 @@ export const TTS_ENGINE_LABEL: Record<DirectTtsEngine, string> = {
   android: 'Android',
   elevenlabs: 'ElevenLabs',
   openai: 'OpenAI',
+  gemini: TTS_BACKEND_LABEL.gemini,
+  deepgram: TTS_BACKEND_LABEL.deepgram,
+  'deepinfra-kokoro': TTS_BACKEND_LABEL['deepinfra-kokoro'],
+  'deepinfra-chatterbox': TTS_BACKEND_LABEL['deepinfra-chatterbox'],
+  'deepinfra-orpheus': TTS_BACKEND_LABEL['deepinfra-orpheus'],
+  'deepinfra-inworld': TTS_BACKEND_LABEL['deepinfra-inworld'],
+  cartesia: TTS_BACKEND_LABEL.cartesia,
+  'google-neural2': TTS_BACKEND_LABEL['google-neural2'],
+  'google-chirp3': TTS_BACKEND_LABEL['google-chirp3'],
+};
+
+/**
+ * The cloud engines that are one of the host's own speech engines: each has
+ * one fixed model (the engine's own), its voices are the list the host read
+ * from the provider (`host.ttsVoices`), and its key is the provider's.
+ */
+export const HOST_TTS_ENGINES = [
+  'gemini',
+  'deepgram',
+  'deepinfra-kokoro',
+  'deepinfra-chatterbox',
+  'deepinfra-orpheus',
+  'deepinfra-inworld',
+  'cartesia',
+  'google-neural2',
+  'google-chirp3',
+] as const satisfies readonly CloudTtsEngine[];
+export type HostTtsEngine = (typeof HOST_TTS_ENGINES)[number];
+export function isHostTtsEngine(engine: string): engine is HostTtsEngine {
+  return (HOST_TTS_ENGINES as readonly string[]).includes(engine);
+}
+
+/** The one model each host engine speaks with (the host's own constant for it; a test keeps them equal). */
+export const HOST_TTS_MODEL: Record<HostTtsEngine, string> = {
+  gemini: 'gemini-3.8-flash-tts',
+  deepgram: 'aura-2',
+  'deepinfra-kokoro': 'hexgrad/Kokoro-82M',
+  'deepinfra-chatterbox': 'ResembleAI/chatterbox-turbo',
+  'deepinfra-orpheus': 'canopylabs/orpheus-3b-0.1-ft',
+  'deepinfra-inworld': 'inworld-ai/realtime-tts-1.5-mini',
+  cartesia: 'sonic-3.6',
+  'google-neural2': 'Neural2',
+  'google-chirp3': 'Chirp3-HD',
 };
 
 /**
@@ -102,7 +170,7 @@ const STT_PROVIDER: Record<CloudSttEngine, CatalogProvider> = {
   groq: 'groq',
   elevenlabs: 'elevenlabs',
 };
-const TTS_PROVIDER: Record<CloudTtsEngine, CatalogProvider> = {
+const TTS_PROVIDER: Record<'elevenlabs' | 'openai', CatalogProvider> = {
   elevenlabs: 'elevenlabs',
   openai: 'openai',
 };
@@ -154,6 +222,18 @@ export function cloudSpeechEnginesFromHosts(
     });
   }
   for (const engine of CLOUD_TTS_ENGINES) {
+    if (isHostTtsEngine(engine)) {
+      if (accountKeys[TTS_BACKEND_PROVIDER[engine]] !== true) continue;
+      const list = hostEngineVoices(engine, hosts);
+      tts.push({
+        engine,
+        where: 'cloud',
+        models: [HOST_TTS_MODEL[engine]],
+        voices: list.voices,
+        ...(list.problem ? { listProblem: list.problem } : {}),
+      });
+      continue;
+    }
     if (accountKeys[engine] !== true) continue;
     const r = read(TTS_PROVIDER[engine]);
     tts.push({
@@ -165,6 +245,33 @@ export function cloudSpeechEnginesFromHosts(
     });
   }
   return { stt, tts };
+}
+
+/**
+ * The voices a host engine offers, as the freshest online host that read them
+ * reports (`host.ttsVoices`). With no read, or only failed reads, the list is
+ * empty and says why.
+ */
+function hostEngineVoices(
+  engine: HostTtsEngine,
+  hosts: readonly CatalogHost[],
+): { voices: string[]; problem?: string } {
+  const reads = [...hosts]
+    .sort((a, b) => Number(b.online) - Number(a.online))
+    .flatMap((h) => {
+      const r = h.ttsVoices?.[engine];
+      return r ? [{ h, r }] : [];
+    });
+  const ok = reads.find((x) => 'voices' in x.r);
+  if (ok && 'voices' in ok.r) return { voices: ok.r.voices.map((v) => v.id) };
+  const failed = reads[0];
+  if (failed && 'error' in failed.r) {
+    return {
+      voices: [],
+      problem: `the voice list could not be read (${failed.h.hostName}: ${failed.r.error})`,
+    };
+  }
+  return { voices: [], problem: 'the voice list has not been read yet' };
 }
 
 /**
@@ -191,7 +298,15 @@ const slower = { low: 'Slower', high: 'Faster', suffix: '×' } as const;
  * calls), in the same form as the voice agent's (voiceEngines.ts), so one
  * renderer draws both. Tone is kept per voice (`voiceTones`).
  */
+function noControls<K extends HostTtsEngine>(ids: readonly K[]): Record<K, VoiceEngine> {
+  return Object.fromEntries(
+    ids.map((id) => [id, { id, label: TTS_ENGINE_LABEL[id], controls: [] }]),
+  ) as unknown as Record<K, VoiceEngine>;
+}
+
 export const DIRECT_TTS_ENGINES: Record<DirectTtsEngine, VoiceEngine> = {
+  // The host's own engines take no controls: they speak in their voice as the provider offers it.
+  ...noControls(HOST_TTS_ENGINES),
   elevenlabs: {
     id: 'elevenlabs',
     label: TTS_ENGINE_LABEL.elevenlabs,

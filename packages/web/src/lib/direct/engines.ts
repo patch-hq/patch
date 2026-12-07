@@ -54,7 +54,14 @@ export async function currentSpeechEngines(): Promise<SpeechEngineReport> {
   const keys = accountKeys() ?? {};
   const hosts = Object.values(usePresenceStore.getState().hosts).flatMap((h) =>
     h.host
-      ? [{ hostName: h.host.hostName, online: h.online, voiceCatalog: h.host.voiceCatalog }]
+      ? [
+          {
+            hostName: h.host.hostName,
+            online: h.online,
+            voiceCatalog: h.host.voiceCatalog,
+            ttsVoices: h.host.ttsVoices,
+          },
+        ]
       : [],
   );
   return mergeSpeechEngines(await deviceSpeechEngines(), cloudSpeechEnginesFromHosts(hosts, keys));

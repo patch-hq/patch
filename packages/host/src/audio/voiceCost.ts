@@ -124,7 +124,14 @@ export interface DirectCallSpeech {
     audioSeconds: number;
     billedSeconds: number;
   };
-  tts: { engine: DirectTtsEngine; model: string; requests: number; characters: number };
+  tts: {
+    engine: DirectTtsEngine;
+    model: string;
+    requests: number;
+    characters: number;
+    /** Audio the pieces came back as; only an engine billed by the audio (Gemini) has it. */
+    audioSeconds?: number;
+  };
 }
 
 const CLOUD_ENGINES = new Set(['groq', 'elevenlabs', 'openai']);
@@ -149,9 +156,14 @@ export function directTtsUsd(
   engine: DirectTtsEngine,
   model: string,
   characters: number,
+  audioSeconds?: number,
 ): number | null {
-  if (!CLOUD_ENGINES.has(engine)) return 0;
+  if (engine === 'kokoro' || engine === 'android') return 0;
   if (engine === 'elevenlabs') return speechCostUsd(model, characters);
+  if (engine === 'gemini') {
+    return audioSeconds === undefined ? null : ttsAudioUsd('gemini', audioSeconds);
+  }
+  if (engine !== 'openai') return ttsCharacterUsd(engine, characters);
   const perChar = OPENAI_TTS_USD_PER_CHAR[model];
   return perChar === undefined ? null : characters * perChar;
 }
@@ -160,7 +172,8 @@ export function directTtsUsd(
 export function directSpeechUsd(speech: DirectCallSpeech): number | null {
   const { stt, tts } = speech;
   const sttUsd = stt.requests > 0 ? directSttUsd(stt.engine, stt.model, stt.billedSeconds) : 0;
-  const ttsUsd = tts.requests > 0 ? directTtsUsd(tts.engine, tts.model, tts.characters) : 0;
+  const ttsUsd =
+    tts.requests > 0 ? directTtsUsd(tts.engine, tts.model, tts.characters, tts.audioSeconds) : 0;
   return sttUsd === null || ttsUsd === null ? null : sttUsd + ttsUsd;
 }
 
@@ -347,6 +360,7 @@ export function costDirectCall(args: {
       model: tts.model,
       requests: tts.requests,
       characters: tts.characters,
+      ...(tts.audioSeconds !== undefined ? { audioSeconds: tts.audioSeconds } : {}),
     },
   };
   return {
