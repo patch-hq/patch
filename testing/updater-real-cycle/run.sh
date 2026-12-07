@@ -1,0 +1,63 @@
+#!/bin/sh
+# Real update cycle on a signed test copy (bundle id dev.patchhq.updatertest), never the installed Patch.
+#   run.sh build              build v1 and v2 (about 12 min each: signing is slow)
+#   run.sh cycle              v1 stages v2 from a local feed, then Restart installs and relaunches it
+#   run.sh handover a|b       open the app while ShipIt is mid-install: a = it finishes, b = person opens anyway
+# Needs UT_SIGN_IDENTITY (a code-signing identity in the keychain). State lives in $UT_WORK.
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+WORK=${UT_WORK:-/tmp/patch-updater-cycle}; export UT_WORK=$WORK
+LABEL=dev.patchhq.updatertest.ShipIt
+CLEAN="env -i HOME=$HOME PATH=/usr/bin:/bin"   # `open` passes the caller's env, which would override the app's own
+mkdir -p "$WORK"
+
+shipit_pid() { launchctl list "$LABEL" 2>/dev/null | grep '"PID"' | tr -dc '0-9'; }
+
+reset() {
+  pkill -f "$HERE/feed.mjs"; pkill -x PatchUT; sleep 2
+  rm -rf "$WORK/ud" "$WORK/inst" "$WORK/feed"; mkdir -p "$WORK/feed" "$WORK/inst"
+  cp "$WORK"/v2/PatchUT-*-arm64-mac.zip* "$WORK/v2/latest-mac.yml" "$WORK/feed/"
+  echo '{"pending":false}' > "$WORK/feed/status.json"
+  cp -R "$WORK/v1/mac-arm64/PatchUT.app" "$WORK/inst/"
+  : > "$WORK/cmd.txt"; : > "$WORK/osascript.log"
+  (SERVER_VERSION=1.1.9002 nohup node "$HERE/feed.mjs" "$WORK/feed" 18765 > "$WORK/feed.log" 2>&1 &)
+  sleep 1
+  $CLEAN open -g -j "$WORK/inst/PatchUT.app"
+  for _ in $(seq 1 60); do
+    tr -d '\0' < "$WORK/feed.log" | grep -a STATE | tail -1 | grep -q '"restart":"ready"' && return 0
+    sleep 1
+  done
+  echo "not ready: v1 never staged v2 (see $WORK/feed.log)"; return 1
+}
+
+case "${1:-}" in
+  build)
+    cd "$HERE/../.." && pnpm --filter @patch/desktop build || exit 1
+    node "$HERE/mkapp.cjs" 1.1.9001 "$WORK/v1" "$WORK" > "$WORK/build-v1.log" 2>&1 &
+    until grep -q signing "$WORK/build-v1.log"; do sleep 2; done   # both write dist/, so v2 starts once v1 has read it
+    node "$HERE/mkapp.cjs" 1.1.9002 "$WORK/v2" "$WORK" > "$WORK/build-v2.log" 2>&1 &
+    wait ;;
+  cycle)
+    reset || exit 1
+    echo install > "$WORK/cmd.txt"
+    for _ in $(seq 1 90); do
+      [ "$(plutil -extract CFBundleShortVersionString raw "$WORK/inst/PatchUT.app/Contents/Info.plist")" = 1.1.9002 ] && pgrep -x PatchUT >/dev/null && { echo "installed and relaunched as 1.1.9002"; exit 0; }
+      sleep 1
+    done
+    echo "no relaunch as 1.1.9002 (see $WORK/ud/update-log.jsonl)"; exit 1 ;;
+  handover)
+    reset || exit 1
+    pid=$(shipit_pid); echo "freezing ShipIt ($pid) so the install cannot finish"; kill -STOP "$pid"
+    echo "Keep waiting" > "$WORK/answer.txt"; echo install > "$WORK/cmd.txt"
+    for _ in $(seq 1 30); do pgrep -x PatchUT >/dev/null || break; sleep 1; done
+    pgrep -x PatchUT >/dev/null && { echo "app did not quit"; kill -CONT "$pid"; exit 1; }
+    env -i HOME="$HOME" PATH="$HERE/bin:/usr/bin:/bin" UT_WORK="$WORK" PATCH_USER_DATA_DIR="$WORK/ud" PATCH_SERVER_URL=http://127.0.0.1:18765 \
+      "$WORK/inst/PatchUT.app/Contents/MacOS/PatchUT" > "$WORK/second.out" 2>&1 &
+    sleep 6; echo "second copy: [$(pgrep -x PatchUT | tr '\n' ' ')] (empty = it handed over and quit)"
+    if [ "${2:-a}" = a ]; then sleep 5; kill -CONT "$pid"; sleep 12
+    else sleep 125; echo "Open Patch anyway" > "$WORK/answer.txt"; sleep 125; kill -CONT "$pid"; sleep 8; fi
+    echo "--- dialogs"; cat "$WORK/osascript.log"
+    echo "--- update log"; cut -c1-170 "$WORK/ud/update-log.jsonl" | tail -6
+    echo "--- app now: [$(pgrep -x PatchUT | tr '\n' ' ')]" ;;
+  *) sed -n 2,6p "$0"; exit 2 ;;
+esac

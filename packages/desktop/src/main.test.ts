@@ -937,3 +937,11 @@ test('main.ts holds every native toast until click/close', () => {
   assert.match(fn, /liveToasts\.delete\(n\)/);
   assert.match(fn, /n\.on\(['"]close['"]/);
 });
+
+test('will-quit bounds every stop it waits for, with no other guard on the quit', () => {
+  const src = readFileSync(join(here, 'main.ts'), 'utf8');
+  const quit = src.slice(src.indexOf("app.on('will-quit'"));
+  assert.match(quit, /boundedStop\('the server'/);
+  assert.match(quit, /boundedStop\('the host'/);
+  assert.doesNotMatch(quit, /launched\s*\.stop\(\)\s*\.catch/);
+});

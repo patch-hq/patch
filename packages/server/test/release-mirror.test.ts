@@ -353,8 +353,17 @@ describe('planMirror against the release workflow', () => {
       'android-latest.json',
       'mobile-update.json',
       'latest-mac.yml',
+      'desktop-latest.json',
     ])
       expect(published, n).toContain(n);
+  });
+
+  it('keeps the Mac release stamp: desktop-latest.json is mirrored, and both build paths write it', () => {
+    expect(planMirror(['desktop-latest.json', 'latest-mac.yml']).files).toContain(
+      'desktop-latest.json',
+    );
+    // The build step and the carry-forward step each stamp `release`.
+    expect(workflow.match(/\.release=|"release":"%s"/g)?.length).toBe(2);
   });
 
   it('mirrors every manifest and artifact the workflow publishes', () => {
