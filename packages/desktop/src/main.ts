@@ -64,6 +64,7 @@ import {
   installerBusy,
   shipItLabel,
 } from './shipit';
+import { boundedStop } from './bounded';
 import { buildContextMenuTemplate } from './context-menu';
 import { buildAppMenuTemplate } from './app-menu';
 import { InAppBrowser } from './in-app-browser';
@@ -2612,9 +2613,7 @@ export function bootstrap(): void {
     // own, so it would otherwise outlive the app); opening Patch starts a fresh one.
     const hostStopped =
       activeLaunch?.mode === 'local' && localHostStatus(app.getPath('home')).installed
-        ? localHostProcess()
-            .stop()
-            .catch((err: unknown) => console.error('[patch] stopping the host failed', err))
+        ? boundedStop('the host', () => localHostProcess().stop())
         : Promise.resolve();
     if (activeLaunch) {
       e.preventDefault();
@@ -2624,12 +2623,10 @@ export function bootstrap(): void {
       // second app.quit() issued while this one is still unwinding is ignored.
       // A stop that resolves at once (a remembered remote server has nothing to
       // stop) lands exactly there, and the app hung with no window, never exiting.
-      void Promise.all([
-        hostStopped,
-        launched
-          .stop()
-          .catch((err: unknown) => console.error('[patch] stopping the server failed', err)),
-      ]).finally(() => app.exit(0));
+      // Each stop is bounded (boundedStop), so this always reaches the exit.
+      void Promise.all([hostStopped, boundedStop('the server', () => launched.stop())]).finally(
+        () => app.exit(0),
+      );
     }
   });
 
