@@ -158,12 +158,29 @@ class MicCapture(private val ctx: Context, private val listener: Listener) {
       throw e
     }
     Log.i(TAG, "mic: AudioRecord started (16kHz mono PCM16, VOICE_COMMUNICATION, echo cancel on, noise suppression and gain off)")
-    val t = Thread({ readLoop(rec) }, "patch-voice-mic")
+    val seen = java.util.concurrent.CountDownLatch(1)
+    firstFrameSeen = seen
+    val t = Thread({ readLoop(rec, seen) }, "patch-voice-mic")
     t.start()
     thread = t
   }
 
-  private fun readLoop(rec: AudioRecord) {
+  /** Counted down by the read thread on the first captured frame (and by stop()). */
+  @Volatile private var firstFrameSeen = java.util.concurrent.CountDownLatch(0)
+
+  /**
+   * Wait until the microphone has actually delivered audio: "capturing", not
+   * just "opened". The caller reports the line ready only then. A microphone
+   * that opens and stays silent is an error, not a line that is called ready.
+   */
+  fun awaitFirstFrame(timeoutMs: Long) {
+    val seen = firstFrameSeen
+    if (!seen.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+      throw IllegalStateException("the microphone opened but delivered no audio in ${timeoutMs}ms")
+    }
+  }
+
+  private fun readLoop(rec: AudioRecord, seen: java.util.concurrent.CountDownLatch) {
     var firstFrame = true
     while (running) {
       val buf = ByteArray(FRAME_BYTES)
@@ -186,6 +203,7 @@ class MicCapture(private val ctx: Context, private val listener: Listener) {
       if (firstFrame) {
         Log.i(TAG, "mic: first PCM frame captured")
         firstFrame = false
+        seen.countDown()
       }
       listener.onFrame(buf)
     }
@@ -195,6 +213,7 @@ class MicCapture(private val ctx: Context, private val listener: Listener) {
   @Synchronized
   fun stop() {
     running = false
+    firstFrameSeen.countDown()
     val t = thread
     thread = null
     if (t != null && t !== Thread.currentThread()) {
