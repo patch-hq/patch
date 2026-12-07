@@ -20,8 +20,9 @@ import {
 } from '../src/audio/direct-speech.js';
 
 const logger = { warn: vi.fn() };
-const keys = (k: Partial<Record<'groq' | 'elevenlabs' | 'openai', string>>) => (p: string) =>
-  k[p as keyof typeof k];
+const keys =
+  (k: Partial<Record<'groq' | 'elevenlabs' | 'openai' | 'deepgram', string>>) => (p: string) =>
+    k[p as keyof typeof k];
 
 function fakeFetch(res: Response): { fetch: typeof fetch; calls: [string, RequestInit][] } {
   const calls: [string, RequestInit][] = [];
@@ -331,5 +332,40 @@ describe('a direct call spoken by one of the host’s own engines', () => {
     for (const [id, family] of Object.entries(GOOGLE_VOICE_FAMILY)) {
       expect(HOST_TTS_MODEL[id as keyof typeof HOST_TTS_MODEL]).toBe(family);
     }
+  });
+});
+
+describe('directTranscribe with Deepgram', () => {
+  it('reads an utterance with nova-3 and the account’s key', async () => {
+    const f = fakeFetch(
+      new Response(
+        JSON.stringify({
+          results: { channels: [{ alternatives: [{ transcript: ' hi there ' }] }] },
+        }),
+      ),
+    );
+    const text = await directTranscribe(
+      { engine: 'deepgram', model: 'nova-3', audioBase64: 'UklGRg==' },
+      { key: keys({ deepgram: 'd' }), fetchImpl: f.fetch, logger },
+    );
+    expect(text).toBe('hi there');
+    const [url, init] = f.calls[0]!;
+    expect(url).toContain('api.deepgram.com/v1/listen');
+    expect(url).toContain('model=nova-3');
+    expect((init.headers as Record<string, string>)['authorization']).toBe('Token d');
+  });
+
+  it('with no key, or an answer with no transcript, fails naming why', async () => {
+    const req = { engine: 'deepgram' as const, model: 'nova-3', audioBase64: 'UklGRg==' };
+    await expect(directTranscribe(req, { key: keys({}), logger })).rejects.toThrow(/Deepgram key/);
+    const f = fakeFetch(new Response(JSON.stringify({})));
+    await expect(
+      directTranscribe(req, { key: keys({ deepgram: 'd' }), fetchImpl: f.fetch, logger }),
+    ).rejects.toThrow(/no text/);
+  });
+
+  it('is unpriced rather than free: its price is not in the table', async () => {
+    const { directSttUsd } = await import('../src/audio/voiceCost.js');
+    expect(directSttUsd('deepgram', 'nova-3', 10)).toBeNull();
   });
 });

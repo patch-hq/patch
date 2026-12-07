@@ -14,6 +14,7 @@
 import { dictationEnginesFor, MeetingEngine, type AudioSurfaceKind } from './audio.js';
 import type { PermissionMode } from './events.js';
 import {
+  CLOUD_STT_ENGINES,
   CLOUD_TTS_ENGINES,
   DirectSttEngine,
   DirectTtsEngine,
@@ -64,7 +65,7 @@ export interface PickerFilters {
 
 export type PickerKind = keyof PickerFilters;
 
-const CLOUD_STT: readonly string[] = ['groq', 'elevenlabs'];
+const CLOUD_STT: readonly string[] = CLOUD_STT_ENGINES;
 const CLOUD_TTS: readonly string[] = CLOUD_TTS_ENGINES;
 
 function chat(f: PickerFilters['chat']): PickerOption[] {
