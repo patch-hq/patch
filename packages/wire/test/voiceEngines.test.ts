@@ -327,7 +327,8 @@ describe('the Local voice agent setting', () => {
         ...next,
         setups: { ...next.setups, local: { ...next.setups.local, stt: { engine: 'assemblyai' } } },
       }).success,
-    ).toBe(false);
+      // An engine a newer build added is read; readiness then says to update.
+    ).toBe(true);
     expect(
       VoiceAgentSetting.safeParse({
         ...next,

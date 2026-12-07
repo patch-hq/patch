@@ -7,6 +7,7 @@
 // branch per provider for what a control is or does.
 
 import { z } from 'zod';
+import { openEnum } from './openEnum.js';
 import { SpeechToTextEngine } from './speechToTextEngine.js';
 import { TtsBackendId } from './tts.js';
 
@@ -328,14 +329,17 @@ export type EngineSetup = z.infer<typeof EngineSetup>;
 // --- the Local voice agent (a cascade run by the host) ----------------------
 
 /** The providers whose text models a Local voice agent can run on; each is called with the account's key for that provider. */
-export const LocalModelProvider = z.enum([
+// Open: this list grows, and an older reader must not refuse a frame using a new value
+// (spec/03 § Forward compatibility).
+export const LocalModelProvider = openEnum([
   'openai',
   'gemini',
   'anthropic',
   'groq',
   'claude-subscription',
 ]);
-export type LocalModelProvider = z.infer<typeof LocalModelProvider>;
+/** A value this build knows. A decoded one may also be `UnknownEnumValue`. */
+export type LocalModelProvider = (typeof LocalModelProvider.options)[number];
 
 /**
  * The provider whose turns run through the account's Claude subscriptions, the way

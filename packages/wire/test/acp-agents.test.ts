@@ -17,7 +17,10 @@ describe('ACP agent configuration', () => {
     const ok = { id: 'goose', label: 'Goose', command: 'goose', args: ['acp'] };
     expect(AcpAgentConfig.parse(ok)).toEqual(ok);
     expect(() => AcpAgentConfig.parse({ ...ok, id: 'Goose-1' })).toThrow();
-    expect(() => AcpAgentConfig.parse({ ...ok, keys: { GEMINI_API_KEY: 'nope' } })).toThrow();
+    // A provider a newer build added is read, kept, and known to be unknown here.
+    expect(AcpAgentConfig.parse({ ...ok, keys: { GEMINI_API_KEY: 'newprovider' } }).keys).toEqual({
+      GEMINI_API_KEY: 'newprovider',
+    });
     expect(
       SharedSettings.shape.acpAgents.parse([{ ...ok, keys: { GEMINI_API_KEY: 'gemini' } }]),
     ).toHaveLength(1);

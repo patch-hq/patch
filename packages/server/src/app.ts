@@ -16,7 +16,6 @@ import { ulid } from 'ulid';
 import type { Logger } from 'pino';
 import {
   canonicalizeHostNames,
-  decode,
   DEFAULT_SHARED_SETTINGS,
   HOST_OUTBOX_EVENT_TYPES,
   isOutboxEvent,
@@ -69,6 +68,7 @@ import { registerManagerFinishedRoutes } from './manager-finished-routes.js';
 import { ThreadRotator } from './thread-rotation.js';
 import { type HostLink, InboundHostLink } from './host-link.js';
 import { WsHub } from './ws-hub.js';
+import { IngressReader } from './wire-ingress.js';
 import { registerAuthRoutes } from './auth-routes.js';
 import { ensureLocalAdminToken } from './local-admin.js';
 import { DirectSlotClaimer, type RelayService } from './relay-service.js';
@@ -705,6 +705,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
 
   // History the record did not keep before it kept everything, sent once per
   // chat by each host (spec/01 § Chat record): taken in, never broadcast.
+  // Read like any host frame: the host can be newer than this server.
+  const importReader = new IngressReader(log, { from: 'record import' });
+  const delegateReader = new IngressReader(log, { from: 'delegate entry' });
   hostLink.onEvent((event, fromHostId) => {
     if (event.type !== 'host.record_import') return;
     // A subagent's record is kept against its parent (spec/02 § Native
@@ -713,7 +716,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     for (const inner of event.events) {
       let parsed: WireEvent;
       try {
-        parsed = decode(JSON.stringify(inner));
+        const read = importReader.read(JSON.stringify(inner));
+        if (read === null) continue;
+        parsed = read;
       } catch (err) {
         log.warn(
           { chatId: event.chatId, err: (err as Error).message },
@@ -739,7 +744,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     if (event.type !== 'host.delegate_entry') return;
     let inner: WireEvent;
     try {
-      inner = decode(JSON.stringify(event.event));
+      const read = delegateReader.read(JSON.stringify(event.event));
+      if (read === null) return;
+      inner = read;
     } catch (err) {
       log.warn(
         { parentChatId: event.parentChatId, err: (err as Error).message },

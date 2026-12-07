@@ -3,7 +3,7 @@
 // for this device reads it, live words streaming back as it goes; Send puts the
 // words into the chat as a message. Nothing is sent but by Send.
 
-import type { DictationEngine } from '@patch/wire/audio';
+import { DictationEngineSchema, type DictationEngine } from '@patch/wire/audio';
 import { api } from '../api/rest.js';
 import { ownDictationEngine } from '../lib/ownDictation.js';
 import { startDictationPreview } from '../lib/dictationPreview.js';
@@ -36,6 +36,11 @@ export async function startDictation(chatId: string, hooks: DictationHooks): Pro
   if (engine === 'local') {
     throw new Error(
       'Parakeet on this computer runs in the desktop app. Choose another engine for this screen in Settings → Dictation.',
+    );
+  }
+  if (!DictationEngineSchema.isKnown(engine)) {
+    throw new Error(
+      `Dictation is set to ${engine}, which this version of the app does not know. Update the app to use it.`,
     );
   }
   const rec: VoiceRecording = await startRecording();

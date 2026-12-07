@@ -5,6 +5,7 @@ import {
   TTS_BACKEND_PROVIDER,
   TTS_VOICE_SETTING,
   TtsBackendId,
+  requireKnownTtsBackend,
   type HostTtsVoices,
 } from '@patch/wire';
 import { defaultTtsVoice } from '@patch/wire/audio';
@@ -93,7 +94,11 @@ export function createTts(deps: TtsDeps): Tts {
     const list = voices[id];
     return list !== undefined && 'voices' in list ? defaultTtsVoice(list.voices)?.id : undefined;
   };
-  const router = createTtsRouter(backends, () => settings.ttsBackend, voice);
+  const router = createTtsRouter(
+    backends,
+    () => requireKnownTtsBackend(settings.ttsBackend),
+    voice,
+  );
 
   const refreshVoices = (): void => {
     for (const id of TtsBackendId.options) {

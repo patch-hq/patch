@@ -15,6 +15,17 @@ export type { LoopLagSummary } from './loop-lag.js';
 export const WIRE_PROTOCOL_VERSION = 3;
 export const MIN_HOST_PROTOCOL = 3;
 export const MIN_SERVER_PROTOCOL = 3;
+/**
+ * The oldest protocol a surface (web, desktop, phone) may speak. A surface's
+ * `hello` states its protocol; one that states none predates the field and is
+ * taken as 3. Below this the server answers `CLOSE_CLIENT_TOO_OLD` and the
+ * surface updates itself.
+ *
+ * Raising any minimum is what lets a change break older builds: the wire
+ * compatibility contract (`compat/contract.json`, spec/03 § Compatibility
+ * contract) is reset only when the lowest of them rises.
+ */
+export const MIN_SURFACE_PROTOCOL = 3;
 
 // Server healthz response — kept here because it's the one shape every
 // surface needs even before WS auth, and putting it next to the wire types
@@ -212,6 +223,8 @@ export * from './accountState.js';
 // Claude on Amazon Bedrock: spend month and cap (spec/10 § Spending caps).
 export * from './bedrock.js';
 export * from './codec.js';
+export * from './openEnum.js';
+export * from './compatContract.js';
 export * from './host-health.js';
 export * from './host-update-stuck.js';
 export * from './chat-status-label.js';

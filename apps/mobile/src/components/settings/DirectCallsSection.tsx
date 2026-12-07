@@ -17,6 +17,8 @@ import {
   type DirectSttEngine,
   type DirectTtsEngine,
   type SpeechEngineReport,
+  DirectSttChoice,
+  DirectTtsChoice,
 } from '@patch/wire/direct-call';
 import { CALL_ROW, CHATS_OWN_AGENT, type CatalogProvider } from '@patch/wire/audio';
 import { compactModelLabel } from '@patch/wire';
@@ -162,8 +164,12 @@ function Steps({
   const id = 'direct';
   const change = (c: DirectCallChange): void =>
     void patchShared('Direct calls', { directCall: changeDirectCall(steps, c) });
-  const stt = steps.stt.engine;
-  const tts = steps.tts.engine;
+  const pickedStt = steps.stt.engine;
+  const stt = pickedStt !== undefined && DirectSttChoice.isKnown(pickedStt) ? pickedStt : undefined;
+  // A choice made on a newer build that this one does not know is not offered as
+  // selected; the setup's problem line says to update the app.
+  const picked = steps.tts.engine;
+  const tts = picked !== undefined && DirectTtsChoice.isKnown(picked) ? picked : undefined;
   const sttCloud = stt !== undefined && stt !== 'device';
   const ttsCloud = tts !== undefined && tts !== 'device';
   const label = (options: { engine: string; label: string }[]) => (e: string) =>

@@ -7,6 +7,7 @@ import {
   type DictationConfig,
   type DictationEngine as SettingEngine,
 } from '@patch/wire/audio';
+import type { Open } from '@patch/wire';
 import type { DictationEngine } from './dictation';
 
 /** Throws, with the sentence to show, when this phone's choice cannot run on a phone. */
@@ -14,7 +15,7 @@ export function dictationEngineFor(
   dictation: DictationConfig,
   own?: {
     surfaceId?: string | undefined;
-    deviceDictation?: Record<string, SettingEngine> | undefined;
+    deviceDictation?: Record<string, Open<SettingEngine>> | undefined;
   },
 ): {
   engine: DictationEngine;

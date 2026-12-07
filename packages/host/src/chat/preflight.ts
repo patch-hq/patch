@@ -4,6 +4,7 @@ import {
   ChatErrorCode,
   SPECIAL_THREAD_IDS,
   providerDescriptor,
+  requireKnown,
   retiredModelNotice,
   type ChatMessageEvent,
 } from '@patch/wire';
@@ -460,7 +461,11 @@ export class Preflight {
       'runQuery refused: no credential for this provider (NO API-key fallback)',
     );
     return this.refuse(run, {
-      code: ChatErrorCode.parse(providerDescriptor(harnessOfModel(state.model)).loginRequiredCode),
+      code: requireKnown(
+        ChatErrorCode,
+        providerDescriptor(harnessOfModel(state.model)).loginRequiredCode,
+        'The error code',
+      ),
       message: traits.signedOutMessage(host.opts.hostId, reason),
     });
   }

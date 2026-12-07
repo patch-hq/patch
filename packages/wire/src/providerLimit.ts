@@ -3,13 +3,16 @@
 // shows, and the report a host makes of what it has found.
 
 import { z } from 'zod';
+import { openEnum, type Open } from './openEnum.js';
 import {
   providerKeyCheckText,
   type ProviderKeyCheck,
   type ProviderKeyId,
 } from './provider-keys.js';
 
-export const LimitedProvider = z.enum([
+// Open: this list grows, and an older reader must not refuse a frame using a new value
+// (spec/03 § Forward compatibility).
+export const LimitedProvider = openEnum([
   'gemini',
   'openai',
   'elevenlabs',
@@ -18,7 +21,8 @@ export const LimitedProvider = z.enum([
   'deepgram',
   'deepinfra',
 ]);
-export type LimitedProvider = z.infer<typeof LimitedProvider>;
+/** A value this build knows. A decoded one may also be `UnknownEnumValue`. */
+export type LimitedProvider = (typeof LimitedProvider.options)[number];
 
 const PROVIDER_NAME: Record<LimitedProvider, string> = {
   gemini: 'Gemini',
@@ -40,8 +44,9 @@ export const HostVoiceLimit = z
   .strict();
 export type HostVoiceLimit = z.infer<typeof HostVoiceLimit>;
 
-export function providerName(provider: LimitedProvider): string {
-  return PROVIDER_NAME[provider];
+export function providerName(provider: Open<LimitedProvider>): string {
+  // A provider a newer host reports is named as the host named it.
+  return LimitedProvider.isKnown(provider) ? PROVIDER_NAME[provider] : provider;
 }
 
 /** `10:04 UTC 30 Nov` — a fixed zone, so a host and every surface read the same sentence. */

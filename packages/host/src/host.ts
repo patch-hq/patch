@@ -19,6 +19,7 @@ import {
   type HostTtsVoices,
   type HostUpdateStuck,
   type TtsBackendId,
+  type Open,
 } from '@patch/wire';
 import type {
   AutoJobSettings,
@@ -88,7 +89,7 @@ export interface HostDescriptionInput {
    * or the voice has never been explicitly set.
    */
   kokoroVoice?: string | undefined;
-  ttsBackend?: TtsBackendId | undefined;
+  ttsBackend?: Open<TtsBackendId> | undefined;
   kokoroFirstChunkMs?: number | undefined;
   elevenLabsVoice?: string | undefined;
   openaiVoice?: string | undefined;

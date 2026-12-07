@@ -2,7 +2,7 @@
 
 import { join } from 'node:path';
 import type { Logger } from 'pino';
-import { isReservedSpecialThread, type WireEvent } from '@patch/wire';
+import { isReservedSpecialThread, requireKnownTtsBackend, type WireEvent } from '@patch/wire';
 import {
   startAudioServer,
   type AudioServerHandle,
@@ -78,12 +78,12 @@ export async function startAudioHost(deps: AudioHostDeps): Promise<AudioServerHa
     resolvePermission: (requestId, approve) =>
       daemon.permissions.respond({ requestId, decision: approve ? 'approve' : 'deny' }),
     // Read per utterance, so a settings change applies to the next one in an open session.
-    getTtsVoice: () => speech.tts.voice(settings.ttsBackend),
+    getTtsVoice: () => speech.tts.voice(requireKnownTtsBackend(settings.ttsBackend)),
     getVoiceConfig: () => settings.voiceConfig,
     resolveSpeechToText: speech.stt.resolve,
     getCallMode: () => settings.callMode,
     voiceFacts: deps.voiceFacts,
-    getTtsBackend: () => settings.ttsBackend,
+    getTtsBackend: () => requireKnownTtsBackend(settings.ttsBackend),
     ttsFor: (id) => speech.tts.backends[id],
     loadTurnDetector: deps.loadTurnDetector,
     getVoiceAgent: () => settings.voiceAgent,

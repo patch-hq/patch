@@ -17,7 +17,7 @@ import {
   type DictationConfig,
   type DictationEngine,
 } from '@patch/wire/audio';
-import { DICTATION_PAUSE_CHOICES, errorCopy } from '@patch/wire';
+import { DICTATION_PAUSE_CHOICES, errorCopy, type Open } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useAccountKeys } from '../../lib/accountKeys.js';
@@ -60,8 +60,8 @@ function dictationEngineShown(
   dictation: DictationConfig,
   kind: AudioSurfaceKind,
   surfaceId: string,
-  deviceDictation: Record<string, DictationEngine>,
-): DictationEngine {
+  deviceDictation: Record<string, Open<DictationEngine>>,
+): Open<DictationEngine> {
   return deviceDictation[surfaceId] ?? (kind === 'mobile' ? dictation.phone : dictation.computer);
 }
 
@@ -84,7 +84,7 @@ function DictateWithGroup(): JSX.Element {
     dictating.filter((d) => !d.isCurrent),
     Date.now(),
   );
-  const keys = (engine: DictationEngine, testid: string): JSX.Element | undefined => {
+  const keys = (engine: Open<DictationEngine>, testid: string): JSX.Element | undefined => {
     const status = accountKeys === null ? null : backendSetupLine(engine, accountKeys);
     return status ? <SetupLine text={status} testid={testid} /> : undefined;
   };

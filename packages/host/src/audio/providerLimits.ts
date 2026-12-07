@@ -8,7 +8,12 @@
 // `RESOURCE_EXHAUSTED`; Deepgram and DeepInfra answer 402. A refusal that is only a rate limit (a busy minute) is
 // not a limit here: it is not "out of credits", and saying so would be false.
 
-import { providerLimitMessage, type HostVoiceLimit, type LimitedProvider } from '@patch/wire';
+import {
+  providerLimitMessage,
+  type HostVoiceLimit,
+  type LimitedProvider,
+  type Open,
+} from '@patch/wire';
 import type { AudioErrorCode, AudioErrorEvent } from '@patch/wire/audio';
 
 /** What a provider said when it refused. Whatever the transport gave is filled in. */
@@ -120,7 +125,8 @@ export interface ProviderLimitsOpts {
 
 /** What this host knows about providers out of credits. */
 export class ProviderLimits {
-  private readonly held = new Map<LimitedProvider, Held>();
+  // Keyed by what was reported, which a decoded limit may give as a provider this build does not name.
+  private readonly held = new Map<Open<LimitedProvider>, Held>();
   private readonly now: () => number;
 
   constructor(private readonly opts: ProviderLimitsOpts = {}) {
@@ -160,7 +166,7 @@ export class ProviderLimits {
   }
 
   /** The held record, dropped first when its time has passed. */
-  private heldNow(provider: LimitedProvider): Held | undefined {
+  private heldNow(provider: Open<LimitedProvider>): Held | undefined {
     const held = this.held.get(provider);
     if (held === undefined) return undefined;
     const until = held.resetsAt ?? held.since + UNKNOWN_RESET_RECHECK_MS;
@@ -174,13 +180,13 @@ export class ProviderLimits {
 
   /** Every provider still limited. */
   list(): HostVoiceLimit[] {
-    return ([...this.held.keys()] as LimitedProvider[]).flatMap((p) => {
-      const l = this.get(p);
+    return [...this.held.keys()].flatMap((p) => {
+      const l = this.heldNow(p) ? this.view(p) : undefined;
       return l ? [l] : [];
     });
   }
 
-  private view(provider: LimitedProvider): HostVoiceLimit | undefined {
+  private view(provider: Open<LimitedProvider>): HostVoiceLimit | undefined {
     const h = this.held.get(provider);
     return h
       ? { provider, ...(h.resetsAt !== undefined ? { resetsAt: h.resetsAt } : {}) }

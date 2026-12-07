@@ -6,3 +6,5 @@ models/
 pnpm-lock.yaml
 design/
 apps/mobile/vendor/
+# Written by `pnpm contract:update` (packages/wire), one path per line for readable diffs.
+packages/wire/compat/contract.json

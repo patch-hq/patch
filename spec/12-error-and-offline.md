@@ -284,20 +284,21 @@ When it is opened on demand (non-blocking). In every other disrupted state — W
 
 What it runs. The screen runs the diagnostics itself, on open and on every Retry — it re-runs rather than restating cached state:
 
-| Check      | How                                                                                                                                   | Distinguishes                                                                                               |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Credential | stored surface credential present + well-formed JWT                                                                                   | "not paired" from "paired but rejected"                                                                     |
-| Server     | `GET /api/healthz` (public)                                                                                                           | server unreachable (DNS/TLS/offline host) from server up; reports `version`+`gitSha`                        |
-| Host links | `GET /api/daemon/healthz` (authed) — one line per registered host, 401 on a bad credential                                            | a host being down from the server being down from a rejected credential — the whole point                   |
-| WebSocket  | live surface state, after any dial in flight has settled: URL, connection state, failed-attempt count, last close code/reason         | a socket that failed to open from one that opened and dropped                                               |
-| Protocol   | what forward compatibility absorbed this session (`03-wire-protocol.md` § Forward compatibility): fields ignored, event types dropped | a surface that is merely a little behind its agent from one that is missing behaviour the agent already has |
+| Check      | How                                                                                                                                                                        | Distinguishes                                                                                               |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Credential | stored surface credential present + well-formed JWT                                                                                                                        | "not paired" from "paired but rejected"                                                                     |
+| Server     | `GET /api/healthz` (public)                                                                                                                                                | server unreachable (DNS/TLS/offline host) from server up; reports `version`+`gitSha`                        |
+| Host links | `GET /api/daemon/healthz` (authed) — one line per registered host, 401 on a bad credential                                                                                 | a host being down from the server being down from a rejected credential — the whole point                   |
+| WebSocket  | live surface state, after any dial in flight has settled: URL, connection state, failed-attempt count, last close code/reason                                              | a socket that failed to open from one that opened and dropped                                               |
+| Protocol   | what forward compatibility absorbed this session (`03-wire-protocol.md` § Forward compatibility): fields ignored, event types dropped, unknown list values, frames refused | a surface that is merely a little behind its agent from one that is missing behaviour the agent already has |
 
 The Protocol check is the one place a surface admits it is older than its agent,
 and it grades the two cases differently. Ignored FIELDS pass: the agent sent
 something this build has no use for, which is drift worth seeing and nothing
 worth acting on. Dropped event TYPES fail, naming the types and saying
 "update this surface": the agent is emitting behaviour this build does not
-implement at all. It is listed last so an upstream failure — no credential, no
+implement at all. Unknown list values fail the same way (a setting or engine chosen on a
+newer build), and so do refused frames, which mean a real mismatch. It is listed last so an upstream failure — no credential, no
 server, no host — still supplies the screen's headline; being behind is never
 the story when the link is down.
 

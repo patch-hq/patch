@@ -1345,9 +1345,15 @@ describe('shared settings routes', () => {
       });
       expect((await patch({ smallJobModels: [] })).statusCode).toBe(400);
       expect((await patch({ smallJobModels: ['m1', 'm1'] })).statusCode).toBe(400);
+      // Never automatic, never off: always a named engine.
       expect(
-        (await patch({ voiceConfig: { ...voiceConfig, speechToText: 'mock' } })).statusCode,
+        (await patch({ voiceConfig: { ...voiceConfig, speechToText: 'off' } })).statusCode,
       ).toBe(400);
+      // An engine a newer app added is kept, not refused: hosts that know it use
+      // it, and the others say to update (spec/03 § Forward compatibility).
+      const newer = await patch({ voiceConfig: { ...voiceConfig, speechToText: 'future-stt' } });
+      expect(newer.statusCode).toBe(200);
+      expect(newer.json().preferences.voiceConfig.speechToText).toBe('future-stt');
       // The retired host-only setting is gone, not ignored.
       expect((await patch({ speechBackend: 'groq' })).statusCode).toBe(400);
     } finally {

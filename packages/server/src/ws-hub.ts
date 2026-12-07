@@ -1,3 +1,4 @@
+import { IngressReader } from './wire-ingress.js';
 import { randomUUID } from 'node:crypto';
 // WebSocket hub at /ws — surface auth gate + host relay.
 //
@@ -24,7 +25,6 @@ import {
   restartingReason,
 } from '@patch/wire';
 import {
-  decode,
   encode,
   FEED_CATCH_UP_REQUEST_ID,
   FEED_LAST_SCREEN_REQUEST_ID,
@@ -32,6 +32,7 @@ import {
   MIN_HOST_PROTOCOL,
   OUT_OF_BAND_SEQ,
   WIRE_PROTOCOL_VERSION,
+  MIN_SURFACE_PROTOCOL,
   type AuthOkHost,
   type ClaudeSettingsListEvent,
   type HostAccountEvent,
@@ -1211,6 +1212,9 @@ export class WsHub {
       }
     };
 
+    // A surface can be newer than this server (a phone OTA the server has not
+    // restarted into): what it added is read past, said once per connection.
+    const reader = new IngressReader(log, {});
     socket.on('message', (raw: WebSocket.RawData) => {
       if (state === 'closed') return;
       // Host socket: the InboundHostLink owns inbound frames (it attached
@@ -1221,7 +1225,9 @@ export class WsHub {
       const buf = Array.isArray(raw) ? Buffer.concat(raw) : (raw as Buffer);
       let event: WireEvent;
       try {
-        event = decode(buf);
+        const read = reader.read(buf);
+        if (read === null) return;
+        event = read;
       } catch (err) {
         const reason = (err as Error).message;
         // A first frame that claims to be a hello but fails the schema is a
@@ -1455,6 +1461,20 @@ export class WsHub {
       }
     }
 
+    // A surface below the minimum protocol is told to update (spec/03 §
+    // Compatibility contract). One that states no protocol predates the field
+    // and speaks 3.
+    if ((hello.protocol ?? 3) < MIN_SURFACE_PROTOCOL) {
+      this.logTooOld(claims.surface_id, log, {
+        surfaceId: claims.surface_id,
+        clientType: hello.clientType,
+        clientVersion: hello.clientVersion,
+        why: `protocol ${hello.protocol ?? 3} is below ${MIN_SURFACE_PROTOCOL}`,
+      });
+      serverClose(socket, CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
+      return null;
+    }
+
     const conn: ConnectedSurface = {
       socket,
       accountId: account.accountId,
@@ -1502,6 +1522,10 @@ export class WsHub {
         hosts: this.hostRoster(),
         ...(webBundleHash ? { webBundleHash } : {}),
         ...(this.deps.chatLogStore ? { accountFeed: true as const } : {}),
+        // So a surface that meets a frame it cannot read can tell which side
+        // is behind: itself (update) or the other end (wait, and say so).
+        protocol: WIRE_PROTOCOL_VERSION,
+        ...(this.deps.serverVersion ? { serverVersion: this.deps.serverVersion } : {}),
       }),
     );
 
@@ -1681,6 +1705,7 @@ export class WsHub {
         surfaceId: claims.daemon_id,
         hosts: this.hostRoster(),
         protocol: WIRE_PROTOCOL_VERSION,
+        ...(this.deps.serverVersion ? { serverVersion: this.deps.serverVersion } : {}),
       }),
     );
 
