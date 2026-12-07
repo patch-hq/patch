@@ -301,6 +301,8 @@ describe('control route table', () => {
           .replaceAll(chatId, '<chat>')
           .replaceAll(folder, '<folder>')
           .replace(/\d{11,}/g, 'N')
+          // A spoken time is worded against today ("…, 1118 days ago"), so the count moves daily.
+          .replace(/\d+ days ago/g, 'N days ago')
           .replace(/[0-9A-HJKMNP-TV-Z]{26}/g, '<id>')
           .replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, '<uuid>');
         answers[`${i} ${method} ${url.replaceAll(chatId, '<chat>')}`] = {

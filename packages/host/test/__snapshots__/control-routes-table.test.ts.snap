@@ -4060,7 +4060,7 @@ exports[`control route table > a wired host answers the routes with real handler
     "status": 200,
   },
   "7 POST /internal/wake": {
-    "body": "{"ok":true,"fireAt":N,"fireAtSpoken":"Tuesday 14 November 2023 22:14 GMT, 1118 days ago"}",
+    "body": "{"ok":true,"fireAt":N,"fireAtSpoken":"Tuesday 14 November 2023 22:14 GMT, N days ago"}",
     "status": 200,
   },
   "8 POST /internal/wake": {
@@ -4068,7 +4068,7 @@ exports[`control route table > a wired host answers the routes with real handler
     "status": 404,
   },
   "9 POST /internal/wake/status": {
-    "body": "{"ok":true,"pending":{"fireAt":N,"fireAtSpoken":"Tuesday 14 November 2023 22:14 GMT, 1118 days ago","message":"m"}}",
+    "body": "{"ok":true,"pending":{"fireAt":N,"fireAtSpoken":"Tuesday 14 November 2023 22:14 GMT, N days ago","message":"m"}}",
     "status": 200,
   },
 }
