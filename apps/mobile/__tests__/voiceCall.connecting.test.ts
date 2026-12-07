@@ -39,6 +39,7 @@ vi.mock('../src/lib/voiceAudioService', () => ({
   stopVoiceAudioService: stopVoiceAudioServiceMock,
   updateVoiceAudioService: vi.fn(async () => undefined),
   onVoiceServiceAction: vi.fn(() => () => undefined),
+  callRouteSettled: vi.fn(async () => true),
 }));
 // The call's session and clock are native (callTransport.ts); the fake's clock
 // is the JS one, so fake timers drive the line.
@@ -231,6 +232,23 @@ describe('connecting → failed after the timeout', () => {
     expect(playCueMock).not.toHaveBeenCalled();
     // The provider is ready: the ring stops and the connected sound plays once.
     sock.emitMessage(stateFrame('listening'));
+    expect(looping('connecting')).toBe(false);
+    expect(playCueMock.mock.calls).toEqual([['connected']]);
+  });
+
+  it('keeps ringing past the line being ready until Android has the audio on the speaker or a headset', async () => {
+    const { callRouteSettled } = await import('../src/lib/voiceAudioService');
+    vi.mocked(callRouteSettled).mockResolvedValueOnce(false);
+    playCueMock.mockClear();
+    startVoiceCall('c1');
+    await flush();
+    const sock = FakeCallTransport.last();
+    sock.emitOpen();
+    sock.emitMessage(stateFrame('listening'));
+    expect(looping('connecting')).toBe(true);
+    expect(playCueMock).not.toHaveBeenCalled();
+    useVoiceStore.getState().setCallRouteSettled(true);
+    await flush();
     expect(looping('connecting')).toBe(false);
     expect(playCueMock.mock.calls).toEqual([['connected']]);
   });

@@ -104,6 +104,14 @@ class VoiceAudioService : Service() {
      */
     @Volatile var actionListener: ((String) -> Unit)? = null
 
+    /**
+     * The call's audio route has reached the speaker or a headset (Telecom's
+     * "route_settled"). Kept so JS, which subscribes after the service is up,
+     * can ask rather than race the event. Cleared when the call's Telecom
+     * call starts and ends.
+     */
+    @Volatile var routeSettled: Boolean = false
+
     /** The call is muted: the transport stops sending microphone frames. Set from every start and update. */
     @Volatile var muted: Boolean = false
 
@@ -203,6 +211,11 @@ class VoiceAudioService : Service() {
       call.muted = muted
       if (paused) call.hold() else call.resume()
     }
+    if (!usesTelecom && !routeSettled) {
+      // Below Android 8 this service routes the call itself, at once.
+      routeSettled = true
+      actionListener?.invoke("route_settled")
+    }
     if (paused) {
       // Nothing is listening or speaking: give the audio back to everything else.
       releaseHeadsetRoute()
@@ -269,6 +282,7 @@ class VoiceAudioService : Service() {
       TelecomCall(
         this,
         onEvent = { event ->
+          if (event == "route_settled") routeSettled = true
           val listener = actionListener
           when {
             listener != null -> listener.invoke(event)
@@ -281,6 +295,7 @@ class VoiceAudioService : Service() {
           Log.e("PatchVoiceAudio", message)
         },
       )
+    routeSettled = false
     telecom = call
     call.start(name, Uri.parse(CallNotificationText.chatLink(chat)))
     return call
@@ -289,6 +304,7 @@ class VoiceAudioService : Service() {
   private fun endTelecomCall() {
     telecom?.end()
     telecom = null
+    routeSettled = false
   }
 
   private fun requestAudioFocus() {

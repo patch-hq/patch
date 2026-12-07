@@ -30,6 +30,10 @@ const final = (seq: number, content: string) =>
   apply({ type: 'chat.message', chatId: 'c1', seq, role: 'assistant', content });
 
 beforeEach(async () => {
+  // Android puts a call's audio on the speaker as soon as the call starts.
+  useVoiceStore.subscribe((st) => {
+    if (st.activeSession !== null && !st.callRouteSettled) st.setCallRouteSettled(true);
+  });
   await endDirectCall();
   spoken.length = 0;
   useVoiceStore.setState({ activeSession: null, callDirect: null, callPaused: null });

@@ -39,6 +39,7 @@
 import { callEnds } from './callEnds';
 import { rememberCallSession } from './callRecord';
 import { playCallSound, syncCallSoundLoop } from './callSounds';
+import { waitForCallRoute } from './callRoute';
 import { Audio } from 'expo-av';
 import {
   AUDIO_NOTICE_CODES,
@@ -69,6 +70,7 @@ import {
   stopVoiceAudioService,
   updateVoiceAudioService,
   onVoiceServiceAction,
+  callRouteSettled,
   type VoiceServiceAction,
   type VoiceServiceState,
 } from './voiceAudioService';
@@ -120,10 +122,15 @@ let _serviceActions: (() => void) | null = null;
 // connecting while a call is first placed, reconnecting while a dropped line
 // redials (from the bundled file, so it plays with no signal), and the agent
 // ringing while an incoming call waits. Each stops the moment its state ends.
+// Connecting also runs until Android has put the call's audio on the speaker or
+// a headset, so it is heard there rather than from the earpiece.
 useVoiceStore.subscribe((s) => {
   const placing = s.activeSession !== null && s.callError === null && s.callPaused === null;
   const reconnecting = placing && s.callReconnectingSince !== null;
-  syncCallSoundLoop('connecting', placing && !reconnecting && s.callPhase === 'connecting');
+  syncCallSoundLoop(
+    'connecting',
+    placing && !reconnecting && (s.callPhase === 'connecting' || !s.callRouteSettled),
+  );
   syncCallSoundLoop('reconnecting', reconnecting);
   // A direct call's agent at work (spec/07 § Direct calls).
   syncCallSoundLoop(
@@ -214,11 +221,29 @@ function onLineContact(heard: boolean): void {
   if (heard) void playCallSound('reconnected');
 }
 
+/** The route may have settled before the listener was attached: ask the service once. */
+async function syncRouteFromService(): Promise<void> {
+  if (await callRouteSettled()) useVoiceStore.getState().setCallRouteSettled(true);
+}
+
+/** Android never gave the call its audio route: said, and the call ended (spec/07 § Call sounds). */
+function onRouteFailed(e: Error): void {
+  if (useVoiceStore.getState().activeSession === null) return; // the call ended first
+  useUiStore.getState().pushError(errorCopy.title('callNotStarted'), { detail: e.message });
+  void endVoiceCall();
+}
+
 function onLinePhase(next: CallLinePhase, prev: CallLinePhase, reason?: string): void {
   const st = useVoiceStore.getState();
   if (next === 'live') {
     st.setCallReconnecting(false);
-    void playCallSound(prev === 'reconnecting' ? 'reconnected' : 'connected');
+    const cue = prev === 'reconnecting' ? 'reconnected' : 'connected';
+    // The cue waits for the route, so it is heard where the user is listening.
+    if (st.callRouteSettled) void playCallSound(cue);
+    else
+      waitForCallRoute()
+        .then(() => playCallSound(cue))
+        .catch(onRouteFailed);
     return;
   }
   if (next === 'reconnecting') {
@@ -394,6 +419,7 @@ async function openAttempt(
     // doing.
     _serviceActions?.();
     _serviceActions = onVoiceServiceAction(onServiceAction);
+    await syncRouteFromService();
     if (!current()) {
       // Paused while the service came up: the call goes on, and its service and
       // listener are what headphones going back in will resume it through.
@@ -814,6 +840,9 @@ function onServiceAction(action: VoiceServiceAction): void {
     case 'unhold':
       if (store.callPaused === 'held') resumeVoiceCall();
       return;
+    case 'route_settled':
+      store.setCallRouteSettled(true);
+      return;
     case 'telecom_failed':
       console.error('call registration:', 'Android would not register the call');
       return;
@@ -905,6 +934,7 @@ function startDirectVoiceCall(chatId: string): Promise<void> {
       await startVoiceAudioService(id, serviceState());
       _serviceActions?.();
       _serviceActions = onVoiceServiceAction(onServiceAction);
+      await syncRouteFromService();
     },
     hangUp: endVoiceCall,
   });

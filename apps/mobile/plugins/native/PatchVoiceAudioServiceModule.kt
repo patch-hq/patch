@@ -235,6 +235,12 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
     }
   }
 
+  /** Whether the call's audio route has reached the speaker or a headset (see `route_settled`). */
+  @ReactMethod
+  fun routeSettled(promise: Promise) {
+    promise.resolve(VoiceAudioService.routeSettled)
+  }
+
   @ReactMethod
   fun stop(promise: Promise) {
     try {

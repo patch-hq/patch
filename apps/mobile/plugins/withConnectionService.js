@@ -292,10 +292,10 @@ const DIRECT_CALL_DEPENDENCIES = [
 ].join('\n');
 
 // Each call is a Core-Telecom VoIP call (TelecomCall.kt): Android does its audio.
-// 1.0.1 is the newest release whose Kotlin metadata this project's compiler reads.
+// 1.1.0 adds the starting-endpoint API (the call never begins on the earpiece).
 const TELECOM_DEPENDENCY = [
   '    // A Patch call is a phone call to Android (spec/07 § The call is a phone call).',
-  '    implementation("androidx.core:core-telecom:1.0.1")',
+  '    implementation("androidx.core:core-telecom:1.1.0")',
 ].join('\n');
 
 const withDirectCallDependencies = (config) =>
