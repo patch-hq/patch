@@ -138,6 +138,31 @@ describe('ArtifactPane', () => {
   });
 });
 
+describe('artifact scroll position', () => {
+  it('is restored to the page after the tab is left and reopened', () => {
+    const first = render(<ArtifactPane chatId={chatId} artifactId="scroll1" url={url} />);
+    const f1 = screen.getByTestId('artifact-pane-frame') as HTMLIFrameElement;
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: f1.contentWindow as Window,
+          data: { type: 'patch:artifact-scroll', x: 0, y: 420 },
+        }),
+      );
+    });
+    first.unmount();
+    render(<ArtifactPane chatId={chatId} artifactId="scroll1" url={url} />);
+    const f2 = screen.getByTestId('artifact-pane-frame') as HTMLIFrameElement;
+    const post = vi.fn();
+    Object.defineProperty(f2, 'contentWindow', {
+      configurable: true,
+      value: { postMessage: post },
+    });
+    fireEvent.load(f2);
+    expect(post).toHaveBeenCalledWith({ type: 'patch:artifact-restore-scroll', x: 0, y: 420 }, '*');
+  });
+});
+
 describe('artifact new window', () => {
   it('the artifact tab has an Open in new window button', async () => {
     const mod = await import('../lib/newWindow.js');

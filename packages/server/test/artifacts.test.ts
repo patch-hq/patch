@@ -106,6 +106,9 @@ describe('artifacts', () => {
       // The artifact tab's back/forward buttons talk to the page through the shim.
       expect(get.body).toContain("'patch:artifact-nav'");
       expect(get.body).toContain("'patch:artifact-go'");
+      // Scroll position is reported out and restored on request.
+      expect(get.body).toContain("'patch:artifact-scroll'");
+      expect(get.body).toContain("'patch:artifact-restore-scroll'");
     } finally {
       await built.app.close();
     }
