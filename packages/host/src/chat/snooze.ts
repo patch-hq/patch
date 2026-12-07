@@ -310,13 +310,9 @@ export class ChatSnooze {
     // Optional so host tests never touch the SDK; the real host always sets it.
     const { draftGoal } = this.host.opts;
     if (!draftGoal) return;
-    // After a compaction the window can hold only the summary; with nothing at all
-    // the drafter would be asked to write a goal from an empty page.
-    if (!state.lastMessages.some((m) => m.content.trim() !== '')) {
-      throw new Error(
-        'setSnoozed: this chat has no conversation to draft a goal from, so it was not snoozed',
-      );
-    }
+    // After a compaction the window can hold only the summary. With nothing to draft from, the
+    // snooze still holds until the chat's work ends; a goal is only an extra check on that.
+    if (!state.lastMessages.some((m) => m.content.trim() !== '')) return;
     const goal = await draftGoal({
       chatId,
       transcript: renderGoalTranscript(state.lastMessages),
