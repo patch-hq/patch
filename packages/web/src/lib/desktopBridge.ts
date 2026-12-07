@@ -255,11 +255,11 @@ export interface PatchDesktopBridge {
   /** Subscribe to state pushes from main (download progress, errors). */
   onUpdaterState?(cb: (state: DesktopUpdaterState) => void): () => void;
   /**
-   * A deploy has just landed (liveUpdate.ts saw a new bundle hash): check the
-   * shell's own feed NOW rather than leaving the shell up to an hour behind the
-   * surface it is rendering. It DOWNLOADS only — the shell no longer restarts
-   * itself, it raises a banner (see UpdateBanner) and waits to be asked.
+   * Tell the shell since when this page has been behind the server's web bundle,
+   * or null when it is current. The shell folds it into its one restart state.
    */
+  pageStale?(since: string | null): void;
+  /** Shells up to 1.1.2901 only: a deploy landed, check the feed now. Superseded by `pageStale`. */
   checkForUpdateNow?(): void;
   /**
    * Quit, apply the staged update, relaunch. Reached only from a control the
@@ -315,6 +315,9 @@ export interface PatchDesktopBridge {
   openWindow?(path: string, size?: { width: number; height: number }): void;
 }
 
+/** What the update banner shows; the shell's answer to "is there something to restart for". */
+export type RestartState = 'none' | 'preparing' | 'ready' | 'installing' | 'failed';
+
 /**
  * Mirror of the shell's UpdaterState (packages/desktop/src/updater.ts) as it
  * arrives over IPC.
@@ -334,8 +337,10 @@ export interface DesktopUpdaterState {
   availableVersion: string | null;
   downloaded: boolean;
   checking: boolean;
-  /** When this shell first fell behind the feed — what the banner escalates on. */
+  /** When this shell or its page first fell behind — what the banner escalates on. */
   staleSince: string | null;
+  /** Absent from shells up to 1.1.2901. */
+  restart?: RestartState;
 }
 
 /** The shell's keep-running choices (spec/05 § Keep running). */

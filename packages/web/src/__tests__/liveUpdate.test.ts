@@ -15,13 +15,6 @@ function seedRunningBundle(hash: string): void {
   document.head.appendChild(s);
 }
 
-/** Stand in for the Electron preload surface (window.patch). */
-function seedDesktopShell(): { checkForUpdateNow: ReturnType<typeof vi.fn> } {
-  const bridge = { checkForUpdateNow: vi.fn() };
-  (window as unknown as { patch?: unknown }).patch = bridge;
-  return bridge;
-}
-
 beforeEach(() => {
   document.head.querySelectorAll('script[type="module"]').forEach((s) => s.remove());
   delete (window as unknown as { patch?: unknown }).patch;
@@ -70,20 +63,6 @@ describe('onServerVersion', () => {
     const firstSeen = useWebUpdateStore.getState().staleSince;
     onServerVersion('assets/index-CCCC.js');
     expect(useWebUpdateStore.getState().staleSince).toBe(firstSeen);
-  });
-
-  it('tells the desktop shell to CHECK — not to restart', () => {
-    seedRunningBundle('AAAA');
-    const shell = seedDesktopShell();
-    onServerVersion('assets/index-BBBB.js');
-    expect(shell.checkForUpdateNow).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not touch the shell when the bundle is unchanged', () => {
-    seedRunningBundle('AAAA');
-    const shell = seedDesktopShell();
-    onServerVersion('assets/index-AAAA.js');
-    expect(shell.checkForUpdateNow).not.toHaveBeenCalled();
   });
 });
 

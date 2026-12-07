@@ -15,6 +15,7 @@ import {
   buildVersionReport,
   compareVersions,
   computeDrift,
+  desktopBuildPending,
   parseVersion,
   readPublishedArtifact,
   readWebLayer,
@@ -210,6 +211,31 @@ describe('readPublishedArtifact', () => {
       writeFileSync(join(dir, 'b.json'), JSON.stringify({ version: '0.1.1' })); // no file
       expect(readPublishedArtifact(dir, 'b.json', (f) => f)).toBeNull();
     });
+  });
+});
+
+describe('desktopBuildPending', () => {
+  const pending = (sidecar: object | null, serverVersion: string): boolean => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-dl-'));
+    try {
+      if (sidecar) writeFileSync(join(dir, 'desktop-latest.json'), JSON.stringify(sidecar));
+      return desktopBuildPending(dir, serverVersion);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('is pending while the feed covers an older release than the server runs', () => {
+    expect(pending({ version: '1.1.2890', release: '1.1.2894' }, '1.1.2899')).toBe(true);
+  });
+
+  it('is not pending once the feed covers this release, built or carried forward', () => {
+    expect(pending({ version: '1.1.2890', release: '1.1.2899' }, '1.1.2899')).toBe(false);
+  });
+
+  it('asserts nothing when the publisher does not say which release the feed covers', () => {
+    expect(pending({ version: '1.1.2890' }, '1.1.2899')).toBe(false);
+    expect(pending(null, '1.1.2899')).toBe(false);
   });
 });
 

@@ -44,6 +44,23 @@ describe('desktop feed', () => {
     }
   }
 
+  it('says whether the Mac build for the running release is still pending', async () => {
+    const registry = Registry.load(dir);
+    const app = await build({ logger: false, registry, hostLink: new InProcessHostLink() });
+    try {
+      const status = async (): Promise<unknown> =>
+        (await app.inject({ method: 'GET', url: '/api/desktop/status' })).json();
+      expect(await status()).toEqual({ pending: false });
+      writeFileSync(
+        join(downloadsDir, 'desktop-latest.json'),
+        JSON.stringify({ version: '0.0.1', file: 'x', release: '0.0.1' }),
+      );
+      expect(await status()).toEqual({ pending: true });
+    } finally {
+      await app.close();
+    }
+  });
+
   it('answers a byte range with 206 and only those bytes', async () => {
     const res = await get({ range: 'bytes=2-5' });
     expect(res.statusCode).toBe(206);

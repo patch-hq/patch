@@ -470,24 +470,17 @@ test('a failed send keeps the typed text/decision for retry, and a successful on
   assert.match(body, /retry:\s*\{\s*chatId/);
 });
 
-test('main.ts wires electron-updater with every outcome recorded', () => {
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
+test('the updater controller wires electron-updater with every outcome recorded', () => {
+  const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
   assert.match(src, /from ['"]electron-updater['"]/);
   assert.match(src, /autoUpdater\.checkForUpdates\(\)/);
-  // `checkForUpdatesAndNotify` was fire-and-forget: no result, no error, no
-  // timestamp. The panel needs all three, so every event is now folded into the
-  // updater state (see updater.ts / updater.test.ts).
   assert.match(src, /autoUpdater\.on\(['"]update-not-available['"]/);
   assert.match(src, /autoUpdater\.on\(['"]update-available['"]/);
-  assert.match(src, /autoUpdater\.on\(['"]update-downloaded['"]/);
   assert.match(src, /autoUpdater\.on\(['"]error['"]/);
 });
 
-test('main.ts diagnoses WHY the updater is inert rather than silently returning', () => {
-  // The shipped app hit `if (!existsSync(app-update.yml)) return;` on every launch
-  // and said nothing. diagnoseUpdater turns each such condition into a reportable
-  // reason, and the state is exposed to the panel over IPC.
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
+test('the updater diagnoses WHY it is inert rather than silently returning', () => {
+  const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
   assert.match(src, /diagnoseUpdater\(/);
   assert.match(src, /ipcMain\.handle\(['"]patch:updater:get-state['"]/);
   assert.match(src, /ipcMain\.handle\(['"]patch:updater:check['"]/);
@@ -776,37 +769,30 @@ test('install-to-applications re-registers the fresh bundle with Launch Services
   assert.match(after, /mdimport/);
 });
 
-test('a deploy tells the shell to CHECK now instead of waiting for the hourly check', () => {
-  // web/lib/liveUpdate.ts sends this the moment the server reports a new bundle
-  // hash on `auth.ok` — which happens on the post-deploy WS reconnect. It makes
-  // the shell look, and nothing more: the banner then waits to be asked.
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.match(src, /ipcMain\.on\(['"]patch:updater:check-now['"]/);
-  const handler = src.slice(src.indexOf("ipcMain.on('patch:updater:check-now'"));
-  assert.match(handler.slice(0, 200), /checkForUpdates\(\)/);
-  assert.doesNotMatch(handler.slice(0, 200), /installUpdate\(\)/, 'checking must not install');
+test('a page behind the server is told to the shell, which checks and never installs', () => {
+  const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
+  const handler = src.slice(src.indexOf("ipcMain.on('patch:updater:page-stale'"));
+  assert.match(handler.slice(0, 900), /checkForUpdates\(\)/);
+  assert.doesNotMatch(
+    handler.slice(0, 900),
+    /restart\(|quitAndInstall/,
+    'checking must not install',
+  );
+  assert.match(
+    src,
+    /ipcMain\.on\(['"]patch:updater:check-now['"]/,
+    'pages up to 1.1.2901 still say this',
+  );
 });
 
-test('a downloaded update is staged, and the user decides when it lands', () => {
-  // This replaced "EVERY downloaded update installs itself". That policy was a
-  // reasonable reading of a real problem — ~20 deploys a day means ~20 prompts
-  // for an answer that is always yes — but it bought the absence of prompts by
-  // quitting the app mid-use, which no other Squirrel app does. The prompt is
-  // still gone; what takes its place is a banner that escalates with age
-  // (updater.ts § updateUrgency), plus autoInstallOnAppQuit for the user who
-  // never presses it.
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  const body = src.slice(
-    src.indexOf("autoUpdater.on('update-downloaded'"),
-    src.indexOf("autoUpdater.on('error'"),
-  );
-  assert.doesNotMatch(
-    body,
-    /^\s*(if \(updaterState\) )?installUpdate\(/m,
-    'a download must not install itself',
-  );
-  assert.match(body, /applyUpdaterEvent\(\{ type: 'downloaded'/, 'but it must be recorded');
-  assert.doesNotMatch(src, /installWhenDownloaded/, 'the old one-shot flag stays gone');
+test('a staged update is recorded from Squirrel, and the user decides when it lands', () => {
+  // electron-updater says "downloaded" ~12s before Squirrel has staged anything,
+  // so on macOS only Squirrel's own event may mark an update installable.
+  const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
+  assert.match(src, /squirrel\.on\('update-downloaded'/);
+  assert.doesNotMatch(src, /autoUpdater\.on\('update-downloaded'[^\n]*\n[^\n]*darwin/);
+  assert.match(src, /autoUpdater\.autoDownload = false/);
+  assert.doesNotMatch(src, /installWhenDownloaded/);
 });
 
 test('the restart-to-install prompt path is gone end to end', () => {
@@ -822,48 +808,29 @@ test('the restart-to-install prompt path is gone end to end', () => {
   assert.doesNotMatch(preload, /applyUpdate/);
 });
 
-test('every install path goes through quitAndInstallNow, not a bare quitAndInstall', () => {
-  // Regression: "restart to install just closes the window". quitAndInstall()
-  // closes all windows and then quits, but the main window's `close` handler
-  // preventDefault()s + hides unless app.isQuitting is set (Cmd+W hides; the
-  // tray app stays alive). Both install paths hit that guard, so the window hid
-  // and the shell kept running the OLD build. quitAndInstallNow (updater.ts)
-  // sets the flag first and force-relaunches; it is unit-tested there. This
-  // asserts nothing calls the raw updater directly and reintroduces the bug.
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.doesNotMatch(
-    src,
-    /autoUpdater\.quitAndInstall\(/,
-    'call quitAndInstallNow({ app, autoUpdater }) — a bare quitAndInstall is swallowed by the close guard',
-  );
-  assert.match(
-    src,
-    /createInstaller\(/,
-    'createInstaller wraps quitAndInstallNow and is single-flight',
-  );
-
-  // One wrapper, so a future call site can't miss the flag or the error report.
-  const helper = src.slice(src.indexOf('const installUpdate = createInstaller('));
-  assert.match(helper.slice(0, 600), /app: app as unknown as \{ isQuitting: boolean \}/);
-  assert.match(helper.slice(0, 600), /autoUpdater,/);
-  assert.match(
-    helper.slice(0, 600),
-    /type: 'error'/,
-    'a refused install must reach the version panel',
-  );
+test('the only install path sets the quit flag first and reports a refusal', () => {
+  // quitAndInstall() closes the windows and then quits, but the main window's
+  // `close` handler hides instead unless app.isQuitting is set, so the shell
+  // would carry on running the old build.
+  const main = readFileSync(join(here, 'main.ts'), 'utf8');
+  assert.doesNotMatch(main, /quitAndInstall\(/);
+  const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
+  const body = src.slice(src.indexOf('async function restart('));
+  const flag = body.indexOf('isQuitting = true');
+  const quit = body.indexOf('quitAndInstall(');
+  assert.ok(flag > 0 && flag < quit, 'the flag is set before the quit is asked for');
+  assert.match(body.slice(quit, quit + 400), /type: 'error'/, 'a refused install must be reported');
 });
 
-test('the install IPC installs what is already downloaded — no re-check, no wait for a newer build', () => {
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.match(
-    src,
-    /ipcMain\.on\('patch:updater:install', \(\) => \{\s*logUpdate\('install-requested'[^\n]*\n(\s*\/\/[^\n]*\n)*\s*installUpdate\(updaterState as UpdaterState\);/,
-  );
-  assert.doesNotMatch(src, /createLatestInstaller|installLatest/);
+test('Restart installs what is already staged — no re-check, no wait for a newer build', () => {
+  const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
+  assert.match(src, /ipcMain\.on\('patch:updater:install', \(\) => void restart\(deps\)\)/);
+  const body = src.slice(src.indexOf('async function restart('));
+  assert.doesNotMatch(body.slice(0, 900), /checkForUpdates/);
 });
 
 test('the updater log records launch, install press and banner reports', () => {
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
+  const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
   assert.match(src, /logUpdate\(\s*'launch'/);
   assert.match(src, /logUpdate\('install-requested'/);
   assert.match(src, /ipcMain\.on\('patch:updater:log-banner'/);
@@ -881,30 +848,26 @@ test('preload.ts exposes checkForUpdateNow and installUpdate to the SPA', () => 
 });
 
 test('a finished download does NOT install itself', () => {
-  // The regression that matters. Reinstating installUpdate() in the
-  // `update-downloaded` handler brings back an app that quits mid-sentence and
-  // returns ~75 seconds later at its front door. Installing is reached ONLY
-  // from the IPC the user's Restart button sends.
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  const handler = src.slice(src.indexOf("autoUpdater.on('update-downloaded'"));
-  const body = handler.slice(0, handler.indexOf('\n  });'));
+  // Reinstating an install in the staged handler brings back an app that quits
+  // mid-sentence. Installing is reached ONLY from the IPC the Restart button sends.
+  const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
+  const staged = src.slice(
+    src.indexOf('const staged = '),
+    src.indexOf("if (process.platform === 'darwin') squirrel"),
+  );
   assert.doesNotMatch(
-    body,
-    /^\s*(if \(updaterState\) )?installUpdate\(/m,
+    staged,
+    /restart\(|quitAndInstall/,
     'a download must stage the update and stop there',
   );
-  assert.match(
-    src,
-    /ipcMain\.on\('patch:updater:install', \(\) => \{\s*logUpdate\('install-requested'[^\n]*\n(\s*\/\/[^\n]*\n)*\s*installUpdate\(updaterState as UpdaterState\);/,
-    'the only install path is the one the user presses',
-  );
+  assert.equal(src.match(/quitAndInstall\(/g)?.length, 1, 'one install path');
 });
 
 test('autoInstallOnAppQuit is never disabled — the patient path must keep working', () => {
   // Ignoring the banner forever is a supported outcome precisely because the
   // update lands on the next ordinary quit. Turning this off would strand a
   // user who never presses Restart on an ever-older build.
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
+  const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
   assert.doesNotMatch(src, /autoInstallOnAppQuit\s*=\s*false/);
 });
 

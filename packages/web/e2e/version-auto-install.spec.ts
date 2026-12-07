@@ -55,6 +55,7 @@ const SHELL = {
   availableVersion: '0.1.900',
   downloaded: true,
   checking: false,
+  restart: 'ready',
   // Behind since yesterday, so the banner is at its middle ("due") level.
   staleSince: new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString(),
 };
@@ -163,7 +164,12 @@ test.describe('version panel — updates wait to be taken', () => {
   test('reports status and when it last updated, without shas, and checks on demand', async ({
     page,
   }) => {
-    await asDesktopShell(page, { ...SHELL, lastResult: 'up-to-date', downloaded: false });
+    await asDesktopShell(page, {
+      ...SHELL,
+      lastResult: 'up-to-date',
+      downloaded: false,
+      restart: 'none',
+    });
     await page.goto(SETTINGS);
 
     await expect(page.getByTestId('update-status')).toHaveText('Up to date');
@@ -185,6 +191,7 @@ test.describe('version panel — updates wait to be taken', () => {
       ...SHELL,
       lastResult: 'error',
       downloaded: false,
+      restart: 'failed',
       lastErrorKind: 'install',
       lastError: 'Could not get code signature for running application',
     });

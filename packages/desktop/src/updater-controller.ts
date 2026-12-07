@@ -1,0 +1,316 @@
+// The shell's updater, wired: electron-updater and Squirrel.Mac on one side, the
+// banner and the Settings panel on the other. updater.ts holds the state machine.
+//
+// Each version is handed to Squirrel once. A check reads the feed and stages
+// only when the feed names a version that is not already staged or staging;
+// every hand-over spawns an installer and replaces the staged bundle, so
+// repeating it while an install runs destroys the bundle being copied.
+
+import { app, autoUpdater as squirrel, BrowserWindow, ipcMain } from 'electron';
+import { autoUpdater } from 'electron-updater';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { loadFirstRun } from './first-run-api';
+import { serverOrigin } from './local-host';
+import { createFileLogger } from './stdio-guard';
+import {
+  conciseReason,
+  createCheckRunner,
+  diagnoseUpdater,
+  emptyPersisted,
+  initialUpdaterState,
+  parsePersisted,
+  persistedOf,
+  reduceUpdater,
+  savePersisted,
+  shouldPollFeed,
+  type UpdaterEvent,
+  type UpdaterState,
+} from './updater';
+import { appendUpdateLog, type UpdateLogEvent } from './updateLog';
+
+/** A tray app runs for days; re-check hourly so a deploy reaches it without anyone asking. */
+const CHECK_INTERVAL_MS = 60 * 60 * 1000;
+/** While the server says the Mac build is still coming, ask again this often. */
+const BUILD_PENDING_POLL_MS = 60_000;
+
+export interface UpdaterDeps {
+  /** The server this app is connected to, or '' while it has none. */
+  serverUrl: string;
+  /** Shows a system notification; resolves once it is on screen (or has been given up on). */
+  notify(title: string, body: string): Promise<void>;
+}
+
+/**
+ * Provenance of this shell, written into `dist/build-info.json` by
+ * scripts/write-build-info.cjs at build time (shipped via the `dist/**` glob).
+ *
+ * Absent means unknown provenance — reported as unknown to the panel, NOT treated
+ * as current. We don't throw: refusing to launch over a missing metadata file
+ * would be worse than saying "I don't know what build I am".
+ */
+interface DesktopBuildInfo {
+  version: string;
+  gitSha: string | null;
+  builtAt: string | null;
+  /** Whether the build was produced with a real signing identity. */
+  signed: boolean;
+}
+function readDesktopBuildInfo(): DesktopBuildInfo {
+  const path = join(__dirname, 'build-info.json');
+  if (!existsSync(path)) {
+    return { version: app.getVersion(), gitSha: null, builtAt: null, signed: false };
+  }
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<DesktopBuildInfo>;
+    return {
+      version: parsed.version ?? app.getVersion(),
+      gitSha: parsed.gitSha ?? null,
+      builtAt: parsed.builtAt ?? null,
+      signed: parsed.signed === true,
+    };
+  } catch {
+    return { version: app.getVersion(), gitSha: null, builtAt: null, signed: false };
+  }
+}
+
+/**
+ * Whether the running bundle is really signed, asked of macOS itself. The
+ * build-time `signed` flag in build-info.json is stamped BEFORE electron-builder
+ * signs, and shipped as false for a correctly signed app — which made the
+ * updater report 'adhoc-signed' and the web layer show a second banner. The
+ * bundle on disk is the only source that cannot disagree with reality. Off
+ * macOS (or unpackaged) there is no bundle signature, so the stamped flag stands.
+ */
+function isBundleDeveloperSigned(stamped: boolean): boolean {
+  if (process.platform !== 'darwin' || !app.isPackaged) return stamped;
+  const bundle = join(process.execPath, '..', '..', '..');
+  const probe = spawnSync('codesign', ['-dv', '--verbose=2', bundle], { encoding: 'utf8' });
+  const out = `${probe.stdout ?? ''}${probe.stderr ?? ''}`;
+  return !/Signature=adhoc/.test(out) && /Authority=/.test(out);
+}
+
+/** The feed electron-updater will poll, read from the shipped app-update.yml. */
+function readFeedUrl(updateConfigPath: string): string | null {
+  if (!existsSync(updateConfigPath)) return null;
+  try {
+    return /^\s*url:\s*(\S+)/m.exec(readFileSync(updateConfigPath, 'utf8'))?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+let state: UpdaterState | null = null;
+/** The version handed to Squirrel, staged or still staging. */
+let handedOver: string | null = null;
+/** Per window: since when its page has been behind the server. */
+const pageStaleSince = new Map<number, string>();
+let runCheck: (() => Promise<void>) | null = null;
+
+const stateFile = (): string => join(app.getPath('userData'), 'update-state.json');
+const logFile = (): string => join(app.getPath('userData'), 'update-log.jsonl');
+
+export function getUpdaterState(): UpdaterState | null {
+  return state;
+}
+
+export function logUpdate(event: UpdateLogEvent, detail: string): void {
+  try {
+    appendUpdateLog(
+      logFile(),
+      state?.currentVersion ?? app.getVersion(),
+      event,
+      detail,
+      new Date().toISOString(),
+      {
+        readFile: (p) => (existsSync(p) ? readFileSync(p, 'utf8') : null),
+        writeFile: writeFileSync,
+        rename: renameSync,
+      },
+    );
+  } catch (err) {
+    console.error('[updater] failed to write update log', err);
+  }
+}
+
+function apply(event: UpdaterEvent): void {
+  if (!state) return;
+  const before = state.restart;
+  state = reduceUpdater(state, event);
+  if (event.type === 'error') {
+    logUpdate(event.kind === 'install' ? 'install-error' : 'check', `error: ${event.message}`);
+  } else if (event.type === 'up-to-date') {
+    logUpdate('check', 'up to date');
+  } else if (event.type === 'available' || event.type === 'downloaded') {
+    logUpdate(event.type, event.version);
+  }
+  if (state.restart !== before) logUpdate('restart', `${before} -> ${state.restart}`);
+  try {
+    savePersisted(stateFile(), persistedOf(state), {
+      writeFile: writeFileSync,
+      rename: renameSync,
+    });
+  } catch (err) {
+    console.error('[updater] failed to persist state', err);
+  }
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('patch:updater-state', state);
+  }
+}
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+export function checkForUpdates(): Promise<void> {
+  return runCheck ? runCheck() : Promise.resolve();
+}
+
+/** Whether the server is still waiting on the Mac build for its release. */
+async function buildPending(origin: string): Promise<boolean> {
+  const res = await fetch(`${origin}/api/desktop/status`, { signal: AbortSignal.timeout(10_000) });
+  // Servers before 1.1.2901 have no such route and never hold a restart.
+  if (res.status === 404) return false;
+  if (!res.ok) throw new Error(`the server's desktop status answered ${res.status}`);
+  return ((await res.json()) as { pending: boolean }).pending;
+}
+
+async function restart(deps: UpdaterDeps): Promise<void> {
+  if (!state || state.installing) return;
+  logUpdate('install-requested', state.availableVersion ?? 'none staged');
+  if (!state.downloaded) {
+    apply({ type: 'error', kind: 'install', message: 'nothing is staged to install', at: now() });
+    return;
+  }
+  apply({ type: 'installing' });
+  await deps.notify('Patch is restarting', 'Patch will reopen in a few seconds.');
+  (app as unknown as { isQuitting: boolean }).isQuitting = true;
+  try {
+    autoUpdater.quitAndInstall(false, true);
+  } catch (err) {
+    (app as unknown as { isQuitting: boolean }).isQuitting = false;
+    apply({
+      type: 'error',
+      kind: 'install',
+      message: conciseReason((err as Error).message),
+      at: now(),
+    });
+  }
+}
+
+export function startUpdater(deps: UpdaterDeps): void {
+  const build = readDesktopBuildInfo();
+  const updateConfig = join(process.resourcesPath, 'app-update.yml');
+  const hasUpdateConfig = existsSync(updateConfig);
+  // The feed is wherever the server this app uses publishes it; nothing is built
+  // in (spec/05 § Desktop first run). A server only this Mac can see publishes none.
+  const remembered =
+    app.isPackaged && !process.env['PATCH_SERVER_URL']
+      ? loadFirstRun().remembered(app.getPath('userData'))
+      : null;
+  const noFeedReason =
+    remembered?.connection.mode === 'local'
+      ? 'this app runs its own server on this Mac, which publishes no desktop build — install a newer Patch app to update'
+      : null;
+  const origin = deps.serverUrl ? serverOrigin(deps.serverUrl) : null;
+  const feedUrl =
+    app.isPackaged && origin && noFeedReason === null ? `${origin}/api/desktop/` : null;
+
+  let persisted = emptyPersisted();
+  try {
+    if (existsSync(stateFile())) persisted = parsePersisted(readFileSync(stateFile(), 'utf8'));
+  } catch {
+    // Unreadable state file reads as "never checked", which is the truthful reading.
+  }
+  state = initialUpdaterState({
+    currentVersion: build.version,
+    gitSha: build.gitSha,
+    builtAt: build.builtAt,
+    feedUrl: feedUrl ?? readFeedUrl(updateConfig),
+    disabledReason: diagnoseUpdater({
+      isPackaged: app.isPackaged,
+      hasUpdateConfig,
+      version: build.version,
+      signed: isBundleDeveloperSigned(build.signed),
+      noFeedReason,
+      platform: process.platform,
+      appImage: process.env['APPIMAGE'],
+    }),
+    persisted,
+  });
+  logUpdate(
+    'launch',
+    state.availableVersion ? `behind: ${state.availableVersion} waiting` : 'current',
+  );
+
+  // The renderer reports what the banners said, since only it knows.
+  ipcMain.on('patch:updater:log-banner', (_e, payload: { shown: boolean; text: string }) => {
+    logUpdate(payload.shown ? 'prompt-shown' : 'prompt-cleared', payload.text);
+    if (payload.shown) logUpdate('banner', payload.text);
+  });
+  ipcMain.handle('patch:updater:get-state', () => state);
+  ipcMain.handle('patch:updater:check', async () => {
+    await checkForUpdates();
+    return state;
+  });
+  ipcMain.on('patch:updater:install', () => void restart(deps));
+  // A window reports whether its page is behind the server, and again when that changes.
+  ipcMain.on('patch:updater:page-stale', (e, since: string | null) => {
+    const id = e.sender.id;
+    if (since === null) pageStaleSince.delete(id);
+    else {
+      pageStaleSince.set(id, since);
+      e.sender.once('destroyed', () => pageStaleSince.delete(id));
+    }
+    const earliest = [...pageStaleSince.values()].sort()[0] ?? null;
+    apply({ type: 'page-stale', since: earliest });
+    if (earliest !== null) void checkForUpdates();
+  });
+  // Pages before 1.1.2901 say "a deploy landed" this way, with no state to carry.
+  ipcMain.on('patch:updater:check-now', () => void checkForUpdates());
+
+  runCheck = createCheckRunner({
+    start: () => apply({ type: 'check-started' }),
+    record: apply,
+    check: async () => {
+      if (!shouldPollFeed({ hasUpdateConfig, feedUrl }) || origin === null) {
+        throw new Error(state?.disabledReason ?? 'this app has no server to take updates from');
+      }
+      await autoUpdater.checkForUpdates();
+      if (state?.pageStale) {
+        apply({ type: 'build-pending', pending: await buildPending(origin), at: now() });
+      }
+    },
+    hasOutcomeSinceStart: () => state?.checking === false,
+  });
+  if (!shouldPollFeed({ hasUpdateConfig, feedUrl }) || feedUrl === null) return;
+
+  autoUpdater.logger = createFileLogger(join(app.getPath('userData'), 'updater.log'));
+  autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl, channel: 'latest' });
+  autoUpdater.autoDownload = false;
+  autoUpdater.on('update-available', (info: { version: string }) => {
+    apply({ type: 'available', version: info.version, at: now() });
+    if (handedOver === info.version) return;
+    handedOver = info.version;
+    void autoUpdater.downloadUpdate().catch(() => undefined); // reported by the 'error' event
+  });
+  autoUpdater.on('update-not-available', () => apply({ type: 'up-to-date', at: now() }));
+  // electron-updater says "downloaded" ~12s before Squirrel has staged anything.
+  // Only Squirrel's own event means quitting installs; Linux has no Squirrel.
+  const staged = (): void => {
+    if (handedOver !== null) apply({ type: 'downloaded', version: handedOver, at: now() });
+  };
+  if (process.platform === 'darwin') squirrel.on('update-downloaded', staged);
+  else autoUpdater.on('update-downloaded', staged);
+  autoUpdater.on('error', (err: Error) => {
+    handedOver = null;
+    apply({ type: 'error', kind: 'check', message: err.message, at: now() });
+  });
+
+  void checkForUpdates();
+  setInterval(() => void checkForUpdates(), CHECK_INTERVAL_MS);
+  setInterval(() => {
+    if (state?.buildPending) void checkForUpdates();
+  }, BUILD_PENDING_POLL_MS);
+}

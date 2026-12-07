@@ -33,7 +33,12 @@ import {
 } from '@patch/wire';
 import { verifySurfaceCredential, verifyDaemonKey } from '@patch/auth';
 import { GIT_SHA, SERVER_SHA, VERSION } from './version.js';
-import { buildVersionReport, readPublishedArtifact, readWebLayer } from './version-report.js';
+import {
+  buildVersionReport,
+  desktopBuildPending,
+  readPublishedArtifact,
+  readWebLayer,
+} from './version-report.js';
 import { UpdateControl } from './update-control.js';
 import { isNewer } from './self-update.js';
 import { readAvailableRelease, readMirrorState, releaseCheckProblem } from './release-mirror.js';
@@ -1587,6 +1592,13 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     }).start();
     app.addHook('onClose', async () => stopAnnouncing());
   }
+
+  // Whether the Mac app for this server's release is still being built; the
+  // desktop shell holds its Restart prompt while it is (desktopBuildPending).
+  // Unauthenticated like the feed it describes.
+  app.get('/api/desktop/status', { logLevel: 'warn' }, async () => ({
+    pending: desktopBuildPending(downloadsDir, VERSION),
+  }));
 
   // Public desktop-shell update feed (spec/11 § Version reporting). This is what
   // electron-updater's `generic` provider polls: it fetches `latest-mac.yml`

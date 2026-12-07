@@ -20,7 +20,7 @@
 
 import { notificationClickPath } from './notificationTarget';
 import { parseOpenChat, writeFrontChat } from './front-chat';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { ensureSpotlightIndexed } from './spotlight';
 import { APP_NAME } from './app-id';
 import { KeepRunning, OPENED_AT_LOGIN_ARG, setLinuxAutostart } from './keep-running';
@@ -44,34 +44,25 @@ import {
   shell,
   systemPreferences,
   webContents,
-  autoUpdater as squirrel,
 } from 'electron';
-import { autoUpdater } from 'electron-updater';
 import { isAbsolute, join } from 'node:path';
 import {
   realpathSync,
   existsSync,
   readFileSync,
   writeFileSync,
-  renameSync,
   appendFileSync,
   mkdirSync,
 } from 'node:fs';
+import { logUpdate, startUpdater } from './updater-controller';
+export { checkForUpdates, getUpdaterState } from './updater-controller';
 import {
-  diagnoseUpdater,
-  emptyPersisted,
-  createInstaller,
-  initialUpdaterState,
-  parsePersisted,
-  persistedOf,
-  createCheckRunner,
-  reduceUpdater,
-  savePersisted,
-  shouldPollFeed,
-  type UpdaterEvent,
-  type UpdaterState,
-} from './updater';
-import { appendUpdateLog, type UpdateLogEvent } from './updateLog';
+  HANDOVER_WAIT_SECONDS,
+  bundleIdOf,
+  handOverToInstaller,
+  installerRunning,
+  shipItLabel,
+} from './shipit';
 import { buildContextMenuTemplate } from './context-menu';
 import { buildAppMenuTemplate } from './app-menu';
 import { InAppBrowser } from './in-app-browser';
@@ -126,7 +117,7 @@ import { watchSpeakers } from './meeting-speakers';
 import { MeetingRecorder } from './meeting-recording';
 import { machineId } from './machine-id';
 import { quietInstanceFromEnv, standInPermissions } from './quiet-instance';
-import { createFileLogger, ignoreStreamEpipe, survivesNetworkErrors } from './stdio-guard';
+import { ignoreStreamEpipe, survivesNetworkErrors } from './stdio-guard';
 import { initUiLog, uiLog } from './ui-activity-log';
 import { attachUiActivityLog } from './ui-activity-hooks';
 import {
@@ -325,8 +316,6 @@ export interface DesktopEvent {
     | 'hotkey:voice:call'
     | 'notification:click'
     | 'incoming-call:raise'
-    | 'auto-update:available'
-    | 'auto-update:downloaded'
     | 'window:hidden'
     | 'window:load-retry'
     | 'window:blank'
@@ -1875,175 +1864,6 @@ function registerIpc(): void {
 }
 
 /**
- * Provenance of this shell, written into `dist/build-info.json` by
- * scripts/write-build-info.cjs at build time (shipped via the `dist/**` glob).
- *
- * Absent means unknown provenance — reported as unknown to the panel, NOT treated
- * as current. We don't throw: refusing to launch over a missing metadata file
- * would be worse than saying "I don't know what build I am".
- */
-interface DesktopBuildInfo {
-  version: string;
-  gitSha: string | null;
-  builtAt: string | null;
-  /** Whether the build was produced with a real signing identity. */
-  signed: boolean;
-}
-function readDesktopBuildInfo(): DesktopBuildInfo {
-  const path = join(__dirname, 'build-info.json');
-  if (!existsSync(path)) {
-    return { version: app.getVersion(), gitSha: null, builtAt: null, signed: false };
-  }
-  try {
-    const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<DesktopBuildInfo>;
-    return {
-      version: parsed.version ?? app.getVersion(),
-      gitSha: parsed.gitSha ?? null,
-      builtAt: parsed.builtAt ?? null,
-      signed: parsed.signed === true,
-    };
-  } catch {
-    return { version: app.getVersion(), gitSha: null, builtAt: null, signed: false };
-  }
-}
-
-/**
- * Whether the running bundle is really signed, asked of macOS itself. The
- * build-time `signed` flag in build-info.json is stamped BEFORE electron-builder
- * signs, and shipped as false for a correctly signed app — which made the
- * updater report 'adhoc-signed' and the web layer show a second banner. The
- * bundle on disk is the only source that cannot disagree with reality. Off
- * macOS (or unpackaged) there is no bundle signature, so the stamped flag stands.
- */
-function isBundleDeveloperSigned(stamped: boolean): boolean {
-  if (process.platform !== 'darwin' || !app.isPackaged) return stamped;
-  const bundle = join(process.execPath, '..', '..', '..');
-  const probe = spawnSync('codesign', ['-dv', '--verbose=2', bundle], { encoding: 'utf8' });
-  const out = `${probe.stdout ?? ''}${probe.stderr ?? ''}`;
-  return !/Signature=adhoc/.test(out) && /Authority=/.test(out);
-}
-
-/** The feed electron-updater will poll, read from the shipped app-update.yml. */
-function readFeedUrl(updateConfigPath: string): string | null {
-  if (!existsSync(updateConfigPath)) return null;
-  try {
-    return /^\s*url:\s*(\S+)/m.exec(readFileSync(updateConfigPath, 'utf8'))?.[1] ?? null;
-  } catch {
-    return null;
-  }
-}
-
-// Live updater state, owned by main and mirrored to the renderer panel.
-let updaterState: UpdaterState | null = null;
-const UPDATE_STATE_FILE = (): string => join(app.getPath('userData'), 'update-state.json');
-
-/** Persist the durable slice so "last checked" survives a relaunch. */
-function saveUpdaterState(): void {
-  if (!updaterState) return;
-  try {
-    savePersisted(UPDATE_STATE_FILE(), persistedOf(updaterState), {
-      writeFile: writeFileSync,
-      rename: renameSync,
-    });
-  } catch (err) {
-    // Losing the timestamp is not worth killing the app over, but it must be
-    // visible rather than silent.
-    console.error('[updater] failed to persist state', err);
-  }
-}
-
-const UPDATE_LOG_FILE = (): string => join(app.getPath('userData'), 'update-log.jsonl');
-
-/** Append to the persistent updater log (see updateLog.ts). Failure is loud, never fatal. */
-function logUpdate(event: UpdateLogEvent, detail: string): void {
-  try {
-    appendUpdateLog(
-      UPDATE_LOG_FILE(),
-      updaterState?.currentVersion ?? app.getVersion(),
-      event,
-      detail,
-      new Date().toISOString(),
-      {
-        readFile: (p) => (existsSync(p) ? readFileSync(p, 'utf8') : null),
-        writeFile: writeFileSync,
-        rename: renameSync,
-      },
-    );
-  } catch (err) {
-    console.error('[updater] failed to write update log', err);
-  }
-}
-
-/** Apply an event, persist, and push the new state to the panel. */
-function applyUpdaterEvent(event: UpdaterEvent): void {
-  if (!updaterState) return;
-  updaterState = reduceUpdater(updaterState, event);
-  switch (event.type) {
-    case 'up-to-date':
-      logUpdate('check', 'up to date');
-      break;
-    case 'available':
-      logUpdate('available', event.version);
-      break;
-    case 'downloaded':
-      logUpdate('downloaded', event.version);
-      break;
-    case 'error':
-      logUpdate(event.kind === 'install' ? 'install-error' : 'check', `error: ${event.message}`);
-      break;
-    case 'check-started':
-      break;
-  }
-  saveUpdaterState();
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send('patch:updater-state', updaterState);
-  }
-}
-
-/** The module's updater state (test/smoke introspection). */
-export function getUpdaterState(): UpdaterState | null {
-  return updaterState;
-}
-
-/**
- * Install a downloaded update now — quits and relaunches. The only install path
- * in the shell, and it is reached ONLY by the user pressing Restart on the
- * pending-update banner (web/components/DesktopUpdateBanner). Nothing in here
- * fires on a timer.
- *
- * A refusal (Squirrel won't apply an update to an adhoc signature) lands on the
- * version panel as an error rather than disappearing.
- */
-/** Squirrel.Mac's error since the last download; see `pendingError` in updater.ts. */
-let errorSinceDownload: string | null = null;
-
-const installUpdate = createInstaller({
-  app: app as unknown as { isQuitting: boolean },
-  autoUpdater,
-  pendingError: () => errorSinceDownload,
-  onError: (err) =>
-    applyUpdaterEvent({
-      type: 'error',
-      kind: 'install',
-      message: err.message,
-      at: new Date().toISOString(),
-    }),
-  forceExit: () => {
-    logUpdate('install-force-exit', 'the quit did not complete; exiting so the installer can run');
-    const launched = activeLaunch;
-    activeLaunch = null;
-    globalShortcut.unregisterAll();
-    tray?.destroy();
-    const stopped = launched
-      ? Promise.race([launched.stop(), new Promise<void>((resolve) => setTimeout(resolve, 5_000))])
-      : Promise.resolve();
-    void stopped
-      .catch((err: unknown) => console.error('[patch] stopping the server failed', err))
-      .finally(() => app.exit(0));
-  },
-});
-
-/**
  * A release can carry the Mac app forward unchanged, so the app's own version
  * may be older than the release that was downloaded. About names the server's
  * release beside the app build when they differ, so neither is hidden.
@@ -2064,67 +1884,7 @@ async function showServerVersionInAbout(origin: string): Promise<void> {
   }
 }
 
-function setupAutoUpdater(): void {
-  const build = readDesktopBuildInfo();
-  const updateConfig = join(process.resourcesPath, 'app-update.yml');
-  const hasUpdateConfig = existsSync(updateConfig);
-  // The feed is wherever the server this app uses publishes it — nothing is built
-  // in (spec/05 § Desktop first run). A server only this Mac can see publishes none.
-  const remembered =
-    app.isPackaged && !process.env['PATCH_SERVER_URL']
-      ? loadFirstRun().remembered(app.getPath('userData'))
-      : null;
-  const noFeedReason =
-    remembered?.connection.mode === 'local'
-      ? 'this app runs its own server on this Mac, which publishes no desktop build — install a newer Patch app to update'
-      : null;
-  const feedUrl =
-    app.isPackaged && SERVER_URL && noFeedReason === null
-      ? `${serverOrigin(SERVER_URL)}/api/desktop/`
-      : null;
-
-  // Establish — and REPORT — whether this build can update at all, instead of
-  // returning early and leaving the app permanently, invisibly inert.
-  const disabledReason = diagnoseUpdater({
-    isPackaged: app.isPackaged,
-    hasUpdateConfig,
-    version: build.version,
-    signed: isBundleDeveloperSigned(build.signed),
-    noFeedReason,
-    platform: process.platform,
-    appImage: process.env['APPIMAGE'],
-  });
-
-  let persisted = emptyPersisted();
-  try {
-    const file = UPDATE_STATE_FILE();
-    if (existsSync(file)) persisted = parsePersisted(readFileSync(file, 'utf8'));
-  } catch {
-    // Unreadable state file → "never checked", which is the truthful reading.
-  }
-
-  updaterState = initialUpdaterState({
-    currentVersion: build.version,
-    gitSha: build.gitSha,
-    builtAt: build.builtAt,
-    feedUrl: feedUrl ?? readFeedUrl(updateConfig),
-    disabledReason,
-    persisted,
-  });
-
-  logUpdate(
-    'launch',
-    updaterState.availableVersion ? `behind: ${updaterState.availableVersion} waiting` : 'current',
-  );
-  // The renderer reports what the banners said, since only it knows.
-  ipcMain.on('patch:updater:log-banner', (_e, payload: { shown: boolean; text: string }) => {
-    logUpdate(payload.shown ? 'prompt-shown' : 'prompt-cleared', payload.text);
-    if (payload.shown) logUpdate('banner', payload.text);
-  });
-
-  // The panel reads state and drives checks/installs regardless of whether the
-  // updater is functional — that's how the disabledReason reaches the user.
-  ipcMain.handle('patch:updater:get-state', () => updaterState);
+function registerSystemIpc(): void {
   // spec/09 § Presence heuristic — how long since ANY input on this host, in
   // any app, and whether it is locked or asleep. The server reads it to decide
   // whether the user is at the computer; a change in `away` is pushed to every
@@ -2400,119 +2160,6 @@ function setupAutoUpdater(): void {
       home: app.getPath('home'),
     }),
   );
-  ipcMain.handle('patch:updater:check', async () => {
-    await checkForUpdates();
-    return updaterState;
-  });
-  // A deploy just landed (the SPA saw a new bundle hash on `auth.ok` — see
-  // web/lib/liveUpdate.ts). Check the feed NOW rather than waiting up to an hour
-  // for the interval, so the banner appears promptly. Downloading is all that
-  // follows; installing waits for the user.
-  ipcMain.on('patch:updater:check-now', () => {
-    void checkForUpdates();
-  });
-
-  // The banner's Restart button. This is the ONLY way a running shell quits for
-  // an update; everything else waits for an ordinary quit
-  // (autoInstallOnAppQuit, left at its default true).
-  ipcMain.on('patch:updater:install', () => {
-    logUpdate('install-requested', updaterState?.availableVersion ?? 'none staged');
-    // Installs exactly what is already downloaded — no fresh check, no waiting
-    // for a newer build — so pressing it restarts now, never minutes later.
-    installUpdate(updaterState as UpdaterState);
-  });
-
-  // An unusable updater is wired for reporting but never asked to check — calling
-  // checkForUpdates without app-update.yml just ENOENT-rejects on every launch,
-  // and without a feed it would poll the build's placeholder.
-  if (!shouldPollFeed({ hasUpdateConfig, feedUrl }) || feedUrl === null) return;
-
-  autoUpdater.logger = createFileLogger(join(app.getPath('userData'), 'updater.log'));
-  autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl, channel: 'latest' });
-  autoUpdater.autoDownload = true;
-  autoUpdater.on('update-available', (info: { version: string }) => {
-    logDesktopEvent({ type: 'auto-update:available' });
-    applyUpdaterEvent({ type: 'available', version: info.version, at: new Date().toISOString() });
-  });
-  autoUpdater.on('update-not-available', () => {
-    applyUpdaterEvent({ type: 'up-to-date', at: new Date().toISOString() });
-  });
-  autoUpdater.on('update-downloaded', (info: { version: string }) => {
-    logDesktopEvent({ type: 'auto-update:downloaded' });
-    errorSinceDownload = null;
-    applyUpdaterEvent({ type: 'downloaded', version: info.version, at: new Date().toISOString() });
-    // The update is now staged on disk, and that is ALL that happens here.
-    //
-    // This used to call installUpdate() — quit the app, swap the bundle, come
-    // back ~75 seconds later, whatever you were in the middle of. No other
-    // Squirrel app does that: Chrome, VS Code, Slack and Discord all download
-    // quietly and wait to be asked. Being ambushed by your own editor vanishing
-    // is worse than running an hour-old build, and it is much worse once other
-    // people use the app.
-    //
-    // Two things take its place, neither of them an interruption:
-    //   - electron-updater's `autoInstallOnAppQuit` (default true, never
-    //     overridden here) applies it the next time the shell quits anyway;
-    //   - `staleSince` ages, and the banner escalates — see updateUrgency.
-    // The user presses Restart when it suits them, or quits one evening and
-    // gets it for free.
-  });
-  // Squirrel.Mac's own failures — not a background check that hit a network
-  // blip — are the ones that mean the downloaded update will not install.
-  // Squirrel.Mac exists only on macOS; on Linux electron-updater swaps the AppImage itself.
-  if (process.platform === 'darwin') {
-    squirrel.on('error', (err: Error) => {
-      errorSinceDownload = err.message;
-    });
-  }
-  autoUpdater.on('error', (err: Error) => {
-    // Surfaced verbatim to the panel. This is the path that used to swallow the
-    // "Could not get code signature" failure on an adhoc-signed build.
-    applyUpdaterEvent({
-      type: 'error',
-      kind: 'check',
-      message: err.message,
-      at: new Date().toISOString(),
-    });
-  });
-
-  void checkForUpdates();
-  // The shell is a tray app that stays running for days, so a launch-only check
-  // left a published update unnoticed until the next restart — which could be
-  // weeks. Re-check hourly so a deploy reaches it without the user asking.
-  setInterval(() => void checkForUpdates(), UPDATE_CHECK_INTERVAL_MS);
-}
-
-/** How often a running shell re-checks the update feed. */
-const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
-
-/**
- * Run a check, recording the outcome either way. Exported so the panel's
- * "Check now" and the boot check share one path.
- */
-let checkRunner: (() => Promise<void>) | null = null;
-
-export async function checkForUpdates(): Promise<void> {
-  if (!updaterState) return;
-  // Every check MUST record an outcome. electron-updater reports results through
-  // events, and when it is inert (no app-update.yml, updates disabled) it can
-  // resolve having emitted nothing at all — leaving `lastCheckedAt` untouched, so
-  // "Check now" would appear to do nothing and the panel would keep showing a
-  // stale previous result. Caught by the real-Electron smoke. NO FALLBACK to a
-  // cheerful "up to date": if nothing answered, say so. The runner also bounds
-  // the check in time and joins overlapping calls (see createCheckRunner).
-  let before: string | null = null;
-  checkRunner ??= createCheckRunner({
-    start: () => {
-      before = updaterState?.lastCheckedAt ?? null;
-      applyUpdaterEvent({ type: 'check-started' });
-    },
-    record: applyUpdaterEvent,
-    check: () => autoUpdater.checkForUpdates(),
-    hasOutcomeSinceStart: () => updaterState?.lastCheckedAt !== before,
-    silentReason: () => updaterState?.disabledReason ?? null,
-  });
-  await checkRunner();
 }
 
 /**
@@ -2758,6 +2405,22 @@ function webUrlForHelp(): string | undefined {
   return host === '127.0.0.1' || host === 'localhost' ? undefined : SERVER_URL;
 }
 
+/**
+ * A copy opened while Squirrel's installer is swapping the bundle must neither run
+ * nor start another update (shipit.ts): it hands over to a helper that says why.
+ */
+function yieldToInstaller(): boolean {
+  const bundle = join(process.execPath, '..', '..', '..');
+  const label = shipItLabel(bundleIdOf(bundle));
+  if (!installerRunning(label)) return false;
+  logUpdate('handover', `${label} is installing; this copy quit so the install can finish`);
+  handOverToInstaller(label, bundle, HANDOVER_WAIT_SECONDS);
+  return true;
+}
+
+/** The restart notice gets this long to appear before the quit goes ahead. */
+const RESTART_NOTICE_CAP_MS = 1_500;
+
 export function bootstrap(): void {
   // The agent's tabs keep drawing while no window shows them, so the host's
   // live view and screenshots of a hidden tab work (agent-browser.ts).
@@ -2767,6 +2430,10 @@ export function bootstrap(): void {
   // localStorage database and otherwise misleadingly renders the pairing page.
   if (!app.requestSingleInstanceLock()) {
     app.quit();
+    return;
+  }
+  if (process.platform === 'darwin' && app.isPackaged && yieldToInstaller()) {
+    app.exit(0);
     return;
   }
   app.on('second-instance', () => {
@@ -2892,7 +2559,20 @@ export function bootstrap(): void {
     startMeetingDetection();
     startServerLostWatch();
     startHostWatchdog();
-    setupAutoUpdater();
+    registerSystemIpc();
+    startUpdater({
+      serverUrl: SERVER_URL,
+      notify: async (title, body) => {
+        if (QUIET) return;
+        const notice = new Notification({ title, body });
+        const shown = new Promise<void>((resolve) => notice.once('show', () => resolve()));
+        notice.show();
+        await Promise.race([
+          shown,
+          new Promise<void>((resolve) => setTimeout(resolve, RESTART_NOTICE_CAP_MS)),
+        ]);
+      },
+    });
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) mainWindow = createMainWindow();
