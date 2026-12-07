@@ -19,7 +19,11 @@ shipit_pid() { launchctl list "$LABEL" 2>/dev/null | grep '"PID"' | tr -dc '0-9'
 
 reset() {
   pkill -f "$HERE/feed.mjs"; pkill -x PatchUT; sleep 2
-  chflags -R nouchg "$WORK/inst" 2>/dev/null; rm -rf "$WORK/ud" "$WORK/inst" "$WORK/feed"; mkdir -p "$WORK/feed" "$WORK/inst"
+  chflags -R nouchg "$WORK/inst" 2>/dev/null
+  rm -rf "$WORK/ud" "$WORK/feed" "$WORK/inst" 2>/dev/null
+  # A failed install can leave a bundle ShipIt owns that cannot be deleted; move it aside.
+  [ -e "$WORK/inst" ] && mv "$WORK/inst" "$WORK/stale.$$"
+  mkdir -p "$WORK/feed" "$WORK/inst"
   cp "$WORK"/v2/PatchUT-*-arm64-mac.zip* "$WORK/v2/latest-mac.yml" "$WORK/feed/"
   echo '{"pending":false}' > "$WORK/feed/status.json"
   cp -R "$WORK/v1/mac-arm64/PatchUT.app" "$WORK/inst/"
