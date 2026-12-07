@@ -244,6 +244,17 @@ describe('Settings — Updates — this app', () => {
     expect(Updates.reloadAsync).toHaveBeenCalled();
   });
 
+  it('shows the error when the restart fails instead of doing nothing', async () => {
+    __setUseUpdates({ isUpdatePending: true });
+    vi.mocked(Updates.reloadAsync).mockRejectedValueOnce(new Error('boom'));
+    const r = await mount();
+    await actAsync(async () => {
+      findHost(r.root, byTestId('restart-to-update')).props.onPress();
+      await flush();
+    });
+    expect(status(r)).toBe("Couldn't restart: boom");
+  });
+
   it('a check that downloads an update switches straight to the restart action', async () => {
     runUpdateCheckMock.mockResolvedValue({ status: 'downloaded' });
     const r = await mount();
