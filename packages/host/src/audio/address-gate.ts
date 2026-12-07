@@ -76,8 +76,10 @@ export class AddressGate {
   /** Feed one mic frame. Frames are processed in order, one at a time. */
   feed(pcm: Int16Array): Promise<void> {
     const copy = pcm.slice();
-    this.chain = this.chain.then(() => this.step(copy));
-    return this.chain;
+    const run = this.chain.then(() => this.step(copy));
+    // A frame that fails is that frame's failure; the frames after it still run.
+    this.chain = run.catch(() => undefined);
+    return run;
   }
 
   async close(): Promise<void> {

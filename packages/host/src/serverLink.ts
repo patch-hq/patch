@@ -364,40 +364,51 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
    * again because it had not heard the acknowledgement) is only acknowledged.
    */
   function receiveInbox(socket: WebSocket, frame: HostInboxEvent): void {
-    inboxChain = inboxChain.then(async () => {
-      if (ws !== socket) return;
-      opts.inbox.begin(frame.epoch);
-      if (frame.position > opts.inbox.through()) {
-        let inner: WireEvent;
-        try {
-          const decoded = decodeCompat(JSON.stringify(frame.event));
-          if (!decoded.ok) {
-            throw new Error(`an event type this host does not know: ${decoded.type}`);
-          }
-          inner = decoded.event;
-        } catch (err) {
-          // Not acknowledged: acknowledging a frame that was not applied would
-          // lose it for good. The server sends it again, and says so each time.
-          log.error(
-            { err, position: frame.position, type: frame.event.type },
-            'server-link: an inbox message cannot be read; not applying or acknowledging it',
-          );
-          return;
+    inboxChain = inboxChain.then(() =>
+      applyInbox(socket, frame).catch((err: unknown) => {
+        // Remembering the position failed (a full disk): not acknowledged, so the
+        // server sends it again. The chain goes on, or no later message would apply.
+        log.error(
+          { err, position: frame.position },
+          'server-link: an inbox position could not be recorded; not acknowledging it',
+        );
+      }),
+    );
+  }
+
+  async function applyInbox(socket: WebSocket, frame: HostInboxEvent): Promise<void> {
+    if (ws !== socket) return;
+    opts.inbox.begin(frame.epoch);
+    if (frame.position > opts.inbox.through()) {
+      let inner: WireEvent;
+      try {
+        const decoded = decodeCompat(JSON.stringify(frame.event));
+        if (!decoded.ok) {
+          throw new Error(`an event type this host does not know: ${decoded.type}`);
         }
-        try {
-          await opts.onFrame?.(inner, sendNow);
-        } catch (err) {
-          // The handler reports a refused message to the chat itself; what reaches
-          // here is a bug, and the message is still not to be applied again.
-          log.error(
-            { err, position: frame.position, type: inner.type },
-            'server-link: inbox handler threw',
-          );
-        }
-        opts.inbox.applied(frame.position);
+        inner = decoded.event;
+      } catch (err) {
+        // Not acknowledged: acknowledging a frame that was not applied would
+        // lose it for good. The server sends it again, and says so each time.
+        log.error(
+          { err, position: frame.position, type: frame.event.type },
+          'server-link: an inbox message cannot be read; not applying or acknowledging it',
+        );
+        return;
       }
-      rawSend({ type: 'host.inbox_ack', epoch: frame.epoch, through: opts.inbox.through() });
-    });
+      try {
+        await opts.onFrame?.(inner, sendNow);
+      } catch (err) {
+        // The handler reports a refused message to the chat itself; what reaches
+        // here is a bug, and the message is still not to be applied again.
+        log.error(
+          { err, position: frame.position, type: inner.type },
+          'server-link: inbox handler threw',
+        );
+      }
+      opts.inbox.applied(frame.position);
+    }
+    rawSend({ type: 'host.inbox_ack', epoch: frame.epoch, through: opts.inbox.through() });
   }
 
   function stopHeartbeat(): void {

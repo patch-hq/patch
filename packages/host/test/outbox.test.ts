@@ -408,6 +408,27 @@ describe('server link with an outbox and an inbox', () => {
       expect(applied.map((e) => (e as { localId: string }).localId)).toEqual(['L1', 'L2']);
     });
 
+    it('keeps applying after one position fails to be remembered', async () => {
+      link.start();
+      const s = connect();
+      s.sent.length = 0;
+      const applied0 = cursor.applied.bind(cursor);
+      let failed = false;
+      cursor.applied = (position: number) => {
+        if (!failed) {
+          failed = true;
+          throw new Error('ENOSPC: no space left on device');
+        }
+        applied0(position);
+      };
+      s.receive(inbox(0, 'L1'));
+      await tick();
+      s.receive(inbox(1, 'L2'));
+      await tick();
+      expect(applied.map((e) => (e as { localId: string }).localId)).toEqual(['L1', 'L2']);
+      expect(s.sent.at(-1)).toEqual({ type: 'host.inbox_ack', epoch: 'e1', through: 1 });
+    });
+
     it('does not acknowledge a message it cannot read', async () => {
       link.start();
       const s = connect();

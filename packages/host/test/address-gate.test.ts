@@ -44,7 +44,7 @@ function rig(opts: { text?: string | Error; msSinceSpoke?: number | undefined })
     for (let i = 0; i < 60; i++) await gate.feed(quiet()); // ~1.9 s of silence
     await gate.close();
   };
-  return { say, out, unaddressed, errors };
+  return { say, out, unaddressed, errors, deps };
 }
 
 describe('AddressGate', () => {
@@ -116,5 +116,30 @@ describe('AddressGate', () => {
     // Pre-roll (up to 400 ms = ~13 frames; only 5 existed) plus the 15 loud frames, all intact.
     expect(sent.slice(0, 20).every((n) => n === FRAME)).toBe(true);
     expect(sent.length).toBeGreaterThanOrEqual(20);
+  });
+
+  test('a frame the VAD fails on is that frame lost, not every frame after it', async () => {
+    const r = rig({ text: 'Patch, what time is it' });
+    const vad = new MockVad();
+    let failed = false;
+    const gate = new AddressGate({
+      ...r.deps,
+      vad: {
+        feed: (frame, ms) => {
+          if (!failed) {
+            failed = true;
+            return Promise.reject(new Error('vad sidecar hiccup'));
+          }
+          return vad.feed(frame, ms);
+        },
+        close: () => vad.close(),
+      },
+    });
+    await expect(gate.feed(quiet())).rejects.toThrow('vad sidecar hiccup');
+    for (let i = 0; i < 15; i++) await gate.feed(loud());
+    for (let i = 0; i < 60; i++) await gate.feed(quiet());
+    await gate.close();
+    expect(r.out[0]).toBe('start');
+    expect(r.out.at(-1)).toBe('end');
   });
 });
