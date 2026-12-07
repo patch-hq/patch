@@ -3,6 +3,7 @@ import { pino } from 'pino';
 import { createStt, type SttDeps } from '../src/speech/stt.js';
 import { sidecarSpawn } from '../src/sidecar.js';
 import { ElevenLabsScribeBackend } from '../src/audio/elevenlabs-stt.js';
+import { DeepgramTranscribeBackend } from '../src/audio/hosted-stt.js';
 import { GroqWhisperBackend, UnconfiguredWhisperBackend } from '../src/audio/whisper.js';
 import { createLifecycle } from '../src/hostLifecycle.js';
 
@@ -56,7 +57,7 @@ describe('speech to text engines', () => {
     stt.repick();
     expect(stt.current()).toBe(first);
     expect(state.speechBackend).toBe('mock');
-    for (const engine of ['groq', 'elevenlabs', 'parakeet', 'whisper'] as const) {
+    for (const engine of ['groq', 'elevenlabs', 'deepgram', 'parakeet', 'whisper'] as const) {
       expect(stt.resolve(engine)).toBe(first);
     }
     expect(stt.facts({ hostName: 'h', voiceKeys: {}, localEngines: {} } as never)).toMatchObject({
@@ -82,5 +83,14 @@ describe('speech to text engines', () => {
     expect(stt.current()).toBeInstanceOf(ElevenLabsScribeBackend);
     await lifecycle.close();
     expect(closes).toEqual(['groq', 'elevenlabs']);
+  });
+
+  it('Deepgram is a host engine for the Local agent: picked, saved and read with the account key', async () => {
+    const { deps: d, state } = deps('off', { speechToText: 'deepgram' });
+    const stt = await createStt(d);
+    stt.repick();
+    expect(stt.current()).toBeInstanceOf(DeepgramTranscribeBackend);
+    expect(state.speechBackend).toBe('deepgram');
+    expect(stt.resolve('deepgram')).toBe(stt.current());
   });
 });

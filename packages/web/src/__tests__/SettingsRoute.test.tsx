@@ -876,6 +876,7 @@ describe('Settings → Dictation and Voice', () => {
         'Whisper on host',
         'Parakeet on host',
         'ElevenLabs Scribe',
+        'Deepgram',
       ]);
       expect(screen.getByTestId('dictation-tidy-off')).toHaveAttribute('aria-pressed', 'true');
       fireEvent.click(screen.getByTestId('dictation-tidy-parakeet'));

@@ -57,6 +57,7 @@ async function failureText(res: Response): Promise<string> {
 
 export class DeepgramTranscribeBackend implements WhisperBackend {
   readonly supportsLivePartials = false;
+  readonly costModel = DEEPGRAM_MODEL;
   private readonly opts: HostedSttBase;
   constructor(opts: HostedSttBase) {
     this.opts = opts;

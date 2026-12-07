@@ -10,6 +10,7 @@ import { programDir } from '../installPaths.js';
 import type { ProviderKeyStore } from '../providerKeys.js';
 import { sidecarSpawn } from '../sidecar.js';
 import { ElevenLabsScribeBackend } from '../audio/elevenlabs-stt.js';
+import { DeepgramTranscribeBackend } from '../audio/hosted-stt.js';
 import { ParakeetWhisperBackend } from '../audio/parakeet.js';
 import {
   createWhisper,
@@ -52,6 +53,7 @@ const FOR_CHOICE: Record<SpeechToTextEngine, HostSpeechBackend> = {
   whisper: 'local',
   parakeet: 'parakeet',
   elevenlabs: 'elevenlabs',
+  deepgram: 'deepgram',
 };
 
 /** A machine with the Whisper component (weights verified, runtime built) runs `local` with it. */
@@ -76,9 +78,16 @@ const scribe = (host: SttHost): ElevenLabsScribeBackend =>
     apiKey: () => host.providerKeys.get('elevenlabs'),
   });
 
+const deepgram = (host: SttHost): DeepgramTranscribeBackend =>
+  new DeepgramTranscribeBackend({
+    logger: host.logger,
+    apiKey: () => host.providerKeys.get('deepgram'),
+  });
+
 function buildProduct(id: Exclude<HostSpeechBackend, 'mock'>, host: SttHost): WhisperBackend {
   const { audio } = host.config;
   if (id === 'elevenlabs') return scribe(host);
+  if (id === 'deepgram') return deepgram(host);
   if (id === 'local' && whisperComponentInstalled(host)) {
     host.logger.info(
       { component: 'whisper' },
@@ -112,7 +121,8 @@ function pickProduct(choice: SpeechToTextEngine, host: SttHost): HostSpeechBacke
   if (named === 'local' && whisperComponentInstalled(host)) return named;
   validateWhisperCredentials({ ...host.config.audio, whisperBackend: named });
   // A hosted engine runs on the account's key, which arrives with the snapshot.
-  const keyId = named === 'groq' || named === 'elevenlabs' ? named : undefined;
+  const keyId =
+    named === 'groq' || named === 'elevenlabs' || named === 'deepgram' ? named : undefined;
   if (keyId !== undefined && !host.providerKeys.has(keyId)) {
     throw new Error(
       `The account has no ${providerKeyInfo(keyId).label} key. Add it in Settings → Connected services.`,
@@ -141,6 +151,11 @@ function resolveProduct(
       ? current
       : own('elevenlabs', () => scribe(host));
   }
+  if (engine === 'deepgram') {
+    return current instanceof DeepgramTranscribeBackend
+      ? current
+      : own('deepgram', () => deepgram(host));
+  }
   if (engine === 'parakeet') {
     const dir = host.config.audio.parakeetModelDir;
     if (dir === undefined) throw new Error('Parakeet is not installed on this host');
@@ -165,6 +180,7 @@ const ENGINES: Record<HostSpeechBackend, SttEngine> = {
   off: productEngine('off'),
   groq: productEngine('groq'),
   elevenlabs: productEngine('elevenlabs'),
+  deepgram: productEngine('deepgram'),
   local: productEngine('local'),
   parakeet: productEngine('parakeet'),
   mock: mockSttEngine,

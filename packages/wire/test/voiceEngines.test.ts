@@ -321,6 +321,12 @@ describe('the Local voice agent setting', () => {
         ...next,
         setups: { ...next.setups, local: { ...next.setups.local, stt: { engine: 'deepgram' } } },
       }).success,
+    ).toBe(true);
+    expect(
+      VoiceAgentSetting.safeParse({
+        ...next,
+        setups: { ...next.setups, local: { ...next.setups.local, stt: { engine: 'assemblyai' } } },
+      }).success,
     ).toBe(false);
     expect(
       VoiceAgentSetting.safeParse({

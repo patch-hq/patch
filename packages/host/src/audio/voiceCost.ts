@@ -64,10 +64,20 @@ for (const m of LOCAL_MODELS) {
 
 /** Groq bills each transcription request for at least 10 s (console.groq.com/docs/speech-to-text). */
 export const GROQ_MIN_BILLED_SECONDS = 10;
-/** Speech to text, USD per second of billed audio (Groq: $0.04 and $0.111 an hour, checked 2026-11-28). */
+/**
+ * Speech to text, USD per second of billed audio. Groq: $0.04 and $0.111 an hour,
+ * checked 2026-11-28. Deepgram nova-3 pre-recorded, pay as you go, $0.0043 a
+ * minute (deepgram.com/pricing), checked 2026-12-07. OpenAI's estimated cost
+ * a minute (openai.com/api/pricing): gpt-4o-transcribe $0.006,
+ * gpt-4o-mini-transcribe $0.003, whisper-1 $0.006, checked 2026-12-07.
+ */
 const STT_USD_PER_SECOND: Record<string, number> = {
   'whisper-large-v3-turbo': 0.04 / 3600,
   'whisper-large-v3': 0.111 / 3600,
+  'nova-3': 0.0043 / 60,
+  'gpt-4o-transcribe': 0.006 / 60,
+  'gpt-4o-mini-transcribe': 0.003 / 60,
+  'whisper-1': 0.006 / 60,
 };
 
 const modelKey = (model: string): string => model.replace(/^models\//, '');
@@ -96,7 +106,7 @@ export interface SttUsage {
 
 /**
  * Dollar cost of `stt` on `model`, or `null` when the model is not in the table.
- * Only Groq's models are: ElevenLabs Scribe is billed in plan credits whose
+ * Only Groq's, Deepgram's nova-3 and OpenAI's are: ElevenLabs Scribe is billed in plan credits whose
  * dollar rate is not published per hour, and the meeting engines are not
  * priced here, so their usage is recorded and their cost is unknown, never guessed.
  */
@@ -134,7 +144,7 @@ export interface DirectCallSpeech {
   };
 }
 
-const CLOUD_ENGINES = new Set(['groq', 'elevenlabs', 'deepgram']);
+const CLOUD_ENGINES = new Set(['groq', 'elevenlabs', 'deepgram', 'openai']);
 
 /** What Groq bills for one request: at least 10 s, whatever the clip's length; every other engine bills the audio. */
 export function billedSeconds(engine: DirectSttEngine, audioSeconds: number): number {

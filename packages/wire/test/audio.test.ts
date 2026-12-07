@@ -354,10 +354,16 @@ describe('speech to text setting', () => {
       ).toThrow();
     }
   });
-  test('offers exactly the four engines and rejects any other', () => {
-    expect(SpeechToTextEngine.options).toEqual(['groq', 'whisper', 'parakeet', 'elevenlabs']);
+  test('offers exactly the five engines and rejects any other', () => {
+    expect(SpeechToTextEngine.options).toEqual([
+      'groq',
+      'whisper',
+      'parakeet',
+      'elevenlabs',
+      'deepgram',
+    ]);
     expect(() =>
-      VoiceConfigSetting.parse({ ...DEFAULT_VOICE_CONFIG, speechToText: 'deepgram' }),
+      VoiceConfigSetting.parse({ ...DEFAULT_VOICE_CONFIG, speechToText: 'assemblyai' }),
     ).toThrow();
   });
 });

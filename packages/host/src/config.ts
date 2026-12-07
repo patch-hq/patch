@@ -161,7 +161,14 @@ function strRequired(name: string, env: NodeJS.ProcessEnv): string {
 }
 
 /** The speech engine a host's own state names; absent from host.json means none is running yet. */
-export type HostSpeechBackend = 'off' | 'groq' | 'elevenlabs' | 'local' | 'parakeet' | 'mock';
+export type HostSpeechBackend =
+  | 'off'
+  | 'groq'
+  | 'elevenlabs'
+  | 'deepgram'
+  | 'local'
+  | 'parakeet'
+  | 'mock';
 
 export interface LoadConfigOptions {
   env?: NodeJS.ProcessEnv;

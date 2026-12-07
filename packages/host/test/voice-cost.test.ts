@@ -136,7 +136,10 @@ describe('costing a call', () => {
         .engineUsd;
     expect(cost('whisper-large-v3')).toBeCloseTo(0.111, 9);
     expect(cost('whisper-large-v3-turbo')).toBeCloseTo(0.04, 9);
-    expect(cost('nova-3')).toBeNull();
+    expect(cost('nova-3')).toBeCloseTo(0.258, 9);
+    expect(cost('gpt-4o-transcribe')).toBeCloseTo(0.36, 9);
+    expect(cost('gpt-4o-mini-transcribe')).toBeCloseTo(0.18, 9);
+    expect(cost('whisper-1')).toBeCloseTo(0.36, 9);
     expect(cost('scribe_v2')).toBeNull();
   });
 });

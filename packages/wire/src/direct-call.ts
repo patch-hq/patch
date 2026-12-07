@@ -29,7 +29,14 @@ import {
 } from './voiceEngines.js';
 
 /** Speech to text engines: on the device (Parakeet in the desktop app, Android's recogniser) or in the cloud. */
-export const DirectSttEngine = z.enum(['parakeet', 'android', 'groq', 'elevenlabs', 'deepgram']);
+export const DirectSttEngine = z.enum([
+  'parakeet',
+  'android',
+  'groq',
+  'elevenlabs',
+  'deepgram',
+  'openai',
+]);
 export type DirectSttEngine = z.infer<typeof DirectSttEngine>;
 
 /** Text to speech engines: on the device (Kokoro on a computer that has it, Android's voices) or in the cloud. */
@@ -59,6 +66,7 @@ export const CLOUD_STT_ENGINES = [
   'groq',
   'elevenlabs',
   'deepgram',
+  'openai',
 ] as const satisfies readonly DirectSttEngine[];
 export const CLOUD_TTS_ENGINES = [
   'elevenlabs',
@@ -82,6 +90,7 @@ export const STT_ENGINE_LABEL: Record<DirectSttEngine, string> = {
   groq: 'Groq Whisper',
   elevenlabs: 'ElevenLabs Scribe',
   deepgram: 'Deepgram',
+  openai: 'OpenAI',
 };
 export const TTS_ENGINE_LABEL: Record<DirectTtsEngine, string> = {
   kokoro: 'Kokoro',
@@ -173,6 +182,7 @@ export const DEEPGRAM_STT_MODEL = 'nova-3';
 const STT_PROVIDER: Record<Exclude<CloudSttEngine, 'deepgram'>, CatalogProvider> = {
   groq: 'groq',
   elevenlabs: 'elevenlabs',
+  openai: 'openai',
 };
 const TTS_PROVIDER: Record<'elevenlabs' | 'openai', CatalogProvider> = {
   elevenlabs: 'elevenlabs',
@@ -224,6 +234,12 @@ export function cloudSpeechEnginesFromHosts(
     }
     if (accountKeys[engine] !== true) continue;
     const r = read(STT_PROVIDER[engine]);
+    // OpenAI's transcription models arrive with the model list read by a host that
+    // knows them. A host that predates this lists none and cannot transcribe for
+    // the engine, so it is not offered until a host that can has read its list.
+    if (engine === 'openai' && r.entry !== undefined && r.entry.transcriptionModels === undefined) {
+      continue;
+    }
     stt.push({
       engine,
       where: 'cloud',

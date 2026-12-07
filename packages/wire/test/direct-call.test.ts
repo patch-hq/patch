@@ -238,6 +238,51 @@ describe('cloudSpeechEnginesFromHosts', () => {
     expect(merged.stt.map((e) => e.engine)).toEqual(['parakeet', 'elevenlabs']);
   });
 
+  it('offers OpenAI speech to text with the transcription models OpenAI lists', () => {
+    const r = cloudSpeechEnginesFromHosts(
+      [
+        {
+          hostName: 'a',
+          online: true,
+          voiceCatalog: {
+            openai: {
+              speechModels: [item('tts-1')],
+              transcriptionModels: [item('gpt-4o-transcribe'), item('whisper-1')],
+              at: 2,
+            },
+          },
+        },
+      ],
+      { openai: true },
+    );
+    expect(r.stt).toEqual([
+      { engine: 'openai', where: 'cloud', models: ['gpt-4o-transcribe', 'whisper-1'] },
+    ]);
+  });
+
+  it('does not offer OpenAI speech to text from a host that predates it (no transcription list)', () => {
+    const r = cloudSpeechEnginesFromHosts(
+      [{ hostName: 'old', online: true, voiceCatalog: { openai: catalog.openai } }],
+      { openai: true },
+    );
+    expect(r.stt).toEqual([]);
+    expect(r.tts.map((e) => e.engine)).toEqual(['openai']);
+  });
+
+  it('ElevenLabs Scribe is offered on the same key that offers ElevenLabs speech', () => {
+    const r = cloudSpeechEnginesFromHosts(
+      [{ hostName: 'a', online: true, voiceCatalog: { elevenlabs: catalog.elevenlabs } }],
+      { elevenlabs: true },
+    );
+    expect(r.stt.map((e) => e.engine)).toEqual(['elevenlabs']);
+    expect(r.tts.map((e) => e.engine)).toEqual(['elevenlabs']);
+    // Even before any host has read the lists, the engine is offered and says why it has no models.
+    const unread = cloudSpeechEnginesFromHosts([{ hostName: 'a', online: true }], {
+      elevenlabs: true,
+    });
+    expect(unread.stt.map((e) => e.engine)).toEqual(['elevenlabs']);
+  });
+
   it('a list that failed or was never read is empty and says why — never a built-in list', () => {
     const r = cloudSpeechEnginesFromHosts(
       [{ hostName: 'box', online: true, voiceCatalog: { groq: { error: 'HTTP 401', at: 1 } } }],
@@ -249,6 +294,12 @@ describe('cloudSpeechEnginesFromHosts', () => {
         where: 'cloud',
         models: [],
         listProblem: 'the model list could not be read (box: HTTP 401)',
+      },
+      {
+        engine: 'openai',
+        where: 'cloud',
+        models: [],
+        listProblem: 'the model list has not been read yet',
       },
     ]);
     expect(r.tts[0]).toMatchObject({

@@ -364,8 +364,40 @@ describe('directTranscribe with Deepgram', () => {
     ).rejects.toThrow(/no text/);
   });
 
-  it('is unpriced rather than free: its price is not in the table', async () => {
+  it('is priced at its published per-minute rate', async () => {
     const { directSttUsd } = await import('../src/audio/voiceCost.js');
-    expect(directSttUsd('deepgram', 'nova-3', 10)).toBeNull();
+    expect(directSttUsd('deepgram', 'nova-3', 60)).toBeCloseTo(0.0043, 9);
+  });
+});
+
+describe('directTranscribe with OpenAI', () => {
+  it('posts the clip to OpenAI with the chosen model and the key', async () => {
+    const f = fakeFetch(new Response(JSON.stringify({ text: ' hello ' })));
+    const text = await directTranscribe(
+      { engine: 'openai', model: 'gpt-4o-transcribe', audioBase64: 'UklGRg==' },
+      { key: keys({ openai: 'o' }), fetchImpl: f.fetch, logger },
+    );
+    expect(text).toBe('hello');
+    const [url, init] = f.calls[0]!;
+    expect(url).toBe('https://api.openai.com/v1/audio/transcriptions');
+    expect((init.headers as Record<string, string>)['authorization']).toBe('Bearer o');
+    expect((init.body as FormData).get('model')).toBe('gpt-4o-transcribe');
+  });
+
+  it('with no key, or an answer with no text, fails naming why', async () => {
+    const req = { engine: 'openai' as const, model: 'whisper-1', audioBase64: 'UklGRg==' };
+    await expect(directTranscribe(req, { key: keys({}), logger })).rejects.toThrow(/OpenAI key/);
+    const f = fakeFetch(new Response(JSON.stringify({})));
+    await expect(
+      directTranscribe(req, { key: keys({ openai: 'o' }), fetchImpl: f.fetch, logger }),
+    ).rejects.toThrow(/no text/);
+  });
+
+  it('is priced per model, and an unlisted model has no price', async () => {
+    const { directSttUsd } = await import('../src/audio/voiceCost.js');
+    expect(directSttUsd('openai', 'gpt-4o-mini-transcribe', 60)).toBeCloseTo(0.003, 9);
+    expect(directSttUsd('openai', 'gpt-4o-transcribe', 60)).toBeCloseTo(0.006, 9);
+    expect(directSttUsd('openai', 'whisper-1', 60)).toBeCloseTo(0.006, 9);
+    expect(directSttUsd('openai', 'something-new', 60)).toBeNull();
   });
 });

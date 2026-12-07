@@ -149,12 +149,18 @@ async function geminiModels(
   return { models: out.sort(byLabel), localModels: localChatModels('gemini', text) };
 }
 
-/** OpenAI's Realtime models (the voice agent) and its text to speech models (direct calls). */
+/** OpenAI's Realtime models (the voice agent), and its text to speech and transcription models (direct calls). */
 async function openaiModels(
   fetchImpl: CatalogFetch,
   key: string,
   base: string,
-): Promise<{ models: CatalogItem[]; speechModels: CatalogItem[]; localModels: CatalogItem[] }> {
+): Promise<
+  Pick<VoiceCatalogEntry, 'transcriptionModels'> & {
+    models: CatalogItem[];
+    speechModels: CatalogItem[];
+    localModels: CatalogItem[];
+  }
+> {
   const body = (await getJson(
     fetchImpl,
     `${base}/v1/models`,
@@ -171,6 +177,10 @@ async function openaiModels(
   return {
     models: items((id) => /realtime/.test(id) && isPricedCallModel(id)),
     speechModels: items((id) => /tts/.test(id) && !/realtime/.test(id)),
+    // Speech to text: the gpt-4o transcribe models and whisper-1, as OpenAI lists them.
+    transcriptionModels: items(
+      (id) => /transcribe|^whisper-/.test(id) && !/realtime|diariz/.test(id),
+    ),
     localModels: localChatModels(
       'openai',
       ids.map((id) => ({ id })),
