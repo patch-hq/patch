@@ -33,7 +33,7 @@ const CHAT_STATE = {
 describe('a host newer than the server', () => {
   it('has its chat.state taken, with the field the server does not know ignored', () => {
     const refused: string[] = [];
-    const link = newLink({ onRefused: (r) => refused.push(r.message) });
+    const link = newLink({ onRefused: (r) => void refused.push(r.message) });
     const fs = new FakeSocket();
     link.attach(fs as unknown as WebSocket, 'd1', EPOCH);
     const received: WireEvent[] = [];
@@ -51,7 +51,7 @@ describe('a host newer than the server', () => {
 
   it('skips an event type the server does not know, without a refusal', () => {
     const refused: string[] = [];
-    const link = newLink({ onRefused: (r) => refused.push(r.message) });
+    const link = newLink({ onRefused: (r) => void refused.push(r.message) });
     const fs = new FakeSocket();
     link.attach(fs as unknown as WebSocket, 'd1', EPOCH);
     const received: WireEvent[] = [];
@@ -66,7 +66,7 @@ describe('a host newer than the server', () => {
 
   it('still refuses a frame that is actually wrong, and tells the user once, not per frame', () => {
     const refused: string[] = [];
-    const link = newLink({ onRefused: (r) => refused.push(r.message) });
+    const link = newLink({ onRefused: (r) => void refused.push(r.message) });
     const fs = new FakeSocket();
     link.attach(fs as unknown as WebSocket, 'd1', EPOCH);
     const received: WireEvent[] = [];
