@@ -41,32 +41,88 @@ describe('initPush — happy path', () => {
     expect(api.pushRegister).toHaveBeenCalledTimes(1);
   });
 
-  it('the notification handler shows an alert unless it is about the chat on screen', async () => {
-    const Notifications = await import('./stubs/expo-notifications');
-    const { AppState } = await import('react-native');
-    const { useChatStore } = await import('../src/stores/chatStore');
-    const { initPush } = await import('../src/lib/push');
-    await initPush();
-    const handler = Notifications.__getNotificationHandler() as {
-      handleNotification: (n: unknown) => Promise<{ shouldShowAlert: boolean }>;
-    };
-    const about = (chatId: string) => ({ request: { content: { data: { chatId } } } });
-    AppState.currentState = 'active';
-    useChatStore.getState().setActiveChat('c1');
-    await expect(handler.handleNotification(about('c1'))).resolves.toMatchObject({
-      shouldShowAlert: false,
+  describe('foreground notification handler', () => {
+    type Shown = { shouldShowAlert: boolean; shouldPlaySound: boolean };
+    async function setup() {
+      const Notifications = await import('./stubs/expo-notifications');
+      const { AppState } = await import('react-native');
+      const { useChatStore } = await import('../src/stores/chatStore');
+      const { initPush } = await import('../src/lib/push');
+      await initPush();
+      const handler = Notifications.__getNotificationHandler() as {
+        handleNotification: (n: unknown) => Promise<Shown>;
+      };
+      const show = (data: Record<string, unknown>) =>
+        handler.handleNotification({ request: { content: { data } } });
+      return { AppState, useChatStore, show };
+    }
+
+    it.each([['silent'], ['normal'], [undefined]])(
+      'drops a %s notification about the chat on screen, in the foreground',
+      async (priority) => {
+        const { AppState, useChatStore, show } = await setup();
+        AppState.currentState = 'active';
+        useChatStore.getState().setActiveChat('c1');
+        await expect(show({ chatId: 'c1', priority })).resolves.toMatchObject({
+          shouldShowAlert: false,
+          shouldPlaySound: false,
+        });
+      },
+    );
+
+    it('shows an urgent notification about the chat on screen, with sound', async () => {
+      const { AppState, useChatStore, show } = await setup();
+      AppState.currentState = 'active';
+      useChatStore.getState().setActiveChat('c1');
+      await expect(show({ chatId: 'c1', priority: 'urgent' })).resolves.toMatchObject({
+        shouldShowAlert: true,
+        shouldPlaySound: true,
+      });
     });
-    await expect(handler.handleNotification(about('c2'))).resolves.toMatchObject({
-      shouldShowAlert: true,
+
+    it('shows a notification about another chat, or with the app in the background, with sound', async () => {
+      const { AppState, useChatStore, show } = await setup();
+      AppState.currentState = 'active';
+      useChatStore.getState().setActiveChat('c1');
+      await expect(show({ chatId: 'c2', priority: 'normal' })).resolves.toMatchObject({
+        shouldShowAlert: true,
+        shouldPlaySound: true,
+      });
+      AppState.currentState = 'background';
+      await expect(show({ chatId: 'c1', priority: 'normal' })).resolves.toMatchObject({
+        shouldShowAlert: true,
+        shouldPlaySound: true,
+      });
     });
-    useChatStore.getState().setActiveChat(null);
-    await expect(handler.handleNotification(about('c1'))).resolves.toMatchObject({
-      shouldShowAlert: true,
+
+    it('shows nothing for a handover push', async () => {
+      const { show } = await setup();
+      await expect(show({ kind: 'view_position', chatId: 'c2' })).resolves.toMatchObject({
+        shouldShowAlert: false,
+        shouldPlaySound: false,
+      });
     });
-    AppState.currentState = 'background';
-    useChatStore.getState().setActiveChat('c1');
-    await expect(handler.handleNotification(about('c1'))).resolves.toMatchObject({
-      shouldShowAlert: true,
+
+    it('sounds a timer even with the app open', async () => {
+      const { AppState, show } = await setup();
+      AppState.currentState = 'active';
+      await expect(show({ kind: 'timer' })).resolves.toMatchObject({
+        shouldShowAlert: true,
+        shouldPlaySound: true,
+      });
+    });
+
+    it('holds back a push that needs its buttons re-presented, and shows the copy', async () => {
+      const { show } = await setup();
+      const actions = JSON.stringify({ kind: 'message', quickReplies: ['Yes', 'No'] });
+      await expect(show({ chatId: 'c2', actions })).resolves.toMatchObject({
+        shouldShowAlert: false,
+        shouldPlaySound: false,
+      });
+      await expect(show({ chatId: 'c2', actions, represented: '1' })).resolves.toMatchObject({
+        shouldShowAlert: true,
+        shouldPlaySound: true,
+      });
     });
   });
 });

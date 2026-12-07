@@ -49,9 +49,7 @@ import { takeSignInConfirm } from '../lib/signInConfirm.js';
 import { deliveryTracker } from '../lib/deliveryTracker.js';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
 import { callEnds } from '../lib/callEnds.js';
-import { stripMarkdown } from '../lib/stripMarkdown.js';
-import { browserNotificationsOff } from '../lib/notificationsMaster.js';
-import { showBrowserNotification } from '../lib/browserNotifications.js';
+import { showServerNotify } from '../lib/serverNotify.js';
 import { onServerVersion, runningBundle } from '../lib/liveUpdate.js';
 import { getAutoUpdateHosts } from '../lib/autoUpdatePref.js';
 import { useWebUpdateStore } from '../stores/webUpdateStore.js';
@@ -1031,13 +1029,9 @@ export class PatchWs {
       this.startRunningResync();
       // spec/05 § Speech engines — what this device can run for a direct call.
       (this.speechEngines ??= startSpeechEngineReports((e) => this.safeSend(e))).report();
-      // Resend this surface's currently-open chat (spec/09 § Chat completion).
-      // `PresenceTracker.online()` replaces the whole record on every hello,
-      // so a reconnect (network blip, sleep/wake) silently wipes
-      // `lastFocusedChatId` — without this, the desktop doorbell's
-      // focused-surface suppression would stay broken until the user next
-      // navigated. `null` when nothing is open is itself the correct state to
-      // announce, not a no-op to skip.
+      // Resend this surface's currently-open chat: a reconnect starts the
+      // server's record afresh. `null` when nothing is open is itself the
+      // state to announce, not a no-op to skip.
       this.send({ type: 'chat.focus_change', chatId: useChatStore.getState().activeChatId });
       // The hub reads `chatId: null` as "unsubscribe from everything" and
       // clears this socket's watched chats. Resume the feed now that the focus
@@ -1310,47 +1304,8 @@ export class PatchWs {
         .applyAttachmentsChanged(event.chatId, event.attachments);
       return;
     }
-    // spec/09 § `### desktop` — a desktop-channel notify becomes a native OS
-    // toast. Only the main process can raise one, so it goes out over the
-    // preload bridge; in a plain browser there is no bridge, so the tab raises
-    // a web Notification itself.
     if (event.type === 'notify' && event.channel === 'desktop') {
-      const bridge = getDesktopBridge();
-      if (!bridge) {
-        // Master switch off on this browser: the bell has it, no toast.
-        if (browserNotificationsOff()) return;
-        try {
-          showBrowserNotification({
-            body: stripMarkdown(event.message),
-            chatId: event.chatId,
-            ...(event.hostId ? { hostId: event.hostId } : {}),
-            ...(event.kind ? { kind: event.kind } : {}),
-            ...(event.priority ? { priority: event.priority } : {}),
-          });
-        } catch (err) {
-          useUiStore.getState().pushError(errorCopy.title('pushFailed'), {
-            detail: err instanceof Error ? err.message : String(err),
-          });
-        }
-        return;
-      }
-      bridge.notify?.({
-        title: 'Patch',
-        // The OS toast renders the body verbatim, not as markdown — flatten it
-        // so `**x**` etc. don't show as literal syntax.
-        body: stripMarkdown(event.message),
-        chatId: event.chatId,
-        ...(event.hostId ? { hostId: event.hostId } : {}),
-        // spec/09 § Reaching the user — the rung decides the toast's sound.
-        ...(event.priority ? { priority: event.priority } : {}),
-        // spec/09 § Batch check-in — `kind: 'batch'` tells the shell's click
-        // handler to land on the batch view instead of `chatId` (a reserved
-        // non-chat sentinel on that one).
-        ...(event.kind ? { kind: event.kind } : {}),
-        // spec/09 § Notification actions — Reply/Approve-Deny/question
-        // options/quickReplies on the native toast.
-        ...(event.actions ? { actions: event.actions } : {}),
-      });
+      showServerNotify(event);
       return;
     }
     // A physical voice device opening/closing a session (spec/16).

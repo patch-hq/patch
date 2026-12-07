@@ -10,6 +10,7 @@ import {
   type SplitPane,
   setTabDirty,
   focusedChatId,
+  visibleChatIds,
 } from '../stores/layoutStore.js';
 
 const store = (): ReturnType<typeof useLayoutStore.getState> => useLayoutStore.getState();
@@ -488,6 +489,22 @@ describe('layoutStore — focusedChatId', () => {
     expect(focusedChatId(store().root, store().activePaneId)).toBe('a');
     store().openTab({ kind: 'page', page: 'host-files' });
     expect(focusedChatId(store().root, store().activePaneId)).toBeNull();
+  });
+});
+
+describe('layoutStore — visibleChatIds', () => {
+  it('is every chat in an active tab, in every pane of every group, and no background tab', () => {
+    store().openTab({ kind: 'chat', chatId: 'a' }, { placement: 'tab' });
+    store().openTab({ kind: 'chat', chatId: 'b' }, { placement: 'tab' });
+    store().splitActivePane(store().activePaneId, 'right');
+    store().openTab({ kind: 'chat', chatId: 'c' }, { placement: 'tab' });
+    store().showChat('d', { newGroup: true });
+    expect([...visibleChatIds(store().groups)].sort()).toEqual(['a', 'c', 'd']);
+  });
+
+  it('is empty when nothing but pages is showing', () => {
+    store().openTab({ kind: 'page', page: 'host-files' });
+    expect(visibleChatIds(store().groups).size).toBe(0);
   });
 });
 

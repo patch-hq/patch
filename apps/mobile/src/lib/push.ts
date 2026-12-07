@@ -13,6 +13,7 @@
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { AppState } from 'react-native';
+import { NotifyPriority, shouldShowNotification } from '@patch/wire';
 import { api } from '../api/rest';
 import { useChatStore } from '../stores/chatStore';
 import { ensurePermission } from './permissionGate';
@@ -20,6 +21,7 @@ import { notificationsOff, persistNotificationsOff } from './notificationsMaster
 import { showIncomingCall } from './callkeep';
 import { receiveHandoverPush } from './handover';
 import {
+  awaitsRepresentation,
   initNotificationCategories,
   presentWithDynamicCategory,
   registerNotificationResponseListener,
@@ -121,36 +123,27 @@ export async function setNotificationsOff(off: boolean): Promise<void> {
 }
 
 async function register(): Promise<void> {
-  // Foreground policy (spec/09 § `### push`): a notification shows unless it
-  // is about the chat on screen — that one the user is already reading.
+  // Foreground policy: shown at its rung (the channel supplies the sound)
+  // unless it is about the chat on screen and not urgent (spec/09).
   Notifications.setNotificationHandler({
-    handleNotification: async (
-      n,
-    ): Promise<{
-      shouldShowAlert: boolean;
-      shouldPlaySound: boolean;
-      shouldSetBadge: boolean;
-    }> => {
-      // A handover push is silent: nothing is ever shown for it (spec/05).
-      if (n.request.content.data?.['kind'] === 'view_position') {
-        return { shouldShowAlert: false, shouldPlaySound: false, shouldSetBadge: false };
-      }
-      // A timer going off: the phone's own alarm sound, even with the app open.
-      if (n.request.content.data?.['kind'] === 'timer') {
-        return {
-          shouldShowAlert: !notificationsOff(),
-          shouldPlaySound: true,
-          shouldSetBadge: false,
-        };
-      }
-      const aboutOpenChat =
-        AppState.currentState === 'active' &&
-        n.request.content.data?.['chatId'] === useChatStore.getState().activeChatId;
-      return {
-        shouldShowAlert: !aboutOpenChat && !notificationsOff(),
-        shouldPlaySound: false,
+    handleNotification: async (n) => {
+      const data = n.request.content.data ?? {};
+      const display = (show: boolean, sound = show) => ({
+        shouldShowAlert: show,
+        shouldPlaySound: sound,
         shouldSetBadge: false,
-      };
+      });
+      // Silent handover pushes show nothing (spec/05); so does a push about to
+      // be replaced by its re-presented copy, which would sound twice.
+      if (data['kind'] === 'view_position' || awaitsRepresentation(data)) return display(false);
+      if (data['kind'] === 'timer') return display(!notificationsOff(), true);
+      const chatOnScreen =
+        AppState.currentState === 'active' &&
+        data['chatId'] === useChatStore.getState().activeChatId;
+      return display(
+        !notificationsOff() &&
+          shouldShowNotification(NotifyPriority.safeParse(data['priority']).data, chatOnScreen),
+      );
     },
   });
 
