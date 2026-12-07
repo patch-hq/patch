@@ -774,7 +774,8 @@ export async function applyUpdate(opts: {
       to: version,
       startedAt: Date.now(),
       rollbackInstaller,
-      serverUrl: base,
+      // A rollback re-registers too, so it must keep the operator's serverUrl as well.
+      serverUrl: installerServerUrl(opts.patchHome, base),
     });
     (
       opts.startWatchdog ??

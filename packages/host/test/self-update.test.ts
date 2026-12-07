@@ -315,7 +315,11 @@ describe('requestUpdate: turns do not hold an install', () => {
         },
       });
       expect(order).toEqual(['start:0.2.0', 'watchdog', 'install']);
-      expect(onProbation).toMatchObject({ from: '0.1.0', to: '0.2.0' });
+      expect(onProbation).toMatchObject({
+        from: '0.1.0',
+        to: '0.2.0',
+        serverUrl: 'http://moved-server',
+      });
       // This installer did not move `current`, so the update did not take: no probation left behind.
       expect(readProbation(join(dir, 'home'))).toBeUndefined();
       // machine.json is the source of truth, not the URL this host booted with
