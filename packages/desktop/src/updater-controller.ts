@@ -38,8 +38,11 @@ const BUILD_PENDING_POLL_MS = 60_000;
 export interface UpdaterDeps {
   /** The server this app is connected to, or '' while it has none. */
   serverUrl: string;
-  /** Shows a system notification; resolves once it is on screen (or has been given up on). */
-  notify(title: string, body: string): Promise<void>;
+  /**
+   * Puts the "Patch is updating" window up for a restart into this version, before the
+   * app quits. Returns what takes it down again if the restart does not go ahead.
+   */
+  showUpdating(version: string): () => void;
 }
 
 /**
@@ -184,11 +187,13 @@ async function restart(deps: UpdaterDeps): Promise<void> {
     return;
   }
   apply({ type: 'installing' });
-  await deps.notify('Patch is restarting', 'Patch will reopen in a few seconds.');
   (app as unknown as { isQuitting: boolean }).isQuitting = true;
+  let closeWindow = (): void => undefined;
   try {
+    closeWindow = deps.showUpdating(state.availableVersion ?? '');
     autoUpdater.quitAndInstall(false, true);
   } catch (err) {
+    closeWindow();
     (app as unknown as { isQuitting: boolean }).isQuitting = false;
     apply({
       type: 'error',

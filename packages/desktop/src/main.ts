@@ -60,7 +60,8 @@ import {
   HANDOVER_WAIT_SECONDS,
   OPEN_WHILE_INSTALLING_ARG,
   bundleIdOf,
-  handOverToInstaller,
+  cancelUpdateWindow,
+  showUpdateWindow,
   installerBusy,
   shipItLabel,
 } from './shipit';
@@ -2416,12 +2417,31 @@ function yieldToInstaller(): boolean {
   const label = shipItLabel(bundleIdOf(bundle));
   if (!installerBusy(label)) return false;
   logUpdate('handover', `${label} is installing; this copy quit so the install can finish`);
-  handOverToInstaller(label, bundle, HANDOVER_WAIT_SECONDS);
+  showUpdateWindow({
+    label,
+    bundlePath: bundle,
+    waitSeconds: HANDOVER_WAIT_SECONDS,
+    appPid: 0,
+    expectedVersion: '',
+    message: 'Patch is finishing an update… it will open by itself in a moment.',
+  });
   return true;
 }
 
-/** The restart notice gets this long to appear before the quit goes ahead. */
-const RESTART_NOTICE_CAP_MS = 1_500;
+/** The window for a Restart, up before the quit so the app never just vanishes. */
+function showUpdatingWindow(version: string): () => void {
+  if (process.platform !== 'darwin' || !app.isPackaged) return () => undefined;
+  const bundle = join(process.execPath, '..', '..', '..');
+  const pid = showUpdateWindow({
+    label: shipItLabel(bundleIdOf(bundle)),
+    bundlePath: bundle,
+    waitSeconds: HANDOVER_WAIT_SECONDS,
+    appPid: process.pid,
+    expectedVersion: version,
+    message: 'Updating Patch… it will reopen in a few seconds.',
+  });
+  return () => cancelUpdateWindow(pid);
+}
 
 export function bootstrap(): void {
   // The agent's tabs keep drawing while no window shows them, so the host's
@@ -2567,19 +2587,7 @@ export function bootstrap(): void {
     startServerLostWatch();
     startHostWatchdog();
     registerSystemIpc();
-    startUpdater({
-      serverUrl: SERVER_URL,
-      notify: async (title, body) => {
-        if (QUIET) return;
-        const notice = new Notification({ title, body });
-        const shown = new Promise<void>((resolve) => notice.once('show', () => resolve()));
-        notice.show();
-        await Promise.race([
-          shown,
-          new Promise<void>((resolve) => setTimeout(resolve, RESTART_NOTICE_CAP_MS)),
-        ]);
-      },
-    });
+    startUpdater({ serverUrl: SERVER_URL, showUpdating: showUpdatingWindow });
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) mainWindow = createMainWindow();
