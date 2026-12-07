@@ -50,7 +50,7 @@ function renderAt(path: string, ui: JSX.Element = <Sidebar />): void {
 describe('Sidebar selection tracks the page you are actually on', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true, experimentalTriage: true },
     });
     window.localStorage.clear();
     useChatStore.getState()._reset();
@@ -147,6 +147,36 @@ describe('Sidebar selection tracks the page you are actually on', () => {
     fireEvent.click(screen.getByTestId('nav-files'));
     expect(screen.getByTestId('nav-files')).toHaveClass('active');
     expect(screen.getByTestId('nav-pads')).not.toHaveClass('active');
+  });
+
+  // The New chat page replaces the tab area, so the tab focused behind it
+  // (Triage here) is out of sight and must not stay lit.
+  it.each([
+    ['triage', 'nav-triage'],
+    ['jobs', 'nav-jobs'],
+    ['settings', 'nav-settings'],
+  ] as const)('lights nothing on New chat even with the %s tab focused behind it', (page, id) => {
+    useLayoutStore.getState().openTab({ kind: 'page', page });
+    renderAt('/chats/new');
+    expect(screen.getByTestId(id)).not.toHaveClass('active');
+  });
+
+  it('lights Triage while its tab is the one on screen', () => {
+    useLayoutStore.getState().openTab({ kind: 'page', page: 'triage' });
+    renderAt('/triage');
+    expect(screen.getByTestId('nav-triage')).toHaveClass('active');
+  });
+
+  it('leaves Triage out of the nav while its own switch is off', () => {
+    usePreferencesStore.setState({
+      preferences: {
+        ...DEFAULT_PREFERENCES,
+        experimentalFeatures: true,
+        experimentalTriage: false,
+      },
+    });
+    renderAt('/');
+    expect(screen.queryByTestId('nav-triage')).toBeNull();
   });
 
   describe('drawer dismissal after picking a page from the footer', () => {

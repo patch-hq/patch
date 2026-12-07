@@ -17,6 +17,22 @@ import { isSweepablePermission } from './timeline/timelineShared.js';
  * question cards, and manage queued messages. Every handler keeps its identity
  * across renders — the memoised transcript rows depend on it.
  */
+/** Interrupt the running turn so this queued message and those above it go in now. */
+export function usePromote(chatId: string, ws: PatchWs | null): (localId: string) => void {
+  const pushError = useUiStore((s) => s.pushError);
+  return useCallback(
+    (localId: string): void => {
+      if (!ws) return;
+      try {
+        ws.send({ type: 'chat.promote_request', chatId, localId });
+      } catch (err) {
+        pushError(errorCopy.failed('promote'), { detail: (err as Error).message });
+      }
+    },
+    [ws, chatId, pushError],
+  );
+}
+
 export function useChatActions(
   chatId: string,
   ws: PatchWs | null,
@@ -157,18 +173,7 @@ export function useChatActions(
   // are what Send now would send.
   const [promoteHover, setPromoteHover] = useState<string | null>(null);
 
-  // Interrupt the running turn so this message and those above it go in now.
-  const handlePromote = useCallback(
-    (localId: string): void => {
-      if (!ws) return;
-      try {
-        ws.send({ type: 'chat.promote_request', chatId, localId });
-      } catch (err) {
-        pushError(errorCopy.failed('promote'), { detail: (err as Error).message });
-      }
-    },
-    [ws, chatId, pushError],
-  );
+  const handlePromote = usePromote(chatId, ws);
 
   // Held here, not on the row: a queued row is re-keyed when it starts running,
   // which is exactly when a lost edit has to reach the composer.

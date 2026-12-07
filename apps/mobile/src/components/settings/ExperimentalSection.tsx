@@ -28,6 +28,13 @@ export function ExperimentalPage(): React.ReactElement {
               value={data.preferences.experimentalInbox}
               onChange={(next) => writePreferences({ experimentalInbox: next })}
             />
+            <ToggleRow
+              label="Show Triage"
+              subtitle="Every chat waiting on you, on one page, to reply to in turn"
+              testID="experimental-triage"
+              value={data.preferences.experimentalTriage}
+              onChange={(next) => writePreferences({ experimentalTriage: next })}
+            />
           </SettingsSection>
         )}
       </WithSettings>

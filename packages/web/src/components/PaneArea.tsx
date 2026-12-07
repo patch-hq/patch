@@ -77,7 +77,11 @@ import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
 import { ChatRoute } from '../routes/ChatRoute.js';
 import { SideThreadsPanel } from './SideThreadsPanel.js';
 import { FileEditorTab } from './FileEditorTab.js';
-import { useExperimentalFeatures, useExperimentalInbox } from '../stores/preferencesStore.js';
+import {
+  useExperimentalFeatures,
+  useExperimentalInbox,
+  useExperimentalTriage,
+} from '../stores/preferencesStore.js';
 import { FilesPage } from './FilesPage.js';
 import { HostFilesPage } from './HostFilesPage.js';
 import { JobsRoute } from '../routes/JobsRoute.js';
@@ -1097,6 +1101,7 @@ export function useNewTabItems(
   const pads = usePadsStore((s) => s.pads);
   const experimental = useExperimentalFeatures();
   const inboxOn = useExperimentalInbox();
+  const triageOn = useExperimentalTriage();
   return useMemo(() => {
     if (!open || !group) return [];
     const openTab = (d: TabDescriptor) => (): void => {
@@ -1171,16 +1176,14 @@ export function useNewTabItems(
       });
     }
     out.push(
-      ...(experimental
-        ? [tab('new-triage', 'Triage', { kind: 'page', page: 'triage' }, 'Pages')]
-        : []),
+      ...(triageOn ? [tab('new-triage', 'Triage', { kind: 'page', page: 'triage' }, 'Pages')] : []),
       ...(inboxOn ? [tab('new-inbox', 'Inbox', { kind: 'page', page: 'inbox' }, 'Pages')] : []),
       tab('new-pads', 'Pads', { kind: 'page', page: 'pads' }, 'Pages'),
       tab('new-jobs', 'Jobs', { kind: 'page', page: 'jobs' }, 'Pages'),
       tab('new-settings', 'Settings', { kind: 'page', page: 'settings' }, 'Pages'),
     );
     return out;
-  }, [open, chatId, chats, timeline, pads, group, paneId, experimental, inboxOn]);
+  }, [open, chatId, chats, timeline, pads, group, paneId, experimental, triageOn, inboxOn]);
 }
 
 /** A chat's status badge for a menu row. */

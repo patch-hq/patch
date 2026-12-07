@@ -19671,7 +19671,9 @@ a.drop-target,
   min-width: 0;
 }
 
-/* Triage (spec/14 § Triage): one waiting chat at a time. */
+/* Triage (spec/14 § Triage): every waiting chat as a card — its last agent
+   message, then the chat's own composer. The list scrolls; each card sits on
+   the same 780px reading column as a chat. */
 .triage-route {
   display: flex;
   flex-direction: column;
@@ -19682,48 +19684,96 @@ a.drop-target,
   color: var(--ink-3);
   font-size: var(--text-min);
 }
-.triage-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  max-width: 760px;
-  margin: 0 auto;
-  padding: 16px 28px calc(16px + env(safe-area-inset-bottom));
-  box-sizing: border-box;
-}
-.triage-title {
-  margin: 0;
-  font-size: 16px;
-  color: var(--ink-2);
-}
-.triage-message {
+.triage-list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-}
-.triage-reply {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 16px;
+  padding: 8px 28px calc(28px + env(safe-area-inset-bottom));
 }
-.triage-reply textarea {
+.triage-card {
   width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
   box-sizing: border-box;
-  resize: vertical;
-  padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  /* 16px stops iOS/Android zooming the page when the box takes focus. */
-  font-size: 16px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
 }
-.triage-reply .primary-btn {
-  align-self: flex-end;
+.triage-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 0 16px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.triage-chip {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--bg-soft);
+  color: var(--ink-2);
+}
+.triage-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.triage-mark-read {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-3);
+  font: inherit;
+  cursor: pointer;
+}
+.triage-mark-read:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.triage-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.triage-open:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.triage-message {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 16px 0;
+}
+/* A long message shows its first dozen lines, faded, with the chat's own
+   expand chevron under it. */
+.triage-message .content.triage-clamped {
+  max-height: calc(12 * 1.65em);
+  overflow: hidden;
+}
+.triage-message .content.triage-faded {
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 1.65em), transparent 100%);
+  mask-image: linear-gradient(to bottom, black calc(100% - 1.65em), transparent 100%);
+}
+.triage-card .composer {
+  padding: 8px 12px 12px;
 }
 .triage-empty,
 .triage-loading {
@@ -19732,11 +19782,9 @@ a.drop-target,
   padding: 48px 16px;
 }
 @media (max-width: 700px) {
-  .triage-card {
-    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
-  }
-  .triage-reply .primary-btn {
-    align-self: stretch;
+  .triage-list {
+    padding: 8px 8px calc(16px + env(safe-area-inset-bottom));
+    gap: 12px;
   }
 }
 /* Slim running-agent pill above the composer: matches the input's width and

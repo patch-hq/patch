@@ -1,7 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
-import { awaitsReply, lastAssistantMessage, triageQueue } from '../lib/triageQueue.js';
+import {
+  awaitsReply,
+  lastAssistantMessage,
+  loadHandled,
+  saveHandled,
+  triageQueue,
+  triageReason,
+} from '../lib/triageQueue.js';
 
 function row(over: Partial<ChatRow> = {}): ChatRow {
   return {
@@ -71,7 +78,7 @@ describe('triageQueue', () => {
   it('orders oldest first so a new arrival lands at the end', () => {
     const q = triageQueue(
       byId(row({ chatId: 'b', lastUpdated: 20 }), row({ chatId: 'a', lastUpdated: 10 })),
-      new Map(),
+      {},
     );
     expect(q.map((r) => r.chatId)).toEqual(['a', 'b']);
     const q2 = triageQueue(
@@ -80,15 +87,57 @@ describe('triageQueue', () => {
         row({ chatId: 'a', lastUpdated: 10 }),
         row({ chatId: 'c', lastUpdated: 30 }),
       ),
-      new Map(),
+      {},
     );
     expect(q2.map((r) => r.chatId)).toEqual(['a', 'b', 'c']);
   });
   it('drops an answered chat until newer output arrives', () => {
     const chats = byId(row({ chatId: 'a', lastSeq: 5 }));
-    expect(triageQueue(chats, new Map([['a', 5]]))).toEqual([]);
+    expect(triageQueue(chats, { a: 5 })).toEqual([]);
     const again = byId(row({ chatId: 'a', lastSeq: 9 }));
-    expect(triageQueue(again, new Map([['a', 5]])).map((r) => r.chatId)).toEqual(['a']);
+    expect(triageQueue(again, { a: 5 }).map((r) => r.chatId)).toEqual(['a']);
+  });
+});
+
+describe('triageQueue — cards already on the page', () => {
+  it('keeps a shown chat once it has been read (opened beside the list to read it)', () => {
+    const read = byId(row({ chatId: 'a', lastReadSeq: 5 }));
+    expect(triageQueue(read, {})).toEqual([]);
+    expect(triageQueue(read, {}, new Set(['a'])).map((r) => r.chatId)).toEqual(['a']);
+  });
+  it('lets a shown chat go once it is running again, handled, hidden or archived', () => {
+    const shown = new Set(['a']);
+    const running = { chatStatus: { state: 'running' as const, since: 0 }, lastReadSeq: 5 };
+    expect(triageQueue(byId(row({ chatId: 'a', ...running })), {}, shown)).toEqual([]);
+    expect(triageQueue(byId(row({ chatId: 'a' })), { a: 5 }, shown)).toEqual([]);
+    expect(triageQueue(byId(row({ chatId: 'a', hidden: true })), {}, shown)).toEqual([]);
+    expect(triageQueue(byId(row({ chatId: 'a', status: 'archived' })), {}, shown)).toEqual([]);
+  });
+});
+
+describe('triageReason', () => {
+  it('names a question, a report and a finished chat', () => {
+    expect(triageReason(row({ chatStatus: { state: 'waiting_for_user', since: 0 } }))).toBe(
+      'Question',
+    );
+    expect(triageReason(row({ statusKind: 'report' }))).toBe('Report');
+    expect(triageReason(row())).toBe('Done');
+  });
+});
+
+describe('handled list', () => {
+  it('round-trips through localStorage and forgets chats that are gone', () => {
+    localStorage.clear();
+    saveHandled({ a: 5, gone: 2 }, byId(row({ chatId: 'a' })));
+    expect(loadHandled()).toEqual({ a: 5 });
+  });
+  it('starts over, loudly, when the record is unreadable', () => {
+    localStorage.setItem('patch.triage.handled', '{not json');
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(loadHandled()).toEqual({});
+    expect(err).toHaveBeenCalled();
+    expect(localStorage.getItem('patch.triage.handled')).toBeNull();
+    err.mockRestore();
   });
 });
 

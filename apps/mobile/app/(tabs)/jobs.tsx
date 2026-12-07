@@ -54,7 +54,7 @@ import {
 import { JOBS_SEARCH_PLACEHOLDER } from '../../src/lib/labels';
 import { getSectionOpen, setSectionOpen } from '../../src/lib/sectionCollapse';
 import { usePresenceStore } from '../../src/stores/presenceStore';
-import { useExperimentalFeatures } from '../../src/stores/settingsStore';
+import { useExperimentalTriage } from '../../src/stores/settingsStore';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../src/lib/theme';
 
 /** A job as this screen needs it — tolerant of whatever shape the server (or
@@ -153,7 +153,7 @@ function normalise(raw: Array<Record<string, unknown>>): JobShape[] {
 
 export default function Jobs(): React.ReactElement {
   const router = useRouter();
-  const experimental = useExperimentalFeatures();
+  const triageOn = useExperimentalTriage();
   const colors = useTheme();
   // The status-bar strip matches this screen's white top bar (spec/15 § Safe area).
   useRaisedStatusBar();
@@ -304,7 +304,7 @@ export default function Jobs(): React.ReactElement {
         }}
       >
         <Text style={{ ...typography.title, color: colors.ink, flex: 1 }}>Jobs</Text>
-        {experimental ? (
+        {triageOn ? (
           <Pressable
             onPress={() => router.push('/triage' as Href)}
             testID="triage-open"

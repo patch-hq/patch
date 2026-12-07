@@ -1,0 +1,7 @@
+{ "screens": [
+  { "id": "index", "name": "Triage — every waiting chat", "path": "index.html" },
+  { "id": "after-send", "name": "After replying to the first", "path": "after-send.html" },
+  { "id": "phone", "name": "Phone width", "path": "phone.html" },
+  { "id": "empty", "name": "Nothing waiting", "path": "empty.html" },
+  { "id": "settings", "name": "Settings → Experimental", "path": "settings.html" }
+] }
