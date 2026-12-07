@@ -26,7 +26,11 @@ describe('pickerProviders', () => {
   });
 
   it('splits direct-call engines by where they run', () => {
-    expect(ids(pickerProviders('direct-stt', { where: 'cloud' }))).toEqual(['groq', 'elevenlabs']);
+    expect(ids(pickerProviders('direct-stt', { where: 'cloud' }))).toEqual([
+      'groq',
+      'elevenlabs',
+      'deepgram',
+    ]);
     expect(ids(pickerProviders('direct-tts', { where: 'device' }))).toEqual(['kokoro', 'android']);
   });
 });
