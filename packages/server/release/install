@@ -186,6 +186,23 @@ echo "installed release ${RELEASE} (${GIT_SHA}) → ${HOME_DIR}/current"
 
 release_lock
 
+# Pad pictures and thumbnails drive headless Chromium through playwright, whose
+# browser build is tied to the playwright version and is not part of the release.
+# Install the one this release wants (a no-op when already present) before the
+# restart, so the new server never starts without it. A failed download leaves
+# the server up but is reported loudly: only pad pictures depend on it.
+PW_CLI="${TARGET}/server/node_modules/playwright/cli.js"
+if [ -f "${PW_CLI}" ]; then
+  echo "installing playwright chromium"
+  if [ "${SYSTEM}" = 1 ]; then
+    su -s /bin/sh "${RUN_USER}" -c "'${NODE}' '${PW_CLI}' install chromium-headless-shell" \
+      || echo "WARNING: playwright chromium install failed — pad pictures and thumbnails will not work" >&2
+  else
+    "${NODE}" "${PW_CLI}" install chromium-headless-shell \
+      || echo "WARNING: playwright chromium install failed — pad pictures and thumbnails will not work" >&2
+  fi
+fi
+
 # A server that runs as someone else owns its home.
 if [ "${SYSTEM}" = 1 ]; then chown -R "${RUN_USER}" "${HOME_DIR}"; fi
 
