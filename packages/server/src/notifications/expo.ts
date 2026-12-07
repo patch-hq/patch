@@ -4,7 +4,8 @@
 // holds it, not this server), so a self-hosted server needs nothing in its
 // own env to wake the phone.
 
-import type { PushBackend, PushPayload } from './router.js';
+import type { PushPayload } from './policy.js';
+import type { PushBackend } from './router.js';
 
 /**
  * The Android channel and bundled sound an urgent push plays (spec/09 §

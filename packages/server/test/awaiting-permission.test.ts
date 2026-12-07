@@ -77,22 +77,20 @@ interface Routed {
 describe('AwaitingPermissionNotifier', () => {
   let chats: ChatRegistry;
   let routed: Routed[];
-  let now: number;
   let notifier: AwaitingPermissionNotifier;
-  let failChannels: Set<string>;
+  let failRouter: boolean;
 
   beforeEach(() => {
     chats = new ChatRegistry({ logger });
     routed = [];
-    failChannels = new Set();
-    now = 1_000_000;
+    failRouter = false;
     const router = {
       route: async (event: NotifyEvent, opts: RouteOptions = {}) => {
         routed.push({ event, opts });
-        if (failChannels.has(event.channel)) throw new Error(`${event.channel} is down`);
+        if (failRouter) throw new Error('router is down');
       },
     } as unknown as NotificationRouter;
-    notifier = new AwaitingPermissionNotifier({ chats, router, logger, now: () => now });
+    notifier = new AwaitingPermissionNotifier({ chats, router, logger });
   });
 
   function feed(event: WireEvent): void {
@@ -118,25 +116,18 @@ describe('AwaitingPermissionNotifier', () => {
     feed(state(chatId, { activity: 'awaiting-permission', ...over }));
   }
 
-  function channels(): string[] {
-    return routed.map((r) => r.event.channel);
-  }
-
   test('a chat blocking on a permission decision notifies desktop and push', () => {
     seedRunning('c1');
     blockOn('c1', { tool: 'Bash', description: 'Run: rm -rf build' });
-    expect(channels()).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
     expect(routed.every((r) => r.event.chatId === 'c1')).toBe(true);
   });
 
-  test('the push carries the narrowed suppression rule, the desktop toast the focused-surface one', () => {
+  test('the notification names no channel and no routing options', () => {
     seedRunning('c1');
     blockOn('c1', { tool: 'Bash', description: 'Run: rm -rf build' });
-    expect(routed.find((r) => r.event.channel === 'push')?.opts.suppressOn).toBe('computer');
-    expect(routed.find((r) => r.event.channel === 'desktop')?.opts.suppressOn).toBeUndefined();
-    // spec/09 § Waiting on you — delivery mirrors chat-completion exactly,
-    // including a surface that already has this chat open getting no toast.
-    expect(routed.find((r) => r.event.channel === 'desktop')?.opts.skipDesktopIfFocused).toBe(true);
+    expect(routed[0]?.event.channel).toBeUndefined();
+    expect(routed[0]?.opts).toEqual({});
   });
 
   // --- What it says -------------------------------------------------------
@@ -211,7 +202,7 @@ describe('AwaitingPermissionNotifier', () => {
     // The user writes again; the open question holds the new turn.
     feed(state('c1', { activity: 'running' }));
     feed(state('c1', { activity: 'awaiting-permission' }));
-    expect(channels()).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
     expect(routed[0]?.event.message).toBe('bed planner asks: OAuth or API key?');
   });
 
@@ -220,11 +211,11 @@ describe('AwaitingPermissionNotifier', () => {
   test('a repeated awaiting-permission state does not notify again', () => {
     seedRunning('c1');
     blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' });
-    expect(channels()).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
     // The run loop re-asserts the state when the turn's iterator returns with
     // the request still outstanding.
     feed(state('c1', { activity: 'awaiting-permission' }));
-    expect(channels()).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
   });
 
   test('resolving the permission and running on again does not notify', () => {
@@ -241,8 +232,8 @@ describe('AwaitingPermissionNotifier', () => {
     blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' });
     feed(state('c1', { activity: 'running' }));
     blockOn('c1', { tool: 'Bash', description: 'Run: echo bye' });
-    expect(channels()).toEqual(['desktop', 'push', 'desktop', 'push']);
-    expect(routed[3]?.event.message).toBe('unnamed chat needs permission: Run: echo bye');
+    expect(routed).toHaveLength(2);
+    expect(routed[1]?.event.message).toBe('unnamed chat needs permission: Run: echo bye');
   });
 
   test('a chat already parked when the server starts does not re-ring', () => {
@@ -270,13 +261,13 @@ describe('AwaitingPermissionNotifier', () => {
   test('a host-started turn blocking on the user DOES notify', () => {
     seedRunning('c1', { turnOrigin: 'machine' });
     blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' }, { turnOrigin: 'machine' });
-    expect(channels()).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
   });
 
   test('a user-started turn blocking on the user notifies too', () => {
     seedRunning('c1', { turnOrigin: 'user' });
     blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' }, { turnOrigin: 'user' });
-    expect(channels()).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
   });
 
   // --- Who is skipped -----------------------------------------------------
@@ -289,18 +280,10 @@ describe('AwaitingPermissionNotifier', () => {
     expect(routed).toEqual([]);
   });
 
-  test('deleted and snoozed chats are skipped', () => {
+  test('deleted chats are skipped', () => {
     seedRunning('c1');
     blockOn('c1', { tool: 'Bash' }, { status: 'deleted' });
-    seedRunning('c2');
-    blockOn('c2', { tool: 'Bash' }, { snoozedUntil: now + 60_000 });
     expect(routed).toEqual([]);
-  });
-
-  test('a lapsed snooze does not skip the chat', () => {
-    seedRunning('c1');
-    blockOn('c1', { tool: 'Bash' }, { snoozedUntil: now - 1 });
-    expect(channels()).toEqual(['desktop', 'push']);
   });
 
   // A chat the mirror has never heard of is treated as an ordinary active chat
@@ -310,7 +293,7 @@ describe('AwaitingPermissionNotifier', () => {
     notifier.observe(state('ghost', { activity: 'running' }));
     notifier.observe(permissionRequest('ghost', { tool: 'Bash' }));
     notifier.observe(state('ghost', { activity: 'awaiting-permission' }));
-    expect(channels()).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
     expect(routed[0]?.event.message).toBe('unnamed chat needs permission: Bash');
   });
 
@@ -327,17 +310,17 @@ describe('AwaitingPermissionNotifier', () => {
       { tool: 'AskUserQuestion', args: questionArgs('Ship it?') },
       { status: 'active' },
     );
-    expect(channels()).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
     expect(routed[0]?.event.message).toBe('unnamed chat asks: Ship it?');
   });
 
   // --- Robustness ---------------------------------------------------------
 
-  test('a channel that throws does not take the other down or reject', () => {
-    failChannels.add('desktop');
+  test('a router that rejects does not make the notifier throw', () => {
+    failRouter = true;
     seedRunning('c1');
     expect(() => blockOn('c1', { tool: 'Bash' })).not.toThrow();
-    expect(channels()).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
   });
 
   test('an answered request is not reused to describe a later block', () => {
@@ -360,7 +343,6 @@ describe('AwaitingPermissionNotifier', () => {
     seedRunning('c1');
     blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' });
     expect(routed[0]?.event.actions).toEqual({ kind: 'permission', requestId: 'req-c1' });
-    expect(routed[1]?.event.actions).toEqual({ kind: 'permission', requestId: 'req-c1' });
   });
 
   test('an AskUserQuestion with <=3 single-select options carries them as actions', () => {
@@ -479,7 +461,7 @@ describe('AwaitingPermissionNotifier', () => {
       startedAt: 0,
     } as WireEvent);
     feed(state('c1', { activity: 'awaiting-permission' }));
-    expect(routed.map((r) => r.event.channel)).toEqual(['desktop', 'push']);
+    expect(routed).toHaveLength(1);
     expect(routed[0]?.event.message).toBe(
       'bed planner needs you in the browser: Sign in to Google',
     );
@@ -506,11 +488,6 @@ describe('AwaitingPermissionNotifier', () => {
     seedRunning('c2');
     blockOn('c1', { tool: 'Bash' });
     blockOn('c2', { tool: 'Bash' });
-    expect(routed.map((r) => `${r.event.chatId}:${r.event.channel}`)).toEqual([
-      'c1:desktop',
-      'c1:push',
-      'c2:desktop',
-      'c2:push',
-    ]);
+    expect(routed.map((r) => r.event.chatId)).toEqual(['c1', 'c2']);
   });
 });
