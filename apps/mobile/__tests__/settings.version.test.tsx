@@ -255,6 +255,22 @@ describe('Settings — Updates — this app', () => {
     expect(status(r)).toBe("Couldn't restart: boom");
   });
 
+  it('says so when the reload returns but the app never restarts', async () => {
+    __setUseUpdates({ isUpdatePending: true });
+    vi.mocked(Updates.reloadAsync).mockResolvedValueOnce(undefined as never);
+    const r = await mount();
+    vi.useFakeTimers();
+    try {
+      await actAsync(async () => {
+        findHost(r.root, byTestId('restart-to-update')).props.onPress();
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(status(r)).toBe("Restart didn't apply the update. Close and reopen the app.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a check that downloads an update switches straight to the restart action', async () => {
     runUpdateCheckMock.mockResolvedValue({ status: 'downloaded' });
     const r = await mount();
