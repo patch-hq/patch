@@ -19,9 +19,8 @@
 // away (there is nothing to type while talking) and a listening strip above
 // the input names the state and counts the time. The mic lives inside the text
 // field's bottom-right corner and pulses red while it is listening; a Cancel
-// (✕) sits beside the + while a
-// dictation is in flight, to discard it without transcribing — well away from
-// the mic, so stopping and cancelling are never one slip apart
+// (✕) sits at the right end of the listening strip while a dictation is in
+// flight, to discard it without transcribing
 // (`lib/dictation.ts` `finish(false)`) — read that file's header before touching this: the whole
 // point of its design is that a fast tap/hold-release NEVER silently drops the
 // note, unlike the reverted streaming attempt it replaces.
@@ -1400,10 +1399,7 @@ export function Composer({
   // said is sent as its own message and it keeps listening. Tapping the mic or the
   // clear control ends it. Not a call: nothing speaks back.
   const [dictModeOn, setDictModeOn] = React.useState(false);
-  // While a dictation runs, Cancel sits beside the + — the text starts after both.
-  const fieldPadLeft = edit
-    ? space.md
-    : FIELD_PAD_LEFT + (micState !== 'idle' || dictModeOn ? FIELD_MIC_SIZE + 4 : 0);
+  const fieldPadLeft = edit ? space.md : FIELD_PAD_LEFT;
   const [dictPending, setDictPending] = React.useState(0);
   const dictModeRef = React.useRef<DictationModeHandle | null>(null);
   const dictatedSendRef = React.useRef(false);
@@ -2276,7 +2272,7 @@ export function Composer({
       {/* Listening strip (spec/15 § Composer): with the keyboard away, this is
           what says the mic is live — a pulsing dot, the state named, and how
           long it has been listening. */}
-      {dictModeOn ? (
+      {dictModeOn || (micState !== 'idle' && !edit) ? (
         <View
           testID="dictation-mode-status"
           style={{
@@ -2293,6 +2289,23 @@ export function Composer({
           <Text style={{ ...typography.label, flex: 1, color: colors.ink }}>
             {dictPending > 0 ? 'Sending…' : 'Dictating'}
           </Text>
+          <Pressable
+            testID="dictation-cancel"
+            onPress={dictModeOn ? stopDictationMode : cancelDictation}
+            hitSlop={MIC_HIT_SLOP}
+            style={({ pressed }) => ({
+              width: FIELD_MIC_SIZE,
+              height: FIELD_MIC_SIZE,
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: FIELD_MIC_SIZE / 2,
+              backgroundColor: pressed ? colors.divider : 'transparent',
+            })}
+            accessibilityRole="button"
+            accessibilityLabel={dictModeOn ? 'Stop dictation mode' : 'Clear dictation'}
+          >
+            <X size={FIELD_MIC_ICON_SIZE} strokeWidth={ICON_STROKE} color={colors.ink2} />
+          </Pressable>
         </View>
       ) : null}
 
@@ -2583,8 +2596,8 @@ export function Composer({
         ) : null}
         {/* + (spec/15 § Composer): what goes INTO the message — camera, photo,
             any file, sketch — at the field's bottom-left, the mirror of the
-            mic. Stays usable mid-dictation; Cancel sits beside it while one
-            runs. */}
+            mic. Stays usable mid-dictation; the cancel ✕ lives at the right of
+            the listening strip above. */}
         {edit ? null : (
           <>
             <Pressable
@@ -2616,28 +2629,6 @@ export function Composer({
                 color={disabled ? colors.inkFaint : colors.ink3}
               />
             </Pressable>
-            {micState !== 'idle' || dictModeOn ? (
-              <Pressable
-                testID="dictation-cancel"
-                onPress={dictModeOn ? stopDictationMode : cancelDictation}
-                hitSlop={MIC_HIT_SLOP}
-                style={({ pressed }) => ({
-                  position: 'absolute',
-                  left: FIELD_MIC_INSET + FIELD_MIC_SIZE + 4,
-                  bottom: FIELD_MIC_INSET,
-                  width: FIELD_MIC_SIZE,
-                  height: FIELD_MIC_SIZE,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  borderRadius: FIELD_MIC_SIZE / 2,
-                  backgroundColor: pressed ? colors.divider : 'transparent',
-                })}
-                accessibilityRole="button"
-                accessibilityLabel={dictModeOn ? 'Stop dictation mode' : 'Clear dictation'}
-              >
-                <X size={FIELD_MIC_ICON_SIZE} strokeWidth={ICON_STROKE} color={colors.ink2} />
-              </Pressable>
-            ) : null}
           </>
         )}
       </View>

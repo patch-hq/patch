@@ -156,7 +156,7 @@ function dictationFactory(): typeof dictationModule.startDictation {
 }
 
 describe('Composer action row — order', () => {
-  it('a dictation in flight keeps the + and adds Clear beside it', async () => {
+  it('a dictation in flight keeps the + and puts Clear at the right end of the listening strip', async () => {
     seed();
     const factory = dictationFactory();
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" dictationFactory={factory} />);
@@ -167,7 +167,13 @@ describe('Composer action row — order', () => {
     const inRow = (label: string): number =>
       inputRow.findAll((i) => typeof i.type === 'string' && i.props['accessibilityLabel'] === label)
         .length;
-    expect(inRow('Clear dictation')).toBe(1);
+    const strip = findHost(r.root, byTestId('dictation-mode-status'));
+    expect(
+      strip.findAll(
+        (i) => typeof i.type === 'string' && i.props['accessibilityLabel'] === 'Clear dictation',
+      ).length,
+    ).toBe(1);
+    expect(inRow('Clear dictation')).toBe(0);
     expect(inRow('Add to message')).toBe(1);
     expect(inRow('Dictate into message')).toBe(1);
   });
