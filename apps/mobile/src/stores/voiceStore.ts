@@ -35,6 +35,9 @@ export interface IncomingCall {
 }
 
 /** Why a call paused: the button, the headphones coming out, or the silence timeout. */
+/** Where the call's audio is, as Android reports it. A headset is a wired or Bluetooth one. */
+export type CallRoute = 'earpiece' | 'speaker' | 'headset';
+
 export type PauseReason = 'button' | 'headphones' | 'quiet' | 'held';
 
 /** A call live on ANOTHER surface (`voice.call` wire event), keyed by session id. */
@@ -85,8 +88,12 @@ interface VoiceState {
   callError: string | null;
   /** Live call phase driven by the host `audio.state` frames (+ tts_end → listening). */
   callPhase: CallPhase;
-  /** Android has put the call's audio on the speaker or a headset (spec/07 § Call sounds); until then it is still ringing. */
-  callRouteSettled: boolean;
+  /**
+   * Where Android has the call's audio (spec/07 § The call is a phone call):
+   * earpiece, speaker or a headset; null until Android has said, and the call
+   * is still ringing until then.
+   */
+  callRoute: CallRoute | null;
   /** Live (interim) STT transcript for the in-flight call utterance. */
   /**
    * Mode of the open session (spec/07 § Session modes). `hands-free` is the
@@ -165,7 +172,7 @@ interface VoiceState {
   setMuted(m: boolean): void;
   setError(msg: string | null): void;
   setCallPhase(p: CallPhase): void;
-  setCallRouteSettled(settled: boolean): void;
+  setCallRoute(route: CallRoute | null): void;
   setCallMode(t: AudioSessionMode): void;
   setCallUnaddressed(t: string | null): void;
   setCallAddressWord(w: string | null): void;
@@ -188,7 +195,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   callMuted: false,
   callError: null,
   callPhase: 'connecting',
-  callRouteSettled: false,
+  callRoute: null,
   callMode: 'call',
   callUnaddressed: null,
   callConnectedAt: null,
@@ -222,7 +229,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
       callMuted: false,
       callError: null,
       callPhase: 'connecting',
-      callRouteSettled: false,
+      callRoute: null,
       callUnaddressed: null,
       callConnectedAt: null,
       callReconnectingSince: null,
@@ -267,8 +274,8 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   setError(msg) {
     set({ callError: msg });
   },
-  setCallRouteSettled(settled) {
-    set({ callRouteSettled: settled });
+  setCallRoute(route) {
+    set({ callRoute: route });
   },
   setCallPhase(p) {
     set((st) => ({

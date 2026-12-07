@@ -11,8 +11,8 @@ describe('waitForCallRoute', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('starts a call unsettled', () => {
-    expect(useVoiceStore.getState().callRouteSettled).toBe(false);
+  it('starts a call with no route', () => {
+    expect(useVoiceStore.getState().callRoute).toBeNull();
   });
 
   it('waits until the route settles, then resolves', async () => {
@@ -20,13 +20,13 @@ describe('waitForCallRoute', () => {
     const p = waitForCallRoute().then(() => (done = true));
     await vi.advanceTimersByTimeAsync(2000);
     expect(done).toBe(false);
-    useVoiceStore.getState().setCallRouteSettled(true);
+    useVoiceStore.getState().setCallRoute('earpiece');
     await p;
     expect(done).toBe(true);
   });
 
   it('resolves at once when already settled', async () => {
-    useVoiceStore.getState().setCallRouteSettled(true);
+    useVoiceStore.getState().setCallRoute('earpiece');
     await expect(waitForCallRoute()).resolves.toBeUndefined();
   });
 

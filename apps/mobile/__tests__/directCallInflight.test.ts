@@ -32,7 +32,7 @@ const final = (seq: number, content: string) =>
 beforeEach(async () => {
   // Android puts a call's audio on the speaker as soon as the call starts.
   useVoiceStore.subscribe((st) => {
-    if (st.activeSession !== null && !st.callRouteSettled) st.setCallRouteSettled(true);
+    if (st.activeSession !== null && st.callRoute === null) st.setCallRoute('earpiece');
   });
   await endDirectCall();
   spoken.length = 0;

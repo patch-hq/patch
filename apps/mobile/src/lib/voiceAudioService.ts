@@ -13,6 +13,7 @@
 import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
 import type { AudioSessionMode } from '@patch/wire/audio';
 import { callSoundsQuiet } from './callSounds';
+import type { CallRoute } from '../stores/voiceStore';
 
 /**
  * What the notification's buttons ask JS to do, and the headphones coming and
@@ -30,8 +31,10 @@ export type VoiceServiceAction =
   | 'unhold'
   /** Android would not register the call, so its audio is not Android's to route. */
   | 'telecom_failed'
-  /** The call's audio is on the speaker or a headset: the connecting sound has been heard there. */
-  | 'route_settled';
+  /** Android reports where the call's audio now is. */
+  | 'route:earpiece'
+  | 'route:speaker'
+  | 'route:headset';
 
 const ACTIONS: ReadonlySet<string> = new Set<VoiceServiceAction>([
   'mute',
@@ -43,14 +46,17 @@ const ACTIONS: ReadonlySet<string> = new Set<VoiceServiceAction>([
   'hold',
   'unhold',
   'telecom_failed',
-  'route_settled',
+  'route:earpiece',
+  'route:speaker',
+  'route:headset',
 ]);
 
 interface PatchVoiceAudioServiceModule {
   start: (state: VoiceServiceNative) => Promise<void>;
   update: (state: VoiceServiceNative) => Promise<void>;
   stop: () => Promise<void>;
-  routeSettled: () => Promise<boolean>;
+  currentRoute: () => Promise<CallRoute | null>;
+  setSpeaker: (on: boolean) => Promise<void>;
 }
 
 /** How the session holds audio and what the call notification shows, as the service is told on every start and update. */
@@ -109,14 +115,21 @@ export async function updateVoiceAudioService(
 }
 
 /**
- * Whether the running call's audio is already on the speaker or a headset. The
- * `route_settled` event can land before the listener is attached, so a call
- * asks once after subscribing.
+ * Where the running call's audio is now, or null if Android has not said. The
+ * `route:` event can land before the listener is attached, so a call asks once
+ * after subscribing.
  */
-export async function callRouteSettled(): Promise<boolean> {
+export async function currentCallRoute(): Promise<CallRoute | null> {
   const m = getModule();
-  if (!m) return false;
-  return m.routeSettled();
+  if (!m) return null;
+  return m.currentRoute();
+}
+
+/** The speakerphone button: ask Android to move the call to the speaker or back to the earpiece. */
+export async function setCallSpeaker(on: boolean): Promise<void> {
+  const m = getModule();
+  if (!m) throw new Error('the voice service is not available');
+  await m.setSpeaker(on);
 }
 
 /** Bumped by every start and stop, so a stop still waiting can tell a newer call has begun. */

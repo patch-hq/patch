@@ -1,7 +1,7 @@
 // Call strip (spec/15 § Voice states — Voice call). While a call runs, one
 // strip is pinned to the top of EVERY screen:
 //
-//   ● 1:23 ▏▎▍▌▍▎▏▎▍ (live waveform)  [mute] [camera] [pause] [end]
+//   ● 1:23 ▏▎▍▌▍▎▏▎▍ (live waveform)  [speaker] [mute] [camera] [pause] [end]
 //   Groq Whisper · ElevenLabs voice          $0.02   (second line)
 //   On call · 1:23 · Paused · [resume] [end]
 //
@@ -14,7 +14,16 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { MicOff, Pause, PhoneOff, Play, SwitchCamera, Video, VideoOff } from 'lucide-react-native';
+import {
+  MicOff,
+  Pause,
+  PhoneOff,
+  Play,
+  SwitchCamera,
+  Video,
+  VideoOff,
+  Volume2,
+} from 'lucide-react-native';
 import { useVoiceStore } from '../stores/voiceStore';
 import { useMicLevelStore } from '../stores/micLevelStore';
 import {
@@ -23,6 +32,7 @@ import {
   resumeVoiceCall,
   retryVoiceCall,
   setCallMuted,
+  toggleCallSpeaker,
 } from '../lib/voiceCall';
 import { callModeLabel, formatElapsed, handsFreeHint } from '../lib/callStatus';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../lib/theme';
@@ -95,6 +105,7 @@ export function CallStrip(): React.ReactElement | null {
   const router = useRouter();
   const session = useVoiceStore((s) => s.activeSession);
   const muted = useVoiceStore((s) => s.callMuted);
+  const route = useVoiceStore((s) => s.callRoute);
   const phase = useVoiceStore((s) => s.callPhase);
   const mode = useVoiceStore((s) => s.callMode);
   const unaddressed = useVoiceStore((s) => s.callUnaddressed);
@@ -260,6 +271,31 @@ export function CallStrip(): React.ReactElement | null {
           </Pressable>
         ) : (
           <>
+            {route === 'earpiece' || route === 'speaker' ? (
+              // Like a phone's dialer: earpiece ⇄ speaker, lit from what Android
+              // reports. Not offered while a headset is the route.
+              <Pressable
+                testID="call-speaker"
+                onPress={toggleCallSpeaker}
+                accessibilityRole="button"
+                accessibilityLabel={route === 'speaker' ? 'Speaker off' : 'Speaker on'}
+                accessibilityState={{ selected: route === 'speaker' }}
+                hitSlop={6}
+                style={{
+                  width: CALL_BUTTON,
+                  height: CALL_BUTTON,
+                  borderRadius: CALL_BUTTON / 2,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: route === 'speaker' ? fixed.stripOn : fixed.stripButton,
+                }}
+              >
+                <Volume2
+                  size={17}
+                  color={route === 'speaker' ? fixed.stripGround : fixed.stripOn}
+                />
+              </Pressable>
+            ) : null}
             <Pressable
               testID="call-mute"
               onPress={() => setCallMuted(!muted)}

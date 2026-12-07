@@ -62,7 +62,7 @@ import {
 } from './callTransport';
 import { api } from '../api/rest';
 import { audioWsUrl } from '../config';
-import { useVoiceStore, type PauseReason } from '../stores/voiceStore';
+import { useVoiceStore, type CallRoute, type PauseReason } from '../stores/voiceStore';
 import { useUiStore } from '../stores/uiStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import {
@@ -70,7 +70,8 @@ import {
   stopVoiceAudioService,
   updateVoiceAudioService,
   onVoiceServiceAction,
-  callRouteSettled,
+  currentCallRoute,
+  setCallSpeaker,
   type VoiceServiceAction,
   type VoiceServiceState,
 } from './voiceAudioService';
@@ -122,14 +123,14 @@ let _serviceActions: (() => void) | null = null;
 // connecting while a call is first placed, reconnecting while a dropped line
 // redials (from the bundled file, so it plays with no signal), and the agent
 // ringing while an incoming call waits. Each stops the moment its state ends.
-// Connecting also runs until Android has put the call's audio on the speaker or
-// a headset, so it is heard there rather than from the earpiece.
+// Connecting also runs until Android has said where the call's audio is, so the
+// line is not ready (and the cue not played) before the route it will use.
 useVoiceStore.subscribe((s) => {
   const placing = s.activeSession !== null && s.callError === null && s.callPaused === null;
   const reconnecting = placing && s.callReconnectingSince !== null;
   syncCallSoundLoop(
     'connecting',
-    placing && !reconnecting && (s.callPhase === 'connecting' || !s.callRouteSettled),
+    placing && !reconnecting && (s.callPhase === 'connecting' || s.callRoute === null),
   );
   syncCallSoundLoop('reconnecting', reconnecting);
   // A direct call's agent at work (spec/07 § Direct calls).
@@ -221,29 +222,34 @@ function onLineContact(heard: boolean): void {
   if (heard) void playCallSound('reconnected');
 }
 
-/** The route may have settled before the listener was attached: ask the service once. */
+/** The route may have been reported before the listener was attached: ask the service once. */
 async function syncRouteFromService(): Promise<void> {
-  if (await callRouteSettled()) useVoiceStore.getState().setCallRouteSettled(true);
+  const route = await currentCallRoute();
+  if (route !== null) useVoiceStore.getState().setCallRoute(route);
 }
 
-/** Android never gave the call its audio route: said, and the call ended (spec/07 § Call sounds). */
-function onRouteFailed(e: Error): void {
-  if (useVoiceStore.getState().activeSession === null) return; // the call ended first
-  useUiStore.getState().pushError(errorCopy.title('callNotStarted'), { detail: e.message });
-  void endVoiceCall();
+/**
+ * The speakerphone button (spec/07 § The call is a phone call): ask Android to
+ * move the call between earpiece and speaker. The button shows what Android
+ * reports afterwards (`route:` events), not what was asked, so a refusal leaves
+ * it as it was and says so. A headset is the route while one is connected: the
+ * button is not offered then.
+ */
+export function toggleCallSpeaker(): void {
+  const st = useVoiceStore.getState();
+  if (!st.activeSession || (st.callRoute !== 'earpiece' && st.callRoute !== 'speaker')) return;
+  setCallSpeaker(st.callRoute === 'earpiece').catch((e: Error) => {
+    useUiStore.getState().pushError(errorCopy.title('callNotStarted'), { detail: e.message });
+  });
 }
 
 function onLinePhase(next: CallLinePhase, prev: CallLinePhase, reason?: string): void {
   const st = useVoiceStore.getState();
   if (next === 'live') {
     st.setCallReconnecting(false);
-    const cue = prev === 'reconnecting' ? 'reconnected' : 'connected';
-    // The cue waits for the route, so it is heard where the user is listening.
-    if (st.callRouteSettled) void playCallSound(cue);
-    else
-      waitForCallRoute()
-        .then(() => playCallSound(cue))
-        .catch(onRouteFailed);
+    // Ready: the microphone opened only once the route was known (openAttempt),
+    // and the host says the session is live.
+    void playCallSound(prev === 'reconnecting' ? 'reconnected' : 'connected');
     return;
   }
   if (next === 'reconnecting') {
@@ -420,6 +426,9 @@ async function openAttempt(
     _serviceActions?.();
     _serviceActions = onVoiceServiceAction(onServiceAction);
     await syncRouteFromService();
+    // The microphone opens on the route the call will keep, so ready means
+    // heard: wait for Android to say where that is (spec/07 § Call sounds).
+    if (current()) await waitForCallRoute();
     if (!current()) {
       // Paused while the service came up: the call goes on, and its service and
       // listener are what headphones going back in will resume it through.
@@ -840,8 +849,10 @@ function onServiceAction(action: VoiceServiceAction): void {
     case 'unhold':
       if (store.callPaused === 'held') resumeVoiceCall();
       return;
-    case 'route_settled':
-      store.setCallRouteSettled(true);
+    case 'route:earpiece':
+    case 'route:speaker':
+    case 'route:headset':
+      store.setCallRoute(action.slice('route:'.length) as CallRoute);
       return;
     case 'telecom_failed':
       console.error('call registration:', 'Android would not register the call');

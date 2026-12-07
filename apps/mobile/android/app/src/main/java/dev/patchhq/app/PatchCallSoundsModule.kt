@@ -1,6 +1,9 @@
 package dev.patchhq.app
 
+import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.util.Log
@@ -21,6 +24,14 @@ import com.facebook.react.bridge.ReactMethod
  * connecting sound a few milliseconds after it started — and would in turn
  * take it from the call's microphone each time a cue played.
  *
+ * They play on the call's route from the first moment. Until Android has
+ * reported the call's route (VoiceAudioService.route), a sound is pinned to
+ * where the call is about to be: the headset when one is connected, else the
+ * earpiece — otherwise outside a call's audio mode it would come out of the
+ * speaker and hop when the call took over. Once the route is known the pin is
+ * dropped ([followCallRoute]) and the sounds follow the call, so the
+ * speakerphone button moves them with it.
+ *
  * Every sound is prepared once at app start (`preload`) and kept ready, so
  * starting one is a bare `start()` with no file open, decode or prepare in
  * between: the connecting sound has to begin on the press, not a few seconds
@@ -32,6 +43,40 @@ class PatchCallSoundsModule(private val ctx: ReactApplicationContext) :
 
   companion object {
     const val TAG = "patch-voice"
+
+    @Volatile private var live: PatchCallSoundsModule? = null
+
+    /** The call's route is now known: let every sound follow the call instead of the pin. */
+    fun followCallRoute() {
+      live?.unpinAll()
+    }
+
+    private val HEADSET_TYPES =
+      setOf(
+        AudioDeviceInfo.TYPE_WIRED_HEADSET,
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+        AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+        AudioDeviceInfo.TYPE_BLE_HEADSET,
+      )
+  }
+
+  init {
+    live = this
+  }
+
+  /** Where a call that has not yet reported its route is heading: a headset if connected, else the earpiece. */
+  private fun expectedDevice(): AudioDeviceInfo {
+    val manager = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val outputs = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+    return outputs.firstOrNull { it.type in HEADSET_TYPES }
+      ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+      ?: throw IllegalStateException("this phone lists no earpiece to play call sounds on")
+  }
+
+  private fun unpinAll() {
+    synchronized(players) { for (p in players.values) p.setPreferredDevice(null) }
+    Log.i(TAG, "call sounds follow the call's route")
   }
 
   private val players = HashMap<String, MediaPlayer>()
@@ -90,6 +135,13 @@ class PatchCallSoundsModule(private val ctx: ReactApplicationContext) :
   fun start(name: String, promise: Promise) {
     try {
       val p = ready(name)
+      // A sound before the route is known is pinned to where the call is heading.
+      if (VoiceAudioService.route == null) {
+        val device = expectedDevice()
+        if (!p.setPreferredDevice(device)) throw IllegalStateException("could not pin $name to ${device.type}")
+      } else {
+        p.setPreferredDevice(null)
+      }
       if (p.isPlaying) {
         // A one-off already sounding restarts; a loop already playing goes on.
         if (!p.isLooping) p.seekTo(0)
@@ -117,6 +169,7 @@ class PatchCallSoundsModule(private val ctx: ReactApplicationContext) :
   }
 
   override fun invalidate() {
+    if (live === this) live = null
     synchronized(players) {
       for (p in players.values) p.release()
       players.clear()

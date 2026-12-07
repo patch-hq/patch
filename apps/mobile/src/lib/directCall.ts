@@ -369,6 +369,10 @@ async function openLine(spec: Spec): Promise<void> {
   const mic = deps.mic ?? { start: startMicCapture, stop: stopMicCapture };
   try {
     await deps.holdAudio?.(chatId);
+    // The microphone opens on the route the call will keep, so ready means
+    // heard (spec/07 § Call sounds): wait for Android to say where that is.
+    if (useVoiceStore.getState().callRoute === null) await waitForCallRoute();
+    if (line !== mine) return;
     await mic.start(
       (pcm) => mine.runtime.pushPcm(pcm),
       (message) => {
@@ -383,19 +387,6 @@ async function openLine(spec: Spec): Promise<void> {
     await (deps.hangUp ?? endDirectCall)();
     return;
   }
-  // The line is ready; the call stays ringing until Android has the audio on
-  // the speaker or a headset, so the connected cue is heard (spec/07 § Call sounds).
-  try {
-    if (!useVoiceStore.getState().callRouteSettled) await waitForCallRoute();
-  } catch (e) {
-    if (line !== mine) return;
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('callNotStarted'), { detail: (e as Error).message });
-    await (deps.hangUp ?? endDirectCall)();
-    return;
-  }
-  if (line !== mine) return;
   useVoiceStore.getState().setCallPhase('listening');
   void playCallSound('connected');
 }

@@ -2,6 +2,7 @@ package dev.patchhq.app
 
 import android.content.Intent
 import android.os.Handler
+import android.util.Log
 import android.os.HandlerThread
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -235,10 +236,26 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
     }
   }
 
-  /** Whether the call's audio route has reached the speaker or a headset (see `route_settled`). */
+  /** Where the call's audio is ("earpiece", "speaker" or "headset"), or null until Android has said (see the `route:` events). */
   @ReactMethod
-  fun routeSettled(promise: Promise) {
-    promise.resolve(VoiceAudioService.routeSettled)
+  fun currentRoute(promise: Promise) {
+    Log.i("PatchVoiceAudio", "JS asked for the call route: ${VoiceAudioService.route}")
+    promise.resolve(VoiceAudioService.route)
+  }
+
+  /** The speakerphone button: move the call to the speaker, or back to the earpiece. The new route comes back as a `route:` event. */
+  @ReactMethod
+  fun setSpeaker(on: Boolean, promise: Promise) {
+    try {
+      val intent =
+        Intent(ctx, VoiceAudioService::class.java)
+          .setAction(VoiceAudioService.ACTION_SPEAKER)
+          .putExtra(VoiceAudioService.EXTRA_SPEAKER_ON, on)
+      ctx.startService(intent)
+      promise.resolve(null)
+    } catch (e: Throwable) {
+      promise.reject("speaker_failed", e.message, e)
+    }
   }
 
   @ReactMethod
