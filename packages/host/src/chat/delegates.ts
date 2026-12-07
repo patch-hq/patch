@@ -401,7 +401,7 @@ export class Delegates {
   }
 
   /** A subagent's retry ladder started: tell its parent it is not dead. */
-  onRetryScheduled(chatId: string, errMsg: string): void {
+  onRetryScheduled(chatId: string): void {
     const sub = this.host.chatState.get(chatId)?.subagent;
     if (!sub) return;
     this.deliver(
@@ -409,7 +409,7 @@ export class Delegates {
       formatAgentReturn(
         sub.label,
         chatId,
-        `INTERRUPTED, RESTARTING AUTOMATICALLY — the agent's process died (${errMsg.slice(0, 200)}). It is not finished and will be resumed on its own; no action needed.`,
+        'INTERRUPTED, RESTARTING AUTOMATICALLY — not finished; it will resume on its own, no action needed.',
       ),
     );
   }

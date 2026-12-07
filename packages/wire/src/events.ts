@@ -11,6 +11,7 @@ import { AccountRefusal, AccountState } from './accountState.js';
 import { z } from 'zod';
 import { openEnum } from './openEnum.js';
 import { HostUpdateStuck } from './host-update-stuck.js';
+import { RecoveryLine } from './recovery-line.js';
 import { isValidTimeZone } from './cron-tz.js';
 import {
   CatalogProvider,
@@ -1104,6 +1105,12 @@ export const ChatMessageEvent = z
       })
       .strict()
       .optional(),
+    /**
+     * Present ONLY on a `system` line the host writes when it recovers a turn (retrying it,
+     * or finding it cut off by a restart). `content` carries the same words, so a surface
+     * that predates the field shows the plain line.
+     */
+    recovery: RecoveryLine.optional(),
     /**
      * Present ONLY on a `system` message that reports a failure the host itself
      * raised (a turn that failed, an unreadable transcript line, a truncated

@@ -17,6 +17,7 @@ import type {
   TurnEndCause,
   WireEvent,
 } from '@patch/wire';
+import type { RecoveryLine } from '@patch/wire';
 import { headCodePoints, isHostAway, isTransientChatError, turnEndLine } from '@patch/wire';
 import {
   deriveBadge,
@@ -101,6 +102,8 @@ export interface ChatEventEntry {
   synthetic?: boolean;
   /** The quiet "host was offline" line (wire `ChatMessageEvent.hostOffline`). */
   hostOffline?: { hostName: string; from: number; to: number };
+  /** A recovery line the host wrote (wire `ChatMessageEvent.recovery`). */
+  recovery?: RecoveryLine;
   /** A `system` line marking a turn that moved to another account — a status note, not a message. */
   accountSwitch?: boolean;
   tool?: string;
@@ -1277,6 +1280,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
               role: 'system',
               content: '',
               hostOffline: event.hostOffline,
+              at: Date.now(),
+            });
+            break;
+          }
+          if (event.recovery) {
+            chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
+            if (timelines[event.chatId]?.some((e) => e.recovery && e.seq === event.seq)) break;
+            pushTimeline(event.chatId, {
+              seq: event.seq,
+              kind: 'message',
+              role: 'system',
+              content: event.content,
+              recovery: event.recovery,
               at: Date.now(),
             });
             break;

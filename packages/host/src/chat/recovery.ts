@@ -7,7 +7,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
-import { CONTINUE_TEXT, modelHasCapability } from '@patch/wire';
+import { CONTINUE_TEXT, modelHasCapability, type RecoveryLine } from '@patch/wire';
 import { backoffMs } from '../errorClass.js';
 import { isOverloadedError } from '../limitFailure.js';
 import type { PendingTurn } from '../restartResume.js';
@@ -26,7 +26,7 @@ const SUBAGENT_RETRY_BACKOFF_MS = [...SDK_RETRY_BACKOFF_MS, 300_000, 900_000, 1_
 export interface Rung {
   attempt: number;
   delayMs: number;
-  notice: string;
+  line: RecoveryLine;
 }
 
 /** Where a chat's owed turn is. A chat with no entry has nothing owed beyond what is running. */
@@ -82,8 +82,10 @@ export interface RecoveryHost {
   /** Write the chat's owed list to disk. */
   persist(chatId: string): void;
   emitState(chatId: string): void;
-  /** Record the inline "Turn interrupted" line, once. */
-  recordInterruption(chatId: string): void;
+  /** Write a recovery line into the chat's record. */
+  announce(chatId: string, line: RecoveryLine): void;
+  /** The seq the chat's log drew the turn sent under `localId` at. */
+  drawnSeqOf(chatId: string, localId: string): number | undefined;
   /** Persist or clear the cut-off fact beside the chat's other facts. */
   setInterruptedFact(chatId: string, interrupted: boolean): void;
   /** The session the chat would resume. */
@@ -135,14 +137,14 @@ export class RecoveryOwner {
     }
     counts.set(key, attempt);
     const delayMs = overloaded ? backoffMs(attempt, 5_000, 60_000) : (ladder[attempt - 1] ?? 0);
-    const notice = overloaded
-      ? `Provider overloaded, retrying (attempt ${attempt})`
-      : `Provider error, retrying (attempt ${attempt} of ${ladder.length})`;
+    const line: RecoveryLine = overloaded
+      ? { kind: 'retrying', reason: 'overloaded', attempt }
+      : { kind: 'retrying', reason: 'error', attempt, of: ladder.length };
     this.host.logger.warn(
       { chatId, key, attempt, delayMs, err: errMsg },
       'sdk error: scheduling retry',
     );
-    return { attempt, delayMs, notice };
+    return { attempt, delayMs, line };
   }
 
   /** The turn on `key` got through, or a person sent a new message: its next failure starts from the first rung. */
@@ -331,6 +333,31 @@ export class RecoveryOwner {
     });
   }
 
+  announce(chatId: string, line: RecoveryLine): void {
+    this.host.announce(chatId, line);
+  }
+
+  /**
+   * A restart found this turn owed and its runner gone. A turn that was waiting on a retry
+   * says so; the rest is `settle`'s to decide from the log and the provider's records.
+   */
+  restarted(
+    chatId: string,
+    turn: PendingTurn,
+    localId: string,
+    place: { cutOff: boolean; taken: boolean },
+  ): Promise<void> | undefined {
+    if (turn.waitingFor === 'retry') this.announce(chatId, { kind: 'retrying', reason: 'restart' });
+    const anchorSeq = turn.retryOfSeq ?? this.host.drawnSeqOf(chatId, localId);
+    return this.resend(chatId, turn, localId, {
+      taken: place.taken,
+      ...(turn.waitingFor === 'retry' ? { retrying: true } : {}),
+      ...(anchorSeq !== undefined ? { anchorSeq } : {}),
+      ...(place.cutOff ? { cutOff: true } : {}),
+      head: turn,
+    });
+  }
+
   // -- the one entry --------------------------------------------------------
 
   /**
@@ -466,7 +493,7 @@ export class RecoveryOwner {
     if (this.isInterrupted(chatId)) return;
     this.states.set(chatId, { kind: 'interrupted' });
     this.host.setInterruptedFact(chatId, true);
-    this.host.recordInterruption(chatId);
+    this.host.announce(chatId, { kind: 'interrupted' });
     this.host.emitState(chatId);
     this.host.logger.info({ chatId }, 'owed turn: cut off; the chat is interrupted');
     if (this.host.isUnattendedChild(chatId)) void this.continue(chatId);

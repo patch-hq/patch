@@ -3,6 +3,7 @@
 // and every answered question. Shared by the live path (a turn boundary is sent
 // the moment the log writes it) and the one-time record import (the whole log).
 
+import { recoveryLabel } from '@patch/wire';
 import type {
   ChatTurnEndedEvent,
   ChatTurnStartedEvent,
@@ -157,7 +158,7 @@ function withRef(event: WireEvent, ref: NativeRef | undefined, branchId: string)
  * host's automated re-send. Hosts before 2026-11-05 wrote the legacy text on
  * the same re-send, which the record import recognises so those chats show the same way.
  */
-export const RESTART_INTERRUPTION_MARKER = 'Turn interrupted by restart';
+export const RESTART_INTERRUPTION_MARKER = recoveryLabel({ kind: 'interrupted' });
 const LEGACY_RESTART_INTERRUPTION_MARKER =
   'Host restarted — the running turn was cut off and has been re-sent';
 

@@ -1,4 +1,10 @@
-import { sendToCall, turnEndLine, turnEndOffersContinue, type SnoozeRecord } from '@patch/wire';
+import {
+  isInterruption,
+  sendToCall,
+  turnEndLine,
+  turnEndOffersContinue,
+  type SnoozeRecord,
+} from '@patch/wire';
 import { isQuestionRowCoveredByCard } from '../../lib/askUserQuestion.js';
 import {
   attemptPaging,
@@ -8,7 +14,6 @@ import {
 import type { ChatEventEntry, TurnEndMark } from '../../stores/chatStore.js';
 import { isRunning, type ChatRow } from '../../stores/types.js';
 import { hostOfflineRun } from '../timeline/TimelineEntry.js';
-import { INTERRUPTION_LINE } from '../timeline/messageParts.js';
 import { isGroupableToolEntry } from '../timeline/tools/toolKinds.js';
 import { toolOwnsRow } from '../timeline/tools/toolRenderers.js';
 import { pairedResult, resultIndexFor } from '../timeline/tools/toolResult.js';
@@ -76,9 +81,7 @@ export function deriveTranscript(
     row.chatStatus?.state === 'interrupted'
       ? [...timeline]
           .reverse()
-          .find(
-            (e) => e.kind === 'message' && e.role === 'system' && e.content === INTERRUPTION_LINE,
-          )?.seq
+          .find((e) => e.kind === 'message' && e.role === 'system' && isInterruption(e))?.seq
       : undefined;
 
   // A status stating an end the store has not seen (a reloaded chat) draws it at the transcript's end.

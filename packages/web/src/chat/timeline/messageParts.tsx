@@ -104,8 +104,6 @@ export function MessageReadButton({
 
 /** Hover-revealed copy button in the message gutter. */
 /** Where a turn was stopped or cut off by a newer message. */
-/** The line the host writes where a restart cut a turn off. */
-export const INTERRUPTION_LINE = 'Turn interrupted by restart';
 
 export function TurnStopMarker({
   mark,

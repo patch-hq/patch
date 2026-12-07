@@ -226,7 +226,7 @@ export class FailureHandler {
         ? host.recovery.nextRung(chatId, turnKey(chatId, turn.track), message)
         : undefined;
     if (rung) {
-      turn.events.notice(rung.notice);
+      turn.events.recovered(rung.line);
       host.sideTurns.retry(turn, rung.delayMs);
       return { turnError: { code: 'sdk_error', message } };
     }
