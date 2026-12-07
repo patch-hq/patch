@@ -450,6 +450,21 @@ describe('Snooze until complete', () => {
       daemon.shutdown();
     });
 
+    it('snoozes without a goal when the chat has no conversation to draft from', async () => {
+      const { backend } = gated();
+      const { daemon, folder } = setup(backend, undefined, undefined, {
+        draftGoal: async () => {
+          throw new Error('must not draft');
+        },
+      });
+      const id = await daemon.spawner.spawn({ folder });
+      daemon.watches.start(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
+      await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
+      expect(daemon.chatState.get(id)?.goal).toBe(null);
+      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
+      daemon.shutdown();
+    });
+
     it('refuses the snooze when no goal can be drafted', async () => {
       const { backend } = gated();
       const { daemon, folder } = setup(backend, undefined, undefined, {
