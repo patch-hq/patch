@@ -14,6 +14,10 @@ import { useChatStore } from '../stores/chatStore.js';
 import { onArtifactRefresh } from '../lib/artifactRefresh.js';
 import { openTabInNewWindow } from '../lib/newWindow.js';
 
+/** Last scroll position per artifact: the pane unmounts when its tab is left, and the page
+ * would otherwise reload at the top. */
+const savedScroll = new Map<string, { x: number; y: number }>();
+
 export function ArtifactPane({
   chatId,
   artifactId,
@@ -40,13 +44,32 @@ export function ArtifactPane({
   useEffect(() => {
     function onMessage(e: MessageEvent): void {
       if (e.source !== frameRef.current?.contentWindow) return;
-      const d = e.data as { type?: string; canGoBack?: boolean; canGoForward?: boolean };
+      const d = e.data as {
+        type?: string;
+        canGoBack?: boolean;
+        canGoForward?: boolean;
+        x?: number;
+        y?: number;
+      };
+      if (d?.type === 'patch:artifact-scroll') {
+        savedScroll.set(artifactId, { x: d.x ?? 0, y: d.y ?? 0 });
+        return;
+      }
       if (d?.type !== 'patch:artifact-nav') return;
       setNav({ canGoBack: d.canGoBack === true, canGoForward: d.canGoForward === true });
     }
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, []);
+  }, [artifactId]);
+
+  const restoreScroll = (): void => {
+    const pos = savedScroll.get(artifactId);
+    if (pos)
+      frameRef.current?.contentWindow?.postMessage(
+        { type: 'patch:artifact-restore-scroll', ...pos },
+        '*',
+      );
+  };
 
   useEffect(
     () =>
@@ -127,6 +150,7 @@ export function ArtifactPane({
         className="artifact-pane-frame"
         data-testid="artifact-pane-frame"
         src={href}
+        onLoad={restoreScroll}
         aria-label={entry?.artifactTitle ?? 'Artifact'}
         sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
       />
