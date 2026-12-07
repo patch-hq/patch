@@ -1,9 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Logger } from 'pino';
 import type { AttachmentKind, AttachmentRef, ChatMessageEvent, WireEvent } from '@patch/wire';
 import { writeFileAtomicSync } from './atomicWrite.js';
-import type { ChatStateMap } from './chatState.js';
 import { attachmentsDirFor } from './chatMove.js';
 
 /** `store` or `remove` was asked about a chat that doesn't exist. */
@@ -143,11 +141,10 @@ export function parseAttachmentBlock(content: string): {
   return { text, parsed };
 }
 
-export interface ChatAttachmentsHost {
-  readonly chatState: ChatStateMap;
-  readonly logger: Logger;
-  patchHome(): string;
-}
+import type { ChatPart } from './chat/context.js';
+import { patchHomeOf } from './meta.js';
+
+export type ChatAttachmentsHost = ChatPart;
 
 /** Composer attachments: stored under the host's own state dir, never the user's project folder. */
 export class ChatAttachments {
@@ -156,7 +153,7 @@ export class ChatAttachments {
   private dirFor(chatId: string): string {
     const state = this.host.chatState.get(chatId);
     if (!state) throw new AttachmentChatNotFoundError(`chat not found: ${chatId}`);
-    return attachmentsDirFor(join(this.host.patchHome(), 'attachments'), state.folder);
+    return attachmentsDirFor(join(patchHomeOf(this.host.metaStore), 'attachments'), state.folder);
   }
 
   /**

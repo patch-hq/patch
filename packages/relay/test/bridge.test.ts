@@ -130,11 +130,18 @@ describe('the bridge', () => {
     await fetch(`${bridge.origin}/a`);
     await fetch(`${bridge.origin}/b`);
     expect(connects).toBe(1);
+    // Wait on the session's own close event, not a wall-clock deadline.
+    const first = lastSession!;
+    const dropped = new Promise<void>((resolve) => {
+      if (first.closed) resolve();
+      else first.onClose(() => resolve());
+    });
     host.stop();
     host.start();
     await until(() => host.status().connected);
     // The relay dropped the bridge's session when the server went away.
-    await until(() => connects === 1 && lastSession?.closed === true);
+    await dropped;
+    expect(connects).toBe(1);
     const res = await fetch(`${bridge.origin}/c`);
     expect(res.status).toBe(200);
     expect(connects).toBe(2);

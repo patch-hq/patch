@@ -34,7 +34,7 @@ import {
 import type { MeetingWriteup } from '@patch/wire';
 import { nameFixes } from '../src/meetingVocab.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
-import { handleServerEvent } from '../src/index.js';
+import { handleServerEvent } from './helpers/handleServerEvent.js';
 
 const logger = pino({ level: 'silent' });
 
@@ -1643,7 +1643,7 @@ describe('meeting events on the host link', () => {
       clearInterval: () => {},
     });
     const sent: WireEvent[] = [];
-    const daemon = { allocErrorSeq: () => 1 } as never;
+    const daemon = { events: { allocErrorSeq: () => 1 } } as never;
     const send = (e: WireEvent): Promise<void> =>
       handleServerEvent(e, daemon, (x) => sent.push(x), logger, { meetings: m } as never);
     await send({ type: 'meeting.control_request', chatId: 'c', action: 'start' });
@@ -1682,7 +1682,7 @@ describe('meeting events on the host link', () => {
 
   it('reports a chat error when a meeting op is refused, and when the host has no meeting support', async () => {
     const sent: WireEvent[] = [];
-    const daemon = { allocErrorSeq: () => 1 } as never;
+    const daemon = { events: { allocErrorSeq: () => 1 } } as never;
     await handleServerEvent(
       { type: 'meeting.control_request', chatId: 'c', action: 'start' },
       daemon,
@@ -1871,7 +1871,7 @@ describe('first meeting on a host with no speech set up', () => {
         { type: 'meeting.control_request', chatId: 'c', action: 'start' },
         {
           chatState: { get: () => undefined },
-          allocErrorSeq: () => 7,
+          events: { allocErrorSeq: () => 7 },
         } as never,
         (x) => sent.push(x),
         logger,

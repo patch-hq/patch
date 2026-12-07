@@ -19,7 +19,7 @@
 // away (there is nothing to type while talking) and a listening strip above
 // the input names the state and counts the time. The mic lives inside the text
 // field's bottom-right corner and pulses red while it is listening; a Cancel
-// (✕) takes the attach buttons' place at the left of the action row while a
+// (✕) sits beside the + while a
 // dictation is in flight, to discard it without transcribing — well away from
 // the mic, so stopping and cancelling are never one slip apart
 // (`lib/dictation.ts` `finish(false)`) — read that file's header before touching this: the whole
@@ -107,9 +107,6 @@ import {
   Plus,
   CircleGauge,
   CircleUserRound,
-  Camera,
-  Image as ImageIcon,
-  Paperclip,
 } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -131,6 +128,11 @@ import {
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { AnchoredMenu } from './AnchoredMenu';
 import { ImageAnnotatorModal, type AnnotatedImage } from './ImageAnnotatorModal';
+import { ZoomableImageViewer } from './chat/timeline/ZoomableImageViewer';
+import { Waveform } from './CallStrip';
+import { useNow } from './CallParts';
+import { formatElapsed } from '../lib/callStatus';
+import { apiUrl } from '../config';
 import { ModelPicker } from './ModelPicker';
 import { AccountMenu } from './AccountMenu';
 import { draftLinkedChat, linkedChatError } from '../lib/linkedChat';
@@ -187,7 +189,6 @@ import { insertDictation } from '../lib/dictationInsert';
 import { dictationEngineFor } from '../lib/dictationEngine';
 import { startDictationMode, type DictationModeHandle } from '../lib/dictationMode';
 import { markDictatedSend } from '../lib/dictatedSends';
-import { useMicLevelStore } from '../stores/micLevelStore';
 import { ensureDictationReady } from '../lib/voiceReadiness';
 import { usePresenceStore } from '../stores/presenceStore';
 import { accountsOutage } from '../lib/usage';
@@ -1399,6 +1400,10 @@ export function Composer({
   // said is sent as its own message and it keeps listening. Tapping the mic or the
   // clear control ends it. Not a call: nothing speaks back.
   const [dictModeOn, setDictModeOn] = React.useState(false);
+  // While a dictation runs, Cancel sits beside the + — the text starts after both.
+  const fieldPadLeft = edit
+    ? space.md
+    : FIELD_PAD_LEFT + (micState !== 'idle' || dictModeOn ? FIELD_MIC_SIZE + 4 : 0);
   const [dictPending, setDictPending] = React.useState(0);
   const dictModeRef = React.useRef<DictationModeHandle | null>(null);
   const dictatedSendRef = React.useRef(false);
@@ -1488,6 +1493,7 @@ export function Composer({
   // The image being marked up (spec/15 § Composer — attachments). Done swaps
   // the annotated PNG in for it, in the same place in the chip row.
   const [annotating, setAnnotating] = React.useState<PendingAttachment | null>(null);
+  const [viewing, setViewing] = React.useState<{ url: string; name: string } | null>(null);
   const finishAnnotation = (next: AnnotatedImage): void => {
     const original = annotating;
     setAnnotating(null);
@@ -2066,10 +2072,21 @@ export function Composer({
               }}
             >
               {a.kind === 'image' && (a.uri ?? a.url) ? (
-                <Image
-                  source={{ uri: a.uri ?? a.url }}
-                  style={{ width: 36, height: 36, borderRadius: 4 }}
-                />
+                // Tap to look at it full screen — also mid-dictation, to talk about it.
+                <Pressable
+                  testID="composer-attachment-view"
+                  onPress={() => {
+                    const src = (a.uri ?? a.url)!;
+                    setViewing({ url: src.startsWith('/') ? apiUrl(src) : src, name: a.name });
+                  }}
+                  accessibilityRole="imagebutton"
+                  accessibilityLabel={`View ${a.name}`}
+                >
+                  <Image
+                    source={{ uri: a.uri ?? a.url }}
+                    style={{ width: 36, height: 36, borderRadius: 4 }}
+                  />
+                </Pressable>
               ) : (
                 <FileText size={18} color={colors.ink2} />
               )}
@@ -2120,6 +2137,13 @@ export function Composer({
         </ScrollView>
       ) : null}
 
+      {viewing !== null ? (
+        <ZoomableImageViewer
+          url={viewing.url}
+          name={viewing.name}
+          onClose={() => setViewing(null)}
+        />
+      ) : null}
       <ImageAnnotatorModal
         attachment={annotating}
         onDone={finishAnnotation}
@@ -2247,7 +2271,7 @@ export function Composer({
         </View>
       ) : null}
 
-      {micState === 'recording' || dictModeOn ? <DictationLevelBar color={colors.red} /> : null}
+      {micState === 'recording' || dictModeOn ? <DictationWave color={colors.red} /> : null}
 
       {/* Listening strip (spec/15 § Composer): with the keyboard away, this is
           what says the mic is live — a pulsing dot, the state named, and how
@@ -2368,7 +2392,7 @@ export function Composer({
             ...(livePreviewOn
               ? { position: 'absolute' as const, left: 0, right: 0, top: 0, bottom: 0 }
               : { minHeight: COMPOSER_MIN_HEIGHT, maxHeight: inputMaxHeight }),
-            paddingLeft: edit ? space.md : FIELD_PAD_LEFT,
+            paddingLeft: fieldPadLeft,
             paddingRight: FIELD_PAD_RIGHT,
             paddingVertical: space.sm,
             backgroundColor: colors.paper,
@@ -2421,7 +2445,7 @@ export function Composer({
               <Text
                 testID="dictation-preview"
                 style={{
-                  paddingLeft: (edit ? space.md : FIELD_PAD_LEFT) + 1,
+                  paddingLeft: fieldPadLeft + 1,
                   paddingRight: FIELD_PAD_RIGHT + 1,
                   paddingVertical: space.sm + 1,
                   fontSize: 16,
@@ -2461,7 +2485,7 @@ export function Composer({
             <Text
               testID="chip-mirror"
               style={{
-                paddingLeft: (edit ? space.md : FIELD_PAD_LEFT) + 1,
+                paddingLeft: fieldPadLeft + 1,
                 paddingRight: FIELD_PAD_RIGHT + 1,
                 paddingVertical: space.sm + 1,
                 fontSize: 16,
@@ -2559,60 +2583,62 @@ export function Composer({
         ) : null}
         {/* + (spec/15 § Composer): what goes INTO the message — camera, photo,
             any file, sketch — at the field's bottom-left, the mirror of the
-            mic. While a dictation runs it becomes Cancel, the far end of the
-            field from the mic, so stopping and cancelling are never one slip
-            apart. */}
-        {edit ? null : micState !== 'idle' || dictModeOn ? (
-          <Pressable
-            testID="dictation-cancel"
-            onPress={dictModeOn ? stopDictationMode : cancelDictation}
-            hitSlop={MIC_HIT_SLOP}
-            style={({ pressed }) => ({
-              position: 'absolute',
-              left: FIELD_MIC_INSET,
-              bottom: FIELD_MIC_INSET,
-              width: FIELD_MIC_SIZE,
-              height: FIELD_MIC_SIZE,
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: FIELD_MIC_SIZE / 2,
-              backgroundColor: pressed ? colors.divider : 'transparent',
-            })}
-            accessibilityRole="button"
-            accessibilityLabel={dictModeOn ? 'Stop dictation mode' : 'Clear dictation'}
-          >
-            <X size={FIELD_MIC_ICON_SIZE} strokeWidth={ICON_STROKE} color={colors.ink2} />
-          </Pressable>
-        ) : (
-          <Pressable
-            testID="composer-add"
-            onPress={() => setAddMenuOpen(true)}
-            disabled={disabled || resolving}
-            hitSlop={MIC_HIT_SLOP}
-            style={({ pressed }) => ({
-              position: 'absolute',
-              left: FIELD_MIC_INSET,
-              bottom: FIELD_MIC_INSET,
-              width: FIELD_MIC_SIZE,
-              height: FIELD_MIC_SIZE,
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: FIELD_MIC_SIZE / 2,
-              backgroundColor: pressed ? colors.divider : 'transparent',
-            })}
-            accessibilityRole="button"
-            accessibilityLabel={
-              disabled
-                ? `Attach unavailable — ${disabledReason ?? 'disconnected'}`
-                : 'Add to message'
-            }
-          >
-            <Plus
-              size={FIELD_MIC_ICON_SIZE}
-              strokeWidth={ICON_STROKE}
-              color={disabled ? colors.inkFaint : colors.ink3}
-            />
-          </Pressable>
+            mic. Stays usable mid-dictation; Cancel sits beside it while one
+            runs. */}
+        {edit ? null : (
+          <>
+            <Pressable
+              testID="composer-add"
+              onPress={() => setAddMenuOpen(true)}
+              disabled={disabled || resolving}
+              hitSlop={MIC_HIT_SLOP}
+              style={({ pressed }) => ({
+                position: 'absolute',
+                left: FIELD_MIC_INSET,
+                bottom: FIELD_MIC_INSET,
+                width: FIELD_MIC_SIZE,
+                height: FIELD_MIC_SIZE,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: FIELD_MIC_SIZE / 2,
+                backgroundColor: pressed ? colors.divider : 'transparent',
+              })}
+              accessibilityRole="button"
+              accessibilityLabel={
+                disabled
+                  ? `Attach unavailable — ${disabledReason ?? 'disconnected'}`
+                  : 'Add to message'
+              }
+            >
+              <Plus
+                size={FIELD_MIC_ICON_SIZE}
+                strokeWidth={ICON_STROKE}
+                color={disabled ? colors.inkFaint : colors.ink3}
+              />
+            </Pressable>
+            {micState !== 'idle' || dictModeOn ? (
+              <Pressable
+                testID="dictation-cancel"
+                onPress={dictModeOn ? stopDictationMode : cancelDictation}
+                hitSlop={MIC_HIT_SLOP}
+                style={({ pressed }) => ({
+                  position: 'absolute',
+                  left: FIELD_MIC_INSET + FIELD_MIC_SIZE + 4,
+                  bottom: FIELD_MIC_INSET,
+                  width: FIELD_MIC_SIZE,
+                  height: FIELD_MIC_SIZE,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderRadius: FIELD_MIC_SIZE / 2,
+                  backgroundColor: pressed ? colors.divider : 'transparent',
+                })}
+                accessibilityRole="button"
+                accessibilityLabel={dictModeOn ? 'Stop dictation mode' : 'Clear dictation'}
+              >
+                <X size={FIELD_MIC_ICON_SIZE} strokeWidth={ICON_STROKE} color={colors.ink2} />
+              </Pressable>
+            ) : null}
+          </>
         )}
       </View>
       {/* Action row. Everything that acts on the message is here, left to
@@ -2632,79 +2658,7 @@ export function Composer({
         {/* Settings (spec/15 § Composer): the standing settings for the next
             turn, as icons so the row stays one line — approval mode, model
             by its short name, account, effort. Same order as web. */}
-        {/* While dictating the model switch steps aside so camera, photo and
-            file stay one tap away. */}
-        {!edit && livePreviewOn ? (
-          <View
-            testID="composer-dictating-attach"
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 }}
-          >
-            <Pressable
-              testID="dictating-camera"
-              onPress={() => void takePhoto()}
-              disabled={disabled || resolving}
-              style={({ pressed }) => ({
-                width: ACTION_SIZE,
-                height: ACTION_HEIGHT,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: radii.md,
-                backgroundColor: pressed ? colors.divider : 'transparent',
-              })}
-              accessibilityRole="button"
-              accessibilityLabel="Take photo"
-            >
-              <Camera
-                size={ICON_SIZE}
-                strokeWidth={ICON_STROKE}
-                color={disabled ? colors.inkFaint : colors.ink3}
-              />
-            </Pressable>
-            <Pressable
-              testID="dictating-photo"
-              onPress={() => void pickImage()}
-              disabled={disabled || resolving}
-              style={({ pressed }) => ({
-                width: ACTION_SIZE,
-                height: ACTION_HEIGHT,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: radii.md,
-                backgroundColor: pressed ? colors.divider : 'transparent',
-              })}
-              accessibilityRole="button"
-              accessibilityLabel="Photo or image"
-            >
-              <ImageIcon
-                size={ICON_SIZE}
-                strokeWidth={ICON_STROKE}
-                color={disabled ? colors.inkFaint : colors.ink3}
-              />
-            </Pressable>
-            <Pressable
-              testID="dictating-file"
-              onPress={() => void pickDocument()}
-              disabled={disabled || resolving}
-              style={({ pressed }) => ({
-                width: ACTION_SIZE,
-                height: ACTION_HEIGHT,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: radii.md,
-                backgroundColor: pressed ? colors.divider : 'transparent',
-              })}
-              accessibilityRole="button"
-              accessibilityLabel="Any file"
-            >
-              <Paperclip
-                size={ICON_SIZE}
-                strokeWidth={ICON_STROKE}
-                color={disabled ? colors.inkFaint : colors.ink3}
-              />
-            </Pressable>
-          </View>
-        ) : null}
-        {!edit && !livePreviewOn ? (
+        {!edit ? (
           <View
             testID="composer-settings-row"
             style={{ flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 }}
@@ -2972,31 +2926,35 @@ export function Composer({
   );
 }
 
-/** Thin live meter of the mic level while dictating, so the composer feels live as you speak. */
-function DictationLevelBar({ color }: { color: string }): React.ReactElement {
-  const level = useMicLevelStore((s) => s.level);
+/**
+ * While dictating: a red dot, how long it has run, and the mic as a rolling
+ * waveform, newest on the right — so the composer feels live as you speak.
+ */
+function DictationWave({ color }: { color: string }): React.ReactElement {
   const colors = useTheme();
+  const [startedAt] = React.useState(() => Date.now());
+  const now = useNow(true);
   return (
     <View
       testID="dictation-level"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={{
-        height: 4,
-        borderRadius: 2,
-        backgroundColor: colors.divider,
-        overflow: 'hidden',
-        marginHorizontal: space.xs,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: space.sm,
+        marginHorizontal: space.xs + 2,
+        height: 26,
       }}
     >
-      <View
-        testID="dictation-level-fill"
-        style={{
-          height: 4,
-          width: `${Math.round(level * 100)}%`,
-          backgroundColor: color,
-        }}
-      />
+      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color }} />
+      <Text
+        testID="dictation-elapsed"
+        style={{ color: colors.ink3, fontSize: textMin, fontVariant: ['tabular-nums'] }}
+      >
+        {formatElapsed(now - startedAt)}
+      </Text>
+      <Waveform active color={color} />
     </View>
   );
 }

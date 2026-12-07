@@ -15,12 +15,14 @@ async function openChat(page: import('@playwright/test').Page) {
 }
 
 test.describe('composer undo', () => {
-  test('Ctrl+Z undoes a typed word in one step, not a character at a time', async ({ page }) => {
+  test('⌘Z / Ctrl+Z undoes a typed word in one step, not a character at a time', async ({
+    page,
+  }) => {
     const input = await openChat(page);
     await input.click();
     await page.keyboard.type('first');
     await expect(input).toHaveValue('first');
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect(input).toHaveValue('');
   });
 });

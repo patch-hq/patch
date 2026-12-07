@@ -21,6 +21,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore, type MetaStore } from '../src/meta.js';
 import type { DurableTurnConfig } from '../src/durableTurn.js';
 import type { SdkBackend, SdkRunOptions } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 15): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -39,7 +40,7 @@ function host(
     hostId: 'd1',
     metaStore,
     sdkBackend: backend,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     durableTurns,
     emit: (e) => void events.push(e),
     logger,
@@ -94,12 +95,12 @@ async function interruptedChat(
     },
   };
   const first = host(home, firstBackend, cfg);
-  const chatId = await first.daemon.spawnChat({ folder });
-  void first.daemon.sendInput({ chatId, message: 'first', localId: 'L0' });
+  const chatId = await first.daemon.spawner.spawn({ folder });
+  void first.daemon.pump.sendInput({ chatId, message: 'first', localId: 'L0' });
   await tick();
   gates.shift()?.();
   await tick();
-  void first.daemon.sendInput({ chatId, message: 'running', localId: 'L1' });
+  void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
   await tick();
   const dir = leaveTurn(cfg, chatId, 'L1', state, { offset: 42, envelopes: 2 });
 
@@ -145,8 +146,8 @@ async function finishedTurnLeftover(
     },
   };
   const first = host(home, done, cfg);
-  const chatId = await first.daemon.spawnChat({ folder });
-  void first.daemon.sendInput({ chatId, message: 'finished', localId: 'L1' });
+  const chatId = await first.daemon.spawner.spawn({ folder });
+  void first.daemon.pump.sendInput({ chatId, message: 'finished', localId: 'L1' });
   await tick(60);
   const dir = leaveTurn(cfg, chatId, 'L1', state, { offset: 42, envelopes: 2 });
   if (runner) {
@@ -210,8 +211,8 @@ describe('resuming a turn that outlived the host', () => {
         },
       };
       const first = host(home, done, cfg, [], silent, dying);
-      const chatId = await first.daemon.spawnChat({ folder });
-      void first.daemon.sendInput({ chatId, message: 'finished', localId: 'L1' });
+      const chatId = await first.daemon.spawner.spawn({ folder });
+      void first.daemon.pump.sendInput({ chatId, message: 'finished', localId: 'L1' });
       await tick(60);
       expect(dead).toBe(true);
       expect(real.read(chatId)?.pendingTurn?.localId).toBe('L1');
@@ -311,7 +312,7 @@ describe('resuming a turn that outlived the host', () => {
       },
     };
     const first = host(home, firstBackend, cfg);
-    const chatId = await first.daemon.spawnChat({ folder, prompt: 'job prompt' });
+    const chatId = await first.daemon.spawner.spawn({ folder, prompt: 'job prompt' });
     await tick();
     const owedId = first.metaStore.read(chatId)?.pendingTurn?.localId;
     expect(owedId).toBeDefined();
@@ -380,7 +381,7 @@ describe('resuming a turn that outlived the host', () => {
   it('queues a message that arrives before start-up reattaches the live turn, then runs it after', async () => {
     let seenInWindow = -1;
     const { seen, chatId } = await interruptedChat('live', undefined, silent, async (d, id, s) => {
-      await d.sendInput({ chatId: id, message: 'sent during the restart', localId: 'L2' });
+      await d.pump.sendInput({ chatId: id, message: 'sent during the restart', localId: 'L2' });
       await tick();
       seenInWindow = s.length;
     });
@@ -434,14 +435,14 @@ describe('resuming a turn that outlived the host', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: backend,
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: () => undefined,
       logger: silent,
       now: () => 1,
       generateChatId: () => 'c',
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'hi', localId: 'L' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'L' });
     await tick(30);
     expect(seen[0]?.durableTurn).toBeUndefined();
   });
@@ -519,8 +520,8 @@ describe('a reattached Codex turn', () => {
       },
     };
     const first = host(home, firstBackend, cfg, firstEvents);
-    const chatId = await first.daemon.spawnChat({ folder, model: 'openai/gpt-5' });
-    void first.daemon.sendInput({ chatId, message: 'running', localId: 'L1' });
+    const chatId = await first.daemon.spawner.spawn({ folder, model: 'openai/gpt-5' });
+    void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick(60);
     expect(said(firstEvents)).toEqual(['first']);
     // Killed after logging 'first' and before the handled point moved past it.

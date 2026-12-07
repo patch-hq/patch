@@ -4,12 +4,9 @@
 // the chat's own provider, shaped like `titleGen.ts`. NO FALLBACK: a failed
 // draft resolves to null and the caller refuses the snooze, saying why.
 
-import { sdkCredential, type BedrockRun, type SdkBackend } from './sdkBackend.js';
-import type { RunOnAccountWithCredit } from './accountFailover.js';
-import { runSmallJob } from './smallJobModels.js';
-import type { OAuthCheckResult } from './hostOptions.js';
-import { isEndpointModel, providerForModel, type HarnessId } from '@patch/wire';
-import type { Logger } from 'pino';
+import { type BedrockRun, type SdkBackend } from './sdkBackend.js';
+import { oneShotText } from './oneShotText.js';
+import { makeChatSmallJob, type ChatSmallJobOptions } from './chatSmallJob.js';
 import { cutAt, stripWrappingQuotes } from './textClean.js';
 
 const DRAFT_TIMEOUT_MS = 60_000;
@@ -23,20 +20,7 @@ export interface DraftGoalInput {
   chatModel?: string;
 }
 
-export interface MakeGoalDrafterOptions {
-  sdkBackend: SdkBackend;
-  runOnAccountWithCredit: RunOnAccountWithCredit;
-  smallJobModels: () => readonly string[];
-  codex?: {
-    sdkBackend: SdkBackend;
-    resolveOAuth: (model?: string) => OAuthCheckResult | Promise<OAuthCheckResult>;
-  };
-  endpoint?: {
-    sdkBackend: SdkBackend;
-    resolveOAuth: (model?: string) => OAuthCheckResult | Promise<OAuthCheckResult>;
-  };
-  logger?: Logger;
-}
+export type MakeGoalDrafterOptions = ChatSmallJobOptions;
 
 /** First line, wrapping quotes and a leading "Goal:" removed, whitespace collapsed, length capped; null when nothing is left. */
 export function sanitizeGoal(raw: string): string | null {
@@ -74,69 +58,23 @@ async function runDraftQuery(
   model: string,
   input: DraftGoalInput,
 ): Promise<string | null> {
-  const abortController = new AbortController();
-  const timer = setTimeout(() => abortController.abort(), DRAFT_TIMEOUT_MS);
-  try {
-    let finalText = '';
-    let deltaText = '';
-    for await (const env of sdkBackend.run({
+  return sanitizeGoal(
+    await oneShotText({
+      sdkBackend,
       prompt: buildPrompt(input),
-      inferenceProfile: 'classifier',
       cwd: input.folder,
-      resumeSessionId: undefined,
-      abortController,
-      ...sdkCredential({ accessToken, bedrock }),
       model,
-      permissionMode: 'bypassPermissions',
-    })) {
-      if (env.type === 'assistant' && env.content) finalText += env.content;
-      else if (env.type === 'assistant_delta' && env.content) deltaText += env.content;
-      else if (env.type === 'error') throw new Error(env.errorMessage ?? 'goal draft: SDK error');
-    }
-    return sanitizeGoal(finalText !== '' ? finalText : deltaText);
-  } finally {
-    clearTimeout(timer);
-  }
+      accessToken,
+      bedrock,
+      timeoutMs: DRAFT_TIMEOUT_MS,
+      errorFallback: 'goal draft: SDK error',
+    }),
+  );
 }
 
 export function makeGoalDrafter(
   opts: MakeGoalDrafterOptions,
 ): (input: DraftGoalInput) => Promise<string | null> {
-  return async function draftGoal(input) {
-    // `null`: the provider's chats get no drafted goal (an ACP agent would run it as a turn of its own).
-    const ownByProvider: Record<
-      HarnessId,
-      { dep: typeof opts.codex; name: string } | undefined | null
-    > = {
-      claude: undefined,
-      codex: { dep: opts.codex, name: 'ChatGPT' },
-      acp: null,
-    };
-    const own = isEndpointModel(input.chatModel)
-      ? { dep: opts.endpoint, name: 'model endpoint' }
-      : ownByProvider[providerForModel(input.chatModel)];
-    if (own === null) return null;
-    if (own) {
-      const model = input.chatModel!;
-      if (!own.dep) {
-        opts.logger?.warn(
-          { chatId: input.chatId },
-          `goal draft: no ${own.name} backend configured`,
-        );
-        return null;
-      }
-      const auth = await own.dep.resolveOAuth(model);
-      if (!auth.ok) {
-        opts.logger?.warn(
-          { chatId: input.chatId, reason: auth.reason },
-          `goal draft: no ${own.name} credential available`,
-        );
-        return null;
-      }
-      return await runDraftQuery(own.dep.sdkBackend, auth.accessToken, auth.bedrock, model, input);
-    }
-    return await runSmallJob(opts, `goal draft ${input.chatId}`, (accessToken, model, bedrock) =>
-      runDraftQuery(opts.sdkBackend, accessToken, bedrock, model, input),
-    );
-  };
+  // `null`: the provider's chats get no drafted goal (an ACP agent would run it as a turn of its own).
+  return makeChatSmallJob(opts, 'goal draft', runDraftQuery);
 }

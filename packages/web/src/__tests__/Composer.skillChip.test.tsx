@@ -8,6 +8,7 @@ import { render as rtlRender, screen, fireEvent, waitFor, cleanup } from '@testi
 import { MemoryRouter } from 'react-router-dom';
 import type { ComponentProps } from 'react';
 import { Composer } from '../components/Composer.js';
+import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportAccount } from './presenceHelpers.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
@@ -68,15 +69,7 @@ describe('Composer — skill chips', () => {
     model?: string,
   ): HTMLTextAreaElement {
     seedChat('/proj', model);
-    render(
-      <Composer
-        chatId="c1"
-        hostId="d1"
-        folder="/proj"
-        onSend={onSend}
-        onStartVoiceNote={() => {}}
-      />,
-    );
+    render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={onSend} />);
     return screen.getByTestId('composer-input') as HTMLTextAreaElement;
   }
 
@@ -223,16 +216,10 @@ describe('Composer — skill chips', () => {
     // (jsdom/RTL here doesn't double-invoke, so this only reproduces the bug
     // with StrictMode wrapped in explicitly).
     seedChat();
+    useComposerDraftStore.getState().setDraft('c1', 'please run /plant today');
     render(
       <StrictMode>
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          folder="/proj"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-          initialValue="please run /plant today"
-        />
+        <Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />
       </StrictMode>,
     );
     const chip = await screen.findByTestId('composer-chip');
@@ -241,16 +228,8 @@ describe('Composer — skill chips', () => {
 
   it('a chip in the initial draft renders on mount, without opening `/` first', async () => {
     seedChat();
-    render(
-      <Composer
-        chatId="c1"
-        hostId="d1"
-        folder="/proj"
-        onSend={() => {}}
-        onStartVoiceNote={() => {}}
-        initialValue="please run /plant today"
-      />,
-    );
+    useComposerDraftStore.getState().setDraft('c1', 'please run /plant today');
+    render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
     const chip = await screen.findByTestId('composer-chip');
     expect(chip.textContent).toBe('/plant');
     // Only the one background fetch to prime it — not a second one from an

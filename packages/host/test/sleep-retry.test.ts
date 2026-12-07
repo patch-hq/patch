@@ -18,6 +18,7 @@ import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { createSleepWatch, type SleepWatch } from '../src/sleepWatch.js';
 import { asServerSees, lastFacts } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const SLEPT =
@@ -53,7 +54,7 @@ function makeHost(backend: SdkBackend, sleepWatch: SleepWatch, tag: string) {
     hostId: `d-${tag}`,
     metaStore: createMetaStore(home),
     sdkBackend: backend,
-    oauthAccessToken: 'fake',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => Date.now(),
@@ -78,7 +79,7 @@ describe('the wake gate', () => {
     const awake = { v: false };
     const { backend, calls } = failsThenSucceeds('', 0);
     const { daemon, folder, events } = makeHost(backend, fakeWatch(awake), 'dark');
-    void daemon.spawnChat({ folder, prompt: 'x' });
+    void daemon.spawner.spawn({ folder, prompt: 'x' });
     await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(calls()).toBe(0);
     expect(states(events).at(-1)?.waitingForWakeSince).toEqual(expect.any(Number));
@@ -93,7 +94,7 @@ describe('the wake gate', () => {
     const awake = { v: false };
     const { backend, calls } = failsThenSucceeds('', 0);
     const { daemon, folder, events } = makeHost(backend, fakeWatch(awake), 'stop');
-    void daemon.spawnChat({ folder, prompt: 'x' });
+    void daemon.spawner.spawn({ folder, prompt: 'x' });
     await vi.advanceTimersByTimeAsync(30_000);
     const chatId = states(events).at(-1)!.chatId;
     await daemon.stopChat(chatId, 'user');
@@ -108,7 +109,7 @@ describe('the wake gate', () => {
   it('a turn the host slept through is not sent again unless the runner proves its prompt was never written: the chat waits for Continue, with no error', async () => {
     const { backend, calls } = failsThenSucceeds(SLEPT, 6);
     const { daemon, folder, events } = makeHost(backend, fakeWatch({ v: true }), 'slept');
-    const chatId = await daemon.spawnChat({ folder, prompt: 'x' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'x' });
     await vi.advanceTimersByTimeAsync(60_000);
     // No runner record here, so nothing proves the provider never had the prompt.
     expect(calls()).toBe(1);
@@ -121,7 +122,7 @@ describe('the wake gate', () => {
   it('does not change how a failure with no sleep is retried', async () => {
     const { backend, calls } = failsThenSucceeds('API Error: 503 service unavailable', 99);
     const { daemon, folder } = makeHost(backend, fakeWatch({ v: true }), 'awake');
-    await daemon.spawnChat({ folder, prompt: 'x' });
+    await daemon.spawner.spawn({ folder, prompt: 'x' });
     await vi.advanceTimersByTimeAsync(400_000);
     expect(calls()).toBe(4);
     daemon.shutdown();

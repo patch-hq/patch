@@ -7,6 +7,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 function makeHost() {
   const home = mkdtempSync(join(tmpdir(), 'patch-chatevents-'));
@@ -19,7 +20,7 @@ function makeHost() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: pino({ level: 'warn' }, { write: (l: string) => void lines.push(l) }),
     now: () => Date.now(),
@@ -31,7 +32,7 @@ function makeHost() {
 describe('ChatEvents.backgroundFailure', () => {
   it('shows the failure on the chat as an error with its own seq, sets lastError and logs it', async () => {
     const { daemon, folder, events, lines } = makeHost();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const before = events.length;
 
     daemon['events'].backgroundFailure(
@@ -63,11 +64,11 @@ describe('ChatEvents.backgroundFailure', () => {
 describe('ChatEvents seqs', () => {
   it('allocErrorSeq is monotonic for a known chat and out of band for an unknown one', async () => {
     const { daemon, folder } = makeHost();
-    const chatId = await daemon.spawnChat({ folder });
-    const a = daemon.allocErrorSeq(chatId);
-    const b = daemon.allocErrorSeq(chatId);
+    const chatId = await daemon.spawner.spawn({ folder });
+    const a = daemon.events.allocErrorSeq(chatId);
+    const b = daemon.events.allocErrorSeq(chatId);
     expect(b).toBe(a + 1);
-    expect(daemon.allocErrorSeq('nobody')).toBe(-1);
+    expect(daemon.events.allocErrorSeq('nobody')).toBe(-1);
     daemon.shutdown();
   });
 });
@@ -75,7 +76,7 @@ describe('ChatEvents seqs', () => {
 describe('ending a turn', () => {
   it('records the end in the log before the chat state that follows it', async () => {
     const { daemon, folder, events } = makeHost();
-    const chatId = await daemon.spawnChat({ folder, prompt: 'hello' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'hello' });
     await new Promise((r) => setTimeout(r, 150));
 
     const ended = events.findIndex((e) => e.type === 'chat.turn_ended');

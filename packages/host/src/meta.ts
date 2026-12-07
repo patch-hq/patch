@@ -583,6 +583,16 @@ function describeReadError(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/** A chat's own directory, where its meta.json and the rest of its record live. */
+export function chatDirOf(store: Pick<MetaStore, 'pathFor'>, chatId: string): string {
+  return dirname(store.pathFor(chatId));
+}
+
+/** The host's state directory, the parent of `chats/`. */
+export function patchHomeOf(store: Pick<MetaStore, 'pathFor'>): string {
+  return dirname(dirname(chatDirOf(store, '_')));
+}
+
 export function createMetaStore(patchHome: string): MetaStore {
   const root = join(patchHome, 'chats');
 

@@ -11,6 +11,7 @@ import { CodexBackend } from '../src/codexBackend.js';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildControl } from '../src/control.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 it.skipIf(process.env['PATCH_REAL_CODEX'] !== '1')(
   'runs an OpenAI chat through the real HTTP control endpoint and host runner',
@@ -63,10 +64,12 @@ it.skipIf(process.env['PATCH_REAL_CODEX'] !== '1')(
         metaStore: createMetaStore(join(root, 'chats')),
         sdkBackend: new CodexBackend(accounts, history),
         sessionProbe: history,
-        resolveOAuth: async () => {
-          const selected = await accounts.resolve();
-          return { ok: true, accessToken: '', accountId: selected.accountId };
-        },
+        accountService: fakeAccountService({
+          resolveCredential: async () => {
+            const selected = await accounts.resolve();
+            return { ok: true, accessToken: '', accountId: selected.accountId };
+          },
+        }),
         emit: (e) => {
           events.push(e);
         },
@@ -102,7 +105,9 @@ it.skipIf(process.env['PATCH_REAL_CODEX'] !== '1')(
         )
         .toBe(true);
       expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
-      expect(daemon.list().find((c) => c.chatId === chatId)?.permissionMode).toBe('default');
+      expect(daemon.chatState.list().find((c) => c.chatId === chatId)?.permissionMode).toBe(
+        'default',
+      );
     } finally {
       await app?.close();
       await accounts.close();

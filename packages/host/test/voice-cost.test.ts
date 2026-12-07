@@ -155,7 +155,7 @@ describe('a direct call', () => {
     const want = (40 * 0.04) / 3600 + 600 * 0.5 * ELEVENLABS_USD_PER_CREDIT;
     expect(c.engineUsd).toBeCloseTo(want, 9);
     expect(callSummaryLine(c)).toBe(
-      `Call ended · 0:52 · Groq Whisper → ElevenLabs · ${formatUsd(want)}`,
+      `Call ended · 0:52 · Groq Whisper · ElevenLabs voice · ${formatUsd(want)}`,
     );
   });
 
@@ -165,7 +165,7 @@ describe('a direct call', () => {
       tts: { engine: 'kokoro', model: 'kokoro-82m', requests: 0, characters: 0 },
     });
     expect(c.engineUsd).toBe(0);
-    expect(callSummaryLine(c)).toBe('Call ended · 0:52 · Parakeet → Kokoro · $0');
+    expect(callSummaryLine(c)).toBe('Call ended · 0:52 · Parakeet · Kokoro voice · $0');
   });
 
   it('a cloud engine with no price here leaves the price off rather than guessing', () => {
@@ -175,7 +175,7 @@ describe('a direct call', () => {
     });
     expect(c.engineUsd).toBeNull();
     expect(callSummaryLine(c)).toBe(
-      'Call ended · 0:52 · ElevenLabs Scribe → OpenAI · cost unknown',
+      'Call ended · 0:52 · ElevenLabs Scribe · OpenAI voice · cost unknown',
     );
   });
 

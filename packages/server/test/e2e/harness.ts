@@ -30,8 +30,8 @@ import pino from 'pino';
 import { generateUserKeypair, mintSurfaceCredential, mintDaemonKey } from '@patch/auth';
 import { WireTestClient } from '@patch/wire/test-client';
 import type { WireEvent, ChatErrorCode, ChatMessageEvent, ChatErrorEvent } from '@patch/wire';
-import { Daemon, FolderNotFoundError } from '../../../host/src/chatRunner.js';
-import { ChatNotFoundError } from '../../../host/src/chat/errors.js';
+import { Daemon } from '../../../host/src/chatRunner.js';
+import { ChatNotFoundError, FolderNotFoundError } from '../../../host/src/chat/errors.js';
 import { AttachmentChatNotFoundError } from '../../../host/src/chatAttachments.js';
 import { createMetaStore } from '../../../host/src/meta.js';
 import type { BrowserManager } from '../../../host/src/browser.js';
@@ -56,11 +56,11 @@ import {
   handleDocActionRequest,
   handleDocConvertRequest,
   handleDocExportRequest,
-  answerChatAdopt,
-  answerFoldersCheck,
-} from '../../../host/src/index.js';
+} from '../../../host/src/link/files.js';
+import { answerChatAdopt, answerFoldersCheck } from '../../../host/src/link/surfaceRequests.js';
 import { buildAll, type BuiltApp } from '../../src/app.js';
 import { Registry } from '../../src/registry.js';
+import { fakeAccountService } from '../../../host/src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -163,7 +163,7 @@ export interface E2EHarness {
   /**
    * Simulate an in-transit LOSS of the next inbound `chat.input` carrying this
    * `localId` — the frame reaches the host's serverLink but is swallowed
-   * before `daemon.sendInput`, so the host never records or runs it. Models
+   * before `daemon.pump.sendInput`, so the host never records or runs it. Models
    * the two holes spec/12 § Guaranteed input delivery closes: a link FLAP (a
    * frame handed to a socket that dies before the host reads it — never
    * buffered) and a SERVER RESTART (the buffered copy flushed to the host but
@@ -284,14 +284,14 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
       metaStore,
       sdkBackend: opts.wrapSdk && id === hostId ? opts.wrapSdk(hostSdk) : hostSdk,
       sdkBackendKind: 'mock',
-      oauthAccessToken: 'fake-oauth',
+      accountService: fakeAccountService(),
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: hostClaudeRoot }),
       emit,
       logger: silent,
       generateTitle: wrappedTitle,
       ...(opts.browser && id === hostId ? { browser: opts.browser } : {}),
     });
-    hostDaemon.hydrate();
+    hostDaemon.startup.hydrate();
 
     if (opts.specialThreads && id === hostId) {
       ensureSpecialThreads({
@@ -325,7 +325,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
         // Mirror index.ts onAuthed: seed the server's ChatRegistry with every
         // currently-known chat so its `chat.state` gate admits them after a
         // (re)connect (Group 8 fix, DX-M1).
-        for (const state of hostDaemon.list()) {
+        for (const state of hostDaemon.chatState.list()) {
           send({ type: 'chat.spawned', hostId: id, chatId: state.chatId, folder: state.folder });
           // The host's full frame, as index.ts's `announceChat` sends it: a
           // hand-picked subset forgets what it leaves out (a held turn's limit).
@@ -504,9 +504,6 @@ function routeInboundFrame(
     case 'patch.chat_adopt.request':
       send(answerChatAdopt(event, daemon, silent, selfHostId));
       return;
-    case 'chat.committed':
-      daemon.noteCommitted(event.chatId, event.through);
-      return;
     case 'patch.attachment.store_request':
       handleAttachmentStore(event, daemon, send);
       return;
@@ -568,7 +565,7 @@ async function handleServerEvent(
   try {
     switch (event.type) {
       case 'chat.spawn_request':
-        await daemon.spawnChat({
+        await daemon.spawner.spawn({
           folder: event.folder,
           ...(event.prompt !== undefined ? { prompt: event.prompt } : {}),
           ...(event.name !== undefined ? { name: event.name } : {}),
@@ -580,7 +577,7 @@ async function handleServerEvent(
         });
         return;
       case 'chat.input':
-        await daemon.sendInput({
+        await daemon.pump.sendInput({
           chatId: event.chatId,
           message: event.message,
           localId: event.localId,
@@ -598,9 +595,6 @@ async function handleServerEvent(
       case 'chat.promote_request':
         // As the real host does (host/src/index.ts): interrupt so the server's queue hands over now.
         await daemon.promoteInput(event.chatId);
-        return;
-      case 'chat.unqueue_request':
-        daemon.unqueueInput(event.chatId, event.localId);
         return;
       case 'chat.resume_request':
         await daemon.resumeChat(event.chatId);
@@ -643,7 +637,7 @@ async function handleServerEvent(
     else code = 'sdk_error';
     const message = err instanceof Error ? err.message : String(err);
     const chatId = evChatId ?? (event.type === 'chat.spawn_request' ? 'pending-spawn' : 'unknown');
-    const seq = daemon.allocErrorSeq(chatId);
+    const seq = daemon.events.allocErrorSeq(chatId);
     send({ type: 'chat.error', chatId, error: { code, message }, seq });
   }
 }

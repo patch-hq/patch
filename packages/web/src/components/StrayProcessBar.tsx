@@ -13,7 +13,7 @@ import { LoaderCircle, X } from 'lucide-react';
 import { isHostAway, type StrayProcessRow } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { formatElapsed } from '../lib/backgroundTasks.js';
+import { formatElapsed } from '../lib/elapsed.js';
 import { StatusRow } from './StatusRow.js';
 
 const POLL_MS = 5_000;

@@ -31,6 +31,7 @@ import { createMetaStore } from '../src/meta.js';
 import { limitError } from './limitErrors.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { asServerSees, lastOwed } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 // Midday, so the 9pm reset the refusal states is still ahead — a weekly limit
@@ -75,15 +76,19 @@ function setup(opts: { failWith: string; hostOutOfCredit?: boolean; autoResume?:
     hostId: 'd1',
     metaStore,
     sdkBackend: alwaysFailing(opts.failWith, runs),
-    resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+    accountService: fakeAccountService({
+      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      nextAfterExhausted: () => undefined,
+      ...(opts.hostOutOfCredit !== undefined
+        ? { hostOutOfCredit: () => opts.hostOutOfCredit! }
+        : {}),
+    }),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => NOW,
     generateChatId: () => 'chat-credit',
     // Nowhere to fail over to: every key on this host is spent. This is the
     // answer the real rotation gave 48 times.
-    nextAccountAfterExhausted: () => undefined,
-    ...(opts.hostOutOfCredit !== undefined ? { hostOutOfCredit: () => opts.hostOutOfCredit! } : {}),
   });
   // On, as it is on the hosts this happened to — it is what the Mac's
   // "scheduling auto-resume" line comes from. The runner defaults it off, so a
@@ -103,8 +108,8 @@ function lastState(events: WireEvent[]): Extract<WireEvent, { type: 'chat.state'
 describe('out of credit with NO stated reset: park, do not guess a minute', () => {
   it('arms no resume at all rather than re-running in 60 seconds', async () => {
     const { daemon, events, folder, runs } = setup({ failWith: NO_RESET_SPEND_LIMIT });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
 
     // ONE run. Before the fix a timer was armed for NOW + 60s, and the whole
     // cycle began again — each go a fresh `claude` process against a host with
@@ -119,8 +124,8 @@ describe('out of credit with NO stated reset: park, do not guess a minute', () =
 
   it('still OWES the turn — parked, and credit returning offers Continue (decision 25)', async () => {
     const { daemon, folder, metaStore } = setup({ failWith: NO_RESET_SPEND_LIMIT });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
 
     // Not retrying must not mean dropping it. The turn is on disk...
     expect(metaStore.read(chatId)?.pendingTurn?.message).toBe('go');
@@ -134,8 +139,8 @@ describe('out of credit with NO stated reset: park, do not guess a minute', () =
 
   it('records the block where a RESTART can still find it', async () => {
     const { daemon, folder, metaStore } = setup({ failWith: NO_RESET_SPEND_LIMIT });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
 
     // `armCreditRetryFromDisk` re-derives
     // everything from the PERSISTED failure. The park used to write nothing to
@@ -155,8 +160,8 @@ describe('out of credit with NO stated reset: park, do not guess a minute', () =
 describe('a reset stated in the holder’s own zone is read, so the wait is the real one', () => {
   it('schedules the resume for the stated reset, not for a minute away', async () => {
     const { daemon, events, folder, runs } = setup({ failWith: LONDON_SPEND_LIMIT });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
 
     expect(runs.n).toBe(1);
     const resumingAt = lastOwed(events)?.resumeAt;
@@ -174,8 +179,8 @@ describe('a failure that says nothing, on a host with no credit, is still a cred
       failWith: PROCESS_KILLED,
       hostOutOfCredit: true,
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
 
     expect(runs.n).toBe(1);
     // The ladder announces itself on the failing frame so the server knows
@@ -190,8 +195,8 @@ describe('a failure that says nothing, on a host with no credit, is still a cred
       failWith: PROCESS_KILLED,
       hostOutOfCredit: true,
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
 
     const message = String(metaStore.read(chatId)?.lastError?.message);
     // Recognisable to the credit-return sweep, which classifies by text. THIS
@@ -217,8 +222,8 @@ describe('a failure that says nothing, on a host with no credit, is still a cred
       failWith: PROCESS_KILLED,
       hostOutOfCredit: false,
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
 
     // Nothing about credit here, so the retry ladder is still the right answer
     // and still says so. (Its first rung is 10s; this asserts the DECISION, not
@@ -239,8 +244,8 @@ describe('a failure that says nothing, on a host with no credit, is still a cred
       hostOutOfCredit: true,
       autoResume: false,
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
 
     expect(runs.n).toBe(1);
     const meta = metaStore.read(chatId);
@@ -258,8 +263,8 @@ describe('credit stays with the provider that owns it', () => {
       failWith: PROCESS_KILLED,
       hostOutOfCredit: true,
     });
-    const chatId = await daemon.spawnChat({ folder, model: 'openai/gpt-5.6-sol' });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'openai/gpt-5.6-sol' });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
 
     expect(metaStore.read(chatId)?.lastError?.outOfCredit).not.toBe(true);
     expect(metaStore.read(chatId)?.lastError?.message).toContain(PROCESS_KILLED);
@@ -271,8 +276,8 @@ describe('credit stays with the provider that owns it', () => {
 describe('out of credit with no way back soon: an error row, not just a banner', () => {
   it('posts a chat.error when no reset is stated', async () => {
     const { daemon, events, folder } = setup({ failWith: NO_RESET_SPEND_LIMIT });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
 
     const errors = events.filter((e) => e.type === 'chat.error');
     expect(errors).toHaveLength(1);
@@ -284,8 +289,8 @@ describe('out of credit with no way back soon: an error row, not just a banner',
 
   it('stays quiet when the reset is hours away', async () => {
     const { daemon, events, folder } = setup({ failWith: LONDON_SPEND_LIMIT });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
 
     expect(events.filter((e) => e.type === 'chat.error')).toHaveLength(0);
     daemon.shutdown();

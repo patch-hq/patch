@@ -7,14 +7,11 @@
 // the composer itself this hook's counter holds still and the composer's own
 // (identical-looking) overlay takes over — see Composer.tsx's onDragEnter.
 
-import type { RefObject } from 'react';
 import { useState } from 'react';
 import { getDesktopBridge } from './desktopBridge.js';
-import {
-  dragHasFiles,
-  filesFromDataTransfer,
-  type ComposerHandle,
-} from '../components/Composer.js';
+import { attachmentScope, useAttachBlocked } from './attachmentScope.js';
+import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
+import { dragHasFiles, filesFromDataTransfer } from './dropFiles.js';
 
 export interface WholeChatDropZone {
   dragActive: boolean;
@@ -43,13 +40,23 @@ export function droppedFolderPaths(dt: DataTransfer): string[] {
   return paths;
 }
 
+export interface DropTarget {
+  chatId: string;
+  /** A new chat's draft; its files wait under the draft until the chat exists. */
+  newChatDraftId?: string;
+  selectedModel?: string;
+  /** There is no composer to receive the files. */
+  noComposer?: boolean;
+}
+
 export function useWholeChatDrop(
-  composerRef: RefObject<ComposerHandle | null>,
+  { chatId, newChatDraftId, selectedModel, noComposer = false }: DropTarget,
   /** New chat only: a dropped folder is the chat's folder, not an attachment. */
   onFolderDrop?: (paths: string[]) => void,
 ): WholeChatDropZone {
   const [dragDepth, setDragDepth] = useState(0);
-  const dropBlocked = composerRef.current?.isDropBlocked() ?? false;
+  const scope = attachmentScope(chatId, newChatDraftId, newChatDraftId !== undefined);
+  const dropBlocked = useAttachBlocked(scope.key, chatId, selectedModel);
 
   function onDragEnter(e: React.DragEvent): void {
     if (!dragHasFiles(e)) return;
@@ -78,7 +85,10 @@ export function useWholeChatDrop(
         return;
       }
     }
-    void filesFromDataTransfer(dt).then((files) => composerRef.current?.attachFiles(files));
+    void filesFromDataTransfer(dt).then((files) => {
+      if (!dropBlocked && !noComposer)
+        useComposerAttachmentStore.getState().attach(scope.key, scope.target, files);
+    });
   }
 
   return {

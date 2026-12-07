@@ -11,7 +11,8 @@
 // records the attempt, with the failure as the text, rather than silently
 // saying nothing — principles.md § no invisible injection applies here too).
 
-import { sdkCredential, type SdkBackend } from './sdkBackend.js';
+import type { SdkBackend } from './sdkBackend.js';
+import { oneShotText } from './oneShotText.js';
 import type { RunOnAccountWithCredit } from './accountFailover.js';
 import { runSmallJob } from './smallJobModels.js';
 import type { Logger } from 'pino';
@@ -85,33 +86,20 @@ export function makeBranchSendBackSummarizer(
       opts,
       `branch send-back ${input.chatId}/${input.branchId}`,
       async (accessToken, model, bedrock) => {
-        const abortController = new AbortController();
-        const timer = setTimeout(() => abortController.abort(), SEND_BACK_TIMEOUT_MS);
-        try {
-          let finalText = '';
-          let deltaText = '';
-          for await (const env of opts.sdkBackend.run({
+        const parsed = parseBranchSendBackSummary(
+          await oneShotText({
+            sdkBackend: opts.sdkBackend,
             prompt: buildBranchSendBackPrompt(input),
-            inferenceProfile: 'classifier',
             cwd: input.folder,
-            resumeSessionId: undefined,
-            abortController,
-            ...sdkCredential({ accessToken, bedrock }),
             model,
-            permissionMode: 'bypassPermissions',
-          })) {
-            if (env.type === 'assistant' && env.content) finalText += env.content;
-            else if (env.type === 'assistant_delta' && env.content) deltaText += env.content;
-            else if (env.type === 'error') {
-              throw new Error(env.errorMessage ?? 'branch send-back: SDK error envelope');
-            }
-          }
-          const parsed = parseBranchSendBackSummary(finalText !== '' ? finalText : deltaText);
-          if (parsed === null) throw new Error('the model returned an empty summary');
-          return parsed;
-        } finally {
-          clearTimeout(timer);
-        }
+            accessToken,
+            bedrock,
+            timeoutMs: SEND_BACK_TIMEOUT_MS,
+            errorFallback: 'branch send-back: SDK error envelope',
+          }),
+        );
+        if (parsed === null) throw new Error('the model returned an empty summary');
+        return parsed;
       },
     );
     if (summary === null) throw new Error('no Claude account with credit could answer');

@@ -2,7 +2,7 @@
 // server-held, so this endpoint has no local fallback — every call goes
 // through `opts.getActivity`, which here is a configurable test double
 // standing in for the real cross-host WS round-trip (index.ts's
-// `requestActivity`). See mcp-tools.test.ts for the MCP-tool-level round trip
+// `serverAsk.activity`). See mcp-tools.test.ts for the MCP-tool-level round trip
 // and server/test/activity.test.ts for the dwell-time/paging logic itself.
 
 import { describe, it, expect } from 'vitest';
@@ -15,6 +15,7 @@ import { buildControl } from '../src/control.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const LOCAL_KEY = 'local-secret';
@@ -28,7 +29,7 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: () => undefined,
     logger: silent,
   });

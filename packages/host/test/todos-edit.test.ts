@@ -19,6 +19,7 @@ import { createClaudeSessionProbe } from '../src/history.js';
 import { chatStateFromMeta } from '../src/chatState.js';
 import { buildTodoEditNote } from '../src/todos.js';
 import { asServerSees } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -44,7 +45,7 @@ function setup() {
         yield { type: 'assistant' as const, content: 'ok', sessionId: 'S1' };
       },
     },
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -59,7 +60,7 @@ function setup() {
 describe('Host setTodos (spec/02 § Task list — surface edits)', () => {
   it('adopts the list wholesale and emits chat.state carrying it', async () => {
     const { daemon, folder, events } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
 
     daemon.todos.set(chatId, LIST);
@@ -71,7 +72,7 @@ describe('Host setTodos (spec/02 § Task list — surface edits)', () => {
 
   it('emits an empty list when the user deletes every task', async () => {
     const { daemon, folder, events } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.todos.set(chatId, LIST);
     events.length = 0;
 
@@ -83,10 +84,10 @@ describe('Host setTodos (spec/02 § Task list — surface edits)', () => {
 
   it("prefixes the chat's next turn with a note naming the edited list", async () => {
     const { daemon, folder, capturedPrompts } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.todos.set(chatId, LIST);
 
-    await daemon.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
 
     const prompt = capturedPrompts.at(-1) ?? '';
     expect(prompt).toContain('[Note: Todo list updated]');
@@ -100,11 +101,11 @@ describe('Host setTodos (spec/02 § Task list — surface edits)', () => {
 
   it('records the note as its own chat.note entry ahead of the user message (spec/04 § Notes to the agent)', async () => {
     const { daemon, folder, events } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.todos.set(chatId, LIST);
     events.length = 0;
 
-    await daemon.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
 
     const userMsg = events.find(
       (e) => e.type === 'chat.message' && 'role' in e && e.role === 'user',
@@ -125,11 +126,11 @@ describe('Host setTodos (spec/02 § Task list — surface edits)', () => {
 
   it('sends that reminder once, not on every later turn', async () => {
     const { daemon, folder, capturedPrompts } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.todos.set(chatId, LIST);
 
-    await daemon.sendInput({ chatId, message: 'first', localId: randomUUID() });
-    await daemon.sendInput({ chatId, message: 'second', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'first', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'second', localId: randomUUID() });
 
     expect(capturedPrompts[0]).toContain('[Note: ');
     expect(capturedPrompts[1]).not.toContain('[Note: ');
@@ -138,9 +139,9 @@ describe('Host setTodos (spec/02 § Task list — surface edits)', () => {
 
   it('leaves an unedited chat’s turns untouched', async () => {
     const { daemon, folder, capturedPrompts } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
-    await daemon.sendInput({ chatId, message: 'hello', localId: randomUUID() });
+    await daemon.pump.sendInput({ chatId, message: 'hello', localId: randomUUID() });
 
     expect(capturedPrompts.at(-1)).toBe('hello');
   });
@@ -172,7 +173,7 @@ describe('buildTodoEditNote', () => {
 describe('Task list survives a host restart', () => {
   it('persists a surface-edited list to meta and rehydrates it', async () => {
     const { daemon, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.todos.set(chatId, LIST);
     const meta = metaStore.read(chatId);
     expect(meta?.todos).toEqual(LIST);
@@ -181,7 +182,7 @@ describe('Task list survives a host restart', () => {
 
   it('persists a list the user empties', async () => {
     const { daemon, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     daemon.todos.set(chatId, LIST);
     daemon.todos.set(chatId, []);
     expect(metaStore.read(chatId)?.todos).toEqual([]);

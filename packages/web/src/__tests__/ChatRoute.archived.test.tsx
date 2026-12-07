@@ -32,7 +32,10 @@ vi.mock('../api/rest.js', () => ({
   },
 }));
 
-function seed(status: 'active' | 'archived'): void {
+function seed(
+  status: 'active' | 'archived',
+  state: 'idle' | 'running' | 'awaiting-permission' = 'idle',
+): void {
   useChatStore.getState().hydrate([
     {
       chatId: 'c1',
@@ -40,7 +43,7 @@ function seed(status: 'active' | 'archived'): void {
       permissionMode: 'bypassPermissions' as const,
       name: 'fix layout',
       folder: 'foo',
-      chatStatus: { state: 'idle', since: 0 },
+      chatStatus: { state, since: 0 },
       status,
       pinned: false,
       pinnedAt: null,
@@ -127,5 +130,68 @@ describe('ChatRoute — archived chat panel', () => {
       expect(useChatStore.getState().chats['c1']?.status).toBe('archived');
     });
     expect(useUiStore.getState().errors[0]?.message).toContain('Unarchive failed');
+  });
+});
+
+// A guard for the chat screen's main states: the sections that make up the
+// screen are present, not a snapshot of their markup.
+describe('ChatRoute — main states', () => {
+  beforeEach(() => {
+    useChatStore.getState()._reset();
+    usePresenceStore.getState().setConnection('connected');
+    usePresenceStore.getState().setHostOnline('d1', true);
+    setActiveWs(null);
+  });
+  afterEach(() => {
+    cleanup();
+    deliveryTracker.reset();
+    setActiveWs(null);
+  });
+
+  const hasShell = (): void => {
+    expect(screen.getByTestId('chat-main')).toBeInTheDocument();
+    expect(screen.getByTestId('chat-stream')).toBeInTheDocument();
+    expect(screen.getByTestId('composer-input')).toBeInTheDocument();
+  };
+
+  it('idle: transcript and composer, no stop control, no banner, no permission card', () => {
+    seed('active');
+    renderChat();
+    hasShell();
+    expect(screen.getByTestId('send-btn')).toBeInTheDocument();
+    expect(screen.queryByTestId('stop-btn')).toBeNull();
+    expect(screen.queryByTestId('archived-banner')).toBeNull();
+    expect(screen.queryByTestId('permission')).toBeNull();
+  });
+
+  it('running: the composer offers stop', () => {
+    seed('active', 'running');
+    renderChat();
+    hasShell();
+    expect(screen.getByTestId('stop-btn')).toBeInTheDocument();
+    expect(screen.queryByTestId('archived-banner')).toBeNull();
+  });
+
+  it('awaiting permission: the approval card names the tool', () => {
+    seed('active', 'awaiting-permission');
+    useChatStore.getState().applyEvent({
+      type: 'chat.permission_request',
+      chatId: 'c1',
+      requestId: 'r1',
+      request: { tool: 'Bash', args: { command: 'ls' } },
+      seq: 1,
+    });
+    renderChat();
+    hasShell();
+    expect(screen.getByTestId('permission')).toBeInTheDocument();
+    expect(screen.getByTestId('permission-command')).toHaveTextContent('ls');
+  });
+
+  it('archived: banner with the way back, composer still present', () => {
+    seed('archived');
+    renderChat();
+    hasShell();
+    expect(screen.getByTestId('archived-banner')).toBeInTheDocument();
+    expect(screen.getByTestId('unarchive-btn')).toBeInTheDocument();
   });
 });

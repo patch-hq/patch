@@ -28,6 +28,7 @@ import {
   SPECIAL_THREAD_IDS,
   SPECIAL_THREAD_FOLDER_NAMES,
 } from '../src/specialThreads.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -75,12 +76,12 @@ async function startHost(opts: { home?: string; cwd?: string } = {}): Promise<St
         yield { type: 'result', sessionId: 'S1' };
       },
     },
-    oauthAccessToken: 'x',
+    accountService: fakeAccountService(),
     emit: (e) => upstream.push(e),
     logger: silent,
     now: () => Date.now(),
   });
-  daemon.hydrate?.();
+  daemon.startup.hydrate();
   ensureSpecialThreads({
     patchHome: cwd,
     metaStore,
@@ -109,7 +110,7 @@ async function startHost(opts: { home?: string; cwd?: string } = {}): Promise<St
     // the ingress source, then sendInput.
     deliver: async (chatId, message, localId, source) => {
       const voicePrefix = voicePrefixForSource(source);
-      await daemon.sendInput({
+      await daemon.pump.sendInput({
         chatId,
         message,
         localId,

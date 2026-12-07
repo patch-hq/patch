@@ -8,7 +8,7 @@
 // type, press a key, read the screen.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, configure } from '@testing-library/react';
 import { mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,6 +17,9 @@ import { TerminalSessions } from '../../../host/src/terminal.js';
 import { TerminalPanel } from '../components/TerminalPanel.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
+
+// A real bash spawns per test; under full-suite load the 1s default is too short.
+configure({ asyncUtilTimeout: 15_000 });
 
 let host: TerminalSessions;
 let dir: string;
@@ -53,7 +56,7 @@ function type(cmd: string): void {
 const idle = (): void =>
   void expect(screen.getByTestId('terminal-prompt-row')).toHaveAttribute('data-running', 'false');
 
-describe('TerminalPanel against a real host shell', () => {
+describe('TerminalPanel against a real host shell', { timeout: 30_000 }, () => {
   beforeEach(() => {
     dir = realpathSync(mkdtempSync(join(tmpdir(), 'term-real-')));
     sent = [];

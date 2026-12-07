@@ -164,8 +164,8 @@ export function registerHostsCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (folderPath: string, opts: HostsOpts) => {
       await run(opts, async () => {
-        const { t, path } = await hostRoute(opts, '/folders/add', () => '/api/folders/add');
-        emitJson(await t.post<unknown>(path, { path: folderPath }));
+        const { t, path, hostId } = await hostRoute(opts, '/folders/add', () => '/api/folders/add');
+        emitJson(await t.post<unknown>(path, withHost({ path: folderPath }, hostId)));
       });
     });
 
@@ -176,8 +176,8 @@ export function registerHostsCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (folderPath: string, opts: HostsOpts) => {
       await run(opts, async () => {
-        const { t, path } = await hostRoute(opts, '/folders/remove', () => '/api/folders/remove');
-        emitJson(await t.post<unknown>(path, { path: folderPath }));
+        const { t, path, hostId } = await hostRoute(opts, '/folders/remove', () => '/api/folders/remove');
+        emitJson(await t.post<unknown>(path, withHost({ path: folderPath }, hostId)));
       });
     });
 
@@ -318,39 +318,24 @@ export function registerHostsCommands(program: Command): void {
   hosts
     .command('add')
     .description('Mint a registration code for a new host, with the install command')
-    .option('--os <os>', 'target operating system for the install command (macos|linux)', 'macos')
     .option('--json', 'JSON output')
-    .action(async (opts: CommonOpts & { os: string }) => {
+    .action(async (opts: CommonOpts) => {
       await run(opts, async () => {
+        // Same route the app's Add host uses; the server composes the install
+        // command, so it is never built here. A host's CLI relays it.
         const t = getTransport({ ...opts, remote: true });
-        let code: { code: string; expiresAt: number };
-        try {
-          code = await t.post<{ code: string; expiresAt: number }>(
-            '/api/auth/daemon/pair/start',
-            {},
-          );
-        } catch (err) {
-          // On a host machine the CLI always goes through the host, and the
-          // server refuses to relay pairing. Say where to do it instead.
-          if (err instanceof Error && err.message.includes('path_not_relayable')) {
-            throw new Error(
-              'hosts add cannot run from a host machine, because a host cannot mint registration codes. ' +
-                'Add a machine from the Patch app: Settings → Hosts → Add host.',
-            );
-          }
-          throw err;
-        }
-        // The install command comes from the SERVER — never composed here out of
-        // this CLI's idea of the server's address or of how a build is named.
-        const install = await t.get<{ command: string; version: string }>(
-          `/api/daemon/install-command?os=${encodeURIComponent(opts.os)}`,
-        );
+        const join = await t.post<{
+          code: string;
+          expiresAt: number;
+          via: string;
+          command: string;
+        }>('/api/auth/daemon/join/start', {});
         if (opts.json) {
-          emitJson({ ...code, install });
+          emitJson(join);
           return;
         }
-        emitText(`code: ${code.code}`);
-        emitText(`run on the new host: ${install.command}`);
+        emitText(`code: ${join.code}`);
+        emitText(`run on the new host: ${join.command}`);
       });
     });
 

@@ -70,7 +70,7 @@ describe('resolveDirectCall', () => {
   it('one cloud setup runs the same on every device', () => {
     for (const report of [desktop, phone, browser]) {
       const r = resolveDirectCall(report, CLOUD, {});
-      expect(r.ok && directCallSummary(r.call)).toBe('Groq Whisper → ElevenLabs');
+      expect(r.ok && directCallSummary(r.call)).toBe('Groq Whisper · ElevenLabs voice');
     }
   });
 
@@ -83,24 +83,35 @@ describe('resolveDirectCall', () => {
     });
     expect(mac.ok && mac.call.tts).toMatchObject({ engine: 'kokoro', voice: 'af_heart' });
     const p = resolveDirectCall(phone, ON_DEVICE, {});
-    expect(p.ok && directCallSummary(p.call)).toBe('Android → Android');
+    expect(p.ok && directCallSummary(p.call)).toBe('Android · Android voice');
     // Mixed: hear on device, speak in the cloud.
     const m = resolveDirectCall(phone, { stt: { engine: 'device' }, tts: CLOUD.tts }, {});
-    expect(m.ok && directCallSummary(m.call)).toBe('Android → ElevenLabs');
+    expect(m.ok && directCallSummary(m.call)).toBe('Android · ElevenLabs voice');
   });
 
   it('On device on a device with none of its own is refused with the fix, never swapped', () => {
     const r = resolveDirectCall(browser, ON_DEVICE, {});
     expect(r).toEqual({
       ok: false,
-      reason: expect.stringMatching(/hear you on device, and this device has no speech to text/),
+      reason: expect.stringMatching(
+        /hear you with this device's own speech to text, and none is installed here\. This device can use Groq Whisper\./,
+      ),
       settings: true,
     });
   });
 
+  it('a desktop without its own voice names the voices it can use instead', () => {
+    const r = resolveDirectCall(browser, { stt: CLOUD.stt, tts: { engine: 'device' } }, {});
+    expect(!r.ok && r.reason).toBe(
+      "Direct calls are set to speak with this device's own voice, and none is installed here. This device can use ElevenLabs. Change it in Settings → Voice calls → Direct calls.",
+    );
+  });
+
   it('a cloud engine no host has a key for is refused, naming it', () => {
     const r = resolveDirectCall({ stt: desktop.stt, tts: [desktop.tts[1]!] }, CLOUD, {});
-    expect(!r.ok && r.reason).toMatch(/speak with ElevenLabs, which has no key on any host/);
+    expect(!r.ok && r.reason).toMatch(
+      /speak with ElevenLabs, and no host has a key for it\. This device can use Kokoro\./,
+    );
   });
 
   it('runs the saved setup: the engine’s controls, stored or default, and the voice’s tone', () => {
@@ -280,10 +291,10 @@ describe('Settings steps (directCallSteps / changeDirectCall)', () => {
   });
 
   it('says what this device runs, or why it cannot', () => {
-    expect(directCallSteps(phone, ON_DEVICE, {}).summary).toBe('Android → Android');
+    expect(directCallSteps(phone, ON_DEVICE, {}).summary).toBe('Android · Android voice');
     const b = directCallSteps(browser, ON_DEVICE, {});
     expect(b.summary).toBe('Set up');
-    expect(b.problem).toMatch(/no speech to text of its own/);
+    expect(b.problem).toMatch(/own speech to text, and none is installed here/);
   });
 
   it('a cloud step offers its provider’s models and voices; On device offers none', () => {

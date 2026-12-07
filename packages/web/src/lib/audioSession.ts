@@ -28,7 +28,7 @@ import {
   type AudioCostWarningEvent,
   type AudioDirectSessionEvent,
 } from '@patch/wire/audio';
-import { api } from '../api/rest.js';
+import { api, ApiError } from '../api/rest.js';
 import { loadCredential, decodeSurfaceClaims } from './credential.js';
 import { openFeatureSetup } from './featureSetup.js';
 import { createPcm16Downsampler, MIC_SAMPLE_RATE } from './pcmDownsample.js';
@@ -251,7 +251,12 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
     throw new Error('audio session: no surface credential — cannot open a voice session');
   }
   // 2. Mint a one-shot token bound to this surface + chat.
-  const minted = await api.voiceToken(chatId, role);
+  const minted = await api.voiceToken(chatId, role).catch((e: unknown) => {
+    // The server names an away host in `message`; the bare code is no use to read.
+    const body = e instanceof ApiError ? (e.body as { message?: unknown } | null) : null;
+    if (typeof body?.message === 'string') throw new Error(body.message);
+    throw e;
+  });
   callbacks.onSessionId?.(minted.sessionId);
 
   // 3. Mic capture — skipped entirely for a play-only session, which must not

@@ -118,7 +118,7 @@ describe('TurnControl', () => {
     expect([perm, ask, hand]).toEqual([['stopped'], ['stopped'], ['stopped']]);
     expect(tc.blockers('c1')).toEqual([]);
     expect(tc.holdsGoal('c1')).toBe(true);
-    expect(tc.wasUserEnded('c1')).toBe(true);
+    expect(tc.endedBy('c1')).toBe('user');
     expect(tc.takeAnnouncement('c1')).toEqual({
       turnId: 't1',
       cause: 'stopped',
@@ -185,7 +185,7 @@ describe('TurnControl', () => {
     const tc = new TurnControl();
     expect(tc.end('c1', USER_STOP)).toBeUndefined();
     expect(tc.holdsGoal('c1')).toBe(true);
-    expect(tc.wasUserEnded('c1')).toBe(false);
+    expect(tc.endedBy('c1')).toBeUndefined();
     expect(tc.takeAnnouncement('c1')).toBeUndefined();
     tc.begin('c1', new AbortController());
     expect(tc.holdsGoal('c1')).toBe(false);
@@ -197,7 +197,7 @@ describe('TurnControl', () => {
     tc.begin('c1', ac);
     tc.end('c1', FAIL);
     expect(ac.signal.aborted).toBe(true);
-    expect(tc.wasUserEnded('c1')).toBe(false);
+    expect(tc.endedBy('c1')).toBeUndefined();
     expect(tc.takeAnnouncement('c1')).toBeUndefined();
     expect(tc.settle('c1', 'completed').cause).toBe('failed');
   });
@@ -275,7 +275,7 @@ describe('TurnControl', () => {
       tc.begin('c1', new AbortController(), 'a');
       tc.end('c1', USER_STOP, 'a');
       expect(tc.holdsGoal('c1')).toBe(false);
-      expect(tc.wasUserEnded('c1')).toBe(false);
+      expect(tc.endedBy('c1')).toBeUndefined();
       expect(tc.takeAnnouncement('c1')).toBeUndefined();
     });
 

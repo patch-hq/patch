@@ -13,6 +13,7 @@ import { asServerSees } from './serverView.js';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -26,7 +27,7 @@ function setup(sdk = createMockSdkBackend()) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: sdk,
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -44,7 +45,7 @@ describe('C1 activity-transition matrix', () => {
   it('idle → running → idle on a clean turn', async () => {
     const { daemon, sdk, events, folder } = setup();
     sdk.enqueue([{ type: 'assistant', content: 'hi', sessionId: 'S' }]);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
     const seq = activitySequence(events);
     expect(seq).toContain('running');
@@ -71,7 +72,7 @@ describe('C1 activity-transition matrix', () => {
       },
     };
     const { daemon, events, folder } = setup(sdk);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'run ls' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'run ls' });
     // Wait until the permission request lands.
     await new Promise((r) => setTimeout(r, 20));
     expect(daemon.chatState.get(chatId)?.activity).toBe('awaiting-permission');
@@ -109,7 +110,7 @@ describe('C1 activity-transition matrix', () => {
       },
     };
     const { daemon, events, folder } = setup(sdk);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'edit' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'edit' });
     await new Promise((r) => setTimeout(r, 30));
     // The turn finished but the chat is paused on the user, NOT idle.
     expect(daemon.chatState.get(chatId)?.activity).toBe('awaiting-permission');
@@ -130,7 +131,7 @@ describe('C1 activity-transition matrix', () => {
       },
     };
     const { daemon, events, folder } = setup(sdk);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
     expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
     expect(events.some((e) => e.type === 'chat.error')).toBe(true);
@@ -172,13 +173,13 @@ describe('C1 resume with invalid claudeSessionId → errored (spec/04 Resume)', 
       hostId: 'd1',
       metaStore,
       sdkBackend: sdk,
-      oauthAccessToken: 'tok',
+      accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
     });
     daemon.startup.hydrate();
-    await daemon.sendInput({ chatId: 'stale-session', message: 'hi', localId: 'L1' });
+    await daemon.pump.sendInput({ chatId: 'stale-session', message: 'hi', localId: 'L1' });
 
     const errEv = events.find((e) => e.type === 'chat.error');
     expect(errEv && 'error' in errEv && errEv.error.code).toBe('claude_session_invalid');

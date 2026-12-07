@@ -72,7 +72,7 @@ test.describe('tabs 5/5 — dragging a tab', () => {
     await page.mouse.up();
     await expect(groups(page)).toHaveCount(2);
     await expect(groups(page).nth(1).locator('.pane-tab')).toHaveCount(1);
-    await expect(groups(page).nth(0).locator('.pane-tab')).toHaveCount(1);
+    await expect(groups(page).nth(0).locator('.pane-tab')).toHaveCount(0);
   });
 
   test('a tab cannot be dropped into a group showing a different chat', async ({ page }) => {
@@ -92,7 +92,7 @@ test.describe('tabs 5/5 — dragging a tab', () => {
     await expect(groups(page).nth(0).getByTestId('pane-droptargets')).toHaveCount(0);
     await page.mouse.up();
     // …and nothing moved.
-    await expect(groups(page).nth(0).locator('.pane-tab')).toHaveCount(1);
+    await expect(groups(page).nth(0).locator('.pane-tab')).toHaveCount(0);
     await expect(second.locator('.pane-tab')).toHaveCount(2);
   });
 });
@@ -168,11 +168,12 @@ test.describe('tabs 5/5 — menus', () => {
     await expect(groups(page)).toHaveCount(2);
   });
 
-  test('the + menu is searchable and groups this chat’s things, other chats and pages', async ({
+  test('the header’s New tab… menu is searchable and groups this chat’s things, other chats and pages', async ({
     page,
   }) => {
     await page.goto(HARNESS);
-    await page.locator('.pane-tab-new').first().click();
+    await page.getByTestId('action-more').click();
+    await page.getByTestId('action-new-tab').click();
     const menu = page.getByRole('menu');
     await expect(menu.getByRole('searchbox')).toBeFocused();
     await expect(menu.locator('.context-menu-section').last()).toHaveText('Pages');
@@ -188,7 +189,7 @@ test.describe('tabs 5/5 — menus', () => {
     // Choosing another chat switches this group to it.
     await menu.getByRole('menuitem').first().click();
     await expect(groups(page)).toHaveCount(1);
-    await expect(page.locator('.pane-tab')).toHaveCount(1);
+    await expect(page.locator('.pane-tab')).toHaveCount(0);
     await expect(page.getByTestId('chat-title')).toHaveText('July Seasonal Food');
   });
 
@@ -204,31 +205,27 @@ test.describe('tabs 5/5 — menus', () => {
     await page.getByTestId('chat-row-chat_md').click({ button: 'middle' });
     await expect(groups(page)).toHaveCount(3);
     // Focus the first group, then the last, then the first again.
-    await groups(page).nth(0).locator('.pane-tab').first().click();
-    await groups(page).nth(2).locator('.pane-tab').first().click();
-    await groups(page).nth(0).locator('.pane-tab').first().click();
-    await groups(page).nth(1).locator('.pane-tab').first().click();
+    await groups(page)
+      .nth(0)
+      .locator('.pane-content')
+      .first()
+      .click({ position: { x: 4, y: 4 } });
+    await groups(page)
+      .nth(2)
+      .locator('.pane-content')
+      .first()
+      .click({ position: { x: 4, y: 4 } });
+    await groups(page)
+      .nth(0)
+      .locator('.pane-content')
+      .first()
+      .click({ position: { x: 4, y: 4 } });
+    await groups(page)
+      .nth(1)
+      .locator('.pane-content')
+      .first()
+      .click({ position: { x: 4, y: 4 } });
     await page.getByTestId('chat-row-chat_bus').click();
     await expect(groups(page).nth(1)).toHaveAttribute('data-focused', 'true');
   });
-});
-
-test('a lone tab in the only pane can be dragged onto its own edge to split it', async ({
-  page,
-}) => {
-  await page.goto(HARNESS);
-  await expect(page.locator('.pane-tab')).toHaveCount(1);
-  const tab = page.locator('.pane-tab').first();
-  await expect(tab).toHaveAttribute('draggable', 'true');
-  const tb = (await tab.boundingBox())!;
-  await page.mouse.move(tb.x + 20, tb.y + tb.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(tb.x + 40, tb.y + 80, { steps: 4 });
-  await expect(page.getByTestId('pane-droptargets')).toBeVisible();
-  const box = (await page.locator('.pane-content').first().boundingBox())!;
-  await dragTo(page, box.x + box.width - 20, box.y + box.height / 2);
-  await expect(page.locator('.pane-dz.hot')).toHaveText('Split right');
-  await page.mouse.up();
-  await expect(page.locator('.pane')).toHaveCount(2);
-  await expect(page.locator('.pane').last().locator('.pane-tab')).toHaveCount(1);
 });

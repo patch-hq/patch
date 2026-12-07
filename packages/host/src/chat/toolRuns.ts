@@ -1,7 +1,8 @@
+import { agentPidFor } from '../durableTurn.js';
+import { cancelBashCall } from '../cancelCommand.js';
 import type { WireEvent } from '@patch/wire';
 import { isGroupableToolCall } from '@patch/wire';
-import type { HostOptions } from '../hostOptions.js';
-import type { ChatHostCore } from './hostCore.js';
+import type { ChatPart } from './context.js';
 
 /** spec/14 § Tool runs — a chat's open run of groupable calls, and its live narration state. */
 interface ToolRunState {
@@ -20,17 +21,20 @@ interface ToolRunState {
   closed?: boolean;
 }
 
-export interface ToolRunsHost extends ChatHostCore {
-  /** Whether tool runs are labelled at all. */
-  enabled(): boolean;
-  readonly summarize: HostOptions['summarizeToolRun'];
-}
+export type ToolRunsHost = ChatPart<'autoJobs', 'summarizeToolRun' | 'durableTurns'>;
 
 /** The live stream's tool runs, each narrated while it grows and labelled when it closes. */
 export class ToolRuns {
   private readonly runs = new Map<string, ToolRunState>();
 
   constructor(private readonly host: ToolRunsHost) {}
+
+  /** Command text of each chat's Bash calls that have not returned, by callId. */
+  private readonly runningBash = new Map<string, Map<string, string>>();
+
+  private summarizer(): ToolRunsHost['opts']['summarizeToolRun'] {
+    return this.host.autoJobs.toolRunLabels ? this.host.opts.summarizeToolRun : undefined;
+  }
 
   /**
    * spec/14 § Tool runs — follow the live stream's tool runs. A groupable call
@@ -39,7 +43,7 @@ export class ToolRuns {
    * an artifact) closes it, as does the end of the turn.
    */
   track(event: WireEvent): void {
-    if (!this.host.enabled()) return;
+    if (!this.summarizer()) return;
     const chatId = (event as { chatId?: unknown }).chatId;
     if (typeof chatId !== 'string' || !this.host.chatState.has(chatId)) return;
     let run = this.runs.get(chatId);
@@ -87,7 +91,7 @@ export class ToolRuns {
    * single follow-up, so a long run costs a handful of queries, not one per call.
    */
   private narrate(chatId: string, run: ToolRunState): void {
-    const gen = this.host.enabled() ? this.host.summarize : undefined;
+    const gen = this.summarizer();
     const state = this.host.chatState.get(chatId);
     if (!gen || !state) return;
     if (run.narrating) {
@@ -137,7 +141,7 @@ export class ToolRuns {
    * the reason there is none) stamped into the stream, keyed by its call ids.
    */
   close(chatId: string): void {
-    const gen = this.host.enabled() ? this.host.summarize : undefined;
+    const gen = this.summarizer();
     const run = this.runs.get(chatId);
     if (!gen || !run || run.calls.length === 0) return;
     const calls = run.calls;
@@ -181,5 +185,46 @@ export class ToolRuns {
         stamp({ error: message });
       },
     );
+  }
+
+  trackBash(event: WireEvent): void {
+    if (event.type === 'chat.tool_call' && event.tool === 'Bash') {
+      const command = (event.args as { command?: unknown } | null)?.command;
+      if (typeof command !== 'string') return;
+      let calls = this.runningBash.get(event.chatId);
+      if (!calls) {
+        calls = new Map();
+        this.runningBash.set(event.chatId, calls);
+      }
+      calls.set(event.callId, command);
+      // Calls cut off by a stop never return a result; keep the map small.
+      if (calls.size > 20) calls.delete(calls.keys().next().value!);
+    } else if (event.type === 'chat.tool_result') {
+      this.runningBash.get(event.chatId)?.delete(event.callId);
+    }
+  }
+
+  /**
+   * Cancel one running Bash call (`chat.tool_cancel_request`): SIGINT to what
+   * that command started, leaving claude and the turn alone. Logged either
+   * way, so "I pressed it and nothing happened" is answerable from the log.
+   */
+  async cancelBash(chatId: string, callId: string): Promise<void> {
+    const command = this.runningBash.get(chatId)?.get(callId);
+    const durable = this.host.opts.durableTurns;
+    const agentPid = durable ? agentPidFor(durable, chatId) : undefined;
+    if (command === undefined || agentPid === undefined) {
+      this.host.logger.warn(
+        { chatId, callId, knownCall: command !== undefined, agentPid },
+        'tool cancel: nothing to cancel (call not running, or no agent process recorded)',
+      );
+      return;
+    }
+    try {
+      const pids = await cancelBashCall(agentPid, command);
+      this.host.logger.info({ chatId, callId, pids }, 'tool cancel: interrupted a Bash call');
+    } catch (err) {
+      this.host.logger.warn({ chatId, callId, err: (err as Error).message }, 'tool cancel: failed');
+    }
   }
 }

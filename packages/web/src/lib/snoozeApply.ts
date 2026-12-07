@@ -45,9 +45,9 @@ export function applySnooze(opts: {
     navigate,
     targets.map((c) => c.chatId),
   );
-  for (const c of targets) store.setSnoozed(c.chatId, until);
+  for (const c of targets) store.patchRow(c.chatId, { snoozedUntil: until });
   const revert = (c: ChatRow, e: Error): void => {
-    useChatStore.getState().setSnoozed(c.chatId, previous.get(c.chatId) ?? null);
+    useChatStore.getState().patchRow(c.chatId, { snoozedUntil: previous.get(c.chatId) ?? null });
     useUiStore.getState().pushError(errorCopy.failed('snooze'), { detail: e.message });
   };
   if (isProject && isSnoozeUntilComplete(until)) {
@@ -77,9 +77,9 @@ export function applySnooze(opts: {
         const was = previous.get(c.chatId) ?? null;
         // A wake time already gone is no snooze to restore.
         const restore = was !== null && was > Date.now() ? was : null;
-        useChatStore.getState().setSnoozed(c.chatId, restore);
+        useChatStore.getState().patchRow(c.chatId, { snoozedUntil: restore });
         void api.snoozeChat(c.chatId, restore).catch((err) => {
-          useChatStore.getState().setSnoozed(c.chatId, until);
+          useChatStore.getState().patchRow(c.chatId, { snoozedUntil: until });
           useUiStore
             .getState()
             .pushError(errorCopy.failed('unsnooze'), { detail: (err as Error).message });

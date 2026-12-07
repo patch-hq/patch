@@ -342,12 +342,12 @@ export type DirectCallResolution =
   | { ok: true; call: ResolvedDirectCall }
   | { ok: false; reason: string; settings: boolean };
 
-/** The one-line summary Settings and the call bar show (`Parakeet → Kokoro`). */
+/** The one-line summary Settings and the call bar show (`Parakeet · Kokoro voice`). */
 export function directCallSummary(call: {
   stt: { engine: DirectSttEngine };
   tts: { engine: DirectTtsEngine };
 }): string {
-  return `${STT_ENGINE_LABEL[call.stt.engine]} → ${TTS_ENGINE_LABEL[call.tts.engine]}`;
+  return `${STT_ENGINE_LABEL[call.stt.engine]} · ${TTS_ENGINE_LABEL[call.tts.engine]} voice`;
 }
 
 /**
@@ -375,20 +375,29 @@ export function resolveDirectCall(
     choice === 'device'
       ? xs.find((e) => e.where === 'device')
       : xs.find((e) => e.engine === choice);
+  // What this device can use instead, so the refusal names a way forward.
+  const usable = (labels: string[]) => {
+    const unique = [...new Set(labels)];
+    if (unique.length === 0) return '';
+    const last = unique.pop()!;
+    return ` This device can use ${unique.length > 0 ? `${unique.join(', ')} or ${last}` : last}.`;
+  };
   const stt = pick(report.stt, setup.stt.engine);
   if (!stt) {
+    const instead = usable(report.stt.map((e) => STT_ENGINE_LABEL[e.engine]));
     return no(
       setup.stt.engine === 'device'
-        ? `Direct calls hear you on device, and this device has no speech to text of its own. ${fix}`
-        : `Direct calls hear you with ${STT_ENGINE_LABEL[setup.stt.engine]}, which has no key on any host. ${fix}`,
+        ? `Direct calls are set to hear you with this device's own speech to text, and none is installed here.${instead} ${fix}`
+        : `Direct calls are set to hear you with ${STT_ENGINE_LABEL[setup.stt.engine]}, and no host has a key for it.${instead} ${fix}`,
     );
   }
   const tts = pick(report.tts, setup.tts.engine);
   if (!tts) {
+    const instead = usable(report.tts.map((e) => TTS_ENGINE_LABEL[e.engine]));
     return no(
       setup.tts.engine === 'device'
-        ? `Direct calls speak on device, and this device has no voice of its own. ${fix}`
-        : `Direct calls speak with ${TTS_ENGINE_LABEL[setup.tts.engine]}, which has no key on any host. ${fix}`,
+        ? `Direct calls are set to speak with this device's own voice, and none is installed here.${instead} ${fix}`
+        : `Direct calls are set to speak with ${TTS_ENGINE_LABEL[setup.tts.engine]}, and no host has a key for it.${instead} ${fix}`,
     );
   }
   for (const [e, label] of [

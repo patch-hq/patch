@@ -53,6 +53,7 @@ import {
   SNOOZE_UNTIL_COMPLETE,
   isSnoozeUntilComplete,
   errorCopy,
+  SPECIAL_THREAD_IDS,
 } from '@patch/wire';
 import { StatusBadge } from './StatusBadge.js';
 import { CONNECT_PATH } from './ClaudeDisconnectedBanner.js';
@@ -70,7 +71,7 @@ import { useSelectionStore } from '../stores/selectionStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { isKeptDraft, useDraftStore } from '../stores/draftStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
-import { filesFromDataTransfer } from './Composer.js';
+import { filesFromDataTransfer } from '../lib/dropFiles.js';
 import { SIDEBAR_AUTO_COLLAPSE_WIDTH } from '../lib/responsiveShell.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { connectionSummary, hostsDown } from '../lib/connectionSummary.js';
@@ -2117,7 +2118,7 @@ const ChatRowView = memo(function ChatRowView({
     // spec/06 § Disabled — a turned-off special thread greys out in the
     // sidebar the same way an archived row does, so it reads as "off" at a
     // glance rather than looking like every other live thread.
-    row.disabled ? 'is-thread-disabled' : '',
+    row.disabled && row.chatId !== SPECIAL_THREAD_IDS.manager ? 'is-thread-disabled' : '',
     // A deleted row has no `.row-tools` (its only action is the inline Restore
     // inside `.row-when`), so it opts OUT of the hover overlay that hides the
     // time under the tools — spec/14 § Row tools.
@@ -2145,7 +2146,7 @@ const ChatRowView = memo(function ChatRowView({
   function applyArchive(): void {
     const next = !archived; // archived rows un-archive; active rows archive.
     if (next) navigateAfterArchive(navigate, [row.chatId]);
-    useChatStore.getState().setArchived(row.chatId, next);
+    useChatStore.getState().patchRow(row.chatId, { status: next ? 'archived' : 'active' });
     void api.archiveChat(row.chatId, next).catch((err) => {
       // A 404 means the server holds no such chat: the row is a ghost drawn
       // from a stray event (e.g. a chat.error for an id that never existed).
@@ -2154,7 +2155,7 @@ const ChatRowView = memo(function ChatRowView({
         useChatStore.getState().retractChat(row.chatId);
         return;
       }
-      useChatStore.getState().setArchived(row.chatId, !next);
+      useChatStore.getState().patchRow(row.chatId, { status: next ? 'active' : 'archived' });
       useUiStore
         .getState()
         .pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
@@ -2189,9 +2190,9 @@ const ChatRowView = memo(function ChatRowView({
 
   // E5: restore a soft-deleted chat back to the active list.
   function applyRestore(): void {
-    useChatStore.getState().setDeleted(row.chatId, false);
+    useChatStore.getState().patchRow(row.chatId, { status: 'active' });
     void api.restoreChat(row.chatId).catch((err) => {
-      useChatStore.getState().setDeleted(row.chatId, true);
+      useChatStore.getState().patchRow(row.chatId, { status: 'deleted' });
       useUiStore
         .getState()
         .pushError(errorCopy.failed('restore'), { detail: (err as Error).message });
@@ -2208,9 +2209,9 @@ const ChatRowView = memo(function ChatRowView({
   // reverting on failure (NO FALLBACK) — same shape as archive/pin/restore.
   function applyUnsnooze(): void {
     const was = row.snoozedUntil;
-    useChatStore.getState().setSnoozed(row.chatId, null);
+    useChatStore.getState().patchRow(row.chatId, { snoozedUntil: null });
     void api.snoozeChat(row.chatId, null).catch((err) => {
-      useChatStore.getState().setSnoozed(row.chatId, was);
+      useChatStore.getState().patchRow(row.chatId, { snoozedUntil: was });
       useUiStore
         .getState()
         .pushError(errorCopy.failed('unsnooze'), { detail: (err as Error).message });
@@ -2227,9 +2228,9 @@ const ChatRowView = memo(function ChatRowView({
   // sending anything. Optimistic clear + POST, reverting on failure (NO
   // FALLBACK) — same shape as unsnooze.
   function applyShow(): void {
-    useChatStore.getState().setHidden(row.chatId, false);
+    useChatStore.getState().patchRow(row.chatId, { hidden: false });
     void api.hideChat(row.chatId, false).catch((err) => {
-      useChatStore.getState().setHidden(row.chatId, true);
+      useChatStore.getState().patchRow(row.chatId, { hidden: true });
       useUiStore.getState().pushError(errorCopy.failed('show'), { detail: (err as Error).message });
     });
   }
@@ -2243,9 +2244,9 @@ const ChatRowView = memo(function ChatRowView({
   // Hide from the menu: optimistic set + POST, reverting on failure (NO
   // FALLBACK) — the mirror of applyShow.
   function applyHide(): void {
-    useChatStore.getState().setHidden(row.chatId, true);
+    useChatStore.getState().patchRow(row.chatId, { hidden: true });
     void api.hideChat(row.chatId, true).catch((err) => {
-      useChatStore.getState().setHidden(row.chatId, false);
+      useChatStore.getState().patchRow(row.chatId, { hidden: false });
       useUiStore.getState().pushError(errorCopy.failed('hide'), { detail: (err as Error).message });
     });
   }
@@ -2263,9 +2264,9 @@ const ChatRowView = memo(function ChatRowView({
     const next = value.trim() === '' ? null : value.trim();
     if (next === row.name) return;
     const previous = row.name;
-    useChatStore.getState().setName(row.chatId, next);
+    useChatStore.getState().patchRow(row.chatId, { name: next });
     void api.renameChat(row.chatId, next).catch((err) => {
-      useChatStore.getState().setName(row.chatId, previous);
+      useChatStore.getState().patchRow(row.chatId, { name: previous });
       useUiStore
         .getState()
         .pushError(errorCopy.failed('rename'), { detail: (err as Error).message });
@@ -2304,9 +2305,9 @@ const ChatRowView = memo(function ChatRowView({
       danger: true,
     });
     if (!ok) return;
-    useChatStore.getState().setDeleted(row.chatId, true);
+    useChatStore.getState().patchRow(row.chatId, { status: 'deleted' });
     void api.deleteChat(row.chatId).catch((err) => {
-      useChatStore.getState().setDeleted(row.chatId, false);
+      useChatStore.getState().patchRow(row.chatId, { status: 'active' });
       useUiStore
         .getState()
         .pushError(errorCopy.failed('delete'), { detail: (err as Error).message });
@@ -3102,9 +3103,9 @@ function bulkContextItems(chatIds: string[], navigate: (to: string) => void): Co
       label: 'Hide',
       icon: <EyeOff size={14} aria-hidden />,
       run: each((chatId) => {
-        useChatStore.getState().setHidden(chatId, true);
+        useChatStore.getState().patchRow(chatId, { hidden: true });
         void api.hideChat(chatId, true).catch((err) => {
-          useChatStore.getState().setHidden(chatId, false);
+          useChatStore.getState().patchRow(chatId, { hidden: false });
           useUiStore
             .getState()
             .pushError(errorCopy.failed('hide'), { detail: (err as Error).message });
@@ -3149,9 +3150,9 @@ function archiveSelected(chatIds: string[], navigate: (to: string) => void): voi
       const store = useChatStore.getState();
       navigateAfterArchive(navigate, chatIds);
       for (const chatId of chatIds) {
-        store.setArchived(chatId, true);
+        store.patchRow(chatId, { status: 'archived' });
         void api.archiveChat(chatId, true).catch((err) => {
-          useChatStore.getState().setArchived(chatId, false);
+          useChatStore.getState().patchRow(chatId, { status: 'active' });
           ui.pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
         });
       }
@@ -3177,14 +3178,14 @@ function deleteSelected(chatIds: string[]): void {
     .then((ok) => {
       if (!ok) return;
       for (const chatId of chatIds) {
-        useChatStore.getState().setDeleted(chatId, true);
+        useChatStore.getState().patchRow(chatId, { status: 'deleted' });
         void api
           .deleteChat(chatId)
           // Deleted for real — its unsent composer text goes with it (spec/14
           // § Composer). A failed delete keeps what was typed.
           .then(() => clearComposerDraft(chatId))
           .catch((err) => {
-            useChatStore.getState().setDeleted(chatId, false);
+            useChatStore.getState().patchRow(chatId, { status: 'active' });
             ui.pushError(errorCopy.failed('delete'), { detail: (err as Error).message });
           });
       }
@@ -3209,9 +3210,9 @@ function archiveProject(name: string, rows: ChatRow[], navigate: (to: string) =>
         rows.map((c) => c.chatId),
       );
       for (const c of rows) {
-        store.setArchived(c.chatId, true);
+        store.patchRow(c.chatId, { status: 'archived' });
         void api.archiveChat(c.chatId, true).catch((err) => {
-          store.setArchived(c.chatId, false);
+          store.patchRow(c.chatId, { status: 'active' });
           ui.pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
         });
       }
@@ -3247,9 +3248,9 @@ function archiveAllInProject(
         rows.map((c) => c.chatId),
       );
       for (const c of rows) {
-        store.setArchived(c.chatId, true);
+        store.patchRow(c.chatId, { status: 'archived' });
         void api.archiveChat(c.chatId, true).catch((err) => {
-          store.setArchived(c.chatId, false);
+          store.patchRow(c.chatId, { status: 'active' });
           ui.pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
         });
       }

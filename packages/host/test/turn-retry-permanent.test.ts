@@ -25,6 +25,7 @@ import type { ChatMessageEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = 1_700_000_000_000;
@@ -54,7 +55,7 @@ function makeHost(backend: SdkBackend, tag: string) {
     hostId: `d-${tag}`,
     metaStore,
     sdkBackend: backend,
-    oauthAccessToken: 'fake',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => NOW,
@@ -82,7 +83,7 @@ describe('a permanent failure is not retried', () => {
     const msg = 'API Error: 400 {"type":"invalid_request_error","message":"bad"}';
     const { backend, calls } = alwaysThrows(msg);
     const { daemon, folder, events } = makeHost(backend, 'perm');
-    const chatId = await daemon.spawnChat({ folder, prompt: 'x' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'x' });
     await vi.advanceTimersByTimeAsync(400_000);
     expect(calls()).toBe(1);
     expect(userMessages(events, chatId)).toHaveLength(1);
@@ -92,7 +93,7 @@ describe('a permanent failure is not retried', () => {
   it('still walks the whole ladder for a transient 503', async () => {
     const { backend, calls } = alwaysThrows('API Error: 503 service unavailable');
     const { daemon, folder } = makeHost(backend, 'trans');
-    await daemon.spawnChat({ folder, prompt: 'x' });
+    await daemon.spawner.spawn({ folder, prompt: 'x' });
     await vi.advanceTimersByTimeAsync(400_000);
     expect(calls()).toBe(4);
     daemon.shutdown();

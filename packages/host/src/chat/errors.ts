@@ -113,3 +113,10 @@ export class EffortNotSupportedError extends Error {
     this.name = 'EffortNotSupportedError';
   }
 }
+
+export class FolderNotFoundError extends Error {
+  constructor(folder: string) {
+    super(`folder does not exist or is not a directory: ${folder}`);
+    this.name = 'FolderNotFoundError';
+  }
+}

@@ -1,7 +1,8 @@
 // Call strip (spec/15 § Voice states — Voice call). While a call runs, one
 // strip is pinned to the top of EVERY screen:
 //
-//   On call · 1:23 · ▏▎▍▌▍▎▏▎▍ (live waveform) · [mute] [pause] [end]
+//   ● 1:23 ▏▎▍▌▍▎▏▎▍ (live waveform)  [mute] [camera] [pause] [end]
+//   Groq Whisper · ElevenLabs voice          $0.02   (second line)
 //   On call · 1:23 · Paused · [resume] [end]
 //
 // Tapping the strip returns to the call's chat. The chat's own message stream
@@ -42,6 +43,8 @@ export function directLine(status: DirectCallStatus, now: number): string {
 }
 
 const BARS = 40;
+/** The strip's round buttons. */
+const CALL_BUTTON = 36;
 const TICK_MS = 80;
 
 /** Heights 0..1 of a rolling window of the mic level; the newest enters on the right. */
@@ -133,9 +136,11 @@ export function CallStrip(): React.ReactElement | null {
     <View
       testID="call-strip"
       style={{
-        paddingHorizontal: space.md,
-        paddingVertical: space.sm,
-        gap: space.xs,
+        paddingLeft: space.md + 4,
+        paddingRight: space.md,
+        paddingTop: space.sm + 2,
+        paddingBottom: space.sm,
+        gap: 6,
         backgroundColor: failed ? colors.red : fixed.stripGround,
       }}
     >
@@ -145,18 +150,39 @@ export function CallStrip(): React.ReactElement | null {
           onPress={() => router.navigate(`/chats/${session.chatId}`)}
           accessibilityRole="button"
           accessibilityLabel={`${headLabel} — return to the call`}
-          style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm }}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            overflow: 'hidden',
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: space.sm,
+          }}
         >
-          <Text
-            testID="call-phase"
-            style={{ color: fixed.stripAccent, fontFamily: fonts.bodyMedium, fontSize: 14 }}
-          >
-            {headLabel}
-          </Text>
+          {failed || mode !== 'call' ? (
+            <Text
+              testID="call-phase"
+              style={{ color: fixed.stripAccent, fontFamily: fonts.bodyMedium, fontSize: 14 }}
+            >
+              {headLabel}
+            </Text>
+          ) : (
+            // A call that is simply on needs no words: the green dot says it.
+            <View
+              testID="call-phase"
+              accessibilityLabel={headLabel}
+              style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: fixed.stripAccent }}
+            />
+          )}
           {connectedAt !== null && !failed ? (
             <Text
               testID="call-timer"
-              style={{ color: fixed.stripText, fontSize: 14, fontVariant: ['tabular-nums'] }}
+              style={{
+                color: fixed.stripOn,
+                fontSize: 15,
+                fontVariant: ['tabular-nums'],
+                letterSpacing: 0.3,
+              }}
             >
               {/* Held at the moment the line dropped until it is back. */}
               {formatElapsed(
@@ -169,19 +195,6 @@ export function CallStrip(): React.ReactElement | null {
               )}
             </Text>
           ) : null}
-          {cost !== null && !failed ? (
-            <Text
-              testID="call-cost"
-              style={{ color: fixed.stripText, fontSize: 14, fontVariant: ['tabular-nums'] }}
-            >
-              {formatCallCost(cost)}
-            </Text>
-          ) : null}
-          {direct ? (
-            <Text testID="call-direct-setup" style={{ color: fixed.stripText, fontSize: textMin }}>
-              {direct.setup}
-            </Text>
-          ) : null}
           {paused ? (
             <Text testID="call-paused" style={{ color: fixed.stripText, fontSize: 14 }}>
               {pauseReason === 'held' ? 'On hold' : 'Paused'}
@@ -191,11 +204,14 @@ export function CallStrip(): React.ReactElement | null {
           ) : connecting && !failed ? (
             <ConnectingLabel color={fixed.stripText} />
           ) : direct && direct.status.line !== 'listening' && direct.status.line !== 'hearing' ? (
-            <Text testID="call-direct-status" style={{ color: fixed.stripText, fontSize: 14 }}>
+            <Text
+              testID="call-direct-status"
+              style={{ flex: 1, color: fixed.stripText, fontSize: 15 }}
+            >
               {directLine(direct.status, now)}
             </Text>
           ) : phase === 'thinking' && !failed ? (
-            <Text testID="call-working" style={{ color: fixed.stripText, fontSize: 14 }}>
+            <Text testID="call-working" style={{ flex: 1, color: fixed.stripText, fontSize: 15 }}>
               Agent working
             </Text>
           ) : failed ? (
@@ -232,15 +248,15 @@ export function CallStrip(): React.ReactElement | null {
             accessibilityLabel="Resume call"
             hitSlop={6}
             style={{
-              width: 32,
-              height: 32,
-              borderRadius: 16,
+              width: CALL_BUTTON,
+              height: CALL_BUTTON,
+              borderRadius: CALL_BUTTON / 2,
               alignItems: 'center',
               justifyContent: 'center',
               backgroundColor: fixed.stripButton,
             }}
           >
-            <Play size={16} color={fixed.stripOn} />
+            <Play size={17} color={fixed.stripOn} />
           </Pressable>
         ) : (
           <>
@@ -252,15 +268,15 @@ export function CallStrip(): React.ReactElement | null {
               accessibilityState={{ selected: muted }}
               hitSlop={6}
               style={{
-                width: 32,
-                height: 32,
-                borderRadius: 16,
+                width: CALL_BUTTON,
+                height: CALL_BUTTON,
+                borderRadius: CALL_BUTTON / 2,
                 alignItems: 'center',
                 justifyContent: 'center',
                 backgroundColor: muted ? fixed.stripButtonMuted : fixed.stripButton,
               }}
             >
-              <MicOff size={16} color={fixed.stripOn} />
+              <MicOff size={17} color={fixed.stripOn} />
             </Pressable>
             <Pressable
               testID="call-camera-toggle"
@@ -278,18 +294,18 @@ export function CallStrip(): React.ReactElement | null {
               accessibilityState={{ selected: video !== null }}
               hitSlop={6}
               style={{
-                width: 32,
-                height: 32,
-                borderRadius: 16,
+                width: CALL_BUTTON,
+                height: CALL_BUTTON,
+                borderRadius: CALL_BUTTON / 2,
                 alignItems: 'center',
                 justifyContent: 'center',
                 backgroundColor: video !== null ? fixed.stripOn : fixed.stripButton,
               }}
             >
               {video !== null ? (
-                <Video size={16} color={fixed.stripGround} />
+                <Video size={17} color={fixed.stripGround} />
               ) : (
-                <VideoOff size={16} color={fixed.stripOn} />
+                <VideoOff size={17} color={fixed.stripOn} />
               )}
             </Pressable>
             {video !== null ? (
@@ -300,15 +316,15 @@ export function CallStrip(): React.ReactElement | null {
                 accessibilityLabel="Switch camera"
                 hitSlop={6}
                 style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: 16,
+                  width: CALL_BUTTON,
+                  height: CALL_BUTTON,
+                  borderRadius: CALL_BUTTON / 2,
                   alignItems: 'center',
                   justifyContent: 'center',
                   backgroundColor: fixed.stripButton,
                 }}
               >
-                <SwitchCamera size={16} color={fixed.stripOn} />
+                <SwitchCamera size={17} color={fixed.stripOn} />
               </Pressable>
             ) : null}
             <Pressable
@@ -320,15 +336,15 @@ export function CallStrip(): React.ReactElement | null {
               accessibilityLabel="Pause call"
               hitSlop={6}
               style={{
-                width: 32,
-                height: 32,
-                borderRadius: 16,
+                width: CALL_BUTTON,
+                height: CALL_BUTTON,
+                borderRadius: CALL_BUTTON / 2,
                 alignItems: 'center',
                 justifyContent: 'center',
                 backgroundColor: fixed.stripButton,
               }}
             >
-              <Pause size={16} color={fixed.stripOn} />
+              <Pause size={17} color={fixed.stripOn} />
             </Pressable>
           </>
         )}
@@ -340,18 +356,44 @@ export function CallStrip(): React.ReactElement | null {
           accessibilityLabel="End call"
           hitSlop={6}
           style={({ pressed }) => ({
-            width: 32,
-            height: 32,
-            borderRadius: 16,
+            width: CALL_BUTTON,
+            height: CALL_BUTTON,
+            borderRadius: CALL_BUTTON / 2,
             alignItems: 'center',
             justifyContent: 'center',
             backgroundColor: failed ? fixed.stripButton : colors.red,
             opacity: pressed ? 0.7 : 1,
           })}
         >
-          <PhoneOff size={16} color={fixed.stripOn} />
+          <PhoneOff size={17} color={fixed.stripOn} />
         </Pressable>
       </View>
+      {!failed && (cost !== null || direct) ? (
+        <View
+          testID="call-details"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}
+        >
+          {direct ? (
+            <Text
+              testID="call-direct-setup"
+              numberOfLines={1}
+              style={{ flex: 1, color: fixed.stripText, fontSize: textMin }}
+            >
+              {direct.setup}
+            </Text>
+          ) : (
+            <View style={{ flex: 1 }} />
+          )}
+          {cost !== null ? (
+            <Text
+              testID="call-cost"
+              style={{ color: fixed.stripText, fontSize: textMin, fontVariant: ['tabular-nums'] }}
+            >
+              {formatCallCost(cost)}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
       {failed ? (
         <Text testID="call-error" style={{ color: fixed.stripOn, fontSize: textMin }}>
           {error}

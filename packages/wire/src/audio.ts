@@ -702,6 +702,9 @@ export function voiceBackendFor(
 export type HostedVoiceBackend =
   | Exclude<VoiceBackend, 'local' | 'cascade'>
   | 'deepgram'
+  | 'deepinfra'
+  | 'cartesia'
+  | 'googlecloud'
   | 'elevenlabs'
   | 'assemblyai'
   | 'anthropic';
@@ -711,6 +714,9 @@ export const VOICE_BACKEND_KEY_LABEL: Record<HostedVoiceBackend, string> = {
   gemini: 'Gemini key',
   openai: 'OpenAI key',
   deepgram: 'Deepgram key',
+  deepinfra: 'DeepInfra key',
+  cartesia: 'Cartesia key',
+  googlecloud: 'Google Cloud Speech key',
   elevenlabs: 'ElevenLabs key',
   assemblyai: 'AssemblyAI key',
   anthropic: 'Anthropic key',

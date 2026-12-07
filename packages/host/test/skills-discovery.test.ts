@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { handleSkillsRequest } from '../src/index.js';
+import { handleSkillsRequest } from '../src/link/surfaceRequests.js';
 
 const silent = pino({ level: 'silent' });
 

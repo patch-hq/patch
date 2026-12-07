@@ -22,6 +22,7 @@ import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError, type SdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
 import { lastOwed } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const HOUR = 3_600_000;
@@ -292,22 +293,24 @@ describe('the real turn path', () => {
           return gen();
         },
       },
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        nextAfterExhausted: (_chatId, spent, message) => {
+          if (spent !== undefined) rotation.markExhausted(spent, message.slice(0, 200), undefined);
+          return rotation.usableAccount([
+            { id: 'a1', connected: true },
+            { id: 'a2', connected: true },
+          ]);
+        },
+      }),
       emit: () => undefined,
       logger: silent,
       now: () => Date.now(),
       generateChatId: () => 'chat-tried',
-      nextAccountAfterExhausted: (_chatId, spent, message) => {
-        if (spent !== undefined) rotation.markExhausted(spent, message.slice(0, 200), undefined);
-        return rotation.usableAccount([
-          { id: 'a1', connected: true },
-          { id: 'a2', connected: true },
-        ]);
-      },
     });
     daemon.parks.setLimitBehaviour('other_account');
 
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     const settle = async (): Promise<void> => {
       let last = -1;
       for (let i = 0; i < 20 && last !== runs.n; i++) {
@@ -392,25 +395,27 @@ describe('the real turn path', () => {
       hostId: 'd-credit',
       metaStore: createMetaStore(home),
       sdkBackend: backend,
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        nextAfterExhausted: (_chatId, spent, message) => {
+          if (spent !== undefined) {
+            rotation.markExhausted(spent, message.slice(0, 200), undefined);
+            credit.arm();
+          }
+          return rotation.usableAccount([
+            { id: 'a1', connected: true },
+            { id: 'a2', connected: true },
+          ]);
+        },
+      }),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => clock.t,
       generateChatId: () => 'chat-credit',
-      nextAccountAfterExhausted: (_chatId, spent, message) => {
-        if (spent !== undefined) {
-          rotation.markExhausted(spent, message.slice(0, 200), undefined);
-          credit.arm();
-        }
-        return rotation.usableAccount([
-          { id: 'a1', connected: true },
-          { id: 'a2', connected: true },
-        ]);
-      },
     });
     daemon.parks.setLimitBehaviour('other_account');
 
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 60));
 
     // Parked, not errored, and waiting on ITS OWN reset — tomorrow's 8pm UTC.
@@ -471,19 +476,21 @@ describe('the idempotency guard must not eat the resume', () => {
           return gen();
         },
       },
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        nextAfterExhausted: () => undefined,
+      }),
       emit: () => undefined,
       logger: silent,
       now: () => Date.now(),
       generateChatId: () => 'chat-dedupe',
       // Nowhere to fail over to, so the turn parks rather than moving on.
-      nextAccountAfterExhausted: () => undefined,
     });
     daemon.parks.setLimitBehaviour('other_account');
 
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     // The id a surface would have generated for this message.
-    await daemon.sendInput({ chatId, message: 'go', localId: 'surface-local-id-1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'surface-local-id-1' });
     const settle = async (): Promise<void> => {
       for (let i = 0; i < 40; i++) {
         await new Promise((r) => setTimeout(r, 25));
@@ -569,16 +576,18 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
           return gen();
         },
       },
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        nextAfterExhausted: () => undefined,
+        hostOutOfCredit: () => true,
+      }),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => Date.now(),
       generateChatId: () => 'chat-d25',
-      nextAccountAfterExhausted: () => undefined,
-      hostOutOfCredit: () => true,
     });
     daemon.parks.setLimitBehaviour(behaviour);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await settle();
     const lastState = () =>
       [...events].reverse().find((e) => e.type === 'chat.state' && e.chatId === chatId) as
@@ -672,17 +681,23 @@ describe('decision 25: out of credit stops and asks; a temporary limit follows t
             return gen();
           },
         },
-        resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        accountService: fakeAccountService({
+          resolveCredential: async () => ({
+            ok: true as const,
+            accessToken: 'tok',
+            accountId: 'a1',
+          }),
+          nextAfterExhausted: () => undefined,
+          hostOutOfCredit: () => true,
+        }),
         emit: () => undefined,
         logger: silent,
         now: () => Date.now(),
         generateChatId: () => 'chat-d25r',
-        nextAccountAfterExhausted: () => undefined,
-        hostOutOfCredit: () => true,
       });
     const first = make();
     first.parks.setLimitBehaviour('other_account');
-    const chatId = await first.spawnChat({ folder, prompt: 'go' });
+    const chatId = await first.spawner.spawn({ folder, prompt: 'go' });
     await settle();
     expect(meta.read(chatId)?.pendingTurn?.limitNext).toBe('ask');
     first.shutdown();

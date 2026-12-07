@@ -4,6 +4,7 @@
 
 import React from 'react';
 import type { ChatEventEntry } from '../stores/chatStore';
+import { useVoiceStore } from '../stores/voiceStore';
 import { speakOrToast, useReadAloud } from './readAloud';
 
 export const FRESH_MS = 60_000;
@@ -41,6 +42,8 @@ export function latestAssistantSeq(timeline: readonly ChatEventEntry[]): number 
 
 export function useReadEverything(chatId: string, timeline: readonly ChatEventEntry[]): void {
   const readAll = useReadAloud((s) => s.readAll);
+  // A live call reads the replies itself; a second reader would talk over it and hold the audio focus.
+  const callLive = useVoiceStore((s) => s.activeSession !== null);
   const baseline = React.useRef<number | null>(null);
   React.useEffect(() => {
     baseline.current = null;
@@ -51,8 +54,8 @@ export function useReadEverything(chatId: string, timeline: readonly ChatEventEn
     if (timeline.length > 0) {
       baseline.current = Math.max(prev ?? -1, latestAssistantSeq(timeline));
     }
-    if (readAll && fresh !== undefined) {
+    if (readAll && !callLive && fresh !== undefined) {
       speakOrToast(`${chatId}:${fresh.seq}`, fresh.content ?? '');
     }
-  }, [timeline, readAll, chatId]);
+  }, [timeline, readAll, callLive, chatId]);
 }

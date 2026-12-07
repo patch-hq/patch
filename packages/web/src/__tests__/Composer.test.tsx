@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { useChatStore } from '../stores/chatStore.js';
+import type { ChatRow } from '../stores/types.js';
+import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { Composer } from '../components/Composer.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -23,6 +26,11 @@ import type { VoiceRecording } from '../lib/voiceRecorder.js';
 import type { startDictationPreview, DictationPreviewCallbacks } from '../lib/dictationPreview.js';
 import { toastText } from './helpers/errorTitle.js';
 
+const navigate = vi.hoisted(() => vi.fn());
+vi.mock('react-router-dom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router-dom')>()),
+  useNavigate: () => navigate,
+}));
 vi.mock('../lib/voiceController.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/voiceController.js')>();
   return { ...actual, startVoiceCall: vi.fn(async () => {}), startCall: vi.fn(async () => {}) };
@@ -62,8 +70,24 @@ vi.mock('../components/ImageAnnotator.js', () => ({
   ),
 }));
 
+function setRunning(running: boolean): void {
+  act(() => {
+    useChatStore.setState({
+      chats: {
+        c1: {
+          chatId: 'c1',
+          hostId: 'd1',
+          folder: '',
+          chatStatus: { state: running ? 'running' : 'idle', since: 0 },
+        } as ChatRow,
+      },
+    });
+  });
+}
+
 describe('Composer', () => {
   beforeEach(() => {
+    useChatStore.setState({ chats: {} });
     clearSharedAccounts();
     usePresenceStore.getState().setConnection('connected');
     // Voice controls require an online host (audio can't be queued — spec/12).
@@ -96,7 +120,7 @@ describe('Composer', () => {
   }
 
   it('keeps overflow hidden and grows to fit while content is under the cap', () => {
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     stubLayout(input, 80); // 80 + 2px border = 82px, well under the 30%-window cap
     fireEvent.change(input, { target: { value: 'a\nfew\nlines' } });
@@ -105,7 +129,7 @@ describe('Composer', () => {
   });
 
   it('caps the height and reveals an internal scrollbar once content exceeds the cap', () => {
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     stubLayout(input, 500); // 500 + 2 = 502px, far over the 25%-window cap
     fireEvent.change(input, { target: { value: 'lots\nand\nlots\nof\nlines' } });
@@ -115,21 +139,21 @@ describe('Composer', () => {
 
   it('sends on form submit and clears the input', () => {
     const onSend = vi.fn();
-    render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} />);
+    render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: 'hello' } });
     fireEvent.click(screen.getByTestId('send-btn'));
-    expect(onSend).toHaveBeenCalledWith('hello');
+    expect(onSend).toHaveBeenCalledWith('hello', {});
     expect(input.value).toBe('');
   });
 
   it('sends on cmd+enter', () => {
     const onSend = vi.fn();
-    render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} />);
+    render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: 'hi' } });
     fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
-    expect(onSend).toHaveBeenCalledWith('hi');
+    expect(onSend).toHaveBeenCalledWith('hi', {});
   });
 
   // spec/04 ## Message queueing — sending never interrupts a running turn.
@@ -138,16 +162,8 @@ describe('Composer', () => {
   // promoting the message just sent. Only Stop, Esc and a queued ↑ interrupt.
   describe('sending while a turn runs only queues', () => {
     function renderRunning(onSend = vi.fn(), onStop = vi.fn()) {
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          onSend={onSend}
-          onStartVoiceNote={() => {}}
-          running
-          onStop={onStop}
-        />,
-      );
+      setRunning(true);
+      render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStop={onStop} />);
       return { onSend, onStop, input: screen.getByTestId('composer-input') as HTMLTextAreaElement };
     }
 
@@ -155,8 +171,8 @@ describe('Composer', () => {
       const { onSend, onStop, input } = renderRunning();
       fireEvent.change(input, { target: { value: 'jump the queue' } });
       fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
-      expect(onSend).toHaveBeenCalledWith('jump the queue');
-      expect(onSend.mock.calls[0]).toHaveLength(1);
+      expect(onSend).toHaveBeenCalledWith('jump the queue', {});
+      expect(onSend.mock.calls[0]).toHaveLength(2);
       expect(onStop).not.toHaveBeenCalled();
     });
 
@@ -164,7 +180,7 @@ describe('Composer', () => {
       const { onSend, input } = renderRunning();
       fireEvent.change(input, { target: { value: 'queue me' } });
       fireEvent.keyDown(input, { key: 'Enter' });
-      expect(onSend).toHaveBeenCalledWith('queue me');
+      expect(onSend).toHaveBeenCalledWith('queue me', {});
     });
 
     it('a double ↵ sends once and the second press does nothing', () => {
@@ -190,7 +206,7 @@ describe('Composer', () => {
         const { onSend, onStop, input } = renderRunning();
         fireEvent.change(input, { target: { value: 'after you finish' } });
         fireEvent.keyDown(input, { key: 'Enter', shiftKey: true, ...mod });
-        expect(onSend).toHaveBeenCalledWith('after you finish', undefined, undefined, {
+        expect(onSend).toHaveBeenCalledWith('after you finish', {
           interrupt: true,
         });
         expect(onStop).not.toHaveBeenCalled();
@@ -202,27 +218,9 @@ describe('Composer', () => {
   // Stop control appears, sending still works (queues ahead), and Esc interrupts.
   it('shows a Stop button only while running, and Stop fires onStop', () => {
     const onStop = vi.fn();
-    const { rerender } = render(
-      <Composer
-        chatId="c1"
-        hostId="d1"
-        onSend={() => {}}
-        onStartVoiceNote={() => {}}
-        running={false}
-        onStop={onStop}
-      />,
-    );
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStop={onStop} />);
     expect(screen.queryByTestId('stop-btn')).toBeNull();
-    rerender(
-      <Composer
-        chatId="c1"
-        hostId="d1"
-        onSend={() => {}}
-        onStartVoiceNote={() => {}}
-        running={true}
-        onStop={onStop}
-      />,
-    );
+    setRunning(true);
     fireEvent.click(screen.getByTestId('stop-btn'));
     expect(onStop).toHaveBeenCalledTimes(1);
   });
@@ -230,16 +228,8 @@ describe('Composer', () => {
   // Todo: "patch only show stop OR send, never both" — while a turn runs an
   // empty composer shows Stop; typing swaps it for Send (which queues).
   it('shows stop or send while running, never both', () => {
-    render(
-      <Composer
-        chatId="c1"
-        hostId="d1"
-        onSend={() => {}}
-        onStartVoiceNote={() => {}}
-        running={true}
-        onStop={() => {}}
-      />,
-    );
+    setRunning(true);
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStop={() => {}} />);
     expect(screen.getByTestId('stop-btn')).toBeInTheDocument();
     expect(screen.queryByTestId('send-btn')).toBeNull();
     const input = screen.getByTestId('composer-input');
@@ -255,32 +245,15 @@ describe('Composer', () => {
   // `running` flips true → false — the composer input takes focus so the user
   // can immediately type their next message without reaching for the mouse.
   it('focuses the input when a running turn finishes (running true → false)', () => {
-    const { rerender } = render(
-      <Composer
-        chatId="c1"
-        hostId="d1"
-        onSend={() => {}}
-        onStartVoiceNote={() => {}}
-        running={true}
-        onStop={() => {}}
-      />,
-    );
+    setRunning(true);
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStop={() => {}} />);
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     // While running, the input is not force-focused — blur it to prove the
     // transition (not the mount) is what grabs focus.
     input.blur();
     expect(document.activeElement).not.toBe(input);
 
-    rerender(
-      <Composer
-        chatId="c1"
-        hostId="d1"
-        onSend={() => {}}
-        onStartVoiceNote={() => {}}
-        running={false}
-        onStop={() => {}}
-      />,
-    );
+    setRunning(false);
     expect(document.activeElement).toBe(input);
   });
 
@@ -289,15 +262,15 @@ describe('Composer', () => {
       chatId: 'c1',
       hostId: 'd1',
       onSend: () => {},
-      onStartVoiceNote: () => {},
       onStop: () => {},
     };
     const other = document.createElement('input');
     document.body.appendChild(other);
-    const { rerender } = render(<Composer {...props} running={true} />);
+    setRunning(true);
+    render(<Composer {...props} />);
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     other.focus();
-    rerender(<Composer {...props} running={false} />);
+    setRunning(false);
     expect(document.activeElement).toBe(other);
     expect(document.activeElement).not.toBe(input);
     other.remove();
@@ -306,44 +279,18 @@ describe('Composer', () => {
   // Guard: the "focus after responding" effect must not steal focus on the
   // false → true transition (a turn STARTING), nor while offline.
   it('does not focus the input when a turn starts (running false → true)', () => {
-    const { rerender } = render(
-      <Composer
-        chatId="c1"
-        hostId="d1"
-        onSend={() => {}}
-        onStartVoiceNote={() => {}}
-        running={false}
-        onStop={() => {}}
-      />,
-    );
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStop={() => {}} />);
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     input.blur();
-    rerender(
-      <Composer
-        chatId="c1"
-        hostId="d1"
-        onSend={() => {}}
-        onStartVoiceNote={() => {}}
-        running={true}
-        onStop={() => {}}
-      />,
-    );
+    setRunning(true);
     expect(document.activeElement).not.toBe(input);
   });
 
   it('Esc in the composer interrupts the running turn (parity with Claude Code)', () => {
     const onStop = vi.fn();
     const onSend = vi.fn();
-    render(
-      <Composer
-        chatId="c1"
-        hostId="d1"
-        onSend={onSend}
-        onStartVoiceNote={() => {}}
-        running={true}
-        onStop={onStop}
-      />,
-    );
+    setRunning(true);
+    render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStop={onStop} />);
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(onStop).toHaveBeenCalledTimes(1);
@@ -351,55 +298,12 @@ describe('Composer', () => {
 
   it('sending WHILE running is allowed (queues ahead — not blocked)', () => {
     const onSend = vi.fn();
-    render(
-      <Composer
-        chatId="c1"
-        hostId="d1"
-        onSend={onSend}
-        onStartVoiceNote={() => {}}
-        running={true}
-        onStop={() => {}}
-      />,
-    );
+    setRunning(true);
+    render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStop={() => {}} />);
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: 'queue me' } });
     fireEvent.click(screen.getByTestId('send-btn'));
-    expect(onSend).toHaveBeenCalledWith('queue me');
-  });
-
-  // Regression (spec/07 ## Voice-input modes): the mic button's local
-  // toggle-latch must not desync from the store. A toggle session committed by
-  // the GLOBAL ⏎/Esc handler (AppShell) — not by clicking the mic again —
-  // clears the store note but the composer never sees a mouseup. If the latch
-  // stayed set, the NEXT tap would be swallowed (treated as "commit the open
-  // toggle") and the overlay would never reopen — the mic appears dead.
-  it('reopens a voice note on the next tap after a toggle session was ended externally', () => {
-    const onStartVoiceNote = vi.fn((chatId: string, _gesture: 'ptt' | 'toggle') => {
-      // Mirror the real controller: opening a note populates the store.
-      useVoiceStore.getState().startNote(chatId, 'ptt');
-    });
-    render(
-      <Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={onStartVoiceNote} />,
-    );
-    const mic = screen.getByTestId('voice-note-btn');
-
-    // First quick tap → toggle session opens.
-    fireEvent.mouseDown(mic);
-    fireEvent.mouseUp(mic);
-    expect(onStartVoiceNote).toHaveBeenCalledTimes(1);
-    expect(useVoiceStore.getState().note).not.toBeNull();
-
-    // Global ⏎/Esc commits/cancels the note WITHOUT going through the mic.
-    // Wrapped in act() so the store update flushes the latch-sync effect.
-    act(() => {
-      useVoiceStore.getState().endNote();
-    });
-
-    // Next tap must open a FRESH note (latch was reset by the store-sync effect).
-    fireEvent.mouseDown(mic);
-    fireEvent.mouseUp(mic);
-    expect(onStartVoiceNote).toHaveBeenCalledTimes(2);
-    expect(useVoiceStore.getState().note).not.toBeNull();
+    expect(onSend).toHaveBeenCalledWith('queue me', {});
   });
 
   // spec/14 § Copy — no helper text: the placeholder is the empty field's
@@ -407,7 +311,7 @@ describe('Composer', () => {
   // ("— Enter to send, Shift+Enter for a new line"); the user asked for that back
   // out, so this locks the bare string against it creeping in again.
   it('shows a bare placeholder with no helper text', () => {
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     expect(input.placeholder).toBe('Type a message');
   });
@@ -415,7 +319,7 @@ describe('Composer', () => {
   it('swaps the placeholder for connection state while offline', () => {
     // State, not instruction — the one permitted placeholder change.
     usePresenceStore.getState().setConnection('reconnecting');
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).placeholder).toBe(
       'Reconnecting…',
     );
@@ -428,7 +332,7 @@ describe('Composer', () => {
     // daemon-offline.
     const onSend = vi.fn();
     usePresenceStore.getState().setConnection('reconnecting');
-    render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} />);
+    render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     expect(input.disabled).toBe(false);
     fireEvent.change(input, { target: { value: 'hello' } });
@@ -436,7 +340,7 @@ describe('Composer', () => {
     const send = screen.getByTestId('send-btn') as HTMLButtonElement;
     expect(send.disabled).toBe(false);
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(onSend).toHaveBeenCalledWith('hello');
+    expect(onSend).toHaveBeenCalledWith('hello', {});
   });
 
   it('blocks sending while offline for a brand-new, not-yet-spawned chat', () => {
@@ -445,7 +349,7 @@ describe('Composer', () => {
     // front rather than queued.
     const onSend = vi.fn();
     usePresenceStore.getState().setConnection('reconnecting');
-    render(<Composer chatId="new" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} />);
+    render(<Composer chatId="new" hostId="d1" onSend={onSend} />);
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     expect(input.disabled).toBe(false);
     fireEvent.change(input, { target: { value: 'hello' } });
@@ -464,7 +368,7 @@ describe('Composer', () => {
     setSharedAccounts({ claude: [{ connected: false }] });
     render(
       <MemoryRouter>
-        <Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />
+        <Composer chatId="c1" hostId="d1" onSend={() => {}} />
       </MemoryRouter>,
     );
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
@@ -484,7 +388,7 @@ describe('Composer', () => {
     // real feature (spec/12) and disabling it here would break it.
     usePresenceStore.getState().setHostOnline('d1', false);
     reportAccount('d1', true);
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).disabled).toBe(false);
   });
 
@@ -495,14 +399,7 @@ describe('Composer', () => {
     setSharedAccounts({ claude: [{ connected: true }] });
     reportAccount('host-a', true);
     reportAccount('host-logged-out', false);
-    render(
-      <Composer
-        chatId="c1"
-        hostId="host-logged-out"
-        onSend={() => {}}
-        onStartVoiceNote={() => {}}
-      />,
-    );
+    render(<Composer chatId="c1" hostId="host-logged-out" onSend={() => {}} />);
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).disabled).toBe(false);
   });
 
@@ -511,7 +408,7 @@ describe('Composer', () => {
     setSharedAccounts({ claude: [{ connected: false }] });
     render(
       <MemoryRouter>
-        <Composer chatId="c1" hostId="host-a" onSend={() => {}} onStartVoiceNote={() => {}} />
+        <Composer chatId="c1" hostId="host-a" onSend={() => {}} />
       </MemoryRouter>,
     );
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).disabled).toBe(true);
@@ -519,7 +416,7 @@ describe('Composer', () => {
 
   it('does not pre-emptively disable before the host has reported', () => {
     clearHosts();
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).disabled).toBe(false);
     expect(screen.queryByTestId('composer-signed-out')).toBeNull();
   });
@@ -527,7 +424,7 @@ describe('Composer', () => {
   // Item 3 (desktop): the separate image + file buttons are collapsed into ONE
   // attach button that opens a single dialog accepting images AND any file.
   it('has a single attach button (no duplicate image button) on web', () => {
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
     expect(screen.getByTestId('composer-add-btn')).toBeInTheDocument();
     // The old image-only button + its input are gone.
     expect(screen.queryByTestId('attach-image-btn')).toBeNull();
@@ -540,16 +437,8 @@ describe('Composer', () => {
   // Item 2: every action button shares ONE icon size (18) so they read as a
   // matched set on a single row.
   it('renders every action icon at one uniform size', () => {
-    render(
-      <Composer
-        chatId="c1"
-        hostId="d1"
-        onSend={() => {}}
-        onStartVoiceNote={() => {}}
-        running={true}
-        onStop={() => {}}
-      />,
-    );
+    setRunning(true);
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStop={() => {}} />);
     const check = (id: string): void => {
       const svg = screen.getByTestId(id).querySelector('svg');
       expect(svg, `${id} icon`).not.toBeNull();
@@ -565,7 +454,7 @@ describe('Composer', () => {
   // Monaco diff rail. It moved to the chat header ⋯ menu, so the composer must
   // NOT render it any more.
   it('does not render the editor button on the composer row (C2)', () => {
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
     expect(screen.queryByTestId('editor-btn')).toBeNull();
   });
 
@@ -576,7 +465,7 @@ describe('Composer', () => {
     // Even with getDisplayMedia available, the button is gone for good.
     const getDisplayMedia = vi.fn();
     vi.stubGlobal('navigator', { mediaDevices: { getDisplayMedia } } as never);
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
     expect(screen.queryByTestId('screenshot-btn')).toBeNull();
     // Attach paperclip still there.
     expect(screen.getByTestId('composer-add-btn')).toBeInTheDocument();
@@ -607,15 +496,7 @@ describe('Composer', () => {
     });
 
     it('opens on `/`, filters, and completes with keyboard', async () => {
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          folder="/proj"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/pl' } });
       // Both `pl`-prefixed skills show, and they come FIRST: `deploy` matches
@@ -645,15 +526,7 @@ describe('Composer', () => {
     // spec/14 § Skill autocomplete — Tab also completes the highlighted skill
     // (parity with an editor's autocomplete), and must not move focus out.
     it('completes the highlighted skill on Tab', async () => {
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          folder="/proj"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/pl' } });
       await screen.findByTestId('composer-skill-option-plant');
@@ -666,15 +539,7 @@ describe('Composer', () => {
     });
 
     it('completes on click', async () => {
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          folder="/proj"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/plant' } });
       const opt = await screen.findByTestId('composer-skill-option-plant');
@@ -684,15 +549,7 @@ describe('Composer', () => {
 
     it('Enter does NOT send while the skill menu is open', async () => {
       const onSend = vi.fn();
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          folder="/proj"
-          onSend={onSend}
-          onStartVoiceNote={() => {}}
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={onSend} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/plant' } });
       await screen.findByTestId('composer-skill-option-plant');
@@ -701,15 +558,7 @@ describe('Composer', () => {
     });
 
     it('ArrowDown/ArrowUp wrap around the option list', async () => {
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          folder="/proj"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/plan' } });
       await screen.findByTestId('composer-skill-option-plant');
@@ -720,15 +569,7 @@ describe('Composer', () => {
     });
 
     it('Escape dismisses the menu without clearing the typed text', async () => {
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          folder="/proj"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/plant' } });
       await screen.findByTestId('composer-skill-option-plant');
@@ -747,15 +588,7 @@ describe('Composer', () => {
           throw new Error('network down');
         }),
       );
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          folder="/proj"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/x' } });
       await waitFor(() => {
@@ -772,7 +605,7 @@ describe('Composer', () => {
           }),
       );
       vi.stubGlobal('fetch', fetchSpy);
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/pl' } });
       // No folder prop → the skills-fetch effect's guard short-circuits.
@@ -788,15 +621,7 @@ describe('Composer', () => {
         .spyOn(api, 'skills')
         .mockResolvedValueOnce({ skills: ['plant'] })
         .mockResolvedValueOnce({ skills: ['plant', 'brand-new-skill'] });
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          folder="/proj"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/' } });
       await screen.findByTestId('composer-skill-option-plant');
@@ -823,15 +648,7 @@ describe('Composer', () => {
               resolveSecond = r;
             }),
         );
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          folder="/proj"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/' } });
       await screen.findByTestId('composer-skill-option-plant');
@@ -854,15 +671,7 @@ describe('Composer', () => {
       const apiSkillsSpy = vi
         .spyOn(api, 'skills')
         .mockResolvedValue({ skills: ['plant', 'plan-travel', 'deploy'] });
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          folder="/proj"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/' } });
       await screen.findByTestId('composer-skill-option-plant');
@@ -886,28 +695,14 @@ describe('Composer', () => {
         return Promise.resolve({ skills: ['b-skill'] });
       });
       const { rerender } = render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          folder="/proj-a"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-        />,
+        <Composer chatId="c1" hostId="d1" folder="/proj-a" onSend={() => {}} />,
       );
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       // A bare `/` matches every skill (empty query prefix-matches everything).
       fireEvent.change(input, { target: { value: '/' } });
       await waitFor(() => expect(apiSkillsSpy).toHaveBeenCalledWith('/proj-a', 'd1'));
       // Folder changes before the first fetch resolves — cleanup sets live=false.
-      rerender(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          folder="/proj-b"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-        />,
-      );
+      rerender(<Composer chatId="c1" hostId="d1" folder="/proj-b" onSend={() => {}} />);
       await waitFor(() => {
         expect(screen.getByTestId('composer-skill-option-b-skill')).toBeInTheDocument();
       });
@@ -930,18 +725,10 @@ describe('Composer', () => {
             }),
         ),
       );
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          folder="/proj"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/x' } });
-      await new Promise((r) => setTimeout(r, 0));
+      await screen.findByTestId('composer-skill-menu');
       // An empty result is a STATE the user is shown, not silence (the user,
       // `patch/todo.md` — "typing / in a folder with no skills shows nothing at
       // all"). Rendering nothing made "this project has no skills" and "the
@@ -965,20 +752,13 @@ describe('Composer', () => {
         ),
       );
       const onSend = vi.fn();
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          folder="/proj"
-          onSend={onSend}
-          onStartVoiceNote={() => {}}
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={onSend} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       // `/zzz` matches no skill, so the menu shows "No matching skill".
       fireEvent.change(input, { target: { value: '/zzz' } });
-      await new Promise((r) => setTimeout(r, 0));
-      expect(screen.getByTestId('composer-skill-empty')).toHaveTextContent('No matching skill');
+      expect(await screen.findByTestId('composer-skill-empty')).toHaveTextContent(
+        'No matching skill',
+      );
       // With nothing to complete, Enter must fall through to send rather than
       // being swallowed by the menu's key handling.
       fireEvent.keyDown(input, { key: 'Enter' });
@@ -995,7 +775,7 @@ describe('Composer', () => {
       { id: 'j2', name: 'Backup' },
     ];
     function mount() {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       return screen.getByTestId('composer-input') as HTMLTextAreaElement;
     }
 
@@ -1003,7 +783,7 @@ describe('Composer', () => {
       vi.spyOn(api, 'listJobs').mockResolvedValue({ jobs });
       const run = vi.spyOn(api, 'runJob').mockResolvedValue({ status: 'sent', fireId: 'f' });
       const onSend = vi.fn();
-      render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '#' } });
       await screen.findByTestId('composer-job-option-j1');
@@ -1056,15 +836,7 @@ describe('Composer', () => {
     });
 
     it('sorts the last-completed skill first and completes it on Enter', async () => {
-      const first = render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          folder="/proj"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-        />,
-      );
+      const first = render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/deploy' } });
       fireEvent.mouseDown(await screen.findByTestId('composer-skill-option-deploy'));
@@ -1073,15 +845,7 @@ describe('Composer', () => {
 
       // A fresh composer on the same folder: `/` now lists `deploy` first and
       // Enter (the highlight starts at index 0) completes it.
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          folder="/proj"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
       const next = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(next, { target: { value: '/' } });
       await screen.findByTestId('composer-skill-option-deploy');
@@ -1105,29 +869,13 @@ describe('Composer', () => {
     });
 
     it('remembers per folder — another folder keeps its natural order', async () => {
-      const first = render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          folder="/proj"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-        />,
-      );
+      const first = render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/deploy' } });
       fireEvent.mouseDown(await screen.findByTestId('composer-skill-option-deploy'));
       first.unmount();
 
-      render(
-        <Composer
-          chatId="c2"
-          hostId="d1"
-          folder="/other"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-        />,
-      );
+      render(<Composer chatId="c2" hostId="d1" folder="/other" onSend={() => {}} />);
       const next = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(next, { target: { value: '/' } });
       await screen.findByTestId('composer-skill-option-plant');
@@ -1150,15 +898,7 @@ describe('Composer', () => {
 
     it('does not reorder when the last-used skill is filtered out by the typed query', async () => {
       localStorage.setItem('patch.skill.lastUsed:/proj', 'deploy');
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          folder="/proj"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       // `plan` excludes `deploy` outright (no `a` in it), so the last-used
       // skill really is filtered out — which is what this is about.
@@ -1173,7 +913,7 @@ describe('Composer', () => {
 
     it('does not persist anything when the composer has no folder', async () => {
       const apiSkillsSpy = vi.spyOn(api, 'skills');
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/' } });
       await new Promise((r) => setTimeout(r, 0));
@@ -1265,7 +1005,7 @@ describe('Composer', () => {
     });
 
     it('attaching an image via the file input shows a thumbnail; a non-image shows a file icon', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       const fileInput = screen.getByTestId('composer-file-input') as HTMLInputElement;
       const img = new File(['bytes'], 'photo.png', { type: 'image/png' });
       const doc = new File(['bytes'], 'notes.txt', { type: 'text/plain' });
@@ -1281,7 +1021,7 @@ describe('Composer', () => {
     });
 
     it('an unnamed image falls back to "image" as the display name', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       const fileInput = screen.getByTestId('composer-file-input') as HTMLInputElement;
       const img = new File(['bytes'], '', { type: 'image/png' });
       fireEvent.change(fileInput, { target: { files: [img] } });
@@ -1291,7 +1031,7 @@ describe('Composer', () => {
     });
 
     it('an unnamed non-image file falls back to "file" as the display name', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       const fileInput = screen.getByTestId('composer-file-input') as HTMLInputElement;
       const doc = new File(['bytes'], '', { type: 'application/octet-stream' });
       fireEvent.change(fileInput, { target: { files: [doc] } });
@@ -1301,7 +1041,7 @@ describe('Composer', () => {
     });
 
     it('the attach button opens the hidden file picker', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       const fileInput = screen.getByTestId('composer-file-input') as HTMLInputElement;
       const clickSpy = vi.spyOn(fileInput, 'click').mockImplementation(() => {});
       fireEvent.click(screen.getByTestId('composer-add-btn'));
@@ -1310,14 +1050,14 @@ describe('Composer', () => {
     });
 
     it('selecting zero files (cancelled dialog) does not add an attachment chip', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       const fileInput = screen.getByTestId('composer-file-input') as HTMLInputElement;
       fireEvent.change(fileInput, { target: { files: [] } });
       expect(screen.queryByTestId('composer-attachments')).toBeNull();
     });
 
     it('remove (×) drops the attachment and revokes its preview URL', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       const fileInput = screen.getByTestId('composer-file-input') as HTMLInputElement;
       const img = new File(['bytes'], 'photo.png', { type: 'image/png' });
       fireEvent.change(fileInput, { target: { files: [img] } });
@@ -1327,7 +1067,7 @@ describe('Composer', () => {
     });
 
     it('pasting a clipboard image attaches it and prevents the default paste', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       const file = new File(['bytes'], 'clip.png', { type: 'image/png' });
       const item = { kind: 'file', type: 'image/png', getAsFile: () => file };
@@ -1339,7 +1079,7 @@ describe('Composer', () => {
     });
 
     it('pasting non-image clipboard content is a no-op (text paste flows through normally)', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       const item = { kind: 'string', type: 'text/plain', getAsFile: () => null };
       const evt = fireEvent.paste(input, { clipboardData: { items: [item] } });
@@ -1348,7 +1088,7 @@ describe('Composer', () => {
     });
 
     it('pasting a long block of text attaches it as a document instead of filling the input', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       const long = 'line of pasted text\n'.repeat(600);
       const evt = fireEvent.paste(input, {
@@ -1361,7 +1101,7 @@ describe('Composer', () => {
     });
 
     it('a 5,000-character paste (long dictation) stays in the input', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       const evt = fireEvent.paste(input, {
         clipboardData: { items: [], getData: () => 'word '.repeat(1000) },
@@ -1371,7 +1111,7 @@ describe('Composer', () => {
     });
 
     it('pasting a short block of text is left to the input', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       const evt = fireEvent.paste(input, {
         clipboardData: { items: [], getData: () => 'a short note' },
@@ -1381,14 +1121,14 @@ describe('Composer', () => {
     });
 
     it('pasting with no clipboardData.items at all does not throw', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       expect(() => fireEvent.paste(input, { clipboardData: {} })).not.toThrow();
     });
 
     describe('drag-and-drop', () => {
       it('dragging a file over shows the drop hint; dragleave hides it', () => {
-        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
         const composer = screen.getByTestId('composer');
         expect(screen.queryByTestId('composer-drop-hint')).toBeNull();
         fireEvent.dragEnter(composer, { dataTransfer: { types: ['Files'] } });
@@ -1398,7 +1138,7 @@ describe('Composer', () => {
       });
 
       it('a dragenter/dragleave on a nested child does not flicker the hint off (depth counter)', () => {
-        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
         const composer = screen.getByTestId('composer');
         fireEvent.dragEnter(composer, { dataTransfer: { types: ['Files'] } }); // enter composer
         fireEvent.dragEnter(composer, { dataTransfer: { types: ['Files'] } }); // enter a child element
@@ -1409,7 +1149,7 @@ describe('Composer', () => {
       });
 
       it('a drag carrying no Files (e.g. a text selection) is ignored — no hint, no preventDefault', () => {
-        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
         const composer = screen.getByTestId('composer');
         const evt = fireEvent.dragEnter(composer, { dataTransfer: { types: ['text/plain'] } });
         expect(evt).toBe(true); // not prevented
@@ -1417,7 +1157,7 @@ describe('Composer', () => {
       });
 
       it('dropping plain files (no directory entries) attaches them, same as the file picker', async () => {
-        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
         const composer = screen.getByTestId('composer');
         const file = new File(['bytes'], 'report.pdf', { type: 'application/pdf' });
         fireEvent.dragEnter(composer, { dataTransfer: { types: ['Files'] } });
@@ -1432,7 +1172,7 @@ describe('Composer', () => {
       });
 
       it('dropping a .zip attaches it as a single file, unexpanded', async () => {
-        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
         const composer = screen.getByTestId('composer');
         const zip = new File(['bytes'], 'archive.zip', { type: 'application/zip' });
         fireEvent.drop(composer, { dataTransfer: { types: ['Files'], files: [zip] } });
@@ -1444,7 +1184,7 @@ describe('Composer', () => {
       });
 
       it('dropping a folder walks it recursively via webkitGetAsEntry, naming each file with its relative path', async () => {
-        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
         const composer = screen.getByTestId('composer');
 
         // Minimal fakes for the DOM FileSystemEntry API a real drop would hand
@@ -1503,7 +1243,7 @@ describe('Composer', () => {
         setSharedAccounts({ claude: [{ connected: false }] });
         render(
           <MemoryRouter>
-            <Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />
+            <Composer chatId="c1" hostId="d1" onSend={() => {}} />
           </MemoryRouter>,
         );
         const composer = screen.getByTestId('composer');
@@ -1524,7 +1264,7 @@ describe('Composer', () => {
     // up, so onSend's ref rides along and sendQueue never re-uploads it.
     it('attaches upload immediately; by send time onSend gets the already-uploaded ref, and the draft is detached', async () => {
       const onSend = vi.fn();
-      render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
       const file = new File(['bytes'], 'photo.png', { type: 'image/png' });
       fireEvent.change(screen.getByTestId('composer-file-input'), { target: { files: [file] } });
       await waitFor(() => expect(api.uploadAttachment).toHaveBeenCalledWith('c1', file, undefined));
@@ -1534,9 +1274,8 @@ describe('Composer', () => {
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: 'see this' } });
       fireEvent.click(screen.getByTestId('send-btn'));
-      expect(onSend).toHaveBeenCalledWith(
-        'see this',
-        [
+      expect(onSend).toHaveBeenCalledWith('see this', {
+        files: [
           expect.objectContaining({
             file,
             name: 'photo.png',
@@ -1545,8 +1284,8 @@ describe('Composer', () => {
             ref: expect.objectContaining({ name: 'photo.png', kind: 'image' }),
           }),
         ],
-        'c1',
-      );
+        chatId: 'c1',
+      });
       // Attached once, at attach time — never re-uploaded for the send.
       expect(api.uploadAttachment).toHaveBeenCalledTimes(1);
       expect(screen.queryByTestId('composer-attachments')).toBeNull();
@@ -1561,7 +1300,7 @@ describe('Composer', () => {
     });
 
     it('remove (×) DELETEs an already-uploaded attachment and drops the chip', async () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       fireEvent.change(screen.getByTestId('composer-file-input'), {
         target: { files: [new File(['b'], 'photo.png', { type: 'image/png' })] },
       });
@@ -1577,7 +1316,7 @@ describe('Composer', () => {
 
     it('a failed upload reads "Not uploaded" with Retry, which uploads the same file again', async () => {
       (api.uploadAttachment as Mock).mockRejectedValueOnce(new Error('disk full'));
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       const file = new File(['b'], 'photo.png', { type: 'image/png' });
       fireEvent.change(screen.getByTestId('composer-file-input'), { target: { files: [file] } });
       await waitFor(() =>
@@ -1593,7 +1332,7 @@ describe('Composer', () => {
 
     it('a false return from onSend puts the text and the files back', async () => {
       const onSend = vi.fn(async () => false);
-      render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
       fireEvent.change(screen.getByTestId('composer-file-input'), {
         target: { files: [new File(['b'], 'x.png', { type: 'image/png' })] },
       });
@@ -1607,40 +1346,23 @@ describe('Composer', () => {
     it('resolveChatId creates the real chat first, and the files go to the resolved id', async () => {
       const resolveChatId = vi.fn(async () => 'resolved-chat-id');
       const onSend = vi.fn();
-      render(
-        <Composer
-          chatId="new"
-          hostId="d1"
-          onSend={onSend}
-          onStartVoiceNote={() => {}}
-          resolveChatId={resolveChatId}
-        />,
-      );
+      render(<Composer chatId="new" hostId="d1" onSend={onSend} resolveChatId={resolveChatId} />);
       fireEvent.change(screen.getByTestId('composer-file-input'), {
         target: { files: [new File(['b'], 'x.png', { type: 'image/png' })] },
       });
       fireEvent.click(screen.getByTestId('send-btn'));
       await waitFor(() => expect(onSend).toHaveBeenCalled());
       expect(resolveChatId).toHaveBeenCalled();
-      expect(onSend).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.any(Array),
-        'resolved-chat-id',
-      );
+      expect(onSend).toHaveBeenCalledWith(expect.any(String), {
+        files: expect.any(Array),
+        chatId: 'resolved-chat-id',
+      });
     });
 
     it('resolveChatId returning null aborts the send and keeps text + attachments', async () => {
       const resolveChatId = vi.fn(async () => null);
       const onSend = vi.fn();
-      render(
-        <Composer
-          chatId="new"
-          hostId="d1"
-          onSend={onSend}
-          onStartVoiceNote={() => {}}
-          resolveChatId={resolveChatId}
-        />,
-      );
+      render(<Composer chatId="new" hostId="d1" onSend={onSend} resolveChatId={resolveChatId} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: 'keep me' } });
       fireEvent.change(screen.getByTestId('composer-file-input'), {
@@ -1659,15 +1381,7 @@ describe('Composer', () => {
     it('while the new chat is being created the chips read as busy and attach is disabled', async () => {
       let resolve!: (id: string) => void;
       const resolveChatId = vi.fn(() => new Promise<string>((r) => (resolve = r)));
-      render(
-        <Composer
-          chatId="new"
-          hostId="d1"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-          resolveChatId={resolveChatId}
-        />,
-      );
+      render(<Composer chatId="new" hostId="d1" onSend={() => {}} resolveChatId={resolveChatId} />);
       fireEvent.change(screen.getByTestId('composer-file-input'), {
         target: { files: [new File(['b'], 'x.png', { type: 'image/png' })] },
       });
@@ -1685,9 +1399,7 @@ describe('Composer', () => {
     // must NOT revoke previews or drop chips still legitimately pending —
     // re-opening the same chat has to find them exactly as they were.
     it('unmount does NOT revoke the preview or drop the chip — the draft outlives the mount', () => {
-      const { unmount } = render(
-        <Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />,
-      );
+      const { unmount } = render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       fireEvent.change(screen.getByTestId('composer-file-input'), {
         target: { files: [new File(['b'], 'x.png', { type: 'image/png' })] },
       });
@@ -1696,13 +1408,13 @@ describe('Composer', () => {
       expect(useComposerAttachmentStore.getState().byKey['c1']).toHaveLength(1);
 
       // Re-mounting the same chat's composer sees the same chip.
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       expect(screen.getByTestId('composer-attachment')).toBeInTheDocument();
     });
 
     describe('preview', () => {
       it('clicking an image thumbnail opens the lightbox; non-images have no preview', () => {
-        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
         fireEvent.change(screen.getByTestId('composer-file-input'), {
           target: {
             files: [
@@ -1722,7 +1434,7 @@ describe('Composer', () => {
 
     describe('markup', () => {
       it('shows a markup button on an image thumbnail but not on a non-image', () => {
-        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
         fireEvent.change(screen.getByTestId('composer-file-input'), {
           target: {
             files: [
@@ -1737,7 +1449,7 @@ describe('Composer', () => {
       });
 
       it('opens the annotator on the clicked attachment', () => {
-        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
         fireEvent.change(screen.getByTestId('composer-file-input'), {
           target: { files: [new File(['b'], 'photo.png', { type: 'image/png' })] },
         });
@@ -1746,7 +1458,7 @@ describe('Composer', () => {
       });
 
       it('sketch button opens a blank annotator and attaches the result as a new chip', () => {
-        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
         fireEvent.click(screen.getByTestId('composer-add-btn'));
         fireEvent.click(screen.getByTestId('add-menu-sketch'));
         expect(screen.getByTestId('mock-annotator-filename').textContent).toBe('blank');
@@ -1758,7 +1470,7 @@ describe('Composer', () => {
       });
 
       it('cancelling a sketch attaches nothing', () => {
-        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
         fireEvent.click(screen.getByTestId('composer-add-btn'));
         fireEvent.click(screen.getByTestId('add-menu-sketch'));
         fireEvent.click(screen.getByTestId('mock-annotator-cancel'));
@@ -1766,7 +1478,7 @@ describe('Composer', () => {
       });
 
       it('cancelling leaves the attachment unchanged', () => {
-        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
         fireEvent.change(screen.getByTestId('composer-file-input'), {
           target: { files: [new File(['b'], 'photo.png', { type: 'image/png' })] },
         });
@@ -1779,7 +1491,7 @@ describe('Composer', () => {
       });
 
       it('done replaces the attachment file/name and revokes the old preview URL', () => {
-        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+        render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
         fireEvent.change(screen.getByTestId('composer-file-input'), {
           target: { files: [new File(['b'], 'photo.png', { type: 'image/png' })] },
         });
@@ -1805,7 +1517,7 @@ describe('Composer', () => {
 
     it('Shift+Enter inserts a newline instead of sending', () => {
       const onSend = vi.fn();
-      render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: 'line one' } });
       fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
@@ -1814,7 +1526,7 @@ describe('Composer', () => {
 
     it('Enter during IME composition does not send', () => {
       const onSend = vi.fn();
-      render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: 'こんにちは' } });
       fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
@@ -1823,14 +1535,14 @@ describe('Composer', () => {
 
     it('submitting with empty text and no attachments is a no-op', () => {
       const onSend = vi.fn();
-      render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
       fireEvent.click(screen.getByTestId('send-btn'));
       expect(onSend).not.toHaveBeenCalled();
     });
 
     it('pressing Enter with empty text and no attachments is also a no-op (bypasses the disabled send button)', () => {
       const onSend = vi.fn();
-      render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.keyDown(input, { key: 'Enter' });
       expect(onSend).not.toHaveBeenCalled();
@@ -1845,15 +1557,7 @@ describe('Composer', () => {
         revokeObjectURL: vi.fn(),
       });
       const onSend = vi.fn();
-      render(
-        <Composer
-          chatId="new"
-          hostId="d1"
-          onSend={onSend}
-          onStartVoiceNote={() => {}}
-          resolveChatId={resolveChatId}
-        />,
-      );
+      render(<Composer chatId="new" hostId="d1" onSend={onSend} resolveChatId={resolveChatId} />);
       fireEvent.change(screen.getByTestId('composer-file-input'), {
         target: { files: [new File(['b'], 'x.png', { type: 'image/png' })] },
       });
@@ -1873,7 +1577,7 @@ describe('Composer', () => {
 
     it('a synchronous false return from onSend restores the typed text', () => {
       const onSend = vi.fn(() => false);
-      render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: 'retry me' } });
       fireEvent.click(screen.getByTestId('send-btn'));
@@ -1882,7 +1586,7 @@ describe('Composer', () => {
 
     it('a Promise<false> return from onSend restores the typed text asynchronously', async () => {
       const onSend = vi.fn(async () => false);
-      render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: 'retry me too' } });
       fireEvent.click(screen.getByTestId('send-btn'));
@@ -1893,7 +1597,7 @@ describe('Composer', () => {
     it('a Promise<false> return does NOT clobber text the user already retyped while it was in flight', async () => {
       let resolveSend!: (v: boolean) => void;
       const onSend = vi.fn(() => new Promise<boolean>((r) => (resolveSend = r)));
-      render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: 'first attempt' } });
       fireEvent.click(screen.getByTestId('send-btn'));
@@ -1908,7 +1612,7 @@ describe('Composer', () => {
 
     it('a Promise<true> (success) leaves the input cleared', async () => {
       const onSend = vi.fn(async () => true);
-      render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: 'ok' } });
       fireEvent.click(screen.getByTestId('send-btn'));
@@ -1918,7 +1622,7 @@ describe('Composer', () => {
 
     it('the voice-note button title reflects daemon-offline unavailability vs the normal hint', () => {
       usePresenceStore.getState().setHostOnline('d1', false);
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       expect(screen.getByTestId('voice-note-btn').getAttribute('title')).toContain('unavailable');
       usePresenceStore.getState().setHostOnline('d1', true);
     });
@@ -1946,16 +1650,12 @@ describe('Composer', () => {
       });
       setSharedAccounts({ claude: [{ connected: true }] });
       setAccountKeys({ gemini: true, openai: true, deepgram: false });
-      const onStartVoiceNote = vi.fn();
-      render(
-        <Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={onStartVoiceNote} />,
-      );
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       const mic = screen.getByTestId('voice-note-btn') as HTMLButtonElement;
       expect(mic.disabled).toBe(false);
       expect(mic.getAttribute('title')).toBe('Set up dictation');
       fireEvent.mouseDown(mic);
       fireEvent.mouseUp(mic);
-      expect(onStartVoiceNote).not.toHaveBeenCalled();
       expect(useFeatureSetupStore.getState().request).toMatchObject({ feature: 'dictation' });
       useFeatureSetupStore.getState().close();
       usePresenceStore.setState({ hosts: prevHosts });
@@ -1964,85 +1664,31 @@ describe('Composer', () => {
 
     it('mic mousedown/up is a no-op while voice is disabled', () => {
       usePresenceStore.getState().setHostOnline('d1', false);
-      const onStartVoiceNote = vi.fn();
-      render(
-        <Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={onStartVoiceNote} />,
-      );
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       const mic = screen.getByTestId('voice-note-btn');
       fireEvent.mouseDown(mic);
       fireEvent.mouseUp(mic);
-      expect(onStartVoiceNote).not.toHaveBeenCalled();
       usePresenceStore.getState().setHostOnline('d1', true);
     });
 
     it('mic mouseUp without a preceding mousedown is a no-op', () => {
-      const onStartVoiceNote = vi.fn();
-      render(
-        <Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={onStartVoiceNote} />,
-      );
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       expect(() => fireEvent.mouseUp(screen.getByTestId('voice-note-btn'))).not.toThrow();
-      expect(onStartVoiceNote).not.toHaveBeenCalled();
-    });
-
-    it('mic mouseLeave while holding commits the note (release-sends via leave)', () => {
-      const onStartVoiceNote = vi.fn((chatId: string) => {
-        useVoiceStore.getState().startNote(chatId, 'ptt');
-      });
-      render(
-        <Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={onStartVoiceNote} />,
-      );
-      const mic = screen.getByTestId('voice-note-btn');
-      fireEvent.mouseDown(mic);
-      expect(useVoiceStore.getState().note).not.toBeNull();
-      fireEvent.mouseLeave(mic);
-      // mouseLeave re-invokes onMicUp which, for a fresh press (no real hold
-      // duration elapsed), promotes to a toggle session rather than sending.
-      expect(
-        useVoiceStore.getState().note?.gesture === 'toggle' ||
-          useVoiceStore.getState().note === null,
-      ).toBe(true);
-    });
-
-    it('a genuine long hold sends on mouseUp (release-sends)', () => {
-      vi.useFakeTimers();
-      const onStartVoiceNote = vi.fn((chatId: string) => {
-        useVoiceStore.getState().startNote(chatId, 'ptt');
-      });
-      render(
-        <Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={onStartVoiceNote} />,
-      );
-      const mic = screen.getByTestId('voice-note-btn');
-      fireEvent.mouseDown(mic);
-      vi.advanceTimersByTime(400); // well over TAP_THRESHOLD_MS
-      fireEvent.mouseUp(mic);
-      expect(useVoiceStore.getState().note).toBeNull();
-      vi.useRealTimers();
     });
 
     it('mic mouseLeave with nothing pressed is a no-op', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       expect(() => fireEvent.mouseLeave(screen.getByTestId('voice-note-btn'))).not.toThrow();
     });
 
-    it('a press while a toggle session is already open commits it (second tap)', () => {
-      const onStartVoiceNote = vi.fn((chatId: string) => {
-        useVoiceStore.getState().startNote(chatId, 'ptt');
-      });
-      render(
-        <Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={onStartVoiceNote} />,
-      );
-      const mic = screen.getByTestId('voice-note-btn');
-      // Quick tap → toggle session.
-      fireEvent.mouseDown(mic);
-      fireEvent.mouseUp(mic);
-      expect(useVoiceStore.getState().note?.gesture).toBe('toggle');
-      // A second press while toggled-open commits it immediately (no real
-      // audio session backing it here, but the note clears).
-      fireEvent.mouseDown(mic);
+    it('a press while a voice note is open ends it', () => {
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
+      act(() => useVoiceStore.getState().startNote('c1', 'toggle'));
+      fireEvent.mouseDown(screen.getByTestId('voice-note-btn'));
       expect(useVoiceStore.getState().note).toBeNull();
     });
 
-    // ---- TRANSCRIBE mode (C1): default mic (no onStartVoiceNote) records and
+    // ---- TRANSCRIBE mode (C1): default mic records and
     // drops the recognised text into the composer input, editable before send. --
     type Rec = {
       onLevel: (cb: (l: number) => void) => void;
@@ -2310,6 +1956,7 @@ describe('Composer', () => {
 
     it('the draft can be edited while dictating, and the live words follow the caret', async () => {
       const rec = makeRec();
+      useComposerDraftStore.getState().setDraft('c1', 'ab cd');
       render(
         <Composer
           chatId="c1"
@@ -2317,7 +1964,6 @@ describe('Composer', () => {
           onSend={() => {}}
           previewFactory={preview.factory}
           recorderFactory={async () => rec as unknown as VoiceRecording}
-          initialValue="ab cd"
         />,
       );
       const mic = screen.getByTestId('voice-note-btn');
@@ -2531,7 +2177,7 @@ describe('Composer', () => {
       const send = screen.getByTestId('send-btn') as HTMLButtonElement;
       expect(send.disabled).toBe(false);
       fireEvent.click(send);
-      await waitFor(() => expect(onSend).toHaveBeenCalledWith('buy oat milk'));
+      await waitFor(() => expect(onSend).toHaveBeenCalledWith('buy oat milk', {}));
       expect(onSend).toHaveBeenCalledOnce();
       expect(rec.stop).toHaveBeenCalledOnce();
       expect(preview.stopped()).toBe(1);
@@ -2552,7 +2198,7 @@ describe('Composer', () => {
       fireEvent.mouseUp(mic);
       await waitFor(() => expect(preview.opened()).toBe(1));
       fireEvent.click(screen.getByTestId('send-btn'));
-      await waitFor(() => expect(onSend).toHaveBeenCalledWith('buy oat milk and some bread'));
+      await waitFor(() => expect(onSend).toHaveBeenCalledWith('buy oat milk and some bread', {}));
       expect(input().value).toBe('');
     });
 
@@ -2574,7 +2220,7 @@ describe('Composer', () => {
       fireEvent.mouseUp(mic);
       await waitFor(() => expect(preview.opened()).toBe(1));
       fireEvent.keyDown(input(), { key: 'Enter' });
-      await waitFor(() => expect(onSend).toHaveBeenCalledWith('hello'));
+      await waitFor(() => expect(onSend).toHaveBeenCalledWith('hello', {}));
     });
 
     it('send pressed mid-transcription waits for the transcript, then sends', async () => {
@@ -2594,7 +2240,7 @@ describe('Composer', () => {
       fireEvent.click(screen.getByTestId('send-btn'));
       expect(onSend).not.toHaveBeenCalled();
       resolveT!({ transcript: 'late words' });
-      await waitFor(() => expect(onSend).toHaveBeenCalledWith('late words'));
+      await waitFor(() => expect(onSend).toHaveBeenCalledWith('late words', {}));
       expect(rec.stop).toHaveBeenCalledOnce();
       expect(input().value).toBe('');
     });
@@ -2710,13 +2356,6 @@ describe('Composer', () => {
       });
       await waitFor(() => expect(input().value).toBe('from the hotkey'));
       expect(onSend).not.toHaveBeenCalled();
-    });
-
-    it('a note-mode composer does not take ⌘; — it stays a voice note', () => {
-      render(
-        <Composer chatId="c-note" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />,
-      );
-      expect(composerMicFor('c-note')).toBeUndefined();
     });
 
     it('unmounting the composer releases ⌘;', () => {
@@ -3112,29 +2751,13 @@ describe('Composer', () => {
     });
 
     it('autoFocus focuses the input once the composer is not offline', () => {
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-          autoFocus
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} autoFocus />);
       expect(document.activeElement).toBe(screen.getByTestId('composer-input'));
     });
 
     it('autoFocus does not steal focus while offline', () => {
       usePresenceStore.getState().setConnection('reconnecting');
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-          autoFocus
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} autoFocus />);
       expect(document.activeElement).not.toBe(screen.getByTestId('composer-input'));
       usePresenceStore.getState().setConnection('connected');
     });
@@ -3151,15 +2774,7 @@ describe('Composer', () => {
       card.focus();
       expect(document.activeElement).toBe(card);
 
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-          autoFocus
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} autoFocus />);
       expect(document.activeElement).toBe(card);
       card.remove();
     });
@@ -3169,15 +2784,7 @@ describe('Composer', () => {
       document.body.appendChild(field);
       field.focus();
 
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-          autoFocus
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} autoFocus />);
       expect(document.activeElement).toBe(field);
       field.remove();
     });
@@ -3187,15 +2794,7 @@ describe('Composer', () => {
     // latch every WS reconnect would drag the cursor back out of wherever the
     // user had moved it.
     it('a reconnect does not pull the cursor back into the composer', () => {
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-          autoFocus
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} autoFocus />);
       expect(document.activeElement).toBe(screen.getByTestId('composer-input'));
 
       const elsewhere = document.createElement('button');
@@ -3225,7 +2824,7 @@ describe('Composer', () => {
     });
 
     it('sits beside attach and the mic, sharing their icon size', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       const call = screen.getByTestId('call-btn');
       expect(call).toBeInTheDocument();
       const attachIcon = screen.getByTestId('composer-add-btn').querySelector('svg')!;
@@ -3236,23 +2835,14 @@ describe('Composer', () => {
 
     it('starts a call on this chat directly when the chat already exists', async () => {
       const { startCall } = await import('../lib/voiceController.js');
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       fireEvent.click(screen.getByTestId('call-btn'));
       await waitFor(() => expect(startCall).toHaveBeenCalledWith('c1'));
     });
 
     it('right-click opens a menu: Call, Hands-free, Voice settings', async () => {
       const { startVoiceCall } = await import('../lib/voiceController.js');
-      const onOpenVoiceSettings = vi.fn();
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-          onOpenVoiceSettings={onOpenVoiceSettings}
-        />,
-      );
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       fireEvent.contextMenu(screen.getByTestId('call-btn'));
       const menu = screen.getByTestId('call-menu');
       expect(menu.textContent).toMatch(/Call.*Hands-free.*Voice settings/);
@@ -3261,7 +2851,7 @@ describe('Composer', () => {
       await waitFor(() => expect(startVoiceCall).toHaveBeenCalledWith('c1', 'hands-free'));
       fireEvent.contextMenu(screen.getByTestId('call-btn'));
       fireEvent.click(screen.getByText('Voice settings'));
-      expect(onOpenVoiceSettings).toHaveBeenCalled();
+      expect(navigate).toHaveBeenCalledWith('/settings/voice');
     });
 
     // A not-yet-spawned chat has no real id to call — `resolveChatId` (the
@@ -3270,13 +2860,7 @@ describe('Composer', () => {
       const { startCall } = await import('../lib/voiceController.js');
       const resolveChatId = vi.fn(async () => 'c-resolved');
       render(
-        <Composer
-          chatId="new"
-          hostId={null}
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-          resolveChatId={resolveChatId}
-        />,
+        <Composer chatId="new" hostId={null} onSend={() => {}} resolveChatId={resolveChatId} />,
       );
       fireEvent.click(screen.getByTestId('call-btn'));
       await waitFor(() => expect(resolveChatId).toHaveBeenCalled());
@@ -3287,13 +2871,7 @@ describe('Composer', () => {
       const { startCall } = await import('../lib/voiceController.js');
       const resolveChatId = vi.fn(async () => null);
       render(
-        <Composer
-          chatId="new"
-          hostId={null}
-          onSend={() => {}}
-          onStartVoiceNote={() => {}}
-          resolveChatId={resolveChatId}
-        />,
+        <Composer chatId="new" hostId={null} onSend={() => {}} resolveChatId={resolveChatId} />,
       );
       fireEvent.click(screen.getByTestId('call-btn'));
       await waitFor(() => expect(resolveChatId).toHaveBeenCalled());
@@ -3302,7 +2880,7 @@ describe('Composer', () => {
 
     it('is disabled while the host is offline, same as the mic', () => {
       usePresenceStore.getState().setHostOnline('d1', false);
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStartVoiceNote={() => {}} />);
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       expect(screen.getByTestId('call-btn')).toBeDisabled();
       expect(screen.getByTestId('voice-note-btn')).toBeDisabled();
     });

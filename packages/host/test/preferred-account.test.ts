@@ -10,6 +10,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { chatStateFromMeta } from '../src/chatState.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -29,7 +30,7 @@ function setup(
     hostId: 'd1',
     metaStore,
     sdkBackend: sdk,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -44,8 +45,8 @@ function setup(
 describe('setChatPreferredAccount', () => {
   it('sets, announces on chat.state, persists to meta, and clears with null', async () => {
     const { daemon, events, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    daemon.setChatPreferredAccount(chatId, 'a2');
+    const chatId = await daemon.spawner.spawn({ folder });
+    daemon.settings.setPreferredAccount(chatId, 'a2');
     const last = () =>
       [...events].reverse().find((e) => e.type === 'chat.state') as {
         preferredAccountId?: unknown;
@@ -53,13 +54,13 @@ describe('setChatPreferredAccount', () => {
     expect(last().preferredAccountId).toBe('a2');
     expect(metaStore.read(chatId)?.preferredAccountId).toBe('a2');
     expect(chatStateFromMeta(metaStore.read(chatId)!).preferredAccountId).toBe('a2');
-    daemon.setChatPreferredAccount(chatId, null);
+    daemon.settings.setPreferredAccount(chatId, null);
     expect(last().preferredAccountId).toBeNull();
     expect(metaStore.read(chatId)?.preferredAccountId).toBeUndefined();
   });
 
   it('refuses a chat it does not hold', () => {
     const { daemon } = setup();
-    expect(() => daemon.setChatPreferredAccount('nope', 'a1')).toThrow();
+    expect(() => daemon.settings.setPreferredAccount('nope', 'a1')).toThrow();
   });
 });

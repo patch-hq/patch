@@ -18,6 +18,7 @@ import {
   createMockSdkBackend,
   type SdkRunOptions,
 } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const base = {
   prompt: 'p',
@@ -81,15 +82,15 @@ describe('a chat on the retired local-model loop', () => {
         },
       },
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-      oauthAccessToken: 'tok',
+      accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: pino({ level: 'silent' }),
       now: () => 1_700_000_000_000,
       generateChatId: () => `chat-${++id}`,
     });
-    const chatId = await daemon.spawnChat({ folder, model: 'local/qwen3:8b' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'local/qwen3:8b' });
     events.length = 0;
-    await daemon.sendInput({ chatId, message: 'carry on', localId: 'l1' });
+    await daemon.pump.sendInput({ chatId, message: 'carry on', localId: 'l1' });
     for (let i = 0; i < 50 && !events.some((e) => e.type === 'chat.error'); i++)
       await new Promise((r) => setTimeout(r, 10));
     const error = events.find((e) => e.type === 'chat.error') as

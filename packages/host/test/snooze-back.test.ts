@@ -12,6 +12,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const T0 = 1_700_000_000_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -41,7 +42,7 @@ function setup(backend: SdkBackend = finishing, home?: string, clockRef?: { t: n
     hostId: 'd1',
     metaStore,
     sdkBackend: backend,
-    oauthAccessToken: 'x',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     now: () => clock.t,
@@ -64,8 +65,8 @@ const last = (daemon: Daemon, chatId: string) => {
 describe('snooze records and outcome', () => {
   it('opens a record on snooze; chats snoozed by one action share a set', async () => {
     const { daemon, folder, metaStore } = setup();
-    const a = await daemon.spawnChat({ folder });
-    const b = await daemon.spawnChat({ folder });
+    const a = await daemon.spawner.spawn({ folder });
+    const b = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(a, T0 + 60_000, { setId: 'set-1' });
     await daemon.snooze.set(b, T0 + 60_000, { setId: 'set-1' });
     expect(last(daemon, a)).toMatchObject({
@@ -83,7 +84,7 @@ describe('snooze records and outcome', () => {
 
   it('a chat that did nothing comes back with outcome none', async () => {
     const { daemon, folder, clock } = setup();
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(id, T0 + 40);
     await pastWake(clock, T0 + 40);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBeNull();
@@ -97,10 +98,10 @@ describe('snooze records and outcome', () => {
 
   it('a turn that finishes during the snooze comes back finished, with its time', async () => {
     const { daemon, folder, clock } = setup();
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(id, T0 + 400);
     clock.t = T0 + 100;
-    await daemon.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
+    await daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(60);
     await pastWake(clock, T0 + 400);
     expect(last(daemon, id).outcome).toEqual({ kind: 'finished', at: T0 + 100 });
@@ -109,10 +110,10 @@ describe('snooze records and outcome', () => {
 
   it('a turn that fails during the snooze comes back errored', async () => {
     const { daemon, folder, clock } = setup(failing);
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(id, T0 + 600);
     clock.t = T0 + 100;
-    await daemon.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
+    await daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(100);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(T0 + 600);
     await pastWake(clock, T0 + 600);
@@ -122,10 +123,10 @@ describe('snooze records and outcome', () => {
 
   it('a snoozed chat stays snoozed when it finishes (nothing ends the snooze)', async () => {
     const { daemon, folder, clock } = setup();
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(id, T0 + 5_000);
     clock.t = T0 + 100;
-    await daemon.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
+    await daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(60);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(T0 + 5_000);
     daemon.shutdown();
@@ -133,7 +134,7 @@ describe('snooze records and outcome', () => {
 
   it('re-snoozing a chat that is still snoozed moves the wake time, not the start', async () => {
     const { daemon, folder, clock } = setup();
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(id, T0 + 60_000);
     clock.t = T0 + 1000;
     await daemon.snooze.set(id, T0 + 120_000);
@@ -144,10 +145,10 @@ describe('snooze records and outcome', () => {
 
   it('records, outcome and times survive a host restart', async () => {
     const first = setup();
-    const id = await first.daemon.spawnChat({ folder: first.folder });
+    const id = await first.daemon.spawner.spawn({ folder: first.folder });
     await first.daemon.snooze.set(id, T0 + 400);
     first.clock.t = T0 + 100;
-    await first.daemon.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
+    await first.daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(60);
     first.daemon.shutdown();
 
@@ -169,7 +170,7 @@ describe('snooze records and outcome', () => {
 
   it('an agent’s patch_send_to ends the snooze and the chat comes back (not cleared)', async () => {
     const { daemon, folder } = setup();
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(id, T0 + 60_000);
     await daemon.admission.submitInput({
       chatId: id,
@@ -187,7 +188,7 @@ describe('snooze records and outcome', () => {
 
   it('an agent’s patch_send_to does not end a snooze while the chat has a goal', async () => {
     const { daemon, folder } = setup();
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     await daemon.goals.setGoal(id, 'ship it');
     await daemon.snooze.set(id, T0 + 60_000);
     await daemon.admission.submitInput({
@@ -204,7 +205,7 @@ describe('snooze records and outcome', () => {
 
   it('a person unsnoozing leaves nothing to say: no Back state', async () => {
     const { daemon, folder } = setup();
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(id, T0 + 60_000);
     await daemon.snooze.set(id, null);
     expect(last(daemon, id)).toMatchObject({ endedAt: T0, backCleared: true });
@@ -215,9 +216,9 @@ describe('snooze records and outcome', () => {
 describe('clearing the Back state', () => {
   async function twoBack() {
     const s = setup();
-    const a = await s.daemon.spawnChat({ folder: s.folder });
-    const b = await s.daemon.spawnChat({ folder: s.folder });
-    const other = await s.daemon.spawnChat({ folder: s.folder });
+    const a = await s.daemon.spawner.spawn({ folder: s.folder });
+    const b = await s.daemon.spawner.spawn({ folder: s.folder });
+    const other = await s.daemon.spawner.spawn({ folder: s.folder });
     await s.daemon.snooze.set(a, T0 + 40, { setId: 'set-1' });
     await s.daemon.snooze.set(b, T0 + 40, { setId: 'set-1' });
     await s.daemon.snooze.set(other, T0 + 40, { setId: 'set-2' });
@@ -243,7 +244,7 @@ describe('clearing the Back state', () => {
 
   it('sending to a chat that came back clears its set', async () => {
     const { daemon, a, b } = await twoBack();
-    await daemon.sendInput({
+    await daemon.pump.sendInput({
       chatId: a,
       message: 'hello',
       localId: 'L1',
@@ -272,7 +273,7 @@ describe('clearing the Back state', () => {
 
   it('clearing a chat that is not showing Back does nothing', async () => {
     const { daemon, folder } = setup();
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     daemon.snooze.clearBack(id);
     expect(daemon.chatState.get(id)!.snoozeRecords).toEqual([]);
     daemon.shutdown();

@@ -9,6 +9,7 @@ import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 type Verdict = { verdict: 'met' | 'not_met' | 'impossible'; reason: string } | null;
 
@@ -19,14 +20,14 @@ async function setup(answer: Verdict, judge?: (input: unknown) => Verdict) {
     hostId: 'd1',
     metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-goalclaim-home-'))),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: () => {},
     logger: pino({ level: 'silent' }),
     now: () => Date.now(),
     generateChatId: () => `chat-${++id}`,
     evaluateGoal: (async (input: unknown) => (judge ? judge(input) : answer)) as never,
   });
-  const chatId = await daemon.spawnChat({ folder });
+  const chatId = await daemon.spawner.spawn({ folder });
   await daemon.goals.setGoal(chatId, 'Ship it');
   return { daemon, chatId };
 }

@@ -1,25 +1,22 @@
 // spec/14 § Composer — quotes: leading `> ` blocks of the draft are cards
 // stacked above the input; the textarea holds only what the user types.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { screen, fireEvent, cleanup } from '@testing-library/react';
+import { render } from './renderWithRouter.js';
 import { Composer } from '../components/Composer.js';
+import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 
-function renderComposer(initialValue: string, onSend = vi.fn()): HTMLTextAreaElement {
-  render(
-    <Composer
-      chatId="c1"
-      hostId="d1"
-      folder="/proj"
-      initialValue={initialValue}
-      onSend={onSend}
-      onStartVoiceNote={() => {}}
-    />,
-  );
+function renderComposer(draft: string, onSend = vi.fn()): HTMLTextAreaElement {
+  useComposerDraftStore.getState().setDraft('c1', draft);
+  render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={onSend} />);
   return screen.getByTestId('composer-input') as HTMLTextAreaElement;
 }
 
 describe('Composer — quote cards', () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    useComposerDraftStore.getState()._reset();
+  });
 
   it('draws each leading quote as a card and keeps them out of the textarea', () => {
     const input = renderComposer('> one\n\n> two\n> lines\n\nmy question');
@@ -45,12 +42,15 @@ describe('Composer — quote cards', () => {
     const input = renderComposer('> one\n\n', onSend);
     fireEvent.change(input, { target: { value: 'why?' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(onSend).toHaveBeenCalledWith('> one\n\nwhy?');
+    expect(onSend).toHaveBeenCalledWith('> one\n\nwhy?', {});
   });
 });
 
 describe('Composer — reply to one quote, then another', () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    useComposerDraftStore.getState()._reset();
+  });
 
   it('draws quotes and the replies under them, with the last reply in the textarea', () => {
     const input = renderComposer('> one\n\nabout one\n\n> two\n\nabout two');
@@ -67,7 +67,7 @@ describe('Composer — reply to one quote, then another', () => {
     const input = renderComposer('> one\n\nabout one\n\n> two\n\nabout two', onSend);
     fireEvent.change(screen.getByTestId('composer-reply'), { target: { value: 'changed' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(onSend).toHaveBeenCalledWith('> one\n\nchanged\n\n> two\n\nabout two');
+    expect(onSend).toHaveBeenCalledWith('> one\n\nchanged\n\n> two\n\nabout two', {});
   });
 
   it('removing a quote takes its reply with it', () => {

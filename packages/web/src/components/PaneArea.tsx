@@ -49,6 +49,7 @@ import {
   findPane,
   firstLeaf,
   isTabDirty,
+  isTabWindow,
   lastClosedChatId,
   showsOnlyChatlessPages,
   takeEmptiedByClose,
@@ -153,7 +154,8 @@ function tabTitle(
   const d = tab.descriptor;
   switch (d.kind) {
     case 'chat':
-      return chatTitle(d.chatId, chatName);
+      // A detached window has no header to name the chat.
+      return isTabWindow() ? chatTitle(d.chatId, chatName) : 'Chat';
     case 'terminal':
       return `Terminal — ${chatTitle(d.chatId, chatName)}`;
     case 'browser':
@@ -661,6 +663,13 @@ function Pane({ pane }: { pane: LeafPane }): JSX.Element {
   }, [onContentDragOver, onContentDragLeave, onContentDrop]);
 
   const activeTab = pane.tabs.find((t) => t.id === pane.activeTabId) ?? null;
+  // The header names the chat, so a pane holding only that chat needs no
+  // strip. Splits (close ×) and detached windows (the titlebar) keep theirs.
+  const loneChat =
+    pane.tabs.length === 1 &&
+    activeTab?.descriptor.kind === 'chat' &&
+    group.root.type === 'leaf' &&
+    !isTabWindow();
   // The pane in the window's top-left corner: its tab bar is the row the
   // desktop shell's window controls float over (spec/05 § Window chrome).
   const isOrigin = useLayoutStore(
@@ -675,7 +684,7 @@ function Pane({ pane }: { pane: LeafPane }): JSX.Element {
         if (!focused) setActivePane(pane.id);
       }}
     >
-      <TabBar pane={pane} focused={focused} />
+      {loneChat ? null : <TabBar pane={pane} focused={focused} />}
       <div ref={contentRef} className="pane-content" data-testid={`pane-content-${pane.id}`}>
         {offerDrop ? (
           <div className="pane-droptargets" data-testid="pane-droptargets" aria-hidden>
@@ -813,7 +822,8 @@ function TabBar({ pane, focused }: { pane: LeafPane; focused: boolean }): JSX.El
   const menu = useContextMenu();
   const newMenu = useContextMenu();
   const [menuTab, setMenuTab] = useState<Tab | null>(null);
-  const newItems = useNewTabItems(group, pane.id, newMenu.anchor !== null);
+  // This bar's own pane, so a tab opened from its + lands here, not in the focused pane.
+  const newItems = useNewTabItems(group, newMenu.anchor !== null, pane.id);
 
   return (
     <div
@@ -1074,15 +1084,21 @@ function PaneTab({ tab, active, dragOver, ...on }: PaneTabProps): JSX.Element {
  *  artifacts and Pads — then the other chats (choosing one switches this group
  *  to it), then the app's pages. Every item but a chat opens an ordinary tab;
  *  the menu's search box filters across all three. */
-function useNewTabItems(group: Group, paneId: string, open: boolean): ContextMenuItem[] {
-  const chatId = group.chatId;
+export function useNewTabItems(
+  group: Group | null,
+  open: boolean,
+  /** The pane the new tab opens in; the group's active pane when the menu is not a pane's own. */
+  inPane?: string,
+): ContextMenuItem[] {
+  const chatId = group?.chatId ?? null;
+  const paneId = inPane ?? group?.activePaneId ?? '';
   const chats = useChatStore((s) => s.chats);
   const timeline = useChatStore((s) => (chatId ? s.timelines[chatId] : undefined));
   const pads = usePadsStore((s) => s.pads);
   const experimental = useExperimentalFeatures();
   const inboxOn = useExperimentalInbox();
   return useMemo(() => {
-    if (!open) return [];
+    if (!open || !group) return [];
     const openTab = (d: TabDescriptor) => (): void => {
       useLayoutStore.getState().setActivePane(paneId);
       useLayoutStore.getState().openTab(d, { placement: 'tab', paneId });
@@ -1164,7 +1180,7 @@ function useNewTabItems(group: Group, paneId: string, open: boolean): ContextMen
       tab('new-settings', 'Settings', { kind: 'page', page: 'settings' }, 'Pages'),
     );
     return out;
-  }, [open, chatId, chats, timeline, pads, group.id, paneId, experimental, inboxOn]);
+  }, [open, chatId, chats, timeline, pads, group, paneId, experimental, inboxOn]);
 }
 
 /** A chat's status badge for a menu row. */

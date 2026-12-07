@@ -13,6 +13,7 @@ import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { ensureSpecialThreads, specialThreadFolder } from '../src/specialThreads.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 // The control socket is gated as a whole (spec/02 § Control IPC): every
 // route but /healthz needs the host's local key.
@@ -34,7 +35,7 @@ function setup() {
     hostId: 'd1',
     metaStore,
     sdkBackend: sdk,
-    oauthAccessToken: 'x',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -93,7 +94,7 @@ describe('special threads — bootstrap', () => {
 describe('UDS /internal/notify', () => {
   it('emits a notify wire event when caller chat exists', async () => {
     const { daemon, jobs, folder, upstream } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({
       localKey: LOCAL_KEY,
       daemon,
@@ -123,7 +124,7 @@ describe('UDS /internal/notify', () => {
 
   it('tells a snoozed caller chat it is snoozed, and still delivers', async () => {
     const { daemon, jobs, folder, upstream } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(chatId, Date.now() + 3_600_000);
     const app = await buildControl({
       localKey: LOCAL_KEY,
@@ -148,7 +149,7 @@ describe('UDS /internal/notify', () => {
 
   it('an urgent notify ends the snooze, and says the chat is no longer snoozed', async () => {
     const { daemon, jobs, folder, upstream } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(chatId, Date.now() + 3_600_000);
     const app = await buildControl({
       localKey: LOCAL_KEY,
@@ -193,7 +194,7 @@ describe('UDS /internal/notify', () => {
   // can render the same link (03-wire-protocol.md's `notify` event shape).
   it('passes deepLink through onto the emitted notify wire event', async () => {
     const { daemon, jobs, folder, upstream } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({
       localKey: LOCAL_KEY,
       daemon,
@@ -228,7 +229,7 @@ describe('UDS /internal/notify', () => {
 
   it('omits deepLink from the emitted wire event when not given', async () => {
     const { daemon, jobs, folder, upstream } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({
       localKey: LOCAL_KEY,
       daemon,
@@ -254,7 +255,7 @@ describe('UDS /internal/notify', () => {
 describe('UDS /internal/call', () => {
   it('emits a patch.call wire event for the caller chat by default', async () => {
     const { daemon, jobs, folder, upstream } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({
       localKey: LOCAL_KEY,
       daemon,
@@ -278,8 +279,8 @@ describe('UDS /internal/call', () => {
 
   it('uses the explicit chatId when provided', async () => {
     const { daemon, jobs, folder, upstream } = setup();
-    const callerId = await daemon.spawnChat({ folder });
-    const targetId = await daemon.spawnChat({ folder });
+    const callerId = await daemon.spawner.spawn({ folder });
+    const targetId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({
       localKey: LOCAL_KEY,
       daemon,
@@ -302,7 +303,7 @@ describe('UDS /internal/call', () => {
   });
   it('with Agents can call you off, rings nothing, speaks nothing, and tells the agent why', async () => {
     const { daemon, jobs, folder, upstream } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const spoken: string[] = [];
     const app = await buildControl({
       localKey: LOCAL_KEY,
@@ -335,7 +336,7 @@ describe('UDS /internal/call', () => {
 
   it('with Agents can call you on, rings as before', async () => {
     const { daemon, jobs, folder, upstream } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl({
       localKey: LOCAL_KEY,
       daemon,

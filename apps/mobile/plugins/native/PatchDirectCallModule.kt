@@ -79,6 +79,15 @@ class PatchDirectCallModule(private val ctx: ReactApplicationContext) :
                 main.post {
                   ttsReady = status == TextToSpeech.SUCCESS
                   tts?.setOnUtteranceProgressListener(progress)
+                  // Speak on the call's own stream, like playPcm: while a call
+                  // holds a headset as its communication device, media-stream
+                  // audio does not reach it, so the reply would be silent.
+                  tts?.setAudioAttributes(
+                    AudioAttributes.Builder()
+                      .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                      .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                      .build(),
+                  )
                   val waiting = ttsWaiting.toList()
                   ttsWaiting.clear()
                   waiting.forEach { it(ttsReady == true) }

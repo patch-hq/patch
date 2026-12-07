@@ -120,6 +120,21 @@ describe('ChatRoute — jump to a message (?seq=)', () => {
     expect(bubble(3)).toHaveClass('msg-jump-target');
   });
 
+  it('mounts and rings a target that is loaded but outside the rendered tail', () => {
+    seed(Array.from({ length: 200 }, (_, i) => msg(i)));
+    renderAt('/chats/c1?seq=5');
+    // Mounted on demand; the ring lands on the retry that follows the next timeline change.
+    expect(document.querySelector('.msg-jump-target')).toBeNull();
+    act(() => {
+      useChatStore.setState((st) => ({
+        timelines: { ...st.timelines, c1: [...st.timelines['c1']!, msg(200)] },
+      }));
+    });
+    expect(bubble(5)).toHaveClass('msg-jump-target');
+    expect(bubble(199)).not.toHaveClass('msg-jump-target');
+    expect(screen.getByTestId('loc')).toHaveTextContent(/^\/chats\/c1$/);
+  });
+
   it('a seq that is not in the transcript leaves the chat as it was', () => {
     seed([msg(0), msg(1)]);
     renderAt('/chats/c1?seq=99');

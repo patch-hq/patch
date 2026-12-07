@@ -22,6 +22,7 @@ import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -42,7 +43,7 @@ function setup(opts: { turnDelayMs?: number } = {}) {
     metaStore: createMetaStore(home),
     sdkBackend: sdk,
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -60,12 +61,12 @@ function lastActivity(events: WireEvent[]): ChatActivity | undefined {
 describe('C2-6 patch_history paginates persisted older events', () => {
   it('persists each turn to disk and pages with no overlap, clamping at 200', async () => {
     const { daemon, folder } = setup({ turnDelayMs: 0 });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     // Drive several turns. The mock writes user+assistant lines to the JSONL
     // transcript for each, accumulating genuine older events.
     for (const n of [1, 2, 3, 4, 5]) {
-      await daemon.sendInput({ chatId, message: `turn-${n}`, localId: `local-${n}` });
+      await daemon.pump.sendInput({ chatId, message: `turn-${n}`, localId: `local-${n}` });
     }
 
     // Page 1: oldest two events.
@@ -95,10 +96,14 @@ describe('C2-6 patch_history paginates persisted older events', () => {
 describe('C2-8 patch_stop stops a RUNNING query', () => {
   it('holds activity=running for the working window, then stop aborts to idle', async () => {
     const { daemon, events, folder } = setup({ turnDelayMs: 2_000 });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
     // Fire a turn but DON'T await it — the mock holds the working window open.
-    const turn = daemon.sendInput({ chatId, message: 'long-running', localId: 'local-stop-1' });
+    const turn = daemon.pump.sendInput({
+      chatId,
+      message: 'long-running',
+      localId: 'local-stop-1',
+    });
 
     // Let the run reach the working window.
     await new Promise((r) => setTimeout(r, 50));

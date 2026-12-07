@@ -28,6 +28,7 @@ export function AgentMessageCard({
   status,
   testid,
   extraTargets,
+  parentChatId,
 }: {
   direction: AgentMessageDirection;
   /** Who is on the other side: a chat's name, "agent", a side thread's name. */
@@ -40,6 +41,8 @@ export function AgentMessageCard({
   testid?: string;
   /** The same message went to these chats too: one card names them all. */
   extraTargets?: { chatId: string; failed?: boolean }[];
+  /** The chat this card sits in, so a `patch_agent` child it names can be called by its label. */
+  parentChatId?: string;
 }): JSX.Element {
   const many = extraTargets !== undefined && extraTargets.length > 0;
   return (
@@ -65,7 +68,11 @@ export function AgentMessageCard({
         {many
           ? extraTargets.map((t) => (
               <span key={t.chatId} className="agent-msg-target" data-testid="agent-msg-target">
-                <ExtraTarget chatId={t.chatId} failed={t.failed === true} />
+                <ExtraTarget
+                  chatId={t.chatId}
+                  failed={t.failed === true}
+                  parentChatId={parentChatId}
+                />
               </span>
             ))
           : null}
@@ -82,8 +89,16 @@ export function AgentMessageCard({
   );
 }
 
-function ExtraTarget({ chatId, failed }: { chatId: string; failed: boolean }): JSX.Element {
-  const name = useChatName(chatId);
+function ExtraTarget({
+  chatId,
+  failed,
+  parentChatId,
+}: {
+  chatId: string;
+  failed: boolean;
+  parentChatId?: string;
+}): JSX.Element {
+  const name = useChatName(chatId, undefined, parentChatId);
   return (
     <>
       <ChatLink chatId={chatId}>{name}</ChatLink>
@@ -117,9 +132,18 @@ const fetchedNames = new Map<string, string>();
  * server has for it (the roster leaves out archived and hidden chats). Until
  * that lands, or if the chat is gone, the id — never a generic label.
  */
-export function useChatName(chatId: string, carried?: string | null): string {
+export function useChatName(
+  chatId: string,
+  carried?: string | null,
+  parentChatId?: string,
+): string {
   const live = useChatStore((s) => s.chats[chatId]?.name ?? null);
-  const known = live ?? carried ?? fetchedNames.get(chatId) ?? null;
+  // A `patch_agent` child is not in the roster: the parent chat knows it by the
+  // label it was started with (its own card shows the same name).
+  const agentLabel = useChatStore((s) =>
+    parentChatId ? (s.delegateUpdates[parentChatId]?.[chatId]?.label ?? null) : null,
+  );
+  const known = live ?? agentLabel ?? carried ?? fetchedNames.get(chatId) ?? null;
   const [, bump] = useState(0);
   useEffect(() => {
     if (known !== null) return;

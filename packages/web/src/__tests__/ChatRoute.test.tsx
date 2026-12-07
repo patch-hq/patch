@@ -197,6 +197,33 @@ describe('ChatRoute regression', () => {
     expect(screen.queryByTestId('composer-readonly')).not.toBeInTheDocument();
   });
 
+  it('keeps the full composer for a Manager with Auto manager off (spec/06 § Auto manager)', () => {
+    useChatStore.getState().hydrate([
+      {
+        chatId: 'thread_manager',
+        hostId: 'd1',
+        permissionMode: 'bypassPermissions' as const,
+        name: 'Manager',
+        folder: 'manager',
+        chatStatus: { state: 'idle', since: 0 },
+        status: 'active',
+        pinned: true,
+        pinnedAt: 1,
+        disabled: true,
+        lastUpdated: 0,
+      },
+    ]);
+    render(
+      <MemoryRouter initialEntries={['/chats/thread_manager']}>
+        <Routes>
+          <Route path="/chats/:chatId" element={<ChatRoute ws={null} />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('composer')).toBeInTheDocument();
+    expect(screen.queryByTestId('composer-readonly')).not.toBeInTheDocument();
+  });
+
   // G5-d1: opening a long chat lands the stream on the LATEST message (bottom),
   // not the top of history. jsdom has no layout engine, so we fake the scroll
   // geometry and assert the route drove scrollTop to scrollHeight on mount.
@@ -746,6 +773,43 @@ describe('ChatRoute regression', () => {
       expect(cards).toHaveLength(1);
       expect(cards[0]!.textContent).toContain('Sent to 3 agents:');
       for (const n of ['Batch A', 'Batch B', 'Batch C']) expect(cards[0]!.textContent).toContain(n);
+    });
+
+    it('names a patch_agent child on its "Sent to" card by its label, not its id', () => {
+      seedChat('c-agents', [
+        {
+          seq: 1,
+          kind: 'tool_call',
+          tool: 'mcp__patch__patch_send_to',
+          callId: 'k1',
+          toolArgs: { chatId: '01CHILDULID', message: 'Carry on' },
+          at: 0,
+        },
+        {
+          seq: 2,
+          kind: 'tool_result',
+          callId: 'k1',
+          tool: 'mcp__patch__patch_send_to',
+          toolResult: { ok: true, queued: true },
+          at: 1,
+        },
+      ]);
+      useChatStore.setState((st) => ({
+        delegateUpdates: {
+          ...st.delegateUpdates,
+          'c-agents': {
+            '01CHILDULID': {
+              status: 'running',
+              label: 'Wave 1 design: foundations',
+              since: 0,
+            } as never,
+          },
+        },
+      }));
+      renderWithChatPage('c-agents');
+      const card = screen.getByTestId('agent-msg-sent');
+      expect(card.textContent).toContain('Wave 1 design: foundations');
+      expect(card.textContent).not.toContain('01CHILDULID');
     });
 
     it('draws a patch_send_to as one "Sent to" card that opens the target chat', () => {
@@ -1471,9 +1535,9 @@ describe('ChatRoute regression', () => {
     const labels = Array.from(card.querySelectorAll('button')).map((b) => b.textContent);
     expect(labels).toEqual([
       'Approve 1',
-      'Yes, allow all Bash during this session s',
+      'Yes, allow all Bash during this session 2',
       'Deny 3',
-      'Approve & resume bypass 4',
+      'Approve & resume bypass 5',
     ]);
 
     fireEvent.click(screen.getByTestId('permission-approve-resume-bypass'));
@@ -1512,7 +1576,7 @@ describe('ChatRoute regression', () => {
     const labels = Array.from(screen.getByTestId('permission').querySelectorAll('button')).map(
       (b) => b.textContent,
     );
-    expect(labels).toEqual(['Approve 1', 'Yes, allow all Edit during this session s', 'Deny 3']);
+    expect(labels).toEqual(['Approve 1', 'Yes, allow all Edit during this session 2', 'Deny 3']);
   });
 
   it('omits "allow all <tool> during this session" under bypass, where a card is only a safety check', () => {
@@ -1535,7 +1599,7 @@ describe('ChatRoute regression', () => {
     const labels = Array.from(screen.getByTestId('permission').querySelectorAll('button')).map(
       (b) => b.textContent,
     );
-    expect(labels).toEqual(['Approve 1', 'Always allow s', 'Deny 3']);
+    expect(labels).toEqual(['Approve 1', 'Always allow 2', 'Deny 3']);
   });
 
   it('offers "Yes, allow all <tool> during this session" and sends approve_with_session_allow', () => {
@@ -1578,7 +1642,7 @@ describe('ChatRoute regression', () => {
     >[0]['ws']);
     const sweeps = screen.getAllByTestId('permission-approve-all');
     expect(sweeps).toHaveLength(2);
-    expect(sweeps[0]!.textContent).toBe('Approve all outstanding 2');
+    expect(sweeps[0]!.textContent).toBe('Approve all outstanding 4');
 
     fireEvent.click(sweeps[0]!);
     expect(screen.getAllByTestId('permission').map((c) => c.getAttribute('data-resolved'))).toEqual(
@@ -1668,24 +1732,46 @@ describe('ChatRoute regression', () => {
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('deny');
   });
 
-  it('resolves a permission via the 2 (approve-all) keyboard chord on the focused card', () => {
-    seedChat('c-perm-key-2', [
-      {
-        seq: 1,
-        kind: 'permission',
-        tool: 'Edit',
-        requestId: 'req-key-2',
-        permissionDescription: 'edit src/a.ts',
-        at: 0,
-      },
-    ]);
-    const ws = { send() {}, requestHistory() {} } as unknown as Parameters<
+  it('resolves a permission via the 2 (allow for session) keyboard chord on the focused card', () => {
+    seedChat(
+      'c-perm-key-2',
+      [
+        {
+          seq: 1,
+          kind: 'permission',
+          tool: 'Edit',
+          requestId: 'req-key-2',
+          permissionDescription: 'edit src/a.ts',
+          at: 0,
+        },
+      ],
+      { permissionMode: 'default' },
+    );
+    const send = vi.fn();
+    renderChat('c-perm-key-2', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
-    >[0]['ws'];
-    renderChat('c-perm-key-2', ws);
+    >[0]['ws']);
     const card = screen.getByTestId('permission');
     fireEvent.keyDown(card, { key: '2' });
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('approve');
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: 'req-key-2', decision: 'approve_with_session_allow' }),
+    );
+  });
+
+  it('resolves every outstanding request via the 4 (approve-all) keyboard chord', () => {
+    const send = vi.fn();
+    seedChat('c-perm-key-4', [
+      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-k4a', at: 0 },
+      { seq: 2, kind: 'permission', tool: 'Bash', requestId: 'req-k4b', at: 0 },
+    ]);
+    renderChat('c-perm-key-4', { send, requestHistory() {} } as unknown as Parameters<
+      typeof ChatRoute
+    >[0]['ws']);
+    fireEvent.keyDown(screen.getAllByTestId('permission')[0]!, { key: '4' });
+    expect(screen.getAllByTestId('permission').map((c) => c.getAttribute('data-resolved'))).toEqual(
+      ['approve', 'approve'],
+    );
   });
 
   it('ignores keyboard chords once the permission is already resolved, or has no requestId', () => {
@@ -1783,7 +1869,7 @@ describe('ChatRoute regression', () => {
     );
     renderChat('c-perm-nodesc');
     expect(screen.getByTestId('permission').textContent).toBe(
-      'BashApprove 1Yes, allow all Bash during this session sDeny 3',
+      'BashApprove 1Yes, allow all Bash during this session 2Deny 3',
     );
   });
 

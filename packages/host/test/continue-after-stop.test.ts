@@ -11,6 +11,7 @@ import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const settle = (ms = 100) => new Promise((r) => setTimeout(r, ms));
 
@@ -37,7 +38,10 @@ describe('continue after a stopped, unanswered turn', () => {
       hostId: 'd1',
       metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-cont-'))),
       sdkBackend: backend,
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        nextAfterExhausted: () => undefined,
+      }),
       emit: () => {},
       logger: pino({ level: 'silent' }),
       now: (() => {
@@ -45,15 +49,14 @@ describe('continue after a stopped, unanswered turn', () => {
         return () => t++;
       })(),
       generateChatId: () => 'chat-0',
-      nextAccountAfterExhausted: () => undefined,
     });
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-cont-f-')));
-    const chatId = await daemon.spawnChat({ folder });
-    const first = daemon.sendInput({ chatId, message: 'dog, fox or poodle?', localId: 'A' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    const first = daemon.pump.sendInput({ chatId, message: 'dog, fox or poodle?', localId: 'A' });
     await settle();
     await daemon.stopChat(chatId, 'user');
     await first;
-    await daemon.sendInput({ chatId, message: 'Continue', localId: 'B' });
+    await daemon.pump.sendInput({ chatId, message: 'Continue', localId: 'B' });
     await settle(1000);
 
     expect(prompts).toHaveLength(2);

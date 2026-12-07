@@ -25,7 +25,7 @@ import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
-import { PERMISSION_MODES } from '../../components/Composer.js';
+import { PERMISSION_MODES } from '../../lib/approvalModes.js';
 import { permissionModeLabel } from '../../lib/permissionModeLabel.js';
 import { isSubmitChord } from '../../lib/submitChord.js';
 import { shortcutLabel } from '../../lib/shortcuts.js';

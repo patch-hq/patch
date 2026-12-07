@@ -10,6 +10,7 @@ import { SNOOZE_UNTIL_COMPLETE } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const T0 = 1_700_000_000_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -43,7 +44,7 @@ function setup(
     hostId: 'd1',
     metaStore,
     sdkBackend: backend,
-    oauthAccessToken: 'x',
+    accountService: fakeAccountService(),
     emit: emit as never,
     logger: pino({ level: 'silent' }),
     now: () => T0,
@@ -58,8 +59,13 @@ describe('Snooze until complete', () => {
   it('stays snoozed while the turn runs and wakes when it returns', async () => {
     const { backend, release } = gated();
     const { daemon, folder, metaStore } = setup(backend);
-    const id = await daemon.spawnChat({ folder });
-    const turn = daemon.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
+    const id = await daemon.spawner.spawn({ folder });
+    const turn = daemon.pump.sendInput({
+      chatId: id,
+      message: 'go',
+      localId: 'L1',
+      origin: 'user',
+    });
     await sleep(20);
     await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     await sleep(40);
@@ -81,12 +87,12 @@ describe('Snooze until complete', () => {
   it('stays snoozed after a turn returns while a goal is still open, wakes when it clears', async () => {
     const { backend, release } = gated();
     const { daemon, folder } = setup(backend);
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     await daemon.goals.setGoal(id, 'ship it');
     await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     release();
-    await daemon.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
+    await daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(80);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     await daemon.goals.setGoal(id, null);
@@ -100,12 +106,12 @@ describe('Snooze until complete', () => {
     const { daemon, folder } = setup(backend, undefined, async (i) =>
       i.condition === 'Third' ? null : { verdict: 'met', reason: 'done' },
     );
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     await daemon.goals.setGoal(id, 'First', { then: ['Second', 'Third'] });
     await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     const seen: Array<number | null> = [];
     daemon.chatState.get(id);
-    await daemon.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
+    await daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(200);
     seen.push(daemon.chatState.get(id)?.snoozedUntil ?? null);
     expect(daemon.chatState.get(id)?.goal).toBe('Third');
@@ -118,14 +124,19 @@ describe('Snooze until complete', () => {
   it('a question wakes a snoozed goal chat, and answering it puts the chat back to sleep', async () => {
     const { backend, release } = gated();
     const { daemon, folder } = setup(backend);
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     await daemon.goals.setGoal(id, 'ship it');
     await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     await daemon.lifecycle.declareStatus(id, 'question', 'Which account should I use?');
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
     expect(daemon.listWithFilter().some((c) => c.chatId === id)).toBe(true);
     release();
-    await daemon.sendInput({ chatId: id, message: 'the work one', localId: 'L1', origin: 'user' });
+    await daemon.pump.sendInput({
+      chatId: id,
+      message: 'the work one',
+      localId: 'L1',
+      origin: 'user',
+    });
     await sleep(80);
     expect(daemon.chatState.get(id)?.declaredStatus).toBe(null);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
@@ -138,7 +149,7 @@ describe('Snooze until complete', () => {
   it('a report wakes a snoozed chat that still has work', async () => {
     const { backend, release } = gated();
     const { daemon, folder } = setup(backend);
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     await daemon.goals.setGoal(id, 'ship it');
     await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     await daemon.lifecycle.declareStatus(id, 'report', 'Reply arrived');
@@ -150,13 +161,13 @@ describe('Snooze until complete', () => {
   it('a running patch_watch is work to wait for, and its end wakes the chat', async () => {
     const { backend } = gated();
     const { daemon, folder } = setup(backend);
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(/no running work/);
-    const rec = daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
+    const rec = daemon.watches.start(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
     await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     expect(rec.taskId).toBeTruthy();
-    daemon.stopWatch(id, rec.taskId);
+    daemon.watches.stop(id, rec.taskId);
     await sleep(300);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
     daemon.shutdown();
@@ -165,9 +176,9 @@ describe('Snooze until complete', () => {
   it('a watch ending brings back a chat the user hid, without the agent', async () => {
     const { backend } = gated();
     const { daemon, folder } = setup(backend);
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setHidden(id, true, { byUser: true });
-    const rec = daemon.startWatch(id, { command: 'sleep 1', description: 'w', timeoutSec: 60 });
+    const rec = daemon.watches.start(id, { command: 'sleep 1', description: 'w', timeoutSec: 60 });
     expect(rec.taskId).toBeTruthy();
     await sleep(6000);
     expect(daemon.chatState.get(id)?.hidden).toBe(false);
@@ -177,9 +188,9 @@ describe('Snooze until complete', () => {
   it('a watch ending leaves a job-hidden chat hidden', async () => {
     const { backend } = gated();
     const { daemon, folder } = setup(backend);
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setHidden(id, true);
-    daemon.startWatch(id, { command: 'sleep 1', description: 'w', timeoutSec: 60 });
+    daemon.watches.start(id, { command: 'sleep 1', description: 'w', timeoutSec: 60 });
     await sleep(6000);
     expect(daemon.chatState.get(id)?.hidden).toBe(true);
     daemon.shutdown();
@@ -188,12 +199,12 @@ describe('Snooze until complete', () => {
   it('the goal-blocked question is cleared when the goal runs again', async () => {
     const { backend, release } = gated();
     const { daemon, folder } = setup(backend);
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     await daemon.goals.setGoal(id, 'ship it');
     daemon.goals.holdForUser(id);
     await daemon.lifecycle.declareStatus(id, 'question', 'Goal waiting on you: Apple');
     release();
-    await daemon.sendInput({ chatId: id, message: 'tick', localId: 'M1', origin: 'machine' });
+    await daemon.pump.sendInput({ chatId: id, message: 'tick', localId: 'M1', origin: 'machine' });
     await sleep(40);
     const st = daemon.chatState.get(id)!;
     expect(st.declaredStatus).toBe(null);
@@ -204,11 +215,11 @@ describe('Snooze until complete', () => {
   it('stays snoozed through a one-shot wake and wakes when the wake is cancelled', async () => {
     const { backend } = gated();
     const { daemon, folder } = setup(backend);
-    const id = await daemon.spawnChat({ folder });
-    daemon.scheduleWake(id, { in: '1h', message: 'check again' });
+    const id = await daemon.spawner.spawn({ folder });
+    daemon.wakes.schedule(id, { in: '1h', message: 'check again' });
     await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-    daemon.cancelWake(id);
+    daemon.wakes.cancel(id);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
     daemon.shutdown();
   });
@@ -216,7 +227,7 @@ describe('Snooze until complete', () => {
   it('a chat already waiting on the user when snoozed stays snoozed until a new stop', async () => {
     const { backend } = gated();
     const { daemon, folder } = setup(backend);
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     await daemon.goals.setGoal(id, 'wait for Apple');
     await daemon.lifecycle.declareStatus(id, 'question', 'waiting on Apple');
     await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
@@ -230,8 +241,8 @@ describe('Snooze until complete', () => {
   it('refuses a chat whose only wake is a loop', async () => {
     const { backend } = gated();
     const { daemon, folder } = setup(backend);
-    const id = await daemon.spawnChat({ folder });
-    daemon.scheduleWake(id, { in: '1h', every: '1h', message: 'tick' });
+    const id = await daemon.spawner.spawn({ folder });
+    daemon.wakes.schedule(id, { in: '1h', every: '1h', message: 'tick' });
     await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(/no running work/);
     daemon.shutdown();
   });
@@ -239,9 +250,14 @@ describe('Snooze until complete', () => {
   it('a project snooze waits for the whole set: an idle chat joins and all wake together', async () => {
     const { backend, release } = gated();
     const { daemon, folder } = setup(backend);
-    const busy = await daemon.spawnChat({ folder });
-    const idle = await daemon.spawnChat({ folder });
-    const turn = daemon.sendInput({ chatId: busy, message: 'go', localId: 'L1', origin: 'user' });
+    const busy = await daemon.spawner.spawn({ folder });
+    const idle = await daemon.spawner.spawn({ folder });
+    const turn = daemon.pump.sendInput({
+      chatId: busy,
+      message: 'go',
+      localId: 'L1',
+      origin: 'user',
+    });
     await sleep(20);
     const opts = { setId: 'set-p', waitForSet: true };
     await daemon.snooze.set(busy, SNOOZE_UNTIL_COMPLETE, opts);
@@ -259,7 +275,7 @@ describe('Snooze until complete', () => {
   it('a project snooze with no chat that has work is refused', async () => {
     const { backend } = gated();
     const { daemon, folder } = setup(backend);
-    const idle = await daemon.spawnChat({ folder });
+    const idle = await daemon.spawner.spawn({ folder });
     await expect(
       daemon.snooze.set(idle, SNOOZE_UNTIL_COMPLETE, { setId: 'set-p', waitForSet: true }),
     ).rejects.toThrow(/no running work/);
@@ -269,7 +285,7 @@ describe('Snooze until complete', () => {
   it('refuses a chat with nothing running and no goal', async () => {
     const { backend } = gated();
     const { daemon, folder } = setup(backend);
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(/no running work/);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
     daemon.shutdown();
@@ -278,7 +294,7 @@ describe('Snooze until complete', () => {
   it('a host restart leaves the snooze alone even when nothing is left to resume', async () => {
     const { backend } = gated();
     const first = setup(backend);
-    const id = await first.daemon.spawnChat({ folder: first.folder });
+    const id = await first.daemon.spawner.spawn({ folder: first.folder });
     await first.daemon.goals.setGoal(id, 'ship it');
     await first.daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     first.daemon.shutdown();
@@ -291,9 +307,9 @@ describe('Snooze until complete', () => {
   it('a host restart keeps a goal chat snoozed while its watch is still running', async () => {
     const { backend } = gated();
     const first = setup(backend);
-    const id = await first.daemon.spawnChat({ folder: first.folder });
+    const id = await first.daemon.spawner.spawn({ folder: first.folder });
     await first.daemon.goals.setGoal(id, 'wait for Apple');
-    const rec = first.daemon.startWatch(id, {
+    const rec = first.daemon.watches.start(id, {
       command: 'sleep 30',
       description: 'w',
       timeoutSec: 60,
@@ -303,15 +319,15 @@ describe('Snooze until complete', () => {
     const second = setup(backend, first.home);
     second.daemon.startup.hydrate();
     expect(second.daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-    second.daemon.stopWatch(id, rec.taskId);
+    second.daemon.watches.stop(id, rec.taskId);
     second.daemon.shutdown();
   });
 
   it('a host restart keeps it while the turn is interrupted and continued, then wakes when that returns', async () => {
     const first = gated();
     const a = setup(first.backend);
-    const id = await a.daemon.spawnChat({ folder: a.folder });
-    void a.daemon.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
+    const id = await a.daemon.spawner.spawn({ folder: a.folder });
+    void a.daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(20);
     await a.daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     // No shutdown(): a killed host is what leaves the turn owed in meta.json.
@@ -342,8 +358,8 @@ describe('Snooze until complete', () => {
       },
     };
     const { daemon, folder, metaStore } = setup(failing);
-    const id = await daemon.spawnChat({ folder });
-    void daemon.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
+    const id = await daemon.spawner.spawn({ folder });
+    void daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(10);
     await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     daemon.beginShutdown();
@@ -356,7 +372,7 @@ describe('Snooze until complete', () => {
   it('stays snoozed while a delegated agent is still running, and wakes once all agents are done', async () => {
     const { backend, release } = gated();
     const { daemon, folder } = setup(backend);
-    const parent = await daemon.spawnChat({ folder });
+    const parent = await daemon.spawner.spawn({ folder });
     // The parent itself is idle; only its agent has work in flight.
     const { id: agent } = await daemon.delegates.create({
       parentChatId: parent,
@@ -379,7 +395,7 @@ describe('Snooze until complete', () => {
   it('stays snoozed while a delegated agent is still running, and wakes once all agents are done', async () => {
     const { backend, release } = gated();
     const { daemon, folder } = setup(backend);
-    const parent = await daemon.spawnChat({ folder });
+    const parent = await daemon.spawner.spawn({ folder });
     // The parent itself is idle; only its agent has work in flight.
     const { id: agent } = await daemon.delegates.create({
       parentChatId: parent,
@@ -409,8 +425,8 @@ describe('Snooze until complete', () => {
           return 'Get the quote and bring Tom the decision';
         },
       });
-      const id = await daemon.spawnChat({ folder });
-      daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
+      const id = await daemon.spawner.spawn({ folder });
+      daemon.watches.start(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
       await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
       expect(drafts).toEqual([id]);
       expect(daemon.chatState.get(id)?.goal).toBe('Get the quote and bring Tom the decision');
@@ -425,7 +441,7 @@ describe('Snooze until complete', () => {
           throw new Error('must not draft');
         },
       });
-      const id = await daemon.spawnChat({ folder });
+      const id = await daemon.spawner.spawn({ folder });
       await daemon.goals.setGoal(id, 'ship it');
       await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
       expect(daemon.chatState.get(id)?.goal).toBe('ship it');
@@ -437,8 +453,8 @@ describe('Snooze until complete', () => {
       const { daemon, folder } = setup(backend, undefined, undefined, {
         draftGoal: async () => null,
       });
-      const id = await daemon.spawnChat({ folder });
-      daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
+      const id = await daemon.spawner.spawn({ folder });
+      daemon.watches.start(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
       await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(/draft a goal/);
       expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
       daemon.shutdown();
@@ -449,10 +465,14 @@ describe('Snooze until complete', () => {
       const { daemon, folder } = setup(backend, undefined, undefined, {
         draftGoal: async () => 'Get the quote',
       });
-      const id = await daemon.spawnChat({ folder });
-      const rec = daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
+      const id = await daemon.spawner.spawn({ folder });
+      const rec = daemon.watches.start(id, {
+        command: 'sleep 30',
+        description: 'w',
+        timeoutSec: 60,
+      });
       await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
-      daemon.stopWatch(id, rec.taskId);
+      daemon.watches.stop(id, rec.taskId);
       await sleep(300);
       expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
       daemon.shutdown();
@@ -468,10 +488,14 @@ describe('Snooze until complete', () => {
         { draftGoal: async () => 'Get the quote', snoozeStrandedGraceMs: 150 },
         (e) => events.push(e as never),
       );
-      const id = await daemon.spawnChat({ folder });
-      const rec = daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
+      const id = await daemon.spawner.spawn({ folder });
+      const rec = daemon.watches.start(id, {
+        command: 'sleep 30',
+        description: 'w',
+        timeoutSec: 60,
+      });
       await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
-      daemon.stopWatch(id, rec.taskId);
+      daemon.watches.stop(id, rec.taskId);
       await sleep(600);
       expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
       expect(events.some((e) => e.type === 'notify' && /is back/.test(e.message ?? ''))).toBe(true);
@@ -494,10 +518,14 @@ describe('Snooze until complete', () => {
         },
         (e) => events.push(e as never),
       );
-      const id = await daemon.spawnChat({ folder });
-      const rec = daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
+      const id = await daemon.spawner.spawn({ folder });
+      const rec = daemon.watches.start(id, {
+        command: 'sleep 30',
+        description: 'w',
+        timeoutSec: 60,
+      });
       await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
-      daemon.stopWatch(id, rec.taskId);
+      daemon.watches.stop(id, rec.taskId);
       await sleep(400);
       expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
       expect(
@@ -521,8 +549,8 @@ describe('Snooze until complete', () => {
         },
         (e) => events.push(e as never),
       );
-      const id = await daemon.spawnChat({ folder });
-      daemon.startWatch(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
+      const id = await daemon.spawner.spawn({ folder });
+      daemon.watches.start(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
       await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
       await sleep(400);
       expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);

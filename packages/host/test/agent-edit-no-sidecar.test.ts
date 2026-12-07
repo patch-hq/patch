@@ -12,6 +12,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { sidecarPathFor, writeSidecar, defaultSidecar, readSidecar } from '../src/docSidecar.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -25,7 +26,7 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: sdk,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: () => {},
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -55,7 +56,7 @@ describe('agent edit of a .md file', () => {
     const md = join(folder, 'SKILL.md');
     writeFileSync(md, 'b\n');
     enqueueEdit(sdk, md);
-    await daemon.spawnChat({ folder, prompt: 'go' });
+    await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
     expect(existsSync(sidecarPathFor(md))).toBe(false);
   });
@@ -66,7 +67,7 @@ describe('agent edit of a .md file', () => {
     writeFileSync(md, 'b\n');
     writeSidecar(md, defaultSidecar());
     enqueueEdit(sdk, md);
-    await daemon.spawnChat({ folder, prompt: 'go' });
+    await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
     expect(readSidecar(md).versions.map((v) => v.savedBy)).toEqual(['agent']);
   });

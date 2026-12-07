@@ -2,7 +2,7 @@
 //
 // 27 Oct 2026: a chat showed "Session limit reset · Default · 1 min ago ·
 // Message not sent" with Auto-resume ticked, and nothing ever ran. The card's
-// reset comes from the account's own window (`accountLimitInfo`), but the timer
+// reset comes from the account's own window (`accountService.limitInfo`), but the timer
 // was armed only from the failure's text and the per-scope readings. A refusal
 // that stated no reset, on a host with no credit anywhere, therefore armed
 // nothing — while the card counted down to a reset that then passed with no
@@ -19,6 +19,7 @@ import { createMetaStore } from '../src/meta.js';
 import { limitError } from './limitErrors.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { lastOwed } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = Date.UTC(2023, 10, 14, 12, 0, 0);
@@ -44,14 +45,16 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: backend,
-    resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+    accountService: fakeAccountService({
+      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      nextAfterExhausted: () => undefined,
+      hostOutOfCredit: () => true,
+      limitInfo: () => ({ label: 'Default', scope: 'session', resetsAt: ACCOUNT_RESET }),
+    }),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => NOW,
     generateChatId: () => 'chat-card',
-    nextAccountAfterExhausted: () => undefined,
-    hostOutOfCredit: () => true,
-    accountLimitInfo: () => ({ label: 'Default', scope: 'session', resetsAt: ACCOUNT_RESET }),
   });
   daemon.parks.setLimitBehaviour('other_account');
   return { daemon, events, folder };
@@ -60,8 +63,8 @@ function setup() {
 describe('the reset the card shows is the reset the resume is armed for', () => {
   it('arms the auto-resume at the account window reset when the failure states none', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go' });
 
     expect(lastOwed(events)?.resetsAt).toBe(ACCOUNT_RESET);
     expect(lastOwed(events)?.resumeAt).toBe(ACCOUNT_RESET);

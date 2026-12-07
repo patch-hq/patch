@@ -12,6 +12,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = 1_700_000_000_000;
@@ -26,7 +27,7 @@ function setup(home = mkdtempSync(join(tmpdir(), 'patch-ctx-'))) {
     hostId: 'd1',
     metaStore,
     sdkBackend: sdk,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => NOW,
@@ -62,7 +63,7 @@ describe('chat.state.context', () => {
   it('is null on a chat that has not been measured', async () => {
     const { daemon, sdk, events, folder } = setup();
     sdk.enqueue([{ type: 'result', sessionId: 'sess-A' }]);
-    await daemon.spawnChat({ folder, prompt: 'hi' });
+    await daemon.spawner.spawn({ folder, prompt: 'hi' });
     await new Promise((r) => setTimeout(r, 30));
     expect(states(events).length).toBeGreaterThan(0);
     for (const s of states(events)) expect(s.context).toBeNull();
@@ -75,7 +76,7 @@ describe('chat.state.context', () => {
       { type: 'assistant', content: 'more', sessionId: 'sess-A', raw: assistantRaw(52_000) },
       { type: 'result', sessionId: 'sess-A', raw: resultRaw },
     ]);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'hi' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
     await new Promise((r) => setTimeout(r, 30));
 
     const readings = states(events)

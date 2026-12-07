@@ -1,26 +1,20 @@
-import type { WireEvent } from '@patch/wire';
 import type { ChatState } from '../chatState.js';
-import type { PendingTurn } from '../restartResume.js';
 import { sendOptionsToChatInput, type SendInputOptions } from '../sendOptions.js';
-import type { ChatHostCore } from './hostCore.js';
-import type { ChatModules } from './hostModules.js';
+import type { ChatPart } from './context.js';
 import { isPersonsMessage } from './turnRequest.js';
 
-export interface AdmissionHost
-  extends
-    ChatHostCore,
-    Pick<
-      ChatModules,
-      'chatLog' | 'delegates' | 'hostFacts' | 'lifecycle' | 'owed' | 'parks' | 'turnControl'
-    > {
-  readonly hostId: string;
-  readonly pumping: ReadonlySet<string>;
-  readonly runningTurn: ReadonlyMap<string, PendingTurn>;
-  /** The chat is being recovered after a restart, so a turn cannot start yet. */
-  awaitingRecovery(chatId: string): boolean;
-  emit(event: WireEvent): void;
-  sendInput(req: SendInputOptions): Promise<void>;
-}
+export type AdmissionHost = ChatPart<
+  | 'chatLog'
+  | 'delegates'
+  | 'hostFacts'
+  | 'lifecycle'
+  | 'owed'
+  | 'parks'
+  | 'turnControl'
+  | 'startup'
+  | 'pump',
+  'hostId' | 'emit'
+>;
 
 /** Whether a message is taken now, sent back to the server's queue, or recognised as one already held. */
 export class Admission {
@@ -58,13 +52,15 @@ export class Admission {
         )
       : 0;
     const busy =
-      host.pumping.has(chatId) || host.owed.parkedOnCredit(chatId) || host.awaitingRecovery(chatId);
+      host.pump.pumping.has(chatId) ||
+      host.owed.parkedOnCredit(chatId) ||
+      host.startup.awaitingRecovery.has(chatId);
     if (!busy || this.seen(chatId).has(req.localId)) return false;
     if (req.fork) this.forkWaiting.add(chatId);
     this.sentBack.add(chatId);
-    host.emit({
+    host.opts.emit({
       type: 'host.queue_input',
-      hostId: host.hostId,
+      hostId: host.opts.hostId,
       event: sendOptionsToChatInput(req),
     });
     this.acceptWaiters.get(this.key(chatId, req.localId))?.();
@@ -77,7 +73,7 @@ export class Admission {
     const { chatId, localId } = req;
     const seen = this.seen(chatId);
     if (req.own === true) {
-      if (host.runningTurn.get(chatId)?.localId === localId) {
+      if (host.pump.runningTurn.get(chatId)?.localId === localId) {
         host.logger.info({ chatId, localId }, 'owed turn already running: not run a second time');
         return false;
       }
@@ -95,7 +91,7 @@ export class Admission {
     }
     state.disabledTools = req.disabledTools;
     // The facts go before the ack so the server never reads the chat idle between the ack and the turn.
-    if (!host.pumping.has(chatId)) host.owed.accept(chatId);
+    if (!host.pump.pumping.has(chatId)) host.owed.accept(chatId);
     host.hostFacts.emit(chatId);
     this.ack(chatId, localId);
     // The status summary and closing text describe the turn that just settled; a new message makes
@@ -115,7 +111,7 @@ export class Admission {
 
   /** `sendInput`, resolving once the message is accepted rather than when its turn ends; rejects if refused first. */
   async submitInput(req: SendInputOptions): Promise<void> {
-    await this.untilAccepted(req.chatId, req.localId, () => this.host.sendInput(req));
+    await this.untilAccepted(req.chatId, req.localId, () => this.host.pump.sendInput(req));
   }
 
   /** Run `start` and resolve once `localId` is accepted, or the call ends first (a refusal). */

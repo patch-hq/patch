@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { restartResendAsOwnMessage } from '../src/chatRunner.js';
+import { restartResendAsOwnMessage } from '../src/recordEntries.js';
 
 const LEGACY = 'Host restarted — the running turn was cut off and has been re-sent';
 

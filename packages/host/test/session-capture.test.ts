@@ -12,6 +12,7 @@ import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -25,7 +26,7 @@ function setup(sdk = createMockSdkBackend()) {
     hostId: 'd1',
     metaStore,
     sdkBackend: sdk,
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: () => undefined,
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -41,7 +42,7 @@ describe('C1 session-ID capture', () => {
       { type: 'result', sessionId: 'sess-initial' },
       { type: 'assistant', content: 'hi', sessionId: 'sess-initial' },
     ]);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
     expect(metaStore.read(chatId)?.sessionId).toBe('sess-initial');
     expect(daemon.chatState.get(chatId)?.sessionId).toBe('sess-initial');
@@ -51,7 +52,7 @@ describe('C1 session-ID capture', () => {
     const { daemon, sdk, metaStore, folder } = setup();
     // First turn establishes sess-A.
     sdk.enqueue([{ type: 'result', sessionId: 'sess-A' }]);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
     expect(metaStore.read(chatId)?.sessionId).toBe('sess-A');
 
@@ -60,7 +61,7 @@ describe('C1 session-ID capture', () => {
       { type: 'result', sessionId: 'sess-B' },
       { type: 'assistant', content: 'fresh context', sessionId: 'sess-B' },
     ]);
-    await daemon.sendInput({ chatId, message: '/clear', localId: 'L2' });
+    await daemon.pump.sendInput({ chatId, message: '/clear', localId: 'L2' });
     expect(metaStore.read(chatId)?.sessionId).toBe('sess-B');
     expect(daemon.chatState.get(chatId)?.sessionId).toBe('sess-B');
   });

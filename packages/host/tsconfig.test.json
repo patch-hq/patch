@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": ["src/**/*", "test/**/*"],
+  "references": [
+    {
+      "path": "../wire"
+    },
+    {
+      "path": "../auth"
+    },
+    {
+      "path": "../relay"
+    }
+  ]
+}

@@ -14,6 +14,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { createClaudeSessionProbe } from '../src/history.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const T0 = 1_700_000_000_000;
@@ -30,7 +31,7 @@ function setup(now: () => number, home?: string) {
     hostId: 'd1',
     metaStore,
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now,
@@ -51,7 +52,7 @@ describe('a snooze never ends before its wake time', () => {
     vi.useFakeTimers();
     let clock = T0;
     const { daemon, folder, metaStore } = setup(() => clock);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(chatId, T0 + 10 * MIN);
     // The timer's clock reaches 10 min but the wall clock is 1ms short.
     clock = T0 + 10 * MIN - 1;
@@ -69,7 +70,7 @@ describe('a snooze never ends before its wake time', () => {
     vi.useFakeTimers();
     let clock = T0;
     const { daemon, folder, metaStore } = setup(() => clock);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(chatId, T0 + 45_000);
     clock = T0 + 45_000 - 1;
     await vi.advanceTimersByTimeAsync(30_000); // one sweep tick, timer not yet due
@@ -84,7 +85,7 @@ describe('a snooze never ends before its wake time', () => {
     vi.useFakeTimers();
     let clock = T0;
     const { daemon, folder, metaStore } = setup(() => clock);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(chatId, T0 + 5 * MIN);
     await daemon.snooze.set(chatId, T0 + 60 * MIN);
     clock = T0 + 5 * MIN;
@@ -98,7 +99,7 @@ describe('a snooze never ends before its wake time', () => {
     vi.useFakeTimers();
     let clock = T0;
     const { daemon, folder, metaStore } = setup(() => clock);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(chatId, T0 + 10 * MIN);
     clock = T0 - 2 * 3_600_000; // NTP / manual correction
     await vi.advanceTimersByTimeAsync(10 * MIN + 31_000);
@@ -113,7 +114,7 @@ describe('a snooze never ends before its wake time', () => {
     vi.useFakeTimers();
     let clock = T0;
     const { daemon, folder, metaStore } = setup(() => clock);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     const until = T0 + 40 * DAY;
     await daemon.snooze.set(chatId, until);
     for (const days of [10, 24.9, 39.9]) {
@@ -132,7 +133,7 @@ describe('a snooze never ends before its wake time', () => {
     vi.useFakeTimers();
     let clock = T0;
     const { daemon, folder, metaStore } = setup(() => clock);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     // Needs running work to be accepted; seed it via meta so the sweep sees the sentinel.
     daemon.chatState.get(chatId)!.snoozedUntil = SNOOZE_UNTIL_COMPLETE;
     metaStore.update(chatId, (m) => ({ ...m, snoozedUntil: SNOOZE_UNTIL_COMPLETE }));
@@ -147,8 +148,8 @@ describe('a snooze never ends before its wake time', () => {
     vi.useFakeTimers();
     let clock = T0;
     const first = setup(() => clock);
-    const edge = await first.daemon.spawnChat({ folder: first.folder });
-    const later = await first.daemon.spawnChat({ folder: first.folder });
+    const edge = await first.daemon.spawner.spawn({ folder: first.folder });
+    const later = await first.daemon.spawner.spawn({ folder: first.folder });
     await first.daemon.snooze.set(edge, T0 + MIN);
     await first.daemon.snooze.set(later, T0 + MIN + 1);
     first.daemon.shutdown();

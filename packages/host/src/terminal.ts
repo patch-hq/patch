@@ -57,6 +57,7 @@
 
 import { spawn, execFile } from 'node:child_process';
 import {
+  existsSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -111,6 +112,15 @@ type TerminalRequest = Extract<
 type EndReason = Extract<WireEvent, { type: 'patch.terminal.exit' }>['reason'];
 
 type SessionKind = 'pty' | 'pipe';
+
+/**
+ * How long a connect to an existing runner keeps retrying (adopting after a restart, or a surface
+ * taking a session over). The runner holds one pending connection (listen backlog 1) and serves it
+ * from a single select loop, so a connect is refused while it is busy — replaying a log to the
+ * previous connection, or the machine is loaded. The refusal is transient; a runner that stays
+ * unreachable past this still fails loudly.
+ */
+const ADOPT_WAIT_MS = 5_000;
 
 /** What a session keeps on disk, `<runDir>/<random name>/meta.json`. */
 interface RunnerMeta {
@@ -612,7 +622,7 @@ export class TerminalSessions {
     runner.offset = 0;
     runner.partial = Buffer.alloc(0);
     session.decoders.stdout = new StringDecoder('utf8');
-    RunnerLink.attach(runner.dir, 0, this.linkHandlers(session), 0).then(
+    RunnerLink.attach(runner.dir, 0, this.linkHandlers(session), ADOPT_WAIT_MS).then(
       (link) => {
         this.connected(session, link);
         this.flushMeta(session);
@@ -660,7 +670,15 @@ export class TerminalSessions {
       });
       this.sessions.set(meta.sessionId, session);
       try {
-        const link = await RunnerLink.attach(dir, meta.offset, this.linkHandlers(session), 0);
+        // A runner that is alive but busy (host under load) can refuse the first
+        // connect, so wait a moment — unless the shell already ended (exit.json),
+        // when there is no listener to wait for.
+        const link = await RunnerLink.attach(
+          dir,
+          meta.offset,
+          this.linkHandlers(session),
+          existsSync(join(dir, 'exit.json')) ? 0 : ADOPT_WAIT_MS,
+        );
         this.connected(session, link);
         adopted++;
       } catch {

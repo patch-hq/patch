@@ -12,6 +12,18 @@ import { dirname, join } from 'node:path';
 
 export const FIRMWARE_REPO = 'patch-hq/patch-voice-pe';
 
+/** GitHub's unauthenticated limit is used up; nothing will be answered until `resetAt`. */
+export class RateLimitedError extends Error {
+  constructor(
+    status: number,
+    readonly resetAt: Date | null,
+  ) {
+    super(
+      `GitHub answered ${status} (rate limited${resetAt ? ` until ${resetAt.toISOString()}` : ''})`,
+    );
+  }
+}
+
 export interface FirmwareWatchOptions {
   /** Where the last release seen is remembered. */
   stateFile: string;
@@ -29,18 +41,46 @@ interface LatestRelease {
   assets?: { name: string }[];
 }
 
-/** The tag of the latest complete release (its manifest published), or null when there is none. */
-export async function latestFirmwareTag(f: typeof fetch = fetch): Promise<string | null> {
-  const res = await f(`https://api.github.com/repos/${FIRMWARE_REPO}/releases/latest`, {
-    headers: { accept: 'application/vnd.github+json', 'user-agent': 'patch-server' },
-  });
+/** The last answer GitHub gave, so the next look can be a conditional request. */
+export interface ReleaseCache {
+  etag: string;
+  tag: string | null;
+}
+const sharedCache: { value: ReleaseCache | null } = { value: null };
+
+/**
+ * The tag of the latest complete release (its manifest published), or null when there is none.
+ * Requests are conditional (ETag): GitHub does not count a 304 against the unauthenticated
+ * rate limit, which is shared by every client behind the same address.
+ */
+export async function latestFirmwareTag(
+  f: typeof fetch = fetch,
+  cache: { value: ReleaseCache | null } = sharedCache,
+): Promise<string | null> {
+  const headers: Record<string, string> = {
+    accept: 'application/vnd.github+json',
+    'user-agent': 'patch-server',
+  };
+  if (cache.value) headers['if-none-match'] = cache.value.etag;
+  const res = await f(`https://api.github.com/repos/${FIRMWARE_REPO}/releases/latest`, { headers });
+  if (res.status === 304 && cache.value) return cache.value.tag;
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+  if (!res.ok) {
+    const limited = res.headers.get('x-ratelimit-remaining') === '0';
+    const reset = res.headers.get('x-ratelimit-reset');
+    if (limited)
+      throw new RateLimitedError(res.status, reset ? new Date(Number(reset) * 1000) : null);
+    throw new Error(`GitHub answered ${res.status}`);
+  }
   const r = (await res.json()) as LatestRelease;
-  if (r.draft || r.prerelease) return null;
   // The device reads manifest.json; a release without it is still being published.
-  if (!r.assets?.some((a) => a.name === 'manifest.json')) return null;
-  return r.tag_name;
+  const tag =
+    r.draft || r.prerelease || !r.assets?.some((a) => a.name === 'manifest.json')
+      ? null
+      : r.tag_name;
+  const etag = res.headers.get('etag');
+  cache.value = etag ? { etag, tag } : null;
+  return tag;
 }
 
 export function readSeenTag(file: string): string | null {
@@ -78,14 +118,27 @@ export async function checkFirmwareOnce(o: FirmwareWatchOptions): Promise<boolea
   return true;
 }
 
-export function startFirmwareWatch(o: FirmwareWatchOptions, everyMs = 10 * 60 * 1000): () => void {
+export function startFirmwareWatch(
+  o: FirmwareWatchOptions,
+  everyMs = 10 * 60 * 1000,
+  now: () => number = Date.now,
+): () => void {
   let running = false;
+  let pausedUntil = 0;
   const tick = async (): Promise<void> => {
-    if (running) return;
+    if (running || now() < pausedUntil) return;
     running = true;
     try {
       await checkFirmwareOnce(o);
     } catch (err) {
+      if (err instanceof RateLimitedError) {
+        // A shared-address quota running out is GitHub's state, not a Patch fault, and
+        // asking again before the reset only repeats it. Say so once, then wait it out;
+        // the device's own six-hourly check is the backstop meanwhile.
+        pausedUntil = err.resetAt ? err.resetAt.getTime() + 1000 : now() + 60 * 60 * 1000;
+        o.log(`voice firmware check paused: ${err.message}`);
+        return;
+      }
       o.logError(
         `voice firmware check FAILED: ${err instanceof Error ? err.message : String(err)}`,
       );

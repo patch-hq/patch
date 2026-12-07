@@ -19,6 +19,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore, type MetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = 1_700_000_000_000;
@@ -55,7 +56,7 @@ function setup(home = mkdtempSync(join(tmpdir(), 'patch-archstop-'))) {
     hostId: 'd1',
     metaStore,
     sdkBackend: backend(prompts),
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => NOW,
@@ -77,10 +78,10 @@ function lastState(events: WireEvent[], chatId: string): ChatStateEvent | undefi
 describe('archiving stops everything the chat has in motion', () => {
   it('stops the running turn, and what waited behind it never runs', async () => {
     const { daemon, events, prompts, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    void daemon.sendInput({ chatId, message: 'hang on this', localId: 'L1', fromUser: true });
+    const chatId = await daemon.spawner.spawn({ folder });
+    void daemon.pump.sendInput({ chatId, message: 'hang on this', localId: 'L1', fromUser: true });
     await tick();
-    void daemon.sendInput({ chatId, message: 'queued behind', localId: 'L2', fromUser: true });
+    void daemon.pump.sendInput({ chatId, message: 'queued behind', localId: 'L2', fromUser: true });
     await tick();
     expect(daemon.chatState.get(chatId)?.activity).toBe('running');
 
@@ -96,25 +97,29 @@ describe('archiving stops everything the chat has in motion', () => {
 
   it('cancels the pending self-wake', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    daemon.scheduleWake(chatId, { in: '1h', message: 'check again' });
-    expect(daemon.peekWake(chatId)).not.toBeNull();
+    const chatId = await daemon.spawner.spawn({ folder });
+    daemon.wakes.schedule(chatId, { in: '1h', message: 'check again' });
+    expect(daemon.wake.peek(chatId)).not.toBeNull();
 
     await daemon.lifecycle.setArchived(chatId, true);
 
-    expect(daemon.peekWake(chatId)).toBeNull();
+    expect(daemon.wake.peek(chatId)).toBeNull();
   });
 
   it('stops every running watch without delivering a completion into the chat', async () => {
     const { daemon, prompts, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    daemon.startWatch(chatId, { command: 'sleep 30', description: 'slow thing', timeoutSec: 600 });
-    expect(daemon.listWatch(chatId).filter((w) => w.status === 'running')).toHaveLength(1);
+    const chatId = await daemon.spawner.spawn({ folder });
+    daemon.watches.start(chatId, {
+      command: 'sleep 30',
+      description: 'slow thing',
+      timeoutSec: 600,
+    });
+    expect(daemon.watches.list(chatId).filter((w) => w.status === 'running')).toHaveLength(1);
 
     await daemon.lifecycle.setArchived(chatId, true);
     await tick();
 
-    expect(daemon.listWatch(chatId).filter((w) => w.status === 'running')).toHaveLength(0);
+    expect(daemon.watches.list(chatId).filter((w) => w.status === 'running')).toHaveLength(0);
     expect(daemon.chatState.get(chatId)?.status).toBe('archived');
     expect(prompts).toHaveLength(0);
   });
@@ -123,10 +128,10 @@ describe('archiving stops everything the chat has in motion', () => {
 describe('a message into an archived chat starts it again, where it was', () => {
   it("the user's own message brings it into the active list", async () => {
     const { daemon, prompts, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setArchived(chatId, true);
 
-    await daemon.sendInput({ chatId, message: 'back to this', localId: 'L1', fromUser: true });
+    await daemon.pump.sendInput({ chatId, message: 'back to this', localId: 'L1', fromUser: true });
 
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
     expect(daemon.chatState.get(chatId)?.hidden).toBe(false);
@@ -135,10 +140,10 @@ describe('a message into an archived chat starts it again, where it was', () => 
 
   it('an internal host delivery into an archived chat is dropped and leaves it archived', async () => {
     const { daemon, prompts, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setArchived(chatId, true);
 
-    await daemon.sendInput({
+    await daemon.pump.sendInput({
       chatId,
       message: 'background check-in',
       localId: 'L1',
@@ -151,10 +156,10 @@ describe('a message into an archived chat starts it again, where it was', () => 
 
   it("a sibling agent's patch_send_to un-archives the chat", async () => {
     const { daemon, prompts, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setArchived(chatId, true);
 
-    await daemon.sendInput({
+    await daemon.pump.sendInput({
       chatId,
       message: 'ping from sibling',
       localId: 'L1',
@@ -168,7 +173,7 @@ describe('a message into an archived chat starts it again, where it was', () => 
 
   it('a job tick into a hand-archived hidden run returns it to Hidden, not the inbox', async () => {
     const { daemon, events, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder, hidden: true, prompt: 'first fire' });
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true, prompt: 'first fire' });
     await tick();
     // Finishing leaves it in Hidden; only a person archives it.
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
@@ -176,7 +181,7 @@ describe('a message into an archived chat starts it again, where it was', () => 
 
     // Not awaited to completion before checking: the chat must be hidden the
     // moment it starts running, not only after.
-    const run = daemon.sendInput({
+    const run = daemon.pump.sendInput({
       chatId,
       message: 'second fire',
       localId: 'L2',
@@ -197,12 +202,17 @@ describe('a message into an archived chat starts it again, where it was', () => 
 
   it("the user's message into a finished hidden run un-hides it", async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, hidden: true, prompt: 'first fire' });
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true, prompt: 'first fire' });
     await tick();
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
     expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
 
-    await daemon.sendInput({ chatId, message: 'what happened?', localId: 'L1', fromUser: true });
+    await daemon.pump.sendInput({
+      chatId,
+      message: 'what happened?',
+      localId: 'L1',
+      fromUser: true,
+    });
     await tick();
 
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
@@ -213,14 +223,14 @@ describe('a message into an archived chat starts it again, where it was', () => 
 describe('a hidden chat never archives itself, including with a subagent running', () => {
   it('stays active (and keeps the subagent running) when its own turn settles first', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, hidden: true });
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
     const { id: delegateId } = await daemon.delegates.create({
       parentChatId: chatId,
       prompt: 'hang',
     });
     await tick();
 
-    await daemon.sendInput({ chatId, message: 'wake tick', localId: 'L1', origin: 'machine' });
+    await daemon.pump.sendInput({ chatId, message: 'wake tick', localId: 'L1', origin: 'machine' });
     await tick();
 
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
@@ -231,11 +241,11 @@ describe('a hidden chat never archives itself, including with a subagent running
 describe('Hidden', () => {
   it('a hidden chat stays hidden for host messages', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, hidden: true });
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
     // A wake keeps it from finishing, so it stays hidden rather than archiving.
-    daemon.scheduleWake(chatId, { in: '1h', message: 'later' });
+    daemon.wakes.schedule(chatId, { in: '1h', message: 'later' });
 
-    await daemon.sendInput({ chatId, message: 'wake tick', localId: 'L1', origin: 'machine' });
+    await daemon.pump.sendInput({ chatId, message: 'wake tick', localId: 'L1', origin: 'machine' });
     await tick();
 
     expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
@@ -244,9 +254,9 @@ describe('Hidden', () => {
 
   it("the user's message un-hides it", async () => {
     const { daemon, events, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder, hidden: true });
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
 
-    await daemon.sendInput({ chatId, message: 'hi', localId: 'L1', fromUser: true });
+    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'L1', fromUser: true });
     await tick();
 
     expect(daemon.chatState.get(chatId)?.hidden).toBe(false);
@@ -256,7 +266,7 @@ describe('Hidden', () => {
 
   it('declaring a status un-hides it', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, hidden: true });
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
 
     await daemon.lifecycle.declareStatus(chatId, 'report', 'Found three new listings');
 
@@ -265,20 +275,20 @@ describe('Hidden', () => {
 
   it('stays hidden while it owns a running watch, and stays hidden once nothing is left', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, hidden: true });
-    const w = daemon.startWatch(chatId, {
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
+    const w = daemon.watches.start(chatId, {
       command: 'sleep 30',
       description: 'slow',
       timeoutSec: 600,
     });
 
-    await daemon.sendInput({ chatId, message: 'carry on', localId: 'L1', origin: 'machine' });
+    await daemon.pump.sendInput({ chatId, message: 'carry on', localId: 'L1', origin: 'machine' });
     await tick();
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
     expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
 
-    daemon.stopWatch(chatId, w.taskId);
-    await daemon.sendInput({ chatId, message: 'done now', localId: 'L2', origin: 'machine' });
+    daemon.watches.stop(chatId, w.taskId);
+    await daemon.pump.sendInput({ chatId, message: 'done now', localId: 'L2', origin: 'machine' });
     await tick();
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
     expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
@@ -286,7 +296,7 @@ describe('Hidden', () => {
 
   it('a finished hidden job chat is never in Archived, and a question brings it from Hidden into the list', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, hidden: true, prompt: 'run' });
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true, prompt: 'run' });
     await tick();
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
     expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
@@ -300,7 +310,7 @@ describe('Hidden', () => {
 
   it('Show un-hides without sending anything', async () => {
     const { daemon, prompts, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({ folder, hidden: true });
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
 
     await daemon.lifecycle.setHidden(chatId, false);
 
@@ -311,7 +321,7 @@ describe('Hidden', () => {
 
   it('refuses to hide an archived chat or a special thread', async () => {
     const { daemon, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setArchived(chatId, true);
 
     await expect(daemon.lifecycle.setHidden(chatId, true)).rejects.toThrow(/only an active chat/);
@@ -321,9 +331,9 @@ describe('Hidden', () => {
 describe('chats archived before archiving meant stopped', () => {
   it('move to Hidden on load when they still own live work, and stay archived otherwise', async () => {
     const first = setup();
-    const live = await first.daemon.spawnChat({ folder: first.folder });
-    const idle = await first.daemon.spawnChat({ folder: first.folder });
-    first.daemon.scheduleWake(live, { in: '1h', message: 'later' });
+    const live = await first.daemon.spawner.spawn({ folder: first.folder });
+    const idle = await first.daemon.spawner.spawn({ folder: first.folder });
+    first.daemon.wakes.schedule(live, { in: '1h', message: 'later' });
     // Write the old state directly: archived, with the wake still armed — the
     // shape the previous rules allowed and the new `setArchived` never leaves.
     const store: MetaStore = first.metaStore;

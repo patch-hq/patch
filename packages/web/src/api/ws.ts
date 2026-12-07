@@ -207,7 +207,7 @@ export class PatchWs {
    * events arrived must still catch up) while one connection never asks the same
    * question twice.
    */
-  private readonly lastHistoryCursor = new Map<string, number>();
+  private readonly lastHistoryCursor = new Map<string, { cursor: number; at: number }>();
   /** History requests in flight: which chat, and which way the page runs. */
   private readonly historyAsks = new Map<
     string,
@@ -508,17 +508,22 @@ export class PatchWs {
             -1,
           )
         : -1;
-    // Don't ask twice from the same cursor: a second copy of the same page over
-    // the wire is pure waste. Keyed on the cursor: a LATER read from a
-    // further-on cursor (a genuine catch-up) is a different question and
-    // always goes.
-    if (!opts?.force && this.lastHistoryCursor.get(chatId) === fromSeq) return;
+    // Don't ask twice from the same cursor while that ask is still awaiting its
+    // answer. An answered ask is forgotten, and one unanswered for
+    // HISTORY_ASK_STALE_MS is presumed lost, so a repeat goes out.
+    const inFlight = this.lastHistoryCursor.get(chatId);
+    if (
+      !opts?.force &&
+      inFlight?.cursor === fromSeq &&
+      Date.now() - inFlight.at < HISTORY_ASK_STALE_MS
+    )
+      return;
     // Recorded only if it actually went. A request made before the socket was
     // open is dropped by `safeSend`, and remembering THAT would suppress the
     // connect-time request that is supposed to replace it — leaving the chat
     // empty forever, which is worse than the duplicate this guard prevents.
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-    this.lastHistoryCursor.set(chatId, fromSeq);
+    this.lastHistoryCursor.set(chatId, { cursor: fromSeq, at: Date.now() });
     // A history answer states what is still pending a decision on the chat
     // (`pending`). Clear first, so a request answered or forgotten while this
     // client was away stops showing the indigo badge; anything genuinely open
@@ -547,6 +552,8 @@ export class PatchWs {
 
   /** Drop history asks that will not be answered (all, or one chat's), ending "loading earlier". */
   private forgetHistoryAsks(chatId?: string): void {
+    if (chatId === undefined) this.lastHistoryCursor.clear();
+    else this.lastHistoryCursor.delete(chatId);
     for (const [requestId, ask] of this.historyAsks) {
       if (chatId !== undefined && ask.chatId !== chatId) continue;
       this.historyAsks.delete(requestId);
@@ -624,7 +631,8 @@ export class PatchWs {
             : max,
         -1,
       );
-      if (!already.has(chatId)) this.lastHistoryCursor.set(chatId, after);
+      if (!already.has(chatId))
+        this.lastHistoryCursor.set(chatId, { cursor: after, at: Date.now() });
       follow.push({ chatId, after });
     }
     return follow;
@@ -1509,6 +1517,7 @@ export class PatchWs {
     if (event.type === 'chat.history') {
       const ask = this.historyAsks.get(event.requestId);
       this.historyAsks.delete(event.requestId);
+      this.lastHistoryCursor.delete(event.chatId);
       for (const inner of event.entries) this.dispatch(inner as WireEvent);
       for (const inner of event.pending) this.dispatch(inner as WireEvent);
       for (const inner of event.queued) this.dispatch(inner as WireEvent);
@@ -1673,6 +1682,8 @@ export function getActiveWs(): PatchWs | null {
 
 /** A page of history when opening a chat or scrolling up (spec/05 § Loading). */
 const HISTORY_PAGE = 100;
+/** An ask unanswered this long is presumed lost, so the same cursor may be asked again. */
+const HISTORY_ASK_STALE_MS = 10_000;
 const FEED_POS_KEY = 'patch.feedPos';
 /** Raised when the chat index must be reloaded from the server (a `feed.reset`). */
 export const CHAT_INDEX_STALE_EVENT = 'patch:chat-index-stale';

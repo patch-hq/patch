@@ -271,7 +271,7 @@ export function bedrockCappedWith(
  * Bedrock account, the host and profile it runs as. Nothing else — a label,
  * the `auto` flag, a region, a prefix, a cap or the month's spend changing is
  * not new keys, so it must not drop what is known about every other account's
- * credit (`syncBedrockCaps` handles a cap reached or lifted). Nor is the
+ * credit (`ClaudeAccounts.syncCaps` handles a cap reached or lifted). Nor is the
  * order: compared as a set, so reordering (or `auto` moving a row) is not
  * new keys either.
  */

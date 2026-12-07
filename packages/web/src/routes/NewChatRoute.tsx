@@ -53,10 +53,11 @@ import {
 import { startCall } from '../lib/voiceController.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
 import { startMeeting } from '../lib/meetingControl.js';
-import { sendMessage, type OutgoingFile } from '../lib/sendQueue.js';
+import { sendMessage } from '../lib/sendQueue.js';
 import { usePopupPlacement } from '../lib/popupPlacement.js';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
-import { Composer, type ComposerHandle } from '../components/Composer.js';
+import { Composer } from '../components/Composer.js';
+import type { SendOptions } from '../components/composer/useSendPipeline.js';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
 import { useWholeChatDrop } from '../lib/wholeChatDrop.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
@@ -294,7 +295,6 @@ export function NewChatRoute({ ws }: { ws: PatchWs | null }): JSX.Element {
 
 function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }): JSX.Element {
   // Whole-screen drop zone (spec/14 § Composer): reaches the composer by ref.
-  const composerRef = useRef<ComposerHandle>(null);
   const experimental = useExperimentalFeatures();
   const navigate = useNavigate();
   // E6: the sidebar's Recent folders rows start a new chat in a specific folder
@@ -317,10 +317,6 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
   const continuedFromName = useChatStore((s) =>
     continuedFrom !== undefined ? (s.chats[continuedFrom]?.name ?? null) : null,
   );
-  const seedRef = useRef<{ id: string; text: string } | null>(null);
-  if (seedRef.current?.id !== draftId) {
-    seedRef.current = { id: draftId, text: useDraftStore.getState().drafts[draftId]?.text ?? '' };
-  }
 
   const chats = useChatStore((s) => s.chats);
   const [lastNewChat] = useState(loadLastNewChat);
@@ -960,8 +956,7 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
 
   async function handleSend(
     message: string,
-    files?: OutgoingFile[],
-    presetChatId?: string,
+    { files, chatId: presetChatId }: SendOptions = {},
   ): Promise<boolean> {
     // `presetChatId` is set when the composer already created the chat (the
     // attachment path — its uploads need a real chat). Otherwise create it now
@@ -1139,7 +1134,14 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
       (err: unknown) => pushError(errorCopy.title('localHostFailed'), { detail: String(err) }),
     );
   }
-  const chatDrop = useWholeChatDrop(composerRef, dropFolder);
+  const chatDrop = useWholeChatDrop(
+    {
+      chatId: 'new',
+      newChatDraftId: draftId,
+      ...(effectiveModel ? { selectedModel: effectiveModel } : {}),
+    },
+    dropFolder,
+  );
 
   // Choosing the host. Its folders are not the last host's, so the folder
   // becomes the first one in this host's list, and the browser goes back to
@@ -1871,7 +1873,6 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
           // Keyed by draftId so switching drafts remounts the composer and
           // re-seeds its text from the newly-active draft.
           key={draftId}
-          ref={composerRef}
           chatId="new"
           selectedModel={effectiveModel ?? undefined}
           hostId={pickerHostId}
@@ -1883,14 +1884,8 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
           // chatId yet to scope them under.
           newChatDraftId={draftId}
           onStartMeeting={() => void createThenRun((id) => void startMeeting(id))}
-          onOpenVoiceSettings={() => navigate('/settings/voice')}
-          onOpenDictationSettings={() => navigate('/settings/dictation')}
           autoFocus
           placeholder={folder.trim() === '' ? 'Choose a folder to start' : undefined}
-          // Restore + persist the draft's unsent text (spec/14 § New chat drafts).
-          // Keyed by draftId above, so switching drafts remounts + re-seeds.
-          initialValue={seedRef.current.text}
-          onValueChange={(t) => updateDraft(draftId, { text: t })}
           onSend={handleSend}
         />
       )}

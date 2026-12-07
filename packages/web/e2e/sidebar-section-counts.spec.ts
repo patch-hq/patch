@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { chordLabel } from './support/keyboard.js';
 
 // spec/14 § Sidebar → Cold storage + Channels, spec/04 § Section counts.
 //
@@ -15,9 +16,10 @@ const COUNTS = { hidden: 5, archived: 12, snoozed: 3, deleted: 1, automations: 7
 type Section = keyof typeof COUNTS;
 const SECTIONS = Object.keys(COUNTS) as Section[];
 // Archived alone carries a keyboard chord in its tooltip (spec/14 § Sidebar
-// item 6 / § Discoverability) — jsdom's platform probe in the unit suite
-// pins the non-Mac wording; this is the same host here.
-const CHORD: Partial<Record<Section, string>> = { archived: ' (Ctrl+Shift+A)' };
+// item 6 / § Discoverability).
+const CHORD: Partial<Record<Section, string>> = {
+  archived: ` (${chordLabel('A', { shift: true })})`,
+};
 
 function expectedTitle(id: Section, count: number | null): string {
   const label = id[0]!.toUpperCase() + id.slice(1);
@@ -97,7 +99,7 @@ test.describe('Sidebar section counts, icon row', () => {
     await page.goto(HARNESS);
     await expect(page.getByTestId('archived-toggle')).toHaveAttribute(
       'title',
-      'Archived · 4821 (Ctrl+Shift+A)',
+      `Archived · 4821 (${chordLabel('A', { shift: true })})`,
     );
   });
 
@@ -124,22 +126,24 @@ test.describe('Sidebar section counts, icon row', () => {
     await page.goto(HARNESS);
     await expect(page.getByTestId('archived-toggle')).toHaveAttribute(
       'title',
-      'Archived · 12 (Ctrl+Shift+A)',
+      `Archived · 12 (${chordLabel('A', { shift: true })})`,
     );
 
     // Archive a chat the way the app does — through the store, which is where
     // every archive path (menu action, hotkey, WS echo) lands.
     await page.evaluate(() => {
       const w = window as unknown as {
-        __store?: { getState: () => { setArchived: (id: string, v: boolean) => void } };
+        __store?: {
+          getState: () => { patchRow: (id: string, patch: { status: 'archived' }) => void };
+        };
       };
       if (w.__store === undefined) throw new Error('harness store handle missing');
-      w.__store.getState().setArchived('chat_bus', true);
+      w.__store.getState().patchRow('chat_bus', { status: 'archived' });
     });
 
     await expect(page.getByTestId('archived-toggle')).toHaveAttribute(
       'title',
-      'Archived · 13 (Ctrl+Shift+A)',
+      `Archived · 13 (${chordLabel('A', { shift: true })})`,
     );
   });
 

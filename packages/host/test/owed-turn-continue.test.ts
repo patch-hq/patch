@@ -20,6 +20,7 @@ import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
 import { lastFacts } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = Date.UTC(2023, 10, 14, 12, 0, 0);
@@ -67,12 +68,14 @@ function setup(scripts: Script[]) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: backend,
-    resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+    accountService: fakeAccountService({
+      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      nextAfterExhausted: () => undefined,
+    }),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => NOW + clock++,
     generateChatId: () => 'chat-1',
-    nextAccountAfterExhausted: () => undefined,
   });
   daemon.parks.setLimitBehaviour('other_account');
   return { daemon, runs, events, folder, home };
@@ -110,9 +113,9 @@ afterEach(() => {
 
 async function cutTurn(scripts: Script[]) {
   const t = setup(scripts);
-  const chatId = await t.daemon.spawnChat({ folder: t.folder });
-  await t.daemon.sendInput({ chatId, message: 'hi', localId: 'l1' });
-  await t.daemon.sendInput({ chatId, message: PROMPT, localId: 'l2' });
+  const chatId = await t.daemon.spawner.spawn({ folder: t.folder });
+  await t.daemon.pump.sendInput({ chatId, message: 'hi', localId: 'l1' });
+  await t.daemon.pump.sendInput({ chatId, message: PROMPT, localId: 'l2' });
   return { ...t, chatId };
 }
 
@@ -292,7 +295,13 @@ describe('an owed turn after a host restart', () => {
             return gen();
           },
         },
-        resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        accountService: fakeAccountService({
+          resolveCredential: async () => ({
+            ok: true as const,
+            accessToken: 'tok',
+            accountId: 'a1',
+          }),
+        }),
         emit: (e) => events.push(e),
         logger: silent,
         now: () => NOW + 1_000_000 + clock++,
@@ -311,9 +320,9 @@ describe('an owed turn after a host restart', () => {
       { out: [], end: 'ok' },
     ]);
     const first = make();
-    const chatId = await first.spawnChat({ folder });
-    await first.sendInput({ chatId, message: 'hi', localId: 'l1' });
-    await first.sendInput({ chatId, message: PROMPT, localId: 'l2' });
+    const chatId = await first.spawner.spawn({ folder });
+    await first.pump.sendInput({ chatId, message: 'hi', localId: 'l1' });
+    await first.pump.sendInput({ chatId, message: PROMPT, localId: 'l2' });
     // The host stops before the 10 s retry fires.
     first.shutdown();
 
@@ -334,9 +343,9 @@ describe('an owed turn after a host restart', () => {
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-owed-cut-f-')));
     const { runs, events, make } = hostsOn(home, [FIRST, { out: CUT_MID_TURN.out, end: 'hang' }]);
     const first = make();
-    const chatId = await first.spawnChat({ folder });
-    await first.sendInput({ chatId, message: 'hi', localId: 'l1' });
-    void first.sendInput({ chatId, message: PROMPT, localId: 'l2' });
+    const chatId = await first.spawner.spawn({ folder });
+    await first.pump.sendInput({ chatId, message: 'hi', localId: 'l1' });
+    void first.pump.sendInput({ chatId, message: PROMPT, localId: 'l2' });
     await settle(100);
     first.shutdown();
 

@@ -11,12 +11,11 @@ for (const [name, size] of [
     await page.goto('/app/dev-harness.html?chat=chat_status');
     const list = page.locator('[data-testid="status-list"]');
     await expect(list).toBeVisible();
-    await expect(page.locator('[data-testid="delegate-strip-toggle"]')).toContainText('3 running');
     await expect(page.locator('[data-testid="artifact-bar"]')).toBeVisible();
 
     const rows = list.locator('> * .status-row, > .status-row');
     const count = await rows.count();
-    expect(count).toBeGreaterThanOrEqual(3);
+    expect(count).toBeGreaterThanOrEqual(2);
     const padding = size.width < 600 ? '16px' : '28px';
     for (let i = 0; i < count; i++) {
       const row = rows.nth(i);

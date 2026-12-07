@@ -5,37 +5,25 @@ import {
   type ChatStateEvent,
   type PendingWake,
 } from '@patch/wire';
-import type { ChatLog } from '../chatLog.js';
-import type { ChatState, ChatStateMap } from '../chatState.js';
-import type { ChatMeta } from '../meta.js';
-import type { MetaStore } from '../meta.js';
-import type { OwedTurns } from '../owedTurn.js';
-import type { TurnControl } from '../turnControl.js';
-import type { WakeRecord, WakeScheduler } from '../wake.js';
-import type { WatchScheduler } from '../watch.js';
+import type { ChatPart } from './context.js';
+import { makePreviewSnippet } from './prompt.js';
+import { stoppedByField } from './events.js';
+import type { ChatState } from '../chatState.js';
+import type { WakeRecord } from '../wake.js';
 
-export interface StateEventHost {
-  readonly hostId: string;
-  readonly chatLog: ChatLog;
-  readonly chatState: ChatStateMap;
-  readonly metaStore: MetaStore;
-  now(): number;
-  /** The chat's activity across all its branches. */
-  aggregateActivity(chatId: string): ChatActivity;
-  accountLabel?(model: string | undefined, accountId: string): string | undefined;
-  readonly runningOnAccount: ReadonlyMap<string, string>;
-  readonly waitingForWakeSince: ReadonlyMap<string, number>;
-  readonly turnControl: Pick<TurnControl, 'wasUserEnded' | 'holdsGoal'>;
-  readonly owed: Pick<OwedTurns, 'retrying'>;
-  readonly wake: Pick<WakeScheduler, 'peek'>;
-  readonly watch: Pick<WatchScheduler, 'count'>;
-  permissionMode(chatId: string): ChatStateEvent['permissionMode'];
-  runningDelegates(chatId: string): number;
-  /** Messages a special thread's session has carried, from Patch's own record. */
-  sessionMessages(chatId: string, meta: ChatMeta): number;
-  /** One line of the latest message for a sidebar row, or null. */
-  snippet(text: string): string | null;
-}
+export type StateEventHost = ChatPart<
+  | 'chatLog'
+  | 'accounts'
+  | 'turnControl'
+  | 'owed'
+  | 'wake'
+  | 'watch'
+  | 'permissionMode'
+  | 'delegates'
+  | 'specialThread'
+  | 'pump',
+  'hostId' | 'accountService'
+>;
 
 /** The wire's `PendingWake`: what the bar renders, not the host's bookkeeping. */
 function toPendingWake(rec: WakeRecord | null): PendingWake | null {
@@ -65,6 +53,37 @@ export class StateEventBuilder {
 
   constructor(private readonly host: StateEventHost) {}
 
+  /**
+   * Status in the sidebar as a WHOLE (spec/04 § Branching — "working if any
+   * branch is working, needs-you if any branch needs you"). The active
+   * branch's own activity is the floor — unchanged from before branches could
+   * run in parallel — raised by any OTHER branch currently running or
+   * awaiting permission. `errored` never raises past what the active branch
+   * itself reports: a side branch failing silently is not something the
+   * sidebar escalates on its own.
+   */
+  aggregateActivity(chatId: string): ChatActivity {
+    const state = this.host.chatState.get(chatId);
+    if (!state) return 'idle';
+    // `awaiting-permission` outranks `running`: it is the more specific,
+    // more actionable state (the single-branch model never shows both at
+    // once for the same turn — a question always wins), so a side branch
+    // blocked on one must not be masked by another branch merely running.
+    const rank: Record<ChatActivity, number> = {
+      'awaiting-permission': 3,
+      running: 2,
+      errored: 1,
+      idle: 0,
+    };
+    let best = state.activity;
+    if (this.host.turnControl.sideTurnRunning(chatId) && rank.running > rank[best])
+      best = 'running';
+    // Whatever the turn is parked on (an approval, a question, a hand-off) is the
+    // same "waiting on you" to the sidebar and the notifier alike.
+    if (this.host.turnControl.blockers(chatId).length > 0) best = 'awaiting-permission';
+    return best;
+  }
+
   isRunning(chatId: string): boolean {
     return this.host.chatState.get(chatId)?.activity === 'running';
   }
@@ -76,7 +95,7 @@ export class StateEventBuilder {
 
   /** Note the running edge a state emit is about to show. */
   observe(chatId: string): void {
-    if (this.host.aggregateActivity(chatId) === 'running') {
+    if (this.aggregateActivity(chatId) === 'running') {
       if (!this.runningSince.has(chatId)) this.runningSince.set(chatId, this.host.now());
     } else {
       this.runningSince.delete(chatId);
@@ -90,7 +109,7 @@ export class StateEventBuilder {
     return {
       type: 'chat.state',
       chatId,
-      hostId: this.host.hostId,
+      hostId: this.host.opts.hostId,
       ...this.identity(s, lastSeq),
       ...this.goals(s),
       ...this.activityFields(s),
@@ -102,8 +121,9 @@ export class StateEventBuilder {
     const { chatId } = s;
     const h = this.host;
     const { chatLog } = h;
-    const runningOn = h.runningOnAccount.get(chatId);
-    const label = runningOn !== undefined ? h.accountLabel?.(s.model, runningOn) : undefined;
+    const runningOn = h.accounts.ranOn.get(chatId);
+    const label =
+      runningOn !== undefined ? h.opts.accountService.label(s.model, runningOn) : undefined;
     const lastMessage = chatLog.lastMessage(chatId);
     const lastMessageSeq = chatLog.lastMessageSeq(chatId);
     return {
@@ -114,11 +134,11 @@ export class StateEventBuilder {
       // How far this host's own log reaches; the server compares it with what it has committed.
       ...(lastSeq >= 0 ? { lastSeq } : {}),
       // What was said last (`preview` is the first prompt), so an unsubscribed surface can show it and mark it unread.
-      lastMessagePreview: lastMessage === null ? null : h.snippet(lastMessage),
+      lastMessagePreview: lastMessage === null ? null : makePreviewSnippet(lastMessage),
       // The unread dot counts agent messages only, not every record the log gains.
       ...(lastMessageSeq >= 0 ? { lastMessageSeq } : {}),
       ...(isReservedSpecialThread(chatId) ? { session: this.sessionInfo(chatId, lastSeq) } : {}),
-      permissionMode: h.permissionMode(chatId),
+      permissionMode: h.permissionMode.of(chatId),
       lastUpdated: s.lastUpdated,
       lastUserActivity: s.lastUserActivity,
       createdAt: s.createdAt,
@@ -161,7 +181,7 @@ export class StateEventBuilder {
     return {
       turnOrigin: s.turnOrigin,
       // Whether the user killed the turn this state belongs to (spec/09 § A turn the user stopped).
-      turnStopped: this.host.turnControl.wasUserEnded(chatId),
+      ...stoppedByField(this.host.turnControl.endedBy(chatId)),
       // Whether an errored turn is final; the server reads it on the edge into `errored` to decide whether to notify.
       turnRetrying: this.host.owed.retrying(chatId),
       status: s.status,
@@ -179,10 +199,10 @@ export class StateEventBuilder {
   /** Read from the wake and watch records themselves: `0` is the positive claim that nothing is running. */
   private background(s: ChatState) {
     const { chatId } = s;
-    const agents = this.host.runningDelegates(chatId);
+    const agents = this.host.delegates.running(chatId).length;
     return {
       pendingWake: toPendingWake(this.host.wake.peek(chatId)),
-      waitingForWakeSince: this.host.waitingForWakeSince.get(chatId) ?? null,
+      waitingForWakeSince: this.host.pump.waitingForWakeSince.get(chatId) ?? null,
       backgroundTasks: this.host.watch.count(chatId) + agents,
       runningAgents: agents,
     };
@@ -195,7 +215,7 @@ export class StateEventBuilder {
     const cached = this.sessionCache.get(chatId);
     if (cached && cached.lastSeq === lastSeq && cached.sessionId === sessionId) return cached.info;
     const info = {
-      messages: this.host.sessionMessages(chatId, meta),
+      messages: this.host.specialThread.sessionMessages(chatId, meta),
       startedAt: meta.sessionStartedAt ?? meta.updatedAt,
     };
     this.sessionCache.set(chatId, { lastSeq, sessionId, info });

@@ -18,6 +18,7 @@ import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 // The socket is gated as a whole (spec/02 § Control IPC); the MCP child
 // presents the host's local key as a Bearer on every call.
@@ -35,7 +36,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
     hostId: 'd1',
     metaStore,
     sdkBackend: sdk,
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: () => undefined,
     logger: silent,
   });
@@ -216,7 +217,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
     const setRes = JSON.parse(set.content[0]!.text) as { ok: boolean; fireAt: number };
     expect(setRes.ok).toBe(true);
     expect(typeof setRes.fireAt).toBe('number');
-    expect(daemon.peekWake('caller-1')?.message).toBe('go to bed');
+    expect(daemon.wake.peek('caller-1')?.message).toBe('go to bed');
 
     const cancel = (await client.callTool({
       name: 'patch_cancel_wake',
@@ -224,7 +225,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
     })) as { content: { text: string }[] };
     const cancelRes = JSON.parse(cancel.content[0]!.text) as { ok: boolean; cancelled: boolean };
     expect(cancelRes).toEqual({ ok: true, cancelled: true });
-    expect(daemon.peekWake('caller-1')).toBeNull();
+    expect(daemon.wake.peek('caller-1')).toBeNull();
   });
 
   it('patch_loop arms a recurring wake that patch_cancel_wake stops (same underlying timer)', async () => {
@@ -242,7 +243,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
     })) as { content: { text: string }[] };
     const setRes = JSON.parse(set.content[0]!.text) as { ok: boolean; fireAt: number };
     expect(setRes.ok).toBe(true);
-    const rec = daemon.peekWake('caller-1');
+    const rec = daemon.wake.peek('caller-1');
     expect(rec?.message).toBe('check on the build');
     expect(rec?.every).toBe(5 * 60_000);
 
@@ -253,7 +254,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
     })) as { content: { text: string }[] };
     const cancelRes = JSON.parse(cancel.content[0]!.text) as { ok: boolean; cancelled: boolean };
     expect(cancelRes).toEqual({ ok: true, cancelled: true });
-    expect(daemon.peekWake('caller-1')).toBeNull();
+    expect(daemon.wake.peek('caller-1')).toBeNull();
   });
 
   it('re-arming an identical loop keeps the schedule; a different one reports the replacement; patch_wake_status reads it', async () => {
@@ -289,7 +290,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
   // patch_notify/patch_call below build a freshly spawned chat + its own
   // MCP server rather than reusing the shared, never-spawned `caller-1`.
   it('patch_goal_set → patch_goal_get → patch_goal_clear round-trips through the UDS endpoint', async () => {
-    const goalCallerId = await daemon.spawnChat({ folder });
+    const goalCallerId = await daemon.spawner.spawn({ folder });
     const serverG = buildPatchToolsServer({
       hostSocketPath: socketPath,
       chatId: goalCallerId,
@@ -333,7 +334,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
   });
 
   it('patch_goal_set carries the goals to follow and both cadences, and patch_goal_get reads them back', async () => {
-    const id = await daemon.spawnChat({ folder });
+    const id = await daemon.spawner.spawn({ folder });
     const server = buildPatchToolsServer({
       hostSocketPath: socketPath,
       chatId: id,
@@ -538,7 +539,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
   // check chat existence), so this test spawns a fresh chat and builds a
   // second MCP server bound to it.
   it('patch_notify (with and without optional fields) and patch_call (with and without optional fields)', async () => {
-    const notifyCallerId = await daemon.spawnChat({ folder });
+    const notifyCallerId = await daemon.spawner.spawn({ folder });
     const server3 = buildPatchToolsServer({
       hostSocketPath: socketPath,
       chatId: notifyCallerId,
@@ -597,7 +598,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
       expect(JSON.parse(speak.content[0]!.text)).toEqual({ ok: true });
 
       // chatId + message BOTH set (rings a DIFFERENT chat than the caller).
-      const otherChatId = await daemon.spawnChat({ folder });
+      const otherChatId = await daemon.spawner.spawn({ folder });
       const callFull = (await c3.callTool({
         name: 'patch_call',
         arguments: { chatId: otherChatId, message: 'pick up' },
@@ -623,7 +624,7 @@ describe('patch_activity — full MCP round-trip with a configured getActivity',
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: sdk,
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: () => undefined,
     logger: silent,
   });
@@ -792,7 +793,7 @@ describe('patch_search_chats — full MCP round-trip with a configured searchAcc
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: () => undefined,
     logger: silent,
   });
@@ -863,7 +864,7 @@ describe('timer tools — full MCP round-trip through the shared timers request'
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: () => undefined,
     logger: silent,
   });
@@ -948,7 +949,7 @@ describe('screen tools — full MCP round-trip through the shared screens reques
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: () => undefined,
     logger: silent,
   });

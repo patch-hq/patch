@@ -11,6 +11,14 @@ import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesS
 import { usePresenceStore } from '../stores/presenceStore.js';
 import type { PatchWs } from '../api/ws.js';
 
+/** Reports the chat as scrolled to `seq`'s top, or pinned to the end when null. */
+const scrollTo = (chatId: string, seq: number | null): void =>
+  useViewPositionStore.getState().setScroll(chatId, {
+    offset: 0,
+    atBottom: seq === null,
+    anchor: seq === null ? null : { seq, delta: 0 },
+  });
+
 describe('position <-> path', () => {
   it('maps pages both ways', () => {
     expect(positionFromPath('/chats/c1', 12)).toEqual({ page: 'chat', id: 'c1', seq: 12 });
@@ -137,13 +145,13 @@ describe('ViewPositionSync', () => {
     const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const { send } = mount('/chats/c1');
     fireEvent.pointerDown(window);
-    act(() => useViewPositionStore.getState().setScroll('c1', null));
+    act(() => scrollTo('c1', null));
     act(() => {
       vi.advanceTimersByTime(VIEW_POSITION_DEBOUNCE_MS + 1);
     });
     // A streaming reply re-anchors at the latest over and over: not a move.
     for (let i = 0; i < 5; i++) {
-      act(() => useViewPositionStore.getState().setScroll('c1', null));
+      act(() => scrollTo('c1', null));
       act(() => {
         vi.advanceTimersByTime(5000);
       });
@@ -159,7 +167,7 @@ describe('ViewPositionSync', () => {
     act(() => {
       vi.advanceTimersByTime(VIEW_POSITION_DEBOUNCE_MS + 1);
     });
-    act(() => useViewPositionStore.getState().setScroll('c1', 40));
+    act(() => scrollTo('c1', 40));
     act(() => {
       window.dispatchEvent(new Event('blur'));
     });
@@ -189,7 +197,7 @@ describe('ViewPositionSync', () => {
     expect(send).not.toHaveBeenCalled();
 
     fireEvent.pointerDown(window);
-    act(() => useViewPositionStore.getState().setScroll('c1', 33));
+    act(() => scrollTo('c1', 33));
     act(() => {
       vi.advanceTimersByTime(VIEW_POSITION_DEBOUNCE_MS + 1);
     });
@@ -217,7 +225,7 @@ describe('ViewPositionSync', () => {
   it('reports a chat at the latest message with no seq', () => {
     const { send } = mount('/chats/c1');
     fireEvent.keyDown(window);
-    act(() => useViewPositionStore.getState().setScroll('c1', null));
+    act(() => scrollTo('c1', null));
     act(() => {
       vi.advanceTimersByTime(VIEW_POSITION_DEBOUNCE_MS + 1);
     });
@@ -233,7 +241,7 @@ describe('ViewPositionSync', () => {
     act(() => useViewPositionStore.getState().applyUpdated(remote(), 'desk'));
     expect(where()).toBe('/jobs');
     fireEvent.pointerDown(window);
-    act(() => useViewPositionStore.getState().setScroll('c1', 3));
+    act(() => scrollTo('c1', 3));
     act(() => {
       vi.advanceTimersByTime(VIEW_POSITION_DEBOUNCE_MS + 1);
     });

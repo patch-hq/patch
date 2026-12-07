@@ -13,7 +13,7 @@
 
 import type { ChatErrorCode, WireEvent } from '@patch/wire';
 import { RemoteSpawnError } from './control.js';
-import { FolderNotFoundError } from './chatRunner.js';
+import { FolderNotFoundError } from './chat/errors.js';
 import { NoModelCatalogueError } from './chat/errors.js';
 
 /**

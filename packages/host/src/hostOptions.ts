@@ -15,7 +15,8 @@ import type { WebBotAuthConfig } from './webBotAuth.js';
 import { BrowserManager, type AppBrowserLink } from './browser.js';
 import { type GoalEvalInput, type GoalEvalResult } from './goalEval.js';
 import { type ToolGroup } from '@patch/wire';
-import type { AccountStrategy, ChatInputEvent } from '@patch/wire';
+import type { ChatInputEvent } from '@patch/wire';
+import type { AccountService } from './providerAdapters.js';
 import { ChatLog } from './chatLog.js';
 
 /**
@@ -157,154 +158,13 @@ export interface HostOptions {
   /** Reads the host's Secrets, for the token of an MCP server reached over HTTP. */
   secrets?: SecretLookup;
   /**
-   * OAuth gate (spec/10-auth.md "Claude OAuth — non-negotiable"). Called
-   * BEFORE every SDK `query()` — re-reads ~/.claude.json so a credential that
-   * expired or was deleted mid-run is caught. On a miss the host emits
-   * `host.unauthenticated` and refuses to start the query. Production wires
-   * this to a live re-read of the OAuth file; tests inject a stub.
-   *
-   * Exactly one of `resolveOAuth` / `oauthAccessToken` must be supplied.
-   * `resolveOAuth` takes precedence when both are present. It takes no
-   * account: which key a turn runs on is decided host-wide, first-with-credit
-   * in the stored order (spec/10 § Backend credentials — multiple accounts),
-   * and is reported back on the result rather than chosen by the caller.
+   * What the engine asks about accounts, across providers: the credential each
+   * turn runs under (the OAuth gate, spec/10-auth.md, run before every SDK
+   * `query()`), labels, which accounts are spent, where a turn that failed on a
+   * spent account moves next, the routing and limit state a blocked chat
+   * reports, and whether the host has anywhere left to run.
    */
-  resolveOAuth?: (
-    model?: string,
-    /**
-     * Present when a TURN is starting, naming its chat — so the host can put
-     * that chat's preferred account first and move a round-robin on. Absent for
-     * a check that runs nothing (a spawn's credential check), which must not
-     * spend a place in the rotation.
-     */
-    turn?: {
-      chatId: string;
-      preferredAccountId?: string;
-      sessionAccountId?: string;
-      anyAccount?: boolean;
-      /** Only asking where this chat would run (a spawn naming an account): nothing moves on. */
-      check?: boolean;
-    },
-  ) => OAuthCheckResult | Promise<OAuthCheckResult>;
-  /**
-   * A turn just failed because ITS ACCOUNT has no credit left. Return the next
-   * account to try, by the host's priority order, or undefined when there is
-   * none (spec/10-auth.md § Backend credentials — multiple accounts).
-   *
-   * The point of a host holding two accounts is that the second one gets used:
-   * an account hitting its spend limit used to stop every chat on it dead, in a
-   * retry loop, while a funded account sat unused. Returning an id here runs
-   * the turn again immediately — on whatever the host now resolves to, which is
-   * this id, because the spent one has just been recorded as spent.
-   *
-   * `spentAccountId` is the account the failing turn actually RAN on, as
-   * reported by `resolveOAuth` — not a preference, which a chat does not have.
-   *
-   * Absent (tests, single-account hosts) means no failover: the turn falls
-   * through to the usual rate-limit park, which waits for the reset.
-   */
-  /** An account's label, for the chat header and the switch line. */
-  accountLabel?: (model: string | undefined, accountId: string) => string | undefined;
-  /**
-   * Whether a turn moving off `fromAccountId` is because that account is out
-   * of credit, and when it comes back if known. Only such a move is said in
-   * the chat: a round-robin turn moving on is the strategy working, not news.
-   */
-  accountSpent?: (
-    model: string | undefined,
-    fromAccountId: string,
-  ) => { spent: boolean; until?: number };
-  nextAccountAfterExhausted?: (
-    chatId: string,
-    spentAccountId: string | undefined,
-    message: string,
-    /**
-     * What the provider said about the limit, structured — in particular
-     * `resetsAt`, an exact epoch on the failing message.
-     *
-     * Passed through because the host records the exhaustion, and a reset it
-     * has to re-derive from the prose ("… resets 7pm (UTC)") is one that a
-     * structured-only refusal leaves it without: the account is then sidelined
-     * with no reset time, so nothing is armed for its return. The turn path
-     * already prefers the structured field for its own park; the rotation was
-     * reading the sentence.
-     */
-    limit?: { resetsAt?: number },
-  ) => string | undefined;
-  /**
-   * What the host knows about an account's limits right now — its label, which
-   * pool is refusing, how full it is, when it clears, and whether other stored
-   * accounts went down with it because they share its organisation.
-   *
-   * Injected rather than read here because the runner owns turns, not
-   * credentials; the host owns the account store and the usage tracker.
-   * Absent (tests, hosts with no store) simply means the block is reported with
-   * whatever the turn itself observed.
-   */
-  accountLimitInfo?: (accountId: string | undefined) =>
-    | {
-        label?: string;
-        /**
-         * The pool that RAN OUT. Never the overflow pool: that is what covers
-         * for these two, and naming it as the limit hit reads as nonsense.
-         */
-        scope?: 'session' | 'week';
-        /**
-         * `scope` comes from a forecast (a pool at 98%+), not a refusal. Good
-         * enough to route around the account, not evidence that a failure the
-         * provider never called a limit was about credit.
-         */
-        estimated?: boolean;
-        utilization?: number;
-        resetsAt?: number;
-        /** Extra usage could not cover it — why this is a stop, not a spill. */
-        overageBlocked?: boolean;
-        overageReason?: string;
-      }
-    | undefined;
-  /**
-   * Does this host have NO account with credit right now?
-   *
-   * The same question `nextAccountAfterExhausted` answers by returning
-   * undefined, asked WITHOUT a failure to hang it on — because the knowledge is
-   * the host's and outlives the turn that discovered it. A turn that dies for
-   * some unrelated reason (a killed `claude`, a dropped socket) while every key
-   * is spent is still a turn blocked on credit, and the retry ladder must not
-   * treat it as a blip: three attempts 90 seconds apart cannot outlast a weekly
-   * window, and the generic failure they end on overwrites the chat's stored
-   * limit wording — which is the only thing the credit-return sweep recognises.
-   *
-   * That is how chat 01M3Y2GYHVQB6N1N3MV6WH6P32 died for thirteen hours on
-   * 6 Oct 2026: parked correctly at 19:59 against a spent host, re-run by the
-   * 60-second guess at 20:00, killed with `exited with code 143`, laddered four
-   * times, left `errored` reading "Claude Code process exited with code 143" —
-   * so when the limit reset at 21:00 nothing could tell it had ever been about
-   * credit.
-   *
-   * Absent (tests, hosts with no account store) means "cannot tell", which is
-   * reported as `false`: the ladder behaves exactly as it did before.
-   */
-  hostOutOfCredit?: (chatId?: string) => boolean;
-  /**
-   * The routing strategy in force and how far through the held accounts the
-   * exhaustion has got, for the chat to say beside the limit ("Round robin —
-   * all 3 accounts out, next resets 14:00 (personal)"). Undefined for a host
-   * with no account store, which has nothing to say.
-   */
-  accountRouting?: (model: string | undefined) =>
-    | {
-        strategy: AccountStrategy;
-        accounts: number;
-        exhausted: number;
-        nextResetsAt?: number;
-        nextLabel?: string;
-      }
-    | undefined;
-  /**
-   * Static access token — convenience for tests that don't exercise the gate.
-   * When `resolveOAuth` is absent this is wrapped into an always-ok resolver.
-   */
-  oauthAccessToken?: string;
+  accountService: AccountService;
   /** Emit each fan-out event upstream + into observers. */
   emit: (event: WireEvent) => void;
   /**

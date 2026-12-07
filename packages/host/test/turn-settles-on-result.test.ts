@@ -8,6 +8,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 describe('a finished reply settles the chat', () => {
   it('goes idle when the result lands, without waiting for the SDK stream to close', async () => {
@@ -30,15 +31,15 @@ describe('a finished reply settles the chat', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: sdk,
-      oauthAccessToken: 'fake-token',
+      accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: pino({ level: 'silent' }),
       now: () => 1_700_000_000_000,
       generateChatId: () => `chat-${++id}`,
       discoverClaudeMcpServers: () => [],
     });
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'hi', localId: 'L1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'L1' });
     const idle = () =>
       asServerSees(events).some(
         (e) =>

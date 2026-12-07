@@ -39,7 +39,7 @@ export function SnoozeMenu({
   iconSize: number;
   label?: string;
 }): JSX.Element {
-  const setSnoozed = useChatStore((s) => s.setSnoozed);
+  const patchRow = useChatStore((s) => s.patchRow);
   const pushError = useUiStore((s) => s.pushError);
   const openSnoozeSheet = useUiStore((s) => s.openSnoozeSheet);
   const navigate = useNavigate();
@@ -62,11 +62,11 @@ export function SnoozeMenu({
 
   async function unsnooze(): Promise<void> {
     const previous = row.snoozedUntil;
-    setSnoozed(row.chatId, null);
+    patchRow(row.chatId, { snoozedUntil: null });
     try {
       await api.snoozeChat(row.chatId, null);
     } catch (err) {
-      setSnoozed(row.chatId, previous);
+      patchRow(row.chatId, { snoozedUntil: previous });
       pushError(errorCopy.failed('unsnooze'), { detail: (err as Error).message });
     }
   }

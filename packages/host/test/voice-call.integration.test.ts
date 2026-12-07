@@ -39,6 +39,7 @@ import { createKokoro } from '../src/audio/kokoro.js';
 import { MockVad } from '../src/audio/vad.js';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { PASS_TO_AGENT_TOOL_NAME } from '../src/audio/voiceAgent.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const SECRET = 'integration-test-internal-token-aaaaaaa';
 const silent = pino({ level: 'silent' });
@@ -123,7 +124,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
         };
       },
     },
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => {
       events.push(e);
       observe(e);
@@ -138,6 +139,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
   });
   let server: (AudioServerHandle & { port: number }) | undefined;
   const glue = createChatVoice({
+    replies: createVoiceReplyBridge(),
     relayInstructions: () => relayFrom(DEFAULT_SHARED_SETTINGS),
     daemon,
     sessionsOnChat: (chatId) => server?.sessionsOnChat(chatId) ?? [],
@@ -278,7 +280,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
 }
 
 const typed = (daemon: Daemon, chatId: string) =>
-  daemon.sendInput({ chatId, message: 'typed work', localId: randomUUID() });
+  daemon.pump.sendInput({ chatId, message: 'typed work', localId: randomUUID() });
 
 describe('a voice call, end to end', () => {
   let w: ReturnType<typeof world>;
@@ -290,7 +292,7 @@ describe('a voice call, end to end', () => {
   async function begin(): Promise<string> {
     w = world();
     await w.start();
-    return w.daemon.spawnChat({ folder: w.folder });
+    return w.daemon.spawner.spawn({ folder: w.folder });
   }
   const results = (c: { gemini: FakeGemini }): string[] =>
     c.gemini
@@ -461,7 +463,7 @@ describe('a voice call, end to end', () => {
   it('the call opens with the last N messages and no summary, and no context is added later', async () => {
     const chatId = await begin();
     for (const m of ['first', 'second', 'third']) {
-      await w.daemon.sendInput({ chatId, message: m, localId: randomUUID() });
+      await w.daemon.pump.sendInput({ chatId, message: m, localId: randomUUID() });
     }
     const c = await w.call(chatId);
     const setup = c.gemini.frames()[0] as {

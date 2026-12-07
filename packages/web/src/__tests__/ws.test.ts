@@ -465,6 +465,45 @@ describe('PatchWs requestHistory dedup guard vs. a deliberately cleared timeline
   });
 });
 
+describe('PatchWs requestHistory same-cursor guard only covers an ask in flight', () => {
+  it('asks again from the same cursor once the first ask was answered empty', async () => {
+    useChatStore.getState().hydrate([historyRow('c-1')]);
+    const { ws, fake } = await connectAndOpen();
+    ws.requestHistory('c-1');
+    const requestId = historyAsks(fake, 'c-1')[0]!['requestId'];
+    fake.receive({
+      type: 'chat.history',
+      requestId,
+      chatId: 'c-1',
+      entries: [],
+      more: false,
+      through: -1,
+      pending: [],
+      queued: [],
+    });
+    ws.requestHistory('c-1');
+    expect(historyAsks(fake, 'c-1')).toHaveLength(2);
+    ws.close();
+  });
+
+  it('asks again from the same cursor once an unanswered ask is presumed lost', async () => {
+    useChatStore.getState().hydrate([historyRow('c-1')]);
+    const { ws, fake } = await connectAndOpen();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      ws.requestHistory('c-1');
+      ws.requestHistory('c-1');
+      expect(historyAsks(fake, 'c-1')).toHaveLength(1);
+      vi.advanceTimersByTime(11_000);
+      ws.requestHistory('c-1');
+      expect(historyAsks(fake, 'c-1')).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+      ws.close();
+    }
+  });
+});
+
 describe("PatchWs history cursor vs. the hub dropping this surface's subscriptions", () => {
   // `chat.focus_change` with `chatId: null` is "unsubscribe from everything":
   // re-opening the chat must ask again even from the same cursor, or nothing

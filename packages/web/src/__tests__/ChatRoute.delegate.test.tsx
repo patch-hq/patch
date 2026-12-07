@@ -183,15 +183,15 @@ describe('ChatRoute — patch_delegate tool row', () => {
     expect(screen.getByTestId('tool-call')).toBeDefined();
   });
 
-  it('does not re-colour the spawn pill when the child later runs again or settles', () => {
+  it('shows the spawn as Started when the child settles, and its live state while it runs again', () => {
     seed();
     emitDelegateCall('patch_delegate', { id: 'sub-1', label: 'draft the email' });
     renderChat();
-    for (const [seq, status] of [
-      [3, 'done'],
-      [4, 'running'],
-      [5, 'awaiting-permission'],
-      [6, 'failed'],
+    for (const [seq, status, label] of [
+      [3, 'done', 'Started'],
+      [4, 'running', 'Running'],
+      [5, 'awaiting-permission', 'Awaiting permission'],
+      [6, 'failed', 'Started'],
     ] as const) {
       act(() => {
         useChatStore.getState().applyEvent({
@@ -203,7 +203,7 @@ describe('ChatRoute — patch_delegate tool row', () => {
           seq,
         });
       });
-      expect(screen.getByTestId('tool-source').textContent).toBe('Agents · Started');
+      expect(screen.getByTestId('tool-source').textContent).toBe(`Agents · ${label}`);
     }
   });
 
@@ -341,8 +341,14 @@ describe('ChatRoute — patch_delegate tool row', () => {
     expect(document.querySelector('[data-delegate]')).toBeNull();
   });
 
-  describe('running delegates strip', () => {
-    function update(id: string, label: string, status: 'running' | 'done', seq: number): void {
+  describe('running delegate card', () => {
+    function update(
+      id: string,
+      label: string,
+      status: 'running' | 'done',
+      seq: number,
+      paused?: boolean,
+    ): void {
       act(() => {
         useChatStore.getState().applyEvent({
           type: 'chat.delegate_update',
@@ -351,117 +357,62 @@ describe('ChatRoute — patch_delegate tool row', () => {
           label,
           status,
           seq,
+          ...(paused ? { paused } : {}),
+        });
+      });
+    }
+    function spawn(title: string, callId = 'call-1'): void {
+      act(() => {
+        useChatStore.getState().applyEvent({
+          type: 'chat.tool_call',
+          chatId: 'c1',
+          seq: 1,
+          tool: 'mcp__patch__patch_agent',
+          args: { title, prompt: 'go do the thing' },
+          callId,
         });
       });
     }
 
-    beforeEach(() => {
-      useUiStore.getState().setDelegatesOpen(false);
-      useUiStore.getState().setDelegatesShowDone(false);
-    });
-
-    it('one running subagent is a single Agent row with its label and running time', () => {
+    it('a running delegate shows once, as its card, with no strip or bar', () => {
       seed();
       renderChat();
-      expect(screen.queryByTestId('delegate-strip')).toBeNull();
+      spawn('draft the email');
       update('sub-1', 'draft the email', 'running', 1);
-      const strip = screen.getByTestId('delegate-strip');
-      expect(strip.dataset['grouped']).toBe('false');
-      expect(strip.textContent).toContain('Agent');
-      expect(strip.textContent).toContain('draft the email');
-      expect(screen.getByTestId('delegate-strip-time').textContent).toMatch(/^\d+s$/);
-      expect(screen.queryByTestId('delegate-strip-toggle')).toBeNull();
+      const card = screen.getByTestId('tool-call');
+      expect(card.dataset['delegate']).toBe('true');
+      expect(card.textContent).toContain('draft the email');
+      expect(card.textContent).toContain('Running');
+      expect(screen.queryByTestId('delegate-strip')).toBeNull();
+      expect(screen.queryByTestId('agent-running-bar')).toBeNull();
       update('sub-1', 'draft the email', 'done', 2);
-      expect(screen.queryByTestId('delegate-strip')).toBeNull();
+      expect(screen.queryByTestId('agent-stop')).toBeNull();
     });
 
-    it('a slim bar above the composer says an agent is running, and goes when none is', () => {
+    it('keeps the controls on a background delegate whose spawn call has returned', () => {
       seed();
       renderChat();
-      expect(screen.queryByTestId('agent-running-bar')).toBeNull();
+      emitDelegateCall('mcp__patch__patch_delegate', { id: 'sub-1', label: 'draft the email' });
+      expect(screen.queryByTestId('agent-stop')).toBeNull();
       update('sub-1', 'draft the email', 'running', 1);
-      expect(screen.getByTestId('agent-running-bar').textContent).toMatch(
-        /^Agent running · draft the email\d+s/,
-      );
-      update('sub-2', 'build the design', 'running', 2);
-      expect(screen.getByTestId('agent-running-bar').textContent).toBe('2 agents running');
-      update('sub-1', 'draft the email', 'done', 3);
-      update('sub-2', 'build the design', 'done', 4);
-      expect(screen.queryByTestId('agent-running-bar')).toBeNull();
+      expect(screen.getByTestId('agent-stop')).toBeTruthy();
+      expect(screen.getByTestId('tool-source').textContent).toBe('Agents · Running');
+      update('sub-1', 'draft the email', 'done', 2);
+      expect(screen.getByTestId('tool-source').textContent).toBe('Agents · Started');
     });
 
-    it('the bar shows running time and how long ago the agent last did anything', () => {
+    it('the card controls the agent: pause, resume once paused, stop, open as its own chat', async () => {
       seed();
       renderChat();
-      const now = Date.now();
-      act(() => {
-        useChatStore.getState().applyEvent({
-          type: 'chat.delegate_update',
-          chatId: 'c1',
-          delegateId: 'sub-1',
-          label: 'draft the email',
-          status: 'running',
-          runStartedAt: now - 120_000,
-          lastActivityAt: now - 65_000,
-          seq: 1,
-        });
-      });
-      expect(screen.getByTestId('agent-running-time').textContent).toMatch(
-        /^[12]m \d\ds · active 1m \d\ds ago$/,
-      );
-      act(() => {
-        useChatStore.getState().applyEvent({
-          type: 'chat.delegate_update',
-          chatId: 'c1',
-          delegateId: 'sub-1',
-          label: 'draft the email',
-          status: 'running',
-          runStartedAt: now - 120_000,
-          lastActivityAt: now - 2_000,
-          seq: 2,
-        });
-      });
-      expect(screen.getByTestId('agent-running-time').textContent).toMatch(/· active now$/);
-    });
-
-    it('expanding the bar lists agents above the header and hides its icon', () => {
-      seed();
-      renderChat();
-      update('sub-1', 'draft the email', 'running', 1);
-      update('sub-2', 'build the design', 'running', 2);
-      const bar = screen.getByTestId('agent-running-bar');
-      expect(bar.querySelectorAll('.agent-running-bar-icon')).toHaveLength(1);
-      fireEvent.click(screen.getByTestId('agent-running-bar-toggle'));
-      const rows = bar.querySelectorAll('.agent-running-bar-row');
-      expect(rows).toHaveLength(3);
-      expect(rows[0]?.getAttribute('data-testid')).toBe('agent-running-row');
-      expect(rows[2]?.querySelector('.agent-running-bar-icon')).toBeNull();
-      expect(bar.querySelectorAll('.agent-running-bar-icon')).toHaveLength(2);
-    });
-
-    it('the bar controls an agent: pause, resume once paused, stop, open as its own chat', async () => {
-      seed();
-      renderChat();
+      spawn('draft the email');
       update('sub-1', 'draft the email', 'running', 1);
 
       fireEvent.click(screen.getByTestId('agent-pause'));
       await waitFor(() => expect(delegateControl).toHaveBeenCalledWith('c1', 'sub-1', 'pause'));
       expect(screen.queryByTestId('agent-resume')).toBeNull();
 
-      act(() => {
-        useChatStore.getState().applyEvent({
-          type: 'chat.delegate_update',
-          chatId: 'c1',
-          delegateId: 'sub-1',
-          label: 'draft the email',
-          status: 'running',
-          paused: true,
-          seq: 2,
-        });
-      });
-      expect(screen.getByTestId('agent-running-bar').textContent).toBe(
-        'Agent paused · draft the email',
-      );
+      update('sub-1', 'draft the email', 'running', 2, true);
+      expect(screen.getByTestId('tool-source').textContent).toBe('Agents · Paused');
       fireEvent.click(screen.getByTestId('agent-resume'));
       await waitFor(() => expect(delegateControl).toHaveBeenCalledWith('c1', 'sub-1', 'resume'));
 
@@ -475,62 +426,21 @@ describe('ChatRoute — patch_delegate tool row', () => {
     it('says so when a control fails rather than hiding it', async () => {
       seed();
       renderChat();
+      spawn('draft the email');
       update('sub-1', 'draft the email', 'running', 1);
       delegateControl.mockRejectedValueOnce(new Error('daemon_timeout'));
       fireEvent.click(screen.getByTestId('agent-stop'));
-      expect((await screen.findByTestId('agent-running-bar-error')).textContent).toContain(
+      expect((await screen.findByTestId('delegate-action-error')).textContent).toContain(
         'daemon_timeout',
       );
     });
 
-    it('several fold into one Agents row, open to one row each, and count the done ones', () => {
+    it('opens the subagent read-only transcript from the card', async () => {
       seed();
       renderChat();
+      spawn('draft the email');
       update('sub-1', 'draft the email', 'running', 1);
-      update('sub-2', 'build the design', 'running', 2);
-      update('sub-3', 'old one', 'done', 3);
-      const strip = screen.getByTestId('delegate-strip');
-      expect(strip.textContent).toContain('Agents');
-      expect(screen.getByTestId('delegate-strip-toggle').textContent).toContain('2 running');
-      expect(strip.textContent).toContain('1 done');
-      expect(strip.textContent).toContain('draft the email, build the design');
-      expect(screen.queryAllByTestId('delegate-strip-open')).toHaveLength(0);
-      fireEvent.click(screen.getByTestId('delegate-strip-toggle'));
-      expect(screen.getAllByTestId('delegate-strip-open')).toHaveLength(2);
-      fireEvent.click(screen.getByTestId('delegate-strip-show-done'));
-      expect(screen.getAllByTestId('delegate-strip-open')).toHaveLength(3);
-    });
-
-    it('holds up with 30+ agents: still one folded row', () => {
-      seed();
-      renderChat();
-      for (let i = 0; i < 35; i++) update(`s${i}`, `agent ${i}`, i < 5 ? 'running' : 'done', i + 1);
-      const strip = screen.getByTestId('delegate-strip');
-      expect(strip.querySelectorAll('.status-row')).toHaveLength(1);
-      expect(strip.textContent).toContain('5 running');
-      expect(strip.textContent).toContain('30 done');
-    });
-
-    it('sits with the other top bars, not above the composer', () => {
-      seed();
-      const { container } = renderChat();
-      update('sub-1', 'draft the email', 'running', 1);
-      const strip = screen.getByTestId('delegate-strip');
-      expect(strip.closest('.status-list')).not.toBeNull();
-      expect(strip.closest('.composer')).toBeNull();
-      const composer = container.querySelector('textarea, [contenteditable="true"]');
-      expect(composer).not.toBeNull();
-      expect(
-        strip.compareDocumentPosition(composer!) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-      expect(strip.querySelector('.status-spinner')).not.toBeNull();
-    });
-
-    it('opens the subagent read-only transcript from the strip', async () => {
-      seed();
-      renderChat();
-      update('sub-1', 'draft the email', 'running', 1);
-      fireEvent.click(screen.getByTestId('delegate-strip-open'));
+      fireEvent.click(screen.getByTestId('tool-call-summary'));
       expect(getDelegateHistory).toHaveBeenCalledWith('c1', 'sub-1');
       await waitFor(() => {
         expect(screen.getAllByTestId('delegate-transcript-msg')).toHaveLength(2);

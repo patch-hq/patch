@@ -15,9 +15,14 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
+// A goal turn is real work (meta-store writes, transcript, the pump), so a run of them is waited on
+// by its outcome, with a deadline far past any loaded machine, never by sleeping a guessed time.
+const SETTLED = { timeout: 15_000 };
+const GOALS = { timeout: 20_000 }; // the test's own deadline sits above SETTLED
 
 type GoalVerdict = {
   verdict: 'met' | 'not_met' | 'refused' | 'impossible';
@@ -63,7 +68,7 @@ function setup(
     hostId: 'd1',
     metaStore,
     sdkBackend: opts.backend ?? textBackend(),
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: opts.logger ?? silent,
     now: () => Date.now(),
@@ -84,10 +89,10 @@ describe('maybeEvaluateGoal — not_met', () => {
       return calls.length === 1 ? { verdict: 'not_met', reason: 'Tests are still red' } : null;
     };
     const { daemon, folder, events } = setup(evaluateGoal);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Get the test suite green');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(80);
 
     expect(calls[0]).toBe(1);
@@ -127,13 +132,13 @@ describe('maybeEvaluateGoal — turn already running', () => {
       },
     };
     const { daemon, folder, events } = setup(evaluateGoal, { backend });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Get the test suite green');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(80);
     // Judge is still thinking; the user starts another turn meanwhile.
-    void daemon.sendInput({ chatId, message: 'more', localId: 'u2' });
+    void daemon.pump.sendInput({ chatId, message: 'more', localId: 'u2' });
     await tick(40);
     expect(daemon.stateEvent.isRunning(chatId)).toBe(true);
 
@@ -152,10 +157,10 @@ describe('maybeEvaluateGoal — met', () => {
   it('clears the goal, records lastGoal, and marks the transcript — no resubmit', async () => {
     const evaluateGoal: EvaluateGoal = async () => ({ verdict: 'met', reason: 'All green' });
     const { daemon, folder, events } = setup(evaluateGoal);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Get the test suite green');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(80);
 
     const state = daemon.chatState.get(chatId);
@@ -186,10 +191,10 @@ describe('maybeEvaluateGoal — impossible', () => {
       reason: 'The target repo was deleted',
     });
     const { daemon, folder } = setup(evaluateGoal);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Merge the PR');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(80);
 
     const state = daemon.chatState.get(chatId);
@@ -203,7 +208,7 @@ describe('maybeEvaluateGoal — impossible', () => {
   });
 });
 
-describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock', () => {
+describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock', GOALS, () => {
   it('keeps pushing through turns that use no tools, however many', async () => {
     let n = 0;
     const evaluateGoal: EvaluateGoal = async () => {
@@ -217,10 +222,10 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
     const { daemon, folder } = setup(evaluateGoal, {
       backend: textBackend('Shall I go ahead with the next part?'),
     });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Do the thing');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await vi.waitFor(() => expect(n).toBe(8), { timeout: 10_000 });
     await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.lastGoal?.outcome).toBe('met'), {
       timeout: 10_000,
@@ -240,11 +245,14 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
       }),
     );
     const { daemon, folder } = setup(evaluateGoal, { backend: textBackend('I will not do that') });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Run the migration');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(300);
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await vi.waitFor(
+      () => expect(daemon.chatState.get(chatId)?.declaredStatus?.kind).toBe('report'),
+      SETTLED,
+    );
 
     expect(evaluateGoal).toHaveBeenCalledTimes(3);
     const state = daemon.chatState.get(chatId);
@@ -263,10 +271,10 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
         : { verdict: 'met', reason: 'deployed' };
     };
     const { daemon, folder } = setup(evaluateGoal, { backend: textBackend('I need the password') });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Deploy it');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(300);
 
     // Held: judged once, not resubmitted, surfaced as a question.
@@ -278,7 +286,7 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
     expect(state?.declaredStatus?.text).toContain('Needs the prod password');
 
     // The user's reply starts a turn: the hold lifts and the goal is judged again.
-    await daemon.sendInput({ chatId, message: 'the password is hunter2', localId: 'u2' });
+    await daemon.pump.sendInput({ chatId, message: 'the password is hunter2', localId: 'u2' });
     await tick(300);
     expect(n).toBe(2);
     state = daemon.chatState.get(chatId);
@@ -290,15 +298,15 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
     let chatId = '';
     let d: ReturnType<typeof setup>['daemon'] | undefined;
     const evaluateGoal: EvaluateGoal = async () => {
-      d!.startWatch(chatId, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
+      d!.watches.start(chatId, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
       return { verdict: 'blocked', reason: "Waiting on Apple's reply, an outside party" };
     };
     const { daemon, folder } = setup(evaluateGoal, { backend: textBackend('waiting') });
     d = daemon;
-    chatId = await daemon.spawnChat({ folder });
+    chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Apple converts the account');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(300);
     const state = daemon.chatState.get(chatId);
     expect(state?.goal).toBe('Apple converts the account');
@@ -316,10 +324,10 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
         : { verdict: 'met', reason: 'tested' };
     };
     const { daemon, folder } = setup(evaluateGoal, { backend: textBackend('waiting') });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Test on the Mac');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(300);
     expect(daemon.chatState.get(chatId)?.goalProgress?.waitingOnUser).toBe(true);
 
@@ -332,7 +340,7 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
 
   it('holdGoalForUser does nothing for a chat with no goal', async () => {
     const { daemon, folder } = setup(async () => ({ verdict: 'met', reason: 'x' }));
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     daemon.goals.holdForUser(chatId);
     expect(daemon.chatState.get(chatId)?.goalProgress ?? null).toBeNull();
@@ -344,10 +352,10 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
         ? { verdict: 'blocked', reason: 'Wait until the Mac is outside Nightlock hours' }
         : { verdict: 'impossible', reason: 'The Mac is inside Nightlock hours' };
     const { daemon, folder } = setup(evaluateGoal, { backend: textBackend('cannot') });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Test on the Mac');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(300);
     const state = daemon.chatState.get(chatId);
     expect(state?.goal).toBe('Test on the Mac');
@@ -362,10 +370,10 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
         ? { verdict: 'impossible', reason: 'confirmed' }
         : { verdict: 'impossible', reason: 'The service was shut down' };
     const { daemon, folder } = setup(evaluateGoal, { backend: textBackend('cannot') });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Use the old service');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(300);
     const state = daemon.chatState.get(chatId);
     expect(state?.goal).toBeNull();
@@ -376,10 +384,10 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
     const evaluateGoal: EvaluateGoal = async (input) =>
       input.reviewImpossible ? null : { verdict: 'impossible', reason: 'nope' };
     const { daemon, folder } = setup(evaluateGoal, { backend: textBackend('cannot') });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Do it');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(300);
     const state = daemon.chatState.get(chatId);
     expect(state?.goal).toBe('Do it');
@@ -395,10 +403,10 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
         : { verdict: 'met', reason: 'done' };
     };
     const { daemon, events, folder } = setup(evaluateGoal);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Do the thing');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(300);
 
     const resubmits = events.filter(
@@ -421,13 +429,16 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
     let n = 0;
     const evaluateGoal: EvaluateGoal = async () => ({ verdict: script[n++]!, reason: 'because' });
     const { daemon, folder } = setup(evaluateGoal);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Do the thing');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await vi.waitFor(() => expect(n).toBe(6));
-    await tick();
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await vi.waitFor(
+      () => expect(daemon.chatState.get(chatId)?.lastGoal?.outcome).toBe('met'),
+      SETTLED,
+    );
 
+    expect(n).toBe(6);
     const state = daemon.chatState.get(chatId);
     expect(state?.lastGoal?.outcome).toBe('met');
     expect(state?.declaredStatus).toBeNull();
@@ -439,11 +450,14 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
     );
     const { daemon, folder } = setup(evaluateGoal);
     daemon.goals.setRefusalLimit(2);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Do the thing');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(300);
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await vi.waitFor(
+      () => expect(daemon.chatState.get(chatId)?.declaredStatus?.kind).toBe('report'),
+      SETTLED,
+    );
 
     expect(evaluateGoal).toHaveBeenCalledTimes(2);
     expect(daemon.chatState.get(chatId)?.declaredStatus?.text).toContain('declined 2 times');
@@ -452,12 +466,14 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
   it('a new goal starts the count again', async () => {
     const evaluateGoal: EvaluateGoal = async () => ({ verdict: 'refused', reason: 'no' });
     const { daemon, folder } = setup(evaluateGoal);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'First');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(300);
-    expect(daemon.chatState.get(chatId)?.declaredStatus?.text).toContain('deadlocked');
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await vi.waitFor(
+      () => expect(daemon.chatState.get(chatId)?.declaredStatus?.text).toContain('deadlocked'),
+      SETTLED,
+    );
 
     await daemon.goals.setGoal(chatId, 'Second');
     expect(daemon.chatState.get(chatId)?.goalRefusalStreak).toBe(0);
@@ -476,16 +492,16 @@ describe('maybeEvaluateGoal — deferred while patch_watch is running', () => {
     const lines: string[] = [];
     const logger = pino({ level: 'warn' }, { write: (l: string) => void lines.push(l) });
     const { daemon, folder } = setup(evaluateGoal, { goalWatchPollMs: 300, logger });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Do the thing');
-    daemon.startWatch(chatId, {
+    daemon.watches.start(chatId, {
       command: 'sleep 0.2',
       description: 'a slow background task',
       timeoutSec: 600,
     });
 
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(30);
     // The watch is still running — evaluation deferred, not skipped forever.
     expect(evaluateGoal).not.toHaveBeenCalled();
@@ -510,16 +526,16 @@ describe('maybeEvaluateGoal — deferred while a one-shot wake is armed', () => 
       async (): Promise<GoalVerdict> => ({ verdict: 'met', reason: 'done' }),
     );
     const { daemon, folder } = setup(evaluateGoal, { goalWatchPollMs: 5_000 });
-    const oneShot = await daemon.spawnChat({ folder });
-    const looping = await daemon.spawnChat({ folder });
+    const oneShot = await daemon.spawner.spawn({ folder });
+    const looping = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(oneShot, 'Do the thing');
     await daemon.goals.setGoal(looping, 'Do the thing');
-    daemon.scheduleWake(oneShot, { in: '1h', message: 'check back' });
-    daemon.scheduleWake(looping, { in: '1h', every: '1h', message: 'check back' });
+    daemon.wakes.schedule(oneShot, { in: '1h', message: 'check back' });
+    daemon.wakes.schedule(looping, { in: '1h', every: '1h', message: 'check back' });
 
-    await daemon.sendInput({ chatId: oneShot, message: 'go', localId: 'u1' });
-    await daemon.sendInput({ chatId: looping, message: 'go', localId: 'u2' });
+    await daemon.pump.sendInput({ chatId: oneShot, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId: looping, message: 'go', localId: 'u2' });
     await tick(80);
 
     expect(evaluateGoal).toHaveBeenCalledTimes(1);
@@ -536,15 +552,15 @@ describe('maybeEvaluateGoal — deferred on a watch across a host restart', () =
       async (): Promise<GoalVerdict> => ({ verdict: 'met', reason: 'done' }),
     );
     const first = setup(evaluateGoal, { goalWatchPollMs: 300 });
-    const chatId = await first.daemon.spawnChat({ folder: first.folder });
+    const chatId = await first.daemon.spawner.spawn({ folder: first.folder });
     await tick();
     await first.daemon.goals.setGoal(chatId, 'Do the thing');
-    first.daemon.startWatch(chatId, {
+    first.daemon.watches.start(chatId, {
       command: 'sleep 1.5',
       description: 'a slow background task',
       timeoutSec: 600,
     });
-    await first.daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await first.daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(30);
     expect(evaluateGoal).not.toHaveBeenCalled();
     // Host restart: the in-memory poll timer is gone, the watch record is not.
@@ -569,10 +585,10 @@ describe('maybeEvaluateGoal — background state handed to the judge', () => {
       return { verdict: 'met', reason: 'done' };
     });
     const { daemon, folder } = setup(evaluateGoal as never, { goalWatchPollMs: 50 });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Do the thing');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(300);
     expect(seen[0]).toContain('No background tasks or monitors');
   });
@@ -597,12 +613,12 @@ describe('maybeEvaluateGoal — patch_delegate', () => {
       async (): Promise<GoalVerdict> => ({ verdict: 'met', reason: 'done' }),
     );
     const { daemon, folder } = setup(evaluateGoal, { backend, goalWatchPollMs: 50 });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Do the thing');
     await daemon.delegates.create({ parentChatId: chatId, prompt: 'slow-delegate-work' });
 
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(150);
     expect(evaluateGoal).not.toHaveBeenCalled();
     expect(daemon.goals.pollArmed(chatId)).toBe(true);
@@ -623,10 +639,10 @@ describe('maybeEvaluateGoal — provider-agnostic', () => {
       return { verdict: 'met', reason: 'done' };
     };
     const { daemon, folder } = setup(evaluateGoal);
-    const chatId = await daemon.spawnChat({ folder, model: 'openai/gpt-5-codex' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'openai/gpt-5-codex' });
     await tick();
     await daemon.goals.setGoal(chatId, 'Ship it');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(80);
 
     expect(seen).toEqual([chatId]);
@@ -657,10 +673,10 @@ describe('maybeEvaluateGoal — pauses on a usage limit and resumes', () => {
     };
     const { daemon, folder } = setup(evaluateGoal, { backend });
     daemon.parks.setLimitBehaviour('other_account');
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Finish the job');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(80);
 
     // The resubmit hit the limit — paused, not erroring the goal away.
@@ -682,7 +698,7 @@ describe('maybeEvaluateGoal — pauses on a usage limit and resumes', () => {
 describe('setGoal', () => {
   it('starts fresh progress counters on a new goal and drops them on clear', async () => {
     const { daemon, folder } = setup(undefined);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
     await daemon.goals.setGoal(chatId, 'first goal');
@@ -714,11 +730,11 @@ describe('goal paused by a user stop', () => {
   it('marks the goal paused when the user stops a turn, without judging it', async () => {
     const evaluateGoal = vi.fn<EvaluateGoal>(async () => null);
     const { daemon, folder, events } = setup(evaluateGoal, { backend: hangingBackend() });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Get the test suite green');
     expect(daemon.stateEvent.build(chatId)?.goalProgress?.pausedByStop).toBeFalsy();
-    const inputP = daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    const inputP = daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick();
     await daemon.stopChat(chatId, 'user');
     await inputP;
@@ -745,10 +761,10 @@ describe('goal paused by a user stop', () => {
       },
     };
     const { daemon, folder, events } = setup(evaluateGoal, { backend });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Get the test suite green');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(80);
     // The turn is over and the judge is still thinking: the user presses Stop.
     await daemon.stopChat(chatId, 'user');
@@ -775,15 +791,15 @@ describe('goal paused by a user stop', () => {
       },
     };
     const { daemon, folder } = setup(async () => null, { backend });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Get the test suite green');
-    const p = daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    const p = daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick();
     await daemon.stopChat(chatId, 'user');
     await p;
     expect(daemon.stateEvent.build(chatId)?.goalProgress?.pausedByStop).toBe(true);
-    await daemon.sendInput({ chatId, message: 'carry on', localId: 'u2' });
+    await daemon.pump.sendInput({ chatId, message: 'carry on', localId: 'u2' });
     expect(daemon.stateEvent.build(chatId)?.goalProgress?.pausedByStop).toBeFalsy();
   });
 });
@@ -796,16 +812,16 @@ describe('maybeEvaluateGoal — a judge that cannot answer', () => {
       return null;
     };
     const { daemon, folder } = setup(evaluateGoal);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Ship it');
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(300);
     expect(daemon.chatState.get(chatId)?.declaredStatus?.text ?? '').not.toContain(
       'not being checked',
     );
 
-    await daemon.sendInput({ chatId, message: 'again', localId: 'u2' });
+    await daemon.pump.sendInput({ chatId, message: 'again', localId: 'u2' });
     await tick(300);
     expect(n).toBe(2);
     const state = daemon.chatState.get(chatId);
@@ -817,7 +833,7 @@ describe('maybeEvaluateGoal — a judge that cannot answer', () => {
 describe('maybeEvaluateGoal — default check-in', () => {
   it('gives a goal a 2-hour check-in unless told otherwise, and null opts out', async () => {
     const { daemon, folder } = setup(undefined);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Ship it');
     expect(daemon.chatState.get(chatId)?.goalCheckInEvery).toEqual({ unit: 'minutes', n: 120 });
@@ -830,15 +846,15 @@ describe('maybeEvaluateGoal — default check-in', () => {
       async (): Promise<GoalVerdict> => ({ verdict: 'met', reason: 'done' }),
     );
     const { daemon, folder } = setup(evaluateGoal, { goalWatchPollMs: 200 });
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Do the thing');
-    daemon.startWatch(chatId, {
+    daemon.watches.start(chatId, {
       command: 'sleep 5',
       description: 'a watcher that never ends',
       timeoutSec: 86_400,
     });
-    await daemon.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
     await tick(100);
     expect(evaluateGoal).not.toHaveBeenCalled();
 
@@ -851,7 +867,7 @@ describe('maybeEvaluateGoal — default check-in', () => {
 
   it('keeps the check-in clock across a host restart', async () => {
     const first = setup(undefined);
-    const chatId = await first.daemon.spawnChat({ folder: first.folder });
+    const chatId = await first.daemon.spawner.spawn({ folder: first.folder });
     await tick();
     await first.daemon.goals.setGoal(chatId, 'Ship it');
     const before = first.daemon.chatState.get(chatId)?.goalCheckInLastAt;
@@ -872,9 +888,9 @@ describe('goal judge — background work and snooze', () => {
   it('lists a running watch as running, never as absent', async () => {
     const evaluateGoal: EvaluateGoal = async () => ({ verdict: 'met', reason: 'done' });
     const { daemon, folder } = setup(evaluateGoal);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    daemon.startWatch(chatId, {
+    daemon.watches.start(chatId, {
       command: 'sleep 5',
       description: 'waiting on Apple',
       timeoutSec: 600,
@@ -888,7 +904,7 @@ describe('goal judge — background work and snooze', () => {
   it('a progress note does not touch a snoozed chat', async () => {
     const evaluateGoal: EvaluateGoal = async () => ({ verdict: 'met', reason: 'done' });
     const { daemon, folder } = setup(evaluateGoal);
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Do the thing');
     await daemon.snooze.set(chatId, Date.now() + 3_600_000);

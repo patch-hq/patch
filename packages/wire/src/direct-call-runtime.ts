@@ -586,6 +586,24 @@ export interface ReplyEntry {
 }
 
 /**
+ * Where a call joining the chat starts reading from. An idle chat: after its
+ * last entry, so only replies to come are read. A chat whose agent is already
+ * replying: after the user's turn it is answering, so the reply in flight is
+ * read from its start rather than skipped.
+ */
+export function replyStartSeq(list: readonly ReplyEntry[] | undefined, running: boolean): number {
+  if (!list || list.length === 0) return 0;
+  if (!running) return list[list.length - 1]!.seq;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const e = list[i]!;
+    if (e.kind === 'message' && e.role === 'user') return e.seq;
+  }
+  // No turn being answered is on the timeline, so the reply in flight is not
+  // one this call can attribute to anyone: skip it like an idle chat would.
+  return list[list.length - 1]!.seq;
+}
+
+/**
  * Hand the call the agent's reply as the chat's timeline holds it now: every
  * assistant message after `afterSeq`, whole or still streaming. Tool calls and
  * their results are other kinds of entry and are never read. Safe to call on

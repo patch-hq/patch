@@ -18,6 +18,7 @@ import { runShutdownSteps } from '../src/shutdownSteps.js';
 import { buildControl } from '../src/control.js';
 import { createServerLink } from '../src/serverLink.js';
 import { memoryInbox, memoryOutbox } from './helpers/memoryOutbox.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const idle: SdkBackend = {
   run: async function* () {
@@ -37,7 +38,7 @@ describe('flushHistory writes only the chats that moved', () => {
         hostId: 'd1',
         metaStore: store,
         sdkBackend: idle,
-        oauthAccessToken: 'fake-token',
+        accountService: fakeAccountService(),
         emit: () => {},
         logger,
         now: () => 1_700_000_000_000,
@@ -45,9 +46,9 @@ describe('flushHistory writes only the chats that moved', () => {
       });
     const first = make();
     const ids: string[] = [];
-    for (let i = 0; i < 40; i += 1) ids.push(await first.spawnChat({ folder }));
+    for (let i = 0; i < 40; i += 1) ids.push(await first.spawner.spawn({ folder }));
     // Only chats with live work load at start; a pending wake keeps all 40 loaded.
-    for (const id of ids) first.scheduleWake(id, { in: '2h', message: 'later' });
+    for (const id of ids) first.wakes.schedule(id, { in: '2h', message: 'later' });
     first.shutdown();
 
     // A fresh host loads all 40 from disk and then goes down without touching any.
@@ -62,7 +63,7 @@ describe('flushHistory writes only the chats that moved', () => {
     const second = make(counting);
     second.startup.hydrate();
     expect(second.chatState.size()).toBe(40);
-    second.flushHistory();
+    second.events.flush();
     expect(updates).toEqual([]);
     second.shutdown();
 
@@ -71,10 +72,10 @@ describe('flushHistory writes only the chats that moved', () => {
     third.startup.hydrate();
     third.chatState.get(ids[7]!)!.nextSeq += 1;
     third.chatState.get(ids[7]!)!.lastUpdated += 1;
-    third.flushHistory();
+    third.events.flush();
     expect(updates).toEqual([ids[7]]);
     // ...and once, not again at the next flush.
-    third.flushHistory();
+    third.events.flush();
     expect(updates).toEqual([ids[7]]);
     third.shutdown();
   });

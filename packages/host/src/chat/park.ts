@@ -3,9 +3,7 @@ import type { LimitNext, TurnLimit } from '@patch/wire';
 import { harnessTraitsForModel } from '../harnesses.js';
 import { backoffMs } from '../errorClass.js';
 import { isOverloadedError } from '../limitFailure.js';
-import type { OwedTurns } from '../owedTurn.js';
-import type { AccountRoute } from './accountRoute.js';
-import type { ChatHostCore } from './hostCore.js';
+import type { ChatPart } from './context.js';
 import { KeyedTimers } from './keyedTimers.js';
 
 /**
@@ -16,23 +14,12 @@ import { KeyedTimers } from './keyedTimers.js';
 const SDK_RETRY_BACKOFF_MS = [10_000, 30_000, 90_000];
 const SUBAGENT_RETRY_BACKOFF_MS = [...SDK_RETRY_BACKOFF_MS, 300_000, 900_000, 1_800_000, 3_600_000];
 
-export interface ParkHost extends ChatHostCore {
-  readonly owed: OwedTurns;
-  readonly accounts: AccountRoute;
-  /** A turn is running for the chat. */
-  isRunning(chatId: string): boolean;
-  isDelegate(chatId: string): boolean;
-  onRetryScheduled(chatId: string, errMsg: string): void;
-  /** The turn's reason for refusal is no longer current. */
-  forgetRefusal(chatId: string): void;
-  /** Say it in the chat when an owed turn's send fails to start. */
-  refuseVisibly(chatId: string, sending: Promise<void> | undefined): void;
-  persistPendingTurn(chatId: string): void;
-  /** Is there credit on any account this host holds for the chat? Undefined when it cannot say. */
-  hostOutOfCredit(chatId: string): boolean | undefined;
-  /** How long the resume line waits for the head's first model output before admitting the next. */
-  readonly resumeAdmitTimeoutMs: number;
-}
+const RESUME_ADMIT_TIMEOUT_MS = 30_000;
+
+export type ParkHost = ChatPart<
+  'owed' | 'accounts' | 'runs' | 'delegates' | 'refusals' | 'startup' | 'pump',
+  'accountService' | 'resumeAdmitTimeoutMs'
+>;
 
 export interface ParkRequest {
   message: string;
@@ -94,7 +81,7 @@ export class ParkRegistry {
   hasOrphanedCreditParks(): boolean {
     return this.host.owed
       .creditParks()
-      .some((id) => this.armed.get(id) !== 'credit' && !this.host.isRunning(id));
+      .some((id) => this.armed.get(id) !== 'credit' && !this.host.runs.has(id));
   }
 
   // -- parking ---------------------------------------------------------------
@@ -142,7 +129,9 @@ export class ParkRegistry {
     errMsg: string,
   ): { attempt: number; delayMs: number; notice: string } | undefined {
     const overloaded = isOverloadedError(errMsg);
-    const ladder = this.host.isDelegate(chatId) ? SUBAGENT_RETRY_BACKOFF_MS : SDK_RETRY_BACKOFF_MS;
+    const ladder = this.host.delegates.isDelegate(chatId)
+      ? SUBAGENT_RETRY_BACKOFF_MS
+      : SDK_RETRY_BACKOFF_MS;
     const counts = overloaded ? this.overloadRetryCount : this.sdkRetryCount;
     const attempt = (counts.get(key) ?? 0) + 1;
     if (!overloaded && attempt > ladder.length) {
@@ -185,7 +174,7 @@ export class ParkRegistry {
       retryOfSeq,
       resumeAt: this.host.now() + delayMs,
     });
-    if (next === 1) this.host.onRetryScheduled(chatId, errMsg);
+    if (next === 1) this.host.delegates.onRetryScheduled(chatId, errMsg);
     this.arm(chatId, 'retry', delayMs, () =>
       this.resendRetried(chatId, `sdk-retry-${chatId}-${next}`, notice),
     );
@@ -201,7 +190,7 @@ export class ParkRegistry {
     this.host.events.notice(chatId, notice);
     // A FRESH localId per attempt: (chatId, localId) is the idempotency key, so
     // the failed turn's id would be deduped and the retry never happen.
-    this.host.refuseVisibly(
+    this.host.startup.refuseVisibly(
       chatId,
       this.host.owed.resend(chatId, parked, `${localIdPrefix}-${this.host.now()}`),
     );
@@ -246,7 +235,7 @@ export class ParkRegistry {
     this.sdkRetryCount.delete(chatId);
     this.overloadRetryCount.delete(chatId);
     this.host.owed.unpark(chatId);
-    this.host.persistPendingTurn(chatId);
+    this.host.pump.persistPendingTurn(chatId);
     this.host.logger.info({ chatId }, 'stop: cancelled the retry a failed turn was waiting on');
     this.host.emitState(chatId);
     return true;
@@ -286,7 +275,7 @@ export class ParkRegistry {
       return false;
     }
     this.disarm(chatId);
-    this.host.forgetRefusal(chatId);
+    this.host.refusals.forget(chatId);
     this.host.owed.unpark(chatId);
     // The user is asserting the situation changed: the spent account is eligible again.
     this.host.accounts.forgetTried(chatId);
@@ -296,7 +285,7 @@ export class ParkRegistry {
     this.host.emitState(chatId);
     if (!pending) return true;
     this.host.events.notice(chatId, 'Retrying now');
-    this.host.refuseVisibly(
+    this.host.startup.refuseVisibly(
       chatId,
       this.host.owed.resend(chatId, pending, this.resumeLocalId('manual', chatId)),
     );
@@ -358,7 +347,7 @@ export class ParkRegistry {
     const armed: string[] = [];
     const now = this.host.now();
     for (const chatId of this.host.owed.creditParks()) {
-      if (this.armed.get(chatId) === 'credit' || this.host.isRunning(chatId)) continue;
+      if (this.armed.get(chatId) === 'credit' || this.host.runs.has(chatId)) continue;
       const next = this.limitNextOf(chatId);
       if (next === 'ask' || next === 'switch_provider') continue;
       const resetsAt = this.host.owed.parked(chatId)?.limit?.resetsAt;
@@ -366,7 +355,7 @@ export class ParkRegistry {
       // asked; where it cannot, the provider is: a refusal parks the turn again.
       const hasCredit =
         !harnessTraitsForModel(this.host.chatState.get(chatId)?.model).hostCreditAggregate ||
-        this.host.hostOutOfCredit(chatId) !== true;
+        this.host.opts.accountService.hostOutOfCredit(chatId) !== true;
       if ((resetsAt !== undefined && resetsAt <= now) || hasCredit) {
         released.push(chatId);
         this.enqueue(chatId, () => this.release(chatId, 'acct'));
@@ -417,7 +406,10 @@ export class ParkRegistry {
         let timer: NodeJS.Timeout | undefined;
         const admitted = new Promise<void>((resolve) => {
           this.admits.set(head.chatId, resolve);
-          timer = setTimeout(resolve, this.host.resumeAdmitTimeoutMs);
+          timer = setTimeout(
+            resolve,
+            this.host.opts.resumeAdmitTimeoutMs ?? RESUME_ADMIT_TIMEOUT_MS,
+          );
         });
         let settled: Promise<void> | undefined;
         try {

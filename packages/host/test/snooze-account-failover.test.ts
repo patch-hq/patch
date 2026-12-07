@@ -12,6 +12,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const SPEND_LIMIT =
@@ -43,15 +44,17 @@ describe('Snooze until complete across an account failover', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: backend,
-      resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a' }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a' }),
+        nextAfterExhausted: () => 'b',
+      }),
       emit: () => {},
       logger: pino({ level: 'silent' }),
       now: () => 1_700_000_000_000,
       generateChatId: () => `chat-${++id}`,
-      nextAccountAfterExhausted: () => 'b',
     });
-    const chat = await daemon.spawnChat({ folder });
-    void daemon.sendInput({ chatId: chat, message: 'go', localId: 'L1', origin: 'user' });
+    const chat = await daemon.spawner.spawn({ folder });
+    void daemon.pump.sendInput({ chatId: chat, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(20);
     await daemon.snooze.set(chat, SNOOZE_UNTIL_COMPLETE);
 

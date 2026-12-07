@@ -9,12 +9,10 @@ import {
   type ManagerFinishedChat,
   type ManagerFinishedResultEvent,
 } from '@patch/wire';
-import type { ChatLog } from '../chatLog.js';
-import type { SendInputOptions } from '../sendOptions.js';
 import { noteBlock } from '../notes.js';
 import { readTrack } from '../readTrack.js';
 import { ChatNotFoundError } from './errors.js';
-import type { ChatHostCore } from './hostCore.js';
+import type { ChatPart } from './context.js';
 
 /** Longest stretch of one message a handover note carries. */
 const HANDOVER_MESSAGE_CHARS = 4_000;
@@ -60,21 +58,10 @@ export function finishedLine(
 
 type RecordedMessage = { seq: number; role: 'user' | 'assistant'; content: string };
 
-export interface SpecialThreadHost extends ChatHostCore {
-  readonly chatLog: ChatLog;
-  readonly hostId: string;
-  hostName(): string;
-  /** Seqs of the spoken messages the current turn's voice note already carries. */
-  voiceNoteSeqs(chatId: string): ReadonlySet<number> | undefined;
-  sendInput(req: SendInputOptions): Promise<unknown>;
-  /** The chat no longer has a session to resume: its next turn is a first turn. */
-  forgetHydration(chatId: string): void;
-  peekRemoteChat?(req: {
-    sourceChatId: string;
-    targetChatId: string;
-    limit?: number;
-  }): Promise<{ chat_state: unknown; events: unknown[]; truncated: boolean }>;
-}
+export type SpecialThreadHost = ChatPart<
+  'chatLog' | 'voice' | 'pump' | 'startup',
+  'hostId' | 'hostName' | 'peekRemoteChat'
+>;
 
 /**
  * What makes the special threads (the Manager above all) different from an
@@ -174,7 +161,7 @@ export class SpecialThread {
       managerPromptNoted: undefined,
       updatedAt: this.host.now(),
     }));
-    this.host.forgetHydration(chatId);
+    this.host.startup.hydratedFromDisk.delete(chatId);
     if (opts.why !== undefined) {
       this.host.events.notice(
         chatId,
@@ -191,8 +178,7 @@ export class SpecialThread {
    */
   async rotate(chatId: string, opts: { carry?: boolean } = {}): Promise<void> {
     const { chatState, logger } = this.host;
-    const state = chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
+    const state = chatState.require(chatId);
     if (!isReservedSpecialThread(chatId)) {
       throw new Error(`rotateThread: ${chatId} is not a special thread`);
     }
@@ -215,7 +201,7 @@ export class SpecialThread {
       this.window ?? DEFAULT_CONTEXT_WINDOW,
     );
     // Patch started the fresh session, not a person.
-    await this.host.sendInput({
+    await this.host.pump.sendInput({
       chatId,
       message: `${handoff.note}Picking up after a scheduled session rotation.`,
       localId: `rotation-${chatId}-${this.host.now()}`,
@@ -250,7 +236,7 @@ export class SpecialThread {
       say(`Folder back to the default · ${handover.folderReset} is on ${handover.fromHostName}`);
     }
     if (handover.message.trim() === '') return;
-    await this.host.sendInput({
+    await this.host.pump.sendInput({
       chatId,
       message: handover.message,
       localId: `handover-${chatId}-${at}`,
@@ -294,8 +280,7 @@ export class SpecialThread {
 
   /** The chat's numbering moves forward to `nextSeq`, never back, and is saved at once. */
   continueFrom(chatId: string, nextSeq: number): void {
-    const state = this.host.chatState.get(chatId);
-    if (!state) throw new ChatNotFoundError(chatId);
+    const state = this.host.chatState.require(chatId);
     if (nextSeq <= state.nextSeq) return;
     state.nextSeq = nextSeq;
     this.host.metaStore.update(chatId, (m) => ({
@@ -350,7 +335,7 @@ export class SpecialThread {
       }),
     );
     try {
-      await host.sendInput({
+      await host.pump.sendInput({
         chatId: manager,
         message: notes.join('') + finishedLine(req.chats, req.windowMinutes),
         localId: `finished-${req.runId}`,
@@ -406,7 +391,7 @@ export class SpecialThread {
       metaStore.update(chatId, (m) => ({ ...m, folderRefused: wanted }));
       events.notice(
         chatId,
-        `Folder not changed: ${wanted} is not a folder on ${this.host.hostName()}`,
+        `Folder not changed: ${wanted} is not a folder on ${this.host.opts.hostName?.() ?? this.host.opts.hostId}`,
       );
       return;
     }
@@ -437,7 +422,7 @@ export class SpecialThread {
   private recordHandoff(chatId: string, window: number): { note: string; carried: number } {
     const name = chatId === SPECIAL_THREAD_IDS.manager ? 'Manager' : 'Speakers';
     // What this turn's Voice conversation note already gives the agent is not quoted twice.
-    const inVoiceNote = this.host.voiceNoteSeqs(chatId);
+    const inVoiceNote = this.host.voice.noteSeqs(chatId);
     const recent = this.recordMessages(chatId)
       .filter((m) => !inVoiceNote?.has(m.seq))
       .slice(-window);
@@ -460,7 +445,7 @@ export class SpecialThread {
   /** A finished chat's last assistant message, from this host's log or the server's record via the `patch_peek` relay. */
   private async lastAssistantText(chat: ManagerFinishedChat): Promise<string> {
     const { host } = this;
-    if (chat.hostId === host.hostId) {
+    if (chat.hostId === host.opts.hostId) {
       const meta = host.metaStore.read(chat.chatId);
       if (!meta || !host.chatState.has(chat.chatId)) throw new ChatNotFoundError(chat.chatId);
       const branchId = meta.activeBranchId ?? host.events.branchIdFor(chat.chatId);
@@ -473,8 +458,8 @@ export class SpecialThread {
       }
       return '';
     }
-    if (!host.peekRemoteChat) throw new Error('this host cannot read another host’s chats');
-    const peek = await host.peekRemoteChat({
+    if (!host.opts.peekRemoteChat) throw new Error('this host cannot read another host’s chats');
+    const peek = await host.opts.peekRemoteChat({
       sourceChatId: SPECIAL_THREAD_IDS.manager,
       targetChatId: chat.chatId,
       limit: 1,

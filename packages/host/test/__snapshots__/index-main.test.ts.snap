@@ -1,0 +1,71 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`src/index.ts main() — full host boot > reports Claude accounts in the exact host.account shape > bedrock capped 1`] = `
+{
+  "accountEmail": "a@example.com",
+  "accounts": [
+    {
+      "accountEmail": "a@example.com",
+      "connected": true,
+      "id": "t1",
+      "label": "Token",
+      "organizationId": "org-1",
+    },
+    {
+      "accountEmail": null,
+      "connected": false,
+      "id": "t2",
+      "label": "Signed out",
+    },
+    {
+      "accountEmail": null,
+      "connected": true,
+      "id": "b1",
+      "label": "Work AWS",
+      "refusal": {
+        "at": 0,
+        "kind": "limit",
+        "message": "Monthly spending cap reached",
+        "until": 0,
+      },
+    },
+  ],
+  "activeAccountId": "t1",
+  "backendId": "claude-code",
+  "connected": true,
+  "hostId": "d1",
+  "type": "host.account",
+}
+`;
+
+exports[`src/index.ts main() — full host boot > reports a refused token account in the exact host.account shape 1`] = `
+{
+  "accountEmail": "a@example.com",
+  "accounts": [
+    {
+      "accountEmail": "a@example.com",
+      "connected": true,
+      "id": "t1",
+      "label": "Token",
+      "organizationId": "org-1",
+      "refusal": {
+        "at": 0,
+        "kind": "limit",
+        "message": "limit reached",
+        "until": 0,
+      },
+    },
+    {
+      "accountEmail": null,
+      "connected": true,
+      "id": "t2",
+      "label": "Other",
+    },
+  ],
+  "activeAccountId": "t1",
+  "backendId": "claude-code",
+  "connected": true,
+  "hostId": "d1",
+  "type": "host.account",
+}
+`;

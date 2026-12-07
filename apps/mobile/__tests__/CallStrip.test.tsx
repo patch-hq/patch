@@ -86,7 +86,7 @@ describe('CallStrip', () => {
   it('reads On call with the length after it, and a waveform instead of "Listening"', () => {
     call();
     const r = renderRN(<CallStrip />);
-    expect(textOf(findHost(r.root, byTestId('call-phase')))).toBe('On call');
+    expect(findHost(r.root, byTestId('call-phase')).props['accessibilityLabel']).toBe('On call');
     expect(textOf(findHost(r.root, byTestId('call-timer')))).toBe('0:00');
     expect(queryHost(r.root, byTestId('call-wave'))).not.toBeNull();
     actSync(() => {
@@ -257,10 +257,14 @@ describe('CallStrip', () => {
 describe('a direct call on the strip', () => {
   const status = { line: 'listening' as const, workingSince: null, failure: null, pending: 0 };
   it('says direct, shows the setup, and counts the agent working', () => {
-    call({ callDirect: { setup: 'Android → ElevenLabs', status } });
+    call({ callDirect: { setup: 'Android · ElevenLabs voice', status } });
     const r = renderRN(<CallStrip />);
-    expect(textOf(findHost(r.root, byTestId('call-phase')))).toBe('On call · direct');
-    expect(textOf(findHost(r.root, byTestId('call-direct-setup')))).toBe('Android → ElevenLabs');
+    expect(findHost(r.root, byTestId('call-phase')).props['accessibilityLabel']).toBe(
+      'On call · direct',
+    );
+    expect(textOf(findHost(r.root, byTestId('call-direct-setup')))).toBe(
+      'Android · ElevenLabs voice',
+    );
     actSync(() =>
       useVoiceStore
         .getState()
@@ -272,7 +276,7 @@ describe('a direct call on the strip', () => {
   it('names a failed engine, and the call stays up with its controls', () => {
     call({
       callDirect: {
-        setup: 'Android → OpenAI',
+        setup: 'Android · OpenAI voice',
         status: { ...status, failure: 'OpenAI failed — HTTP 429' },
       },
     });

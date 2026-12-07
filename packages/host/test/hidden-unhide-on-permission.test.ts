@@ -21,6 +21,7 @@ import { APPROVAL_ANSWER_TIMEOUT_MS } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -35,7 +36,7 @@ function setup() {
     hostId: 'd1',
     metaStore,
     sdkBackend: createMockSdkBackend(),
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -58,7 +59,7 @@ describe('a hidden chat un-hides when it blocks on the user', () => {
   it('a permission request on a hidden job run puts it back in the inbox', async () => {
     const { daemon, events, folder, metaStore } = setup();
     // A `hidden` job fire, running under a mode that blocks an ordinary tool call.
-    const chatId = await daemon.spawnChat({
+    const chatId = await daemon.spawner.spawn({
       folder,
       hidden: true,
       permissionMode: 'default',
@@ -82,11 +83,11 @@ describe('a hidden chat un-hides when it blocks on the user', () => {
     const { daemon, events, folder, metaStore } = setup();
     // No blocking mode needed: a question reaches the gate under every mode,
     // so this is the case a `hidden` + `auto` job actually hits.
-    const chatId = await daemon.spawnChat({ folder, hidden: true });
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
     expect(metaStore.read(chatId)?.hidden).toBe(true);
     // Not awaited: the turn parks on the question, so this settles only once
     // the answer comes back.
-    void daemon.sendInput({ chatId, message: '[[ask-user-question]]', localId: 'L1' });
+    void daemon.pump.sendInput({ chatId, message: '[[ask-user-question]]', localId: 'L1' });
     await tick();
 
     const req = events.find((e) => e.type === 'chat.permission_request') as
@@ -100,7 +101,7 @@ describe('a hidden chat un-hides when it blocks on the user', () => {
 
   it('goes back to Hidden after the question is answered', async () => {
     const { daemon, events, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({
+    const chatId = await daemon.spawner.spawn({
       folder,
       hidden: true,
       prompt: '[[ask-user-question]]',
@@ -123,7 +124,7 @@ describe('a hidden chat un-hides when it blocks on the user', () => {
 
   it('goes back to Hidden after the permission is denied', async () => {
     const { daemon, events, folder, metaStore } = setup();
-    const chatId = await daemon.spawnChat({
+    const chatId = await daemon.spawner.spawn({
       folder,
       hidden: true,
       permissionMode: 'default',
@@ -142,7 +143,7 @@ describe('a hidden chat un-hides when it blocks on the user', () => {
     const { daemon, folder, metaStore } = setup();
     // The ordinary hidden-job case: a run under `auto` that never asks
     // anything must stay out of the inbox.
-    const chatId = await daemon.spawnChat({
+    const chatId = await daemon.spawner.spawn({
       folder,
       hidden: true,
       permissionMode: 'auto',
@@ -164,7 +165,7 @@ describe('a prompt nobody saw puts the chat back in Hidden', () => {
     vi.useFakeTimers();
     try {
       const { daemon, folder, metaStore } = setup();
-      const chatId = await daemon.spawnChat({
+      const chatId = await daemon.spawner.spawn({
         folder,
         hidden: true,
         permissionMode: 'default',
@@ -188,14 +189,14 @@ describe('a prompt nobody saw puts the chat back in Hidden', () => {
     vi.useFakeTimers();
     try {
       const { daemon, folder } = setup();
-      const chatId = await daemon.spawnChat({
+      const chatId = await daemon.spawner.spawn({
         folder,
         hidden: true,
         permissionMode: 'default',
         prompt: '[[bash-permission]]',
       });
       await vi.advanceTimersByTimeAsync(50);
-      void daemon.sendInput({ chatId, message: 'hello', localId: 'L9', fromUser: true });
+      void daemon.pump.sendInput({ chatId, message: 'hello', localId: 'L9', fromUser: true });
       await vi.advanceTimersByTimeAsync(APPROVAL_ANSWER_TIMEOUT_MS + 1000);
 
       expect(daemon.chatState.get(chatId)?.hidden).toBe(false);

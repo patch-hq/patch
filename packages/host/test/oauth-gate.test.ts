@@ -16,6 +16,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { type OAuthCheckResult } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -30,7 +31,7 @@ function setup(resolveOAuth: () => OAuthCheckResult) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: sdk,
-    resolveOAuth,
+    accountService: fakeAccountService({ resolveCredential: async () => resolveOAuth() }),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -45,7 +46,7 @@ describe('C1 OAuth gate', () => {
       ok: false,
       reason: 'Claude OAuth not found at /x/.claude.json. Run `claude login`.',
     }));
-    const chatId = await daemon.spawnChat({ folder, prompt: 'hello' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'hello' });
     await new Promise((r) => setTimeout(r, 20));
 
     const unauth = events.find((e) => e.type === 'host.unauthenticated');
@@ -68,7 +69,7 @@ describe('C1 OAuth gate', () => {
       accessToken: 'live-oauth-token',
     }));
     sdk.enqueue([{ type: 'assistant', content: 'ok', sessionId: 'S' }]);
-    await daemon.spawnChat({ folder, prompt: 'hello' });
+    await daemon.spawner.spawn({ folder, prompt: 'hello' });
     await new Promise((r) => setTimeout(r, 20));
 
     expect(sdk.lastOptions()?.oauthAccessToken).toBe('live-oauth-token');
@@ -87,14 +88,14 @@ describe('C1 OAuth gate', () => {
         : { ok: false, reason: 'token expired; re-run `claude login`' },
     );
     sdk.enqueue([{ type: 'assistant', content: 'first', sessionId: 'S' }]);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'hi' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
     await new Promise((r) => setTimeout(r, 20));
     expect(events.filter((e) => e.type === 'chat.message')).toHaveLength(2);
 
     // Credential expires before the next user turn.
     valid = false;
     events.length = 0;
-    await daemon.sendInput({ chatId, message: 'again', localId: 'L2' });
+    await daemon.pump.sendInput({ chatId, message: 'again', localId: 'L2' });
     expect(events.some((e) => e.type === 'host.unauthenticated')).toBe(true);
     // A turn refused at the gate never reaches the SDK, so it is never
     // persisted — and must therefore never consume a canonical seq either.
@@ -124,7 +125,7 @@ function setupBackend(runImpl: () => AsyncGenerator<SdkEnvelope>): {
     sdkBackend: { run: () => runImpl() },
     // The gate PASSES: the credential is present and not locally expired. Only
     // the API knows it is dead.
-    oauthAccessToken: 'locally-valid-but-revoked',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -147,7 +148,7 @@ describe('C1 credential rejected by the API', () => {
     const { daemon, events, folder } = setupBackend(async function* () {
       throw new Error(REJECTED_MESSAGE);
     });
-    const chatId = await daemon.spawnChat({ folder, prompt: 'hello' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'hello' });
     await new Promise((r) => setTimeout(r, 20));
 
     // Settings / the disconnected banner learn this host has no usable Claude
@@ -174,7 +175,7 @@ describe('C1 credential rejected by the API', () => {
     const { daemon, events, folder } = setupBackend(async function* () {
       yield { type: 'error' as const, errorMessage: REJECTED_MESSAGE };
     });
-    await daemon.spawnChat({ folder, prompt: 'hello' });
+    await daemon.spawner.spawn({ folder, prompt: 'hello' });
     await new Promise((r) => setTimeout(r, 20));
 
     expect(events.find((e) => e.type === 'host.unauthenticated')).toMatchObject({
@@ -191,7 +192,7 @@ describe('C1 credential rejected by the API', () => {
     const { daemon, events, folder } = setupBackend(async function* () {
       throw new Error('model overloaded');
     });
-    const chatId = await daemon.spawnChat({ folder, prompt: 'hello' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'hello' });
     await new Promise((r) => setTimeout(r, 20));
 
     expect(events.some((e) => e.type === 'host.unauthenticated')).toBe(false);
@@ -206,7 +207,7 @@ describe('C1 credential rejected by the API', () => {
     const { daemon, events, folder } = setupBackend(async function* () {
       throw new Error('Bash failed: curl https://example.com/api returned API Error: 401');
     });
-    await daemon.spawnChat({ folder, prompt: 'hello' });
+    await daemon.spawner.spawn({ folder, prompt: 'hello' });
     await new Promise((r) => setTimeout(r, 20));
 
     expect(events.some((e) => e.type === 'host.unauthenticated')).toBe(false);
@@ -219,7 +220,7 @@ describe('C1 credential rejected by the API', () => {
         'Claude Code returned an error result: No conversation found with session ID: d78511b4-8260-4251-8b5e-8c26d28c3ec5',
       );
     });
-    await daemon.spawnChat({ folder, prompt: 'hello' });
+    await daemon.spawner.spawn({ folder, prompt: 'hello' });
     await new Promise((r) => setTimeout(r, 20));
 
     expect(events.some((e) => e.type === 'host.unauthenticated')).toBe(false);
@@ -393,22 +394,5 @@ describe('C1 makeResolveOAuth — backend-aware gate', () => {
     const res = await resolve();
     expect(refreshCalled).toBe(false);
     expect(res.ok && res.accessToken).toBe('good-acc');
-  });
-});
-
-// Sanity: the host refuses construction if neither OAuth source is given.
-describe('C1 OAuth construction guard', () => {
-  it('throws when neither resolveOAuth nor oauthAccessToken is supplied', () => {
-    const home = mkdtempSync(join(tmpdir(), 'patch-oauth-guard-'));
-    expect(
-      () =>
-        new Daemon({
-          hostId: 'd1',
-          metaStore: createMetaStore(home),
-          sdkBackend: createMockSdkBackend(),
-          emit: () => undefined,
-          logger: silent,
-        }),
-    ).toThrow(/resolveOAuth \/ oauthAccessToken/);
   });
 });

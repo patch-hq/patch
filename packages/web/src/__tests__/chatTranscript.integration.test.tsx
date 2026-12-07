@@ -655,13 +655,16 @@ describe('integration: cold start loads metadata only (spec/12)', () => {
     );
     expect(rosterCalls).toHaveLength(1);
 
-    // The open chat asks the server for its history; no other row's
-    // transcript is pulled — each loads when it is opened.
+    // The open chat is asked for — by the resume's follow list, which the open
+    // read is deduped against — and no other row's transcript is pulled.
     await waitFor(() => {
-      const asked = fake
-        .outbound()
-        .filter((e) => e.type === 'chat.history_request')
-        .map((e) => e.chatId);
+      const out = fake.outbound();
+      const asked = [
+        ...out.filter((e) => e.type === 'chat.history_request').map((e) => e.chatId as string),
+        ...out
+          .filter((e) => e.type === 'feed.resume')
+          .flatMap((e) => (e.follow as Array<{ chatId: string }>).map((f) => f.chatId)),
+      ];
       expect([...new Set(asked)]).toEqual(['c1']);
     });
   });

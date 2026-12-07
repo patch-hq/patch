@@ -90,6 +90,9 @@ describe('ArtifactPane', () => {
     const frame = screen.getByTestId('artifact-pane-frame') as HTMLIFrameElement;
     expect(frame.src).toContain(url);
     expect(frame.getAttribute('sandbox')).toContain('allow-scripts');
+    // A title attribute would pop a native tooltip while hovering the page itself.
+    expect(frame.hasAttribute('title')).toBe(false);
+    expect(frame.getAttribute('aria-label')).toBe('Bus times');
   });
 
   it('opens in the real browser', () => {

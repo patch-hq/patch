@@ -13,7 +13,7 @@
 // The raw wire event log is NOT reachable from the chat view — it is a
 // developer surface available via the CLI (`patch history` / `patch doctor`).
 
-import { isReservedSpecialThread } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, isReservedSpecialThread } from '@patch/wire';
 
 export interface ChatMenuState {
   pinned: boolean;
@@ -49,7 +49,9 @@ export function chatKebabItems(chatId: string, state: ChatMenuState): string[] {
   if (state.noTasks) items.push('Add tasks');
   items.push('Loop or wake…');
   if (isReservedSpecialThread(chatId)) {
-    items.push(state.disabled ? 'Enable' : 'Disable', 'Clear context');
+    // The Manager's on/off is the Auto manager toggle at the top of its chat.
+    if (chatId !== SPECIAL_THREAD_IDS.manager) items.push(state.disabled ? 'Enable' : 'Disable');
+    items.push('Clear context');
     return items;
   }
   if (state.hidden) items.push('Show chat');

@@ -160,6 +160,41 @@ describe('Direct calls', () => {
     expect(screen.queryByTestId('direct-voice')).toBeNull();
   });
 
+  it('On device in the desktop app offers the Kokoro download until it is installed', async () => {
+    let installed = false;
+    const download = vi.fn(async () => {
+      installed = true;
+    });
+    (window as unknown as { patch: unknown }).patch = {
+      localTts: {
+        status: async () => ({
+          installed,
+          missing: [],
+          downloadBytes: 90_000_000,
+          voices: [],
+          model: 'kokoro-82m',
+        }),
+        download,
+      },
+    };
+    try {
+      setup({ stt: { engine: 'device' }, tts: { engine: 'device' } });
+      renderSettings('/settings/voice');
+      fireEvent.click(await screen.findByTestId('direct-tts-local-download'));
+      await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.queryByTestId('direct-tts-local-row')).toBeNull());
+    } finally {
+      delete (window as unknown as { patch?: unknown }).patch;
+    }
+  });
+
+  it('a browser shows no Kokoro download', async () => {
+    setup({ stt: { engine: 'device' }, tts: { engine: 'device' } });
+    renderSettings('/settings/voice');
+    expect(await screen.findByTestId('direct-tts')).toBeInTheDocument();
+    expect(screen.queryByTestId('direct-tts-local-row')).toBeNull();
+  });
+
   it('each pick is written to the one setup', async () => {
     const server = setup();
     renderSettings('/settings/voice');
@@ -187,7 +222,7 @@ describe('Direct calls', () => {
     setup({ stt: { engine: 'device' }, tts: { engine: 'device' } }, 'web-2');
     renderSettings('/settings/voice');
     expect(await screen.findByTestId('direct-problem')).toHaveTextContent(
-      /this device has no speech to text of its own/,
+      /this device's own speech to text, and none is installed here/,
     );
   });
 

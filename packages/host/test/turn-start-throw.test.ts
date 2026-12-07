@@ -12,6 +12,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
@@ -29,7 +30,7 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: sdk,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -45,11 +46,11 @@ function setup() {
 describe('a turn that throws while starting', () => {
   it('fails in the chat and leaves it able to run the next message', async () => {
     const { daemon, sdk, events, folder, setSecret } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
 
-    await expect(daemon.sendInput({ chatId, message: 'first', localId: 'L1' })).rejects.toThrow(
-      /REMOTE_TOKEN/,
-    );
+    await expect(
+      daemon.pump.sendInput({ chatId, message: 'first', localId: 'L1' }),
+    ).rejects.toThrow(/REMOTE_TOKEN/);
     await tick();
 
     // The failure is said in the chat, not only in the host's log, and the
@@ -67,7 +68,7 @@ describe('a turn that throws while starting', () => {
       { type: 'assistant', content: 'second reply', sessionId: 's1' },
       { type: 'result', sessionId: 's1' },
     ]);
-    await daemon.sendInput({ chatId, message: 'second', localId: 'L2' });
+    await daemon.pump.sendInput({ chatId, message: 'second', localId: 'L2' });
     await tick();
 
     const replies = events.filter((e) => e.type === 'chat.message' && e.role === 'assistant');

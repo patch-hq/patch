@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { ChatInputEvent, WireEvent } from '@patch/wire';
+import pino from 'pino';
 import { QueuePullClient } from '../src/queuePull.js';
 
 const item = (localId: string): ChatInputEvent =>
@@ -13,8 +14,15 @@ describe('QueuePullClient', () => {
       emit: (e) => sent.push(e),
       isLinkOnline: () => over.online ?? true,
       timeoutMs: over.timeoutMs ?? 50,
-      onLate: (chatId, items) => late.push({ chatId, ids: items.map((i) => i.localId) }),
     });
+    client.attach(
+      {
+        sendInput: async (o) => {
+          late.push({ chatId: o.chatId, ids: [o.localId as string] });
+        },
+      },
+      pino({ level: 'silent' }),
+    );
     return { client, sent, late };
   }
 

@@ -10,7 +10,8 @@ import pino from 'pino';
 import { OUT_OF_BAND_SEQ, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { handleServerEvent } from '../src/index.js';
+import { handleServerEvent } from './helpers/handleServerEvent.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -26,7 +27,9 @@ function setup() {
         yield { type: 'result', sessionId: 's', content: '', raw: {} };
       },
     },
-    resolveOAuth: () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+    accountService: fakeAccountService({
+      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+    }),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => Date.now(),
@@ -38,7 +41,7 @@ function setup() {
 describe('a held message that expired is recorded in its chat', () => {
   it('writes a logged chat.error naming the host and the message', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
+    const chatId = await daemon.spawner.spawn({ folder });
     await handleServerEvent(
       {
         type: 'chat.held_input_expired',
@@ -64,7 +67,7 @@ describe('a held message that expired is recorded in its chat', () => {
 
   it('writes nothing for a chat this host does not have', () => {
     const { daemon, events } = setup();
-    daemon.recordHeldInputExpired('no-such-chat', 'x', 'Studio Mac');
+    daemon.chatEvents.heldInputExpired('no-such-chat', 'x', 'Studio Mac');
     expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
     daemon.shutdown();
   });

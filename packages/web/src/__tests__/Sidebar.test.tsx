@@ -1937,7 +1937,7 @@ describe('Sidebar', () => {
     expect(screen.getByTestId('chat-row-x1')).toBeInTheDocument();
     // Soft-delete it (as the chat-header kebab does).
     act(() => {
-      useChatStore.getState().setDeleted('x1', true);
+      useChatStore.getState().patchRow('x1', { status: 'deleted' });
     });
     // Left the active list.
     expect(screen.queryByTestId('chat-row-x1')).not.toBeInTheDocument();

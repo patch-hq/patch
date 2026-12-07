@@ -13,6 +13,7 @@ import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { forkAt, sideAt } from './forkPointFromLog.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 function setup() {
   const home = mkdtempSync(join(tmpdir(), 'patch-cap-'));
@@ -25,7 +26,7 @@ function setup() {
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend({ claudeProjectsRoot: projectsRoot }),
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-    oauthAccessToken: 'tok',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,
@@ -42,7 +43,7 @@ const codes = (events: WireEvent[]): string[] =>
 describe('capability gating in the chat core', () => {
   it('refuses an edit on a provider that does not declare editAtMessage', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'acp/gemini/gemini-3-pro' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'acp/gemini/gemini-3-pro' });
     events.length = 0;
     await forkAt(daemon, { chatId, seq: 0, message: 'edited', localId: 'l1' });
     expect(codes(events)).toEqual(['capability_unsupported']);
@@ -51,7 +52,7 @@ describe('capability gating in the chat core', () => {
 
   it('refuses a side thread on a provider that does not declare branchAtTurn', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder, model: 'acp/gemini/gemini-3-pro' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'acp/gemini/gemini-3-pro' });
     events.length = 0;
     await sideAt(daemon, { chatId, seq: 0, message: 'aside', localId: 'l1' });
     expect(codes(events)).toEqual(['capability_unsupported']);
@@ -59,8 +60,8 @@ describe('capability gating in the chat core', () => {
 
   it('still edits on a provider that declares it', async () => {
     const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawnChat({ folder });
-    await daemon.sendInput({ chatId, message: 'q', localId: 'l1' });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'q', localId: 'l1' });
     events.length = 0;
     await forkAt(daemon, { chatId, seq: 0, message: 'q2', localId: 'l2' });
     expect(codes(events)).not.toContain('capability_unsupported');

@@ -17,6 +17,7 @@ import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { RemoteRelayError } from '../src/remote-relay.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const LOCAL_KEY = 'local-secret';
 const silent = pino({ level: 'silent' });
@@ -28,7 +29,7 @@ function setup(remote: Partial<BuildOptions> = {}) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: sdk,
-    oauthAccessToken: 'x',
+    accountService: fakeAccountService(),
     emit: () => {},
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -78,7 +79,7 @@ describe('patch_peek — read from the server, whichever host owns the chat', ()
     const folder = mkdtempSync(join(tmpdir(), 'patch-relay-folder-'));
     mkdirSync(folder, { recursive: true });
     const { daemon, jobs } = setup();
-    const chatId = await daemon.spawnChat({ folder, prompt: 'hi' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
     const asked: string[] = [];
     const app = await buildControl({
       localKey: LOCAL_KEY,

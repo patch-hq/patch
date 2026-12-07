@@ -504,8 +504,9 @@ describe('ChatHeader', () => {
       expect(screen.queryByTestId('action-delete')).not.toBeInTheDocument();
       expect(screen.queryByTestId('menu-snooze-row')).not.toBeInTheDocument();
       // Session rotation only makes sense for a special thread's ever-growing
-      // context, so Disable and Clear context are offered here...
-      expect(screen.getByTestId('action-disable')).toBeInTheDocument();
+      // context, so Clear context is offered here. The Manager is never
+      // disabled from the menu: Auto manager at the top of its chat does that.
+      expect(screen.queryByTestId('action-disable')).not.toBeInTheDocument();
       expect(screen.getByTestId('action-clear-context')).toBeInTheDocument();
     },
   );
@@ -722,12 +723,13 @@ describe('ChatHeader', () => {
       expect(screen.getByTestId('hamburger-archive')).toHaveTextContent('Archive');
       expect(screen.getByTestId('hamburger-move')).toHaveTextContent('Move to…');
       expect(screen.getByTestId('hamburger-delete')).toHaveTextContent('Delete');
-      // New chat, Call and Pin are gone from the header entirely; Open in new
-      // window sits beside the title now, not in this mirrored list.
+      // New chat, Call and Pin are gone from the header entirely. Open in new
+      // window and Zen sit beside the title, and here for the phone.
+      expect(screen.getByTestId('hamburger-open-window')).toHaveTextContent('Open in new window');
+      expect(screen.getByTestId('hamburger-zen')).toHaveTextContent('Zen mode');
       expect(screen.queryByTestId('hamburger-new-chat')).not.toBeInTheDocument();
       expect(screen.queryByTestId('hamburger-call')).not.toBeInTheDocument();
       expect(screen.queryByTestId('hamburger-pin')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('hamburger-open-window')).not.toBeInTheDocument();
     });
 
     it('closes on Escape and on a click off it', async () => {
@@ -797,7 +799,7 @@ describe('ChatHeader', () => {
       openHamburger();
       expect(screen.getByTestId('hamburger-editor')).toBeInTheDocument();
       expect(screen.getByTestId('hamburger-tools')).toBeInTheDocument();
-      expect(screen.getByTestId('hamburger-disable')).toBeInTheDocument();
+      expect(screen.queryByTestId('hamburger-disable')).not.toBeInTheDocument();
       expect(screen.getByTestId('hamburger-clear-context')).toBeInTheDocument();
       expect(screen.queryByTestId('hamburger-snooze-row')).not.toBeInTheDocument();
       expect(screen.queryByTestId('hamburger-archive')).not.toBeInTheDocument();

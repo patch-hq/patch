@@ -19,6 +19,7 @@ import {
   makeToolRunSummarizer,
 } from '../src/toolRunGen.js';
 import { readBack } from './helpers/readBack.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -35,7 +36,7 @@ function setup(summarize: (input: SummarizeInput) => Promise<string>, turnDelayM
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: sdk,
-    oauthAccessToken: 'fake-token',
+    accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -75,7 +76,7 @@ describe('tool run labels switch', () => {
       result('b', 'Read'),
       { type: 'result', sessionId: 's1' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'go' });
+    await daemon.spawner.spawn({ folder, prompt: 'go' });
     await settle();
     expect(asked).toHaveLength(0);
     expect(askedLive).toHaveLength(0);
@@ -103,7 +104,7 @@ describe('tool run summaries', () => {
       result('e', 'Bash'),
       { type: 'result', sessionId: 's1' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'tidy the poller' });
+    await daemon.spawner.spawn({ folder, prompt: 'tidy the poller' });
     await settle();
 
     const got = summaries(events);
@@ -138,7 +139,7 @@ describe('tool run summaries', () => {
       { type: 'tool_result', toolResult: { name: 'Bash', callId: 'b', result: 'ok' } },
       { type: 'result', sessionId: 's1' },
     ]);
-    await daemon.spawnChat({
+    await daemon.spawner.spawn({
       folder: realpathSync(mkdtempSync(join(tmpdir(), 'patch-trs-f-'))),
       prompt: 'go',
     });
@@ -162,7 +163,7 @@ describe('tool run summaries', () => {
       result('c', 'Read'),
       { type: 'result', sessionId: 's1' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'go' });
+    await daemon.spawner.spawn({ folder, prompt: 'go' });
     await settle();
     expect(asked).toHaveLength(2);
     expect(summaries(events).map((s) => s.callIds)).toEqual([['a'], ['b', 'c']]);
@@ -176,7 +177,7 @@ describe('tool run summaries', () => {
       call('a', 'Read', { file_path: '/x/01M4-image.png' }),
       { type: 'result', sessionId: 's1' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'go' });
+    await daemon.spawner.spawn({ folder, prompt: 'go' });
     await settle();
     expect(askedLive).toHaveLength(1);
     expect(narrations(events).map((s) => [s.callIds, s.summary])).toEqual([
@@ -203,7 +204,7 @@ describe('tool run summaries', () => {
       call('c', 'Read', { file_path: 'c.ts' }),
       { type: 'result', sessionId: 's1' },
     ]);
-    const p = daemon.spawnChat({ folder, prompt: 'go' });
+    const p = daemon.spawner.spawn({ folder, prompt: 'go' });
     await settle();
     release();
     await p;
@@ -223,7 +224,7 @@ describe('tool run summaries', () => {
       result('b', 'Read'),
       { type: 'result', sessionId: 's1' },
     ]);
-    await daemon.spawnChat({ folder, prompt: 'go' });
+    await daemon.spawner.spawn({ folder, prompt: 'go' });
     await settle();
     expect(summaries(events)).toEqual([
       expect.objectContaining({
@@ -243,7 +244,7 @@ describe('tool run summaries', () => {
       result('b', 'Read'),
       { type: 'result', sessionId: 's1' },
     ]);
-    const chatId = await daemon.spawnChat({ folder, prompt: 'go' });
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await settle();
     const replayed = readBack(daemon, chatId);
     expect(summaries(replayed).map((s) => [s.callIds, s.summary])).toEqual([

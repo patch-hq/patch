@@ -9,7 +9,7 @@ import type { Daemon } from '../../src/chatRunner.js';
 
 export function readBack(
   daemon: {
-    recordForImport: Daemon['recordForImport'];
+    chatEvents: Pick<Daemon['chatEvents'], 'recordForImport'>;
     branches: Pick<Daemon['branches'], 'event'>;
   },
   chatId: string,
@@ -22,7 +22,7 @@ export function readBack(
   const fromSeq = o.fromSeq ?? -1;
   const out: WireEvent[] = [];
   let last = { seq: -1, branchId: root, kept: false };
-  for (const e of daemon.recordForImport(chatId)) {
+  for (const e of daemon.chatEvents.recordForImport(chatId)) {
     if (e.type === 'chat.turn_started' || e.type === 'chat.turn_ended') continue;
     const {
       nativeRef: _ref,
