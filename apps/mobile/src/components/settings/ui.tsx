@@ -121,6 +121,13 @@ export function Dot({ on, testID }: { on: boolean; testID?: string }): React.Rea
   );
 }
 
+/** A picker and its button (Refresh) on one line, under a stacked Row's title. */
+export function PickerLine({ children }: { children: React.ReactNode }): React.ReactElement {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>{children}</View>
+  );
+}
+
 /**
  * One row of a card: title and optional subtitle on the left, `right` (the
  * control) on the right. `stack` puts the control under the title instead, for

@@ -25,7 +25,7 @@ import { space, typography, useTheme } from '../../lib/theme';
 import { OptionPicker } from '../OptionPicker';
 import { useChatStore } from '../../stores/chatStore';
 import { patchShared } from './sharedWrite';
-import { Chips, Disclosure, Muted, Row, SettingsButton } from './ui';
+import { Chips, Disclosure, Muted, PickerLine, Row, SettingsButton } from './ui';
 import {
   catalogText,
   refreshVoiceCatalog,
@@ -196,13 +196,15 @@ function Steps({
           {...listSubtitle('stt', stt as DirectSttEngine, `${id}-stt-model`)}
           stack
         >
-          <ListPicker
-            options={steps.sttModel.options}
-            value={steps.sttModel.value}
-            testID={`${id}-stt-model`}
-            onSelect={(model) => change({ step: 'sttModel', model })}
-          />
-          <ListRefresh step="stt" engine={stt as DirectSttEngine} testID={`${id}-stt-model`} />
+          <PickerLine>
+            <ListPicker
+              options={steps.sttModel.options}
+              value={steps.sttModel.value}
+              testID={`${id}-stt-model`}
+              onSelect={(model) => change({ step: 'sttModel', model })}
+            />
+            <ListRefresh step="stt" engine={stt as DirectSttEngine} testID={`${id}-stt-model`} />
+          </PickerLine>
         </Row>
       )}
       <AgentRow />
@@ -223,13 +225,15 @@ function Steps({
           {...listSubtitle('tts', tts as DirectTtsEngine, `${id}-tts-model`)}
           stack
         >
-          <ListPicker
-            options={steps.ttsModel.options}
-            value={steps.ttsModel.value}
-            testID={`${id}-tts-model`}
-            onSelect={(model) => change({ step: 'ttsModel', model })}
-          />
-          <ListRefresh step="tts" engine={tts as DirectTtsEngine} testID={`${id}-tts-model`} />
+          <PickerLine>
+            <ListPicker
+              options={steps.ttsModel.options}
+              value={steps.ttsModel.value}
+              testID={`${id}-tts-model`}
+              onSelect={(model) => change({ step: 'ttsModel', model })}
+            />
+            <ListRefresh step="tts" engine={tts as DirectTtsEngine} testID={`${id}-tts-model`} />
+          </PickerLine>
         </Row>
       )}
       {!ttsCloud || steps.ttsModel.value === undefined ? null : (
