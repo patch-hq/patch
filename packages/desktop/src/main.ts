@@ -61,7 +61,7 @@ import {
   OPEN_WHILE_INSTALLING_ARG,
   bundleIdOf,
   handOverToInstaller,
-  installerRunning,
+  installerBusy,
   shipItLabel,
 } from './shipit';
 import { buildContextMenuTemplate } from './context-menu';
@@ -2413,7 +2413,7 @@ function webUrlForHelp(): string | undefined {
 function yieldToInstaller(): boolean {
   const bundle = join(process.execPath, '..', '..', '..');
   const label = shipItLabel(bundleIdOf(bundle));
-  if (!installerRunning(label)) return false;
+  if (!installerBusy(label)) return false;
   logUpdate('handover', `${label} is installing; this copy quit so the install can finish`);
   handOverToInstaller(label, bundle, HANDOVER_WAIT_SECONDS);
   return true;
