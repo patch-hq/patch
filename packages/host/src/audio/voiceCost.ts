@@ -134,7 +134,7 @@ export interface DirectCallSpeech {
   };
 }
 
-const CLOUD_ENGINES = new Set(['groq', 'elevenlabs', 'openai']);
+const CLOUD_ENGINES = new Set(['groq', 'elevenlabs', 'deepgram']);
 
 /** What Groq bills for one request: at least 10 s, whatever the clip's length; every other engine bills the audio. */
 export function billedSeconds(engine: DirectSttEngine, audioSeconds: number): number {

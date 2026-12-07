@@ -6,6 +6,7 @@
 
 import type { Logger } from 'pino';
 import {
+  DEEPGRAM_STT_MODEL,
   HOST_TTS_MODEL,
   isHostTtsEngine,
   type DirectTtsSound,
@@ -23,12 +24,13 @@ import type {
 const GROQ_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
 const ELEVENLABS_URL = 'https://api.elevenlabs.io';
 const OPENAI_SPEECH_URL = 'https://api.openai.com/v1/audio/speech';
+const DEEPGRAM_LISTEN_URL = 'https://api.deepgram.com/v1/listen';
 const DEFAULT_GROQ_MODEL = 'whisper-large-v3-turbo';
 const DEFAULT_SCRIBE_MODEL = 'scribe_v2';
 
 export interface DirectSpeechDeps {
   /** The key this host holds for a provider right now, read per request. */
-  key: (provider: 'groq' | 'elevenlabs' | 'openai') => string | undefined;
+  key: (provider: 'groq' | 'elevenlabs' | 'openai' | 'deepgram') => string | undefined;
   /**
    * The host's own speech engine for a direct call that names one (Gemini,
    * Deepgram, DeepInfra, Cartesia, Google Cloud): the same engine, key and
@@ -50,9 +52,14 @@ class DirectSpeechError extends Error {
   }
 }
 
-const KEY_NAME = { groq: 'Groq', elevenlabs: 'ElevenLabs', openai: 'OpenAI' } as const;
+const KEY_NAME = {
+  groq: 'Groq',
+  elevenlabs: 'ElevenLabs',
+  openai: 'OpenAI',
+  deepgram: 'Deepgram',
+} as const;
 
-function needKey(deps: DirectSpeechDeps, provider: 'groq' | 'elevenlabs' | 'openai'): string {
+function needKey(deps: DirectSpeechDeps, provider: keyof typeof KEY_NAME): string {
   const k = deps.key(provider);
   if (k === undefined || k === '') {
     throw new DirectSpeechError(
@@ -103,6 +110,28 @@ export async function directTranscribe(
       throw new DirectSpeechError('engine_failed', 'the answer had no text');
     }
     return body.text.trim();
+  }
+  if (req.engine === 'deepgram') {
+    const key = needKey(deps, 'deepgram');
+    const url = `${DEEPGRAM_LISTEN_URL}?${new URLSearchParams({
+      model: req.model ?? DEEPGRAM_STT_MODEL,
+      language: 'en',
+      smart_format: 'true',
+    })}`;
+    const res = await f(url, {
+      method: 'POST',
+      headers: { authorization: `Token ${key}`, 'content-type': 'audio/wav' },
+      body: wav,
+    });
+    if (!res.ok) throw await failure(res);
+    const body = (await res.json()) as {
+      results?: { channels?: Array<{ alternatives?: Array<{ transcript?: unknown }> }> };
+    };
+    const text = body.results?.channels?.[0]?.alternatives?.[0]?.transcript;
+    if (typeof text !== 'string') {
+      throw new DirectSpeechError('engine_failed', 'the answer had no text');
+    }
+    return text.trim();
   }
   const key = needKey(deps, 'elevenlabs');
   form.append('model_id', req.model ?? DEFAULT_SCRIBE_MODEL);
@@ -207,8 +236,12 @@ export async function directSpeak(
   return Buffer.from(await res.arrayBuffer());
 }
 
-const defaultSttModel = (engine: 'groq' | 'elevenlabs'): string =>
-  engine === 'groq' ? DEFAULT_GROQ_MODEL : DEFAULT_SCRIBE_MODEL;
+const defaultSttModel = (engine: 'groq' | 'elevenlabs' | 'deepgram'): string =>
+  engine === 'groq'
+    ? DEFAULT_GROQ_MODEL
+    : engine === 'deepgram'
+      ? DEEPGRAM_STT_MODEL
+      : DEFAULT_SCRIBE_MODEL;
 
 /** Length of a 16 kHz mono PCM16 WAV the device sent: its bytes after the 44-byte header. */
 function wavSeconds(audioBase64: string): number {

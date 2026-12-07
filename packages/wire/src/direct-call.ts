@@ -29,7 +29,7 @@ import {
 } from './voiceEngines.js';
 
 /** Speech to text engines: on the device (Parakeet in the desktop app, Android's recogniser) or in the cloud. */
-export const DirectSttEngine = z.enum(['parakeet', 'android', 'groq', 'elevenlabs']);
+export const DirectSttEngine = z.enum(['parakeet', 'android', 'groq', 'elevenlabs', 'deepgram']);
 export type DirectSttEngine = z.infer<typeof DirectSttEngine>;
 
 /** Text to speech engines: on the device (Kokoro on a computer that has it, Android's voices) or in the cloud. */
@@ -58,6 +58,7 @@ export type SpeechEngineWhere = z.infer<typeof SpeechEngineWhere>;
 export const CLOUD_STT_ENGINES = [
   'groq',
   'elevenlabs',
+  'deepgram',
 ] as const satisfies readonly DirectSttEngine[];
 export const CLOUD_TTS_ENGINES = [
   'elevenlabs',
@@ -80,6 +81,7 @@ export const STT_ENGINE_LABEL: Record<DirectSttEngine, string> = {
   android: 'Android',
   groq: 'Groq Whisper',
   elevenlabs: 'ElevenLabs Scribe',
+  deepgram: 'Deepgram',
 };
 export const TTS_ENGINE_LABEL: Record<DirectTtsEngine, string> = {
   kokoro: 'Kokoro',
@@ -165,8 +167,10 @@ export const SpeechEngineReport = z
   .strict();
 export type SpeechEngineReport = z.infer<typeof SpeechEngineReport>;
 
+/** Deepgram has no model list to read: it transcribes a clip with one model. */
+export const DEEPGRAM_STT_MODEL = 'nova-3';
 /** Which provider's read lists each cloud engine's models (spec/07 § Direct calls). */
-const STT_PROVIDER: Record<CloudSttEngine, CatalogProvider> = {
+const STT_PROVIDER: Record<Exclude<CloudSttEngine, 'deepgram'>, CatalogProvider> = {
   groq: 'groq',
   elevenlabs: 'elevenlabs',
 };
@@ -212,6 +216,12 @@ export function cloudSpeechEnginesFromHosts(
   const stt: ReportedSttEngine[] = [];
   const tts: ReportedTtsEngine[] = [];
   for (const engine of CLOUD_STT_ENGINES) {
+    if (engine === 'deepgram') {
+      if (accountKeys.deepgram === true) {
+        stt.push({ engine, where: 'cloud', models: [DEEPGRAM_STT_MODEL] });
+      }
+      continue;
+    }
     if (accountKeys[engine] !== true) continue;
     const r = read(STT_PROVIDER[engine]);
     stt.push({

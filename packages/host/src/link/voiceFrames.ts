@@ -50,7 +50,7 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
         (event, sender) => {
           // A device's cloud speech, on the account's key.
           const deps = {
-            key: (p: 'groq' | 'elevenlabs' | 'openai') => providerKeys.get(p),
+            key: (p: 'groq' | 'elevenlabs' | 'openai' | 'deepgram') => providerKeys.get(p),
             ttsBackend: (engine: HostTtsEngine) => voice.ready().tts.backends[engine],
             logger,
           };

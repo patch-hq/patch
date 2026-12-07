@@ -446,3 +446,11 @@ describe('every host speech engine is a direct-call engine', () => {
     ).toBe(false);
   });
 });
+
+describe('Deepgram speech to text for a direct call', () => {
+  it('is offered once the account holds a Deepgram key, with its one model', () => {
+    const r = cloudSpeechEnginesFromHosts([], { deepgram: true });
+    expect(r.stt).toEqual([{ engine: 'deepgram', where: 'cloud', models: ['nova-3'] }]);
+    expect(cloudSpeechEnginesFromHosts([], {}).stt).toEqual([]);
+  });
+});
