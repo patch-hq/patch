@@ -903,14 +903,18 @@ export function Composer({
   // itself, but can only apply it once the input actually holds the new text
   // — set here and consumed once `draft` next changes (see the effect below).
   const pendingCursorRef = React.useRef<number | null>(null);
+  const [forcedSelection, setForcedSelection] = React.useState<{
+    start: number;
+    end: number;
+  } | null>(null);
   React.useEffect(() => {
     const pos = pendingCursorRef.current;
     if (pos === null) return;
     pendingCursorRef.current = null;
-    // `setNativeProps` isn't implemented on the fake host instance the unit
-    // tests render against — only imperative, so its absence is otherwise
-    // harmless there (no real cursor to move).
-    inputRef.current?.setNativeProps?.({ selection: { start: pos, end: pos } });
+    // Controlled `selection`, applied one commit AFTER the text: an imperative
+    // `setNativeProps` raced the native text update on Android and the cursor
+    // stayed at the start. Cleared again by the next typing / cursor move.
+    setForcedSelection({ start: pos, end: pos });
     setCursorState({ text: body, pos });
     selectionEndRef.current = pos;
   }, [body]);
@@ -1084,6 +1088,12 @@ export function Composer({
     const t = useDictationSessionStore.getState().session?.target;
     return t ? { key: t.key, draft: t.draft } : { key: chatId, draft: isNewChatDraft };
   }
+  /** Append `words` to the draft and put the caret after them, as typing would. */
+  function appendAtEnd(cur: string, words: string): string {
+    const next = appendWords(cur, words);
+    pendingCursorRef.current = splitQuotes(next).body.length;
+    return next;
+  }
   /**
    * Land dictated words. On screen they go in at the caret (or at the end);
    * after the composer has gone — or when the dictation was retargeted to a
@@ -1093,7 +1103,7 @@ export function Composer({
     const target = dictationTarget();
     if (mountedRef.current && !editRef.current && target.key === chatId) {
       if (where === 'end') {
-        updateDraft((cur) => appendWords(cur, words));
+        updateDraft((cur) => appendAtEnd(cur, words));
         return;
       }
       updateDraft((cur) => {
@@ -1126,7 +1136,7 @@ export function Composer({
   // of the user, after whatever they have typed since.
   React.useEffect(() => {
     if (edit) return;
-    return registerWordSink(chatId, (words) => updateDraft((cur) => appendWords(cur, words)));
+    return registerWordSink(chatId, (words) => updateDraft((cur) => appendAtEnd(cur, words)));
   }, [chatId, !!edit]);
   // The screen this composer is on can be covered by another (a stack screen
   // stays mounted underneath): the pill stands in for it. Tapping the pill
@@ -2348,10 +2358,13 @@ export function Composer({
             // typing (arrow keys, tapping elsewhere) and overrides this.
             setCursorState({ text, pos: text.length });
             selectionEndRef.current = text.length;
+            setForcedSelection(null);
           }}
+          {...(forcedSelection ? { selection: forcedSelection } : {})}
           onSelectionChange={(e) => {
             setCursorState({ text: body, pos: e.nativeEvent.selection.start });
             selectionEndRef.current = e.nativeEvent.selection.end;
+            setForcedSelection(null);
           }}
           onKeyPress={(e) => {
             // spec/15 § Skill autocomplete — Backspace right after a chip
