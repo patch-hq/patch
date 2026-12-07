@@ -440,6 +440,15 @@ describe('Settings → Hosts', () => {
     expect(screen.getByTestId('host-host-a-status').textContent).not.toMatch(/battery|plugged/i);
   });
 
+  it('shows when the host build was last updated', () => {
+    reportHost('host-a', {
+      hostName: 'laptop',
+      builtAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+    });
+    renderPage('hosts');
+    expect(screen.getByTestId('host-host-a-status')).toHaveTextContent('updated 3d ago');
+  });
+
   it("shows why the host's server link last dropped on the host page", () => {
     reportHost('host-a', {
       hostName: 'laptop',

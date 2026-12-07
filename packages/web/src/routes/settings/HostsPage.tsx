@@ -30,6 +30,7 @@ import { isSubmitChord } from '../../lib/submitChord.js';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { shortcutTitle } from '../../lib/shortcuts.js';
 import { hostLabel, sortHosts, useSettingsHost } from './hostScope.js';
+import { relativeIso } from '../../lib/relativeTime.js';
 import { agoLabel, sendHostSettings, sendToHost, useHostUpdate } from './hostWrite.js';
 import { writeShared } from './sharedWrite.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
@@ -167,7 +168,9 @@ function HostListRow({
         <>
           <span data-testid={`host-${host.hostId}-status`}>
             {report
-              ? `${PLATFORM_LABEL[report.platform] ?? report.platform} · ${seen}`
+              ? `${PLATFORM_LABEL[report.platform] ?? report.platform} · ${seen}${
+                  report.builtAt ? ` · updated ${relativeIso(report.builtAt)}` : ''
+                }`
               : 'awaiting first report'}
           </span>
           {report?.updateStuck ? (
