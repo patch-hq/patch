@@ -150,6 +150,8 @@ const EXPECTED_PATCH_TOOLS = [
   'patch_surface',
   'patch_meeting_notes',
   'patch_artifact',
+  'patch_artifact_archive',
+  'patch_artifact_list',
   'patch_pad_collect',
   'patch_pad_create',
   'patch_capture_screen',

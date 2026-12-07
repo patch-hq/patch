@@ -134,6 +134,8 @@ describe('patch-tools MCP server — full client round-trip', () => {
       [
         'patch_activity',
         'patch_artifact',
+        'patch_artifact_archive',
+        'patch_artifact_list',
         'patch_ask_human',
         'patch_browser_open',
         'patch_call',

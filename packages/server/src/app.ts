@@ -2430,6 +2430,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
 
   // ---- chat REST routes ----
   registerChatRoutes(app, {
+    artifactsDir: process.env['PATCH_ARTIFACTS_DIR'] ?? join(accountDir, 'artifacts'),
     continueChat: (chatId, surfaceId) => wsHub.forwardContinue(chatId, surfaceId),
     logger: log.child({ component: 'chat-routes' }),
     registry,

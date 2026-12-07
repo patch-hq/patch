@@ -13,7 +13,7 @@
 
 import { formatClock } from '../lib/formatDateTime.js';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
-import { LayoutTemplate } from 'lucide-react';
+import { LayoutTemplate, X } from 'lucide-react';
 import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -69,19 +69,30 @@ export function ArtifactBar({ chatId }: { chatId: string }): JSX.Element | null 
   // The transcript is paged: the server's list supplies the older ones. It is
   // fetched again whenever the chat publishes something new.
   const [served, setServed] = useState<ServerArtifact[]>([]);
+  // Ids the server has archived: the transcript still holds their cards, so the
+  // list drops them by id rather than by absence.
+  const [archivedIds, setArchivedIds] = useState<ReadonlySet<string>>(new Set());
+  const [reload, setReload] = useState(0);
   useEffect(() => {
     let cancelled = false;
-    api
-      .getChatArtifacts(chatId)
-      .then((r) => {
-        if (!cancelled) setServed(r.artifacts);
+    Promise.all([api.getChatArtifacts(chatId), api.getChatArtifacts(chatId, true)])
+      .then(([shown, archived]) => {
+        if (cancelled) return;
+        setServed(shown.artifacts);
+        setArchivedIds(new Set(archived.artifacts.map((a) => a.artifactId)));
       })
       .catch((err) => console.error('artifact bar: could not load the artifact list', err));
     return () => {
       cancelled = true;
     };
-  }, [chatId, live.length]);
-  const artifacts = mergeArtifacts(live, served);
+  }, [chatId, live.length, reload]);
+  const artifacts = mergeArtifacts(live, served).filter((a) => !archivedIds.has(a.artifactId));
+  const archive = (artifactId: string): void => {
+    api
+      .archiveChatArtifacts(chatId, [artifactId])
+      .then(() => setReload((n) => n + 1))
+      .catch((err) => console.error('artifact bar: could not archive the artifact', err));
+  };
   const open = useUiStore((s) => s.artifactsOpen);
   const setOpen = useUiStore((s) => s.setArtifactsOpen);
   const titles = artifacts.map((a) => a.title).join('\u0000');
@@ -163,7 +174,21 @@ export function ArtifactBar({ chatId }: { chatId: string }): JSX.Element | null 
       {open
         ? artifacts.map((a) => (
             <Fragment key={a.artifactId}>
-              <StatusRow nested meta={formatClock(a.at)}>
+              <StatusRow
+                nested
+                meta={formatClock(a.at)}
+                action={
+                  <button
+                    type="button"
+                    data-testid="artifact-bar-archive"
+                    aria-label={`Archive ${a.title}`}
+                    title="Archive"
+                    onClick={() => archive(a.artifactId)}
+                  >
+                    <X size={16} aria-hidden />
+                  </button>
+                }
+              >
                 <span className="artifact-links">{link(a)}</span>
               </StatusRow>
             </Fragment>

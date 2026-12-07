@@ -1107,6 +1107,18 @@ const ArtifactBody = z
   })
   .strict();
 
+// patch_artifact_list / patch_artifact_archive: the caller's own chat only.
+const ArtifactListBody = z
+  .object({ archived: z.boolean().optional(), callerChatId: z.string().min(1) })
+  .strict();
+const ArtifactArchiveBody = z
+  .object({
+    artifactIds: z.array(z.string().min(1)).min(1).max(1000),
+    restore: z.boolean().optional(),
+    callerChatId: z.string().min(1),
+  })
+  .strict();
+
 // view_file (spec/14 § Tool calls). `file_path` may be absolute or
 // chat-folder-relative; the resolver rejects anything outside the chat folder
 // and the chat's own config dir.
@@ -2818,6 +2830,55 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         path: relPath,
       });
       return { ok: true, artifactId, url, title: resolvedTitle, path: relPath };
+    });
+  });
+
+  // patch_artifact_list / patch_artifact_archive — the server owns the list
+  // and the archived state, so both are the chat's own REST routes relayed over
+  // the link. Only the caller's own chat is reachable.
+  const serverArtifacts = async (
+    tool: string,
+    callerChatId: string,
+    call: Parameters<ServerApiRpc>[0],
+  ): Promise<unknown> => {
+    if (!opts.serverApi) {
+      throw refuse(503, 'server_api_unavailable', 'the server link is not wired on this host');
+    }
+    return logged({ tool, callerChatId }, async () => {
+      let ans;
+      try {
+        ans = await opts.serverApi!(call);
+      } catch (err) {
+        throw linkFailure(err, 502);
+      }
+      if (ans.status >= 400) {
+        throw new Refusal(ans.status, {
+          error: 'artifact_request_failed',
+          message: typeof ans.body === 'string' ? ans.body : JSON.stringify(ans.body),
+        });
+      }
+      return ans.body;
+    });
+  };
+  app.post('/internal/artifact-list', needsDaemon, async (req) => {
+    const { archived, callerChatId } = parse(ArtifactListBody, req.body);
+    if (!daemon.chatState.get(callerChatId)) {
+      throw refuse(404, 'chat_not_found', `chat not found: ${callerChatId}`);
+    }
+    return serverArtifacts('patch_artifact_list', callerChatId, {
+      method: 'GET',
+      path: `/api/chats/${encodeURIComponent(callerChatId)}/artifacts${archived ? '?archived=true' : ''}`,
+    });
+  });
+  app.post('/internal/artifact-archive', needsDaemon, async (req) => {
+    const { artifactIds, restore, callerChatId } = parse(ArtifactArchiveBody, req.body);
+    if (!daemon.chatState.get(callerChatId)) {
+      throw refuse(404, 'chat_not_found', `chat not found: ${callerChatId}`);
+    }
+    return serverArtifacts('patch_artifact_archive', callerChatId, {
+      method: 'POST',
+      path: `/api/chats/${encodeURIComponent(callerChatId)}/artifacts/archive`,
+      body: { artifactIds, archived: restore !== true },
     });
   });
 
