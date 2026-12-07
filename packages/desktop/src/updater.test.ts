@@ -691,10 +691,23 @@ test('a newer version after one is staged is preparing until it is staged too', 
   assert.equal(newer.restart, 'preparing');
 });
 
-test('a page that is behind with no build coming is ready: reloading is all there is', () => {
+test('a page that is behind waits until the server has said whether a Mac build is coming', () => {
   const s = reduceUpdater(state(), { type: 'page-stale', since: AT });
-  assert.equal(s.restart, 'ready');
+  assert.equal(s.restart, 'preparing');
   assert.equal(s.staleSince, AT);
+});
+
+test('a page that is behind with no build coming is ready: reloading is all there is', () => {
+  const stale = reduceUpdater(state(), { type: 'page-stale', since: AT });
+  const answered = reduceUpdater(stale, { type: 'build-pending', pending: false, at: later(1) });
+  assert.equal(answered.restart, 'ready');
+});
+
+test('a server that cannot be asked leaves the page reloadable, with the failure recorded', () => {
+  const stale = reduceUpdater(state(), { type: 'page-stale', since: AT });
+  const failed = reduceUpdater(stale, { type: 'error', kind: 'check', message: 'x', at: later(1) });
+  assert.equal(failed.restart, 'ready');
+  assert.equal(failed.lastResult, 'error');
 });
 
 test('a page that is behind while the server says the Mac build is coming waits', () => {

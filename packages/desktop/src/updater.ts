@@ -56,8 +56,11 @@ export interface UpdaterState {
   checking: boolean;
   /** A page in one of this shell's windows is running an older web bundle than the server serves. */
   pageStale: boolean;
-  /** The server says the Mac build for its current release has not been published yet. */
-  buildPending: boolean;
+  /**
+   * The server says the Mac build for its current release has not been published yet;
+   * null until it has been asked since the page fell behind.
+   */
+  buildPending: boolean | null;
   /** Restart was pressed and the quit is under way. */
   installing: boolean;
   /** What the one banner shows; derived from the facts above by `restartOf`. */
@@ -85,8 +88,10 @@ export function restartOf(s: UpdaterState): RestartState {
   if (s.installing) return 'installing';
   if (s.lastResult === 'error' && s.lastErrorKind === 'install') return 'failed';
   if (s.downloaded) return 'ready';
-  const shellComing = s.availableVersion !== null && s.lastResult !== 'error';
-  if (shellComing || (s.pageStale && s.buildPending)) return 'preparing';
+  const quiet = s.lastResult === 'error';
+  const shellComing = s.availableVersion !== null && !quiet;
+  const buildComing = s.pageStale && s.buildPending !== false && !quiet;
+  if (shellComing || buildComing) return 'preparing';
   return s.pageStale ? 'ready' : 'none';
 }
 
@@ -302,7 +307,7 @@ function step(state: UpdaterState, event: UpdaterEvent): UpdaterState {
       return {
         ...state,
         pageStale: event.since !== null,
-        buildPending: event.since !== null && state.buildPending,
+        buildPending: event.since === null ? false : state.pageStale ? state.buildPending : null,
         staleSince: state.staleSince ?? event.since,
       };
     case 'build-pending': {
