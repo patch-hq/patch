@@ -102,38 +102,39 @@ function run(argv) {
 // Arguments, not interpolation: $1 label, $2 app, $3 seconds before the long-wait
 // question, $4 the flag for opening anyway, $5 old pid, $6 expected version, $7 window text.
 const UPDATING_SCRIPT = `
-lock="\${TMPDIR:-/tmp}/$1.updating"
+label=$1 app=$2 wait=$3 flag=$4 oldpid=$5 version=$6 message=$7
+lock="\${TMPDIR:-/tmp}/$label.updating"
 if [ -f "$lock" ] && kill -0 "$(cat "$lock")" 2>/dev/null; then exit 0; fi
 echo $$ > "$lock"
 win=
-show() { osascript -l JavaScript -e "$PATCH_UPDATE_WINDOW_JS" "$7" >/dev/null 2>&1 & win=$!; }
+show() { osascript -l JavaScript -e "$PATCH_UPDATE_WINDOW_JS" "$message" >/dev/null 2>&1 & win=$!; }
 hide() { if [ -n "$win" ]; then kill "$win" 2>/dev/null; wait "$win" 2>/dev/null; fi; win=; }
 trap 'hide; rm -f "$lock"' EXIT
-busy() { { [ "$5" -gt 0 ] && kill -0 "$5" 2>/dev/null; } || launchctl list "$1" 2>/dev/null | grep -q '"PID"'; }
+busy() { { [ "$oldpid" -gt 0 ] && kill -0 "$oldpid" 2>/dev/null; } || launchctl list "$label" 2>/dev/null | grep -q '"PID"'; }
 show
 waited=0
 while busy; do
   waited=$((waited + 1))
-  if [ "$waited" -ge "$3" ]; then
+  if [ "$waited" -ge "$wait" ]; then
     hide
     answer=$(osascript -e 'button returned of (display dialog "The update is still installing. Opening Patch now can stop it from finishing." with title "Patch" buttons {"Keep waiting", "Open Patch anyway"} default button 1)' 2>/dev/null)
-    if [ "$answer" = "Open Patch anyway" ]; then rm -f "$lock"; exec open "$2" --args "$4"; fi
+    if [ "$answer" = "Open Patch anyway" ]; then rm -f "$lock"; exec open "$app" --args "$flag"; fi
     waited=0
     show
   fi
   sleep 1
 done
 sleep 1
-if [ -n "$6" ] && [ "$(plutil -extract CFBundleShortVersionString raw "$2/Contents/Info.plist" 2>/dev/null)" != "$6" ]; then
+if [ -n "$version" ] && [ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist" 2>/dev/null)" != "$version" ]; then
   hide
   osascript -e 'display dialog "Patch could not finish updating." with title "Patch" buttons {"Open Patch"} default button 1' >/dev/null 2>&1
   rm -f "$lock"
-  exec open "$2"
+  exec open "$app"
 fi
 sleep 1
-open "$2"
+open "$app"
 for _ in $(seq 1 30); do
-  pgrep -f "$2/Contents/MacOS/" >/dev/null && break
+  pgrep -f "$app/Contents/MacOS/" >/dev/null && break
   sleep 1
 done
 `;
