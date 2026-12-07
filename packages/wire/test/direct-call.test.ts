@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { TtsBackendId, type HostTtsVoices } from '../src/tts.js';
 import {
   agentWorkingLabel,
   changeDirectCall,
   directCallSteps,
   kokoroVoiceLabel,
   cloudSpeechEnginesFromHosts,
+  CLOUD_TTS_ENGINES,
+  DirectTtsEngine,
+  DIRECT_TTS_ENGINES,
+  HOST_TTS_MODEL,
+  TTS_ENGINE_LABEL,
   mergeSpeechEngines,
   directCallSummary,
   DirectCallSetup,
@@ -352,5 +358,91 @@ describe('completeSentencesEnd', () => {
     expect(completeSentencesEnd('Look. ```ts\nx\n``` Done. More')).toBe(
       'Look. ```ts\nx\n``` Done. '.length,
     );
+  });
+});
+
+describe('every host speech engine is a direct-call engine', () => {
+  it('offers every TtsBackendId (Kokoro as the on-device one) with a label and controls', () => {
+    const cloud = TtsBackendId.options.filter((id) => id !== 'kokoro');
+    expect([...CLOUD_TTS_ENGINES].sort()).toEqual([...cloud].sort());
+    for (const id of DirectTtsEngine.options) {
+      expect(TTS_ENGINE_LABEL[id]).toBeTruthy();
+      expect(DIRECT_TTS_ENGINES[id].id).toBe(id);
+    }
+    expect(Object.keys(HOST_TTS_MODEL).sort()).toEqual(
+      cloud.filter((id) => id !== 'elevenlabs' && id !== 'openai').sort(),
+    );
+  });
+
+  const voice = (id: string) => ({ id, name: id });
+  const host = (ttsVoices: HostTtsVoices) => ({ hostName: 'h', online: true, ttsVoices });
+
+  it('offers a host engine when its provider key is held, with the voices the host read', () => {
+    const r = cloudSpeechEnginesFromHosts(
+      [host({ cartesia: { voices: [voice('c1')] }, 'google-chirp3': { voices: [voice('g1')] } })],
+      { cartesia: true, googlecloud: true, deepinfra: false },
+    );
+    expect(r.tts).toEqual([
+      { engine: 'cartesia', where: 'cloud', models: ['sonic-3.6'], voices: ['c1'] },
+      {
+        engine: 'google-neural2',
+        where: 'cloud',
+        models: ['Neural2'],
+        voices: [],
+        listProblem: 'the voice list has not been read yet',
+      },
+      { engine: 'google-chirp3', where: 'cloud', models: ['Chirp3-HD'], voices: ['g1'] },
+    ]);
+  });
+
+  it('one DeepInfra key offers all four DeepInfra engines; none without it', () => {
+    const keyed = cloudSpeechEnginesFromHosts([], { deepinfra: true });
+    expect(keyed.tts.map((e) => e.engine)).toEqual([
+      'deepinfra-kokoro',
+      'deepinfra-chatterbox',
+      'deepinfra-orpheus',
+      'deepinfra-inworld',
+    ]);
+    expect(cloudSpeechEnginesFromHosts([], {}).tts).toEqual([]);
+  });
+
+  it('a voice list that was never read, or failed, is empty and says why', () => {
+    const r = cloudSpeechEnginesFromHosts([host({ gemini: { error: 'HTTP 403' } })], {
+      gemini: true,
+      deepgram: true,
+    });
+    const by = Object.fromEntries(r.tts.map((e) => [e.engine, e]));
+    expect(by['gemini']).toMatchObject({
+      voices: [],
+      listProblem: expect.stringContaining('HTTP 403'),
+    });
+    expect(by['deepgram']).toMatchObject({
+      voices: [],
+      listProblem: expect.stringContaining('not been read'),
+    });
+  });
+
+  it('resolves a saved Gemini setup to its one model and the chosen voice', () => {
+    const report: SpeechEngineReport = {
+      stt: desktop.stt,
+      tts: [
+        { engine: 'gemini', where: 'cloud', models: ['gemini-3.8-flash-tts'], voices: ['Kore'] },
+      ],
+    };
+    const setup = DirectCallSetup.parse({
+      stt: { engine: 'groq', model: 'whisper-large-v3-turbo' },
+      tts: { engine: 'gemini', model: 'gemini-3.8-flash-tts', voice: 'Kore' },
+    });
+    const r = resolveDirectCall(report, setup, {});
+    expect(r).toMatchObject({ ok: true, call: { tts: { engine: 'gemini', voice: 'Kore' } } });
+  });
+
+  it('a setup with sound controls on a host engine is refused: it has none', () => {
+    expect(
+      DirectCallSetup.safeParse({
+        stt: { engine: 'groq' },
+        tts: { engine: 'cartesia', sound: { speed: 1.2 } },
+      }).success,
+    ).toBe(false);
   });
 });

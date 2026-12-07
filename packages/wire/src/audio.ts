@@ -19,6 +19,7 @@ import {
   type VoiceAgentSetting,
 } from './voiceEngines.js';
 import type { ProviderKeyId } from './provider-keys.js';
+import type { HostTtsVoices } from './tts.js';
 import { LimitedProvider } from './providerLimit.js';
 import { MAX_VIDEO_FRAME_BASE64, VideoSource } from './voiceVideo.js';
 import { DEFAULT_SPEECH_TO_TEXT, type SpeechToTextEngine } from './speechToTextEngine.js';
@@ -438,6 +439,8 @@ export interface CatalogHost {
   hostName: string;
   online: boolean;
   voiceCatalog?: VoiceCatalog | undefined;
+  /** What the host read of each text to speech engine's voices (`host.ttsVoices`). */
+  ttsVoices?: HostTtsVoices | undefined;
 }
 
 /** What Settings says when Anthropic refuses an organisation-level key for want of a workspace. */

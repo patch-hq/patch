@@ -10737,6 +10737,12 @@ export const DirectCallUsage = z
         /** Pieces of reply a cloud engine spoke, and their characters. */
         requests: z.number().int().nonnegative(),
         characters: z.number().int().nonnegative(),
+        /**
+         * Seconds of audio the pieces came back as, for an engine billed by the
+         * audio (Gemini). Sent only with an engine that is; a host older than the
+         * engine never receives it.
+         */
+        audioSeconds: z.number().nonnegative().optional(),
       })
       .strict(),
   })
