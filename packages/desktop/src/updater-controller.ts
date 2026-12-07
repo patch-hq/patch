@@ -260,8 +260,8 @@ export function startUpdater(deps: UpdaterDeps): void {
     const id = e.sender.id;
     if (since === null) pageStaleSince.delete(id);
     else {
+      if (!pageStaleSince.has(id)) e.sender.once('destroyed', () => pageStaleSince.delete(id));
       pageStaleSince.set(id, since);
-      e.sender.once('destroyed', () => pageStaleSince.delete(id));
     }
     const earliest = [...pageStaleSince.values()].sort()[0] ?? null;
     apply({ type: 'page-stale', since: earliest });
@@ -304,7 +304,9 @@ export function startUpdater(deps: UpdaterDeps): void {
   if (process.platform === 'darwin') squirrel.on('update-downloaded', staged);
   else autoUpdater.on('update-downloaded', staged);
   autoUpdater.on('error', (err: Error) => {
-    handedOver = null;
+    // A failure while staging is retried by the next check; once staged, an
+    // error is only about a check and must not hand the same version over again.
+    if (!state?.downloaded) handedOver = null;
     apply({ type: 'error', kind: 'check', message: err.message, at: now() });
   });
 
