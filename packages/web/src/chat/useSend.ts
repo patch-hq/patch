@@ -78,6 +78,9 @@ export function useSend(opts: {
     });
   }
 
+  // Resolves true once a turn went to the agent, false when it did not (the
+  // composer restores the text), and undefined when a slash command was
+  // handled here and nothing was meant to go.
   async function handleSend(
     message: string,
     { files, afterTurn = false, interrupt = false, dictated = false }: SendOptions = {},
@@ -86,14 +89,15 @@ export function useSend(opts: {
       const ok = await handleFork(turnEdit.seq, message.trim(), files ?? []);
       if (!ok) return false;
       endTurnEdit();
-      return;
+      return true;
     }
     const turn = runSlashCommands(message, { chatId, row, ws, navigate });
     if (turn === null) return;
     message = turn;
     if (!ws) {
+      // Nothing went out: say so and give the text back.
       pushError(errorCopy.title('notConnected'));
-      return;
+      return false;
     }
     // Echoed now and held back until the hook check lands, so Send never waits
     // on a server round trip; a block withdraws the echo again.
@@ -113,15 +117,21 @@ export function useSend(opts: {
     }
     attachAdvise(localId, check.results);
     releaseHeld(chatId, localId);
+    return true;
   }
 
   // "Send anyway": past every hook check, with the results the block card already has.
-  function handleHookSendAnyway(): void {
-    if (!hookBlock) return;
+  /** True when the blocked message went out. */
+  function handleHookSendAnyway(): boolean {
+    if (!hookBlock) return false;
     const { message, files, results, afterTurn, interrupt } = hookBlock;
-    if (ws) attachAdvise(echoTurn(message, files, afterTurn, interrupt, false), results);
-    else pushError(errorCopy.title('notConnected'));
     setHookBlock(null);
+    if (!ws) {
+      pushError(errorCopy.title('notConnected'));
+      return false;
+    }
+    attachAdvise(echoTurn(message, files, afterTurn, interrupt, false), results);
+    return true;
   }
 
   function handleHookEdit(): void {

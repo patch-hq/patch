@@ -127,6 +127,9 @@ export interface OpenTabOptions {
   seq?: number;
 }
 
+/** Pages a window shows at most once, whichever group holds them (spec/14 § Triage). */
+const ONE_PER_WINDOW: ReadonlySet<PageKind> = new Set(['triage']);
+
 const LAYOUT_KEY = 'patch.layout.v2';
 /** The single-tree layout this replaced; read once and migrated into one group. */
 const LEGACY_LAYOUT_KEY = 'patch.layout.v1';
@@ -916,6 +919,17 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
     openTab(descriptor, opts = {}) {
       const key = tabKey(descriptor);
       const state = get();
+      // A page that is one per window (Triage) already open in another group
+      // is brought forward there, never opened a second time.
+      if (descriptor.kind === 'page' && ONE_PER_WINDOW.has(descriptor.page)) {
+        const other = state.groups.find(
+          (g) => g.id !== state.focusedGroupId && findTabByKey(g.root, key) !== null,
+        );
+        if (other) {
+          get().focusGroup(other.id);
+          return get().openTab(descriptor, opts);
+        }
+      }
       const existing = findTabByKey(state.root, key);
       if (existing) {
         const withSeq: PaneNode | null = rebuild(state.root, existing.pane.id, (pane) => {

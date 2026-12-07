@@ -86,6 +86,22 @@ describe('layoutStore — opening', () => {
   });
 });
 
+describe('layoutStore — Triage is one per window', () => {
+  it('opening Triage from another group brings the existing one forward', () => {
+    store().openTab({ kind: 'page', page: 'triage' });
+    const triageGroup = store().focusedGroupId;
+    store().showChat('c1', { newGroup: true });
+    expect(store().focusedGroupId).not.toBe(triageGroup);
+    store().openTab({ kind: 'page', page: 'triage' });
+    expect(store().focusedGroupId).toBe(triageGroup);
+    expect(store().groups.map((g) => g.chatId)).toEqual([null, 'c1']);
+    const withTriage = store().groups.filter((g) =>
+      JSON.stringify(g.root).includes('"page":"triage"'),
+    );
+    expect(withTriage).toHaveLength(1);
+  });
+});
+
 describe('layoutStore — closing', () => {
   it('closing the last tab in the only pane leaves an empty pane, not no pane', () => {
     store().openTab({ kind: 'chat', chatId: 'c1' });
