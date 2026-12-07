@@ -2,8 +2,9 @@
 # Real update cycle on a signed test copy (bundle id dev.patchhq.updatertest), never the installed Patch.
 #   run.sh build              build v1 and v2 (about 12 min each: signing is slow)
 #   run.sh cycle              v1 stages v2 from a local feed, then Restart installs and relaunches it
-#   run.sh handover a|b|c     Restart with ShipIt frozen, then open a second copy: a = ShipIt finishes,
-#                             b = person opens anyway after the long wait, c = ShipIt dies, install fails
+#   run.sh handover a|b       Restart with ShipIt frozen, then open a second copy: a = ShipIt finishes,
+#                             b = person opens anyway after the long wait
+#   run.sh failed             Restart when ShipIt cannot replace the app: the window says so and offers to open Patch
 # Needs UT_SIGN_IDENTITY (a code-signing identity in the keychain). State lives in $UT_WORK.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -18,7 +19,7 @@ shipit_pid() { launchctl list "$LABEL" 2>/dev/null | grep '"PID"' | tr -dc '0-9'
 
 reset() {
   pkill -f "$HERE/feed.mjs"; pkill -x PatchUT; sleep 2
-  rm -rf "$WORK/ud" "$WORK/inst" "$WORK/feed"; mkdir -p "$WORK/feed" "$WORK/inst"
+  chflags -R nouchg "$WORK/inst" 2>/dev/null; rm -rf "$WORK/ud" "$WORK/inst" "$WORK/feed"; mkdir -p "$WORK/feed" "$WORK/inst"
   cp "$WORK"/v2/PatchUT-*-arm64-mac.zip* "$WORK/v2/latest-mac.yml" "$WORK/feed/"
   echo '{"pending":false}' > "$WORK/feed/status.json"
   cp -R "$WORK/v1/mac-arm64/PatchUT.app" "$WORK/inst/"
@@ -65,10 +66,20 @@ case "${1:-}" in
     case "${2:-a}" in
       a) sleep 5; kill -CONT "$pid"; sleep 14 ;;
       b) sleep 125; echo "Open Patch anyway" > "$WORK/answer.txt"; sleep 125; kill -CONT "$pid" 2>/dev/null; sleep 8 ;;
-      c) kill -KILL "$pid"; sleep 12 ;;
     esac
     echo "--- window and dialogs"; cat "$WORK/osascript.log"
     echo "--- update log"; cut -c1-170 "$WORK/ud/update-log.jsonl" | tail -6
     echo "--- app now: [$(pgrep -x PatchUT | tr '\n' ' ')]" ;;
-  *) sed -n 2,6p "$0"; exit 2 ;;
+  failed)
+    reset || exit 1
+    chflags uchg "$WORK/inst"   # ShipIt cannot swap the bundle in a locked folder
+    echo install > "$WORK/cmd.txt"
+    sleep 45
+    chflags nouchg "$WORK/inst"
+    echo "--- window and dialogs"; cat "$WORK/osascript.log"
+    echo "--- update log"; cut -c1-170 "$WORK/ud/update-log.jsonl" | tail -4
+    echo "--- ShipIt"; grep -a "Beginning\|completed\|Aborting\|rror" ~/Library/Caches/$LABEL/ShipIt_stderr.log | tail -3 | cut -c1-150
+    grep -q "could not finish updating" "$WORK/osascript.log" && grep -q "WINDOW closed" "$WORK/osascript.log" \
+      && echo "OK: window closed, failure said so, Patch offered" || { echo FAILED; exit 1; } ;;
+  *) sed -n 2,7p "$0"; exit 2 ;;
 esac

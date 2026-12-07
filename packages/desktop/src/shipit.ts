@@ -103,7 +103,7 @@ function run(argv) {
 // question, $4 the flag for opening anyway, $5 old pid, $6 expected version, $7 window text.
 const UPDATING_SCRIPT = `
 label=$1 app=$2 wait=$3 flag=$4 oldpid=$5 version=$6 message=$7
-lock="\${TMPDIR:-/tmp}/$label.updating"
+lock="$HOME/Library/Caches/$label.updating"
 if [ -f "$lock" ] && kill -0 "$(cat "$lock")" 2>/dev/null; then exit 0; fi
 echo $$ > "$lock"
 win=
