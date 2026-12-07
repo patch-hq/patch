@@ -66,6 +66,10 @@ const flush = async () => {
 };
 
 beforeEach(async () => {
+  // Android puts a call's audio on the speaker as soon as the call starts.
+  useVoiceStore.subscribe((st) => {
+    if (st.activeSession !== null && !st.callRouteSettled) st.setCallRouteSettled(true);
+  });
   await endDirectCall();
   useVoiceStore.setState({ activeSession: null, callDirect: null, callPaused: null });
   usePresenceStore.setState({ hosts: {}, surfaceId: 's-phone' } as never);

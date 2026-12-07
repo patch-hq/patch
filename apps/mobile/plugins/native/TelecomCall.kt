@@ -19,7 +19,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.launch
 
 /**
@@ -36,6 +39,10 @@ import kotlinx.coroutines.launch
  * The one route choice Patch makes: with no headset, the call plays on the
  * speaker (the phone is in the user's hand looking at the call bar, not at
  * their ear). A headset, when present, is Android's own choice and is left.
+ * The call starts on that endpoint (the starting-endpoint API), so it never
+ * begins on the earpiece, and [onEvent] says "route_settled" once the call's
+ * current endpoint is the speaker or a headset: the connecting sound waits
+ * for it, so it is heard where the user is listening.
  *
  * What the system does to the call comes back as [onEvent]: "stop" (hung up
  * from a car, a headset or the system), "hold" (another call took over) and
@@ -70,6 +77,8 @@ class TelecomCall(
   /** Whether Telecom has the call on hold; resume only asks Telecom when it does. */
   private var onHold = false
   private var ended = false
+  /** Whether the call's route has reached the speaker or a headset (reported once). */
+  private var settled = false
   /** The call's mute as the app has it, to tell a system mute from an echo of ours. */
   @Volatile var muted: Boolean = false
   /** Watching for the call that took over to end, while the system holds this one. */
@@ -81,6 +90,8 @@ class TelecomCall(
     scope.launch {
       try {
         manager.registerAppWithTelecom(CallsManager.CAPABILITY_BASELINE)
+        val starting = startingEndpoint(manager)
+        Log.i(TAG, "starting on ${starting?.let { describe(it) } ?: "Android's choice (a headset)"}")
         val attributes =
           CallAttributesCompat(
             displayName = displayName,
@@ -88,6 +99,7 @@ class TelecomCall(
             direction = CallAttributesCompat.DIRECTION_OUTGOING,
             callType = CallAttributesCompat.CALL_TYPE_AUDIO_CALL,
             callCapabilities = CallAttributesCompat.SUPPORTS_SET_INACTIVE,
+            preferredStartingCallEndpoint = starting,
           )
         manager.addCall(
           attributes,
@@ -124,7 +136,15 @@ class TelecomCall(
               speakerWhenNoHeadset(endpoints)
             }
           }
-          launch { currentCallEndpoint.collect { Log.i(TAG, "route: ${describe(it)}") } }
+          launch {
+            currentCallEndpoint.collect {
+              Log.i(TAG, "route: ${describe(it)}")
+              if (it.type != CallEndpointCompat.TYPE_EARPIECE && !settled) {
+                settled = true
+                onEvent("route_settled")
+              }
+            }
+          }
           launch {
             var last: Boolean? = null
             isMuted.collect { systemMuted ->
@@ -227,12 +247,28 @@ class TelecomCall(
     }
   }
 
-  private suspend fun CallControlScope.speakerWhenNoHeadset(endpoints: List<CallEndpointCompat>) {
-    val headset =
-      endpoints.any {
-        it.type == CallEndpointCompat.TYPE_BLUETOOTH || it.type == CallEndpointCompat.TYPE_WIRED_HEADSET
+  /**
+   * Where the call starts: null (Android's choice) when a headset is there,
+   * otherwise the speaker. Never the earpiece. A call with no speaker to start
+   * on is an error, not a call on the earpiece.
+   */
+  private suspend fun startingEndpoint(manager: CallsManager): CallEndpointCompat? {
+    val endpoints =
+      try {
+        withTimeout(3_000) { manager.getAvailableStartingCallEndpoints().first { it.isNotEmpty() } }
+      } catch (e: TimeoutCancellationException) {
+        throw IllegalStateException("Android listed no audio endpoints to start the call on")
       }
-    if (headset) return
+    if (endpoints.any { isHeadset(it) }) return null
+    return endpoints.firstOrNull { it.type == CallEndpointCompat.TYPE_SPEAKER }
+      ?: throw IllegalStateException("no speaker to start the call on")
+  }
+
+  private fun isHeadset(e: CallEndpointCompat) =
+    e.type == CallEndpointCompat.TYPE_BLUETOOTH || e.type == CallEndpointCompat.TYPE_WIRED_HEADSET
+
+  private suspend fun CallControlScope.speakerWhenNoHeadset(endpoints: List<CallEndpointCompat>) {
+    if (endpoints.any { isHeadset(it) }) return
     val speaker = endpoints.firstOrNull { it.type == CallEndpointCompat.TYPE_SPEAKER } ?: return
     val r = requestEndpointChange(speaker)
     if (r is CallControlResult.Error) Log.e(TAG, "speaker refused: ${r.errorCode}")

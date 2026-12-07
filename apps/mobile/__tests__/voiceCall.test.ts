@@ -52,6 +52,7 @@ vi.mock('../src/lib/voiceAudioService', () => ({
   stopVoiceAudioService: stopVoiceAudioServiceMock,
   updateVoiceAudioService: updateVoiceAudioServiceMock,
   onVoiceServiceAction: onVoiceServiceActionMock,
+  callRouteSettled: vi.fn(async () => true),
 }));
 
 const playCallSoundMock = vi.fn(async () => undefined);

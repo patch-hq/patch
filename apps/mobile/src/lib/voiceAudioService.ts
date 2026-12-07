@@ -29,7 +29,9 @@ export type VoiceServiceAction =
   | 'hold'
   | 'unhold'
   /** Android would not register the call, so its audio is not Android's to route. */
-  | 'telecom_failed';
+  | 'telecom_failed'
+  /** The call's audio is on the speaker or a headset: the connecting sound has been heard there. */
+  | 'route_settled';
 
 const ACTIONS: ReadonlySet<string> = new Set<VoiceServiceAction>([
   'mute',
@@ -41,12 +43,14 @@ const ACTIONS: ReadonlySet<string> = new Set<VoiceServiceAction>([
   'hold',
   'unhold',
   'telecom_failed',
+  'route_settled',
 ]);
 
 interface PatchVoiceAudioServiceModule {
   start: (state: VoiceServiceNative) => Promise<void>;
   update: (state: VoiceServiceNative) => Promise<void>;
   stop: () => Promise<void>;
+  routeSettled: () => Promise<boolean>;
 }
 
 /** How the session holds audio and what the call notification shows, as the service is told on every start and update. */
@@ -102,6 +106,17 @@ export async function updateVoiceAudioService(
   const m = getModule();
   if (!m) return;
   await m.update({ chatId, ...state });
+}
+
+/**
+ * Whether the running call's audio is already on the speaker or a headset. The
+ * `route_settled` event can land before the listener is attached, so a call
+ * asks once after subscribing.
+ */
+export async function callRouteSettled(): Promise<boolean> {
+  const m = getModule();
+  if (!m) return false;
+  return m.routeSettled();
 }
 
 /** Bumped by every start and stop, so a stop still waiting can tell a newer call has begun. */

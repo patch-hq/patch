@@ -51,6 +51,7 @@ import { isRunning } from '../stores/types';
 import { useUiStore } from '../stores/uiStore';
 import { useVoiceStore } from '../stores/voiceStore';
 import { playCallSound } from './callSounds';
+import { waitForCallRoute } from './callRoute';
 import { useReadAloud } from './readAloud';
 import { startMicCapture, stopMicCapture } from './voiceMic';
 import { errorCopy } from '@patch/wire';
@@ -377,12 +378,26 @@ async function openLine(spec: Spec): Promise<void> {
       },
     );
     if (line !== mine) return;
-    useVoiceStore.getState().setCallPhase('listening');
-    void playCallSound('connected');
   } catch (e) {
     useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: (e as Error).message });
     await (deps.hangUp ?? endDirectCall)();
+    return;
   }
+  // The line is ready; the call stays ringing until Android has the audio on
+  // the speaker or a headset, so the connected cue is heard (spec/07 § Call sounds).
+  try {
+    if (!useVoiceStore.getState().callRouteSettled) await waitForCallRoute();
+  } catch (e) {
+    if (line !== mine) return;
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('callNotStarted'), { detail: (e as Error).message });
+    await (deps.hangUp ?? endDirectCall)();
+    return;
+  }
+  if (line !== mine) return;
+  useVoiceStore.getState().setCallPhase('listening');
+  void playCallSound('connected');
 }
 
 /** Close the line: stop listening and reading, and release the microphone. */

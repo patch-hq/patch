@@ -393,7 +393,7 @@ A call that carries on out of sight still shows itself. The phone's call notific
 
 ## The call is a phone call
 
-On the phone each call — a voice agent call in either mode, and a direct call — is registered with Android as a VoIP call (Core-Telecom), held by the voice service for the call's life. Android then does the call's audio as it does for every calling app: the audio mode, audio focus (other playback pauses for the call and resumes after it), the route to a Bluetooth or wired headset and back, and the call state a Bluetooth headset is told, so multipoint earbuds hand their microphone back to another device when the call ends. Patch makes one route choice itself: with no headset the call plays on the speaker.
+On the phone each call — a voice agent call in either mode, and a direct call — is registered with Android as a VoIP call (Core-Telecom), held by the voice service for the call's life. Android then does the call's audio as it does for every calling app: the audio mode, audio focus (other playback pauses for the call and resumes after it), the route to a Bluetooth or wired headset and back, and the call state a Bluetooth headset is told, so multipoint earbuds hand their microphone back to another device when the call ends. Patch makes one route choice itself: with no headset the call plays on the speaker, and the call starts there (Core-Telecom's starting endpoint) — it never begins on the earpiece. A headset, when present, is Android's choice. The phone tells the app when the call's audio route has settled (the speaker or a headset); a route Android never reports is an error that is shown and ends the call, not a call that carries on silently.
 
 What Android does to the call reaches it: a hang-up from a car, a headset or the system ends it; switching between calls works as it does between calling apps: while another call rings this one carries on, answering it puts this one on hold (paused as `held`, reading `On hold`), and when that call ends this one resumes by itself — Android does not take a held VoIP call off hold, so the voice service watches for the audio to come free; a headset's mute button toggles the call's mute. A pause holds the Telecom call, which hands the audio back. The call's own sounds play while the call holds the audio, so the route is released only after the last of them has finished. A call Android refuses to register says so in the app and is not run outside Telecom. Android 7 and below, which have no self-managed calls, set the call's audio mode, focus and headset route in the voice service directly.
 
@@ -657,6 +657,8 @@ The device plays each sound itself; none comes from the provider or costs anythi
 | Agent working (direct calls only)      | Two quiet alternating notes, continuous while it works |
 | Switched over (provider session limit) | Two soft notes, a rising fourth                        |
 | Failed (the call cannot go on)         | A low falling triple                                   |
+
+On the phone the connecting sound keeps repeating until both the line is ready and Android has put the call's audio on the speaker or a headset (§ The call is a phone call), and only then does the connected sound play, so both are heard where the user is listening rather than from the earpiece. There is no minimum ring time: a call whose route is already settled connects as soon as its line is ready. This applies to direct calls and voice agent calls alike.
 
 #### Session modes
 

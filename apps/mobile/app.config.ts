@@ -14,7 +14,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.2.20',
+  version: '0.2.21',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -147,7 +147,11 @@ const config: ExpoConfig = {
   //
   // 0.2.20: Android's own voice speaks on the call stream, so a direct call's
   // reply reaches a headset held as the communication device (PatchDirectCallModule.kt).
-  runtimeVersion: '0.2.20',
+  //
+  // 0.2.21: core-telecom 1.1.0; a call starts on the speaker (or Android's
+  // headset choice) and reports when its route settles (TelecomCall.kt,
+  // PatchVoiceAudioServiceModule.kt routeSettled), which the JS awaits.
+  runtimeVersion: '0.2.21',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no

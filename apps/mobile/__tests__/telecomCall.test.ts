@@ -41,6 +41,14 @@ describe('the call is a Telecom call', () => {
     for (const e of ['"stop"', '"hold"', '"unhold"', '"mute"']) expect(telecom).toContain(e);
   });
 
+  it("starts on the speaker, or Android's headset choice, never the earpiece, and says when the route settles", () => {
+    expect(telecom).toContain('getAvailableStartingCallEndpoints()');
+    expect(telecom).toContain('preferredStartingCallEndpoint = starting');
+    expect(telecom).toContain('onEvent("route_settled")');
+    expect(telecom).toContain('speakerWhenNoHeadset');
+    expect(service).toContain('routeSettled');
+  });
+
   it('leaves mode, focus and route to Android on 8+, setting them itself only below', () => {
     expect(service).toContain('Build.VERSION.SDK_INT >= Build.VERSION_CODES.O');
     for (const fn of [
@@ -54,7 +62,7 @@ describe('the call is a Telecom call', () => {
   });
 
   it('is in the build: the dependency and the source the prebuild writes', () => {
-    expect(read('../android/app/build.gradle')).toContain('androidx.core:core-telecom:1.0.1');
+    expect(read('../android/app/build.gradle')).toContain('androidx.core:core-telecom:1.1.0');
     const plugin = read('../plugins/withConnectionService.js');
     expect(plugin).toContain("'TelecomCall.kt'");
     expect(plugin).toContain('androidx.core:core-telecom');
