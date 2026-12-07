@@ -83,6 +83,24 @@ describe('micCapture', () => {
     expect(MIC_BUFFER_FRAMES).toBeGreaterThanOrEqual(100);
   });
 
+  it('a call that cannot open the mic leaves a running dictation its mic', async () => {
+    const { mic, opened, getUserMedia } = harness();
+    const dictation: number[] = [];
+    const errors: string[] = [];
+    await mic.subscribe({
+      onFrame: (f) => dictation.push(f.pcm.length),
+      onError: (e) => errors.push(e.message),
+    });
+    getUserMedia.mockRejectedValueOnce(new Error('OverconstrainedError'));
+    await expect(mic.subscribe({ call: true, onFrame: () => {} })).rejects.toThrow(
+      'OverconstrainedError',
+    );
+    await vi.waitFor(() => expect(opened).toHaveLength(2));
+    opened[1]!.push([0.1, 0.2]);
+    await vi.waitFor(() => expect(dictation).toEqual([2]));
+    expect(errors).toEqual([]);
+  });
+
   it('resamples once to 16 kHz and numbers frames by samples published', async () => {
     const { mic, opened } = harness();
     const seen: { n: number; index: number }[] = [];
