@@ -298,6 +298,8 @@ const TELECOM_DEPENDENCY = [
   '    implementation("androidx.core:core-telecom:1.1.0")',
 ].join('\n');
 
+const KOTLIN_COMPILE_PIN = "\n// patch-kotlin-compile-pin: core-telecom 1.1.0 is built with Kotlin 2.x and pulls kotlin-stdlib 2.2.x,\n// which this project's Kotlin 1.9.24 compiler cannot read. Compile against the 1.9 stdlib and skip\n// the library's metadata check; the app still runs on the newer stdlib (it is backward compatible).\nconfigurations.configureEach { c ->\n    if (c.name.endsWith(\"CompileClasspath\")) {\n        c.resolutionStrategy.eachDependency { d ->\n            if (d.requested.group == \"org.jetbrains.kotlin\" && d.requested.name.startsWith(\"kotlin-stdlib\")) {\n                d.useVersion(rootProject.ext.kotlinVersion)\n            }\n        }\n    }\n}\nandroid {\n    kotlinOptions {\n        freeCompilerArgs += [\"-Xskip-metadata-version-check\"]\n    }\n}\n";
+
 const withDirectCallDependencies = (config) =>
   withAppBuildGradle(config, (cfg) => {
     let src = cfg.modResults.contents;
@@ -313,6 +315,7 @@ const withDirectCallDependencies = (config) =>
     if (!src.includes('androidx.core:core-telecom')) {
       src = src.replace(anchor, `${anchor}\n\n${TELECOM_DEPENDENCY}`);
     }
+    if (!src.includes('patch-kotlin-compile-pin')) src += KOTLIN_COMPILE_PIN;
     cfg.modResults.contents = src;
     return cfg;
   });
