@@ -19,7 +19,6 @@
 // between reloads is the expected, supported state, not a failure to recover
 // from.
 
-import { getDesktopBridge } from './desktopBridge.js';
 import { confirmLeaveDocument, isDocumentLeaveBlocked } from './useNavigationGuard.js';
 import { useWebUpdateStore } from '../stores/webUpdateStore.js';
 
@@ -38,19 +37,6 @@ export function runningBundle(): string | null {
 }
 
 /**
- * Carry the deploy through to the Electron shell, which is a separately
- * versioned binary and would otherwise stay up to an hour behind the SPA it is
- * rendering.
- *
- * This only makes the shell LOOK; it does not make it restart. Replacing the
- * shell binary costs a quit, a bundle swap and a relaunch, so — like the SPA
- * reload itself, now — it waits for the user.
- */
-function updateDesktopShell(): void {
-  getDesktopBridge()?.checkForUpdateNow?.();
-}
-
-/**
  * Handle the server-reported bundle version (from `auth.ok`). Stages the
  * update (UpdateBanner picks it up) iff it differs from the running
  * bundle. A no-op in dev (no hashed bundle) or when the versions already
@@ -60,7 +46,6 @@ export function onServerVersion(deployedBundle: string | null | undefined): void
   if (!deployedBundle) return;
   const running = runningBundle();
   if (!running || running === deployedBundle) return;
-  updateDesktopShell();
   useWebUpdateStore.getState().setAvailable(deployedBundle);
 }
 

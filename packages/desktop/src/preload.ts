@@ -483,11 +483,13 @@ contextBridge.exposeInMainWorld('patch', {
   async checkForUpdates(): Promise<unknown> {
     return await ipcRenderer.invoke('patch:updater:check');
   },
-  // A deploy just landed. Check the feed now instead of waiting for the hourly
-  // check, so the pending-update banner appears promptly. Downloads only —
-  // nothing restarts the shell without the user asking.
+  // Pages up to 1.1.2901 say "a deploy landed" with this; newer ones use pageStale.
   checkForUpdateNow(): void {
     ipcRenderer.send('patch:updater:check-now');
+  },
+  // Since when this page has been behind the server's web bundle, or null once it is current.
+  pageStale(since: string | null): void {
+    ipcRenderer.send('patch:updater:page-stale', since);
   },
   // The user pressed Restart (banner or version panel): quit, swap the bundle,
   // relaunch. The only path that ends the process for an update.

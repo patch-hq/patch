@@ -467,9 +467,13 @@ Updating one part on its own while the switch is off is a bug.
   after two hours if that never happens.
 - `GET /api/version` reports `release: { available, autoUpdate, updating }`.
 - The window has one prompt, never two: "A new version of Patch is ready." with
-  one Restart button. It appears when the desktop app has a build staged or the
-  page has a newer deploy, and pressing it does whatever is needed: relaunch
-  the app into its staged build, or reload the page. Hosts and the server never
+  one Restart button. In the desktop app the shell owns the question: it folds
+  its build staged by Squirrel, the page being behind the server, and the
+  server's `pending` into one state the banner displays. A page behind while a
+  Mac build is pending waits for it (up to 45 minutes), so one press does both.
+  Pressing it relaunches the app into its staged build, or reloads the page.
+  Each version is handed to Squirrel once, and a copy of the app opened while
+  Squirrel's installer is running hands over to a helper and quits. Hosts and the server never
   prompt. A restart that fails says so and says what to do.
 
 ## Mobile updates (Android)
@@ -615,7 +619,10 @@ Desktop update feed. `electron-builder.yml` publishes with the `generic`
 provider to `<public-url>/api/desktop/`; the release puts
 `latest-mac.yml` + the `.zip` (+ `.blockmap`) and a `desktop-latest.json`
 provenance sidecar into the box's downloads dir, served by the server's public
-`/api/desktop/:name` route.
+`/api/desktop/:name` route. The sidecar's `release` names the release the app
+is complete for, whether built for it or carried forward unchanged;
+`GET /api/desktop/status` answers `{ pending }`, true while that release is older
+than the one the server runs. A publisher that omits `release` asserts nothing.
 
 ## Desktop code signing
 

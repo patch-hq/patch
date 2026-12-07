@@ -592,7 +592,8 @@ jobs:
           cp "$REL/latest-mac.yml" "$REL/$ZIP" "$REL/$DMG" "$RUNNER_TEMP/out/"
           if [ -f "$REL/$ZIP.blockmap" ]; then cp "$REL/$ZIP.blockmap" "$RUNNER_TEMP/out/"; fi
           # electron-builder's yml has a version but no git sha; this traces the binary to a commit.
-          printf '{"version":"%s","gitSha":"%s","builtAt":"%s","file":"%s","dmg":"%s"}\n' "$VERSION" "$SHA" "$BUILT" "$ZIP" "$DMG" > "$RUNNER_TEMP/out/desktop-latest.json"
+          # `release` says which release this build completes: the server holds its Restart prompt until it matches.
+          printf '{"version":"%s","gitSha":"%s","builtAt":"%s","file":"%s","dmg":"%s","release":"%s"}\n' "$VERSION" "$SHA" "$BUILT" "$ZIP" "$DMG" "$VERSION" > "$RUNNER_TEMP/out/desktop-latest.json"
           rm -f "$RUNNER_TEMP/AuthKey.p8"
       - name: Carry the last Mac app build forward unchanged
         if: steps.scope.outputs.build != 'true'
@@ -602,6 +603,9 @@ jobs:
         run: |
           set -euo pipefail
           rm -f "$RUNNER_TEMP/AuthKey.p8"
+          # The old build now completes this release too.
+          RELEASE=$(node scripts/version.mjs --json | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).version)')
+          node -e 'const f=process.argv[1],j=JSON.parse(require("fs").readFileSync(f,"utf8"));j.release=process.argv[2];require("fs").writeFileSync(f,JSON.stringify(j)+"\n")' "$RUNNER_TEMP/prev/desktop-latest.json" "$RELEASE"
           cp "$RUNNER_TEMP/prev/desktop-latest.json" "$RUNNER_TEMP/out/"
           ZIP=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).file)' "$RUNNER_TEMP/out/desktop-latest.json")
           # A build from before the disk image has none to carry.

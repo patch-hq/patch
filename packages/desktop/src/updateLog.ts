@@ -13,7 +13,8 @@ export type UpdateLogEvent =
   | 'downloaded'
   | 'install-requested'
   | 'install-error'
-  | 'install-force-exit'
+  | 'restart'
+  | 'handover'
   | 'prompt-shown'
   | 'prompt-cleared'
   | 'banner';

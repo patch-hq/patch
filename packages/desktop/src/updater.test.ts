@@ -10,23 +10,20 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   diagnoseUpdater,
-  createInstaller,
-  installDownloaded,
   conciseReason,
   shouldPollFeed,
   emptyPersisted,
   initialUpdaterState,
-  INSTALL_WATCHDOG_MS,
-  QUIT_GRACE_MS,
   parsePersisted,
   persistedOf,
-  quitAndInstallNow,
   savePersisted,
   reduceUpdater,
   updateUrgency,
   URGENCY_DUE_MS,
   URGENCY_OVERDUE_MS,
   type UpdaterEvent,
+  restartOf,
+  BUILD_PENDING_GRACE_MS,
   type UpdaterState,
 } from './updater';
 
@@ -269,116 +266,6 @@ test('initial state carries the disabled reason through to the panel', () => {
   });
   assert.equal(s.disabledReason, 'no app-update.yml');
   assert.equal(s.checking, false);
-});
-
-// --- quit-and-install ---------------------------------------------------
-//
-// Regression: "restart to install" closed the window and left the shell running
-// on the OLD build. quitAndInstall() closes every window and then quits, but
-// main.ts's `close` handler preventDefault()s any close it hasn't been told is a
-// real quit (Cmd+W hides; the tray app lives on), so the window hid, no window
-// ever closed, and the quit never arrived.
-
-test('quitAndInstallNow marks the app as quitting BEFORE asking the updater to quit', () => {
-  const app = { isQuitting: false };
-  const seen: Array<{ isQuitting: boolean; args: [boolean, boolean] }> = [];
-  quitAndInstallNow({
-    app,
-    autoUpdater: {
-      quitAndInstall: (isSilent, isForceRunAfter) =>
-        seen.push({ isQuitting: app.isQuitting, args: [isSilent, isForceRunAfter] }),
-    },
-    onError: (err) => assert.fail(`unexpected install failure: ${err.message}`),
-  });
-  assert.deepEqual(
-    seen,
-    [{ isQuitting: true, args: [false, true] }],
-    'without the flag the close handler hides the window and swallows the quit',
-  );
-});
-
-test('quitAndInstallNow force-relaunches so the user gets the app back', () => {
-  const app = { isQuitting: false };
-  let args: [boolean, boolean] | null = null;
-  quitAndInstallNow({
-    app,
-    autoUpdater: {
-      quitAndInstall: (isSilent, isForceRunAfter) => (args = [isSilent, isForceRunAfter]),
-    },
-    onError: (err) => assert.fail(`unexpected install failure: ${err.message}`),
-  });
-  assert.deepEqual(args, [false, true], 'isForceRunAfter must be true, or the shell just dies');
-  assert.equal(app.isQuitting, true, 'the flag stays set through the quit');
-});
-
-test('a refused install is surfaced verbatim, not swallowed', () => {
-  // Squirrel.Mac refuses to apply an update to an adhoc-signed build, throwing
-  // out of quitAndInstall. With the "restart to install" prompt gone, the
-  // panel's error line is the ONLY place that can reach the user.
-  const app = { isQuitting: false };
-  const errors: string[] = [];
-  quitAndInstallNow({
-    app,
-    autoUpdater: {
-      quitAndInstall: () => {
-        throw new Error('Could not get code signature for running application');
-      },
-    },
-    onError: (err) => errors.push(err.message),
-  });
-  assert.deepEqual(errors, ['Could not get code signature for running application']);
-  assert.equal(app.isQuitting, false, 'a failed install must not leave Cmd+W quitting the app');
-});
-
-// --- the stall watchdog: quitAndInstall() can return cleanly and still never
-// quit. Found live — Squirrel.Mac's ShipIt helper took the install request,
-// took a FileCoordination claim, and then wedged: no error, no relaunch, the
-// old process just kept running. Nothing reported that as a failure, so
-// "Restart now" looked like a dead button. -----------------------------
-
-test("a stalled install is reported once and never retried behind the user's back", () => {
-  const app = { isQuitting: false };
-  const errors: string[] = [];
-  let installs = 0;
-  const timers: Array<() => void> = [];
-  quitAndInstallNow({
-    app,
-    autoUpdater: {
-      quitAndInstall: () => {
-        installs++;
-      },
-    },
-    onError: (err) => errors.push(err.message),
-    setTimer: (fn, ms) => {
-      assert.equal(ms, INSTALL_WATCHDOG_MS);
-      timers.push(fn);
-      return {};
-    },
-  });
-  timers.shift()!(); // the install stalls
-  assert.equal(
-    installs,
-    1,
-    'a retry would quit the app again minutes after the user went back to work',
-  );
-  assert.equal(timers.length, 0, 'no second watchdog');
-  assert.equal(errors.length, 1);
-  assert.doesNotMatch(errors[0]!, /by hand|⌘Q/);
-  assert.equal(app.isQuitting, false, 'a stalled install must not leave Cmd+W quitting the app');
-});
-
-test('a real relaunch never lets the watchdog speak', () => {
-  // The process that would fire this timer is the one that just exited, so in
-  // the success case the scheduled callback is simply never invoked — this
-  // pins that quitAndInstallNow does not call onError up front regardless.
-  const app = { isQuitting: false };
-  quitAndInstallNow({
-    app,
-    autoUpdater: { quitAndInstall: () => {} },
-    onError: () => assert.fail('a healthy install must not report an error before its watchdog'),
-    setTimer: () => ({}), // captured but never invoked, exactly as a real exit would leave it
-  });
-  assert.equal(app.isQuitting, true);
 });
 
 // --- escalation: the shell no longer restarts itself, so "how long have you
@@ -640,49 +527,6 @@ test('a shell without app-update.yml never polls, feed or not', () => {
   );
 });
 
-// --- installDownloaded: Restart with nothing staged ------------------------
-
-test('Restart with no downloaded update records an error and never arms the quit', () => {
-  // quitAndInstall with nothing staged returns without relaunching, so the
-  // watchdog would pkill ShipIt, retry, and only then complain — with the app
-  // armed to quit on Cmd+W throughout.
-  const app = { isQuitting: false };
-  const calls: string[] = [];
-  const errors: Error[] = [];
-  installDownloaded(
-    { ...state(), downloaded: false },
-    {
-      app,
-      autoUpdater: { quitAndInstall: () => calls.push('quitAndInstall') },
-      onError: (e) => errors.push(e),
-      setTimer: () => {
-        calls.push('timer');
-        return {};
-      },
-    },
-  );
-  assert.deepEqual(calls, []);
-  assert.equal(app.isQuitting, false);
-  assert.equal(errors.length, 1);
-  assert.match(errors[0]!.message, /finished downloading/);
-});
-
-test('Restart with a downloaded update installs it', () => {
-  const app = { isQuitting: false };
-  const calls: string[] = [];
-  installDownloaded(
-    { ...state(), downloaded: true },
-    {
-      app,
-      autoUpdater: { quitAndInstall: () => calls.push('quitAndInstall') },
-      onError: () => assert.fail('no error expected'),
-      setTimer: () => ({}),
-    },
-  );
-  assert.deepEqual(calls, ['quitAndInstall']);
-  assert.equal(app.isQuitting, true);
-});
-
 test('initialUpdaterState: a prerelease that has been superseded by its release counts as installed', () => {
   const s = initialUpdaterState({
     currentVersion: '1.0.0',
@@ -750,53 +594,6 @@ test('savePersisted: a completed write lands at the target and leaves no temp fi
   assert.deepEqual(parsePersisted(files.get('state.json') ?? ''), p);
 });
 
-// --- Restart pressed twice -------------------------------------------------
-
-test('createInstaller: a second Restart while an install is pending does not start a second one', () => {
-  const errors: string[] = [];
-  let installs = 0;
-  const timers: Array<() => void> = [];
-  const install = createInstaller({
-    app: { isQuitting: false },
-    autoUpdater: {
-      quitAndInstall: () => {
-        installs++;
-      },
-    },
-    onError: (err) => errors.push(err.message),
-    setTimer: (fn) => {
-      timers.push(fn);
-      return {};
-    },
-  });
-  const ready = reduceUpdater(state(), { type: 'downloaded', version: '0.1.318', at: AT });
-  install(ready);
-  install(ready); // the impatient second press
-  assert.equal(installs, 1, 'one quitAndInstall for two presses');
-  assert.equal(timers.length, 1, 'one watchdog, not two racing');
-  timers.shift()!();
-  assert.equal(timers.length, 0);
-  assert.equal(errors.length, 1, 'one failure report');
-});
-
-test('createInstaller: after a reported failure the user can press Restart again', () => {
-  let installs = 0;
-  const install = createInstaller({
-    app: { isQuitting: false },
-    autoUpdater: {
-      quitAndInstall: () => {
-        installs++;
-        throw new Error('refused');
-      },
-    },
-    onError: () => {},
-  });
-  const ready = reduceUpdater(state(), { type: 'downloaded', version: '0.1.318', at: AT });
-  install(ready);
-  install(ready);
-  assert.equal(installs, 2);
-});
-
 // --- what failed: a check, or an install ----------------------------------
 // The banner offers Restart for a downloaded update. A failed hourly CHECK
 // (network blip) leaves that update installable and is no reason to put a raw
@@ -857,91 +654,6 @@ test('an updater error becomes one short clause, without the bundle path', () =>
   );
 });
 
-test('Restart after Squirrel has already failed the download reports that, and never arms the quit', () => {
-  const app = { isQuitting: false };
-  const calls: string[] = [];
-  const errors: Error[] = [];
-  installDownloaded(
-    { ...state(), downloaded: true, availableVersion: '1.1.37' },
-    {
-      app,
-      autoUpdater: { quitAndInstall: () => calls.push('quitAndInstall') },
-      onError: (e) => errors.push(e),
-      pendingError: () => SQUIRREL,
-      setTimer: () => {
-        calls.push('timer');
-        return {};
-      },
-    },
-  );
-  assert.deepEqual(calls, []);
-  assert.equal(app.isQuitting, false);
-  assert.equal(errors[0]?.message, conciseReason(SQUIRREL));
-});
-
-test('a Squirrel error during the wait is what the stall reports, not that the installer stalled', () => {
-  const app = { isQuitting: false };
-  const errors: Error[] = [];
-  let pending: string | null = null;
-  let fire: (() => void) | null = null;
-  quitAndInstallNow({
-    app,
-    autoUpdater: {
-      quitAndInstall: () => {
-        pending = SQUIRREL;
-      },
-    },
-    onError: (e) => errors.push(e),
-    pendingError: () => pending,
-    setTimer: (fn) => {
-      fire = fn;
-      return {};
-    },
-  });
-  (fire as unknown as () => void)();
-  assert.equal(app.isQuitting, false);
-  assert.equal(errors[0]?.message, conciseReason(SQUIRREL));
-});
-
-// Regression: "the update restarts twice". A slow-but-healthy install (~75s bundle
-// swap) outlived a 20s watchdog, which killed ShipIt and asked again.
-test('the stall watchdog outlasts a slow healthy install, so it cannot cause a second restart', () => {
-  const SLOWEST_HEALTHY_INSTALL_MS = 75_000;
-  assert.ok(INSTALL_WATCHDOG_MS > SLOWEST_HEALTHY_INSTALL_MS);
-  const delays: number[] = [];
-  quitAndInstallNow({
-    app: { isQuitting: false },
-    autoUpdater: { quitAndInstall: () => {} },
-    onError: () => {},
-    setTimer: (_fn, ms) => {
-      delays.push(ms);
-      return {};
-    },
-  });
-  assert.deepEqual(delays, [INSTALL_WATCHDOG_MS]);
-});
-
-test('quitAndInstallNow force-exits when the quit never happens, after the grace period', () => {
-  const timers: Array<{ fn: () => void; ms: number }> = [];
-  let exits = 0;
-  quitAndInstallNow({
-    app: { isQuitting: false },
-    autoUpdater: { quitAndInstall: () => undefined },
-    onError: () => undefined,
-    forceExit: () => exits++,
-    setTimer: (fn, ms) => {
-      timers.push({ fn, ms });
-      return {};
-    },
-  });
-  const grace = timers.find((t) => t.ms === QUIT_GRACE_MS);
-  assert.ok(grace, 'a grace timer is armed');
-  assert.ok(QUIT_GRACE_MS < INSTALL_WATCHDOG_MS);
-  assert.equal(exits, 0, 'not before the grace period ends');
-  grace.fn();
-  assert.equal(exits, 1);
-});
-
 test('an app-id change is reported as a one-time reinstall, not as Squirrel text', () => {
   assert.equal(
     conciseReason(
@@ -949,4 +661,96 @@ test('an app-id change is reported as a one-time reinstall, not as Squirrel text
     ),
     'this Patch is an older app id and cannot update itself; install the latest Patch from the download page once',
   );
+});
+
+// --- one owner: the restart state is derived from facts, not guessed -------------
+
+const later = (ms: number): string => new Date(Date.parse(AT) + ms).toISOString();
+
+test('nothing behind: nothing to restart for', () => {
+  assert.equal(state().restart, 'none');
+});
+
+test('a build on the feed but not yet staged is preparing, and staged is ready', () => {
+  const found = reduceUpdater(state(), { type: 'available', version: '0.1.320', at: AT });
+  assert.equal(found.restart, 'preparing');
+  const staged = reduceUpdater(found, { type: 'downloaded', version: '0.1.320', at: later(5_000) });
+  assert.equal(staged.restart, 'ready');
+});
+
+test('the same version seen again after it is staged stays ready', () => {
+  const staged = reduceUpdater(state(), { type: 'downloaded', version: '0.1.320', at: AT });
+  const again = reduceUpdater(staged, { type: 'available', version: '0.1.320', at: later(60_000) });
+  assert.equal(again.restart, 'ready');
+  assert.equal(again.downloaded, true);
+});
+
+test('a newer version after one is staged is preparing until it is staged too', () => {
+  const staged = reduceUpdater(state(), { type: 'downloaded', version: '0.1.320', at: AT });
+  const newer = reduceUpdater(staged, { type: 'available', version: '0.1.321', at: later(1) });
+  assert.equal(newer.restart, 'preparing');
+});
+
+test('a page that is behind with no build coming is ready: reloading is all there is', () => {
+  const s = reduceUpdater(state(), { type: 'page-stale', since: AT });
+  assert.equal(s.restart, 'ready');
+  assert.equal(s.staleSince, AT);
+});
+
+test('a page that is behind while the server says the Mac build is coming waits', () => {
+  const stale = reduceUpdater(state(), { type: 'page-stale', since: AT });
+  const waiting = reduceUpdater(stale, { type: 'build-pending', pending: true, at: later(1_000) });
+  assert.equal(waiting.restart, 'preparing');
+  const arrived = reduceUpdater(waiting, {
+    type: 'build-pending',
+    pending: false,
+    at: later(2_000),
+  });
+  assert.equal(arrived.restart, 'ready');
+});
+
+test('the wait for a Mac build that never arrives ends, and the page can be reloaded', () => {
+  const stale = reduceUpdater(state(), { type: 'page-stale', since: AT });
+  const late = reduceUpdater(stale, {
+    type: 'build-pending',
+    pending: true,
+    at: later(BUILD_PENDING_GRACE_MS),
+  });
+  assert.equal(late.restart, 'ready');
+});
+
+test('a page that is current again clears the page fact and the clock', () => {
+  const stale = reduceUpdater(state(), { type: 'page-stale', since: AT });
+  const waiting = reduceUpdater(stale, { type: 'build-pending', pending: true, at: later(1_000) });
+  const reloaded = reduceUpdater(waiting, { type: 'page-stale', since: null });
+  assert.equal(reloaded.restart, 'none');
+  assert.equal(reloaded.buildPending, false);
+  assert.equal(reloaded.staleSince, null);
+});
+
+test('a staged build and a stale page are one state, with the earlier clock', () => {
+  const stale = reduceUpdater(state(), { type: 'page-stale', since: AT });
+  const both = reduceUpdater(stale, { type: 'downloaded', version: '0.1.320', at: later(60_000) });
+  assert.equal(both.restart, 'ready');
+  assert.equal(both.staleSince, AT);
+});
+
+test('pressing Restart is installing; a refused install is failed; the state is never silently ready again', () => {
+  const staged = reduceUpdater(state(), { type: 'downloaded', version: '0.1.320', at: AT });
+  const pressed = reduceUpdater(staged, { type: 'installing' });
+  assert.equal(pressed.restart, 'installing');
+  const refused = reduceUpdater(pressed, {
+    type: 'error',
+    kind: 'install',
+    message: 'no',
+    at: later(1_000),
+  });
+  assert.equal(refused.restart, 'failed');
+  assert.equal(refused.installing, false);
+});
+
+test('a failed check while a build is being fetched does not leave the banner preparing for ever', () => {
+  const found = reduceUpdater(state(), { type: 'available', version: '0.1.320', at: AT });
+  const failed = reduceUpdater(found, { type: 'error', kind: 'check', message: 'x', at: later(1) });
+  assert.equal(restartOf(failed), 'none');
 });

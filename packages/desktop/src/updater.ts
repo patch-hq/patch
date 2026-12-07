@@ -1,19 +1,12 @@
-// Desktop shell auto-update — the state machine behind the "Version & updates" panel.
+// Desktop shell auto-update state (spec/11 § Version reporting, § One update switch).
 //
-// spec/11 § Version reporting. This exists because the shell's updater had never
-// run once: the installed app was produced by `dist:dry` (electron-builder
-// `--dir`), which emits no `app-update.yml`, so main.ts's `existsSync` guard
-// returned early on every launch; the publish config pointed at a GitHub repo that
-// isn't the real remote; there were no releases; and the version was pinned to
-// 0.0.0 so electron-updater had nothing to compare. Four independent breakages,
-// none of them visible from inside the app — which is the actual defect.
+// The shell is the one owner of "is there something to restart for on this
+// machine". It folds three facts into one `restart` state that the banner only
+// displays: its own build staged by Squirrel, the page being behind the server,
+// and the server saying the Mac build for the current release is still coming.
 //
-// So the design rule here is: every outcome is RECORDED and reportable, including
-// failure. "I checked and there's nothing new" and "I couldn't check" must never
-// look the same, and neither may silently look like "up to date".
-//
-// The check state is persisted to userData so "last checked" survives relaunch —
-// otherwise every launch would claim it had never checked.
+// Every outcome is recorded and reportable, failure included: "I checked and
+// there is nothing new" and "I could not check" never look the same.
 
 /** What the panel renders. Serialisable — crosses the IPC boundary as-is. */
 export interface UpdaterState {
@@ -46,7 +39,7 @@ export interface UpdaterState {
   lastErrorKind: 'check' | 'install' | null;
   /** Version offered by the feed, when newer than current. */
   availableVersion: string | null;
-  /** True once the update is on disk and installable. */
+  /** True once Squirrel has staged the update, so quitting installs it. */
   downloaded: boolean;
   /**
    * ISO instant this shell FIRST learned it was behind the feed, and has been
@@ -61,6 +54,40 @@ export interface UpdaterState {
   staleSince: string | null;
   /** True while a check is in flight. */
   checking: boolean;
+  /** A page in one of this shell's windows is running an older web bundle than the server serves. */
+  pageStale: boolean;
+  /** The server says the Mac build for its current release has not been published yet. */
+  buildPending: boolean;
+  /** Restart was pressed and the quit is under way. */
+  installing: boolean;
+  /** What the one banner shows; derived from the facts above by `restartOf`. */
+  restart: RestartState;
+}
+
+/**
+ * Whether there is something to restart for on this machine, and how far along it is.
+ *   none        nothing is behind
+ *   preparing   something is behind and on its way here; Restart would do half the job
+ *   ready       Restart finishes the update: relaunch into the staged build, or reload the page
+ *   installing  Restart was pressed
+ *   failed      the install was refused
+ */
+export type RestartState = 'none' | 'preparing' | 'ready' | 'installing' | 'failed';
+
+/**
+ * How long a page that is behind waits for the Mac build the server says is coming.
+ * It is the release workflow's Mac job limit: past it the build is not coming soon,
+ * and reloading the page is all there is to offer.
+ */
+export const BUILD_PENDING_GRACE_MS = 45 * 60_000;
+
+export function restartOf(s: UpdaterState): RestartState {
+  if (s.installing) return 'installing';
+  if (s.lastResult === 'error' && s.lastErrorKind === 'install') return 'failed';
+  if (s.downloaded) return 'ready';
+  const shellComing = s.availableVersion !== null && s.lastResult !== 'error';
+  if (shellComing || (s.pageStale && s.buildPending)) return 'preparing';
+  return s.pageStale ? 'ready' : 'none';
 }
 
 /** The subset of UpdaterState worth persisting between launches. */
@@ -202,12 +229,21 @@ export type UpdaterEvent =
   | { type: 'up-to-date'; at: string }
   | { type: 'available'; version: string; at: string }
   | { type: 'downloaded'; version: string; at: string }
-  | { type: 'error'; kind: 'check' | 'install'; message: string; at: string };
+  | { type: 'error'; kind: 'check' | 'install'; message: string; at: string }
+  | { type: 'page-stale'; since: string | null }
+  | { type: 'build-pending'; pending: boolean; at: string }
+  | { type: 'installing' };
 
-export function reduceUpdater(state: UpdaterState, event: UpdaterEvent): UpdaterState {
+function settle(state: UpdaterState): UpdaterState {
+  const behind = state.pageStale || state.availableVersion !== null || state.downloaded;
+  const next = { ...state, staleSince: behind ? state.staleSince : null };
+  return { ...next, restart: restartOf(next) };
+}
+
+function step(state: UpdaterState, event: UpdaterEvent): UpdaterState {
   switch (event.type) {
     case 'check-started':
-      // Keep the previous result visible while re-checking — blanking it would
+      // Keep the previous result visible while re-checking: blanking it would
       // make a failed check look like "no answer yet" forever.
       return { ...state, checking: true };
     case 'up-to-date':
@@ -220,9 +256,6 @@ export function reduceUpdater(state: UpdaterState, event: UpdaterEvent): Updater
         lastErrorKind: null,
         availableVersion: null,
         downloaded: false,
-        // Current again. Either the update was installed, or the feed rolled
-        // back to what we run; either way there is nothing to nag about.
-        staleSince: null,
       };
     case 'available':
       return {
@@ -251,9 +284,9 @@ export function reduceUpdater(state: UpdaterState, event: UpdaterEvent): Updater
         staleSince: state.staleSince ?? event.at,
       };
     case 'error':
-      // An error CLEARS neither the previous availableVersion nor `downloaded`
-      // (a already-downloaded update is still installable), but it does record
-      // that this check failed — never reported as up to date.
+      // An error clears neither the previous availableVersion nor `downloaded`
+      // (an update that is already staged is still installable), but it does
+      // record that this check failed, and never reports it as up to date.
       return {
         ...state,
         checking: false,
@@ -261,8 +294,26 @@ export function reduceUpdater(state: UpdaterState, event: UpdaterEvent): Updater
         lastResult: 'error',
         lastError: event.message,
         lastErrorKind: event.kind,
+        installing: false,
       };
+    case 'page-stale':
+      return {
+        ...state,
+        pageStale: event.since !== null,
+        buildPending: event.since !== null && state.buildPending,
+        staleSince: state.staleSince ?? event.since,
+      };
+    case 'build-pending': {
+      const waited = Date.parse(event.at) - Date.parse(state.staleSince ?? event.at);
+      return { ...state, buildPending: event.pending && waited < BUILD_PENDING_GRACE_MS };
+    }
+    case 'installing':
+      return { ...state, installing: true };
   }
+}
+
+export function reduceUpdater(state: UpdaterState, event: UpdaterEvent): UpdaterState {
+  return settle(step(state, event));
 }
 
 export function persistedOf(state: UpdaterState): PersistedUpdaterState {
@@ -333,7 +384,7 @@ export function initialUpdaterState(args: {
   // file, the honest reading is that an update is available.
   const lastResult =
     persisted.lastResult === 'downloaded' ? 'update-available' : persisted.lastResult;
-  return {
+  return settle({
     currentVersion: args.currentVersion,
     gitSha: args.gitSha,
     builtAt: args.builtAt,
@@ -350,58 +401,12 @@ export function initialUpdaterState(args: {
     // build, so if it was behind before it is behind now. Only `quitAndInstall`
     // clears this, and it clears it by replacing the binary.
     staleSince: persisted.staleSince,
-  };
+    pageStale: false,
+    buildPending: false,
+    installing: false,
+    restart: 'none',
+  });
 }
-
-/**
- * The exact sequence that makes "restart to install" actually restart.
- *
- * Two things have to be true or the install is a silent no-op:
- *
- *  1. `app.isQuitting` must ALREADY be set. `quitAndInstall` works by closing
- *     every window and then quitting, but main.ts's `close` handler
- *     `preventDefault()`s and hides any close it hasn't been told is a real
- *     quit (Cmd+W hides; the tray app stays alive). Without the flag the window
- *     merely hides, no window ever closes, `app.quit()` is never reached, and
- *     the shell carries on running the OLD build — which is exactly what
- *     "restart to install just closes the window" was.
- *  2. `isForceRunAfter` must be true, so the installer relaunches the shell
- *     instead of leaving the user with no app at all.
- *
- * Every install path goes through here rather than touching `autoUpdater`
- * directly, so a third call site can't reintroduce the bug. Dependencies are
- * injected because main.ts imports electron and so is not importable under
- * node:test; this keeps the ordering rule unit-testable.
- *
- * If the install is REFUSED — Squirrel.Mac throws synchronously when it won't
- * apply an update to an adhoc/invalid signature — the flag goes back and the
- * error is handed to `onError` for the panel. Since there is no longer a
- * "restart to install" prompt to fall back to (every download installs itself),
- * that error line is the only way a broken updater reaches the user, so it must
- * never be swallowed and must not leave the app armed to quit on the next Cmd+W.
- */
-/**
- * How long to give a successful-looking `quitAndInstall()` call before
- * concluding it stalled. electron-updater relaunches within a few seconds on a
- * healthy install, but a slow one (the bundle swap has been seen taking ~75s)
- * is still a healthy install, so the bound sits well above that.
- *
- * A stall is reported and nothing else happens: no reset, no second attempt.
- * Retrying behind the user's back meant the app could quit again minutes after
- * they had gone back to work.
- */
-export const INSTALL_WATCHDOG_MS = 120_000;
-
-/**
- * How long `quitAndInstall()` gets to actually end the process before it is
- * ended for it. The installer (ShipIt) only proceeds once this process has
- * exited, and a quit that something in the shutdown chain swallows (seen on
- * 12 Nov: ShipIt waiting, app alive, banner "Update failed") leaves it waiting
- * for ever. Ending the process is exactly what the installer is waiting for,
- * so this is the request completed, not a workaround; it is logged by the
- * caller's `forceExit`.
- */
-export const QUIT_GRACE_MS = 10_000;
 
 /**
  * An updater error as one short clause for the banner, which prefixes it with
@@ -421,70 +426,6 @@ export function conciseReason(message: string): string {
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/\.$/, '');
-}
-
-export function quitAndInstallNow(deps: {
-  app: { isQuitting: boolean };
-  autoUpdater: { quitAndInstall(isSilent: boolean, isForceRunAfter: boolean): void };
-  onError: (err: Error) => void;
-  /**
-   * The updater's error since this update finished downloading, if any.
-   * electron-updater says "downloaded" before Squirrel.Mac has staged the
-   * update; when Squirrel then fails, that error is why no install will come,
-   * and it is what the user is told — not that the installer stalled.
-   */
-  pendingError?: () => string | null;
-  /**
-   * Ends the process (cleanup, then `app.exit`) when the quit requested by
-   * `quitAndInstall` has not happened within QUIT_GRACE_MS.
-   */
-  forceExit?: () => void;
-  /** Test seam for the stall watchdog below; real callers get the real timer. */
-  setTimer?: (fn: () => void, ms: number) => { unref?: () => void };
-}): void {
-  const schedule = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
-  deps.app.isQuitting = true;
-  try {
-    deps.autoUpdater.quitAndInstall(false, true);
-  } catch (err) {
-    deps.app.isQuitting = false;
-    deps.onError(err as Error);
-    return;
-  }
-  if (deps.forceExit) {
-    const forceExit = deps.forceExit;
-    schedule(forceExit, QUIT_GRACE_MS).unref?.();
-  }
-  // A call that returns without throwing is not proof the install is
-  // happening. If it genuinely is, this process exits before the timer below
-  // ever fires, so firing at all IS the evidence of a stall, not a guess.
-  const watchdog = schedule(() => {
-    deps.app.isQuitting = false;
-    const reason = deps.pendingError?.();
-    deps.onError(new Error(reason ? conciseReason(reason) : "the installer didn't respond"));
-  }, INSTALL_WATCHDOG_MS);
-  watchdog.unref?.();
-}
-
-/**
- * The Restart button's entry point: install only what has finished downloading.
- * With nothing staged `quitAndInstall` is a silent no-op, which the stall
- * watchdog would then misread as a wedged ShipIt — so refuse up front, loudly.
- */
-export function installDownloaded(
-  state: UpdaterState,
-  deps: Parameters<typeof quitAndInstallNow>[0],
-): void {
-  if (!state.downloaded) {
-    deps.onError(new Error("it hasn't finished downloading"));
-    return;
-  }
-  const reason = deps.pendingError?.();
-  if (reason) {
-    deps.onError(new Error(conciseReason(reason)));
-    return;
-  }
-  quitAndInstallNow(deps);
 }
 
 /**
@@ -603,29 +544,4 @@ export function savePersisted(
   const tmp = `${file}.tmp`;
   fs.writeFile(tmp, JSON.stringify(state, null, 2));
   fs.rename(tmp, file);
-}
-
-/**
- * The Restart button's handler, for the lifetime of the app. Pressing Restart
- * while an install is still pending (the watchdog gives it two minutes) used to start a
- * second, independent install chain: two `quitAndInstall` calls, two ShipIt
- * kills, two error reports. The check path is single-flight; the install path
- * must be too. The latch releases when the attempt is reported as failed, so
- * the user can always try again after being told it did not work.
- */
-export function createInstaller(
-  deps: Parameters<typeof quitAndInstallNow>[0],
-): (state: UpdaterState) => void {
-  let pending = false;
-  return (state) => {
-    if (pending) return;
-    pending = true;
-    installDownloaded(state, {
-      ...deps,
-      onError: (err) => {
-        pending = false;
-        deps.onError(err);
-      },
-    });
-  };
 }

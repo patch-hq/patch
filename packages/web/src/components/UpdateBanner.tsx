@@ -1,20 +1,19 @@
 // UpdateBanner: the one prompt Patch ever shows about updating (spec/11 §
-// One update switch). Two separate things can be newer than what this window runs: the
-// desktop shell (a build it has downloaded) and the page (a deploy that landed
-// while the window was open). The user never needs to know which. There is one
-// sentence and one "Restart" button, and pressing it does whatever is needed:
-// relaunch the shell into its staged build, which loads the new page too, or
-// reload the page.
+// One update switch). A view, nothing more. In the desktop shell, the shell owns
+// the question "is there something to restart for" (packages/desktop/src/updater.ts)
+// and sends one `restart` state; the page only tells the shell when it is itself
+// behind the server. In a browser the page owns its own staleness and Restart
+// reloads it.
 //
-// Hosts and the server never prompt. With auto-update on they update in the
-// background; with it off nothing moves until "Update everything" in Settings.
-// Not dismissible and never on a timer: ignoring it is a supported outcome.
+// Hosts and the server never prompt. Not dismissible and never on a timer:
+// ignoring it is a supported outcome.
 
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import {
   getDesktopBridge,
   useDesktopUpdaterState,
   useLogUpdateBanner,
+  type RestartState,
 } from '../lib/desktopBridge.js';
 import { reloadNow } from '../lib/liveUpdate.js';
 import { useWebUpdateStore } from '../stores/webUpdateStore.js';
@@ -22,6 +21,10 @@ import { useWebUpdateStore } from '../stores/webUpdateStore.js';
 export const UPDATE_READY_TITLE = 'A new version of Patch is ready.';
 export const UPDATE_READY_DETAIL = 'Restarting takes a few seconds, and your chats keep running.';
 export const UPDATE_FAILED_TITLE = "Patch didn't restart.";
+export const UPDATE_PREPARING_TITLE = 'A new version of Patch is downloading.';
+export const UPDATE_PREPARING_DETAIL = 'You can restart as soon as it has arrived.';
+export const UPDATE_INSTALLING_TITLE = 'Restarting Patch…';
+export const UPDATE_INSTALLING_DETAIL = 'Patch will reopen in a few seconds.';
 
 /**
  * Squirrel's refusal when the running app's id differs from the id of the build
@@ -54,10 +57,6 @@ export function failedDetail(
  */
 const URGENCY_DUE_MS = 8 * 60 * 60 * 1000;
 const URGENCY_OVERDUE_MS = 3 * 24 * 60 * 60 * 1000;
-/** The shell's own install watchdog reports within this; past it, say it failed. */
-const SHELL_GRACE_MS = 60_000;
-/** A reload that is vetoed or swallowed leaves the button looking dead. */
-const RELOAD_GRACE_MS = 8_000;
 
 export type UpdateUrgency = 'none' | 'ready' | 'due' | 'overdue';
 
@@ -71,12 +70,6 @@ export function updateUrgency(staleSince: string | null, now: number): UpdateUrg
   return 'ready';
 }
 
-function earliest(a: string | null, b: string | null): string | null {
-  if (a === null) return b;
-  if (b === null) return a;
-  return Date.parse(a) <= Date.parse(b) ? a : b;
-}
-
 function whereRunning(hasShell: boolean): 'mac' | 'desktop' | 'browser' {
   if (!hasShell) return 'browser';
   return /Mac/i.test(navigator.platform) ? 'mac' : 'desktop';
@@ -86,77 +79,52 @@ export function UpdateBanner(): JSX.Element | null {
   const shell = useDesktopUpdaterState();
   const webStaleSince = useWebUpdateStore((s) => s.staleSince);
   const [now, setNow] = useState(() => Date.now());
-  const [pressed, setPressed] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
-
-  const shellStaged = shell !== null && shell.downloaded && !!shell.availableVersion;
-  const shellInstallError =
-    shell?.lastResult === 'error' && shell.lastErrorKind === 'install' ? shell.lastError : null;
-  // The shell is still fetching its own build for this same deploy. Pressing now
-  // would only reload the page, then the banner would come back for the shell:
-  // two presses for one update. Hold until the shell has either staged its
-  // build (one Restart does both) or settled without one (reload is all there is).
-  const shellPending =
-    shell === null
-      ? getDesktopBridge()?.getUpdaterState !== undefined
-      : !shellStaged &&
-        shell.disabledReason === null &&
-        (shell.checking || shell.lastResult === 'update-available');
-  const staleSince = earliest(shellStaged ? (shell?.staleSince ?? null) : null, webStaleSince);
-  const urgency = shellStaged || webStaleSince !== null ? updateUrgency(staleSince, now) : 'none';
-  // A refused install must never be swallowed, even once nothing is staged.
-  const shown = (urgency !== 'none' && !shellPending) || shellInstallError !== null;
+  const bridge = getDesktopBridge();
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 5 * 60_000);
     return () => window.clearInterval(id);
   }, []);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
   useEffect(() => {
-    if (shellInstallError === null) return;
-    console.error(`update: the shell could not install its update: ${shellInstallError}`);
-    window.clearTimeout(timer.current);
-    setPressed(false);
-    setFailed(true);
-  }, [shellInstallError]);
+    if (!bridge) return;
+    if (bridge.pageStale) bridge.pageStale(webStaleSince);
+    // Shells up to 1.1.2901 take "a deploy landed" instead of the page's state.
+    // Delete this branch once the oldest supported shell has `pageStale`.
+    else if (webStaleSince !== null) bridge.checkForUpdateNow?.();
+  }, [bridge, webStaleSince]);
 
-  useLogUpdateBanner(
-    getDesktopBridge() ? 'desktop' : 'web',
-    shown ? (failed ? UPDATE_FAILED_TITLE : UPDATE_READY_TITLE) : null,
-  );
-  if (!shown) return null;
+  // Shells up to 1.1.2901 send no `restart`: a staged build, or a page behind, is ready.
+  // Delete the fallback with the branch above.
+  const restart: RestartState = bridge
+    ? shell === null
+      ? 'none'
+      : (shell.restart ?? (shell.downloaded || webStaleSince !== null ? 'ready' : 'none'))
+    : webStaleSince !== null
+      ? 'ready'
+      : 'none';
+  const staleSince = shell?.staleSince ?? webStaleSince;
+  const urgency = updateUrgency(staleSince, now);
+  const installError = shell?.lastErrorKind === 'install' ? shell.lastError : null;
+  const text = {
+    ready: [UPDATE_READY_TITLE, UPDATE_READY_DETAIL],
+    preparing: [UPDATE_PREPARING_TITLE, UPDATE_PREPARING_DETAIL],
+    installing: [UPDATE_INSTALLING_TITLE, UPDATE_INSTALLING_DETAIL],
+    failed: [UPDATE_FAILED_TITLE, failedDetail(whereRunning(bridge !== undefined), installError)],
+    none: [null, ''],
+  }[restart];
 
-  const restart = (): void => {
-    setFailed(false);
-    setPressed(true);
-    const giveUp = (ms: number): void => {
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => {
-        setPressed(false);
-        setFailed(true);
-      }, ms);
-    };
-    const bridge = getDesktopBridge();
-    if (shellStaged && bridge?.installUpdate) {
-      bridge.installUpdate();
-      giveUp(SHELL_GRACE_MS);
-      return;
-    }
-    try {
-      reloadNow();
-    } catch (err) {
-      console.error('update: reload failed', err);
-      setPressed(false);
-      setFailed(true);
-      return;
-    }
-    giveUp(RELOAD_GRACE_MS);
+  useLogUpdateBanner(bridge ? 'desktop' : 'web', text[0]);
+  if (text[0] === null) return null;
+
+  const press = (): void => {
+    if (shell?.downloaded && bridge?.installUpdate) bridge.installUpdate();
+    else reloadNow();
   };
+  const canPress = restart === 'ready' || (restart === 'failed' && !isAppIdMismatch(installError));
 
   return (
     <div
-      className={`desktop-update-banner ${failed ? 'failed' : urgency}`}
+      className={`desktop-update-banner ${restart === 'ready' ? urgency : restart}`}
       data-testid="update-banner"
       data-urgency={urgency}
       // `status`, not `alert`: standing information that may stay for days.
@@ -164,22 +132,24 @@ export function UpdateBanner(): JSX.Element | null {
     >
       <span className="dot" aria-hidden />
       <span className="desktop-update-text">
-        <b>{failed ? UPDATE_FAILED_TITLE : UPDATE_READY_TITLE}</b>{' '}
+        <b>{text[0]}</b>{' '}
         <span className="desktop-update-detail" data-testid="update-banner-detail">
-          {failed
-            ? failedDetail(whereRunning(getDesktopBridge() !== null), shellInstallError)
-            : UPDATE_READY_DETAIL}
+          {text[1]}
         </span>
       </span>
-      {failed && isAppIdMismatch(shellInstallError) ? null : (
+      {restart === 'preparing' ? null : (
         <button
           type="button"
           className="desktop-update-restart"
           data-testid="update-banner-restart"
-          disabled={pressed}
-          onClick={restart}
+          disabled={!canPress}
+          onClick={press}
         >
-          {pressed ? 'Restarting…' : failed ? 'Try again' : 'Restart'}
+          {restart === 'installing'
+            ? 'Restarting…'
+            : restart === 'failed'
+              ? 'Try again'
+              : 'Restart'}
         </button>
       )}
     </div>

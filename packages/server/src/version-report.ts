@@ -38,6 +38,12 @@ export interface ArtifactSidecar {
   builtAt: string;
   /** Artifact filename, resolved relative to the downloads dir. */
   file: string;
+  /**
+   * The release this artifact is complete for: a build made for it, or an earlier
+   * build the release carries forward unchanged. Absent when the publisher does
+   * not say, which reads as "nothing is pending".
+   */
+  release?: string;
 }
 
 /** Parsed numeric triple of a `major.minor.patch` version, or null if not semver. */
@@ -130,6 +136,24 @@ export function readPublishedArtifact(
     publishedAt: statSync(artifact).mtime.toISOString(),
     url: urlFor(sidecar.file),
   };
+}
+
+/**
+ * Whether the Mac app for the release this server runs has not been published
+ * yet. The feed's own version cannot say: a release that changes nothing in the
+ * app carries the old build forward, so the feed legitimately stays older than
+ * the release. Only the publisher knows, and says so in `release`.
+ */
+export function desktopBuildPending(downloadsDir: string, serverVersion: string): boolean {
+  const sidecarPath = join(downloadsDir, 'desktop-latest.json');
+  if (!existsSync(sidecarPath)) return false;
+  let release: string | undefined;
+  try {
+    release = (JSON.parse(readFileSync(sidecarPath, 'utf8')) as ArtifactSidecar).release;
+  } catch {
+    return false;
+  }
+  return (compareVersions(release, serverVersion) ?? 0) < 0;
 }
 
 /**
