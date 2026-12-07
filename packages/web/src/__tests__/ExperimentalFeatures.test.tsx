@@ -77,4 +77,23 @@ describe('Experimental features — settings', () => {
     await waitFor(() => expect(patches).toEqual([{ experimentalInbox: true }]));
     expect(usePreferencesStore.getState().preferences.experimentalFeatures).toBe(false);
   });
+  it('Triage is off by default and has its own toggle that writes experimentalTriage', async () => {
+    expect(DEFAULT_SHARED_SETTINGS.experimentalTriage).toBe(false);
+    const patches: unknown[] = [];
+    vi.stubGlobal(
+      'fetch',
+      makeFetch({}, (u, init) => {
+        if (u.includes('/api/settings') && init?.method === 'PATCH') {
+          const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+          patches.push(body);
+          return json({ preferences: { ...DEFAULT_PREFERENCES, ...body } });
+        }
+        return null;
+      }),
+    );
+    renderSettings('/settings/experimental');
+    fireEvent.click(await screen.findByTestId('experimental-triage'));
+    await waitFor(() => expect(patches).toEqual([{ experimentalTriage: true }]));
+    expect(usePreferencesStore.getState().preferences.experimentalFeatures).toBe(false);
+  });
 });

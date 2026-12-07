@@ -22,6 +22,8 @@ import {
 import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
+import { useSettingsStore } from '../src/stores/settingsStore';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 
 vi.mock('../src/api/rest', () => ({
   api: {
@@ -78,6 +80,26 @@ describe('Jobs — header', () => {
     await flush();
     findHost(r.root, byTestId('pads-open')).props.onPress();
     expect(routerMock.push).toHaveBeenCalledWith('/pads');
+  });
+
+  // Triage is experimental with its own switch (spec/14 § Triage): the general
+  // experimental switch alone does not show it.
+  it('shows the Triage button only while Show Triage is on', async () => {
+    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [] });
+    const seed = (prefs: Partial<typeof DEFAULT_SHARED_SETTINGS>): void =>
+      useSettingsStore.setState({
+        data: { preferences: { ...DEFAULT_SHARED_SETTINGS, ...prefs } },
+      } as never);
+    seed({ experimentalFeatures: true, experimentalTriage: false });
+    let r = renderRN(<Jobs />);
+    await flush();
+    expect(findAllHost(r.root, byTestId('triage-open'))).toHaveLength(0);
+    seed({ experimentalTriage: true });
+    r = renderRN(<Jobs />);
+    await flush();
+    findHost(r.root, byTestId('triage-open')).props.onPress();
+    expect(routerMock.push).toHaveBeenCalledWith('/triage');
+    useSettingsStore.setState({ data: null } as never);
   });
 
   it('renders the "Jobs" title', async () => {

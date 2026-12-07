@@ -1,21 +1,26 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+// spec/14 § Triage — every waiting chat as a card with the chat's own composer.
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, act, waitFor, cleanup, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { usePresenceStore } from '../stores/presenceStore.js';
+import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { setActiveWs } from '../api/ws.js';
+import { api } from '../api/rest.js';
 
-const sent = vi.hoisted(() => [] as { chatId: string; text: string }[]);
-vi.mock('../lib/sendQueue.js', () => ({
-  sendMessage: (chatId: string, text: string) => {
-    sent.push({ chatId, text });
-    return 'local';
+vi.mock('../api/rest.js', () => ({
+  api: {
+    skills: vi.fn(async () => ({ skills: [] })),
+    checkHooks: vi.fn(async () => ({ decision: 'pass' as const, results: [] })),
   },
 }));
 
 import { TriagePage } from '../components/TriagePage.js';
 
-function row(chatId: string, name: string, lastUpdated: number): ChatRow {
+function row(chatId: string, name: string, lastUpdated: number, over: Partial<ChatRow> = {}) {
   return {
     chatId,
     hostId: 'd1',
@@ -33,6 +38,7 @@ function row(chatId: string, name: string, lastUpdated: number): ChatRow {
     lastSeq: 5,
     lastReadSeq: 1,
     pendingPermissions: [],
+    ...over,
   } as unknown as ChatRow;
 }
 const msg = (content: string): ChatEventEntry[] => [
@@ -49,56 +55,140 @@ function mount(): void {
   );
 }
 
+const cards = (): HTMLElement[] => screen.queryAllByTestId('triage-card');
+const titles = (): string[] =>
+  cards().map((c) => within(c).getByTestId('triage-title').textContent ?? '');
+const inputOf = (card: HTMLElement): HTMLTextAreaElement =>
+  within(card).getByTestId('composer-input') as HTMLTextAreaElement;
+const sentInputs = (): { chatId: string; message: string }[] =>
+  ws.send.mock.calls.map((c) => c[0]).filter((e) => e.type === 'chat.input');
+
+async function reply(card: HTMLElement, text: string): Promise<void> {
+  const input = inputOf(card);
+  fireEvent.change(input, { target: { value: text } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await waitFor(() => expect(api.checkHooks).toHaveBeenCalled());
+}
+
 beforeEach(() => {
-  sent.length = 0;
+  localStorage.clear();
+  ws.send.mockClear();
   ws.requestHistory.mockClear();
+  vi.mocked(api.checkHooks).mockClear();
+  usePresenceStore.getState().setConnection('connected');
+  usePresenceStore.getState().setHostOnline('d1', true);
+  setActiveWs(null);
   useChatStore.setState({
-    chats: { a: row('a', 'first chat', 10), b: row('b', 'second chat', 20) },
-    timelines: { a: msg('Message from A'), b: msg('Message from B') },
+    chats: {
+      a: row('a', 'first chat', 10),
+      b: row('b', 'second chat', 20, {
+        chatStatus: { state: 'waiting_for_user', since: 0 },
+        lastReadSeq: 5,
+      }),
+    },
+    timelines: { a: msg('Message from **A**\n\n- one\n- two'), b: msg('Message from B') },
   });
+});
+afterEach(() => {
+  cleanup();
+  deliveryTracker.reset();
 });
 
 describe('TriagePage', () => {
-  it('shows the oldest waiting chat in full and asks for its transcript', () => {
+  it('shows every waiting chat at once, oldest first, each with its own composer', () => {
     mount();
-    expect(screen.getByTestId('triage-title').textContent).toBe('first chat');
-    expect(screen.getByTestId('triage-message').textContent).toContain('Message from A');
+    expect(titles()).toEqual(['first chat', 'second chat']);
     expect(screen.getByTestId('triage-count').textContent).toBe('2 waiting');
+    for (const c of cards()) expect(within(c).getByTestId('composer')).toBeTruthy();
     expect(ws.requestHistory).toHaveBeenCalledWith('a');
+    expect(ws.requestHistory).toHaveBeenCalledWith('b');
   });
 
-  it('keeps Send off until there is text', () => {
+  it('draws the message as the chat does: markdown inside the message classes', () => {
     mount();
-    expect((screen.getByTestId('triage-send') as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByTestId('triage-input'), { target: { value: 'ok' } });
-    expect((screen.getByTestId('triage-send') as HTMLButtonElement).disabled).toBe(false);
+    const body = within(cards()[0]!).getByTestId('triage-message');
+    expect(body.classList.contains('msg')).toBe(true);
+    expect(body.querySelector('.content.md strong')?.textContent).toBe('A');
+    expect(body.querySelectorAll('.content.md li')).toHaveLength(2);
   });
 
-  it('sends the reply, marks the chat read and moves to the next', () => {
+  it('labels why each chat is waiting', () => {
     mount();
-    fireEvent.change(screen.getByTestId('triage-input'), { target: { value: 'do it' } });
-    fireEvent.click(screen.getByTestId('triage-send'));
-    expect(sent).toEqual([{ chatId: 'a', text: 'do it' }]);
+    expect(cards().map((c) => within(c).getByTestId('triage-reason').textContent)).toEqual([
+      'Done',
+      'Question',
+    ]);
+  });
+
+  it('sends a reply through the chat send path, marks it read and moves the cursor on', async () => {
+    mount();
+    await reply(cards()[0]!, 'do it');
+    await waitFor(() => expect(titles()).toEqual(['second chat']));
+    expect(sentInputs()).toEqual([expect.objectContaining({ chatId: 'a', message: 'do it' })]);
+    expect(api.checkHooks).toHaveBeenCalledWith('a', 'do it', []);
     expect(useChatStore.getState().chats['a']!.lastReadSeq).toBe(5);
-    expect(screen.getByTestId('triage-title').textContent).toBe('second chat');
-    expect((screen.getByTestId('triage-input') as HTMLTextAreaElement).value).toBe('');
+    expect(document.activeElement).toBe(inputOf(cards()[0]!));
   });
 
-  it('puts a chat that finishes later at the end, and shows empty when done', () => {
+  it('keeps the card when a hook blocks the reply', async () => {
+    vi.mocked(api.checkHooks).mockResolvedValueOnce({
+      decision: 'block',
+      results: [{ hookId: 'h', hookName: 'No swearing', status: 'ok', decision: 'block' }],
+    } as never);
+    mount();
+    await reply(cards()[0]!, 'blocked');
+    await waitFor(() => expect(screen.getByTestId('hook-block-card')).toBeTruthy());
+    expect(titles()).toEqual(['first chat', 'second chat']);
+  });
+
+  it('Mark read clears a card without replying, and it stays cleared after a reload', () => {
+    mount();
+    fireEvent.click(within(cards()[1]!).getByTestId('triage-mark-read'));
+    expect(titles()).toEqual(['first chat']);
+    expect(ws.send).not.toHaveBeenCalled();
+    cleanup();
+    mount();
+    expect(titles()).toEqual(['first chat']);
+  });
+
+  it('brings a handled chat back once it has new output', () => {
+    mount();
+    fireEvent.click(within(cards()[0]!).getByTestId('triage-mark-read'));
+    expect(titles()).toEqual(['second chat']);
+    act(() => {
+      useChatStore.setState((s) => ({
+        chats: { ...s.chats, a: { ...s.chats['a']!, lastSeq: 9, lastUpdated: 30 } },
+      }));
+    });
+    expect(titles()).toEqual(['second chat', 'first chat']);
+  });
+
+  it('keeps a card that gets read while it is on the page', () => {
+    mount();
+    act(() => useChatStore.getState().markRead('a'));
+    expect(titles()).toEqual(['first chat', 'second chat']);
+  });
+
+  it('adds a chat that finishes later to the end, and says when nothing is left', () => {
     mount();
     act(() => {
-      useChatStore.setState({
-        chats: { ...useChatStore.getState().chats, c: row('c', 'third chat', 30) },
-        timelines: { ...useChatStore.getState().timelines, c: msg('Message from C') },
-      });
+      useChatStore.setState((s) => ({
+        chats: { ...s.chats, c: row('c', 'third chat', 30) },
+        timelines: { ...s.timelines, c: msg('Message from C') },
+      }));
     });
-    expect(screen.getByTestId('triage-title').textContent).toBe('first chat');
-    expect(screen.getByTestId('triage-count').textContent).toBe('3 waiting');
-    for (const text of ['1', '2', '3']) {
-      fireEvent.change(screen.getByTestId('triage-input'), { target: { value: text } });
-      fireEvent.click(screen.getByTestId('triage-send'));
-    }
-    expect(sent.map((s) => s.chatId)).toEqual(['a', 'b', 'c']);
-    expect(screen.getByTestId('triage-empty')).toBeTruthy();
+    expect(titles()).toEqual(['first chat', 'second chat', 'third chat']);
+    for (const c of cards()) fireEvent.click(within(c).getByTestId('triage-mark-read'));
+    expect(screen.getByTestId('triage-empty').textContent).toBe('Nothing waiting.');
+  });
+
+  it('opens the chat beside the Triage page', () => {
+    useLayoutStore.getState().openTab({ kind: 'page', page: 'triage' });
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1600 });
+    const showChat = vi.spyOn(useLayoutStore.getState(), 'showChat');
+    mount();
+    fireEvent.click(within(cards()[0]!).getByTestId('triage-open'));
+    expect(showChat).toHaveBeenCalledWith('a', expect.objectContaining({ newGroup: true }));
+    showChat.mockRestore();
   });
 });

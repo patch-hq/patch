@@ -100,3 +100,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 export function useExperimentalFeatures(): boolean {
   return useSettingsStore((s) => s.data?.preferences.experimentalFeatures === true);
 }
+
+/** Whether the Triage screen is on: its own switch, false until the server has answered. */
+export function useExperimentalTriage(): boolean {
+  return useSettingsStore((s) => s.data?.preferences.experimentalTriage === true);
+}

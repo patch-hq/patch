@@ -76,7 +76,12 @@ function renderPanes({ strict = false }: { strict?: boolean } = {}): void {
 
 beforeEach(() => {
   usePreferencesStore.setState({
-    preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true, experimentalInbox: true },
+    preferences: {
+      ...DEFAULT_PREFERENCES,
+      experimentalFeatures: true,
+      experimentalInbox: true,
+      experimentalTriage: true,
+    },
   });
   useLayoutStore.getState()._reset();
   useChatStore.getState()._reset();
@@ -542,9 +547,13 @@ describe('PaneArea — the new-tab menu', () => {
   const labels = (menu: HTMLElement): (string | null)[] =>
     [...menu.querySelectorAll('[role="menuitem"]')].map((n) => n.textContent);
 
-  it('leaves Triage out of the pages while experimental features are off', () => {
+  it('leaves Triage out of the pages while its own switch is off, whatever the general one says', () => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: false },
+      preferences: {
+        ...DEFAULT_PREFERENCES,
+        experimentalFeatures: true,
+        experimentalTriage: false,
+      },
     });
     seedChats(['a']);
     useLayoutStore.getState().showChat('a');

@@ -814,13 +814,21 @@ A tool result from an MCP server whose tool declares `_meta.ui.resourceUri` (SEP
 
 ## Triage
 
-Experimental: shown only while Settings → Experimental features is on (sidebar link, and a `Triage` entry in the new-tab picker). `/triage` is a page tab like Jobs.
+Experimental, with a switch of its own: Settings → Experimental features → Show Triage, off by default and independent of Show experimental features (account-wide, so the phone follows it). While it is on there is a Triage link in the sidebar's lower navigation and a `Triage` entry in the new-tab picker; `/triage` is a page tab like Jobs.
 
-It works through the chats waiting on you one at a time. The card is the chat's name, the agent's last message in full (markdown, scrolls inside the card), a reply box and Send, with a "N waiting" count in the header. The queue is the chats that finished unread, or were left on a declared question or a report, oldest first — a chat that finishes while you work joins the end, and nothing reorders under the cursor. Chats waiting on a permission, failed, working, hidden or archived are not in it: a line of text cannot grant or retry them.
+The page shows every chat waiting on you at once, as a scrolling list of cards on the same 780px column as a chat, oldest first, with "N waiting" in the header. A card is: a chip saying why it is waiting (Question, Report or Done), the chat's name, how long ago it moved, Mark read, and ↗ (Open chat); then the agent's last message, drawn exactly as the chat draws it (the transcript's message markup, so headings, lists, code and links look the same); then the chat's own composer — the same one the chat has, with attachments, dictation, skills, model and approval controls, and the chat's own draft. A message longer than twelve lines shows its first twelve, faded, with the chat's expand chevron under it to read the rest.
 
-Send hands the reply to the chat exactly as the composer would, marks the chat read and shows the next card with an empty, focused box (`⌘/Ctrl+Enter` also sends). Send is off while the box is empty. The chat stays out of the queue until newer output arrives from it, which covers the moment before the host reports it running. With nothing waiting the page says "Nothing waiting." The transcript of a chat nobody has opened is requested when its card comes up; until it arrives the card says "Loading…". The page fits a phone width: Send is always on screen, the box text is 16px so the browser does not zoom on focus.
+The queue is the chats that finished unread, or were left on a declared question (no approval pending) or a report. Chats waiting on a permission, working, failed, hidden or archived are not in it: a reply cannot grant or retry them. A chat that finishes while you work joins the end; nothing reorders under the cursor. A card already on the page stays there until it is handled, even if the chat is read meanwhile (opening it beside the list to read it marks it read) — it goes only when you reply, Mark read, or the chat starts working, is hidden or archived.
 
-The phone app has the same screen (`/triage`, reached from a Triage button on the Jobs tab while experimental features are on) with the same queue rules.
+Replying sends through the chat's own send path (slash commands, the hook check — a block shows the block card in the card and keeps it), marks the chat read, takes the card away and puts the cursor in the composer of the card that took its place. Mark read does the same without sending anything. A handled chat stays off the page until it has newer output, and that holds across reloads on this device (it is remembered by the output it had when handled; an unreadable record is discarded with a console error, bringing cleared cards back). The first card's composer has the cursor when the page opens. With nothing waiting the page says "Nothing waiting." A card whose transcript is not loaded yet asks for it and says "Loading…" until it arrives.
+
+Open chat (↗) shows the chat in the group to the right of the Triage page, so the list stays on screen; while that group is there, the next ↗ switches it to the new chat rather than adding another group. Below the width where two groups fit (sidebar breakpoint plus one group) the chat takes over, as a sidebar click would.
+
+The page fits a phone width: cards run edge to edge with 8px margins, and the composer is the chat's own phone composer.
+
+The phone app keeps its earlier one-at-a-time Triage screen (`/triage`, from a Triage button on the Jobs tab); that button shows only while Show Triage is on.
+
+The sidebar's lower navigation lights the row for the tab on screen. On a route that replaces the tab area (New chat), nothing in it is lit, whatever tab is focused behind.
 
 ## Pads
 

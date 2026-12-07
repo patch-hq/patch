@@ -49,6 +49,18 @@ export function ExperimentalPage(): JSX.Element {
             testid="experimental-inbox"
           />
         </Row>
+        <Row title="Show Triage" sub="Every chat waiting on you, on one page, to reply to in turn">
+          <Toggle
+            checked={preferences.experimentalTriage}
+            disabled={!loaded}
+            onChange={(next) => {
+              void update({ experimentalTriage: next }).catch((e: Error) =>
+                pushError(errorCopy.title('settingsNotSaved'), { detail: e.message }),
+              );
+            }}
+            testid="experimental-triage"
+          />
+        </Row>
       </Group>
     </SettingsPage>
   );

@@ -3284,6 +3284,8 @@ usePreferencesStore.setState({
     ...usePreferencesStore.getState().preferences,
     experimentalFeatures:
       new URLSearchParams(window.location.search).get('experimentalFeatures') !== 'off',
+    // Triage has its own switch; on here for the same reason, `?triage=off` for the default.
+    experimentalTriage: new URLSearchParams(window.location.search).get('triage') !== 'off',
   },
   loaded: true,
 });

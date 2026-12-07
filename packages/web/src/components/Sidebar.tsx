@@ -66,7 +66,11 @@ import { clearComposerDraft } from '../stores/composerDraftStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useBatchStore } from '../stores/batchStore.js';
-import { useExperimentalFeatures, useExperimentalInbox } from '../stores/preferencesStore.js';
+import {
+  useExperimentalFeatures,
+  useExperimentalInbox,
+  useExperimentalTriage,
+} from '../stores/preferencesStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { isKeptDraft, useDraftStore } from '../stores/draftStore.js';
@@ -1226,6 +1230,10 @@ function RegularSidebar({
   );
 }
 
+/** Routes drawn in the pane/tab area; every other route (New chat, lifecycle
+ *  pages) replaces it. */
+const PANE_ROUTE = /^\/(chats\/(?!new(\/|$))|pads|triage|inbox|jobs|settings)/;
+
 /** Bottom nav — Jobs / Settings links. Shared by the regular and batch
  *  sidebar bodies. (+ New chat lives at the TOP — spec/14 § Sidebar §8.)
  *  The active page (e.g. on `/settings`) gets the `active` class with the
@@ -1243,9 +1251,17 @@ function BottomNav(): JSX.Element {
   const path = location.pathname;
   const experimentalNav = useExperimentalFeatures();
   const inboxOn = useExperimentalInbox();
+  const triageOn = useExperimentalTriage();
+  // The tab area is not on screen on every route (New chat is its own page):
+  // there the focused tab is out of sight and must not light anything up.
+  const paneShown = PANE_ROUTE.test(path);
   const section = (pages: string[], prefix: string): boolean =>
-    focusedPage !== null ? pages.includes(focusedPage) : path.startsWith(prefix);
-  const filesActive = focusedPage === 'host-files';
+    !paneShown
+      ? false
+      : focusedPage !== null
+        ? pages.includes(focusedPage)
+        : path.startsWith(prefix);
+  const filesActive = paneShown && focusedPage === 'host-files';
   const onPads = section(['pads', 'pad', 'new-pad'], '/pads');
   const onJobs = section(['jobs', 'job'], '/jobs');
   const onSettings = section(['settings'], '/settings');
@@ -1279,7 +1295,7 @@ function BottomNav(): JSX.Element {
               Files
             </button>
           )}
-          {experimentalNav && (
+          {triageOn && (
             <OpenableLink
               to="/triage"
               opens={{ kind: 'page', page: 'triage' }}

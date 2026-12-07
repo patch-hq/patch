@@ -1028,6 +1028,18 @@ describe('Manager page', () => {
     expect(api.setPreferences).toHaveBeenCalledWith({ experimentalInbox: true });
   });
 
+  it('Show Triage switch is off by default and writes experimentalTriage', async () => {
+    seedSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS } });
+    const r = renderRN(<ExperimentalPage />);
+    const toggle = findHost(r.root, byTestId('experimental-triage'));
+    expect(toggle.props.value).toBe(false);
+    await actAsync(async () => {
+      toggle.props.onValueChange(true);
+      await flush();
+    });
+    expect(api.setPreferences).toHaveBeenCalledWith({ experimentalTriage: true });
+  });
+
   it('rotation switch and time write through; an invalid time is refused', async () => {
     seedSettings();
     const r = renderRN(<ManagerPage />);
