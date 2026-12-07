@@ -1872,10 +1872,11 @@ describe('Host ChatRunner', () => {
       }
     });
 
-    it('throws when the given chatId already exists', async () => {
+    it('throws when the given chatId already exists for a different folder', async () => {
       const { daemon, folder } = setup();
+      const other = realpathSync(mkdtempSync(join(tmpdir(), 'patch-dup-other-')));
       await daemon.spawner.spawn({ folder, chatId: 'fixed-dup' });
-      await expect(daemon.spawner.spawn({ folder, chatId: 'fixed-dup' })).rejects.toThrow(
+      await expect(daemon.spawner.spawn({ folder: other, chatId: 'fixed-dup' })).rejects.toThrow(
         /already exists/,
       );
     });
