@@ -2602,18 +2602,28 @@ describe('src/index.ts main() — full host boot', () => {
     rmSync(home, { recursive: true, force: true });
   });
 
+  // Every boot in this file registers process.once('SIGINT'/'SIGTERM') handlers that stay
+  // until that signal fires, so emitting one below runs the shutdown of every boot the file
+  // has left behind, and each ends in process.exit(0). The test only waits for the first
+  // exit; the rest arrive on their own schedule, which on a loaded runner is after the
+  // test is over. They must find this stand-in and not vitest's real process.exit (which
+  // fails the run), so it stays in place until the file's tests have all finished.
+  let swallowExit: { mockRestore: () => void } | undefined;
+  afterAll(() => swallowExit?.mockRestore());
+
   it('SIGINT and SIGTERM both trigger graceful shutdown + process.exit(0)', async () => {
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       const boot = await bootMain();
       const exitSpy = vi
         .spyOn(process, 'exit')
         .mockImplementation((() => undefined) as unknown as never);
+      swallowExit = exitSpy;
+      exitSpy.mockClear();
       try {
         process.emit(signal);
         await waitFor(() => exitSpy.mock.calls.length > 0);
         expect(exitSpy).toHaveBeenCalledWith(0);
       } finally {
-        exitSpy.mockRestore();
         // The signal handler already ran shutdown() for us; boot.cleanup()
         // calling ready.shutdown() again is safe (every sub-close catches),
         // and still needed to restore env/cwd and remove temp dirs.
