@@ -26,6 +26,7 @@ import {
   providerDescriptor,
   providerForBackendId,
   providerAttentionLines,
+  knownProviderKeys,
   providerKeyInfo,
   type ModelEndpoint,
   type ModelEndpointApi,
@@ -906,7 +907,7 @@ export function ProviderKeys(): React.ReactElement {
 
   return (
     <SettingsSection title="Provider keys" testID="providers-keys">
-      {shared.secrets.providerKeys.map((k) => {
+      {knownProviderKeys(shared.secrets.providerKeys).map((k) => {
         const { label } = providerKeyInfo(k.id);
         const row = `provider-key-${k.id}`;
         const workspaces = k.check?.workspaces;

@@ -24,12 +24,13 @@ import { useAccountKeys } from '../../lib/accountKeys';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { usePresenceStore } from '../../stores/presenceStore';
 import {
-  SPEECH_TO_TEXT_LABEL,
+  speechToTextLabel,
   SpeechToTextEngine,
   backendSetupLine,
   splitByUse,
   tidyApplies,
   type AudioSurfaceKind,
+  DictationEngineSchema,
   type DictationEngine,
   type MeetingEngine,
 } from '@patch/wire/audio';
@@ -46,6 +47,7 @@ import {
   SPECIAL_THREAD_IDS,
   finishedStatusLine,
 } from '@patch/wire';
+import type { Open } from '@patch/wire';
 type DictationPauseChoice = (typeof DICTATION_PAUSE_CHOICES)[number];
 import { SettingsSection } from '../SettingsSection';
 import { VoiceDevicesRows } from './DevicesSections';
@@ -710,9 +712,9 @@ function DictateWith(): React.ReactElement {
           dictating.filter((d) => !d.isCurrent),
           Date.now(),
         );
-        const engineOf = (d: (typeof dictating)[number]): DictationEngine =>
+        const engineOf = (d: (typeof dictating)[number]): Open<DictationEngine> =>
           own[d.surfaceId] ?? (d.surfaceKind === 'mobile' ? dictation.phone : dictation.computer);
-        const keys = (engine: DictationEngine, testID: string): React.ReactNode => {
+        const keys = (engine: Open<DictationEngine>, testID: string): React.ReactNode => {
           const status = accountKeys === null ? null : backendSetupLine(engine, accountKeys);
           return status ? <SetupLine text={status} testID={testID} /> : undefined;
         };
@@ -730,7 +732,8 @@ function DictateWith(): React.ReactElement {
                 options={pickerIds<DictationEngine>(
                   pickerProviders('dictation', { surfaceKind: d.surfaceKind as AudioSurfaceKind }),
                 )}
-                selected={engine}
+                // Chosen on a newer build, it can be an engine this one does not list: nothing is selected, and the row's setup line says to update.
+                selected={DictationEngineSchema.isKnown(engine) ? engine : undefined}
                 labelOf={(e) => DICTATION_LABELS[e]}
                 disabled={busy}
                 testIDPrefix={`dictation-device-${d.surfaceId}`}
@@ -754,7 +757,7 @@ function DictateWith(): React.ReactElement {
                 <Chips
                   options={tidyOptions}
                   selected={dictation.tidy ? voiceConfig.speechToText : 'off'}
-                  labelOf={(e) => (e === 'off' ? 'Off' : SPEECH_TO_TEXT_LABEL[e])}
+                  labelOf={(e) => (e === 'off' ? 'Off' : speechToTextLabel(e))}
                   disabled={busy}
                   testIDPrefix="dictation-tidy"
                   labelPrefix="Tidy up each phrase with"

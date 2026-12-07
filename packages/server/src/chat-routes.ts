@@ -36,6 +36,7 @@ import {
 import type {
   ChatArtifactEvent,
   ChatErrorCode,
+  Open,
   ChatSpawnRequestEvent,
   ReportedBackend,
   WireEvent,
@@ -116,7 +117,8 @@ const SPAWN_ERROR_WAIT_MS = 20_000;
 const PENDING_SPAWN_PLACEHOLDER = 'pending-spawn';
 
 interface SpawnFailure {
-  code: ChatErrorCode;
+  /** Open: a newer host can refuse with a code this server does not know; its message still says why. */
+  code: Open<ChatErrorCode>;
   message: string;
   /**
    * The chatId the host's `chat.error` actually went out under — the

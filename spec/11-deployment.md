@@ -393,7 +393,11 @@ The rules that must hold, wherever it runs:
   the link dropped.
 - server and host versions are independent. The wire protocol is the
   compatibility contract: the server states the host version range it supports,
-  and a host outside that range is shown as needing an update.
+  and a host outside that range is shown as needing an update. Inside the range
+  either side may be newer, and every reader tolerates a newer sender
+  (`03-wire-protocol.md` § Forward compatibility); the committed contract
+  (§ Compatibility contract there) is what stops a change from breaking a
+  supported older peer.
 - web is part of the server release, so a server deploy always carries the
   current UI. A UI-only deploy assembles a release around the RUNNING release's
   server, so it never ships a new server

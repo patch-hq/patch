@@ -279,7 +279,8 @@ const PERSIST_DELAY_MS = 1_000;
 const COMPACT_SLACK_LINES = 1_000;
 
 /** Spawn-time error codes that should remove the chat from the registry. */
-const SPAWN_TIME_ERROR_CODES = new Set<ChatErrorCode>(['folder_not_found']);
+// Read against a decoded code, which may be one a newer host added.
+const SPAWN_TIME_ERROR_CODES: ReadonlySet<string> = new Set<ChatErrorCode>(['folder_not_found']);
 
 export class ChatRegistry {
   private readonly chats = new Map<string, ChatSummary>();

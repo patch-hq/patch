@@ -21,6 +21,7 @@ import {
   FEED_LAST_SCREEN_REQUEST_ID,
   CLOSE_AUTH_FAILED,
   CLOSE_CLIENT_TOO_OLD,
+  compareBuildVersions,
   CLOSE_SERVER_RESTARTING,
   RESTART_RETRY_MS,
   RESTART_WINDOW_MS,
@@ -29,6 +30,7 @@ import {
   restartingVersion,
   type WireEvent,
   errorCopy,
+  WIRE_PROTOCOL_VERSION,
 } from '@patch/wire';
 import { clearCredential, loadCredential, store as feedStore } from '../lib/credential';
 import { lastCommitTiming, useChatStore } from '../stores/chatStore';
@@ -67,6 +69,42 @@ function noteFirstSight(what: string): void {
   if (compatSeen.has(what)) return;
   compatSeen.add(what);
   console.warn(`[patch] wire: ignoring unknown ${what} — this surface is behind the host`);
+}
+
+/**
+ * A frame this app cannot read at all (spec/03 § Compatibility contract). Said
+ * once per event type, never per frame; every one is counted in
+ * `wireCompatStats().unreadable` for the diagnostics screen. Which side is
+ * behind decides what the user is told: this app older than the server means
+ * an update is waiting for it (and one is looked for); otherwise the host that
+ * sent the frame is out of step and updates on its own.
+ */
+const unreadableSaid = new Set<string>();
+function onUnreadableFrame(
+  err: Error,
+  data: string,
+  serverVersion: string | undefined,
+  update: () => void,
+): void {
+  let type = '<invalid JSON>';
+  try {
+    const t = (JSON.parse(data) as { type?: unknown }).type;
+    type = typeof t === 'string' ? t.slice(0, 64) : '<no type>';
+  } catch {
+    // stays <invalid JSON>
+  }
+  console.error(`wire decode: a ${type} frame could not be read: ${err.message}`);
+  if (unreadableSaid.has(type)) return;
+  unreadableSaid.add(type);
+  const mine = mobileBuildInfo().version;
+  const order = compareBuildVersions(mine, serverVersion);
+  const behind = order !== null && order < 0;
+  if (behind) update();
+  useUiStore.getState().pushError(errorCopy.title('versionMismatch'), {
+    detail: behind
+      ? `A ${type} message could not be read: this app (${mine}) is older than the server (${serverVersion}). Looking for an update.`
+      : `A ${type} message could not be read: ${err.message}. The host that sent it is probably on a different version; it updates on its own.`,
+  });
 }
 
 const INITIAL_BACKOFF_MS = 1000;
@@ -122,6 +160,8 @@ export class PatchWs {
   private connectTimer: TimerHandle | null = null;
   /** Epoch ms of the last inbound frame on the current socket (watchdog input). */
   private lastInboundAt = 0;
+  /** The server's build, from its last `auth.ok`, for saying which side is behind. */
+  private serverVersion: string | undefined = undefined;
   /** True once the current socket has received a heartbeat ack (arms the watchdog). */
   private pongSupported = false;
   private heartbeatTimer: TimerHandle | null = null;
@@ -581,6 +621,7 @@ export class PatchWs {
         type: 'hello',
         clientType: 'surface-mobile',
         clientVersion: build.version,
+        protocol: WIRE_PROTOCOL_VERSION,
         ...(build.gitSha ? { clientGitSha: build.gitSha } : {}),
         ...(build.builtAt ? { clientBuiltAt: build.builtAt } : {}),
         auth: cred,
@@ -611,7 +652,11 @@ export class PatchWs {
         // still gets a banner.
         result = decodeCompat(data);
       } catch (err) {
-        console.error('wire decode:', (err as Error).message);
+        onUnreadableFrame(err as Error, data, this.serverVersion, () => {
+          void updateTooOldClient().catch((e: unknown) =>
+            console.error('ws update:', (e as Error).message),
+          );
+        });
         return;
       }
       if (!result.ok) {
@@ -622,6 +667,8 @@ export class PatchWs {
         return;
       }
       for (const path of result.tolerated) noteFirstSight(`field ${path}`);
+      for (const value of result.unknownValues) noteFirstSight(`value ${value}`);
+      if (result.event.type === 'auth.ok') this.serverVersion = result.event.serverVersion;
       if (result.event.type === 'surface.heartbeat_ack') {
         if (this.ws === ws) this.pongSupported = true;
         return;

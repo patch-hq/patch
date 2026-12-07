@@ -594,14 +594,15 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
 
   const keyOf = (req: FastifyRequest) => {
     const parsed = ProviderKeyId.safeParse((req.params as { keyId?: string }).keyId);
-    if (!parsed.success) {
+    // A provider a newer app knows and this server does not: nothing here can check or use its key.
+    if (!parsed.success || !ProviderKeyId.isKnown(parsed.data)) {
       throw new SettingsError(
         404,
         'unknown_key',
         `No provider key ${(req.params as { keyId?: string }).keyId}`,
       );
     }
-    return parsed.data;
+    return parsed.data as ProviderKeyId;
   };
 
   app.put(

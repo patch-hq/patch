@@ -25,6 +25,7 @@ import {
   providerForBackendId,
   restartingVersion,
   type WireEvent,
+  WIRE_PROTOCOL_VERSION,
 } from '@patch/wire';
 import { loadCredential, decodeSurfaceClaims } from '../lib/credential.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -51,7 +52,7 @@ import { callEnds } from '../lib/callEnds.js';
 import { stripMarkdown } from '../lib/stripMarkdown.js';
 import { browserNotificationsOff } from '../lib/notificationsMaster.js';
 import { showBrowserNotification } from '../lib/browserNotifications.js';
-import { onServerVersion } from '../lib/liveUpdate.js';
+import { onServerVersion, runningBundle } from '../lib/liveUpdate.js';
 import { getAutoUpdateHosts } from '../lib/autoUpdatePref.js';
 import { useWebUpdateStore } from '../stores/webUpdateStore.js';
 
@@ -116,10 +117,50 @@ function reloadOnWireMismatch(detail: string, deps: { reload?: () => void } = {}
   }
 }
 
+/** The bundle the server said it serves on the last `auth.ok`. */
+let serverBundle: string | null = null;
+/** Unreadable frame types already said on this page, so each is said once. */
+const unreadableSaid = new Set<string>();
+
+/**
+ * A frame this page cannot read at all. Who is behind decides what helps
+ * (spec/03 § Compatibility contract):
+ *
+ *   * this page is not the bundle the server serves → it is the stale side, and
+ *     reloading fixes it (`reloadOnWireMismatch`);
+ *   * this page IS the server's current bundle → a reload loads the same code
+ *     and changes nothing. The frame came from a host on another version (or
+ *     is a bug). Said once per event type, as an error, and counted in
+ *     `wireCompatStats().unreadable` for the diagnostics screen — never a
+ *     reload loop and never a banner per frame.
+ */
+function onUnreadableFrame(err: Error, data: string, deps: { reload?: () => void } = {}): void {
+  const running = runningBundle();
+  if (serverBundle === null || running === null || running !== serverBundle) {
+    reloadOnWireMismatch(`malformed wire event: ${err.message}`, deps);
+    return;
+  }
+  let type = '<invalid JSON>';
+  try {
+    const t = (JSON.parse(data) as { type?: unknown }).type;
+    type = typeof t === 'string' ? t.slice(0, 64) : '<no type>';
+  } catch {
+    // stays <invalid JSON>
+  }
+  console.error(`[patch] wire: a ${type} frame could not be read: ${err.message}`);
+  if (unreadableSaid.has(type)) return;
+  unreadableSaid.add(type);
+  useUiStore.getState().pushError(errorCopy.title('versionMismatch'), {
+    detail: `A ${type} message could not be read: ${err.message}. This app is current with the server, so the host that sent it is probably on a different version; it updates on its own.`,
+  });
+}
+
 /** Test seam: clear reload-guard state between cases. */
 export function __resetWireMismatchReloadForTests(): void {
   reloadingOnWireMismatch = false;
   wireMismatchBannerStaged = false;
+  serverBundle = null;
+  unreadableSaid.clear();
   __resetReloadGuardForTests();
 }
 import { BUILD_INFO } from '../lib/buildInfo.js';
@@ -710,6 +751,7 @@ export class PatchWs {
         type: 'hello',
         clientType: 'surface-web',
         clientVersion: BUILD_INFO.version,
+        protocol: WIRE_PROTOCOL_VERSION,
         clientGitSha: BUILD_INFO.gitSha,
         clientBuiltAt: BUILD_INFO.builtAt,
         ...(cred ? { auth: cred } : {}),
@@ -755,7 +797,7 @@ export class PatchWs {
         // are wrong, not to frames that are newer — see `reloadOnWireMismatch`.
         result = decodeCompat(data);
       } catch (err) {
-        reloadOnWireMismatch(`malformed wire event: ${(err as Error).message}`);
+        onUnreadableFrame(err as Error, data);
         return;
       }
       if (!result.ok) {
@@ -767,6 +809,7 @@ export class PatchWs {
         return;
       }
       for (const path of result.tolerated) noteFirstSight(`field ${path}`);
+      for (const value of result.unknownValues) noteFirstSight(`value ${value}`);
       this.dispatch(result.event);
     });
 
@@ -970,6 +1013,7 @@ export class PatchWs {
       // Live update (spec/14 § Live updates): the server reports the bundle it
       // serves on every auth.ok. A deploy restarts the server, so this
       // reconnect delivers the new hash — reload if it changed.
+      serverBundle = event.webBundleHash ?? null;
       onServerVersion(event.webBundleHash);
       // Start heartbeat once authenticated. Pause if document is currently
       // hidden (visibility handler will resume on foreground).

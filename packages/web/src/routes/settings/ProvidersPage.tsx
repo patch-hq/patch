@@ -12,6 +12,7 @@ import {
   providerKeyCheckText,
   voiceLimitFor,
   voiceLimitStatus,
+  knownProviderKeys,
   providerKeyInfo,
   type ProviderKeyId,
   type ProviderDescriptor,
@@ -343,7 +344,7 @@ function ProviderKeys(): JSX.Element {
 
   return (
     <div className="set-card" data-testid="providers-keys">
-      {shared.secrets.providerKeys.map((k) => {
+      {knownProviderKeys(shared.secrets.providerKeys).map((k) => {
         const { label } = providerKeyInfo(k.id);
         const row = `provider-key-${k.id}`;
         const workspaces = k.check?.workspaces;

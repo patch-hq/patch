@@ -26,7 +26,7 @@ import {
   CALL_ROW,
   type GroupedCatalogItem,
   SpeechToTextEngine,
-  SPEECH_TO_TEXT_LABEL,
+  speechToTextLabel,
   hostedAgent,
   type HostedVoiceAgentProvider,
   type LocalSetup,
@@ -46,7 +46,7 @@ import {
   modelAccountConnected,
   providerAttentionLines,
   TtsBackendId,
-  TTS_BACKEND_LABEL,
+  ttsBackendLabel,
   VOICE_START_MESSAGES_MIN,
   VOICE_START_MESSAGES_MAX,
   errorCopy,
@@ -611,7 +611,7 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
         <Chips
           options={SpeechToTextEngine.options}
           selected={local.stt.engine}
-          labelOf={(e) => SPEECH_TO_TEXT_LABEL[e]}
+          labelOf={speechToTextLabel}
           testIDPrefix="voice-local-stt"
           labelPrefix={CALL_ROW.speechToText}
           onSelect={(engine) => write({ ...local, stt: { engine } })}
@@ -648,7 +648,7 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
         <Chips
           options={TtsBackendId.options}
           selected={local.tts.backend}
-          labelOf={(b) => TTS_BACKEND_LABEL[b]}
+          labelOf={ttsBackendLabel}
           testIDPrefix="voice-local-tts"
           labelPrefix={CALL_ROW.textToSpeech}
           onSelect={(backend) => write({ ...local, tts: { backend } })}

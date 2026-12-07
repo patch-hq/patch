@@ -6,7 +6,7 @@ import type { AudioServerHandle } from '../audio/server.js';
 import { handleDirectSpeak, handleDirectTranscribe } from '../audio/direct-speech.js';
 import type { HostTtsEngine } from '@patch/wire/direct-call';
 import { costDirectCall } from '../audio/voiceCost.js';
-import { dictationEngineFor, type DictationEngine } from '@patch/wire/audio';
+import { CatalogProvider, dictationEngineFor, type DictationEngine } from '@patch/wire/audio';
 import { handleVoiceNoteTranscribe, handleTurnCheck } from './voiceRequests.js';
 
 import type { Logger } from 'pino';
@@ -118,7 +118,17 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
         d.audioServer()?.injectUtterance(event.surfaceId, event.text),
     },
     hostScoped: {
-      'host.voice_catalog_refresh': (event) => void voice.catalog.refresh(event.provider),
+      'host.voice_catalog_refresh': (event) => {
+        // A provider a newer server knows and this host does not: nothing here can list it.
+        if (!CatalogProvider.isKnown(event.provider)) {
+          logger.warn(
+            { provider: event.provider },
+            'voice catalog: refresh asked for a provider this host does not know; it is older than the server',
+          );
+          return;
+        }
+        void voice.catalog.refresh(event.provider);
+      },
     },
   };
   return { frames, onDirectCall: (chatId: string): boolean => directCallChats.has(chatId) };

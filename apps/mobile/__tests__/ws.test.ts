@@ -537,14 +537,14 @@ describe('message dispatch', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const sock = open();
     expect(() => sock.emitMessage('not json{{')).not.toThrow();
-    expect(logged).toHaveBeenCalledWith('wire decode:', expect.any(String));
+    expect(logged).toHaveBeenCalledWith(expect.stringMatching(/^wire decode: /));
   });
 
   it('a non-string message payload is treated as empty (also malformed)', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const sock = open();
     sock.emitMessage(new ArrayBuffer(4));
-    expect(logged).toHaveBeenCalledWith('wire decode:', expect.any(String));
+    expect(logged).toHaveBeenCalledWith(expect.stringMatching(/^wire decode: /));
   });
 
   // spec/03 § Forward compatibility. The phone is the surface most likely to be
@@ -586,7 +586,7 @@ describe('message dispatch', () => {
         lastUpdated: 1700000000,
       }),
     );
-    expect(logged).toHaveBeenCalledWith('wire decode:', expect.any(String));
+    expect(logged).toHaveBeenCalledWith(expect.stringMatching(/^wire decode: /));
   });
 
   it('auth.ok sets identity', () => {

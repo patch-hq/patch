@@ -51,7 +51,7 @@ import {
   type ClaudeCredential,
   HARNESS_PERMISSION_MODES,
   type HostSettingsState,
-  type ProviderKeyId,
+  ProviderKeyId,
   type SettingsAdoptKind,
   type SettingsAdoptResponseEvent,
   type SettingsChangedEvent,
@@ -1976,6 +1976,13 @@ export class SharedSettingsService {
       );
     }
     if (agent.apiKeyCheck !== undefined) {
+      if (!ProviderKeyId.isKnown(agent.apiKeyCheck)) {
+        throw new SettingsError(
+          400,
+          'unknown_provider',
+          `This server cannot check a ${agent.apiKeyCheck} key: it is older than the app that set the agent up. Update the server.`,
+        );
+      }
       const check = await checkProviderKey(agent.apiKeyCheck, key, this.opts.keyCheckFetch);
       if (check.status === 'rejected') {
         throw new SettingsError(400, 'credential_rejected', check.message ?? 'The key was refused');
