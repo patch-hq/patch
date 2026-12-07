@@ -23,9 +23,11 @@ import type {
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
 const ELEVENLABS_URL = 'https://api.elevenlabs.io';
+const OPENAI_TRANSCRIBE_URL = 'https://api.openai.com/v1/audio/transcriptions';
 const OPENAI_SPEECH_URL = 'https://api.openai.com/v1/audio/speech';
 const DEEPGRAM_LISTEN_URL = 'https://api.deepgram.com/v1/listen';
 const DEFAULT_GROQ_MODEL = 'whisper-large-v3-turbo';
+const DEFAULT_OPENAI_STT_MODEL = 'gpt-4o-mini-transcribe';
 const DEFAULT_SCRIBE_MODEL = 'scribe_v2';
 
 export interface DirectSpeechDeps {
@@ -93,13 +95,15 @@ export async function directTranscribe(
   const wav = new Blob([Buffer.from(req.audioBase64, 'base64')], { type: 'audio/wav' });
   const form = new FormData();
   form.append('file', wav, 'utterance.wav');
-  if (req.engine === 'groq') {
-    const key = needKey(deps, 'groq');
-    form.append('model', req.model ?? DEFAULT_GROQ_MODEL);
+  if (req.engine === 'groq' || req.engine === 'openai') {
+    // Groq's endpoint is OpenAI's: the same form, the same answer.
+    const groq = req.engine === 'groq';
+    const key = needKey(deps, req.engine);
+    form.append('model', req.model ?? (groq ? DEFAULT_GROQ_MODEL : DEFAULT_OPENAI_STT_MODEL));
     form.append('language', 'en');
     form.append('temperature', '0');
     form.append('response_format', 'json');
-    const res = await f(GROQ_URL, {
+    const res = await f(groq ? GROQ_URL : OPENAI_TRANSCRIBE_URL, {
       method: 'POST',
       headers: { authorization: `Bearer ${key}` },
       body: form,
@@ -236,12 +240,14 @@ export async function directSpeak(
   return Buffer.from(await res.arrayBuffer());
 }
 
-const defaultSttModel = (engine: 'groq' | 'elevenlabs' | 'deepgram'): string =>
+const defaultSttModel = (engine: 'groq' | 'elevenlabs' | 'deepgram' | 'openai'): string =>
   engine === 'groq'
     ? DEFAULT_GROQ_MODEL
     : engine === 'deepgram'
       ? DEEPGRAM_STT_MODEL
-      : DEFAULT_SCRIBE_MODEL;
+      : engine === 'openai'
+        ? DEFAULT_OPENAI_STT_MODEL
+        : DEFAULT_SCRIBE_MODEL;
 
 /** Length of a 16 kHz mono PCM16 WAV the device sent: its bytes after the 44-byte header. */
 function wavSeconds(audioBase64: string): number {

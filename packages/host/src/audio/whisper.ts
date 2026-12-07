@@ -57,6 +57,7 @@ export function validateWhisperCredentials(config: WhisperCredentialConfig): voi
     // (voiceReadiness), never failed here at start.
     case 'groq':
     case 'elevenlabs':
+    case 'deepgram':
       return;
     case 'local': {
       const hasUrl = !!config.whisperLocalSidecarUrl && config.whisperLocalSidecarUrl.length > 0;
@@ -201,11 +202,18 @@ export class UnsupportedClipFormatError extends Error {
   }
 }
 
-export type WhisperBackendKind = 'off' | 'groq' | 'elevenlabs' | 'local' | 'parakeet' | 'mock';
+export type WhisperBackendKind =
+  | 'off'
+  | 'groq'
+  | 'elevenlabs'
+  | 'deepgram'
+  | 'local'
+  | 'parakeet'
+  | 'mock';
 
 export interface CreateWhisperOptions {
-  /** `elevenlabs` is built by index.ts (elevenlabs-stt.ts imports this file). */
-  backend: Exclude<WhisperBackendKind, 'elevenlabs'>;
+  /** `elevenlabs` and `deepgram` are built by their own modules (which import this file). */
+  backend: Exclude<WhisperBackendKind, 'elevenlabs' | 'deepgram'>;
   logger: Logger;
   /** The loopback port a spawned sidecar listens on; tests give it their own so a host's sidecar on the default one cannot answer. */
   localSidecarPort?: number;

@@ -175,6 +175,9 @@ describe('readVoiceCatalog', () => {
           { id: 'gpt-4o-mini-tts' },
           { id: 'gpt-realtime-2.1-mini' },
           { id: 'gpt-4o-transcribe-realtime' },
+          { id: 'gpt-4o-transcribe' },
+          { id: 'gpt-4o-mini-transcribe' },
+          { id: 'whisper-1' },
         ],
       },
     });
@@ -183,6 +186,11 @@ describe('readVoiceCatalog', () => {
     expect(read.voices?.map((v) => v.id)).toEqual([...OPENAI_VOICES]);
     expect(read.speechModels?.map((m) => m.id)).toEqual(['gpt-4o-mini-tts', 'tts-1']);
     expect(read.speechVoices?.map((v) => v.id)).toEqual([...OPENAI_TTS_VOICES]);
+    expect(read.transcriptionModels?.map((m) => m.id)).toEqual([
+      'gpt-4o-mini-transcribe',
+      'gpt-4o-transcribe',
+      'whisper-1',
+    ]);
     expect(fetchImpl.calls[0]).toContain('"authorization":"Bearer o-key"');
   });
 
@@ -462,6 +470,7 @@ describe('VoiceCatalogStore', () => {
       openai: {
         models: [{ id: 'gpt-realtime', label: 'gpt-realtime' }],
         speechModels: [],
+        transcriptionModels: [],
         localModels: [],
         unavailableLocalModels: [],
         voices: OPENAI_VOICES.map((v) => ({ id: v, label: v })),

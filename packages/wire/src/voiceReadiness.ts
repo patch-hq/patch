@@ -122,6 +122,7 @@ function speechNeeds(setup: VoiceSetup): VoiceNeed[] {
 function transcribeNeeds(engine: SpeechToTextEngine): VoiceNeed[] {
   if (engine === 'groq') return [{ kind: 'key', provider: 'groq', role: 'transcribe' }];
   if (engine === 'elevenlabs') return [{ kind: 'key', provider: 'elevenlabs', role: 'transcribe' }];
+  if (engine === 'deepgram') return [{ kind: 'key', provider: 'deepgram', role: 'transcribe' }];
   return [{ kind: 'engine', engine, role: 'transcribe' }];
 }
 

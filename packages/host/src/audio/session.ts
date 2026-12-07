@@ -262,7 +262,10 @@ export class VoiceSession implements VoiceSessionLike {
       const seconds = pcm.length / 16000;
       stt.requests += 1;
       stt.audioSeconds += seconds;
-      stt.billedSeconds += Math.max(GROQ_MIN_BILLED_SECONDS, seconds);
+      // Only Groq bills a request for at least 10 s; every other engine bills the audio.
+      stt.billedSeconds += whisper.costModel?.startsWith('whisper-large')
+        ? Math.max(GROQ_MIN_BILLED_SECONDS, seconds)
+        : seconds;
       return text;
     };
     if (whisper.openLiveStream) {

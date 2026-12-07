@@ -12,7 +12,7 @@ export const mockSttEngine: SttEngine = {
   resolve: (_engine, { current }): WhisperBackend => current,
   facts: (f): VoiceHostFacts => ({
     ...f,
-    voiceKeys: { ...f.voiceKeys, groq: true, elevenlabs: true },
+    voiceKeys: { ...f.voiceKeys, groq: true, elevenlabs: true, deepgram: true },
     localEngines: { ...f.localEngines, whisper: true, parakeet: true },
   }),
 };

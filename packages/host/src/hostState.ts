@@ -165,7 +165,9 @@ const HostStateFile = z
      * `off` when this host cannot run it). Absent until settings arrive. `mock` is not a
      * user choice: only a test fixture writes it.
      */
-    speechBackend: z.enum(['off', 'groq', 'elevenlabs', 'local', 'parakeet', 'mock']).optional(),
+    speechBackend: z
+      .enum(['off', 'groq', 'elevenlabs', 'deepgram', 'local', 'parakeet', 'mock'])
+      .optional(),
     /**
      * Per-host skills to enable on every turn (`skills` SDK option). `'all'`
      * enables every discovered skill; an array enables only the named skills.
