@@ -52,6 +52,8 @@ export function isRelayablePath(path: string): boolean {
   // list is how the CLI turns a name or id prefix into a chat id for those.
   if (bare === '/api/chats') return true;
   if (/^\/api\/chats\/[^/]+\/(archive|hide|move|rename|pin)$/.test(bare)) return true;
+  // An agent lists and archives its own chat's artifacts (`patch_artifact_list` / `patch_artifact_archive`).
+  if (/^\/api\/chats\/[^/]+\/artifacts(\/archive)?$/.test(bare)) return true;
   return ALLOWED_PREFIXES.some((p) => bare === p || bare.startsWith(p + '/'));
 }
 

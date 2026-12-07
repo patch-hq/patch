@@ -172,6 +172,21 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     params: 'path: string, title?: string',
   },
   {
+    name: patchToolId('patch_artifact_list'),
+    label: 'patch_artifact_list',
+    category: 'patch',
+    description: 'Lists the artifacts this chat has published, so stale ones can be found.',
+    params: 'archived?: boolean',
+  },
+  {
+    name: patchToolId('patch_artifact_archive'),
+    label: 'patch_artifact_archive',
+    category: 'patch',
+    description:
+      "Clears stale artifacts out of the chat's Artifacts list; republishing a page brings it back.",
+    params: 'artifactIds: string[], restore?: boolean',
+  },
+  {
     name: patchToolId('view_file'),
     label: 'view_file',
     category: 'patch',

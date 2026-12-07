@@ -3,9 +3,10 @@
 // click away instead of a scroll back to find its card.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { api } from '../api/rest.js';
 import { ChatRoute } from '../routes/ChatRoute.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -160,5 +161,38 @@ describe('ChatRoute — artifact bar, overflow', () => {
     const chips = screen.getAllByTestId('artifact-bar-chip');
     expect(chips).toHaveLength(5);
     expect(chips[0]).toHaveTextContent('Page 5');
+  });
+
+  it('the ✕ on an opened row archives that artifact and it leaves the list', async () => {
+    const archived = new Set<string>();
+    const archive = vi.spyOn(api, 'archiveChatArtifacts').mockImplementation(async (_c, ids) => {
+      ids.forEach((id) => archived.add(id));
+      return { ok: true };
+    });
+    vi.spyOn(api, 'getChatArtifacts').mockImplementation(async (_c, wantArchived = false) => ({
+      artifacts: wantArchived
+        ? [...archived].map((artifactId) => ({
+            artifactId,
+            title: artifactId,
+            path: `${artifactId}.html`,
+            url: `/u/${artifactId}`,
+            seq: 1,
+            updatedAt: 1,
+          }))
+        : [],
+    }));
+    const chatId = 'c-bar-archive';
+    const store = useChatStore.getState();
+    for (let i = 1; i <= 2; i++) store.applyEvent(artifact(chatId, `a${i}`, `Page ${i}`, i));
+    store.setActiveChat(chatId);
+    useUiStore.getState().setArtifactsOpen(true);
+
+    renderChat(chatId);
+
+    expect(screen.getAllByTestId('artifact-bar-chip')).toHaveLength(2);
+    fireEvent.click(screen.getAllByTestId('artifact-bar-archive')[0]!);
+    expect(archive).toHaveBeenCalledWith(chatId, ['a2']);
+    await waitFor(() => expect(screen.getAllByTestId('artifact-bar-chip')).toHaveLength(1));
+    expect(screen.getByTestId('artifact-bar-chip')).toHaveTextContent('Page 1');
   });
 });
