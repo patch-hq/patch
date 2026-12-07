@@ -64,6 +64,12 @@ describe('the call is a Telecom call', () => {
     expect(service).toContain('PatchCallSoundsModule.followCallRoute()');
   });
 
+  it('calls a direct line ready only once the microphone has delivered audio', () => {
+    const mic = read('../plugins/native/PatchVoiceMicModule.kt');
+    expect(mic).toContain('capture.awaitFirstFrame(');
+    expect(read('../plugins/native/MicCapture.kt')).toContain('fun awaitFirstFrame');
+  });
+
   it('leaves mode, focus and route to Android on 8+, setting them itself only below', () => {
     expect(service).toContain('Build.VERSION.SDK_INT >= Build.VERSION_CODES.O');
     for (const fn of [

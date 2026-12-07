@@ -80,6 +80,8 @@ class PatchVoiceMicModule(private val ctx: ReactApplicationContext) :
   fun start(promise: Promise) {
     try {
       capture.start()
+      // Resolves when audio is flowing, so the call is "ready" only once it can hear.
+      capture.awaitFirstFrame(3000)
       promise.resolve(null)
     } catch (e: Throwable) {
       Log.e(TAG, "native mic: start failed: ${e.message}")
