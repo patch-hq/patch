@@ -28,6 +28,27 @@ function launchctl(cmd: string, args: string[]): string | null {
   return probe.status === 0 ? probe.stdout : null;
 }
 
+/**
+ * Whether the installer is really mid-install. Its job lingers a moment after it
+ * has relaunched the app, so a copy ShipIt itself started looks twice: that one
+ * sees the job end, a copy opened during an install sees it carry on.
+ */
+export function installerBusy(
+  label: string,
+  run?: (cmd: string, args: string[]) => string | null,
+  pause: (ms: number) => void = sleepSync,
+): boolean {
+  if (!installerRunning(label, run)) return false;
+  pause(SETTLE_MS);
+  return installerRunning(label, run);
+}
+
+const SETTLE_MS = 700;
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 export function bundleIdOf(bundlePath: string): string {
   const probe = spawnSync(
     '/usr/bin/plutil',

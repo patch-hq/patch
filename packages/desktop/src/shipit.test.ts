@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installerRunning, shipItLabel } from './shipit';
+import { installerBusy, installerRunning, shipItLabel } from './shipit';
 
 const LISTING = (pid: string): string => `{
 \t"Label" = "dev.patchhq.app.ShipIt";
@@ -35,4 +35,37 @@ test('the job that is asked about is the one launchctl is given', () => {
   const asked: string[][] = [];
   installerRunning('x.ShipIt', (_cmd, args) => (asked.push(args), null));
   assert.deepEqual(asked, [['list', 'x.ShipIt']]);
+});
+
+test('an installer that is gone after the pause was only relaunching us', () => {
+  const answers = [LISTING('\t"PID" = 1;\n'), LISTING('')];
+  const paused: number[] = [];
+  const busy = installerBusy(
+    'x.ShipIt',
+    () => answers.shift() ?? null,
+    (ms) => paused.push(ms),
+  );
+  assert.equal(busy, false);
+  assert.equal(paused.length, 1);
+});
+
+test('an installer still there after the pause is mid-install', () => {
+  const running = (): string => LISTING('\t"PID" = 1;\n');
+  assert.equal(
+    installerBusy('x.ShipIt', running, () => undefined),
+    true,
+  );
+});
+
+test('an idle installer is not waited for', () => {
+  const paused: number[] = [];
+  assert.equal(
+    installerBusy(
+      'x.ShipIt',
+      () => LISTING(''),
+      (ms) => paused.push(ms),
+    ),
+    false,
+  );
+  assert.deepEqual(paused, []);
 });

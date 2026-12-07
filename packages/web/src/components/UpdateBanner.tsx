@@ -105,16 +105,17 @@ export function UpdateBanner(): JSX.Element | null {
   const staleSince = shell?.staleSince ?? webStaleSince;
   const urgency = updateUrgency(staleSince, now);
   const installError = shell?.lastErrorKind === 'install' ? shell.lastError : null;
-  const text = {
+  const text: Record<RestartState, readonly [string | null, string]> = {
     ready: [UPDATE_READY_TITLE, UPDATE_READY_DETAIL],
     preparing: [UPDATE_PREPARING_TITLE, UPDATE_PREPARING_DETAIL],
     installing: [UPDATE_INSTALLING_TITLE, UPDATE_INSTALLING_DETAIL],
     failed: [UPDATE_FAILED_TITLE, failedDetail(whereRunning(bridge !== undefined), installError)],
     none: [null, ''],
-  }[restart];
+  };
+  const [title, detail] = text[restart];
 
-  useLogUpdateBanner(bridge ? 'desktop' : 'web', text[0]);
-  if (text[0] === null) return null;
+  useLogUpdateBanner(bridge ? 'desktop' : 'web', title);
+  if (title === null) return null;
 
   const press = (): void => {
     if (shell?.downloaded && bridge?.installUpdate) bridge.installUpdate();
@@ -132,9 +133,9 @@ export function UpdateBanner(): JSX.Element | null {
     >
       <span className="dot" aria-hidden />
       <span className="desktop-update-text">
-        <b>{text[0]}</b>{' '}
+        <b>{title}</b>{' '}
         <span className="desktop-update-detail" data-testid="update-banner-detail">
-          {text[1]}
+          {detail}
         </span>
       </span>
       {restart === 'preparing' ? null : (
