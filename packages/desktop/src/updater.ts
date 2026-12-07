@@ -257,20 +257,22 @@ function step(state: UpdaterState, event: UpdaterEvent): UpdaterState {
         availableVersion: null,
         downloaded: false,
       };
-    case 'available':
+    case 'available': {
+      // What is staged on disk may be an older build; only this version counts.
+      const staged = state.downloaded && state.availableVersion === event.version;
       return {
         ...state,
         checking: false,
         lastCheckedAt: event.at,
-        lastResult: 'update-available',
+        lastResult: staged ? 'downloaded' : 'update-available',
         lastError: null,
         lastErrorKind: null,
         availableVersion: event.version,
-        // What is staged on disk is the older build; it is not this version.
-        downloaded: state.downloaded && state.availableVersion === event.version,
+        downloaded: staged,
         // First sighting starts the clock; later sightings do NOT restart it.
         staleSince: state.staleSince ?? event.at,
       };
+    }
     case 'downloaded':
       return {
         ...state,

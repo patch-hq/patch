@@ -58,6 +58,7 @@ import { logUpdate, startUpdater } from './updater-controller';
 export { checkForUpdates, getUpdaterState } from './updater-controller';
 import {
   HANDOVER_WAIT_SECONDS,
+  OPEN_WHILE_INSTALLING_ARG,
   bundleIdOf,
   handOverToInstaller,
   installerRunning,
@@ -2432,7 +2433,12 @@ export function bootstrap(): void {
     app.quit();
     return;
   }
-  if (process.platform === 'darwin' && app.isPackaged && yieldToInstaller()) {
+  if (
+    process.platform === 'darwin' &&
+    app.isPackaged &&
+    !process.argv.includes(OPEN_WHILE_INSTALLING_ARG) &&
+    yieldToInstaller()
+  ) {
     app.exit(0);
     return;
   }
