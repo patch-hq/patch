@@ -232,6 +232,8 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
         await reconcile();
       } catch (e) {
         subs.delete(sub);
+        // The failed open replaced the session the others were reading: give it back to them.
+        if (subs.size > 0) reconcile().catch((err: unknown) => failAll(err as Error));
         throw e;
       }
       let left = false;
