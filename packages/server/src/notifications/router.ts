@@ -211,7 +211,7 @@ export class NotificationRouter {
   /** Every connected computer surface: the desktop app's toast, a browser tab's web Notification. */
   private routeDesktop(event: NotifyEvent): void {
     const { needsYou: _internal, ...visible } = event;
-    const wire: WireEvent = visible;
+    const wire: WireEvent = { ...visible, channel: 'desktop' };
     const allow = (surfaceId: string): boolean => this.allows(surfaceId, event);
     let count = 0;
     for (const kind of ['desktop', 'web'] as const)
