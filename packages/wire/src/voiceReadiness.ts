@@ -356,7 +356,7 @@ export function engineSetupLine(need: VoiceNeed, accountKeys: VoiceKeys): string
 export function backendNeed(
   backend: Open<VoiceBackend | DictationEngine | MeetingEngine | SpeechToTextEngine>,
 ): VoiceNeed | null {
-  if (!KNOWN_BACKENDS.has(backend)) return { kind: 'update', engine: backend, role: 'transcribe' };
+  if (!isKnownBackend(backend)) return { kind: 'update', engine: backend, role: 'transcribe' };
   if (
     backend === 'local' ||
     backend === 'cascade' ||
@@ -377,13 +377,18 @@ export function backendNeed(
   };
 }
 
-/** Every backend or engine a Settings choice can name in this build. */
-const KNOWN_BACKENDS: ReadonlySet<string> = new Set<string>([
-  ...VoiceBackend.options,
-  ...DictationEngineSchema.options,
-  ...MeetingEngine.options,
-  ...SpeechToTextEngine.options,
-]);
+/** Every backend or engine a Settings choice can name in this build. Built on
+ * first use: the schemas come from modules that import this one back. */
+let knownBackends: ReadonlySet<string> | undefined;
+function isKnownBackend(name: string): boolean {
+  knownBackends ??= new Set<string>([
+    ...VoiceBackend.options,
+    ...DictationEngineSchema.options,
+    ...MeetingEngine.options,
+    ...SpeechToTextEngine.options,
+  ]);
+  return knownBackends.has(name);
+}
 
 /** What a host's `host.host` says about speech, as a surface holds it. */
 export interface ReportedVoiceHost {
