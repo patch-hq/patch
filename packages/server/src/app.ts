@@ -206,6 +206,8 @@ export interface BuildOptions {
   /** Override clock for tests. */
   nowMs?: () => number;
   helloTimeoutMs?: number;
+  /** How often a surface's socket is pinged, and how long it may stay silent (tests shorten it). */
+  surfaceKeepalive?: { pingIntervalMs: number; silenceTimeoutMs: number };
   /** Test hook: deterministic ULID generator. */
   idGenerator?: () => string;
   /** Override the POST /api/chats spawn-error wait window (default 5000ms). */
@@ -1226,6 +1228,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       ? { attachHost: (socket, hostId, o) => hostLink.attach(socket, hostId, o) }
       : {}),
     ...(opts.helloTimeoutMs !== undefined ? { helloTimeoutMs: opts.helloTimeoutMs } : {}),
+    ...(opts.surfaceKeepalive !== undefined ? { surfaceKeepalive: opts.surfaceKeepalive } : {}),
     onCallResponse: (surfaceId, event) => callOrchestrator.handleResponse(surfaceId, event),
   }));
 

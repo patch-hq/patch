@@ -79,6 +79,10 @@ import { hostSupport } from './version-report.js';
  */
 
 const HELLO_TIMEOUT_MS = 5_000;
+/** A surface's socket is pinged this often. */
+const SURFACE_PING_INTERVAL_MS = 15_000;
+/** A surface's socket that answers nothing for this long is dead, and dropped. */
+const SURFACE_SILENCE_TIMEOUT_MS = 60_000;
 const AUTH_BUFFER_LIMIT = 50;
 
 // Both live in @patch/wire: a surface needs them to tell a dropped link from a
@@ -290,6 +294,8 @@ export interface WsHubDeps {
   nowSec?: () => number;
   /** Hello-frame timeout (override for tests). */
   helloTimeoutMs?: number;
+  /** How often a surface's socket is pinged, and how long it may stay silent (override for tests). */
+  surfaceKeepalive?: { pingIntervalMs: number; silenceTimeoutMs: number };
   /** ULID generator for server-side ChatId allocation. */
   idGenerator: () => string;
   /** Group 11: optional surface→server call-response relay. */
@@ -1172,6 +1178,44 @@ export class WsHub {
 
   // ---- connection lifecycle ----
 
+  /**
+   * A surface's connection can die without a close (a phone that left the
+   * network, a laptop that slept): ping it, and drop it once it stops answering.
+   * Left open, it held every frame sent to it and the surface read as connected
+   * for as long as TCP took to notice, which behind a proxy is never. Every
+   * client's WebSocket stack answers a ping itself, in the background too.
+   */
+  private keepSurfaceAlive(socket: WebSocket, conn: ConnectedSurface, log: Logger): void {
+    const { pingIntervalMs, silenceTimeoutMs } = this.deps.surfaceKeepalive ?? {
+      pingIntervalMs: SURFACE_PING_INTERVAL_MS,
+      silenceTimeoutMs: SURFACE_SILENCE_TIMEOUT_MS,
+    };
+    let lastAlive = Date.now();
+    const alive = (): void => {
+      lastAlive = Date.now();
+    };
+    const timer = setInterval(() => {
+      if (Date.now() - lastAlive > silenceTimeoutMs) {
+        log.warn(
+          { surfaceId: conn.surfaceId, silentMs: Date.now() - lastAlive },
+          'surface silent; dropping its socket',
+        );
+        clearInterval(timer);
+        socket.terminate();
+        return;
+      }
+      try {
+        socket.ping();
+      } catch (err) {
+        log.warn({ err: (err as Error).message }, 'surface ping failed');
+      }
+    }, pingIntervalMs);
+    timer.unref();
+    socket.on('pong', alive);
+    socket.on('message', alive);
+    socket.once('close', () => clearInterval(timer));
+  }
+
   private onConnect(socket: WebSocket, reqId: string): void {
     const log = this.deps.logger.child({ reqId });
     log.info({}, 'ws connect');
@@ -1289,6 +1333,7 @@ export class WsHub {
             }
             authed = conn;
             state = 'authed';
+            this.keepSurfaceAlive(socket, conn, log);
             // Drain buffered frames in arrival order.
             const drained = pending.splice(0, pending.length);
             for (const buffered of drained) {
