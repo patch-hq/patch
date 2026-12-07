@@ -14,7 +14,6 @@ function make() {
     emitState: () => undefined,
     recordInterruption: () => undefined,
     setInterruptedFact: () => undefined,
-    providerRecord: () => ({ received: false }),
     currentSessionId: () => 's1',
     model: () => 'claude-opus-5',
     cannotContinue: vi.fn(),

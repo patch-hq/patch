@@ -49,7 +49,7 @@ import { BranchGraph } from './chat/branchGraph.js';
 import { SideTurns } from './chat/sideTurns.js';
 import { Delegates } from './chat/delegates.js';
 import { SpecialThread } from './chat/specialThread.js';
-import { OwedTurns, type ProviderRecord } from './owedTurn.js';
+import { OwedTurns } from './owedTurn.js';
 import { ChatNotFoundError, CapabilityUnsupportedError } from './chat/errors.js';
 import { HostFacts } from './chat/hostFacts.js';
 import { StateEventBuilder } from './chat/stateEvent.js';
@@ -202,7 +202,6 @@ export class Daemon implements ChatContext {
         const { interrupted: _gone, ...rest } = meta;
         return rest;
       }),
-    providerRecord: (chatId, anchorSeq) => this.providerRecord(chatId, anchorSeq),
     currentSessionId: (chatId) => this.chatState.get(chatId)?.sessionId,
     model: (chatId) => this.chatState.get(chatId)?.model,
     cannotContinue: (chatId, message) => this.refusals.fail(chatId, 'sdk_error', message),
@@ -525,39 +524,6 @@ export class Daemon implements ChatContext {
    * before provider ids were kept counts when it is the provider's output.
    * A user message says nothing, as Patch wrote it before sending.
    */
-  private providerRecord(chatId: string, anchorSeq: number): ProviderRecord {
-    const meta = this.opts.metaStore.read(chatId);
-    if (!meta) return { received: false };
-    const records = readTrackRecords(
-      this.chatLog,
-      chatId,
-      meta,
-      meta.activeBranchId ?? this.chatEvents.branchIdFor(chatId),
-      anchorSeq - 1,
-    );
-    let received = false;
-    let sessionId: string | undefined;
-    for (const record of records) {
-      if (record.seq < anchorSeq) continue;
-      const ev = record.rec.k === 'event' ? record.rec.event : undefined;
-      if (ev?.type === 'chat.message' && ev.role === 'user') continue;
-      if (record.nativeRef) {
-        received = true;
-        sessionId = record.nativeRef.sessionId;
-      } else if (
-        record.seq > anchorSeq &&
-        ev &&
-        ((ev.type === 'chat.message' && ev.role === 'assistant') ||
-          ev.type === 'chat.tool_call' ||
-          ev.type === 'chat.tool_result')
-      ) {
-        received = true;
-        sessionId ??= this.chatState.get(chatId)?.sessionId;
-      }
-    }
-    return received ? { received: true, sessionId } : { received: false };
-  }
-
   /**
    * Continue (`chat.continue_request`, spec/12 § Continue): the one way a
    * cut-off turn carries on. An interrupted chat, or one whose last turn failed

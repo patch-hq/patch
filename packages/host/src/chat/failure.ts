@@ -20,6 +20,7 @@ import type { ChatLastError } from '../chatState.js';
 import type { ChatPart } from './context.js';
 import { turnKey } from '../turnControl.js';
 import type { TurnRun } from './turnRun.js';
+import { runnerAcknowledged } from '../providerAck.js';
 
 /** A credit wait longer than this, or with no known end, is reported as an error row. */
 const LONG_CREDIT_WAIT_MS = 24 * 60 * 60 * 1000;
@@ -153,7 +154,7 @@ export type FailureHost = ChatPart<
   | 'specialThread'
   | 'snooze'
   | 'reportHistoryFailure',
-  'hostId' | 'accountService' | 'sleepWatch'
+  'hostId' | 'accountService' | 'sleepWatch' | 'durableTurns'
 >;
 
 type LastError = ChatLastError;
@@ -166,6 +167,17 @@ export interface FailureOutcome {
 /** Turns a turn's failure into what the chat shows, what it owes, and what retries it. */
 export class FailureHandler {
   constructor(private readonly host: FailureHost) {}
+
+  /** Whether the provider took this turn's message, read from the records the turn produced. */
+  private taken(chatId: string, turn: TurnRun): boolean {
+    const { durableTurns } = this.host.opts;
+    return (
+      turn.acknowledged ||
+      (turn.policy.durable &&
+        durableTurns !== undefined &&
+        runnerAcknowledged(durableTurns, chatId, turn.localId, this.host.logger))
+    );
+  }
 
   /** The provider's own way of refusing the credential, when `message` is it. */
   credentialRejection(chatId: string, message: string): CredentialRejection | undefined {
@@ -310,7 +322,7 @@ export class FailureHandler {
         const origin = host.chatState.get(chatId)?.turnOrigin;
         void host.owed
           .settle(chatId, {
-            refused: true,
+            taken: this.taken(chatId, turn),
             prompt: turn.prompt,
             localId: `acct-failover-${chatId}-${host.now()}`,
             ...(turn.userMessageSeq !== undefined ? { anchorSeq: turn.userMessageSeq } : {}),
@@ -434,6 +446,7 @@ export class FailureHandler {
       message: turn.prompt,
       localId: turn.localId,
       retryOfSeq: turn.anchorSeq,
+      taken: this.taken(chatId, turn),
       limitNext: next,
       limit: hold,
       ...(resumeAt !== undefined ? { resumeAt } : {}),
@@ -561,11 +574,18 @@ export class FailureHandler {
         message: turn.prompt,
         localId: turn.localId,
         retryOfSeq: turn.anchorSeq,
+        taken: this.taken(chatId, turn),
         limitNext: 'ask',
         ...(block ? { limit: block } : {}),
       });
     } else if (turn.policy.retries && retry === 'ladder') {
-      host.parks.scheduleRetry(chatId, turn.prompt, errMsg, turn.anchorSeq);
+      host.parks.scheduleRetry(
+        chatId,
+        turn.prompt,
+        errMsg,
+        turn.anchorSeq,
+        this.taken(chatId, turn),
+      );
     }
     const detail = {
       code,

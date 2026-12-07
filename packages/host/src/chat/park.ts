@@ -26,6 +26,8 @@ export interface ParkRequest {
   localId: string | undefined;
   /** The seq of the user bubble the turn is already drawn as, so a re-send folds back onto it. */
   retryOfSeq: number | undefined;
+  /** The provider took the turn's message before it stopped. */
+  taken?: boolean;
   limitNext?: LimitNext;
   limit?: TurnLimit;
   resumeAt?: number;
@@ -98,6 +100,7 @@ export class ParkRegistry {
         ...(req.localId !== undefined ? { localId: req.localId } : {}),
         ...(origin && origin !== 'user' ? { origin } : {}),
         ...(req.retryOfSeq !== undefined ? { retryOfSeq: req.retryOfSeq } : {}),
+        ...(req.taken ? { taken: true as const } : {}),
         waitingFor: reason,
         ...(req.limitNext !== undefined ? { limitNext: req.limitNext } : {}),
         ...(req.limit !== undefined ? { limit: req.limit } : {}),
@@ -164,6 +167,7 @@ export class ParkRegistry {
     prompt: string,
     errMsg: string,
     retryOfSeq: number | undefined,
+    taken: boolean,
   ): void {
     const rung = this.nextRung(chatId, chatId, errMsg);
     if (!rung) return;
@@ -172,6 +176,7 @@ export class ParkRegistry {
       message: prompt,
       localId: undefined,
       retryOfSeq,
+      taken,
       resumeAt: this.host.now() + delayMs,
     });
     if (next === 1) this.host.delegates.onRetryScheduled(chatId, errMsg);
