@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CALL_MIC_PROCESSING,
   CLOSE_GRACE_MS,
+  MIC_BUFFER_FRAMES,
   createMicCapture,
   type MicCaptureDeps,
   type TrackProcessorCtor,
@@ -23,8 +24,10 @@ interface Opened {
 }
 
 class FakeProcessor {
+  static bufferSizes: (number | undefined)[] = [];
   readable: ReadableStream<AudioData>;
-  constructor({ track }: { track: FakeTrack }) {
+  constructor({ track, maxBufferSize }: { track: FakeTrack; maxBufferSize?: number }) {
+    FakeProcessor.bufferSizes.push(maxBufferSize);
     this.readable = track.readable;
   }
 }
@@ -70,6 +73,14 @@ describe('micCapture', () => {
     opened[0]!.push([0.1, 0.2, 0.3]);
     await vi.waitFor(() => expect(a).toEqual([3]));
     expect(b).toEqual([3]);
+  });
+
+  it('buffers seconds of frames, so a busy page does not drop audio', async () => {
+    FakeProcessor.bufferSizes = [];
+    const { mic } = harness();
+    await mic.subscribe({ onFrame: () => {} });
+    expect(FakeProcessor.bufferSizes).toEqual([MIC_BUFFER_FRAMES]);
+    expect(MIC_BUFFER_FRAMES).toBeGreaterThanOrEqual(100);
   });
 
   it('resamples once to 16 kHz and numbers frames by samples published', async () => {

@@ -14,6 +14,9 @@ import { loadMicDeviceId, micConstraints } from './micDevice.js';
 /** How long the device stays open after the last subscriber leaves: a dictation, its preview and the next clip follow within seconds, and reopening between them flickers the OS mic indicator. */
 export const CLOSE_GRACE_MS = 1500;
 
+/** Frames (10 ms each) the processor holds while the page is busy. Chrome's default holds about 100 ms, so a long render dropped the audio behind it. */
+export const MIC_BUFFER_FRAMES = 300;
+
 /** The model hears the real room: echo cancellation on (it must not hear its own voice), noise suppression and automatic gain off. */
 export const CALL_MIC_PROCESSING: MediaTrackConstraints = {
   echoCancellation: true,
@@ -50,7 +53,10 @@ export interface MicCapture {
 }
 
 /** The WebCodecs class that reads a track as audio frames; not yet in TypeScript's DOM types. */
-export type TrackProcessorCtor = new (init: { track: MediaStreamTrack }) => {
+export type TrackProcessorCtor = new (init: {
+  track: MediaStreamTrack;
+  maxBufferSize?: number;
+}) => {
   readable: ReadableStream<AudioData>;
 };
 
@@ -196,7 +202,7 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
       const track = stream.getAudioTracks()[0];
       if (!track) throw new Error('Microphone stream has no audio track');
       track.addEventListener('ended', () => reopen(s));
-      s.reader = new Processor({ track }).readable.getReader();
+      s.reader = new Processor({ track, maxBufferSize: MIC_BUFFER_FRAMES }).readable.getReader();
       void pump(s, s.reader).catch((e: unknown) => fail(s, e as Error));
     })().catch((e: unknown) => {
       stopSession(s);
