@@ -93,8 +93,10 @@ for (const [label, size] of [
         await expect(card.getByTestId('composer-input')).toBeVisible();
         await expect(card.getByTestId('composer')).toBeVisible();
       }
-      // The first card has the cursor.
-      await expect(first.getByTestId('composer-input')).toBeFocused();
+      // The first card has the cursor on a desktop; on a phone that would
+      // raise the keyboard over the list, so nothing takes it.
+      if (label === 'desktop') await expect(first.getByTestId('composer-input')).toBeFocused();
+      else await expect(first.getByTestId('composer-input')).not.toBeFocused();
     });
 
     test('a reply leaves the card, goes to its chat, and the cursor moves to the next', async ({
@@ -182,6 +184,12 @@ test.describe('triage — opening a chat', () => {
     await page.locator('[data-chat-id="t_b"]').getByTestId('triage-open').click();
     await expect.poll(groups).toEqual([null, 't_b']);
     await expect(page.getByTestId('triage-route')).toBeVisible();
+
+    // The sidebar's Triage link, with the chat beside focused, brings the same
+    // Triage forward rather than opening a second one over the chat.
+    await page.getByTestId('nav-triage').click();
+    await expect(page.getByTestId('triage-route')).toHaveCount(1);
+    await expect.poll(groups).toEqual([null, 't_b']);
   });
 });
 

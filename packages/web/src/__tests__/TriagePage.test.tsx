@@ -18,7 +18,8 @@ vi.mock('../api/rest.js', () => ({
   },
 }));
 
-import { TriagePage } from '../components/TriagePage.js';
+import { TriagePage, resetTriageSession } from '../components/TriagePage.js';
+import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 
 function row(chatId: string, name: string, lastUpdated: number, over: Partial<ChatRow> = {}) {
   return {
@@ -72,6 +73,10 @@ async function reply(card: HTMLElement, text: string): Promise<void> {
 
 beforeEach(() => {
   localStorage.clear();
+  resetTriageSession();
+  usePreferencesStore.setState({
+    preferences: { ...DEFAULT_PREFERENCES, experimentalTriage: true },
+  });
   ws.send.mockClear();
   ws.requestHistory.mockClear();
   vi.mocked(api.checkHooks).mockClear();
@@ -190,5 +195,61 @@ describe('TriagePage', () => {
     fireEvent.click(within(cards()[0]!).getByTestId('triage-open'));
     expect(showChat).toHaveBeenCalledWith('a', expect.objectContaining({ newGroup: true }));
     showChat.mockRestore();
+  });
+
+  it('keeps the card when a slash command runs locally and nothing is sent', async () => {
+    mount();
+    const input = inputOf(cards()[0]!);
+    fireEvent.change(input, { target: { value: '/clear' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await act(async () => {});
+    expect(titles()).toEqual(['first chat', 'second chat']);
+    expect(useChatStore.getState().chats['a']!.lastReadSeq).toBe(1);
+  });
+
+  it('keeps the card and the text when there is no connection', async () => {
+    render(
+      <MemoryRouter>
+        <TriagePage ws={null} />
+      </MemoryRouter>,
+    );
+    const input = inputOf(cards()[0]!);
+    fireEvent.change(input, { target: { value: 'hello' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await act(async () => {});
+    expect(titles()).toEqual(['first chat', 'second chat']);
+    expect(useChatStore.getState().chats['a']!.lastReadSeq).toBe(1);
+  });
+
+  it('Send anyway after a hook block sends, marks the chat read and clears the card', async () => {
+    vi.mocked(api.checkHooks).mockResolvedValueOnce({
+      decision: 'block',
+      results: [{ hookId: 'h', hookName: 'Check', status: 'ok', decision: 'block' }],
+    } as never);
+    mount();
+    await reply(cards()[0]!, 'please');
+    fireEvent.click(await screen.findByTestId('hook-block-send-anyway'));
+    expect(titles()).toEqual(['second chat']);
+    expect(useChatStore.getState().chats['a']!.lastReadSeq).toBe(5);
+    expect(sentInputs()).toEqual([expect.objectContaining({ chatId: 'a', message: 'please' })]);
+  });
+
+  it('a card read while the page was away (opened on a phone) is still there on return', () => {
+    mount();
+    cleanup();
+    act(() => useChatStore.getState().markRead('a'));
+    mount();
+    expect(titles()).toEqual(['first chat', 'second chat']);
+  });
+
+  it('says how to turn it on, and shows no cards, while the switch is off', () => {
+    usePreferencesStore.setState({
+      preferences: { ...DEFAULT_PREFERENCES, experimentalTriage: false },
+    });
+    mount();
+    expect(screen.getByTestId('triage-off').textContent).toContain('Experimental features');
+    expect(cards()).toHaveLength(0);
+    expect(ws.requestHistory).not.toHaveBeenCalled();
   });
 });

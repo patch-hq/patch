@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
 import { useChatStore } from '../stores/chatStore.js';
+import { useExperimentalTriage } from '../stores/preferencesStore.js';
 import { useLayoutStore, findTabByKey, tabKey, MIN_GROUP_WIDTH_PX } from '../stores/layoutStore.js';
 import {
   lastAssistantMessage,
@@ -89,7 +90,13 @@ function TriageCard({
   const [long, setLong] = useState(false);
   useLayoutEffect(() => {
     const el = bodyRef.current;
-    if (el && !expanded) setLong(el.scrollHeight > el.clientHeight + 1);
+    if (!el || expanded) return;
+    const measure = (): void => setLong(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    // Narrowing the window rewraps the text: a short message can become long.
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, [message, expanded]);
 
   return (
@@ -161,7 +168,8 @@ function TriageCard({
           onUseSuggestion={handleHookUseSuggestion}
           onEdit={handleHookEdit}
           onSendAnyway={() => {
-            handleHookSendAnyway();
+            if (!handleHookSendAnyway()) return;
+            useChatStore.getState().markRead(chatId);
             onHandled(chatId);
           }}
         />
@@ -172,8 +180,10 @@ function TriageCard({
         placeholder="Reply"
         checking={hookChecking}
         onSend={async (text, opts) => {
-          const ok = await handleSend(text, opts);
-          if (ok === false) return false;
+          const sent = await handleSend(text, opts);
+          // Only a reply that reached the agent answers the card: a failed
+          // send keeps it, and a slash command run here (`/clear`) sent nothing.
+          if (sent !== true) return sent;
           useChatStore.getState().markRead(chatId);
           onHandled(chatId);
         }}
@@ -182,29 +192,62 @@ function TriageCard({
   );
 }
 
+/**
+ * Every chat that has had a card since the app loaded (see `triageQueue`).
+ * Held outside the page so it outlives it: on a phone, Open chat replaces the
+ * page, and the card for the chat you went to read must be there on return.
+ */
+const shownThisSession = new Set<string>();
+
+/** Test seam: forget the cards shown so far, as a fresh load would. */
+export function resetTriageSession(): void {
+  shownThisSession.clear();
+}
+
 export function TriagePage({ ws }: { ws: PatchWs | null }): JSX.Element {
+  const on = useExperimentalTriage();
+  if (!on) {
+    return (
+      <main className="triage-route" data-testid="triage-route">
+        <p className="triage-empty" data-testid="triage-off">
+          Triage is off. Turn it on in Settings → Experimental features.
+        </p>
+      </main>
+    );
+  }
+  return <TriageList ws={ws} />;
+}
+
+function TriageList({ ws }: { ws: PatchWs | null }): JSX.Element {
   const chats = useChatStore((s) => s.chats);
   const [handled, setHandled] = useState<Record<string, number>>(loadHandled);
-  // Every chat that has had a card this visit (see `triageQueue`).
-  const shown = useRef(new Set<string>());
-  const queue = useMemo(() => triageQueue(chats, handled, shown.current), [chats, handled]);
-  for (const r of queue) shown.current.add(r.chatId);
+  const queue = useMemo(() => triageQueue(chats, handled, shownThisSession), [chats, handled]);
+  for (const r of queue) shownThisSession.add(r.chatId);
+  // Sends settle after the hook check, so a handler can run a render or two
+  // after it was made: read the current list, never the one it closed over.
+  const queueRef = useRef(queue);
+  queueRef.current = queue;
   const listRef = useRef<HTMLDivElement>(null);
   const focusAfter = useRef<number | null>(null);
+  // The first card takes the cursor only where that does not throw up a
+  // phone's keyboard over the list.
+  const focusFirst = window.innerWidth >= SIDEBAR_AUTO_COLLAPSE_WIDTH;
 
   function handle(chatId: string): void {
-    focusAfter.current = queue.findIndex((r) => r.chatId === chatId);
-    shown.current.delete(chatId);
+    focusAfter.current = queueRef.current.findIndex((r) => r.chatId === chatId);
+    shownThisSession.delete(chatId);
     const seq = useChatStore.getState().chats[chatId]?.lastSeq ?? 0;
-    const next = { ...handled, [chatId]: seq };
-    saveHandled(next, useChatStore.getState().chats);
-    setHandled(next);
+    setHandled((prev) => {
+      const next = { ...prev, [chatId]: seq };
+      saveHandled(next, useChatStore.getState().chats);
+      return next;
+    });
   }
 
   // The card that took the place of the one just handled gets the cursor.
   useEffect(() => {
     const at = focusAfter.current;
-    if (at === null) return;
+    if (at === null || at < 0) return;
     focusAfter.current = null;
     const cards = listRef.current?.querySelectorAll<HTMLElement>('[data-testid="triage-card"]');
     if (!cards || cards.length === 0) return;
@@ -224,7 +267,13 @@ export function TriagePage({ ws }: { ws: PatchWs | null }): JSX.Element {
       {queue.length > 0 ? (
         <div className="triage-list" ref={listRef} data-testid="triage-list">
           {queue.map((row, i) => (
-            <TriageCard key={row.chatId} row={row} ws={ws} first={i === 0} onHandled={handle} />
+            <TriageCard
+              key={row.chatId}
+              row={row}
+              ws={ws}
+              first={focusFirst && i === 0}
+              onHandled={handle}
+            />
           ))}
         </div>
       ) : (
