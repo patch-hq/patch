@@ -2930,7 +2930,7 @@ export const SharedSettings = z
     /** Whether the Inbox page is shown. Its own switch, independent of `experimentalFeatures`; Settings → Experimental features. */
     experimentalInbox: z.boolean(),
     /** Whether the Triage page is shown. Its own switch, independent of `experimentalFeatures`; Settings → Experimental features. */
-    experimentalTriage: z.boolean(),
+    experimentalTriage: z.boolean().default(false),
     /** Whether the Getting started card in the sidebar has been hidden for good. Per account. */
     introDismissed: z.boolean(),
     /** Getting started steps the person dropped with their own ×. Per account, so a step dropped on one device stays dropped on the rest. `introDismissed` hides the whole card. */
