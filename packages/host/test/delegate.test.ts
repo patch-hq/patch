@@ -79,6 +79,28 @@ describe('patch_delegate', () => {
     ).toContain('the session ended without returning a result');
   });
 
+  it('does not fail a subagent while the restart that may reattach its runner has not decided', async () => {
+    const { daemon, sdk, events, folder } = setup();
+    const parentChatId = await daemon.spawner.spawn({ folder });
+    daemon.delegates.onTurnSettled = () => {};
+    sdk.enqueue([{ type: 'assistant', content: 'partial' }, { type: 'result' }]);
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'work' });
+    // Start-up found the child's runner on disk and is waiting for `host.reconciled`.
+    daemon.startup.awaitingRecovery.add(id);
+    await new Promise((r) => setTimeout(r, 400));
+    const failed = (): boolean =>
+      messagesOn(events, parentChatId).some((m) => m.content.includes(`agent ${id}] FAILED`));
+    expect(failed(), 'sweeps run while the restart is undecided').toBe(false);
+    // Restart-resume decided and nothing carried the turn on: now it is gone, and said once.
+    daemon.startup.awaitingRecovery.delete(id);
+    await flushUntil(failed);
+    expect(
+      messagesOn(events, parentChatId).filter(
+        (m) => m.role === 'user' && m.content.includes(`agent ${id}] FAILED`),
+      ),
+    ).toHaveLength(1);
+  });
+
   it('does not fail a subagent on sightings straddling a host sleep', async () => {
     let clock = 1_700_000_000_000;
     const { daemon, sdk, events, folder } = setup({ now: () => clock });

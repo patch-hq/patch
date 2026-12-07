@@ -17,6 +17,7 @@ function make() {
     emitState: () => undefined,
     announce: () => undefined,
     drawnSeqOf: () => undefined,
+    restartPending: () => false,
     isDelegate: () => false,
     setInterruptedFact: () => undefined,
     currentSessionId: () => 's1',
