@@ -78,9 +78,9 @@ export function useSend(opts: {
     });
   }
 
-  // Resolves true once a turn went to the agent, false when it did not (the
-  // composer restores the text), and undefined when a slash command was
-  // handled here and nothing was meant to go.
+  // Resolves true once a turn went to the agent and false when a fork or a
+  // hook block stopped it (the composer restores the text); undefined when a
+  // slash command was handled here, or there was no connection (said in a toast).
   async function handleSend(
     message: string,
     { files, afterTurn = false, interrupt = false, dictated = false }: SendOptions = {},
@@ -95,9 +95,8 @@ export function useSend(opts: {
     if (turn === null) return;
     message = turn;
     if (!ws) {
-      // Nothing went out: say so and give the text back.
       pushError(errorCopy.title('notConnected'));
-      return false;
+      return;
     }
     // Echoed now and held back until the hook check lands, so Send never waits
     // on a server round trip; a block withdraws the echo again.

@@ -8,6 +8,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
 import { useChatStore } from '../stores/chatStore.js';
+import { useUiStore } from '../stores/uiStore.js';
+import { errorCopy } from '@patch/wire';
 import { useExperimentalTriage } from '../stores/preferencesStore.js';
 import { useLayoutStore, findTabByKey, tabKey, MIN_GROUP_WIDTH_PX } from '../stores/layoutStore.js';
 import {
@@ -180,6 +182,11 @@ function TriageCard({
         placeholder="Reply"
         checking={hookChecking}
         onSend={async (text, opts) => {
+          // With no connection nothing can go: keep the card and the text.
+          if (!ws) {
+            useUiStore.getState().pushError(errorCopy.title('notConnected'));
+            return false;
+          }
           const sent = await handleSend(text, opts);
           // Only a reply that reached the agent answers the card: a failed
           // send keeps it, and a slash command run here (`/clear`) sent nothing.
