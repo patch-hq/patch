@@ -313,6 +313,6 @@ export function startUpdater(deps: UpdaterDeps): void {
   void checkForUpdates();
   setInterval(() => void checkForUpdates(), CHECK_INTERVAL_MS);
   setInterval(() => {
-    if (state?.buildPending) void checkForUpdates();
+    if (state?.pageStale && state.buildPending !== false) void checkForUpdates();
   }, BUILD_PENDING_POLL_MS);
 }
