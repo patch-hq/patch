@@ -37,7 +37,7 @@ describe('a host newer than the server', () => {
     const fs = new FakeSocket();
     link.attach(fs as unknown as WebSocket, 'd1', EPOCH);
     const received: WireEvent[] = [];
-    link.onEvent((e) => received.push(e));
+    link.onEvent((e) => void received.push(e));
 
     for (let i = 0; i < 3; i++) {
       fs.emit('message', Buffer.from(JSON.stringify({ ...CHAT_STATE, turnStoppedLater: true })));
@@ -55,7 +55,7 @@ describe('a host newer than the server', () => {
     const fs = new FakeSocket();
     link.attach(fs as unknown as WebSocket, 'd1', EPOCH);
     const received: WireEvent[] = [];
-    link.onEvent((e) => received.push(e));
+    link.onEvent((e) => void received.push(e));
 
     fs.emit('message', Buffer.from(JSON.stringify({ type: 'chat.from_the_future', chatId: 'c1' })));
 
@@ -70,7 +70,7 @@ describe('a host newer than the server', () => {
     const fs = new FakeSocket();
     link.attach(fs as unknown as WebSocket, 'd1', EPOCH);
     const received: WireEvent[] = [];
-    link.onEvent((e) => received.push(e));
+    link.onEvent((e) => void received.push(e));
 
     const broken = JSON.stringify({ ...CHAT_STATE, permissionMode: 42 });
     for (let i = 0; i < 5; i++) fs.emit('message', Buffer.from(broken));
