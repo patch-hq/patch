@@ -458,6 +458,8 @@ describe('AppShell', () => {
     await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-nav-c'));
 
     cleanup();
+    // `/` restores the last chat from the layout, so drop it to get "no chat open".
+    useLayoutStore.getState()._reset();
     await renderShell('/');
     await waitFor(() => expect(useChatStore.getState().activeChatId).toBeNull());
     expect(wsSend).toHaveBeenCalledWith({ type: 'chat.focus_change', chatId: null });
