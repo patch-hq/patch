@@ -278,7 +278,7 @@ export interface SendInputOptions {
   retryOfSeq?: number;
   /**
    * The turn's message is ALREADY in the record at this seq and the provider
-   * never received it (plan decision 22, `OwedTurns.settle`): it is delivered to
+   * never received it (plan decision 22, `RecoveryOwner.settle`): it is delivered to
    * the provider now without writing it again, so the chat shows it once and
    * the existing entry is the one the model answers.
    */

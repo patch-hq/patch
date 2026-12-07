@@ -71,7 +71,7 @@ const IDLE_NOTICE_MS = 30 * 60_000;
 const ACTIVITY_REFRESH_MS = 15_000;
 
 export type DelegatesHost = ChatPart<
-  | 'owed'
+  | 'recovery'
   | 'accounts'
   | 'parks'
   | 'pending'
@@ -173,7 +173,7 @@ export class Delegates {
 
   /** Every subagent the parent has created, newest first. */
   list(parentChatId: string): DelegateSummary[] {
-    const { owed } = this.host;
+    const { recovery } = this.host;
     return this.host.chatState
       .list()
       .filter((s) => s.subagent?.parentChatId === parentChatId)
@@ -184,9 +184,9 @@ export class Delegates {
         const stranded =
           sub.outcome === undefined &&
           !this.host.turnControl.isRunning(s.chatId) &&
-          !owed.parkedOnCredit(s.chatId) &&
+          !recovery.parkedOnCredit(s.chatId) &&
           s.activity === 'errored' &&
-          !owed.retrying(s.chatId);
+          !recovery.retrying(s.chatId);
         const status: DelegateStatus =
           sub.outcome ??
           (stranded
@@ -423,7 +423,7 @@ export class Delegates {
     const state = this.host.chatState.get(chatId);
     const sub = state?.subagent;
     if (!state || !sub || sub.outcome !== undefined) return;
-    const { owed } = this.host;
+    const { recovery } = this.host;
     if (sub.userPaused) {
       // The stop that ended this turn is not a settle: it stays alive and unreported.
       this.announce(chatId, 'running');
@@ -434,9 +434,9 @@ export class Delegates {
       // not the result; settling would hand the parent the note as the report.
       if (this.host.pending.hasScheduledWork(chatId)) this.announce(chatId, 'running');
       else this.finish(chatId, 'done');
-    } else if (state.activity === 'errored' && !owed.retrying(chatId)) {
+    } else if (state.activity === 'errored' && !recovery.retrying(chatId)) {
       // Out of credit is a state, not an error: the chat settles later.
-      if (owed.parkedOnCredit(chatId)) this.announceOutOfCredit(chatId, sub);
+      if (recovery.parkedOnCredit(chatId)) this.announceOutOfCredit(chatId, sub);
       else this.finish(chatId, 'failed');
     }
   }
@@ -513,7 +513,7 @@ export class Delegates {
   }
 
   private announceOutOfCredit(chatId: string, sub: ChatSubagentInfo): void {
-    const block = this.host.owed.parked(chatId)?.limit;
+    const block = this.host.recovery.parked(chatId)?.limit;
     this.announce(chatId, 'running', {
       outOfCredit: block?.resetsAt !== undefined ? { resetsAt: block.resetsAt } : {},
     });
@@ -640,7 +640,7 @@ export class Delegates {
    * waiting on approval or credit, still unsettled on two sweeps in a row, fails.
    */
   private sweepOrphans(): void {
-    const { chatState, owed } = this.host;
+    const { chatState, recovery } = this.host;
     const nowMs = this.host.now();
     const every = this.orphanSweepMs;
     const last = this.orphanSweepLastAt;
@@ -670,9 +670,9 @@ export class Delegates {
       }
       this.idlePendingSince.delete(chatId);
       if (
-        owed.parkedOnCredit(chatId) ||
+        recovery.parkedOnCredit(chatId) ||
         this.host.parks.retryArmed(chatId) ||
-        owed.retrying(chatId)
+        recovery.retrying(chatId)
       ) {
         continue;
       }

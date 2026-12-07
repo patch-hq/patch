@@ -49,7 +49,7 @@ import { BranchGraph } from './chat/branchGraph.js';
 import { SideTurns } from './chat/sideTurns.js';
 import { Delegates } from './chat/delegates.js';
 import { SpecialThread } from './chat/specialThread.js';
-import { OwedTurns } from './owedTurn.js';
+import { RecoveryOwner } from './chat/recovery.js';
 import { ChatNotFoundError, CapabilityUnsupportedError } from './chat/errors.js';
 import { HostFacts } from './chat/hostFacts.js';
 import { StateEventBuilder } from './chat/stateEvent.js';
@@ -186,7 +186,7 @@ export class Daemon implements ChatContext {
    */
   /** Turns the log shows open at start, until resume carries one on or closes it as interrupted. */
   /** The one owner of a cut-off or owed turn (`owedTurn.ts`). */
-  readonly owed: OwedTurns = new OwedTurns({
+  readonly recovery: RecoveryOwner = new RecoveryOwner({
     logger: {
       info: (...a: Parameters<Logger['info']>) => this.opts.logger.info(...a),
       warn: (...a: Parameters<Logger['warn']>) => this.opts.logger.warn(...a),
@@ -206,6 +206,7 @@ export class Daemon implements ChatContext {
     model: (chatId) => this.chatState.get(chatId)?.model,
     cannotContinue: (chatId, message) => this.refusals.fail(chatId, 'sdk_error', message),
     isUnattendedChild: (chatId) => this.delegates.isUnattended(chatId),
+    isDelegate: (chatId) => this.delegates.isDelegate(chatId),
   });
   readonly sessionProbe: SessionProbe;
   /** Where the provider keeps sessions shared across chats; absent means its own default. */
@@ -290,7 +291,7 @@ export class Daemon implements ChatContext {
     // turn its process left open.
     this.chatLog.onRecord((chatId, record) => {
       this.sendTurnBoundary(chatId, record);
-      if (record.rec.k === 'turn.start') this.owed.turnStarted(chatId);
+      if (record.rec.k === 'turn.start') this.recovery.turnStarted(chatId);
       if (record.rec.k === 'turn.start' || record.rec.k === 'turn.end') this.hostFacts.emit(chatId);
       this.sendSideBranchEntry(chatId, record);
     });
@@ -481,9 +482,10 @@ export class Daemon implements ChatContext {
     this.startup.stop();
     this.delegates.dispose();
     this.parks.dispose();
+    this.recovery.dispose();
     // NOT persisted away on shutdown: a parked turn is still owed, and
     // meta.json is exactly how the next host finds out about it.
-    this.owed.forgetParks();
+    this.recovery.forgetParks();
     // Disarm in-memory wake timers (the persisted wake.json files remain, so a
     // restart re-adds them — spec/02 § Self-wake durability).
     this.wake.dispose();
@@ -530,14 +532,17 @@ export class Daemon implements ChatContext {
    * (the error row's Continue), gets one visible message; any other chat is left alone.
    */
   async continueChat(chatId: string): Promise<boolean> {
-    if (!this.owed.isInterrupted(chatId) && this.chatState.get(chatId)?.activity !== 'errored') {
+    if (
+      !this.recovery.isInterrupted(chatId) &&
+      this.chatState.get(chatId)?.activity !== 'errored'
+    ) {
       this.opts.logger.info(
         { chatId },
         'continue: the chat is neither interrupted nor failed; ignored',
       );
       return false;
     }
-    return this.owed.continue(chatId);
+    return this.recovery.continue(chatId);
   }
 
   // -------------------------------------------------------------------------

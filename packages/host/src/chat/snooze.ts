@@ -23,7 +23,7 @@ const UNTIL_DONE_LIMIT_MS = 24 * 60 * 60_000;
 const LIMIT_RECHECK_MS = 60 * 60_000;
 
 export type SnoozeHost = ChatPart<
-  'chatLog' | 'pending' | 'owed' | 'stateEvent' | 'goals',
+  'chatLog' | 'pending' | 'recovery' | 'stateEvent' | 'goals',
   'snoozeStrandedGraceMs' | 'snoozeUntilDoneLimitMs' | 'draftGoal'
 >;
 
@@ -227,7 +227,7 @@ export class ChatSnooze {
     if (!waiting) this.waitingAtStart.delete(chatId);
     const needsPerson =
       (waiting && !this.waitingAtStart.has(chatId)) ||
-      (activity === 'errored' && !this.host.owed.retrying(chatId));
+      (activity === 'errored' && !this.host.recovery.retrying(chatId));
     if (needsPerson) {
       this.wake(
         chatId,

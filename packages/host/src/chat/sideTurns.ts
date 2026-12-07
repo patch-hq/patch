@@ -1,3 +1,4 @@
+import { CONTINUE_TEXT } from '@patch/wire';
 import { statedEndOf, turnKey, type QueuedTurn, type StopActor } from '../turnControl.js';
 import type { ChatPart } from './context.js';
 import type { ForkRun } from './turnRequest.js';
@@ -73,10 +74,12 @@ export class SideTurns {
 
   /** A failed turn runs again at the head of its branch's line, after the ladder's delay. */
   retry(run: TurnRun, delayMs: number): void {
+    // A turn the provider took is carried on in its session; sending it again would hand it over twice.
+    const taken = run.acknowledged;
     this.host.turnControl.requeueFirst(run.chatId, run.track!, {
-      message: run.prompt,
+      message: taken ? CONTINUE_TEXT : run.prompt,
       localId: `${run.localId}-retry`,
-      ...(run.fork ? { fork: run.fork } : {}),
+      ...(run.fork && !taken ? { fork: run.fork } : {}),
       retryAfterMs: delayMs,
     });
   }

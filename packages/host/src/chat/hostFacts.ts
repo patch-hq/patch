@@ -3,7 +3,7 @@ import type { ChatPart } from './context.js';
 import type { ChatState } from '../chatState.js';
 
 export type HostFactsHost = ChatPart<
-  'chatLog' | 'turnControl' | 'owed' | 'refusals' | 'accounts' | 'parks',
+  'chatLog' | 'turnControl' | 'recovery' | 'refusals' | 'accounts' | 'parks',
   'hostId' | 'emit'
 >;
 
@@ -61,7 +61,7 @@ export class HostFacts {
   }
 
   private of(chatId: string): HostChatFacts | undefined {
-    const { chatState, chatLog, turnControl, owed } = this.host;
+    const { chatState, chatLog, turnControl, recovery } = this.host;
     const s = chatState.get(chatId);
     if (!s || s.subagent) return undefined;
     const requests = turnControl.blockers(chatId).map((b) => ({
@@ -72,8 +72,8 @@ export class HostFacts {
       ...(b.label !== undefined ? { label: b.label } : {}),
     }));
     const lastEnd = turnControl.lastEnd(chatId);
-    const park = owed.parkedOnCredit(chatId) ? owed.parked(chatId) : undefined;
-    const retryAt = owed.retryAt(chatId);
+    const park = recovery.parkedOnCredit(chatId) ? recovery.parked(chatId) : undefined;
+    const retryAt = recovery.retryAt(chatId);
     return {
       chatId,
       turns: chatLog.openTurns(chatId),
@@ -86,16 +86,18 @@ export class HostFacts {
               ...(lastEnd.stoppedBy !== undefined ? { stoppedBy: lastEnd.stoppedBy } : {}),
             }
           : null,
-      pending: owed.isSending(chatId) ? 1 : 0,
+      pending: recovery.isSending(chatId) ? 1 : 0,
       owed: park
         ? {
             ...(park.limit ?? { scope: 'unknown', message: '' }),
             next: park.limitNext ?? this.host.parks.limitBehaviour,
-            ...owed.parkState(chatId),
+            ...recovery.parkState(chatId),
           }
         : null,
-      retrying: owed.retrying(chatId) ? { ...(retryAt !== undefined ? { retryAt } : {}) } : null,
-      interrupted: owed.isInterrupted(chatId),
+      retrying: recovery.retrying(chatId)
+        ? { ...(retryAt !== undefined ? { retryAt } : {}) }
+        : null,
+      interrupted: recovery.isInterrupted(chatId),
       declaredQuestion: s.statusKind === 'question' && s.declaredStatus !== null,
       toolSince: this.oldestToolInFlight(chatId),
       failed:

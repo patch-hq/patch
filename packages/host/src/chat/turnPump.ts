@@ -24,7 +24,7 @@ export type TurnPumpHost = ChatPart<
   | 'goals'
   | 'hostFacts'
   | 'lifecycle'
-  | 'owed'
+  | 'recovery'
   | 'sideTurns'
   | 'snooze'
   | 'turnControl'
@@ -83,7 +83,7 @@ export class TurnPump {
     this.host.delegates.rearm(req.chatId);
     // Carries the drawn turn through the queue by localId, without a field on every hop.
     if (req.deliverDrawn !== undefined && req.localId !== undefined) {
-      this.host.owed.noteDrawn(req.chatId, req.localId, req.deliverDrawn);
+      this.host.recovery.noteDrawn(req.chatId, req.localId, req.deliverDrawn);
     }
     const sentBack = this.host.admission.sendBack(req);
     if (sentBack !== false) {
@@ -176,7 +176,7 @@ export class TurnPump {
     }
     // Owed from the moment it is taken: the ack above and the inbox position the
     // server is told about must not outrun the record that this turn exists.
-    this.host.owed.holdAccepted(req.chatId, {
+    this.host.recovery.holdAccepted(req.chatId, {
       message: req.message,
       localId: req.localId,
       ...(req.fork ? { fork: { throughNativeId: req.fork.throughNativeId } } : {}),
@@ -247,7 +247,7 @@ export class TurnPump {
       this.owedNext.delete(chatId);
       releaseSleep?.();
       this.pumping.delete(chatId);
-      this.host.owed.pumpEnded(chatId);
+      this.host.recovery.pumpEnded(chatId);
       this.host.hostFacts.emit(chatId, this.host.admission.sentBack.delete(chatId));
       // spec/02 § Self-wake — "count the interval from the end of the turn":
       // the chat's pump is genuinely empty now, so this is what arms a loop
@@ -290,10 +290,10 @@ export class TurnPump {
   private deliverMidTurn(req: SendInputOptions, message: string): string {
     const { chatId, localId } = req;
     const content = persistedUserContent(message);
-    const drawn = this.host.owed.isDrawn(chatId, localId);
+    const drawn = this.host.recovery.isDrawn(chatId, localId);
     if (drawn) {
       // Already in the chat where it was said; delivered here, recorded once.
-      this.host.owed.takeDrawn(chatId, localId);
+      this.host.recovery.takeDrawn(chatId, localId);
       this.host.opts.onDrawnTurnStarted?.(chatId, localId);
     } else if (content !== null) {
       this.host.chatEvents.notes(chatId, extractNotes(message));
@@ -342,8 +342,8 @@ export class TurnPump {
    */
   persistPendingTurn(chatId: string): void {
     const running = this.runningTurn.get(chatId);
-    const parked = this.host.owed.parked(chatId);
-    const resumeOwed = this.host.owed.headOwedTurn(chatId);
+    const parked = this.host.recovery.parked(chatId);
+    const resumeOwed = this.host.recovery.headOwedTurn(chatId);
     // A parked turn IS the running one waiting to go round again, so one write
     // moves the turn from running to owed. A restart finds it here.
     const turn = parked ?? running ?? resumeOwed;

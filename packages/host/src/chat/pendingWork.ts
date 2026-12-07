@@ -1,7 +1,7 @@
 import type { ChatPart } from './context.js';
 
 export type PendingWorkHost = ChatPart<
-  'watch' | 'wake' | 'delegates' | 'owed' | 'turnControl' | 'stateEvent' | 'goals' | 'pump'
+  'watch' | 'wake' | 'delegates' | 'recovery' | 'turnControl' | 'stateEvent' | 'goals' | 'pump'
 >;
 
 /** Every question about what a chat is still waiting on is answered here. */
@@ -36,9 +36,9 @@ export class PendingWork {
     return (
       this.host.stateEvent.aggregateActivity(chatId) === 'running' ||
       this.host.turnControl.isRunning(chatId) ||
-      this.host.owed.isOwed(chatId) ||
-      this.host.owed.isInterrupted(chatId) ||
-      this.host.owed.retrying(chatId)
+      this.host.recovery.isOwed(chatId) ||
+      this.host.recovery.isInterrupted(chatId) ||
+      this.host.recovery.retrying(chatId)
     );
   }
 

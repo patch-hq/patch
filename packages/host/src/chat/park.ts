@@ -1,23 +1,13 @@
 import { DEFAULT_LIMIT_BEHAVIOUR, type LimitBehaviour } from '@patch/wire';
 import type { LimitNext, TurnLimit } from '@patch/wire';
 import { harnessTraitsForModel } from '../harnesses.js';
-import { backoffMs } from '../errorClass.js';
-import { isOverloadedError } from '../limitFailure.js';
 import type { ChatPart } from './context.js';
 import { KeyedTimers } from './keyedTimers.js';
-
-/**
- * Backoff ladder for retrying a turn that died on a generic SDK error, in ms.
- * Its length IS the retry ceiling. A delegated child has a parent waiting on it
- * and nobody watching it, so it keeps retrying through a long host-wide fault.
- */
-const SDK_RETRY_BACKOFF_MS = [10_000, 30_000, 90_000];
-const SUBAGENT_RETRY_BACKOFF_MS = [...SDK_RETRY_BACKOFF_MS, 300_000, 900_000, 1_800_000, 3_600_000];
 
 const RESUME_ADMIT_TIMEOUT_MS = 30_000;
 
 export type ParkHost = ChatPart<
-  'owed' | 'accounts' | 'runs' | 'delegates' | 'refusals' | 'startup' | 'pump',
+  'recovery' | 'accounts' | 'runs' | 'delegates' | 'refusals' | 'startup' | 'pump',
   'accountService' | 'resumeAdmitTimeoutMs'
 >;
 
@@ -38,15 +28,13 @@ type Reason = 'credit' | 'retry';
 /**
  * Turns waiting out a limit or a transient failure: the one timer per chat,
  * the retry ladders, and the staggered line that releases parked chats. The
- * owed record itself lives in `OwedTurns`; this decides when it is sent again.
+ * owed record itself lives in `RecoveryOwner`; this decides when it is sent again.
  * One entry per chat, so a chat cannot be both credit-parked and retrying.
  */
 export class ParkRegistry {
   private readonly timers = new KeyedTimers();
   private readonly armed = new Map<string, Reason>();
   private behaviour: LimitBehaviour = DEFAULT_LIMIT_BEHAVIOUR;
-  private readonly sdkRetryCount = new Map<string, number>();
-  private readonly overloadRetryCount = new Map<string, number>();
   private readonly scopeResets = new Map<string, { session?: number; week?: number }>();
 
   private readonly line: Array<{ chatId: string; start: () => Promise<void> | undefined }> = [];
@@ -72,16 +60,16 @@ export class ParkRegistry {
 
   /** Stalled on credit: parked for it, or its reset timer is armed. */
   waitingOnCredit(chatId: string): boolean {
-    return this.host.owed.parkedOnCredit(chatId) || this.armed.get(chatId) === 'credit';
+    return this.host.recovery.parkedOnCredit(chatId) || this.armed.get(chatId) === 'credit';
   }
 
   hasCreditParks(): boolean {
-    return this.host.owed.creditParks().length > 0;
+    return this.host.recovery.creditParks().length > 0;
   }
 
   /** Parked on credit with no reset timer armed and nothing running: after a restart, every credit park. */
   hasOrphanedCreditParks(): boolean {
-    return this.host.owed
+    return this.host.recovery
       .creditParks()
       .some((id) => this.armed.get(id) !== 'credit' && !this.host.runs.has(id));
   }
@@ -92,7 +80,7 @@ export class ParkRegistry {
   park(chatId: string, reason: Reason, req: ParkRequest): void {
     // A park is the SAME turn waiting to go round again, so it keeps its origin (spec/09).
     const origin = this.host.chatState.get(chatId)?.turnOrigin;
-    this.host.owed.park(
+    this.host.recovery.park(
       chatId,
       reason,
       {
@@ -111,55 +99,10 @@ export class ParkRegistry {
 
   /** Release a credit park through the resume line when its reset arrives. */
   armReset(chatId: string, at: number): void {
-    this.host.owed.setResumeAt(chatId, at);
+    this.host.recovery.setResumeAt(chatId, at);
     this.arm(chatId, 'credit', at - this.host.now(), () =>
       this.enqueue(chatId, () => this.release(chatId, 'rl')),
     );
-  }
-
-  /**
-   * Re-send a turn that died on a transient failure, with a widening backoff and
-   * a hard ceiling. A 529 backs off from 5 s to a 60 s cap for as long as the
-   * provider stays overloaded; every other error is on the ladder (spec/12).
-   */
-  /**
-   * The next rung of the retry ladder for the failing turn on `key` (a chat, or one of its side
-   * branches), counted per key. Absent once the ladder is spent.
-   */
-  nextRung(
-    chatId: string,
-    key: string,
-    errMsg: string,
-  ): { attempt: number; delayMs: number; notice: string } | undefined {
-    const overloaded = isOverloadedError(errMsg);
-    const ladder = this.host.delegates.isDelegate(chatId)
-      ? SUBAGENT_RETRY_BACKOFF_MS
-      : SDK_RETRY_BACKOFF_MS;
-    const counts = overloaded ? this.overloadRetryCount : this.sdkRetryCount;
-    const attempt = (counts.get(key) ?? 0) + 1;
-    if (!overloaded && attempt > ladder.length) {
-      this.host.logger.error(
-        { chatId, key, attempt, err: errMsg },
-        'sdk error: retries exhausted, leaving the turn failed',
-      );
-      return undefined;
-    }
-    counts.set(key, attempt);
-    const delayMs = overloaded ? backoffMs(attempt, 5_000, 60_000) : (ladder[attempt - 1] ?? 0);
-    const notice = overloaded
-      ? `Provider overloaded, retrying (attempt ${attempt})`
-      : `Provider error, retrying (attempt ${attempt} of ${ladder.length})`;
-    this.host.logger.warn(
-      { chatId, key, attempt, delayMs, err: errMsg },
-      'sdk error: scheduling retry',
-    );
-    return { attempt, delayMs, notice };
-  }
-
-  /** The turn on `key` got through: its next failure starts from the first rung. */
-  endRetries(key: string): void {
-    this.sdkRetryCount.delete(key);
-    this.overloadRetryCount.delete(key);
   }
 
   scheduleRetry(
@@ -169,7 +112,7 @@ export class ParkRegistry {
     retryOfSeq: number | undefined,
     taken: boolean,
   ): void {
-    const rung = this.nextRung(chatId, chatId, errMsg);
+    const rung = this.host.recovery.nextRung(chatId, chatId, errMsg);
     if (!rung) return;
     const { attempt: next, delayMs, notice } = rung;
     this.park(chatId, 'retry', {
@@ -187,17 +130,17 @@ export class ParkRegistry {
   }
 
   private resendRetried(chatId: string, localIdPrefix: string, notice: string): void {
-    const parked = this.host.owed.parked(chatId);
+    const parked = this.host.recovery.parked(chatId);
     // A turn that arrived while we were waiting has already settled the park,
     // and a stop or delete means nobody wants this one any more.
     if (parked?.waitingFor !== 'retry' || !this.host.chatState.get(chatId)) return;
-    this.host.owed.unpark(chatId);
+    this.host.recovery.unpark(chatId);
     this.host.events.notice(chatId, notice);
     // A FRESH localId per attempt: (chatId, localId) is the idempotency key, so
     // the failed turn's id would be deduped and the retry never happen.
     this.host.startup.refuseVisibly(
       chatId,
-      this.host.owed.resend(chatId, parked, `${localIdPrefix}-${this.host.now()}`),
+      this.host.recovery.resend(chatId, parked, `${localIdPrefix}-${this.host.now()}`),
     );
   }
 
@@ -209,24 +152,17 @@ export class ParkRegistry {
     this.armed.delete(chatId);
   }
 
-  /** A person's new message is a new try: it gets the whole retry ladder. */
-  newTry(chatId: string): void {
-    this.sdkRetryCount.delete(chatId);
-  }
-
   /** A turn settled: the next failure starts from the first backoff step and the first account. */
   settled(chatId: string): void {
-    this.overloadRetryCount.delete(chatId);
-    this.sdkRetryCount.delete(chatId);
+    this.host.recovery.endRetries(chatId);
     this.host.accounts.endAttempts(chatId);
-    this.host.owed.unpark(chatId);
+    this.host.recovery.unpark(chatId);
   }
 
   /** A turn parked on a limit or backoff is still owed, and its timer would re-send it, un-archiving the chat. */
   clear(chatId: string): void {
     this.disarm(chatId);
-    this.sdkRetryCount.delete(chatId);
-    this.overloadRetryCount.delete(chatId);
+    this.host.recovery.endRetries(chatId);
     this.host.accounts.endAttempts(chatId);
   }
 
@@ -237,9 +173,8 @@ export class ParkRegistry {
   cancelRetryOnStop(chatId: string): boolean {
     if (!this.retryArmed(chatId)) return false;
     this.disarm(chatId);
-    this.sdkRetryCount.delete(chatId);
-    this.overloadRetryCount.delete(chatId);
-    this.host.owed.unpark(chatId);
+    this.host.recovery.endRetries(chatId);
+    this.host.recovery.unpark(chatId);
     this.host.pump.persistPendingTurn(chatId);
     this.host.logger.info({ chatId }, 'stop: cancelled the retry a failed turn was waiting on');
     this.host.emitState(chatId);
@@ -249,8 +184,6 @@ export class ParkRegistry {
   dispose(): void {
     this.timers.dispose();
     this.armed.clear();
-    this.sdkRetryCount.clear();
-    this.overloadRetryCount.clear();
     this.scopeResets.clear();
   }
 
@@ -269,8 +202,8 @@ export class ParkRegistry {
 
   /** Run ONE parked chat's turn now, abandoning the wait. False when it owes nothing. */
   resumeNow(chatId: string): boolean {
-    const pending = this.host.owed.parkedOnCredit(chatId)
-      ? this.host.owed.parked(chatId)
+    const pending = this.host.recovery.parkedOnCredit(chatId)
+      ? this.host.recovery.parked(chatId)
       : undefined;
     if (!pending && this.armed.get(chatId) !== 'credit') {
       // A press with nothing parked means the surface's copy of the pause has
@@ -281,35 +214,35 @@ export class ParkRegistry {
     }
     this.disarm(chatId);
     this.host.refusals.forget(chatId);
-    this.host.owed.unpark(chatId);
+    this.host.recovery.unpark(chatId);
     // The user is asserting the situation changed: the spent account is eligible again.
     this.host.accounts.forgetTried(chatId);
     this.host.accounts.allowAnyAccount(chatId);
     // Before the re-send: a send that re-acks a duplicate localId emits no state.
-    if (pending) this.host.owed.markRetrying(chatId);
+    if (pending) this.host.recovery.markRetrying(chatId);
     this.host.emitState(chatId);
     if (!pending) return true;
     this.host.events.notice(chatId, 'Retrying now');
     this.host.startup.refuseVisibly(
       chatId,
-      this.host.owed.resend(chatId, pending, this.resumeLocalId('manual', chatId)),
+      this.host.recovery.resend(chatId, pending, this.resumeLocalId('manual', chatId)),
     );
     return true;
   }
 
   private release(chatId: string, kind: 'acct' | 'rl'): Promise<void> | undefined {
-    const pending = this.host.owed.parkedOnCredit(chatId)
-      ? this.host.owed.parked(chatId)
+    const pending = this.host.recovery.parkedOnCredit(chatId)
+      ? this.host.recovery.parked(chatId)
       : undefined;
     if (!pending) return undefined;
     this.disarm(chatId);
-    this.host.owed.unpark(chatId);
+    this.host.recovery.unpark(chatId);
     // When credit came back somewhere, the accounts this chat already tried are a record of a situation that has ended.
     if (kind === 'acct') this.host.accounts.forgetTried(chatId);
-    this.host.owed.markRetrying(chatId);
+    this.host.recovery.markRetrying(chatId);
     this.host.emitState(chatId);
     this.host.events.notice(chatId, 'Usage limit lifted, retrying');
-    return this.host.owed.resend(chatId, pending, this.resumeLocalId(kind, chatId));
+    return this.host.recovery.resend(chatId, pending, this.resumeLocalId(kind, chatId));
   }
 
   private resumeLocalId(kind: 'manual' | 'acct' | 'rl', chatId: string): string {
@@ -318,7 +251,7 @@ export class ParkRegistry {
 
   /** What a parked chat waits for: its own recorded behaviour, else the current setting. */
   private limitNextOf(chatId: string): LimitNext {
-    return this.host.owed.parked(chatId)?.limitNext ?? this.behaviour;
+    return this.host.recovery.parked(chatId)?.limitNext ?? this.behaviour;
   }
 
   /**
@@ -328,11 +261,11 @@ export class ParkRegistry {
    */
   releaseAll(): number {
     let owed = 0;
-    for (const chatId of this.host.owed.creditParks()) {
+    for (const chatId of this.host.recovery.creditParks()) {
       if (!harnessTraitsForModel(this.host.chatState.get(chatId)?.model).rateLimitSweeps) continue;
       const next = this.limitNextOf(chatId);
       if (next === 'ask') {
-        if (this.host.owed.offerCredit(chatId)) this.host.emitState(chatId);
+        if (this.host.recovery.offerCredit(chatId)) this.host.emitState(chatId);
         continue;
       }
       if (next === 'switch_provider') continue;
@@ -351,11 +284,11 @@ export class ParkRegistry {
     const released: string[] = [];
     const armed: string[] = [];
     const now = this.host.now();
-    for (const chatId of this.host.owed.creditParks()) {
+    for (const chatId of this.host.recovery.creditParks()) {
       if (this.armed.get(chatId) === 'credit' || this.host.runs.has(chatId)) continue;
       const next = this.limitNextOf(chatId);
       if (next === 'ask' || next === 'switch_provider') continue;
-      const resetsAt = this.host.owed.parked(chatId)?.limit?.resetsAt;
+      const resetsAt = this.host.recovery.parked(chatId)?.limit?.resetsAt;
       // Where the host can say whether any account it may use has credit it is
       // asked; where it cannot, the provider is: a refusal parks the turn again.
       const hasCredit =
@@ -430,7 +363,7 @@ export class ParkRegistry {
         ]);
         clearTimeout(timer);
         this.admits.delete(head.chatId);
-        if (this.host.owed.parkedOnCredit(head.chatId)) {
+        if (this.host.recovery.parkedOnCredit(head.chatId)) {
           this.line.unshift(head);
           this.host.logger.warn(
             { chatId: head.chatId, waiting: this.line.length },

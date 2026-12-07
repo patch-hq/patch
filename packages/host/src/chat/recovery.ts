@@ -8,9 +8,26 @@
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import { CONTINUE_TEXT, modelHasCapability } from '@patch/wire';
-import type { PendingTurn } from './restartResume.js';
+import { backoffMs } from '../errorClass.js';
+import { isOverloadedError } from '../limitFailure.js';
+import type { PendingTurn } from '../restartResume.js';
 
 export type { PendingTurn };
+
+/**
+ * Backoff ladder for a turn that died on a generic SDK error, in ms. Its length IS the
+ * retry ceiling. A delegated child has a parent waiting on it and nobody watching it, so it
+ * keeps retrying through a long host-wide fault.
+ */
+const SDK_RETRY_BACKOFF_MS = [10_000, 30_000, 90_000];
+const SUBAGENT_RETRY_BACKOFF_MS = [...SDK_RETRY_BACKOFF_MS, 300_000, 900_000, 1_800_000, 3_600_000];
+
+/** The next step of a failed turn's retry ladder. */
+export interface Rung {
+  attempt: number;
+  delayMs: number;
+  notice: string;
+}
 
 /** Where a chat's owed turn is. A chat with no entry has nothing owed beyond what is running. */
 export type OwedState =
@@ -59,7 +76,7 @@ export interface SendRequest {
   deliverDrawn?: number;
 }
 
-export interface OwedTurnHost {
+export interface RecoveryHost {
   readonly logger: Pick<Logger, 'info' | 'warn' | 'error'>;
   send(req: SendRequest): Promise<void>;
   /** Write the chat's owed list to disk. */
@@ -80,16 +97,64 @@ export interface OwedTurnHost {
    * automatic-continue setting (spec/12 § Continue).
    */
   isUnattendedChild(chatId: string): boolean;
+  /** Whether the chat is a delegated agent, which retries on a longer ladder. */
+  isDelegate(chatId: string): boolean;
 }
 
-export class OwedTurns {
+export class RecoveryOwner {
   private readonly states = new Map<string, OwedState>();
   /** Chats holding a turn they have accepted and not yet started. */
   private readonly accepted = new Set<string>();
   /** `deliverDrawn` by `chatId\0localId`, from `send` to the turn's run. */
   private readonly drawn = new Map<string, number>();
 
-  constructor(private readonly host: OwedTurnHost) {}
+  /** Rungs taken, per turn (a chat, or one of its side branches): a stated overload counts apart from other errors. */
+  private readonly sdkAttempts = new Map<string, number>();
+  private readonly overloadAttempts = new Map<string, number>();
+
+  constructor(private readonly host: RecoveryHost) {}
+
+  // -- the retry ladder -----------------------------------------------------
+
+  /**
+   * The next rung of the ladder for the failing turn on `key`, counted per key. Absent once
+   * the ladder is spent. A 529 backs off from 5 s to a 60 s cap for as long as the provider
+   * stays overloaded; every other error is on the ladder (spec/12).
+   */
+  nextRung(chatId: string, key: string, errMsg: string): Rung | undefined {
+    const overloaded = isOverloadedError(errMsg);
+    const ladder = this.host.isDelegate(chatId) ? SUBAGENT_RETRY_BACKOFF_MS : SDK_RETRY_BACKOFF_MS;
+    const counts = overloaded ? this.overloadAttempts : this.sdkAttempts;
+    const attempt = (counts.get(key) ?? 0) + 1;
+    if (!overloaded && attempt > ladder.length) {
+      this.host.logger.error(
+        { chatId, key, attempt, err: errMsg },
+        'sdk error: retries exhausted, leaving the turn failed',
+      );
+      return undefined;
+    }
+    counts.set(key, attempt);
+    const delayMs = overloaded ? backoffMs(attempt, 5_000, 60_000) : (ladder[attempt - 1] ?? 0);
+    const notice = overloaded
+      ? `Provider overloaded, retrying (attempt ${attempt})`
+      : `Provider error, retrying (attempt ${attempt} of ${ladder.length})`;
+    this.host.logger.warn(
+      { chatId, key, attempt, delayMs, err: errMsg },
+      'sdk error: scheduling retry',
+    );
+    return { attempt, delayMs, notice };
+  }
+
+  /** The turn on `key` got through, or a person sent a new message: its next failure starts from the first rung. */
+  endRetries(key: string): void {
+    this.sdkAttempts.delete(key);
+    this.overloadAttempts.delete(key);
+  }
+
+  dispose(): void {
+    this.sdkAttempts.clear();
+    this.overloadAttempts.clear();
+  }
 
   // -- state ---------------------------------------------------------------
 

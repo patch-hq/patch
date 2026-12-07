@@ -29,7 +29,7 @@ export type PreflightHost = ChatPart<
   | 'chatLog'
   | 'delegates'
   | 'goals'
-  | 'owed'
+  | 'recovery'
   | 'parks'
   | 'refusals'
   | 'snooze'
@@ -71,7 +71,7 @@ export class Preflight {
   async check(run: TurnRun): Promise<Cleared | false> {
     const { host } = this;
     const { chatId, localId, policy } = run;
-    const deliverDrawn = policy.settlesChat ? host.owed.takeDrawn(chatId, localId) : undefined;
+    const deliverDrawn = policy.settlesChat ? host.recovery.takeDrawn(chatId, localId) : undefined;
     run.anchorSeq = deliverDrawn ?? run.req.retryOfSeq;
     /* v8 ignore next 3 -- defensive invariant only: every path into runQuery (runTurnsFrom / drainQueue / a side branch's line) is serialized behind a synchronous check with no `await` in between, so a second runQuery for the same track can never observe an existing aborter. Unreachable via the public API. */
     if (host.turnControl.runOf(chatId, run.track) !== undefined) {
@@ -309,7 +309,7 @@ export class Preflight {
     state.turnSummary = null;
     run.assistantSeqBefore = lastAssistantMessage(state)?.seq ?? -1;
 
-    host.owed.clearInterrupted(chatId);
+    host.recovery.clearInterrupted(chatId);
     host.chatState.setActivity(chatId, 'running');
     host.goals.turnStarted(chatId);
     host.emitState(chatId);
@@ -320,7 +320,7 @@ export class Preflight {
   private owe(run: TurnRun): void {
     const { host } = this;
     const { chatId, fork, localId, req } = run;
-    host.owed.turnStarted(chatId);
+    host.recovery.turnStarted(chatId);
     host.pump.runningTurn.set(chatId, {
       message: run.prompt,
       ...(localId !== undefined ? { localId } : {}),
