@@ -13,6 +13,10 @@
 //                    way the CLI does for a session it no longer has.
 //   release-<name>   a prompt containing `[hold:<name>]` is held (turn open, one
 //                    assistant line sent) until this file exists.
+//   fault-die-before-ack  a number N: the next N prompts end the process before it
+//                    says it has the message, as a crash on start-up would.
+//   a prompt containing `[cut-mid]` sends one assistant line and then exits 0 with no
+//                    result (a stream cut).
 // A prompt containing `[die]` ends the process with no result, as a crash would.
 // Otherwise the reply is `reply: <prompt text>`.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -87,6 +91,16 @@ rl.on('line', (line) => {
     join(dir, 'received.jsonl'),
     `${JSON.stringify({ pid: process.pid, ppid: process.ppid, resume, text, at: Date.now() })}\n`,
   );
+  const early = join(dir, 'fault-die-before-ack');
+  if (existsSync(early)) {
+    const left = Number(readFileSync(early, 'utf8').trim());
+    if (left > 0) {
+      writeFileSync(early, String(left - 1));
+      process.exit(1);
+    }
+  }
+  // Like the real CLI, say the message is in before doing anything with it.
+  say({ type: 'command_lifecycle', command_uuid: m.uuid, state: 'queued', uuid: randomUUID() });
   keep({ type: 'user', message: m.message });
   const turn = ++n;
   if (turn === 1) {
@@ -172,6 +186,12 @@ rl.on('line', (line) => {
       usage: { input_tokens: 1, output_tokens: 1 },
     });
   };
+  if (text.includes('[cut-mid]')) {
+    // Exits cleanly mid-turn with no result, as Claude Code did on a stream cut.
+    assistant('working');
+    setTimeout(() => process.exit(0), 200);
+    return;
+  }
   const hold = /\[hold:([\w-]+)\]/.exec(text);
   if (!hold) return finish();
   assistant('working');

@@ -703,6 +703,11 @@ export class RealStack {
     }
   }
 
+  /** The next `count` prompts end the provider's process before it has taken the message. */
+  dieBeforeAck(count: number): void {
+    writeFileSync(join(this.fakeDir, 'fault-die-before-ack'), String(count));
+  }
+
   /** The next `count` prompts end in a transient provider error (overloaded). */
   failNextPrompts(count: number): void {
     writeFileSync(join(this.fakeDir, 'fault-error'), String(count));

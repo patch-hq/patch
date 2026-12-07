@@ -23,8 +23,16 @@ check(
     // The chat's first message also asks for a title; settle it before faulting.
     await sendAndSettle(s, chat, 'warmup', 'L0');
     st.failNextPrompts(2);
-    await sendAndSettle(s, chat, 'hello', 'L1', 90_000);
+    s.send(chat, 'hello', 'L1');
+    await until('the answer', 90_000, () =>
+      s.frames('chat.message', chat).some((m) => m.content === 'reply: Continue'),
+    );
+    await waitStatus(s, chat, 'idle', 30_000);
     const page = await s.history(chat);
+    expect(
+      st.received().map((r) => r.text),
+      'the provider took the message on the first attempt: each retry is a Continue',
+    ).toEqual(['warmup', 'hello', 'Continue', 'Continue']);
     c.note('record', messages(page.entries));
     c.note(
       'provider received',
@@ -58,7 +66,7 @@ check(
     await st.startHost();
     await until('the provider to be asked again', 90_000, () => st.received().length > before + 1);
     await until('the answer', 60_000, () =>
-      s.frames('chat.message', chat).some((m) => m.content === 'reply: hello'),
+      s.frames('chat.message', chat).some((m) => m.content === 'reply: Continue'),
     );
     await waitStatus(s, chat, 'idle', 30_000);
     const page = await s.history(chat);
@@ -127,7 +135,7 @@ check(
     ).toHaveLength(1);
     st.releaseLimit();
     await until('the answer', 90_000, () =>
-      s.frames('chat.message', chat).some((m) => m.content === 'reply: hello'),
+      s.frames('chat.message', chat).some((m) => m.content === 'reply: Continue'),
     );
     await waitStatus(s, chat, 'idle', 30_000);
     const page = await s.history(chat);
@@ -140,8 +148,8 @@ check(
     expect(userCount(page.entries, 'hello')).toBe(1);
     expect(mentioning(page.entries, /retrying/i), 'one attempt line').toHaveLength(1);
     expect(
-      st.received().filter((r) => r.text === 'hello'),
-      'the original was processed once more, and no more',
-    ).toHaveLength(2);
+      st.received().map((r) => r.text),
+      'the provider took the original before the limit: it is continued, not sent again',
+    ).toEqual(['warmup', 'hello', 'Continue']);
   },
 );
