@@ -319,7 +319,7 @@ in-app link is swallowed rather than navigating (§ Links and the web panel).
 - A selected row reads as selected — the `accent-tint` selected-row
   background and `aria-selected`, the same treatment the active row uses.
 - A selection bar replaces nothing and hides nothing: while a selection
-  exists, a bar reading `N selected` with icon actions — archive and delete
+  exists, a bar reading `N selected` with icon actions — snooze, archive and delete
   (the friendly bin, § Icons) — and a × that clears the selection. No
   explainer copy (§ Copy — no helper text); the icons carry tooltips as
   icon-only controls do. It belongs to the fixed top band, directly above the
