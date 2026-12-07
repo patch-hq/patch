@@ -1,6 +1,13 @@
 #!/bin/sh
-# Stands in for osascript in the hand-over test: logs the call, answers choice dialogs from $UT_WORK/answer.txt.
-echo "$(date +%T) osascript $*" | cut -c1-230 >> "$UT_WORK/osascript.log"
+# Stands in for osascript so nothing reaches the screen. Logs every call to $UT_WORK/osascript.log;
+# answers choice dialogs from $UT_WORK/answer.txt; a window (-l JavaScript) "stays up" until it is killed.
+log() { echo "$(date +%T) $*" | cut -c1-230 >> "$UT_WORK/osascript.log"; }
 case "$*" in
-  *"button returned"*) cat "$UT_WORK/answer.txt" ;;
+  *"-l JavaScript"*)
+    for last; do :; done
+    log "WINDOW open: $last"
+    trap 'log "WINDOW closed"; exit 0' TERM INT
+    while :; do sleep 1 & wait $!; done ;;
+  *"button returned"*) log "dialog: $*"; cat "$UT_WORK/answer.txt" ;;
+  *) log "dialog: $*" ;;
 esac

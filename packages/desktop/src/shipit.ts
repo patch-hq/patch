@@ -61,42 +61,122 @@ export function bundleIdOf(bundlePath: string): string {
   return probe.stdout.trim();
 }
 
-// Done, ShipIt relaunches the app itself after an update the person asked for, but not
-// after one applied on quit, so the script opens it either way; opening a running app
-// only brings it forward.
-// Arguments, not interpolation: $1 label, $2 app, $3 seconds to wait, $4 the flag for opening anyway.
-const HANDOVER_SCRIPT = `
-osascript -e 'display dialog "Patch is finishing an update. It will open by itself in a moment." with title "Patch" buttons {"OK"} default button 1 giving up after 15' >/dev/null 2>&1 &
+// The one "Patch is updating" window, for both ways of waiting on the installer: the
+// person pressed Restart (the shell starts it before it quits) or a copy was opened
+// while the installer works (that copy starts it and exits). It is a detached script
+// so it outlives the app, and it closes itself once the app is back.
+//
+// The window is a bare AppKit panel run by osascript (JavaScript): a spinner and a
+// line of text, no buttons and no close box. A plain `display dialog` cannot stay up
+// without a button, and cannot be closed from outside; killing this process closes
+// the window. Dialogs (the long wait, a failed install) are `display dialog`.
+const WINDOW_JS = `
+ObjC.import('Cocoa');
+function run(argv) {
+  const app = $.NSApplication.sharedApplication;
+  app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
+  const win = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(
+    $.NSMakeRect(0, 0, 380, 96), $.NSWindowStyleMaskTitled, $.NSBackingStoreBuffered, false);
+  win.title = 'Patch';
+  const spinner = $.NSProgressIndicator.alloc.initWithFrame($.NSMakeRect(24, 32, 32, 32));
+  spinner.style = $.NSProgressIndicatorStyleSpinning;
+  spinner.indeterminate = true;
+  spinner.startAnimation(null);
+  const text = $.NSTextField.labelWithString(argv[0]);
+  text.frame = $.NSMakeRect(70, 28, 290, 40);
+  win.contentView.addSubview(spinner);
+  win.contentView.addSubview(text);
+  win.level = $.NSFloatingWindowLevel;
+  win.center;
+  win.makeKeyAndOrderFront(null);
+  app.activateIgnoringOtherApps(true);
+  app.run;
+}
+`;
+
+// Waits while the old app is still quitting ($5, 0 for none) or ShipIt holds its PID,
+// then checks the bundle really is the version expected ($6, empty to skip), opens
+// Patch (ShipIt relaunches it after a Restart but not after an install triggered by a
+// quit, so opening is harmless either way) and waits for it before closing the window.
+// Only one runs at a time: a second one (a copy opened mid-restart) leaves the first to it.
+// Arguments, not interpolation: $1 label, $2 app, $3 seconds before the long-wait
+// question, $4 the flag for opening anyway, $5 old pid, $6 expected version, $7 window text.
+const UPDATING_SCRIPT = `
+lock="\${TMPDIR:-/tmp}/$1.updating"
+if [ -f "$lock" ] && kill -0 "$(cat "$lock")" 2>/dev/null; then exit 0; fi
+echo $$ > "$lock"
+win=
+show() { osascript -l JavaScript -e "$PATCH_UPDATE_WINDOW_JS" "$7" >/dev/null 2>&1 & win=$!; }
+hide() { if [ -n "$win" ]; then kill "$win" 2>/dev/null; wait "$win" 2>/dev/null; fi; win=; }
+trap 'hide; rm -f "$lock"' EXIT
+busy() { { [ "$5" -gt 0 ] && kill -0 "$5" 2>/dev/null; } || launchctl list "$1" 2>/dev/null | grep -q '"PID"'; }
+show
 waited=0
-while launchctl list "$1" 2>/dev/null | grep -q '"PID"'; do
+while busy; do
   waited=$((waited + 1))
   if [ "$waited" -ge "$3" ]; then
+    hide
     answer=$(osascript -e 'button returned of (display dialog "The update is still installing. Opening Patch now can stop it from finishing." with title "Patch" buttons {"Keep waiting", "Open Patch anyway"} default button 1)' 2>/dev/null)
-    if [ "$answer" = "Open Patch anyway" ]; then exec open "$2" --args "$4"; fi
+    if [ "$answer" = "Open Patch anyway" ]; then rm -f "$lock"; exec open "$2" --args "$4"; fi
     waited=0
+    show
   fi
   sleep 1
 done
-sleep 2
-exec open "$2"
+sleep 1
+if [ -n "$6" ] && [ "$(plutil -extract CFBundleShortVersionString raw "$2/Contents/Info.plist" 2>/dev/null)" != "$6" ]; then
+  hide
+  osascript -e 'display dialog "Patch could not finish updating." with title "Patch" buttons {"Open Patch"} default button 1' >/dev/null 2>&1
+  rm -f "$lock"
+  exec open "$2"
+fi
+sleep 1
+open "$2"
+for _ in $(seq 1 30); do
+  pgrep -f "$2/Contents/MacOS/" >/dev/null && break
+  sleep 1
+done
 `;
 
-/** Start the helper detached, so it survives this copy quitting. */
-export function handOverToInstaller(label: string, bundlePath: string, waitSeconds: number): void {
-  spawn(
+export interface UpdateWindow {
+  label: string;
+  bundlePath: string;
+  waitSeconds: number;
+  /** The running app that is about to quit, or 0 when it is already on its way out. */
+  appPid: number;
+  /** The version the bundle must have afterwards; empty when it is not known. */
+  expectedVersion: string;
+  message: string;
+}
+
+/** Start the window and its waiting script, detached so they survive this copy quitting. */
+export function showUpdateWindow(w: UpdateWindow): number {
+  const helper = spawn(
     '/bin/sh',
     [
       '-c',
-      HANDOVER_SCRIPT,
+      UPDATING_SCRIPT,
       'sh',
-      label,
-      bundlePath,
-      String(waitSeconds),
+      w.label,
+      w.bundlePath,
+      String(w.waitSeconds),
       OPEN_WHILE_INSTALLING_ARG,
+      String(w.appPid),
+      w.expectedVersion,
+      w.message,
     ],
     {
       detached: true,
       stdio: 'ignore',
+      env: { ...process.env, PATCH_UPDATE_WINDOW_JS: WINDOW_JS },
     },
-  ).unref();
+  );
+  helper.unref();
+  if (helper.pid === undefined) throw new Error('the update window could not be started');
+  return helper.pid;
+}
+
+/** Take the window down again (the restart did not go ahead). Its whole process group goes. */
+export function cancelUpdateWindow(pid: number): void {
+  process.kill(-pid, 'SIGTERM');
 }

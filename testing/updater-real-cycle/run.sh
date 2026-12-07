@@ -2,13 +2,16 @@
 # Real update cycle on a signed test copy (bundle id dev.patchhq.updatertest), never the installed Patch.
 #   run.sh build              build v1 and v2 (about 12 min each: signing is slow)
 #   run.sh cycle              v1 stages v2 from a local feed, then Restart installs and relaunches it
-#   run.sh handover a|b       open the app while ShipIt is mid-install: a = it finishes, b = person opens anyway
+#   run.sh handover a|b|c     Restart with ShipIt frozen, then open a second copy: a = ShipIt finishes,
+#                             b = person opens anyway after the long wait, c = ShipIt dies, install fails
 # Needs UT_SIGN_IDENTITY (a code-signing identity in the keychain). State lives in $UT_WORK.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 WORK=${UT_WORK:-/tmp/patch-updater-cycle}; export UT_WORK=$WORK
 LABEL=dev.patchhq.updatertest.ShipIt
-CLEAN="env -i HOME=$HOME PATH=/usr/bin:/bin"   # `open` passes the caller's env, which would override the app's own
+# The fake osascript comes first on PATH so no dialog or window reaches the screen. `open` passes the
+# caller's env, which would override the app's own, hence env -i.
+CLEAN="env -i HOME=$HOME PATH=$HERE/bin:/usr/bin:/bin UT_WORK=$WORK"
 mkdir -p "$WORK"
 
 shipit_pid() { launchctl list "$LABEL" 2>/dev/null | grep '"PID"' | tr -dc '0-9'; }
@@ -41,10 +44,15 @@ case "${1:-}" in
     reset || exit 1
     echo install > "$WORK/cmd.txt"
     for _ in $(seq 1 90); do
-      [ "$(plutil -extract CFBundleShortVersionString raw "$WORK/inst/PatchUT.app/Contents/Info.plist")" = 1.1.9002 ] && pgrep -x PatchUT >/dev/null && { echo "installed and relaunched as 1.1.9002"; exit 0; }
+      [ "$(plutil -extract CFBundleShortVersionString raw "$WORK/inst/PatchUT.app/Contents/Info.plist")" = 1.1.9002 ] && pgrep -x PatchUT >/dev/null && break
       sleep 1
     done
-    echo "no relaunch as 1.1.9002 (see $WORK/ud/update-log.jsonl)"; exit 1 ;;
+    sleep 8   # the window closes once the new app is up
+    echo "--- window and dialogs"; cat "$WORK/osascript.log"
+    echo "--- update log"; cut -c1-170 "$WORK/ud/update-log.jsonl" | tail -4
+    grep -q "WINDOW open: Updating Patch" "$WORK/osascript.log" && grep -q "WINDOW closed" "$WORK/osascript.log" \
+      && [ "$(plutil -extract CFBundleShortVersionString raw "$WORK/inst/PatchUT.app/Contents/Info.plist")" = 1.1.9002 ] \
+      && echo "OK: window up for the install, closed when 1.1.9002 was back" || { echo "FAILED"; exit 1; } ;;
   handover)
     reset || exit 1
     pid=$(shipit_pid); echo "freezing ShipIt ($pid) so the install cannot finish"; kill -STOP "$pid"
@@ -54,9 +62,12 @@ case "${1:-}" in
     env -i HOME="$HOME" PATH="$HERE/bin:/usr/bin:/bin" UT_WORK="$WORK" PATCH_USER_DATA_DIR="$WORK/ud" PATCH_SERVER_URL=http://127.0.0.1:18765 \
       "$WORK/inst/PatchUT.app/Contents/MacOS/PatchUT" > "$WORK/second.out" 2>&1 &
     sleep 6; echo "second copy: [$(pgrep -x PatchUT | tr '\n' ' ')] (empty = it handed over and quit)"
-    if [ "${2:-a}" = a ]; then sleep 5; kill -CONT "$pid"; sleep 12
-    else sleep 125; echo "Open Patch anyway" > "$WORK/answer.txt"; sleep 125; kill -CONT "$pid"; sleep 8; fi
-    echo "--- dialogs"; cat "$WORK/osascript.log"
+    case "${2:-a}" in
+      a) sleep 5; kill -CONT "$pid"; sleep 14 ;;
+      b) sleep 125; echo "Open Patch anyway" > "$WORK/answer.txt"; sleep 125; kill -CONT "$pid" 2>/dev/null; sleep 8 ;;
+      c) kill -KILL "$pid"; sleep 12 ;;
+    esac
+    echo "--- window and dialogs"; cat "$WORK/osascript.log"
     echo "--- update log"; cut -c1-170 "$WORK/ud/update-log.jsonl" | tail -6
     echo "--- app now: [$(pgrep -x PatchUT | tr '\n' ' ')]" ;;
   *) sed -n 2,6p "$0"; exit 2 ;;

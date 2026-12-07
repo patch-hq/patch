@@ -945,3 +945,15 @@ test('will-quit bounds every stop it waits for, with no other guard on the quit'
   assert.match(quit, /boundedStop\('the host'/);
   assert.doesNotMatch(quit, /launched\s*\.stop\(\)\s*\.catch/);
 });
+
+test('Restart puts the updating window up before the quit, takes it down if the quit is refused, and has no second notice', () => {
+  const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
+  const body = src.slice(src.indexOf('async function restart('));
+  const window = body.indexOf('deps.showUpdating(');
+  const quit = body.indexOf('quitAndInstall(');
+  assert.ok(window > 0 && window < quit, 'the window is up before the quit');
+  assert.match(body.slice(quit, quit + 200), /closeWindow\(\)/, 'a refused install takes it down');
+  assert.doesNotMatch(body, /notify/);
+  const main = readFileSync(join(here, 'main.ts'), 'utf8');
+  assert.doesNotMatch(main, /RESTART_NOTICE|Patch is restarting/);
+});
