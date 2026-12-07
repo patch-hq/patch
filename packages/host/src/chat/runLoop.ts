@@ -4,6 +4,7 @@ import { withLimitStall } from '../limitStall.js';
 import type { SdkEnvelope } from '../sdkBackend.js';
 import { untilAborted } from '../untilAborted.js';
 import { removeFinishedTurn } from '../durableTurn.js';
+import { acknowledged } from '../providerAck.js';
 import type { ChatPart } from './context.js';
 import type { TurnRun } from './turnRun.js';
 
@@ -53,6 +54,7 @@ export async function runLoop(
       (e) => e.type === 'tool_result',
     )) {
       if (env.type === 'result' || env.type === 'error') sawResult = true;
+      run.acknowledged ||= acknowledged([env]);
       host.envelopes.handle(run, env);
       // A subagent's result is the end of its turn: waiting on the stream to close as well would
       // hang the parent's reply for as long as a command the agent detached keeps the pipes open.

@@ -21,6 +21,7 @@ import {
 } from './durableTurn.js';
 import type { DurableTurnConfig } from './durableTurn.js';
 import type { ChatMeta, MetaStore } from './meta.js';
+import { runnerAcknowledged } from './providerAck.js';
 import { clearAllPendingDecisions, readPendingDecisions } from './pendingDecisions.js';
 
 export type PendingTurn = NonNullable<ChatMeta['pendingTurn']>;
@@ -28,6 +29,8 @@ export type PendingTurn = NonNullable<ChatMeta['pendingTurn']>;
 export interface OwedTurnPlace {
   /** The chat's log holds the turn open: the restart really cut it off. */
   cutOff: boolean;
+  /** The provider's records show it took the owed message (`providerAck.ts`). */
+  taken: boolean;
 }
 
 export interface RestartResumeHost {
@@ -54,6 +57,8 @@ export interface RestartResumeHost {
   hasOpenTurn(chatId: string): boolean;
   /** The log's turn end shows the turn sent under this id finished: the one authority on it. */
   turnFinished(chatId: string, localId: string): boolean;
+  /** The log holds an end for the turn sent under this id, however it ended. */
+  turnEnded(chatId: string, localId: string): boolean;
 }
 
 /**
@@ -187,6 +192,20 @@ function resumeChat(
     );
     return;
   }
+  // An owed turn with no wait recorded whose attempt the log shows ended failed is a park an
+  // older host wrote without its reason: nothing says to send it again.
+  if (
+    turn.waitingFor === undefined &&
+    turn.localId !== undefined &&
+    host.turnEnded(m.chatId, turn.localId)
+  ) {
+    clearOwed(host, m.chatId);
+    host.logger.info(
+      { chatId: m.chatId },
+      'resume: the log shows the owed turn ended; nothing owed',
+    );
+    return;
+  }
   if (turn.waitingFor === 'credit') {
     host.restoreCreditPark(m.chatId, turn);
     host.logger.info(
@@ -261,5 +280,11 @@ function resumeChat(
   else
     host.owedTurnNotReattached(m.chatId, turn, localId, {
       cutOff: turn.waitingFor !== 'retry' && host.hasOpenTurn(m.chatId),
+      // A wait kept the fact from when its turn stopped; a turn the restart cut is read from its directory.
+      taken:
+        turn.taken === true ||
+        (turn.waitingFor === undefined &&
+          host.durableTurns !== undefined &&
+          runnerAcknowledged(host.durableTurns, m.chatId, turn.localId, host.logger)),
     });
 }

@@ -1117,25 +1117,27 @@ export class ChatLog {
     return undefined;
   }
 
-  /**
-   * Whether the turn sent under `localId` has an end in the log that finished it
-   * (completed or stopped). The log's turn end is the one record of a turn being over.
-   */
-  turnFinished(chatId: string, localId: string): boolean {
+  /** How the turn sent under `localId` ended, from the log's turn end: the one record of a turn being over. */
+  turnOutcome(chatId: string, localId: string): string | undefined {
     const state = this.stateOf(chatId);
-    if (!this.fs.existsSync(state.path)) return false;
+    if (!this.fs.existsSync(state.path)) return undefined;
     const outcomes = new Map<string, string>();
-    let finished = false;
+    let outcome: string | undefined;
     this.walkBackwards(chatId, state, (rec) => {
       if (rec.rec.k === 'turn.end' && rec.turnId) outcomes.set(rec.turnId, rec.rec.outcome);
       else if (rec.rec.k === 'turn.start' && rec.rec.localId === localId && rec.turnId) {
-        const outcome = outcomes.get(rec.turnId);
-        finished = outcome === 'completed' || outcome === 'stopped';
+        outcome = outcomes.get(rec.turnId);
         return false;
       }
       return true;
     });
-    return finished;
+    return outcome;
+  }
+
+  /** Whether the turn sent under `localId` ended in a way that finished it (completed or stopped). */
+  turnFinished(chatId: string, localId: string): boolean {
+    const outcome = this.turnOutcome(chatId, localId);
+    return outcome === 'completed' || outcome === 'stopped';
   }
 
   localIds(chatId: string): Set<string> {

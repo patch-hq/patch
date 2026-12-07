@@ -3,7 +3,7 @@
 // a transient error, a limit or credit release, and Continue itself — calls `settle`, and it has only two outcomes: the chat waits
 // visibly (Interrupted), or the turn carries on through one visible Continue.
 // The original prompt is never sent again, except in the one explicit branch
-// where the provider's own record shows it never received the turn.
+// where the provider's own records show it never took the turn.
 
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
@@ -28,13 +28,6 @@ export type OwedState =
     }
   | { kind: 'interrupted' };
 
-/** What the provider's own record says about a turn already drawn at `anchorSeq`. */
-export type ProviderRecord =
-  /** Nothing the provider produced follows the turn's message: it never took it. */
-  | { received: false }
-  /** The provider produced output for it, in this session. */
-  | { received: true; sessionId: string | undefined };
-
 export interface OwedTurnInput {
   /** The message the turn was sent with. Only the never-received branch ever sends it again. */
   prompt: string;
@@ -45,8 +38,8 @@ export interface OwedTurnInput {
   origin?: PendingTurn['origin'];
   fork?: PendingTurn['fork'];
   jobTrigger?: PendingTurn['jobTrigger'];
-  /** The turn was parked after the provider refused it (a retry or a credit wait): a restart found it so. */
-  refused?: boolean;
+  /** The provider's records show it took the message (`providerAck.ts`): the turn is carried on, not sent again. */
+  taken?: boolean;
   /** The turn is a retry going round again: the chat reads retrying until it runs. */
   retrying?: boolean;
   /** A restart cut this turn off with the machine: it waits rather than runs. */
@@ -76,8 +69,6 @@ export interface OwedTurnHost {
   recordInterruption(chatId: string): void;
   /** Persist or clear the cut-off fact beside the chat's other facts. */
   setInterruptedFact(chatId: string, interrupted: boolean): void;
-  /** What the provider produced after the turn drawn at `anchorSeq`. */
-  providerRecord(chatId: string, anchorSeq: number): ProviderRecord;
   /** The session the chat would resume. */
   currentSessionId(chatId: string): string | undefined;
   model(chatId: string): string | undefined;
@@ -266,7 +257,7 @@ export class OwedTurns {
     return this.settle(chatId, {
       prompt: turn.message,
       localId,
-      refused: true,
+      ...(turn.taken ? { taken: true } : {}),
       ...(turn.retryOfSeq !== undefined ? { anchorSeq: turn.retryOfSeq } : {}),
       ...(turn.origin ? { origin: turn.origin } : {}),
       ...(turn.fork ? { fork: turn.fork } : {}),
@@ -312,15 +303,8 @@ export class OwedTurns {
       );
     }
 
-    const record = this.host.providerRecord(chatId, turn.anchorSeq);
-    // The original is only sent again when the caller shows the provider never
-    // took it: it reported a refusal, or the runner's own record proves the prompt
-    // was never written. The cause proves nothing (spec/12 § Continue).
-    const refused = turn.refused === true;
-    if (!record.received && refused) {
-      // The explicit never-received branch: nothing the provider produced
-      // follows the message, so it was refused or lost before the provider
-      // took it. Delivered once, under the entry already in the record.
+    // The original is only sent again when the provider's records show it never took it.
+    if (!turn.taken) {
       this.host.logger.info(
         { chatId, anchorSeq: turn.anchorSeq },
         'owed turn: the provider never took it — delivering it once, without a second entry',
@@ -338,16 +322,12 @@ export class OwedTurns {
       );
     }
 
-    const model = this.host.model(chatId);
-    const resumes = modelHasCapability(model, 'resume');
-    const current = this.host.currentSessionId(chatId);
-    // With nothing of the turn in the record there is no session of its to compare: the
-    // chat's current one is the only place it can be.
-    if (resumes && (current === undefined || (record.received && record.sessionId !== current))) {
+    const resumes = modelHasCapability(this.host.model(chatId), 'resume');
+    if (resumes && this.host.currentSessionId(chatId) === undefined) {
       // What the provider holds of this turn lives in a session the chat no
       // longer has. Nothing can carry it on, and nothing is sent in its place.
       this.host.logger.warn(
-        { chatId, turnSession: (record.received ? record.sessionId : undefined) ?? null },
+        { chatId },
         "owed turn: the provider's session for it is gone — not sent again",
       );
       this.host.cannotContinue(

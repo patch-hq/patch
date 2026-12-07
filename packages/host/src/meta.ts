@@ -77,6 +77,12 @@ const OwedTurn = z
      */
     waitingFor: z.enum(['credit', 'retry']).optional(),
     /**
+     * The provider's own records showed it took this turn's message before the turn
+     * stopped (`providerAck.ts`). Kept with a wait so that when it ends, the turn is
+     * carried on with Continue rather than its message sent a second time.
+     */
+    taken: z.literal(true).optional(),
+    /**
      * For a credit wait, what releases it (spec/10 § When an account
      * hits a limit): the host by itself at a reset or on another
      * account, or only the user. Kept so a restart cannot turn a turn
