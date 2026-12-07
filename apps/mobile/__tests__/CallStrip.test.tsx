@@ -19,19 +19,23 @@ import { useVoiceStore } from '../src/stores/voiceStore';
 import { useMicLevelStore } from '../src/stores/micLevelStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 
-const { endVoiceCallSpy, retrySpy, setCallMutedSpy, pauseSpy, resumeSpy } = vi.hoisted(() => ({
-  endVoiceCallSpy: vi.fn().mockResolvedValue(undefined),
-  retrySpy: vi.fn().mockResolvedValue(undefined),
-  setCallMutedSpy: vi.fn(),
-  pauseSpy: vi.fn(),
-  resumeSpy: vi.fn(),
-}));
+const { endVoiceCallSpy, retrySpy, setCallMutedSpy, pauseSpy, resumeSpy, speakerSpy } = vi.hoisted(
+  () => ({
+    endVoiceCallSpy: vi.fn().mockResolvedValue(undefined),
+    retrySpy: vi.fn().mockResolvedValue(undefined),
+    setCallMutedSpy: vi.fn(),
+    pauseSpy: vi.fn(),
+    resumeSpy: vi.fn(),
+    speakerSpy: vi.fn(),
+  }),
+);
 vi.mock('../src/lib/voiceCall', () => ({
   endVoiceCall: endVoiceCallSpy,
   retryVoiceCall: retrySpy,
   setCallMuted: setCallMutedSpy,
   pauseVoiceCall: pauseSpy,
   resumeVoiceCall: resumeSpy,
+  toggleCallSpeaker: speakerSpy,
 }));
 
 import { CallStrip } from '../src/components/CallStrip';
@@ -298,5 +302,28 @@ describe('call strip — video and spend warnings', () => {
     expect(costWarningText({ usd: 1.9, endsAtUsd: 2 })).toBe(
       'This call has cost $1.90. The call ends by itself at $2.00.',
     );
+  });
+
+  describe('speakerphone button', () => {
+    it('shows off on the earpiece and lit on the speaker, from the route Android reports, and toggles', () => {
+      call({ callRoute: 'earpiece' });
+      const r = renderRN(<CallStrip />);
+      const off = findHost(r.root, byTestId('call-speaker'));
+      expect(off.props['accessibilityState']).toEqual({ selected: false });
+      off.props['onPress']();
+      expect(speakerSpy).toHaveBeenCalledTimes(1);
+      actSync(() => useVoiceStore.getState().setCallRoute('speaker'));
+      expect(findHost(r.root, byTestId('call-speaker')).props['accessibilityState']).toEqual({
+        selected: true,
+      });
+    });
+
+    it('is not offered while a headset is the route, or before Android has said', () => {
+      call({ callRoute: 'headset' });
+      const r = renderRN(<CallStrip />);
+      expect(queryHost(r.root, byTestId('call-speaker'))).toBeNull();
+      actSync(() => useVoiceStore.getState().setCallRoute(null));
+      expect(queryHost(r.root, byTestId('call-speaker'))).toBeNull();
+    });
   });
 });

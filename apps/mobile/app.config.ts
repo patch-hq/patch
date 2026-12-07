@@ -14,7 +14,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.2.21',
+  version: '0.2.22',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -151,7 +151,13 @@ const config: ExpoConfig = {
   // 0.2.21: core-telecom 1.1.0; a call starts on the speaker (or Android's
   // headset choice) and reports when its route settles (TelecomCall.kt,
   // PatchVoiceAudioServiceModule.kt routeSettled), which the JS awaits.
-  runtimeVersion: '0.2.21',
+  //
+  // 0.2.22: a call starts where Android puts a phone call (earpiece, or a
+  // headset) instead of the speaker; a speakerphone button (earpiece ⇄ speaker
+  // via Core-Telecom); call sounds pinned to the call's route until it is
+  // reported, and the microphone opens only once it is (TelecomCall.kt,
+  // PatchCallSoundsModule.kt, VoiceAudioService.kt `route:` events).
+  runtimeVersion: '0.2.22',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no

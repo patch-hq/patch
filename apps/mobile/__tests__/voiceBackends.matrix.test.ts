@@ -60,7 +60,8 @@ vi.mock('../src/lib/voiceAudioService', () => ({
   stopVoiceAudioService: vi.fn(async () => undefined),
   updateVoiceAudioService: vi.fn(async () => undefined),
   onVoiceServiceAction: vi.fn(() => () => undefined),
-  callRouteSettled: vi.fn(async () => true),
+  currentCallRoute: vi.fn(async () => 'earpiece' as const),
+  setCallSpeaker: vi.fn(async () => undefined),
 }));
 
 let micOnFrame: ((pcm: Int16Array) => void) | undefined;

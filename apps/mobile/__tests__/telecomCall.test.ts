@@ -41,12 +41,27 @@ describe('the call is a Telecom call', () => {
     for (const e of ['"stop"', '"hold"', '"unhold"', '"mute"']) expect(telecom).toContain(e);
   });
 
-  it("starts on the speaker, or Android's headset choice, never the earpiece, and says when the route settles", () => {
-    expect(telecom).toContain('getAvailableStartingCallEndpoints()');
-    expect(telecom).toContain('preferredStartingCallEndpoint = starting');
-    expect(telecom).toContain('onEvent("route_settled")');
-    expect(telecom).toContain('speakerWhenNoHeadset');
-    expect(service).toContain('routeSettled');
+  it("starts where Android puts a phone call (earpiece, or a headset), with no route policy of Patch's own", () => {
+    expect(telecom).not.toContain('preferredStartingCallEndpoint');
+    expect(telecom).not.toContain('speakerWhenNoHeadset');
+    expect(telecom).not.toContain('getAvailableStartingCallEndpoints');
+  });
+
+  it('reports the call route Android has, and moves it earpiece ⇄ speaker on request', () => {
+    expect(telecom).toContain('onEvent("route:$kind")');
+    expect(telecom).toContain('requestEndpointChange(endpoint)');
+    expect(telecom).toContain('TYPE_EARPIECE -> "earpiece"');
+    expect(telecom).toMatch(/if \(ended\) return@collect/);
+    expect(service).toContain('ACTION_SPEAKER');
+    expect(service).toContain('reportRoute(');
+  });
+
+  it('plays call sounds on the call route from the first moment: pinned until Android reports one', () => {
+    const sounds = read('../plugins/native/PatchCallSoundsModule.kt');
+    expect(sounds).toContain('VoiceAudioService.route == null');
+    expect(sounds).toContain('TYPE_BUILTIN_EARPIECE');
+    expect(sounds).toContain('setPreferredDevice(null)');
+    expect(service).toContain('PatchCallSoundsModule.followCallRoute()');
   });
 
   it('leaves mode, focus and route to Android on 8+, setting them itself only below', () => {

@@ -96,6 +96,8 @@ class VoiceAudioService : Service() {
     const val ACTION_MUTE = "dev.patchhq.app.voice.MUTE"
     const val ACTION_MODE = "dev.patchhq.app.voice.MODE"
     const val ACTION_RESUME = "dev.patchhq.app.voice.RESUME"
+    const val ACTION_SPEAKER = "dev.patchhq.app.voice.SPEAKER"
+    const val EXTRA_SPEAKER_ON = "speakerOn"
 
     /**
      * Set by PatchVoiceAudioServiceModule while the React context is alive.
@@ -105,12 +107,13 @@ class VoiceAudioService : Service() {
     @Volatile var actionListener: ((String) -> Unit)? = null
 
     /**
-     * The call's audio route has reached the speaker or a headset (Telecom's
-     * "route_settled"). Kept so JS, which subscribes after the service is up,
-     * can ask rather than race the event. Cleared when the call's Telecom
-     * call starts and ends.
+     * Where the call's audio is, as Android reports it: "earpiece", "speaker"
+     * or "headset"; null until Android has said (and after the call). Kept so
+     * JS, which subscribes after the service is up, can ask rather than race
+     * the event, and so the call's sounds know whether to pin themselves to
+     * the earpiece until it is known.
      */
-    @Volatile var routeSettled: Boolean = false
+    @Volatile var route: String? = null
 
     /** The call is muted: the transport stops sending microphone frames. Set from every start and update. */
     @Volatile var muted: Boolean = false
@@ -185,6 +188,10 @@ class VoiceAudioService : Service() {
         actionListener?.invoke("resume")
         return START_NOT_STICKY
       }
+      ACTION_SPEAKER -> {
+        setSpeaker(intent.getBooleanExtra(EXTRA_SPEAKER_ON, false))
+        return START_NOT_STICKY
+      }
     }
     // An update that finds no running call (it raced the call ending, and the
     // service was already stopped) would start a fresh service and post a call
@@ -211,10 +218,9 @@ class VoiceAudioService : Service() {
       call.muted = muted
       if (paused) call.hold() else call.resume()
     }
-    if (!usesTelecom && !routeSettled) {
+    if (!usesTelecom && route == null) {
       // Below Android 8 this service routes the call itself, at once.
-      routeSettled = true
-      actionListener?.invoke("route_settled")
+      reportRoute(if (headsetConnected()) "headset" else "earpiece")
     }
     if (paused) {
       // Nothing is listening or speaking: give the audio back to everything else.
@@ -282,7 +288,10 @@ class VoiceAudioService : Service() {
       TelecomCall(
         this,
         onEvent = { event ->
-          if (event == "route_settled") routeSettled = true
+          if (event.startsWith("route:")) {
+            reportRoute(event.removePrefix("route:"))
+            return@TelecomCall
+          }
           val listener = actionListener
           when {
             listener != null -> listener.invoke(event)
@@ -295,7 +304,7 @@ class VoiceAudioService : Service() {
           Log.e("PatchVoiceAudio", message)
         },
       )
-    routeSettled = false
+    route = null
     telecom = call
     call.start(name, Uri.parse(CallNotificationText.chatLink(chat)))
     return call
@@ -304,7 +313,7 @@ class VoiceAudioService : Service() {
   private fun endTelecomCall() {
     telecom?.end()
     telecom = null
-    routeSettled = false
+    route = null
   }
 
   private fun requestAudioFocus() {
@@ -338,6 +347,37 @@ class VoiceAudioService : Service() {
   private fun focusGain(): Int =
     if (transientFocus) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT else AudioManager.AUDIOFOCUS_GAIN
 
+  /** The call's route as Android has it: kept, told to the call's sounds, and told to JS. */
+  private fun reportRoute(kind: String) {
+    if (route == kind) return
+    route = kind
+    Log.i("PatchVoiceAudio", "call route is $kind")
+    PatchCallSoundsModule.followCallRoute()
+    actionListener?.invoke("route:$kind")
+  }
+
+  private fun headsetConnected(): Boolean {
+    val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    return manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in headsetTypes }
+  }
+
+  /** The speakerphone button. On 8+ Core-Telecom moves the call; below, this service does. */
+  private fun setSpeaker(on: Boolean) {
+    if (usesTelecom) {
+      val call = telecom
+      if (call == null) Log.e("PatchVoiceAudio", "speaker asked for with no call")
+      else call.setSpeaker(on)
+      return
+    }
+    if (headsetConnected()) {
+      Log.e("PatchVoiceAudio", "speaker asked for while a headset is the route")
+      return
+    }
+    val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    @Suppress("DEPRECATION") manager.isSpeakerphoneOn = on
+    reportRoute(if (on) "speaker" else "earpiece")
+  }
+
   // VOICE_COMMUNICATION audio follows the call route, which only reaches a
   // wired or Bluetooth headset once Android is in communication mode and that
   // device is chosen. Without this the reply plays from the phone speaker.
@@ -365,7 +405,7 @@ class VoiceAudioService : Service() {
         manager.startBluetoothSco()
         scoStarted = true
       } else {
-        manager.isSpeakerphoneOn = true
+        manager.isSpeakerphoneOn = false
       }
     }
   }
