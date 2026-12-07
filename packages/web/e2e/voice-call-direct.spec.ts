@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { fakeMicScript } from './support/fakeMic.js';
 
 // Real-browser e2e for a call the page runs with OpenAI itself (spec/07 § Direct
 // provider sessions). The host is a fake audio socket that answers
@@ -23,10 +24,7 @@ const CREDENTIAL = (() => {
 
 const BOOT = `
   window.localStorage.setItem('patch.credential.v1', ${JSON.stringify(CREDENTIAL)});
-  navigator.mediaDevices.getUserMedia = async () => {
-    const ctx = new AudioContext();
-    return ctx.createMediaStreamDestination().stream;
-  };
+  ${fakeMicScript()}
   window.__audioSockets = [];
   window.__openaiGot = [];
   window.__openaiCalls = [];

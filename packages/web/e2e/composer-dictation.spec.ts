@@ -1,4 +1,5 @@
 import { test, expect, type Locator } from '@playwright/test';
+import { fakeMicScript } from './support/fakeMic.js';
 
 // Real-browser e2e for composer dictation (spec/07 § 4): a hands-free toggle
 // session is ended by a GESTURE, never by silence. Runs against the dev harness
@@ -10,13 +11,7 @@ import { test, expect, type Locator } from '@playwright/test';
 // a REAL MediaStream produced by Web Audio, left unconnected so it carries
 // genuine silence. Everything the test is actually about — the component, its
 // timers, the real recorder reading real (silent) samples — runs for real.
-const SILENT_MIC = `
-  navigator.mediaDevices.getUserMedia = async () => {
-    const ctx = new AudioContext();
-    const dest = ctx.createMediaStreamDestination();
-    return dest.stream; // nothing connected to it → silence
-  };
-`;
+const SILENT_MIC = fakeMicScript();
 
 const CHAT = '/app/dev-harness.html?chat=thread_manager';
 

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { startDictationMode, pcm16ToWavBlob } from '../lib/dictationMode.js';
+import { startDictationMode } from '../lib/dictationMode.js';
+import { pcm16ToWavBlob } from '../lib/pcmWav.js';
 import type { VoiceRecording } from '../lib/voiceRecorder.js';
 
 const FRAME = 640;

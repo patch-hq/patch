@@ -2,7 +2,8 @@
 // seconds from the microphone as 16 kHz PCM16, base64, the form the host turns
 // into a voiceprint.
 
-import { createPcm16Downsampler } from './pcmDownsample.js';
+import { subscribeMic } from './micCapture.js';
+import { MIC_SAMPLE_RATE } from './pcmDownsample.js';
 
 /** Long enough for a steady voiceprint; short enough to read one sentence twice. */
 export const VOICE_SAMPLE_SECONDS = 8;
@@ -19,43 +20,38 @@ export function recordVoiceSample(
   onProgress?: (elapsed: number) => void,
 ): VoiceSampleRecording {
   let stop: () => void = () => {};
-  const done = (async (): Promise<string> => {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-    });
-    const ctx = new AudioContext();
-    const source = ctx.createMediaStreamSource(stream);
-    // ScriptProcessor is deprecated but universal, and this is a few seconds.
-    const node = ctx.createScriptProcessor(4096, 1, 1);
-    const down = createPcm16Downsampler(ctx.sampleRate);
+  const done = new Promise<string>((resolve, reject) => {
     const chunks: Int16Array[] = [];
     let samples = 0;
-    return new Promise<string>((resolve) => {
-      const finish = (): void => {
-        node.disconnect();
-        source.disconnect();
-        for (const t of stream.getTracks()) t.stop();
-        void ctx.close();
-        const pcm = new Int16Array(samples);
-        let at = 0;
-        for (const c of chunks) {
-          pcm.set(c, at);
-          at += c.length;
-        }
-        resolve(pcm16ToBase64(pcm));
-      };
-      stop = finish;
-      node.onaudioprocess = (e) => {
-        const out = down(e.inputBuffer.getChannelData(0));
-        chunks.push(out);
-        samples += out.length;
-        onProgress?.(samples / 16000);
-        if (samples >= seconds * 16000) finish();
-      };
-      source.connect(node);
-      node.connect(ctx.destination);
-    });
-  })();
+    let unsubscribe: (() => void) | undefined;
+    let finished = false;
+    const finish = (): void => {
+      if (finished) return;
+      finished = true;
+      unsubscribe?.();
+      const pcm = new Int16Array(samples);
+      let at = 0;
+      for (const c of chunks) {
+        pcm.set(c, at);
+        at += c.length;
+      }
+      resolve(pcm16ToBase64(pcm));
+    };
+    stop = finish;
+    subscribeMic({
+      onFrame: ({ pcm }) => {
+        if (finished) return;
+        chunks.push(pcm);
+        samples += pcm.length;
+        onProgress?.(samples / MIC_SAMPLE_RATE);
+        if (samples >= seconds * MIC_SAMPLE_RATE) finish();
+      },
+      onError: reject,
+    }).then((unsub) => {
+      unsubscribe = unsub;
+      if (finished) unsub();
+    }, reject);
+  });
   return { done, stop: () => stop() };
 }
 
