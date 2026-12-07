@@ -42,7 +42,7 @@ export function ToolCall({
     const id = entry.callId;
     return id === undefined ? undefined : s.toolRunSummaries[chatId]?.[id];
   });
-  // The whole turn's clock, shown beside the call's own.
+  // The whole turn's clock, shown on the running call's box.
   const turnSince = useChatStore((s) => turnStartOf(s.timelines[chatId]));
   const runningSince =
     !result && isCallOpen && !awaitingApproval && !isQuestionTool(entry.tool)

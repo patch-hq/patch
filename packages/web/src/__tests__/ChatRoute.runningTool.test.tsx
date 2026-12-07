@@ -87,40 +87,30 @@ describe('running tool call', () => {
     startedAt: NOW,
   };
 
-  // Reported 7 Oct 2026: the clock started when the chat was viewed, not when
-  // the call started. It runs from the wire's `startedAt`.
-  it('times a call from when it started, not from when the chat was opened', () => {
-    seed();
-    useChatStore.getState().applyEvent({ ...call, startedAt: NOW - 90_000 });
-    renderChat();
-    expect(screen.getByTestId('tool-running-elapsed').textContent).toBe('1m 30s');
-  });
+  const userMsg = {
+    type: 'chat.message' as const,
+    chatId: 'c1',
+    seq: 0,
+    role: 'user' as const,
+    content: 'go',
+    createdAt: NOW - 224_000,
+  };
 
-  // A long run of short calls: each call's clock restarts, the turn's does not.
-  it('shows how long the whole turn has been working beside the call clock', () => {
+  // One stopwatch for the whole turn, in place of the clock time; no step clock.
+  it('shows only the whole turn as a stopwatch on a running call', () => {
     seed();
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      seq: 0,
-      role: 'user',
-      content: 'go',
-      createdAt: NOW - 25 * 60_000,
-    } as never);
+    useChatStore.getState().applyEvent(userMsg as never);
     useChatStore.getState().applyEvent({ ...call, startedAt: NOW - 5_000 });
     renderChat();
-    expect(screen.getByTestId('tool-running-elapsed').textContent).toBe('this step 5s');
-    expect(screen.getByTestId('tool-running-turn').textContent).toBe('whole turn 25m 00s');
+    expect(screen.getByTestId('tool-running-turn').textContent).toBe('3:44');
+    expect(screen.queryByTestId('tool-running-elapsed')).toBeNull();
   });
 
-  it('shows the spinner but no clock when the start time is unknown', () => {
+  it('shows no clock when the turn start is unknown', () => {
     seed();
-    const noStart = { ...call };
-    delete (noStart as Partial<typeof call>).startedAt;
-    useChatStore.getState().applyEvent(noStart);
+    useChatStore.getState().applyEvent({ ...call, startedAt: NOW - 5_000 });
     renderChat();
-    expect(screen.getByTestId('tool-running')).toBeTruthy();
-    expect(screen.queryByTestId('tool-running-elapsed')).toBeNull();
+    expect(screen.queryByTestId('tool-running-turn')).toBeNull();
   });
 
   it.each(['AskUserQuestion', 'mcp__patch__patch_ask_human'])(
@@ -153,6 +143,7 @@ describe('running tool call', () => {
 
   it('starts the timer once the approval is resolved', () => {
     seed();
+    useChatStore.getState().applyEvent({ ...userMsg, createdAt: NOW } as never);
     useChatStore.getState().applyEvent(call);
     useChatStore.getState().applyEvent({
       type: 'chat.permission_request',
@@ -166,18 +157,19 @@ describe('running tool call', () => {
     expect(screen.getByTestId('tool-running')).toBeTruthy();
   });
 
-  it('shows a spinner and elapsed time on an unreturned call; the sidebar shows the server status', () => {
+  it('shows the turn stopwatch on an unreturned call; the sidebar shows the server status', () => {
     seed();
+    useChatStore.getState().applyEvent({ ...userMsg, createdAt: NOW } as never);
     useChatStore.getState().applyEvent(call);
     // The open call is the call's own row; the badge is the server's status.
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).not.toBe('working');
     renderChat();
     expect(screen.getByTestId('tool-running')).toBeTruthy();
-    expect(screen.getByTestId('tool-running-elapsed').textContent).toBe('0s');
+    expect(screen.getByTestId('tool-running-turn').textContent).toBe('0:00');
     act(() => {
       vi.advanceTimersByTime(5000);
     });
-    expect(screen.getByTestId('tool-running-elapsed').textContent).toBe('5s');
+    expect(screen.getByTestId('tool-running-turn').textContent).toBe('0:05');
   });
 
   it('drops the running state and the working badge once the result lands', () => {
@@ -244,6 +236,7 @@ describe('running tool call', () => {
 
   it('shows the running spinner on a collapsed group holding an unreturned call', () => {
     seed();
+    useChatStore.getState().applyEvent({ ...userMsg, createdAt: NOW } as never);
     useChatStore.getState().applyEvent({ ...call, callId: 'call-0', seq: 1 });
     useChatStore.getState().applyEvent({
       type: 'chat.tool_result',

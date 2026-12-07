@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { Check, CircleAlert } from 'lucide-react';
 import { getActiveWs } from '../api/ws.js';
-import { formatElapsed } from '../lib/elapsed.js';
+import { formatStopwatch } from '../lib/elapsed.js';
 import { CloseIcon } from './icons.js';
 
 // Not a <button>: it sits inside the row's own summary button.
@@ -39,31 +39,19 @@ function CancelCommandButton({ onCancel }: { onCancel: () => void }): JSX.Elemen
   );
 }
 
-// Spinner and ticking elapsed time on a tool row whose call has not returned.
-function ToolRunning({
-  since,
-  turnSince,
-}: {
-  since: number | undefined;
-  turnSince?: number | undefined;
-}): JSX.Element {
+// The turn's stopwatch (`3:44`) on a running call's box, in place of the
+// clock time. One clock for the whole turn; the individual step has none.
+function ToolRunning({ turnSince }: { turnSince: number | undefined }): JSX.Element | null {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (since === undefined && turnSince === undefined) return;
+    if (turnSince === undefined) return;
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
-  }, [since, turnSince]);
+  }, [turnSince]);
+  if (turnSince === undefined) return null;
   return (
     <span className="tool-running" data-testid="tool-running">
-      {since !== undefined ? (
-        <span data-testid="tool-running-elapsed">
-          {turnSince !== undefined ? 'this step ' : ''}
-          {formatElapsed(since, now)}
-        </span>
-      ) : null}
-      {turnSince !== undefined ? (
-        <span data-testid="tool-running-turn">whole turn {formatElapsed(turnSince, now)}</span>
-      ) : null}
+      <span data-testid="tool-running-turn">{formatStopwatch(now - turnSince)}</span>
     </span>
   );
 }
@@ -185,7 +173,7 @@ export function ToolDisclosure({
           ) : null}
         </span>
         {runningSince !== undefined ? (
-          <ToolRunning since={runningSince.at} turnSince={runningSince.turn} />
+          <ToolRunning turnSince={runningSince.turn} />
         ) : time !== undefined ? (
           <span className="tool-time" data-testid="tool-time">
             {time}

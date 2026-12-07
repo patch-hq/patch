@@ -41,7 +41,7 @@ test.describe('tool boxes', () => {
     await page.goto(HARNESS);
     const working = page.locator('[data-testid="tool-call"][data-state="working"]');
     await expect(working).toHaveCount(1);
-    await expect(working.getByTestId('tool-running-elapsed')).toHaveText(/\d/);
+    await expect(working.getByTestId('tool-running-turn')).toHaveText(/^\d+:\d{2}$/);
     await expect(working.locator('.tool-icon-dot')).toBeVisible();
   });
 
