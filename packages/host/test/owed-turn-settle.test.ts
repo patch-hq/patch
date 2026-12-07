@@ -2,12 +2,12 @@
 // took it. A process that died with its host (a restart) may have been thinking
 // about the prompt; sending it again would hand it over twice (spec/12 § Continue).
 import { describe, expect, it } from 'vitest';
-import { OwedTurns, type SendRequest } from '../src/owedTurn.js';
+import { RecoveryOwner, type SendRequest } from '../src/chat/recovery.js';
 
 function make() {
   const sent: SendRequest[] = [];
   const failures: string[] = [];
-  const owed = new OwedTurns({
+  const owed = new RecoveryOwner({
     logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
     send: (req) => {
       sent.push(req);

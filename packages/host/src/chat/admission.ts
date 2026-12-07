@@ -8,7 +8,7 @@ export type AdmissionHost = ChatPart<
   | 'delegates'
   | 'hostFacts'
   | 'lifecycle'
-  | 'owed'
+  | 'recovery'
   | 'parks'
   | 'turnControl'
   | 'startup'
@@ -53,7 +53,7 @@ export class Admission {
       : 0;
     const busy =
       host.pump.pumping.has(chatId) ||
-      host.owed.parkedOnCredit(chatId) ||
+      host.recovery.parkedOnCredit(chatId) ||
       host.startup.awaitingRecovery.has(chatId);
     if (!busy || this.seen(chatId).has(req.localId)) return false;
     if (req.fork) this.forkWaiting.add(chatId);
@@ -85,13 +85,13 @@ export class Admission {
     }
     seen.add(localId);
     if (req.fromUser === true) {
-      host.parks.newTry(chatId);
+      host.recovery.endRetries(chatId);
       state.lastUserActivity = host.now();
       host.metaStore.update(chatId, (m) => ({ ...m, lastUserActivity: state.lastUserActivity }));
     }
     state.disabledTools = req.disabledTools;
     // The facts go before the ack so the server never reads the chat idle between the ack and the turn.
-    if (!host.pump.pumping.has(chatId)) host.owed.accept(chatId);
+    if (!host.pump.pumping.has(chatId)) host.recovery.accept(chatId);
     host.hostFacts.emit(chatId);
     this.ack(chatId, localId);
     // The status summary and closing text describe the turn that just settled; a new message makes

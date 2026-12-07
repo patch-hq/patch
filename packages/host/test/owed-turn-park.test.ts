@@ -3,11 +3,11 @@
 // whether credit came back, whether it is a retry going round again — lives on
 // that record, so the host's facts read it from one place.
 import { describe, expect, it, vi } from 'vitest';
-import { OwedTurns, type PendingTurn } from '../src/owedTurn.js';
+import { RecoveryOwner, type PendingTurn } from '../src/chat/recovery.js';
 
 function make() {
   const persisted: string[] = [];
-  const owed = new OwedTurns({
+  const owed = new RecoveryOwner({
     logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
     send: () => Promise.resolve(),
     persist: (chatId) => persisted.push(chatId),

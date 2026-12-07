@@ -145,7 +145,7 @@ export function decideFailure(err: unknown, f: FailureFacts): FailurePlan {
 }
 
 export type FailureHost = ChatPart<
-  | 'owed'
+  | 'recovery'
   | 'accounts'
   | 'parks'
   | 'turnControl'
@@ -223,7 +223,7 @@ export class FailureHandler {
       statedLimitOf(limit, message) === undefined && classifyFailure(message).kind === 'transient';
     const rung =
       turn.policy.retries && transient
-        ? host.parks.nextRung(chatId, turnKey(chatId, turn.track), message)
+        ? host.recovery.nextRung(chatId, turnKey(chatId, turn.track), message)
         : undefined;
     if (rung) {
       turn.events.notice(rung.notice);
@@ -312,7 +312,7 @@ export class FailureHandler {
           'turn died while the host slept — the chat is interrupted until continued',
         );
         // The turn may be under way at the provider: the chat waits for Continue.
-        host.owed.markInterrupted(chatId);
+        host.recovery.markInterrupted(chatId);
         return { turnError: undefined, naturalEnd: 'cut-off' };
       case 'failover': {
         host.logger.warn(
@@ -320,7 +320,7 @@ export class FailureHandler {
           'account out of credit — re-running this turn on an account that has some',
         );
         const origin = host.chatState.get(chatId)?.turnOrigin;
-        void host.owed
+        void host.recovery
           .settle(chatId, {
             taken: this.taken(chatId, turn),
             prompt: turn.prompt,
@@ -347,7 +347,7 @@ export class FailureHandler {
         // The SDK aborted a turn nobody stopped. It may have taken the prompt, so nothing is sent
         // again: the chat reads Interrupted and Continue is the way on (spec/12 § Continue).
         host.logger.warn({ chatId, error: errMsg }, 'session aborted without a stop');
-        host.owed.markInterrupted(chatId);
+        host.recovery.markInterrupted(chatId);
         idle();
         return { turnError: { code: 'sdk_error', message: errMsg } };
       case 'fail':

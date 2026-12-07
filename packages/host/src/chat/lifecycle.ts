@@ -22,7 +22,7 @@ export type LifecycleHost = ChatPart<
   | 'browser'
   | 'parks'
   | 'goals'
-  | 'owed'
+  | 'recovery'
   | 'sideTurns'
   | 'stopChat'
   | 'chatLog'
@@ -196,7 +196,7 @@ export class ChatLifecycle {
     }
     host.parks.clear(chatId);
     host.goals.stop(chatId);
-    host.owed.unpark(chatId);
+    host.recovery.unpark(chatId);
     host.pump.persistPendingTurn(chatId);
     host.sideTurns.cancelAll(chatId);
   }

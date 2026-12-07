@@ -15,7 +15,7 @@ const LOG_TAIL_RESENT = 6;
 export type StartupHost = ChatPart<
   | 'chatLog'
   | 'liveChats'
-  | 'owed'
+  | 'recovery'
   | 'pending'
   | 'turnControl'
   | 'runs'
@@ -119,7 +119,7 @@ export class Startup {
     for (const m of metas) {
       const head = m.pendingTurn;
       if (head?.waitingFor === 'credit' && this.host.chatState.loaded(m.chatId)) {
-        this.host.owed.restoreParked(m.chatId, 'credit', head);
+        this.host.recovery.restoreParked(m.chatId, 'credit', head);
       }
     }
     this.resendLogTails(metas);
@@ -230,7 +230,7 @@ export class Startup {
   /** Is this chat holding work the host must keep an eye on? */
   private hasLiveWork(chatId: string): boolean {
     if (this.host.turnControl.isRunning(chatId) || this.host.pump.pumping.has(chatId)) return true;
-    if (this.host.owed.isOwed(chatId)) return true;
+    if (this.host.recovery.isOwed(chatId)) return true;
     const meta = this.readMetaForOpen(chatId);
     if (!meta) return false;
     return metaHasLiveWork(meta) || this.host.pending.hasScheduledWork(chatId);
@@ -334,7 +334,7 @@ export class Startup {
     // A chat cut off before an earlier restart is still interrupted until its
     // user continues it.
     for (const m of owned) {
-      if (m.interrupted === true) this.host.owed.restoreInterrupted(m.chatId);
+      if (m.interrupted === true) this.host.recovery.restoreInterrupted(m.chatId);
     }
     this.hideArchivedWithLiveWork(owned);
     // Owed turns first: resending one marks the chat busy, so an overdue wake loaded after it is held. Held chats are released first so the resend is not itself held.
@@ -384,10 +384,10 @@ export class Startup {
       // A turn nothing carries on and nothing owes reads Interrupted.
       if (
         carried === undefined &&
-        !this.host.owed.isOwed(chatId) &&
+        !this.host.recovery.isOwed(chatId) &&
         this.host.chatState.get(chatId)?.status !== 'deleted'
       ) {
-        this.host.owed.markInterrupted(chatId);
+        this.host.recovery.markInterrupted(chatId);
       }
     }
   }
@@ -400,11 +400,11 @@ export class Startup {
       metaStore: this.host.metaStore,
       now: () => this.host.now(),
       emit: (e) => this.host.events.emit(e),
-      restoreCreditPark: (chatId, turn) => this.host.owed.restoreParked(chatId, 'credit', turn),
+      restoreCreditPark: (chatId, turn) => this.host.recovery.restoreParked(chatId, 'credit', turn),
       reattachOwedTurn: (chatId, turn, localId) =>
         this.refuseVisibly(
           chatId,
-          this.host.owed.reattach(chatId, turn, localId, {
+          this.host.recovery.reattach(chatId, turn, localId, {
             message: turn.message,
             ...(turn.fork ? { fork: turn.fork } : {}),
             ...(turn.origin ? { origin: turn.origin } : {}),
@@ -418,7 +418,7 @@ export class Startup {
         const anchorSeq = turn.retryOfSeq ?? this.host.chatLog.drawnSeqOf(chatId, localId);
         this.refuseVisibly(
           chatId,
-          this.host.owed.resend(chatId, turn, localId, {
+          this.host.recovery.resend(chatId, turn, localId, {
             taken,
             ...(turn.waitingFor === 'retry' ? { retrying: true } : {}),
             // The persisted record may predate the message being drawn; the log

@@ -5,7 +5,7 @@ import type { ChatFiles } from '../chatFiles.js';
 import type { ChatAttachments } from '../chatAttachments.js';
 import type { ChatPermissionMode } from '../permissionMode.js';
 import type { ChatState, ChatStateMap } from '../chatState.js';
-import type { OwedTurns } from '../owedTurn.js';
+import type { RecoveryOwner } from './recovery.js';
 import type { RepeatFailureGuard } from '../repeatFailureGuard.js';
 import type { MetaStore } from '../meta.js';
 import type { HostOptions } from '../hostOptions.js';
@@ -88,7 +88,7 @@ export interface ChatContext {
   readonly hostFacts: HostFacts;
   readonly lifecycle: ChatLifecycle;
   readonly liveChats: LiveChats;
-  readonly owed: OwedTurns;
+  readonly recovery: RecoveryOwner;
   readonly parks: ParkRegistry;
   readonly pending: PendingWork;
   readonly pump: TurnPump;

@@ -33,7 +33,7 @@ export type GoalRunnerHost = ChatPart<
   | 'lifecycle'
   | 'snooze'
   | 'turnControl'
-  | 'owed'
+  | 'recovery'
   | 'permissions'
   | 'stateEvent'
   | 'pump',
@@ -324,7 +324,7 @@ export class GoalRunner {
     for (const chatId of chatIds) {
       const state = this.host.chatState.get(chatId);
       if (!state || state.goal === null || state.status !== 'active') continue;
-      if (this.host.owed.isOwed(chatId)) continue;
+      if (this.host.recovery.isOwed(chatId)) continue;
       if (!this.host.pending.awaitingOutside(chatId)) continue;
       this.armPoll(chatId);
     }

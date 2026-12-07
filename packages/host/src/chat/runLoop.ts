@@ -11,6 +11,7 @@ import type { TurnRun } from './turnRun.js';
 export type RunLoopHost = ChatPart<
   | 'turnControl'
   | 'parks'
+  | 'recovery'
   | 'permissions'
   | 'turnOrigins'
   | 'lifecycle'
@@ -74,7 +75,7 @@ export async function runLoop(
     }
     run.naturalEnd = 'completed';
     if (policy.settlesChat) return settleChat(host, run);
-    host.parks.endRetries(turnKey(chatId, run.track));
+    host.recovery.endRetries(turnKey(chatId, run.track));
     return true;
   } catch (err) {
     const outcome = host.failures.handle(chatId, err, run);
