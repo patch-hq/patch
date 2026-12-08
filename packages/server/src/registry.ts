@@ -737,11 +737,13 @@ export class Registry implements RevocationStoreInterface {
     accountId: string;
     token: string;
     registeredAt: number;
+    /** Minted after deleting the native token: Expo keeps the token string, so the dead mark cannot be told apart by it. */
+    fresh?: boolean;
   }): PushTokenRecord {
     const surfaceIdx = this.state.surfaces.findIndex((s) => s.surfaceId === input.surfaceId);
     const surface = this.state.surfaces[surfaceIdx];
     if (surface?.pushDead) {
-      if (surface.pushDead.token === input.token) {
+      if (surface.pushDead.token === input.token && input.fresh !== true) {
         throw new PushTokenDeadError(surface.pushDead.reason);
       }
       const { pushDead: _cleared, ...alive } = surface;

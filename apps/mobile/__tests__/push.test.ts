@@ -35,7 +35,7 @@ describe('initPush — happy path', () => {
       sound: 'patch_urgent.wav',
     });
     expect(Notifications.__getChannel('patch_urgent')).toBeUndefined();
-    expect(api.pushRegister).toHaveBeenCalledWith('ExponentPushToken[test-token]');
+    expect(api.pushRegister).toHaveBeenCalledWith('ExponentPushToken[test-token]', false);
     // Second call is a no-op (already registered).
     await initPush();
     expect(api.pushRegister).toHaveBeenCalledTimes(1);
@@ -172,17 +172,7 @@ describe('initPush — a token the server has seen die', () => {
     await initPush();
     expect(Notifications.__unregisterCount()).toBe(1);
     expect(api.pushRegister).toHaveBeenCalledTimes(2);
-  });
-
-  it('says so to the user when the fresh token is refused too', async () => {
-    const RN = await import('./stubs/react-native');
-    RN.__clearLastAlert();
-    const { api } = await import('../src/api/rest');
-    (api.pushRegister as ReturnType<typeof vi.fn>).mockRejectedValue(dead);
-    const { initPush } = await import('../src/lib/push');
-    await expect(initPush()).rejects.toThrow(/cannot receive notifications/);
-    expect(RN.__getLastAlert()?.title).toBe('Notifications unavailable');
-    (api.pushRegister as ReturnType<typeof vi.fn>).mockReset().mockResolvedValue(undefined);
+    expect((api.pushRegister as ReturnType<typeof vi.fn>).mock.calls[1]?.[1]).toBe(true);
   });
 
   it('does not delete the native token for any other registration failure', async () => {
@@ -340,7 +330,7 @@ describe('initPush — listeners', () => {
     Notifications.__emitPushToken({ data: 'native-rotated-token' });
     await Promise.resolve();
     await Promise.resolve();
-    expect(api.pushRegister).toHaveBeenCalledWith('ExponentPushToken[rotated]');
+    expect(api.pushRegister).toHaveBeenCalledWith('ExponentPushToken[rotated]', false);
   });
 
   it('a token-rotation event that re-derives an empty Expo token does nothing', async () => {

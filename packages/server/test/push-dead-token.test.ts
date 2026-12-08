@@ -21,10 +21,9 @@ import { build } from '../src/app.js';
 const silent = pino({ level: 'silent' });
 const ACCOUNT = generateUserKeypair(() => new Uint8Array(32).fill(7));
 const DEAD = `ExponentPushToken[${'a'.repeat(22)}]`;
-const FRESH = `ExponentPushToken[${'b'.repeat(22)}]`;
 
 describe('a push token Expo reports dead in a receipt', () => {
-  it('is removed and logged, refused on re-register, and replaced by a fresh token', async () => {
+  it('is removed and logged, refused on re-register, and accepted once re-minted', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'patch-dead-push-'));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: ACCOUNT });
@@ -47,12 +46,12 @@ describe('a push token Expo reports dead in a receipt', () => {
       jobsWatch: false,
       nowMs: () => 42,
     });
-    const register = (token: string) =>
+    const register = (token: string, fresh = false) =>
       app.inject({
         method: 'POST',
         url: '/api/auth/push/register',
         headers: { authorization: `Bearer ${jwt}` },
-        payload: { token, platform: 'android-expo' },
+        payload: { token, platform: 'android-expo', ...(fresh ? { fresh } : {}) },
       });
     const devices = async () =>
       (
@@ -105,8 +104,9 @@ describe('a push token Expo reports dead in a receipt', () => {
       expect(refused.json()).toMatchObject({ error: 'push_token_dead' });
       expect(registry.listPushTokens(ACCOUNT.publicKey)).toEqual([]);
 
-      expect((await register(FRESH)).statusCode).toBe(200);
-      expect(registry.listPushTokens(ACCOUNT.publicKey)).toEqual([FRESH]);
+      // Expo keeps the token string across a re-mint, so a fresh one may be the same string.
+      expect((await register(DEAD, true)).statusCode).toBe(200);
+      expect(registry.listPushTokens(ACCOUNT.publicKey)).toEqual([DEAD]);
       expect((await devices()).find((d) => d.surfaceId === 'srf-phone')?.pushDead).toBeUndefined();
     } finally {
       await app.close();
