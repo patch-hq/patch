@@ -31,9 +31,15 @@ const RULES = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
   body: m[2]!,
 }));
 
-/** Declarations of the rules whose selector list is exactly this one selector. */
+/** Declarations of the sizing rule for this selector — alone or grouped with the meeting-settings twin. */
 function own(selector: string): string {
-  const found = RULES.filter((r) => r.selectors.length === 1 && r.selectors[0] === selector);
+  const found = RULES.filter(
+    (r) =>
+      r.selectors.includes(selector) &&
+      r.selectors.every(
+        (x) => x === selector || x === selector.replace('.settings-route', '.mm-settings'),
+      ),
+  );
   expect(found.length, `no rule of its own for \`${selector}\` in index.css`).toBeGreaterThan(0);
   return found.map((r) => r.body).join('\n');
 }
