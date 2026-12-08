@@ -7,7 +7,9 @@
 // A request is REQ_HEAD, any number of REQ_BODY chunks, REQ_END; the answer is
 // RES_HEAD, RES_BODY chunks, RES_END (or RES_ERROR in place of any of them). A
 // socket is WS_OPEN, then WS_OPENED, then WS_TEXT / WS_BINARY either way, then
-// WS_CLOSE from whichever side ends it.
+// WS_CLOSE from whichever side ends it. A socket message bigger than a frame is
+// sent as WS_PART frames carrying its leading bytes, then one WS_TEXT /
+// WS_BINARY with the rest: the receiver joins them into the one message.
 //
 // PING (stream 0) is the device's keepalive: the server answers PONG. It keeps a
 // quiet session from being dropped as idle on the way, and tells the device
@@ -35,6 +37,7 @@ export const Msg = {
   WsText: 18,
   WsBinary: 19,
   WsClose: 20,
+  WsPart: 21,
 } as const;
 export type MsgType = (typeof Msg)[keyof typeof Msg];
 
@@ -101,6 +104,56 @@ export const text = utf8Decode;
 /** Split a body into frame-sized chunks. */
 export function* chunks(body: Uint8Array): Generator<Uint8Array> {
   for (let at = 0; at < body.length; at += MAX_CHUNK) yield body.subarray(at, at + MAX_CHUNK);
+}
+
+/**
+ * One socket message as tunnel messages: `WsPart`s for all but its last frame's
+ * worth, then `final` (`WsText` or `WsBinary`) with the rest. An empty message
+ * is one empty `final`.
+ */
+export function* socketMessage(
+  final: typeof Msg.WsText | typeof Msg.WsBinary,
+  bytes: Uint8Array,
+): Generator<[MsgType, Uint8Array]> {
+  let at = 0;
+  for (; bytes.length - at > MAX_CHUNK; at += MAX_CHUNK) {
+    yield [Msg.WsPart, bytes.subarray(at, at + MAX_CHUNK)];
+  }
+  yield [final, bytes.subarray(at)];
+}
+
+/** The `WsPart`s of a socket message so far, joined with its final frame. */
+export class SocketMessageParts {
+  private parts: Uint8Array[] = [];
+  private bytes = 0;
+
+  constructor(private readonly maxBytes: number) {}
+
+  /** Hold a leading part. False when the message has grown past `maxBytes`. */
+  add(part: Uint8Array): boolean {
+    this.bytes += part.length;
+    if (this.bytes > this.maxBytes) {
+      this.parts = [];
+      return false;
+    }
+    this.parts.push(part.slice());
+    return true;
+  }
+
+  /** The whole message, given its final frame; the parts start over. */
+  finish(last: Uint8Array): Uint8Array {
+    if (this.parts.length === 0) return last;
+    const out = new Uint8Array(this.bytes + last.length);
+    let at = 0;
+    for (const p of this.parts) {
+      out.set(p, at);
+      at += p.length;
+    }
+    out.set(last, at);
+    this.parts = [];
+    this.bytes = 0;
+    return out;
+  }
 }
 
 /** Headers a tunnel does not carry: they describe one hop, not the request. */

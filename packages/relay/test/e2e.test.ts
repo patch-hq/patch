@@ -82,7 +82,7 @@ beforeEach(async () => {
         isBinary
           ? Buffer.concat([Buffer.from('bin:'), data as Buffer])
           : data.toString() === 'send-huge-text'
-            ? 'x'.repeat(100_000)
+            ? 'é'.repeat(100_000)
             : `echo:${data.toString()}`,
       ),
     );
@@ -274,16 +274,38 @@ describe('WebSockets through the tunnel', () => {
     client.close();
   });
 
-  it('fails the one socket, not the host, when the server sends text bigger than a frame', async () => {
+  it('carries a text message bigger than a frame whole, both ways', async () => {
     const client = await connect();
     const s = client.openSocket('/ws');
-    const errors: string[] = [];
-    s.onerror = (e) => errors.push(e.message);
-    await until(() => s.readyState === 1);
+    const got: (string | ArrayBuffer)[] = [];
+    s.onmessage = (e) => got.push(e.data);
+    await until(() => got.length === 1);
     s.send('send-huge-text');
-    await until(() => s.readyState === 3);
-    expect(errors[0]).toMatch(/too large/);
+    await until(() => got.length === 2);
+    expect(got[1]).toBe('é'.repeat(100_000));
+    const big = `big:${'ü'.repeat(90_000)}`;
+    s.send(big);
+    await until(() => got.length === 3);
+    expect(got[2]).toBe(`echo:${big}`);
     expect(host.status().connected).toBe(true);
+    client.close();
+  });
+
+  it('carries a binary message bigger than a frame as one message', async () => {
+    const client = await connect();
+    const s = client.openSocket('/ws');
+    const got: (string | ArrayBuffer)[] = [];
+    s.onmessage = (e) => got.push(e.data);
+    await until(() => got.length === 1);
+    const bytes = new Uint8Array(200_000).map((_, i) => i % 251);
+    s.send(bytes);
+    await until(() => got.length === 2);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(got).toHaveLength(2);
+    const back = new Uint8Array(got[1] as ArrayBuffer);
+    expect(back.length).toBe(4 + bytes.length);
+    expect(Array.from(back.subarray(4, 20))).toEqual(Array.from(bytes.subarray(0, 16)));
+    expect(back[back.length - 1]).toBe(bytes[bytes.length - 1]);
     client.close();
   });
 
