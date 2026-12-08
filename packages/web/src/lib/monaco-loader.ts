@@ -53,6 +53,21 @@ type MonacoEnv = { getWorker(_workerId: string, label: string): Worker };
   },
 };
 
+// The editor opens one file at a time with no project around it, so the TS
+// service can resolve none of its imports and underlined every one in red.
+// Keep syntax errors, drop the semantic pass that only knows about this file;
+// JSX on so a .tsx/.jsx file's markup isn't itself a syntax error.
+for (const defaults of [
+  monaco.typescript.typescriptDefaults,
+  monaco.typescript.javascriptDefaults,
+]) {
+  defaults.setDiagnosticsOptions({ noSemanticValidation: true, noSyntaxValidation: false });
+  defaults.setCompilerOptions({
+    ...defaults.getCompilerOptions(),
+    jsx: monaco.typescript.JsxEmit.Preserve,
+  });
+}
+
 // Hand the bundled monaco to @monaco-editor/loader so @monaco-editor/react
 // uses it instead of fetching loader.js from jsdelivr.
 import loader from '@monaco-editor/loader';
