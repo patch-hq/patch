@@ -140,6 +140,18 @@ describe('stageApk (background download)', () => {
   });
 });
 
+describe('stageApk interrupted', () => {
+  it('a dropped connection is quiet: no toast, back to idle, retried later', async () => {
+    FileSystem.__setDownload({ error: new Error('Software caused connection abort') });
+    await stageApk(NEEDS_INSTALL.url, '1.2.3');
+    expect(useApkInstallStore.getState().state).toEqual({ phase: 'idle' });
+    expect(useUiStore.getState().errors).toEqual([]);
+    FileSystem.__setDownload({ error: null });
+    await stageApk(NEEDS_INSTALL.url, '1.2.3');
+    expect(Notifications.__getScheduledNotifications()).toHaveLength(1);
+  });
+});
+
 describe('refreshPublishedApk', () => {
   it('stages a build that needs installing', async () => {
     vi.stubGlobal(
