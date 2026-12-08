@@ -267,9 +267,11 @@ function TriageList({ ws }: { ws: PatchWs | null }): JSX.Element {
         <div className="route-head-title">
           <NavHistoryControls />
         </div>
-        <span className="triage-count" data-testid="triage-count">
-          {queue.length} waiting
-        </span>
+        {queue.length > 0 ? (
+          <span className="triage-count" data-testid="triage-count">
+            {queue.length} waiting
+          </span>
+        ) : null}
       </header>
       {queue.length > 0 ? (
         <div className="triage-list" ref={listRef} data-testid="triage-list">

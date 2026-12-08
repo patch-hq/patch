@@ -77,9 +77,11 @@ export function InboxPage(): JSX.Element {
         <div className="route-head-title">
           <NavHistoryControls />
         </div>
-        <span className="inbox-count" data-testid="inbox-count">
-          {open.length} waiting
-        </span>
+        {open.length > 0 ? (
+          <span className="inbox-count" data-testid="inbox-count">
+            {open.length} waiting
+          </span>
+        ) : null}
       </header>
       <div className="inbox-list">
         {open.length === 0 ? (

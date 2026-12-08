@@ -185,6 +185,7 @@ describe('TriagePage', () => {
     expect(titles()).toEqual(['first chat', 'second chat', 'third chat']);
     for (const c of cards()) fireEvent.click(within(c).getByTestId('triage-mark-read'));
     expect(screen.getByTestId('triage-empty').textContent).toBe('Nothing waiting.');
+    expect(screen.queryByTestId('triage-count')).toBeNull();
   });
 
   it('opens the chat beside the Triage page', () => {
