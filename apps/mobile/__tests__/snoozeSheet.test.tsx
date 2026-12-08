@@ -236,7 +236,14 @@ describe('the Snooze sheet', () => {
     seedThree();
     const set = (status: 'running' | 'done') =>
       useChatStore.setState({
-        delegateUpdates: { c: { d1: { label: 'agent', status, since: NOW } as never } },
+        running: {
+          c: {
+            items: [
+              { kind: 'agent', id: 'd1', label: 'agent', status, startedAt: NOW, canStop: true },
+            ] as never,
+            problems: [],
+          },
+        },
       });
     set('running');
     const r = renderRN(<SnoozeSheet />);

@@ -1,15 +1,15 @@
-// Everything that is running in this chat — delegate agents, background commands, stray processes,
-// the agent's browser, scheduled job ticks — one item each, all counted under one spinner.
+// Everything running in this chat, one item each: the host's list (agents, watches, processes),
+// the agent's browser and scheduled job ticks, all counted under one spinner.
 
 import React from 'react';
 import { useRouter } from 'expo-router';
 import { Bot, CalendarClock, Globe, Terminal } from 'lucide-react-native';
-import { isHostAway, type StrayProcessRow, type WatchTaskRow, errorCopy } from '@patch/wire';
-import { api } from '../../../api/rest';
+import type { RunningItem } from '@patch/wire';
 import { getWs } from '../../../api/ws';
 import { useBrowserHandoffStore } from '../../../stores/browserHandoffStore';
-import { useChatStore, type DelegateUpdateInfo } from '../../../stores/chatStore';
-import { useUiStore } from '../../../stores/uiStore';
+import { useChatStore } from '../../../stores/chatStore';
+import type { ChatRow } from '../../../stores/types';
+import { isEnded, useRunning, type AgentItem } from '../../../stores/running';
 import { formatElapsed, watchTailCommand } from '../../../lib/backgroundTasks';
 import {
   browsingSummary,
@@ -19,7 +19,6 @@ import {
   viewedTab,
 } from '../../../lib/browserHandoff';
 import { terminalRoute } from '../../../lib/hostFiles';
-import { isLiveDelegate } from '../../../lib/delegateStatus';
 import {
   refreshJobTicks,
   soonestTick,
@@ -27,195 +26,98 @@ import {
   tickSchedule,
   useChatJobTicks,
 } from '../../../lib/jobTicks';
-import { useNow } from '../../CallParts';
 import { BrowserLiveCard } from '../../browser/BrowserLiveCard';
 import { DelegateTranscript } from '../../DelegateTranscript';
 import { BackgroundTaskDetail } from './details/BackgroundTaskDetail';
 import { errorItem } from './useAwareItems';
 import type { StatusItem } from './types';
 
-const NO_DELEGATES: Record<string, DelegateUpdateInfo> = {};
-const WATCH_POLL_MS = 3_000;
-const STRAY_POLL_MS = 5_000;
-
-/** The chat's live delegate ids. The one place the worker count comes from. */
-export function useLiveDelegates(chatId: string): Array<[string, DelegateUpdateInfo]> {
-  const updates = useChatStore((s) => s.delegateUpdates[chatId] ?? NO_DELEGATES);
-  const any = Object.keys(updates).length > 0;
-  // A silent worker goes stale on the clock, not on an event.
-  const now = useNow(any, 60_000);
-  return Object.entries(updates).filter(([, d]) => isLiveDelegate(d, now));
+function outOfCreditNote(credit: NonNullable<AgentItem['outOfCredit']>): string {
+  return credit.resetsAt === undefined
+    ? 'out of credit'
+    : `out of credit until ${new Date(credit.resetsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 }
 
-export function useDelegateItems(chatId: string): StatusItem[] {
-  const live = useLiveDelegates(chatId);
-  return live.map(([id, d]) => {
-    const credit = d.outOfCredit;
-    const note = credit
-      ? credit.resetsAt !== undefined
-        ? `out of credit until ${new Date(credit.resetsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-        : 'out of credit'
-      : null;
-    return {
-      id: `agent:${id}`,
-      tier: 'running',
-      icon: Bot,
-      kind: d.followUp ? 'agent · follow-up' : 'agent',
-      summary: d.label,
-      kindNote:
-        d.outOfCredit || d.lastActivityAt === undefined
-          ? undefined
-          : (now) =>
-              now - d.lastActivityAt! < 10_000
-                ? 'active now'
-                : `active ${formatElapsed(d.lastActivityAt!, now)} ago`,
-      clock: (now) => note ?? formatElapsed(d.since, now),
-      detail: React.createElement(DelegateTranscript, { chatId, delegateId: id }),
-      testID: 'status-delegate',
-    };
-  });
-}
-
-/** This chat's `patch_watch` tasks. Polled only while the host says one is running. */
-export function useWatchTaskItems(chatId: string): StatusItem[] {
-  const router = useRouter();
-  const row = useChatStore((s) => s.chats[chatId]);
-  const live = (row?.backgroundTasks ?? 0) > 0;
-  const [tasks, setTasks] = React.useState<WatchTaskRow[]>([]);
-  React.useEffect(() => {
-    if (!live) {
-      setTasks([]);
-      return;
-    }
-    let alive = true;
-    const load = async (): Promise<void> => {
-      try {
-        const res = await api.watchList(chatId);
-        if (alive) setTasks(res.tasks);
-      } catch {
-        // A failed poll keeps the last rows: the live count, not this list, says whether any run.
-      }
-    };
-    void load();
-    const timer = setInterval(() => void load(), WATCH_POLL_MS);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [chatId, live]);
-
-  const stop = async (task: WatchTaskRow): Promise<void> => {
-    try {
-      await api.watchStop(chatId, task.taskId);
-    } catch (e) {
-      useUiStore.getState().pushError(errorCopy.failed('stop'), { detail: (e as Error).message });
-    }
+function runningToStatusItem(
+  chatId: string,
+  item: RunningItem,
+  row: ChatRow | undefined,
+  router: ReturnType<typeof useRouter>,
+): StatusItem {
+  const ended = isEnded(item);
+  const stop = (): void => getWs().safeSend({ type: 'chat.running_stop', chatId, itemId: item.id });
+  const elapsed = (now: number): string =>
+    ended
+      ? `${item.status} · ${formatElapsed(item.startedAt, item.endedAt!)}`
+      : formatElapsed(item.startedAt, now);
+  const base = {
+    tier: 'running' as const,
+    icon: item.kind === 'agent' ? Bot : Terminal,
+    summary: item.kind === 'process' ? item.command : item.label,
+    ended,
+    clock: elapsed,
+    stop: item.canStop ? stop : undefined,
   };
-
-  if (!live) return [];
-  return tasks.map((task) => {
-    const running = task.status === 'running';
-    return {
-      id: `task:${task.taskId}`,
-      tier: 'running',
-      icon: Terminal,
-      kind: 'command',
-      summary: task.description,
-      ended: !running,
-      clock: running ? (now) => formatElapsed(task.startedAt, now) : () => task.status,
-      stop: running ? () => stop(task) : undefined,
-      detail: React.createElement(BackgroundTaskDetail, { chatId, task }),
-      actions: [
-        ...(row
-          ? [
-              {
-                id: 'terminal',
-                label: 'Terminal',
-                onPress: () =>
-                  router.push(
-                    terminalRoute(
-                      row.hostId,
-                      row.folder === '' ? undefined : row.folder,
-                      watchTailCommand(task.outputFile),
-                    ) as never,
-                  ),
-              },
-            ]
-          : []),
-        ...(running
-          ? [{ id: 'stop', label: 'Stop', danger: true, onPress: () => void stop(task) }]
-          : []),
-      ],
-      testID: 'status-task',
-    };
-  });
-}
-
-/** Processes this chat started outside Patch's tracked tools. Absent on a host that cannot list them (501). */
-export function useStrayItems(chatId: string): StatusItem[] {
-  const [rows, setRows] = React.useState<StrayProcessRow[]>([]);
-  const [error, setError] = React.useState<string | null>(null);
-  const [unsupported, setUnsupported] = React.useState(false);
-  // A host that is away already says so once; its timeouts add no second message.
-  const hostAway = useChatStore((s) => isHostAway(s.chats[chatId]?.chatStatus));
-
-  React.useEffect(() => {
-    setUnsupported(false);
-    setRows([]);
-    let alive = true;
-    const load = (): void => {
-      void (async () => {
-        try {
-          const res = await api.strayProcesses(chatId);
-          if (!alive) return;
-          setRows(res.processes);
-          setError(null);
-        } catch (e) {
-          if (!alive) return;
-          if ((e as { status?: number }).status === 501) setUnsupported(true);
-          else setError(e instanceof Error ? e.message : String(e));
-        }
-      })();
-    };
-    load();
-    const poll = setInterval(load, STRAY_POLL_MS);
-    return () => {
-      alive = false;
-      clearInterval(poll);
-    };
-  }, [chatId]);
-
-  const stop = async (pid: number): Promise<void> => {
-    try {
-      const res = await api.strayProcessStop(chatId, pid);
-      setRows(res.processes);
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+  const stopAction = item.canStop
+    ? [{ id: 'stop', label: 'Stop', danger: true, onPress: stop }]
+    : [];
+  switch (item.kind) {
+    case 'agent': {
+      const { lastActivityAt } = item;
+      return {
+        ...base,
+        id: `agent:${item.id}`,
+        kind: item.followUp ? 'agent · follow-up' : 'agent',
+        kindNote:
+          ended || item.outOfCredit || lastActivityAt === undefined
+            ? undefined
+            : (now) =>
+                now - lastActivityAt < 10_000
+                  ? 'active now'
+                  : `active ${formatElapsed(lastActivityAt, now)} ago`,
+        clock: item.outOfCredit && !ended ? () => outOfCreditNote(item.outOfCredit!) : elapsed,
+        detail: React.createElement(DelegateTranscript, { chatId, delegateId: item.id }),
+        actions: stopAction,
+        testID: 'status-delegate',
+      };
     }
-  };
-
-  if (unsupported) return [];
-  const items: StatusItem[] = rows.map((r) => ({
-    id: `stray:${r.pid}-${r.startedAt}`,
-    tier: 'running',
-    icon: Terminal,
-    kind: 'command',
-    summary: r.command,
-    mono: true,
-    ended: !r.running,
-    clock: r.running
-      ? (now) => formatElapsed(r.startedAt, now)
-      : (now) => `ended after ${formatElapsed(r.startedAt, r.endedAt ?? now)}`,
-    stop: r.running ? () => stop(r.pid) : undefined,
-    actions: r.running
-      ? [{ id: 'stop', label: 'Stop', danger: true, onPress: () => void stop(r.pid) }]
-      : undefined,
-    testID: 'status-stray',
-  }));
-  return error === null || hostAway
-    ? items
-    : [errorItem('strays-error', `Can't list background processes: ${error}`), ...items];
+    case 'watch':
+      return {
+        ...base,
+        id: `task:${item.id}`,
+        kind: 'command',
+        detail: React.createElement(BackgroundTaskDetail, { chatId, task: item }),
+        actions: [
+          ...(row
+            ? [
+                {
+                  id: 'terminal',
+                  label: 'Terminal',
+                  onPress: () =>
+                    router.push(
+                      terminalRoute(
+                        row.hostId,
+                        row.folder === '' ? undefined : row.folder,
+                        watchTailCommand(item.outputFile),
+                      ) as never,
+                    ),
+                },
+              ]
+            : []),
+          ...stopAction,
+        ],
+        testID: 'status-task',
+      };
+    case 'process':
+      return {
+        ...base,
+        id: `stray:${item.id}`,
+        kind: 'command',
+        mono: true,
+        actions: stopAction,
+        testID: 'status-stray',
+      };
+  }
 }
 
 /**
@@ -287,11 +189,18 @@ export function useJobTickItems(chatId: string): StatusItem[] {
 }
 
 export function useRunningItems(chatId: string): Array<StatusItem | null> {
+  const router = useRouter();
+  const row = useChatStore((s) => s.chats[chatId]);
+  const { items, problems } = useRunning(chatId);
   const browser = useBrowserItem(chatId);
   return [
-    ...useDelegateItems(chatId),
-    ...useWatchTaskItems(chatId),
-    ...useStrayItems(chatId),
+    ...problems.map((p, i) =>
+      errorItem(
+        i === 0 ? 'strays-error' : `strays-error-${i}`,
+        `Can't list background processes: ${p.message}`,
+      ),
+    ),
+    ...items.map((item) => runningToStatusItem(chatId, item, row, router)),
     browser,
     ...useJobTickItems(chatId),
   ];

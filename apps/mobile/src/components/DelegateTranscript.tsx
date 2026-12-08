@@ -10,7 +10,7 @@
 
 import React from 'react';
 import { ActivityIndicator, View } from 'react-native';
-import { useChatStore } from '../stores/chatStore';
+import { isLiveStatus, useAgent } from '../stores/running';
 import { api } from '../api/rest';
 import { ChatMarkdown } from './ChatMarkdown';
 import { Text } from 'react-native';
@@ -80,8 +80,8 @@ export function DelegateTranscript({
   delegateId: string;
 }): React.ReactElement {
   const colors = useTheme();
-  const status = useChatStore((s) => s.delegateUpdates[chatId]?.[delegateId]?.status ?? 'running');
-  const isLive = status === 'running' || status === 'awaiting-permission';
+  const agent = useAgent(chatId, delegateId);
+  const isLive = agent !== undefined && isLiveStatus(agent.status);
   const { events, failed } = useDelegateHistory(chatId, delegateId, isLive);
 
   return (

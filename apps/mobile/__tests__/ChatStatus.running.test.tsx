@@ -1,11 +1,11 @@
-// The Running tier (spec/15 § Chat detail → Status): background commands, stray processes, job
+// The Running tier (spec/15 § Chat detail → Status): the host's running list (watches, processes), job
 // ticks and the agent's browser, each reported as a running item counted under the one spinner.
 // (Delegate agents are covered in chatDetail.delegate.test.tsx.)
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react-test-renderer';
-import type { StrayProcessRow, WatchTaskRow } from '@patch/wire';
+import type { RunningItem } from '@patch/wire';
 import {
   renderRN,
   queryHost,
@@ -18,20 +18,14 @@ import {
 } from './testUtils/render';
 import { useChatStore } from '../src/stores/chatStore';
 import { useBrowserHandoffStore } from '../src/stores/browserHandoffStore';
-import { useUiStore } from '../src/stores/uiStore';
 import { routerMock } from './stubs/expo-router';
 import { openRow, openSheet } from './testUtils/status';
-import { toastText } from './helpers/errorTitle';
 
 const ws = vi.hoisted(() => ({ safeSend: vi.fn(), send: vi.fn() }));
 vi.mock('../src/api/ws', () => ({ getWs: () => ws }));
 
 const apiMocks = vi.hoisted(() => ({
-  watchList: vi.fn(async () => ({ tasks: [] as WatchTaskRow[] })),
-  watchStop: vi.fn(async () => ({ stopped: true })),
   watchOutput: vi.fn(async () => ({ output: '' })),
-  strayProcesses: vi.fn(async () => ({ processes: [] as StrayProcessRow[] })),
-  strayProcessStop: vi.fn(),
   chatJobTicks: vi.fn(async () => ({ jobs: [] as unknown[] })),
   getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
 }));
@@ -61,24 +55,39 @@ function seed(chatId = 'c1'): void {
   ]);
 }
 
-function setLiveCount(n: number): void {
-  useChatStore.getState().applyEvent({
-    type: 'chat.state',
-    chatId: 'c1',
-    permissionMode: 'bypassPermissions',
-    chatStatus: { state: 'idle', since: 0 },
-    lastUpdated: Date.now(),
-    backgroundTasks: n,
+function setRunning(
+  items: RunningItem[],
+  problems?: Array<{ kind: 'process'; message: string }>,
+): void {
+  act(() => {
+    useChatStore.getState().applyEvent({ type: 'chat.running', chatId: 'c1', items, problems });
   });
 }
 
-const task = (over: Partial<WatchTaskRow> = {}): WatchTaskRow => ({
-  taskId: 't1',
-  description: 'Build web package to compile CSS',
+type Watch = Extract<RunningItem, { kind: 'watch' }>;
+type Proc = Extract<RunningItem, { kind: 'process' }>;
+
+const watch = (over: Partial<Watch> = {}): Watch => ({
+  kind: 'watch',
+  id: 't1',
+  label: 'Build web package to compile CSS',
   command: 'pnpm --filter @patch/web build',
   outputFile: '/data/chats/c1/watch/t1.output',
   status: 'running',
   startedAt: 0,
+  canStop: true,
+  ...over,
+});
+
+const proc = (over: Partial<Proc> = {}): Proc => ({
+  kind: 'process',
+  id: '4321:77',
+  pid: 4321,
+  label: 'node long-run.js --flag',
+  command: 'node long-run.js --flag',
+  status: 'running',
+  startedAt: Date.now() - 20 * 60_000,
+  canStop: true,
   ...over,
 });
 
@@ -92,14 +101,10 @@ const tick = async (): Promise<void> => {
 beforeEach(() => {
   useChatStore.getState()._reset();
   useBrowserHandoffStore.getState().reset();
-  useUiStore.setState({ errors: [] });
   routerMock.push.mockClear();
   ws.safeSend.mockReset();
   for (const m of Object.values(apiMocks)) m.mockClear();
-  apiMocks.watchList.mockResolvedValue({ tasks: [] });
-  apiMocks.watchStop.mockResolvedValue({ stopped: true });
   apiMocks.watchOutput.mockResolvedValue({ output: '' });
-  apiMocks.strayProcesses.mockResolvedValue({ processes: [] });
   apiMocks.chatJobTicks.mockResolvedValue({ jobs: [] });
   seed();
 });
@@ -107,26 +112,18 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('background commands', () => {
-  it('nothing renders, and nothing is polled, when the chat has none running', async () => {
+describe('the running list', () => {
+  it('nothing renders when nothing runs', async () => {
     const r = renderRN(<Harness />);
     await tick();
     expect(queryHost(r.root, byTestId('status-line'))).toBeNull();
-    expect(apiMocks.watchList).not.toHaveBeenCalled();
   });
 
-  it('appears the moment chat.state reports a count; the sheet lists it as a command with its clock', async () => {
+  it('a watch is a command row with its clock; the clock ticks without any new list', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(1_800_000_000_000);
-    apiMocks.watchList.mockResolvedValue({
-      tasks: [task({ startedAt: 1_800_000_000_000 - 3_000 })],
-    });
     const r = renderRN(<Harness />);
-    await act(async () => {
-      setLiveCount(1);
-      await Promise.resolve();
-      await Promise.resolve();
-    });
+    setRunning([watch({ startedAt: 1_800_000_000_000 - 3_000 })]);
     expect(hasText(findHost(r.root, byTestId('status-running')), '1')).toBe(true);
     openSheet(r);
     const row = findHost(r.root, byTestId('status-task'));
@@ -139,12 +136,20 @@ describe('background commands', () => {
     expect(hasText(findHost(r.root, byTestId('status-task')), '5s')).toBe(true);
   });
 
-  it('expanding a row shows the full text and log; Terminal tails its output file', async () => {
-    apiMocks.watchList.mockResolvedValue({ tasks: [task()] });
-    apiMocks.watchOutput.mockResolvedValue({ output: 'compiling\nlinking' });
-    setLiveCount(1);
+  it('a new list replaces the old one', () => {
     const r = renderRN(<Harness />);
-    await tick();
+    setRunning([watch({ id: 'a' }), watch({ id: 'b' })]);
+    expect(hasText(findHost(r.root, byTestId('status-running')), '2')).toBe(true);
+    setRunning([watch({ id: 'b' })]);
+    expect(hasText(findHost(r.root, byTestId('status-running')), '1')).toBe(true);
+    setRunning([]);
+    expect(queryHost(r.root, byTestId('status-line'))).toBeNull();
+  });
+
+  it('expanding a watch shows the command and log; Terminal tails its output file', async () => {
+    apiMocks.watchOutput.mockResolvedValue({ output: 'compiling\nlinking' });
+    const r = renderRN(<Harness />);
+    setRunning([watch()]);
     openRow(r, 'status-task');
     await tick();
     expect(textOf(findHost(r.root, byTestId('background-task-modal-command')))).toBe(
@@ -165,11 +170,9 @@ describe('background commands', () => {
   });
 
   it('says so when the log cannot be loaded', async () => {
-    apiMocks.watchList.mockResolvedValue({ tasks: [task()] });
     apiMocks.watchOutput.mockRejectedValue(new Error('daemon_timeout'));
-    setLiveCount(1);
     const r = renderRN(<Harness />);
-    await tick();
+    setRunning([watch()]);
     openRow(r, 'status-task');
     await tick();
     expect(textOf(findHost(r.root, byTestId('background-task-modal-log-error')))).toContain(
@@ -177,178 +180,79 @@ describe('background commands', () => {
     );
   });
 
-  it('Stop calls watchStop for that task; a refusal is reported', async () => {
-    apiMocks.watchList.mockResolvedValue({ tasks: [task()] });
-    setLiveCount(1);
+  it('Stop asks the host to stop that item, whatever its kind', () => {
     const r = renderRN(<Harness />);
-    await tick();
+    setRunning([watch(), proc()]);
     openRow(r, 'status-task');
-    await act(async () => {
-      findHost(r.root, byTestId('status-task-stop')).props.onPress();
-      await Promise.resolve();
+    actSync(() => findHost(r.root, byTestId('status-task-stop')).props.onPress());
+    expect(ws.safeSend).toHaveBeenCalledWith({
+      type: 'chat.running_stop',
+      chatId: 'c1',
+      itemId: 't1',
     });
-    expect(apiMocks.watchStop).toHaveBeenCalledWith('c1', 't1');
-    apiMocks.watchStop.mockRejectedValueOnce(new Error('nope'));
-    await act(async () => {
-      findHost(r.root, byTestId('status-task-stop')).props.onPress();
-      await Promise.resolve();
-      await Promise.resolve();
+    actSync(() => findHost(r.root, byTestId('status-stray-stop')).props.onPress());
+    expect(ws.safeSend).toHaveBeenCalledWith({
+      type: 'chat.running_stop',
+      chatId: 'c1',
+      itemId: '4321:77',
     });
-    expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe('Stop failed: nope');
   });
 
-  it('Stop all appears only with two or more running, and stops each', async () => {
-    apiMocks.watchList.mockResolvedValue({ tasks: [task({ taskId: 't1' })] });
-    setLiveCount(1);
+  it('Stop all appears only with two or more stoppable, and stops each', () => {
     const one = renderRN(<Harness />);
-    await tick();
+    setRunning([watch({ id: 't1' })]);
     openSheet(one);
     expect(queryHost(one.root, byTestId('status-stop-all'))).toBeNull();
     one.unmount();
 
-    apiMocks.watchList.mockResolvedValue({
-      tasks: [
-        task({ taskId: 't1' }),
-        task({ taskId: 't2' }),
-        task({ taskId: 't3', status: 'exited' }),
-      ],
-    });
-    setLiveCount(2);
     const r = renderRN(<Harness />);
-    await tick();
+    setRunning([
+      watch({ id: 't1' }),
+      watch({ id: 't2' }),
+      watch({ id: 't3', status: 'done', canStop: false, endedAt: 5 }),
+    ]);
     openSheet(r);
-    await act(async () => {
-      findHost(r.root, byTestId('status-stop-all')).props.onPress();
-      await Promise.resolve();
-    });
-    expect(apiMocks.watchStop).toHaveBeenCalledTimes(2);
-    expect(apiMocks.watchStop).toHaveBeenCalledWith('c1', 't1');
-    expect(apiMocks.watchStop).toHaveBeenCalledWith('c1', 't2');
+    actSync(() => findHost(r.root, byTestId('status-stop-all')).props.onPress());
+    expect(ws.safeSend).toHaveBeenCalledTimes(2);
   });
 
-  it('ended tasks are not counted and show only behind "Show ended"', async () => {
-    apiMocks.watchList.mockResolvedValue({
-      tasks: [
-        task({ taskId: 't1' }),
-        task({ taskId: 't2', status: 'exited', description: 'done one' }),
-      ],
-    });
-    setLiveCount(2);
+  it('ended items are not counted and show only behind "Show ended"', () => {
     const r = renderRN(<Harness />);
-    await tick();
+    setRunning([
+      watch({ id: 't1' }),
+      watch({ id: 't2', status: 'done', canStop: false, endedAt: 9, label: 'done one' }),
+      proc({ id: '9:1', status: 'stopped', canStop: false, endedAt: 9 }),
+    ]);
     expect(hasText(findHost(r.root, byTestId('status-running')), '1')).toBe(true);
     openSheet(r);
     expect(findAllHost(r.root, byTestId('status-task'))).toHaveLength(1);
+    expect(findAllHost(r.root, byTestId('status-stray'))).toHaveLength(0);
     actSync(() => findHost(r.root, byTestId('status-show-ended')).props.onPress());
     const rows = findAllHost(r.root, byTestId('status-task'));
     expect(rows).toHaveLength(2);
     expect(queryHost(rows[1]!, byTestId('status-task-stop'))).toBeNull();
+    expect(findAllHost(r.root, byTestId('status-stray'))).toHaveLength(1);
   });
 
-  it('disappears once the live count drops to 0', async () => {
-    apiMocks.watchList.mockResolvedValue({ tasks: [task()] });
-    setLiveCount(1);
+  it('lists a process by its command with elapsed time', () => {
     const r = renderRN(<Harness />);
-    await tick();
-    expect(queryHost(r.root, byTestId('status-line'))).not.toBeNull();
-    await act(async () => {
-      setLiveCount(0);
-    });
-    expect(queryHost(r.root, byTestId('status-line'))).toBeNull();
-  });
-});
-
-describe('stray processes', () => {
-  const running: StrayProcessRow = {
-    pid: 4321,
-    command: 'node long-run.js --flag',
-    startedAt: Date.now() - 20 * 60_000,
-    running: true,
-  };
-  const ended: StrayProcessRow = {
-    pid: 99,
-    command: 'sleep 5',
-    startedAt: Date.now() - 60_000,
-    running: false,
-    endedAt: Date.now() - 30_000,
-  };
-
-  it('lists a running process with its command and elapsed time', async () => {
-    apiMocks.strayProcesses.mockResolvedValue({ processes: [running] });
-    const r = renderRN(<Harness />);
-    await tick();
+    setRunning([proc()]);
     openSheet(r);
     const row = findHost(r.root, byTestId('status-stray'));
-    expect(hasText(row, running.command)).toBe(true);
+    expect(hasText(row, 'node long-run.js --flag')).toBe(true);
     expect(textOf(row)).toMatch(/20m/);
   });
 
-  it('stopping calls the host for that pid and redraws from the answer', async () => {
-    apiMocks.strayProcesses.mockResolvedValue({ processes: [running] });
-    apiMocks.strayProcessStop.mockResolvedValue({
-      stopped: true,
-      processes: [{ ...running, running: false, endedAt: Date.now() }],
-    });
+  it('a problem is a broken line, not an empty list', () => {
     const r = renderRN(<Harness />);
-    await tick();
-    openSheet(r);
-    await act(async () => {
-      findHost(r.root, byTestId('status-stray-stop')).props.onPress();
-      await Promise.resolve();
-    });
-    expect(apiMocks.strayProcessStop).toHaveBeenCalledWith('c1', 4321);
-    expect(queryHost(r.root, byTestId('status-stray-stop'))).toBeNull();
-  });
-
-  it('keeps ended ones behind "Show ended"', async () => {
-    apiMocks.strayProcesses.mockResolvedValue({ processes: [running, ended] });
-    const r = renderRN(<Harness />);
-    await tick();
-    openSheet(r);
-    expect(findAllHost(r.root, byTestId('status-stray'))).toHaveLength(1);
-    actSync(() => findHost(r.root, byTestId('status-show-ended')).props.onPress());
-    expect(findAllHost(r.root, byTestId('status-stray'))).toHaveLength(2);
-  });
-
-  it('shows nothing on a host that cannot detect them (501)', async () => {
-    apiMocks.strayProcesses.mockRejectedValue(Object.assign(new Error('x'), { status: 501 }));
-    const r = renderRN(<Harness />);
-    await tick();
-    expect(queryHost(r.root, byTestId('status-line'))).toBeNull();
-    expect(queryHost(r.root, byTestId('status-strays-error'))).toBeNull();
-  });
-
-  it('shows any other failure as a broken line rather than an empty list', async () => {
-    apiMocks.strayProcesses.mockRejectedValue(
-      Object.assign(new Error('daemon_timeout'), { status: 504 }),
-    );
-    const r = renderRN(<Harness />);
-    await tick();
+    setRunning([], [{ kind: 'process', message: 'daemon_timeout' }]);
     expect(hasText(findHost(r.root, byTestId('status-strays-error')), 'daemon_timeout')).toBe(true);
   });
 
-  it("adds no second message while the chat's host is away: the host-away status already says it", async () => {
-    apiMocks.strayProcesses.mockRejectedValue(
-      Object.assign(new Error('daemon_timeout'), { status: 504 }),
-    );
-    useChatStore.setState((s) => ({
-      chats: {
-        ...s.chats,
-        c1: {
-          ...s.chats['c1']!,
-          chatStatus: {
-            state: 'host_offline',
-            away: 'offline',
-            awaySince: 1,
-            hostName: 'Mac',
-            since: 1,
-          },
-        },
-      },
-    }));
+  it('a thousand items is one list: the sheet shows the live ones and counts them', () => {
     const r = renderRN(<Harness />);
-    await tick();
-    expect(queryHost(r.root, byTestId('status-strays-error'))).toBeNull();
+    setRunning(Array.from({ length: 1000 }, (_, i) => proc({ id: `${i}:1`, pid: i + 1 })));
+    expect(hasText(findHost(r.root, byTestId('status-running')), '1000')).toBe(true);
   });
 });
 

@@ -1548,7 +1548,7 @@ describe('a re-sent turn folds onto the bubble it already has', () => {
 });
 
 describe('removeChat — nothing of the chat is left behind', () => {
-  it('drops its branch graph, tool summaries, delegate updates and side-thread questions', () => {
+  it('drops its branch graph, tool summaries, running list and side-thread questions', () => {
     const s = useChatStore.getState();
     s.applyEvent({
       type: 'chat.branches',
@@ -1588,12 +1588,29 @@ describe('removeChat — nothing of the chat is left behind', () => {
       content: 'x',
     });
 
+    s.applyEvent({
+      type: 'chat.running',
+      chatId: 'gone',
+      items: [
+        {
+          kind: 'process',
+          id: '1:1',
+          label: 'x',
+          command: 'x',
+          pid: 1,
+          status: 'running',
+          startedAt: 1,
+          canStop: true,
+        },
+      ],
+    });
+
     s.removeChat('gone');
 
     const st = useChatStore.getState();
     expect(st.branchGraphs['gone']).toBeUndefined();
     expect(st.toolRunSummaries['gone']).toBeUndefined();
-    expect(st.delegateUpdates['gone']).toBeUndefined();
+    expect(st.running['gone']).toBeUndefined();
     expect(Object.keys(st.sideThreadPermissions).filter((k) => k.startsWith('gone::'))).toEqual([]);
     expect(st.timelines['stays']).toBeDefined();
   });
@@ -1627,5 +1644,37 @@ describe('pending message is not swallowed by an older same-text echo', () => {
     expect(pending).toBeDefined();
     expect(pending?.deliveryPending).toBe(true);
     expect(tl.filter((e) => e.role === 'user')).toHaveLength(3);
+  });
+});
+
+describe('chat.running', () => {
+  const proc = (id: string) =>
+    ({
+      kind: 'process',
+      id,
+      label: id,
+      command: id,
+      pid: 1,
+      status: 'running',
+      startedAt: 1,
+      canStop: true,
+    }) as const;
+
+  it('replaces the chat’s list whole and leaves other chats alone', () => {
+    const s = useChatStore.getState();
+    s.applyEvent({ type: 'chat.running', chatId: 'a', items: [proc('1:1'), proc('2:1')] });
+    s.applyEvent({ type: 'chat.running', chatId: 'b', items: [proc('3:1')] });
+    s.applyEvent({
+      type: 'chat.running',
+      chatId: 'a',
+      items: [proc('2:1')],
+      problems: [{ kind: 'process', message: 'scan failed' }],
+    });
+    const st = useChatStore.getState();
+    expect(st.running['a']!.items.map((i) => i.id)).toEqual(['2:1']);
+    expect(st.running['a']!.problems).toHaveLength(1);
+    expect(st.running['b']!.items).toHaveLength(1);
+    s.applyEvent({ type: 'chat.running', chatId: 'a', items: [] });
+    expect(useChatStore.getState().running['a']).toEqual({ items: [], problems: [] });
   });
 });
