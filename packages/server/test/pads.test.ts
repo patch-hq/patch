@@ -357,6 +357,27 @@ describe('pads', () => {
     }
   }, 60_000);
 
+  it('a Send the host link cannot take is refused and leaves the changes pending', async () => {
+    const { built, hostLink, create } = await makeApp();
+    try {
+      const pad = await create();
+      const api = `${pad.frameUrl}api`;
+      await built.app.inject({
+        method: 'POST',
+        url: `${api}/changes`,
+        payload: { screen: 'index', kind: 'delete', target: SEL },
+      });
+      const send = vi.spyOn(hostLink, 'send').mockReturnValue(false);
+      const res = await built.app.inject({ method: 'POST', url: `${api}/send` });
+      send.mockRestore();
+      expect(res.statusCode).toBe(503);
+      const state = await built.app.inject({ method: 'GET', url: api });
+      expect(state.json().changes.map((c: { status: string }) => c.status)).toEqual(['pending']);
+    } finally {
+      await built.app.close();
+    }
+  }, 60_000);
+
   it('collect is Send by the agent: nothing pending sends nothing; pending changes arrive as the same [Pad] message', async () => {
     const { built, hostLink, create, ask } = await makeApp();
     try {

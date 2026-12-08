@@ -394,13 +394,17 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): ()
     if (!deps.chatRegistry.get(pad.chatId)) {
       throw new PadError(502, `the chat this Pad belongs to (${pad.chatId}) no longer exists`);
     }
-    deps.hostLink.send(BRIDGE_SURFACE_ID, {
+    const sent = deps.hostLink.send(BRIDGE_SURFACE_ID, {
       type: 'chat.input',
       chatId: pad.chatId,
       message,
       localId: deps.idGenerator(),
       source: { kind: 'pad', padId: pad.id },
     });
+    // Not sent, so not marked sent: the changes stay pending for the next Send.
+    if (!sent) {
+      throw new PadError(503, `no host could take the message for chat ${pad.chatId}; not sent`);
+    }
   }
 
   async function sendBatch(id: string, origin: string): Promise<Batch> {
