@@ -637,7 +637,7 @@ export class Delegates {
   /**
    * A subagent reports from the end of its own turn. If its session dies first
    * the parent would wait for ever: one with no turn running or queued, not
-   * waiting on approval or credit, still unsettled on two sweeps in a row, fails.
+   * paused, not waiting on approval or credit, still unsettled on two sweeps in a row, fails.
    */
   private sweepOrphans(): void {
     const { chatState, owed } = this.host;
@@ -658,6 +658,8 @@ export class Delegates {
     for (const state of chatState.list()) {
       const chatId = state.chatId;
       if (!state.subagent || state.subagent.outcome !== undefined) continue;
+      // Paused by the user: idle on purpose until they resume or stop it.
+      if (state.subagent.userPaused) continue;
       if (this.host.runs.has(chatId)) {
         this.idlePendingSince.delete(chatId);
         this.idleNoticed.delete(chatId);

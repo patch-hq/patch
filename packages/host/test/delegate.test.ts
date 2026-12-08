@@ -602,7 +602,7 @@ describe('patch_delegate', () => {
     };
   }
 
-  function setupHanging() {
+  function setupHanging(extra: Record<string, unknown> = {}) {
     const home = mkdtempSync(join(tmpdir(), 'patch-delegate-hang-'));
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-delegate-hang-folder-')));
     mkdirSync(folder, { recursive: true });
@@ -620,6 +620,7 @@ describe('patch_delegate', () => {
         return () => `hang-${++n}`;
       })(),
       discoverMcpServers: () => [],
+      ...extra,
     });
     return { daemon, events, folder };
   }
@@ -728,6 +729,22 @@ describe('patch_delegate', () => {
     expect(await daemon.delegates.stop(parentChatId, id)).toBe(true);
     expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({ id, status: 'stopped' });
     expect(await daemon.delegates.pause(parentChatId, id)).toBe(false);
+  });
+
+  it('a paused agent is not failed as an orphan while it waits for the user', async () => {
+    const { daemon, events, folder } = setupHanging({ delegateOrphanSweepMs: 20 });
+    const parentChatId = await daemon.spawner.spawn({ folder });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    await new Promise((r) => setTimeout(r, 20));
+    await daemon.delegates.pause(parentChatId, id);
+    // Many orphan sweeps (every 20 ms here) pass with no turn running.
+    await new Promise((r) => setTimeout(r, 200));
+    expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({
+      status: 'running',
+      paused: true,
+    });
+    expect(messagesOn(events, parentChatId)).toHaveLength(0);
+    await daemon.delegates.stop(parentChatId, id);
   });
 
   it('resume only applies to a paused agent, and runs it again', async () => {
