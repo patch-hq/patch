@@ -44,18 +44,18 @@ describe('desktop feed', () => {
     }
   }
 
-  it('says whether the Mac build for the running release is still pending', async () => {
+  it('says the Mac build is current when the feed covers the running release', async () => {
     const registry = Registry.load(dir);
     const app = await build({ logger: false, registry, hostLink: new InProcessHostLink() });
     try {
       const status = async (): Promise<unknown> =>
         (await app.inject({ method: 'GET', url: '/api/desktop/status' })).json();
-      expect(await status()).toEqual({ pending: false });
+      expect(await status()).toEqual({ build: 'current' });
       writeFileSync(
         join(downloadsDir, 'desktop-latest.json'),
-        JSON.stringify({ version: '0.0.1', file: 'x', release: '0.0.1' }),
+        JSON.stringify({ version: '0.0.1', file: 'x', release: '999.0.0' }),
       );
-      expect(await status()).toEqual({ pending: true });
+      expect(await status()).toEqual({ build: 'current' });
     } finally {
       await app.close();
     }

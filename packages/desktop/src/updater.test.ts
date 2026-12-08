@@ -23,7 +23,6 @@ import {
   URGENCY_OVERDUE_MS,
   type UpdaterEvent,
   restartOf,
-  BUILD_PENDING_GRACE_MS,
   type UpdaterState,
 } from './updater';
 
@@ -699,7 +698,7 @@ test('a page that is behind waits until the server has said whether a Mac build 
 
 test('a page that is behind with no build coming is ready: reloading is all there is', () => {
   const stale = reduceUpdater(state(), { type: 'page-stale', since: AT });
-  const answered = reduceUpdater(stale, { type: 'build-pending', pending: false, at: later(1) });
+  const answered = reduceUpdater(stale, { type: 'build-pending', pending: false });
   assert.equal(answered.restart, 'ready');
 });
 
@@ -712,29 +711,18 @@ test('a server that cannot be asked leaves the page reloadable, with the failure
 
 test('a page that is behind while the server says the Mac build is coming waits', () => {
   const stale = reduceUpdater(state(), { type: 'page-stale', since: AT });
-  const waiting = reduceUpdater(stale, { type: 'build-pending', pending: true, at: later(1_000) });
+  const waiting = reduceUpdater(stale, { type: 'build-pending', pending: true });
   assert.equal(waiting.restart, 'preparing');
   const arrived = reduceUpdater(waiting, {
     type: 'build-pending',
     pending: false,
-    at: later(2_000),
   });
   assert.equal(arrived.restart, 'ready');
 });
 
-test('the wait for a Mac build that never arrives ends, and the page can be reloaded', () => {
-  const stale = reduceUpdater(state(), { type: 'page-stale', since: AT });
-  const late = reduceUpdater(stale, {
-    type: 'build-pending',
-    pending: true,
-    at: later(BUILD_PENDING_GRACE_MS),
-  });
-  assert.equal(late.restart, 'ready');
-});
-
 test('a page that is current again clears the page fact and the clock', () => {
   const stale = reduceUpdater(state(), { type: 'page-stale', since: AT });
-  const waiting = reduceUpdater(stale, { type: 'build-pending', pending: true, at: later(1_000) });
+  const waiting = reduceUpdater(stale, { type: 'build-pending', pending: true });
   const reloaded = reduceUpdater(waiting, { type: 'page-stale', since: null });
   assert.equal(reloaded.restart, 'none');
   assert.equal(reloaded.buildPending, false);

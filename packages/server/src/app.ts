@@ -35,7 +35,9 @@ import { verifySurfaceCredential, verifyDaemonKey } from '@patch/auth';
 import { GIT_SHA, SERVER_SHA, VERSION } from './version.js';
 import {
   buildVersionReport,
-  desktopBuildPending,
+  desktopBuild,
+  releaseRunFor,
+  type ReleaseRun,
   readPublishedArtifact,
   readWebLayer,
 } from './version-report.js';
@@ -1594,10 +1596,21 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   }
 
   // Whether the Mac app for this server's release is still being built; the
-  // desktop shell holds its Restart prompt while it is (desktopBuildPending).
+  // desktop shell holds its Restart prompt while it is (desktopBuild).
   // Unauthenticated like the feed it describes.
+  let runLookup: { at: number; run: Promise<ReleaseRun | null> } | null = null;
+  const releaseRun = (): Promise<ReleaseRun | null> => {
+    // A shell asks every minute while it waits; GitHub is asked at most that often.
+    if (!runLookup || Date.now() - runLookup.at > 60_000) {
+      runLookup = { at: Date.now(), run: releaseRunFor(RELEASE_REPO, GIT_SHA) };
+    }
+    return runLookup.run.catch((err: unknown) => {
+      runLookup = null;
+      throw err;
+    });
+  };
   app.get('/api/desktop/status', { logLevel: 'warn' }, async () => ({
-    pending: desktopBuildPending(downloadsDir, VERSION),
+    build: await desktopBuild(downloadsDir, VERSION, releaseRun),
   }));
 
   // Public desktop-shell update feed (spec/11 § Version reporting). This is what
