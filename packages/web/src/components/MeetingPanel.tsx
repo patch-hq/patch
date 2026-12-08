@@ -657,15 +657,16 @@ function MeetingSettingsPane({ chatId, meeting }: { chatId: string; meeting: Mee
       <Group label="Timing" testid="meeting-timing">
         <MeetingTimingRows />
       </Group>
-      <div className="mm-label">Prompts</div>
-      <div className="mm-prompts" data-testid="meeting-prompts">
-        {(Object.keys(PROMPT_FIELDS) as PromptKey[]).map((k) => (
-          <PromptBlock key={k} k={k} />
-        ))}
-        {FIXED_PROMPTS.map((p) => (
-          <FixedPromptBlock key={p.id} p={p} />
-        ))}
-      </div>
+      <Group label="Prompts">
+        <div className="mm-prompts" data-testid="meeting-prompts">
+          {(Object.keys(PROMPT_FIELDS) as PromptKey[]).map((k) => (
+            <PromptBlock key={k} k={k} />
+          ))}
+          {FIXED_PROMPTS.map((p) => (
+            <FixedPromptBlock key={p.id} p={p} />
+          ))}
+        </div>
+      </Group>
     </div>
   );
 }

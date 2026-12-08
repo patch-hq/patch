@@ -10619,7 +10619,10 @@ button.set-row-open:focus-visible {
 .settings-route input[type='search'],
 .settings-route input[type='password'],
 .settings-route input:not([type]),
-.settings-route textarea {
+.settings-route textarea,
+.mm-settings select,
+.mm-settings input[type='number'],
+.mm-settings textarea {
   font: inherit;
   font-size: 14px;
   color: var(--ink);
@@ -10634,12 +10637,16 @@ button.set-row-open:focus-visible {
 }
 .settings-route select:focus,
 .settings-route input:focus,
-.settings-route textarea:focus {
+.settings-route textarea:focus,
+.mm-settings select:focus,
+.mm-settings input[type='number']:focus,
+.mm-settings textarea:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-tint);
 }
-.settings-route textarea {
+.settings-route textarea,
+.mm-settings textarea {
   width: 100%;
   resize: vertical;
   font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
@@ -10656,7 +10663,8 @@ button.set-row-open:focus-visible {
 .settings-route .claude-settings-json {
   max-height: 50vh;
 }
-.settings-route select {
+.settings-route select,
+.mm-settings select {
   max-width: 260px;
 }
 .set-num {
@@ -15367,15 +15375,12 @@ select.permission-mode.is-pending {
 .mm-prompts {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  background: var(--bg-elevated);
 }
 .mm-prompt {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 6px 12px;
+  gap: 8px;
+  padding: 13px 16px;
   border-top: 1px solid var(--line-soft);
 }
 .mm-prompt:first-child {
@@ -15406,11 +15411,6 @@ select.permission-mode.is-pending {
   background: var(--bg-soft);
   border-radius: var(--radius-sm);
   padding: 8px 10px;
-}
-.mm-prompt textarea {
-  width: 100%;
-  font: inherit;
-  font-size: 14px;
 }
 .mm-prompt-tabs,
 .mm-prompt-actions {
@@ -15461,8 +15461,10 @@ select.permission-mode.is-pending {
   background: var(--accent);
   color: var(--on-accent);
   border-radius: var(--radius-pill);
-  padding: 5px 14px;
+  /* One pixel more than .mm-btn's padding stands in for its border: the pair match. */
+  padding: 6px 16px;
   font: inherit;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -15861,7 +15863,6 @@ select.permission-mode.is-pending {
 .mm-settings {
   display: flex;
   flex-direction: column;
-  gap: 12px;
 }
 /* Topics, oldest first: a chevron, a one-line summary, when it ran; open, the detail. */
 .mm-feed {
@@ -16001,14 +16002,23 @@ select.permission-mode.is-pending {
   flex-direction: column;
 }
 /* What was just said, word for word, at the foot of the feed. */
+/* Speakers in one column, however long the name, so the words line up. */
 .mm-said {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: fit-content(40%) 1fr;
+  column-gap: 10px;
+  row-gap: 2px;
+}
+.mm-said > .mm-sect {
+  grid-column: 1 / -1;
+}
+.mm-said .mm-ln {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
 }
 .mm-said .mm-ln > :first-child {
-  flex: none;
-  min-width: 52px;
+  justify-self: start;
 }
 .mm-tx {
   margin-top: 6px;
