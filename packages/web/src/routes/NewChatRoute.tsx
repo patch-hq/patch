@@ -1237,6 +1237,7 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
   // them is only the way to the rest of the list, and reads as such.
   const folderIsQuick = folder !== '' && quickFolders.includes(folder);
   const modelIsQuick = effectiveModel !== null && quickModels.includes(effectiveModel);
+  const projectRowEmpty = quickFolders.length === 0 && folder.trim() === '';
   const setupRow = (
     <div className="new-chat-setup" data-testid="new-chat-setup">
       {/* One labelled row per decision, in the order they are taken: host,
@@ -1289,13 +1290,14 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
             that opens the picker for the rest, to browse, or to type a path.
             Same toggle and same host pairing as the pop-up's rows. No tooltip:
             the chip reads the project name and nothing hides behind it. */}
-        {/* No label when the row is empty (no chips, no folder yet): the
-            folder invite above is the way in, and a bare "Project" says nothing.
-            The span stays so the cell keeps its grid column. */}
-        <span className="new-chat-setup-label top" data-testid="new-chat-project-label">
-          {quickFolders.length === 0 && folder.trim() === '' ? null : 'Project'}
-        </span>
-        <div className="new-chat-project-cell" ref={folderAnchorRef}>
+        {/* An empty row (no chips, no folder yet) is not drawn: the folder
+            invite above is the way in. The cell stays mounted, out of the
+            grid, because it holds the picker that invite opens. */}
+        {projectRowEmpty ? null : <span className="new-chat-setup-label top">Project</span>}
+        <div
+          className={`new-chat-project-cell${projectRowEmpty ? ' is-empty' : ''}`}
+          ref={folderAnchorRef}
+        >
           <div className="new-chat-setup-row">
             <div
               className="new-chat-quick"
@@ -1392,9 +1394,6 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
                        recent folders — a short prompt pointing at Browse. */
                         <div className="folder-recent-empty" data-testid="folder-recent-empty">
                           <p className="folder-recent-empty-title">No recent projects</p>
-                          <p className="folder-recent-empty-hint">
-                            Browse for a project to start a chat in.
-                          </p>
                         </div>
                       ) : shownFolderIdx.length === 0 ? (
                         <p className="folder-popup-empty muted" data-testid="folder-recent-nomatch">
@@ -1501,7 +1500,6 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
                                 type="button"
                                 className="folder-browser-entry"
                                 data-testid={`folder-browser-entry-${e.name}`}
-                                title={`Open ${e.name}`}
                                 onClick={() => setBrowseDir(e.path)}
                               >
                                 <span className="folder-browser-entry-name">{e.name}</span>

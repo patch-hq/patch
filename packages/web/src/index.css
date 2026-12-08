@@ -13708,22 +13708,13 @@ main.empty-state p {
   flex-direction: column;
 }
 
-/* H3 — New-chat "no recent folders" empty state. A small, on-brand prompt
-   inside the folder picker's Recent section pointing the user at Browse. */
+/* New-chat "no recent folders" empty state: a quiet line, like the picker's
+   other empty notes. Browse sits directly below it. */
 .folder-recent-empty {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
   padding: 10px 8px;
   text-align: left;
 }
 .folder-recent-empty-title {
-  margin: 0;
-  font-size: var(--text-min);
-  font-weight: 600;
-  color: var(--ink-2);
-}
-.folder-recent-empty-hint {
   margin: 0;
   font-size: var(--text-min);
   color: var(--ink-3);
@@ -19696,6 +19687,10 @@ a.drop-target,
 .new-chat-project-cell {
   position: relative;
   min-width: 0;
+}
+/* Out of the grid flow, so an empty Project row takes no row and no gap. */
+.new-chat-project-cell.is-empty {
+  position: absolute;
 }
 
 /* Triage (spec/14 § Triage): every waiting chat as a card — its last agent
