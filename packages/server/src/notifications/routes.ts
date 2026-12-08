@@ -8,7 +8,7 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import { verifySurfaceCredential } from '@patch/auth';
 import type { ChatSpeakEvent } from '@patch/wire';
-import type { Registry } from '../registry.js';
+import { PushTokenDeadError, type Registry } from '../registry.js';
 import type { HostLink } from '../host-link.js';
 import type { PresenceTracker } from '../presence.js';
 import type { WsHub } from '../ws-hub.js';
@@ -110,12 +110,21 @@ export function registerNotificationRoutes(
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
     }
-    deps.registry.registerPushToken({
-      surfaceId: auth.surfaceId,
-      accountId: auth.accountId,
-      token: parsed.data.token,
-      registeredAt: now(),
-    });
+    try {
+      deps.registry.registerPushToken({
+        surfaceId: auth.surfaceId,
+        accountId: auth.accountId,
+        token: parsed.data.token,
+        registeredAt: now(),
+      });
+    } catch (e) {
+      if (!(e instanceof PushTokenDeadError)) throw e;
+      deps.logger.warn(
+        { surfaceId: auth.surfaceId, reason: e.reason },
+        'push token refused: Expo reported it dead',
+      );
+      return reply.code(409).send({ error: 'push_token_dead', message: e.message });
+    }
     deps.logger.info({ surfaceId: auth.surfaceId }, 'push token registered');
     return reply.code(200).send({ ok: true });
   });

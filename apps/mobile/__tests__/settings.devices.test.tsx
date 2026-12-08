@@ -131,6 +131,16 @@ describe('deviceSubtitle', () => {
     ).toBe('Desktop · seen 2h ago');
   });
 
+  it('says why a device cannot receive notifications', () => {
+    const pushDead = { reason: 'DeviceNotRegistered', at: NOW };
+    expect(deviceSubtitle({ ...base, status: 'online', pushDead }, NOW)).toBe(
+      'Desktop · Cannot receive notifications: DeviceNotRegistered',
+    );
+    expect(deviceSubtitle({ ...base, isCurrent: true, pushDead }, NOW)).toBe(
+      'This device · Cannot receive notifications: DeviceNotRegistered',
+    );
+  });
+
   it('a device that never sent a heartbeat reads "seen never"', () => {
     expect(deviceSubtitle({ ...base, status: 'offline', lastHeartbeat: null }, NOW)).toBe(
       'Desktop · seen never',

@@ -640,6 +640,23 @@ describe('Settings → Devices', () => {
     expect(screen.queryByTestId('push-register')).not.toBeInTheDocument();
   });
 
+  it('says why a phone cannot receive notifications', async () => {
+    const [web, phone] = SETTINGS_PAYLOAD.devices;
+    vi.stubGlobal(
+      'fetch',
+      makeFetch({
+        devices: [web, { ...phone, pushDead: { reason: 'DeviceNotRegistered', at: 1 } }],
+      }),
+    );
+    renderSettings('/settings/devices');
+    await waitFor(() =>
+      expect(screen.getByTestId('device-mob-7')).toHaveTextContent(
+        'Cannot receive notifications: DeviceNotRegistered',
+      ),
+    );
+    expect(screen.getByTestId('device-web-dev-1')).not.toHaveTextContent('Cannot receive');
+  });
+
   it('keeps voice devices out of the linked list — they live under Voice', async () => {
     vi.stubGlobal(
       'fetch',

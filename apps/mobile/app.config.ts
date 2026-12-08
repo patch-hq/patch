@@ -14,7 +14,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.2.22',
+  version: '0.2.23',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -157,7 +157,11 @@ const config: ExpoConfig = {
   // via Core-Telecom); call sounds pinned to the call's route until it is
   // reported, and the microphone opens only once it is (TelecomCall.kt,
   // PatchCallSoundsModule.kt, VoiceAudioService.kt `route:` events).
-  runtimeVersion: '0.2.22',
+  //
+  // 0.2.23: Android auto-backup is off (`android.allowBackup`), so a restore
+  // cannot bring back a Firebase token that is already dead; the push token the
+  // phone mints is its own.
+  runtimeVersion: '0.2.23',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -212,6 +216,7 @@ const config: ExpoConfig = {
   android: {
     package: 'dev.patchhq.app',
     versionCode: 1,
+    allowBackup: false,
     googleServicesFile: './google-services.json',
     // Adaptive launcher icon (spec/15 § App icon). A circular green icon: the
     // foreground is the tile green drawn as a disc (with the "p") on a

@@ -79,6 +79,7 @@ export function DeviceRow({
   const sub = [
     d.isCurrent ? 'This device' : (KIND_LABEL[d.surfaceKind] ?? d.surfaceKind),
     extra ?? null,
+    d.pushDead ? `Cannot receive notifications: ${d.pushDead.reason}` : null,
     d.presence ? presenceLine(d.presence) : null,
   ].filter((x): x is string => x !== null);
   return (

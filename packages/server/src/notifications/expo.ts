@@ -5,7 +5,7 @@
 // own env to wake the phone.
 
 import type { PushPayload } from './policy.js';
-import type { PushBackend } from './router.js';
+import type { PushBackend, PushRejection, PushSendResult } from './router.js';
 
 /**
  * The Android channel and bundled sound an urgent push plays (spec/09 §
@@ -17,7 +17,23 @@ import type { PushBackend } from './router.js';
 export const URGENT_CHANNEL_ID = 'patch_urgent_alert';
 export const URGENT_SOUND = 'patch_urgent';
 
+/** The app's channel for an ordinary push: heads-up, default sound (`apps/mobile/src/lib/push.ts`). */
+export const MESSAGES_CHANNEL_ID = 'patch_messages';
+
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
+const EXPO_RECEIPTS_URL = 'https://exp.host/--/api/v2/push/getReceipts';
+
+/** Expo's documented cap on ids per receipts request. */
+const MAX_RECEIPT_IDS_PER_REQUEST = 1000;
+
+/** How long after sending Expo is given to have receipts ready; one retry after the same wait. */
+const DEFAULT_RECEIPT_DELAY_MS = 10_000;
+
+/** Expo errors that no retry can fix: the token's FCM registration is gone or its project credentials are wrong. */
+const PERMANENT_ERRORS: ReadonlySet<string> = new Set([
+  'DeviceNotRegistered',
+  'InvalidCredentials',
+]);
 
 /** Expo's documented cap on messages per request — chunk anything larger. */
 const MAX_MESSAGES_PER_REQUEST = 100;
@@ -33,6 +49,12 @@ interface ExpoPushMessage {
   sound?: 'default' | null;
 }
 
+interface ExpoReceipt {
+  status: 'ok' | 'error';
+  message?: string;
+  details?: { error?: string };
+}
+
 interface ExpoPushTicket {
   status: 'ok' | 'error';
   id?: string;
@@ -40,20 +62,34 @@ interface ExpoPushTicket {
   details?: { error?: string };
 }
 
+function rejectionOf(
+  token: string,
+  item: { message?: string; details?: { error?: string } },
+): PushRejection {
+  const code = item.details?.error;
+  return {
+    token,
+    reason: code ?? item.message ?? 'no reason given',
+    permanent: code !== undefined && PERMANENT_ERRORS.has(code),
+  };
+}
+
 /**
  * Expo-push-API-backed PushBackend. One HTTP call per chunk of up to 100
- * tokens — no SDK, no client to construct, no credential.
+ * tokens — no SDK, no client to construct, no credential. Accepting a push
+ * only means Expo queued it: whether FCM took it is in the receipt, which this
+ * backend fetches after sending (spec/09 § Delivery failure).
  */
 export class ExpoPushBackend implements PushBackend {
-  async send(
-    tokens: string[],
-    payload: PushPayload,
-  ): Promise<{
-    delivered: number;
-    failed: string[];
-    permanentlyRejected: string[];
-    reasons: Record<string, string>;
-  }> {
+  private readonly fetchImpl: typeof fetch;
+  private readonly receiptDelayMs: number;
+
+  constructor(opts: { fetchImpl?: typeof fetch; receiptDelayMs?: number } = {}) {
+    this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.receiptDelayMs = opts.receiptDelayMs ?? DEFAULT_RECEIPT_DELAY_MS;
+  }
+
+  async send(tokens: string[], payload: PushPayload): Promise<PushSendResult> {
     if (tokens.length === 0)
       return { delivered: 0, failed: [], permanentlyRejected: [], reasons: {} };
 
@@ -67,12 +103,13 @@ export class ExpoPushBackend implements PushBackend {
       ? { channelId: 'patch_quiet', sound: null }
       : payload.urgentSound
         ? { channelId: URGENT_CHANNEL_ID, sound: 'default' }
-        : {};
+        : { channelId: MESSAGES_CHANNEL_ID };
 
     let delivered = 0;
     const failed: string[] = [];
     const permanentlyRejected: string[] = [];
     const reasons: Record<string, string> = {};
+    const awaitingReceipt = new Map<string, string>();
 
     for (let i = 0; i < tokens.length; i += MAX_MESSAGES_PER_REQUEST) {
       const chunk = tokens.slice(i, i + MAX_MESSAGES_PER_REQUEST);
@@ -96,7 +133,7 @@ export class ExpoPushBackend implements PushBackend {
         priority: 'high',
         ...channelFields,
       }));
-      const res = await fetch(EXPO_PUSH_URL, {
+      const res = await this.fetchImpl(EXPO_PUSH_URL, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify(messages),
@@ -111,22 +148,62 @@ export class ExpoPushBackend implements PushBackend {
         if (!token) return;
         if (ticket.status === 'ok') {
           delivered += 1;
+          if (ticket.id) awaitingReceipt.set(ticket.id, token);
           return;
         }
         failed.push(token);
-        reasons[token] = ticket.details?.error ?? ticket.message ?? 'no reason given';
-        // A permanently-dead token must be pruned from the registry so it is
-        // never re-attempted (spec/09: no retry queue). Expo's stable
-        // permanent-rejection code for a token whose app was uninstalled /
-        // has expired is `DeviceNotRegistered`. Every other error
-        // (`MessageTooBig`, `MessageRateExceeded`, `InvalidCredentials`, or
-        // none at all) is transient/operator-fixable and NOT pruned.
-        if (ticket.details?.error === 'DeviceNotRegistered') {
-          permanentlyRejected.push(token);
-        }
+        const rejection = rejectionOf(token, ticket);
+        reasons[token] = rejection.reason;
+        if (rejection.permanent) permanentlyRejected.push(token);
       });
     }
-    return { delivered, failed, permanentlyRejected, reasons };
+    return {
+      delivered,
+      failed,
+      permanentlyRejected,
+      reasons,
+      ...(awaitingReceipt.size > 0 ? { receipts: this.collectReceipts(awaitingReceipt) } : {}),
+    };
+  }
+
+  /**
+   * The tokens whose push Expo accepted but could not hand on. Receipts are not
+   * ready the instant a ticket is issued, so ask after a delay and once more for
+   * any still missing; a receipt that never appears is reported as such.
+   */
+  private async collectReceipts(awaiting: Map<string, string>): Promise<PushRejection[]> {
+    const rejections: PushRejection[] = [];
+    for (let attempt = 0; attempt < 2 && awaiting.size > 0; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, this.receiptDelayMs).unref());
+      const receipts = await this.fetchReceipts([...awaiting.keys()]);
+      for (const [id, receipt] of Object.entries(receipts)) {
+        const token = awaiting.get(id);
+        if (token === undefined) continue;
+        awaiting.delete(id);
+        if (receipt.status === 'error') rejections.push(rejectionOf(token, receipt));
+      }
+    }
+    for (const token of awaiting.values()) {
+      rejections.push({ token, reason: 'receipt not available from Expo', permanent: false });
+    }
+    return rejections;
+  }
+
+  private async fetchReceipts(ids: string[]): Promise<Record<string, ExpoReceipt>> {
+    const found: Record<string, ExpoReceipt> = {};
+    for (let i = 0; i < ids.length; i += MAX_RECEIPT_IDS_PER_REQUEST) {
+      const res = await this.fetchImpl(EXPO_RECEIPTS_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ ids: ids.slice(i, i + MAX_RECEIPT_IDS_PER_REQUEST) }),
+      });
+      if (!res.ok) {
+        throw new Error(`Expo receipts API returned ${res.status}: ${await res.text()}`);
+      }
+      const body = (await res.json()) as { data?: Record<string, ExpoReceipt> };
+      Object.assign(found, body.data ?? {});
+    }
+    return found;
   }
 }
 

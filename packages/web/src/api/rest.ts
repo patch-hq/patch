@@ -1151,6 +1151,8 @@ export const api = {
         lastHeartbeat: number | null;
         /** When it last connected, to the hour; null until it has. */
         lastSeenAt: number | null;
+        /** Expo reported its push token dead; absent when it can receive notifications (spec/09 § Delivery failure). */
+        pushDead?: { reason: string; at: number };
         /** A voice device's firmware version, while it is connected. */
         fwVersion?: string;
         isCurrent: boolean;
