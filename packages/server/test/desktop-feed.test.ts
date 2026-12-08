@@ -50,12 +50,12 @@ describe('desktop feed', () => {
     try {
       const status = async (): Promise<unknown> =>
         (await app.inject({ method: 'GET', url: '/api/desktop/status' })).json();
-      expect(await status()).toEqual({ build: 'current' });
+      expect(await status()).toEqual({ build: 'current', pending: false });
       writeFileSync(
         join(downloadsDir, 'desktop-latest.json'),
         JSON.stringify({ version: '0.0.1', file: 'x', release: '999.0.0' }),
       );
-      expect(await status()).toEqual({ build: 'current' });
+      expect(await status()).toEqual({ build: 'current', pending: false });
     } finally {
       await app.close();
     }
