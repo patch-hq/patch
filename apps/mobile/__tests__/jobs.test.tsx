@@ -24,6 +24,7 @@ import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
+import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
 
 vi.mock('../src/api/rest', () => ({
   api: {
@@ -90,7 +91,7 @@ describe('Jobs — header', () => {
       useSettingsStore.setState({
         data: { preferences: { ...DEFAULT_SHARED_SETTINGS, ...prefs } },
       } as never);
-    seed({ experimentalFeatures: true, experimentalTriage: false });
+    seed({ ...EXPERIMENTAL_ON, experimentalTriage: false });
     let r = renderRN(<Jobs />);
     await flush();
     expect(findAllHost(r.root, byTestId('triage-open'))).toHaveLength(0);

@@ -1,3 +1,5 @@
+import type { ExperimentalFeatureKey } from '@patch/wire';
+
 // The Settings pages, in nav order (design/settings-redesign). Each has its
 // own address, /settings/<id>.
 
@@ -63,13 +65,20 @@ export const SETTINGS_PAGE_ALIASES: Readonly<Record<string, SettingsPageId>> = {
 /** The page `/settings` itself shows beside the nav on a wide screen. */
 export const DEFAULT_SETTINGS_PAGE: SettingsPageId = 'usage';
 
-/** Pages that only exist while Settings → Experimental features is on. */
-export const EXPERIMENTAL_SETTINGS_PAGES: readonly SettingsPageId[] = [
-  'manager',
-  'voice',
-  'computer',
-];
+/** Pages that only exist while their switch in Settings → Experimental features is on. */
+export const EXPERIMENTAL_SETTINGS_PAGES: Readonly<
+  Partial<Record<SettingsPageId, ExperimentalFeatureKey>>
+> = {
+  manager: 'experimentalManager',
+  voice: 'experimentalCalls',
+  computer: 'experimentalComputerUse',
+};
 
-export function visibleSettingsPages(experimental: boolean): typeof SETTINGS_PAGES {
-  return SETTINGS_PAGES.filter((p) => experimental || !EXPERIMENTAL_SETTINGS_PAGES.includes(p.id));
+export function visibleSettingsPages(
+  on: Readonly<Record<ExperimentalFeatureKey, boolean>>,
+): typeof SETTINGS_PAGES {
+  return SETTINGS_PAGES.filter((p) => {
+    const key = EXPERIMENTAL_SETTINGS_PAGES[p.id];
+    return key === undefined || on[key];
+  });
 }

@@ -15,7 +15,7 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useBatchStore } from '../stores/batchStore.js';
-import { useExperimentalFeatures } from '../stores/preferencesStore.js';
+import { useExperimental } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 import {
@@ -31,7 +31,7 @@ export function SidebarViewMenu(): JSX.Element {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
-  const experimental = useExperimentalFeatures();
+  const experimental = useExperimental('experimentalBatch');
   const mode = useBatchStore((s) => s.mode);
   const setMode = useBatchStore((s) => s.setMode);
   // spec/14 § Batch mode: "the count on the `Batch` option reflects the

@@ -135,7 +135,7 @@ import { apiUrl } from '../config';
 import { ModelPicker } from './ModelPicker';
 import { AccountMenu } from './AccountMenu';
 import { draftLinkedChat, linkedChatError } from '../lib/linkedChat';
-import { useExperimentalFeatures, useSettingsStore } from '../stores/settingsStore';
+import { useExperimental, useSettingsStore } from '../stores/settingsStore';
 import {
   PERMISSION_MODE_ORDER,
   offeredPermissionModes,
@@ -370,7 +370,7 @@ export function Composer({
   autoFocus,
   edit,
 }: Props): React.ReactElement {
-  const experimental = useExperimentalFeatures();
+  const dictationOn = useExperimental('experimentalDictation');
   const colors = useTheme();
   // The new-chat screen's composer (`sendTarget` set) has no chat yet, so
   // `chatId` is a new-chat DRAFT's own id, not a chatId — its text is synced
@@ -2545,7 +2545,7 @@ export function Composer({
         ) : null}
         {/* Drawn after both mirrors so it sits on top of them and stays
             tappable. */}
-        {experimental ? (
+        {dictationOn ? (
           <Pressable
             onPressIn={() => {
               if (disabled) return;

@@ -24,6 +24,7 @@ import { useSettingsHostStore } from '../routes/settings/hostScope.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { clearHosts } from './presenceHelpers.js';
 import { resetModelCatalog } from '../lib/models.js';
+import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 export const ME_PAYLOAD = {
   account: { accountId: 'acct-123', userPublicKey: 'acct-123', createdAt: 1 },
@@ -214,7 +215,7 @@ export function resetSettingsState(): void {
   usePreferencesStore.setState({
     preferences: {
       ...DEFAULT_PREFERENCES,
-      experimentalFeatures: true,
+      ...EXPERIMENTAL_ON,
       experimentalInbox: true,
       experimentalTriage: true,
     },

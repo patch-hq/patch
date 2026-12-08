@@ -13,6 +13,7 @@ import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesS
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import type { ChatRow } from '../stores/types.js';
+import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 function row(chatId: string, badge: 'working' | 'done', name = chatId): ChatRow {
   const base: ChatRow = {
@@ -75,7 +76,7 @@ function choose(value: string): void {
 describe('SidebarViewMenu', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
     localStorage.clear();
     useBatchStore.getState()._reset();
@@ -264,7 +265,7 @@ describe('SidebarViewMenu', () => {
 describe('SidebarSortMenu (outside the view dropdown)', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
     localStorage.clear();
     useUiStore.setState({ chatSort: 'recent', groupSort: 'same-as-chats' });
@@ -299,7 +300,7 @@ describe('SidebarSortMenu (outside the view dropdown)', () => {
 describe('SidebarSortMenu grouping switch', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
     localStorage.clear();
     useUiStore.setState({ grouping: 'project' });

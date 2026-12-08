@@ -25,6 +25,7 @@ import * as voiceRecorderModule from '../lib/voiceRecorder.js';
 import type { VoiceRecording } from '../lib/voiceRecorder.js';
 import type { startDictationPreview, DictationPreviewCallbacks } from '../lib/dictationPreview.js';
 import { toastText } from './helpers/errorTitle.js';
+import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock('react-router-dom', async (importOriginal) => ({
@@ -1812,7 +1813,7 @@ describe('Composer', () => {
         usePreferencesStore.setState({
           preferences: {
             ...DEFAULT_PREFERENCES,
-            experimentalFeatures: true,
+            ...EXPERIMENTAL_ON,
             voiceConfig: {
               ...DEFAULT_PREFERENCES.voiceConfig,
               dictation: { ...DEFAULT_PREFERENCES.voiceConfig.dictation, computer },
@@ -1821,7 +1822,7 @@ describe('Composer', () => {
         });
       afterEach(() =>
         usePreferencesStore.setState({
-          preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+          preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
         }),
       );
 

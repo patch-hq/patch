@@ -29,6 +29,7 @@ import type { BatchResponse } from '../src/api/rest';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { useSettingsStore } from '../src/stores/settingsStore';
+import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
@@ -117,7 +118,7 @@ function selectView(r: ReturnType<typeof renderRN>, value: string): void {
 
 beforeEach(() => {
   __clearAllMmkv();
-  seedSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalFeatures: true } });
+  seedSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON } });
   useChatStore.getState()._reset();
   useBatchStore.getState()._reset();
   useUiStore.setState({ attentionOnly: false, stateFilter: 'all' });

@@ -16,6 +16,7 @@ import { _setDragKind } from '../lib/dragState.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { useLayoutStore, type LeafPane, type SplitPane } from '../stores/layoutStore.js';
+import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 /** Every descriptor in this file is a chat tab — narrow past the union. */
 function cid(d: { kind: string; chatId?: string }): string {
@@ -78,7 +79,7 @@ beforeEach(() => {
   usePreferencesStore.setState({
     preferences: {
       ...DEFAULT_PREFERENCES,
-      experimentalFeatures: true,
+      ...EXPERIMENTAL_ON,
       experimentalInbox: true,
       experimentalTriage: true,
     },
@@ -551,7 +552,7 @@ describe('PaneArea — the new-tab menu', () => {
     usePreferencesStore.setState({
       preferences: {
         ...DEFAULT_PREFERENCES,
-        experimentalFeatures: true,
+        ...EXPERIMENTAL_ON,
         experimentalTriage: false,
       },
     });

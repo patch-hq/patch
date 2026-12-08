@@ -15,6 +15,7 @@ import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesS
 import { useChatStore } from '../stores/chatStore.js';
 import { __setAudioOpenerForTests, endVoiceCall } from '../lib/voiceController.js';
 import type { AudioSession } from '../lib/audioSession.js';
+import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 // Readiness (which keys a host holds) is its own tested concern, not this one's.
 vi.mock('../lib/voiceReadiness.js', async (orig) => ({
@@ -50,7 +51,7 @@ function setMode(callMode: 'proxy' | 'direct'): void {
     loaded: true,
     preferences: {
       ...DEFAULT_PREFERENCES,
-      experimentalFeatures: true,
+      ...EXPERIMENTAL_ON,
       callMode,
       directCall: {
         stt: { engine: 'groq', model: 'whisper-large-v3-turbo' },

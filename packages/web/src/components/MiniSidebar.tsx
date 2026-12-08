@@ -12,7 +12,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { groupChats } from '../lib/chatGroups.js';
 import type { ChatRow } from '../stores/types.js';
 import { OpenableLink } from './OpenableLink.js';
-import { useExperimentalFeatures } from '../stores/preferencesStore.js';
+import { useExperimental } from '../stores/preferencesStore.js';
 import { ChatStatusBadge } from './ChatStatusBadge.js';
 
 export function MiniSidebar(): JSX.Element {
@@ -23,7 +23,7 @@ export function MiniSidebar(): JSX.Element {
   const location = useLocation();
   const highlighted = location.pathname.startsWith('/chats/') ? activeChatId : null;
 
-  const experimental = useExperimentalFeatures();
+  const experimental = useExperimental('experimentalManager');
   const chatSort = useUiStore((s) => s.chatSort);
   const manualOrder = useUiStore((s) => s.manualOrder);
   const groupSort = useUiStore((s) => s.groupSort);

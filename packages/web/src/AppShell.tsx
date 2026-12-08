@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useInstallPickedProviders } from './lib/useInstallPickedProviders.js';
 import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { SPECIAL_THREAD_IDS, errorCopy } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, errorCopy, type ExperimentalFeatureKey } from '@patch/wire';
 import { Sidebar } from './components/Sidebar.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
 import { loadSnoozedChats } from './lib/snoozedRows.js';
@@ -89,9 +89,9 @@ import { endMeeting } from './lib/meetingControl.js';
 import { usePreferencesStore } from './stores/preferencesStore.js';
 import { loadChatIndex } from './lib/chatIndex.js';
 
-/** Files, Editor, Terminal and Browser shortcuts do nothing until Settings → Experimental features is on. */
-function experimentalOn(): boolean {
-  return usePreferencesStore.getState().preferences.experimentalFeatures;
+/** A shortcut for an experimental feature does nothing until that feature's switch in Settings → Experimental features is on. */
+function experimentalOn(key: ExperimentalFeatureKey): boolean {
+  return usePreferencesStore.getState().preferences[key];
 }
 import { focusedChatId, resolvePane, useLayoutStore } from './stores/layoutStore.js';
 import { useVoiceStore } from './stores/voiceStore.js';
@@ -366,8 +366,8 @@ export function AppShell(): JSX.Element {
     if (bridge.onMeetingSignal) {
       offs.push(
         bridge.onMeetingSignal(({ phase }) => {
-          // Experimental: with experimental features off the shell's call detection is ignored.
-          if (!usePreferencesStore.getState().preferences.experimentalFeatures) return;
+          // Experimental: with Meeting mode off the shell's call detection is ignored.
+          if (!usePreferencesStore.getState().preferences.experimentalMeetings) return;
           if (phase === 'ended') {
             const capturing = useMeetingStore.getState().capturingChatId;
             if (capturing) endMeeting(capturing);
@@ -518,7 +518,7 @@ export function AppShell(): JSX.Element {
         });
       },
       onFilePicker: () => {
-        if (!experimentalOn()) return;
+        if (!experimentalOn('experimentalFiles')) return;
         // Group 20 fix DX-8: single-press ⌘P opens the picker directly — it
         // reads whichever chat's `files-recursive` index is cached, which
         // needs a Files tab open for this chat at least once; open it now,
@@ -533,7 +533,7 @@ export function AppShell(): JSX.Element {
         useUiStore.getState().setFilePickerOpen(true);
       },
       onDiffViewer: () => {
-        if (!experimentalOn()) return;
+        if (!experimentalOn('experimentalEditor')) return;
         // ⌘' — G3-1: open the diff editor on the chat's MOST RECENT agent edit.
         if (!activeChatId) {
           pushError(errorCopy.title('noChatFocused'));
@@ -608,7 +608,7 @@ export function AppShell(): JSX.Element {
         setCheatSheetOpen(!cur);
       },
       onToggleEditor: () => {
-        if (!experimentalOn()) return;
+        if (!experimentalOn('experimentalEditor')) return;
         // ⌥E — spec/14 § Panes and tabs: the editor rail is gone, so this
         // toggles the active chat's Files tab (open/focus, or close if it's
         // already the focused tab) rather than a docked rail.
@@ -624,7 +624,7 @@ export function AppShell(): JSX.Element {
           );
       },
       onToggleTerminal: () => {
-        if (!experimentalOn()) return;
+        if (!experimentalOn('experimentalTerminal')) return;
         // ⌃` — spec/14 § Terminal. Only meaningful on a live chat: a terminal
         // tab is rooted at that chat's folder, so there is nothing to toggle
         // elsewhere.
@@ -633,7 +633,7 @@ export function AppShell(): JSX.Element {
         useLayoutStore.getState().toggleTab({ kind: 'terminal', chatId });
       },
       onFileBrowser: () => {
-        if (!experimentalOn()) return;
+        if (!experimentalOn('experimentalFiles')) return;
         // ⌘⇧' — G3-8: open the per-chat file browser, or the host-wide one
         // when no chat is focused (spec/14 § File browser — open without a chat).
         if (!activeChatId) {
@@ -643,7 +643,7 @@ export function AppShell(): JSX.Element {
         useLayoutStore.getState().toggleTab({ kind: 'page', page: 'files', chatId: activeChatId });
       },
       onSearchInFiles: () => {
-        if (!experimentalOn()) return;
+        if (!experimentalOn('experimentalFiles')) return;
         // ⌘⇧F — search in files (spec/14 § File browser). The chat's own tree
         // has no search UI (an arbitrary host directory can be huge in a way a
         // chat's folder isn't, so that UI is host-browser only) — from a chat

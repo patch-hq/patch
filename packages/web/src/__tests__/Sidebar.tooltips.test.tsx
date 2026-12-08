@@ -19,6 +19,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { api } from '../api/rest.js';
 import type { ChatRow } from '../stores/types.js';
+import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 function rowFixture(overrides: Partial<ChatRow> = {}): ChatRow {
   return {
@@ -57,7 +58,7 @@ function expectSentenceCase(el: HTMLElement, expected: string): void {
 describe('Sidebar — tooltip copy', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
     // Sidebar tests share one jsdom window (and its localStorage) across the
     // whole file, so a stale read watermark from a neighbouring test can decide

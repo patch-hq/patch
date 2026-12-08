@@ -61,7 +61,7 @@ function table(d: SharedSettingsDeps): Entry[] {
   const { settings: s, logger } = d;
   const daemon = d.daemon();
   return [
-    { take: ['experimentalFeatures'] },
+    { take: ['experimentalPhoneControl'] },
     { always: true, apply: (n) => setAccountTimeZone(n.timezone) },
     {
       read: (n) => ({ webBotAuthEnabled: n.agentIdentity.enabled }),

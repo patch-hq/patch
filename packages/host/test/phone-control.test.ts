@@ -35,7 +35,7 @@ async function setup(experimental: boolean) {
     daemon,
     jobs: new MemoryJobsStore({ now: () => 1_700_000_000_000 }),
     emitWire: (e) => upstream.push(e),
-    experimentalFeatures: () => experimental,
+    experimentalPhoneControl: () => experimental,
   });
   return { app, chatId, upstream };
 }

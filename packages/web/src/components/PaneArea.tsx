@@ -78,7 +78,7 @@ import { ChatRoute } from '../routes/ChatRoute.js';
 import { SideThreadsPanel } from './SideThreadsPanel.js';
 import { FileEditorTab } from './FileEditorTab.js';
 import {
-  useExperimentalFeatures,
+  useExperimental,
   useExperimentalInbox,
   useExperimentalTriage,
 } from '../stores/preferencesStore.js';
@@ -1099,7 +1099,8 @@ export function useNewTabItems(
   const chats = useChatStore((s) => s.chats);
   const timeline = useChatStore((s) => (chatId ? s.timelines[chatId] : undefined));
   const pads = usePadsStore((s) => s.pads);
-  const experimental = useExperimentalFeatures();
+  const terminalOn = useExperimental('experimentalTerminal');
+  const filesOn = useExperimental('experimentalFiles');
   const inboxOn = useExperimentalInbox();
   const triageOn = useExperimentalTriage();
   return useMemo(() => {
@@ -1125,11 +1126,11 @@ export function useNewTabItems(
       const here = chatTitle(chatId, chats[chatId]?.name);
       out.push(
         tab('new-chat', 'Chat', { kind: 'chat', chatId }, here),
-        ...(experimental
-          ? [
-              tab('new-terminal', 'Terminal', { kind: 'terminal', chatId }, here),
-              tab('new-files', 'Files', { kind: 'page', page: 'files', chatId }, here),
-            ]
+        ...(terminalOn
+          ? [tab('new-terminal', 'Terminal', { kind: 'terminal', chatId }, here)]
+          : []),
+        ...(filesOn
+          ? [tab('new-files', 'Files', { kind: 'page', page: 'files', chatId }, here)]
           : []),
         tab('new-browser', 'Browser', { kind: 'browser', chatId }, here),
       );
@@ -1183,7 +1184,7 @@ export function useNewTabItems(
       tab('new-settings', 'Settings', { kind: 'page', page: 'settings' }, 'Pages'),
     );
     return out;
-  }, [open, chatId, chats, timeline, pads, group, paneId, experimental, triageOn, inboxOn]);
+  }, [open, chatId, chats, timeline, pads, group, paneId, terminalOn, filesOn, triageOn, inboxOn]);
 }
 
 /** A chat's status badge for a menu row. */

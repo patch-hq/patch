@@ -20,6 +20,7 @@ import { DictationPage, ManagerPage, MeetingsPage, VoicePage } from './Preferenc
 import { NotificationsPage } from './NotificationsSection';
 import { UpdatesPage } from './VersionSection';
 import { ExperimentalPage } from './ExperimentalSection';
+import type { ExperimentalFeatureKey } from '@patch/wire';
 import { AgentIdentityPage } from './AgentIdentitySection';
 
 export type SettingsGroup = 'Setup' | 'Agents' | 'Voice' | 'Advanced' | 'App';
@@ -176,7 +177,7 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
     title: 'Experimental features',
     group: 'App',
     Page: ExperimentalPage,
-    intro: "Features that aren't finished yet. Turning this on shows them all.",
+    intro: "Features that aren't finished yet. Each one has its own switch.",
   },
   {
     id: 'account',
@@ -195,9 +196,22 @@ export function settingsPage(id: string): SettingsPageEntry | null {
   return SETTINGS_PAGES.find((p) => p.id === resolved) ?? null;
 }
 
-/** Pages that only exist while Settings → Experimental features is on. */
-export const EXPERIMENTAL_PAGE_IDS: readonly string[] = ['manager', 'voice', 'computer'];
+/** Pages that only exist while their switch in Settings → Experimental features is on. */
+export const EXPERIMENTAL_PAGE_KEYS: Readonly<Record<string, ExperimentalFeatureKey>> = {
+  manager: 'experimentalManager',
+  voice: 'experimentalCalls',
+  computer: 'experimentalComputerUse',
+};
 
-export function visibleSettingsPages(experimental: boolean): readonly SettingsPageEntry[] {
-  return SETTINGS_PAGES.filter((p) => experimental || !EXPERIMENTAL_PAGE_IDS.includes(p.id));
+export function isExperimentalPage(id: string): boolean {
+  return EXPERIMENTAL_PAGE_KEYS[id] !== undefined;
+}
+
+export function visibleSettingsPages(
+  on: (key: ExperimentalFeatureKey) => boolean,
+): readonly SettingsPageEntry[] {
+  return SETTINGS_PAGES.filter((p) => {
+    const key = EXPERIMENTAL_PAGE_KEYS[p.id];
+    return key === undefined || on(key);
+  });
 }

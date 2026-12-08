@@ -7,6 +7,7 @@ import { Composer } from '../components/Composer.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { reportAccount } from './presenceHelpers.js';
+import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 describe('composer dictation and call buttons', () => {
   beforeEach(() => {
@@ -24,7 +25,7 @@ describe('composer dictation and call buttons', () => {
 
   it('are shown once experimental features are on', () => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
     render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
     expect(screen.getByTestId('voice-note-btn')).toBeInTheDocument();

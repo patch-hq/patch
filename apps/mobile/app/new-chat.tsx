@@ -45,7 +45,7 @@ import { FolderPickerSheet } from '../src/components/FolderPickerSheet';
 import { draftDictationChatId } from '@patch/wire/audio';
 import { Composer, type NewChatSetup } from '../src/components/Composer';
 import { FirstRunIntro } from '../src/components/FirstRunIntro';
-import { useExperimentalFeatures, useSettingsStore } from '../src/stores/settingsStore';
+import { useExperimental, useSettingsStore } from '../src/stores/settingsStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { adoptNewChatDictation } from '../src/stores/dictationSessionStore';
 import { deriveChatTitle } from '../src/lib/labels';
@@ -178,7 +178,7 @@ export default function NewChat(): React.ReactElement {
   // The shared accounts a chat on this model could start on (spec/10 —
   // preferred account); null leaves it to the strategy.
   const [preferredAccountId, setPreferredAccountId] = React.useState<string | null>(null);
-  const experimental = useExperimentalFeatures();
+  const callsOn = useExperimental('experimentalCalls');
   const sharedSecrets = useSettingsStore((st) => st.data?.shared?.secrets);
   const preferable = React.useMemo(() => {
     // A Bedrock account runs only on its own host, so a host change can rule one out.
@@ -387,7 +387,7 @@ export default function NewChat(): React.ReactElement {
             <ChevronDown size={14} color={colors.ink3} />
           </Pressable>
         </View>
-        {experimental ? (
+        {callsOn ? (
           <Pressable
             testID="new-chat-call"
             onPress={() => void startCall('call')}
@@ -398,7 +398,7 @@ export default function NewChat(): React.ReactElement {
             <Phone size={20} color={colors.ink} />
           </Pressable>
         ) : null}
-        {experimental ? (
+        {callsOn ? (
           <Pressable
             testID="new-chat-hands-free"
             onPress={() => void startCall('hands-free')}

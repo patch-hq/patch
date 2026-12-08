@@ -55,6 +55,7 @@ import { __setAudioOpenerForTests, endVoiceCall } from '../lib/voiceController.j
 import type { PatchWs } from '../api/ws.js';
 import { loadLastNewChat, saveLastNewChat } from '../lib/lastNewChat';
 import { startMeeting } from '../lib/meetingControl.js';
+import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 vi.mock('../lib/meetingControl.js', async (orig) => ({
   ...(await orig<typeof import('../lib/meetingControl.js')>()),
@@ -134,7 +135,7 @@ function chosenModelLabel(): string | null | undefined {
 describe('/chats/new', () => {
   beforeEach(() => {
     usePreferencesStore.setState((st) => ({
-      preferences: { ...st.preferences, experimentalFeatures: true },
+      preferences: { ...st.preferences, ...EXPERIMENTAL_ON },
     }));
     seedModelCatalog();
     // Start from an empty roster — a host account left signed OUT by one test
@@ -639,7 +640,7 @@ describe('/chats/new', () => {
     usePresenceStore.getState().setConnection('connected');
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     usePreferencesStore.setState((st) => ({
-      preferences: { ...st.preferences, experimentalFeatures: true },
+      preferences: { ...st.preferences, ...EXPERIMENTAL_ON },
     }));
     render(
       <QueryClientProvider client={qc}>
@@ -3375,7 +3376,7 @@ describe('/chats/new model picker treatment', () => {
 describe('/chats/new terminal', () => {
   beforeEach(() => {
     usePreferencesStore.setState((st) => ({
-      preferences: { ...st.preferences, experimentalFeatures: true },
+      preferences: { ...st.preferences, ...EXPERIMENTAL_ON },
     }));
     useChatStore.getState()._reset();
     useComposerAttachmentStore.getState()._reset();

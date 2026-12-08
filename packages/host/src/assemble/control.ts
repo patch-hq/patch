@@ -102,7 +102,7 @@ export async function assembleControl(d: ControlDeps) {
       (await audioServer()?.endOpenCall(chatId, goodbye)) ?? false,
     agentsCanCall: () => settings.agentsCanCall,
     emitWire: emit,
-    experimentalFeatures: () => settings.experimentalFeatures,
+    experimentalPhoneControl: () => settings.experimentalPhoneControl,
     publishArtifact: artifactPublisher.publish,
     padRequest: padClient.request,
     accountsRpc: accountsClient.request,

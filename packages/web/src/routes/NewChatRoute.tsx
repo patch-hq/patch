@@ -47,7 +47,7 @@ import {
 import {
   anyProviderConnected,
   providerConnectedForModel,
-  useExperimentalFeatures,
+  useExperimental,
   usePreferencesStore,
 } from '../stores/preferencesStore.js';
 import { startCall } from '../lib/voiceController.js';
@@ -295,7 +295,8 @@ export function NewChatRoute({ ws }: { ws: PatchWs | null }): JSX.Element {
 
 function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }): JSX.Element {
   // Whole-screen drop zone (spec/14 § Composer): reaches the composer by ref.
-  const experimental = useExperimentalFeatures();
+  const terminalAllowed = useExperimental('experimentalTerminal');
+  const editorOn = useExperimental('experimentalEditor');
   const navigate = useNavigate();
   // E6: the sidebar's Recent folders rows start a new chat in a specific folder
   // via `/chats/new?folder=<path>`. When present it preselects that folder
@@ -328,7 +329,7 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
   // always has, just driven by this component's own state now instead of a
   // store shared with a pane system that doesn't reach this far.
   const [terminalTakesPanel, setTerminalTakesPanel] = useState(false);
-  const terminalOn = experimental && terminalTakesPanel;
+  const terminalOn = terminalAllowed && terminalTakesPanel;
 
   // Whether a chat creation is in flight (send, voice-note-starts-a-chat, or a
   // header action).
@@ -1744,7 +1745,7 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
             new-chat header reads identically; Call lives in the composer
             below, same as a live chat. */}
         <div className="chat-head-actions" data-testid="chat-head-actions">
-          {experimental ? (
+          {editorOn ? (
             <button
               type="button"
               className="head-action"
@@ -1771,7 +1772,7 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
       {/* spec/14 § Terminal — the Chat / Terminal strip. This screen has no
           pane/tab system of its own (it is the pre-chat draft screen), so the
           switch is local state, not a `layoutStore` tab. */}
-      {experimental ? (
+      {terminalAllowed ? (
         <div
           className="terminal-tabs"
           role="tablist"

@@ -7,6 +7,7 @@ import { cleanup, configure } from '@testing-library/react';
 import { useUiStore } from '../stores/uiStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
+import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 // Components read server data through react-query; every render gets a provider unless the test supplies its own.
 vi.mock('@testing-library/react', async (importOriginal) => {
@@ -123,7 +124,7 @@ beforeEach(async () => {
   usePreferencesStore.setState({
     preferences: {
       ...DEFAULT_PREFERENCES,
-      experimentalFeatures: true,
+      ...EXPERIMENTAL_ON,
       experimentalInbox: true,
       experimentalTriage: true,
     },

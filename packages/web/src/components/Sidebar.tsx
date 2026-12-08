@@ -67,7 +67,7 @@ import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useBatchStore } from '../stores/batchStore.js';
 import {
-  useExperimentalFeatures,
+  useExperimental,
   useExperimentalInbox,
   useExperimentalTriage,
 } from '../stores/preferencesStore.js';
@@ -241,8 +241,9 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
   // (spec/14 § Manager view).
   // Manager and Batch are experimental: absent unless Settings → Experimental
   // features is on, whatever mode the batch store last persisted.
-  const experimental = useExperimentalFeatures();
-  const batchMode = useBatchStore((s) => s.mode) === 'batch' && experimental;
+  const managerOn = useExperimental('experimentalManager');
+  const batchOn = useExperimental('experimentalBatch');
+  const batchMode = useBatchStore((s) => s.mode) === 'batch' && batchOn;
   const navigate = useNavigate();
 
   // The folder roster seeds Recent projects with folders whose chats are all
@@ -479,7 +480,7 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
             <SidebarViewMenu />
           </div>
           {/* Manager stays reachable from its top slot even in batch view. */}
-          {experimental ? <ManagerRow row={grouped.manager} active={highlightedChatId} /> : null}
+          {managerOn ? <ManagerRow row={grouped.manager} active={highlightedChatId} /> : null}
           <div className="sb-scroll" data-testid="sb-scroll">
             <BatchPanel />
           </div>
@@ -620,7 +621,7 @@ function RegularSidebar({
   searchQuery: string;
   sectionCounts: SectionCounts | null;
 }): JSX.Element {
-  const experimental = useExperimentalFeatures();
+  const managerOn = useExperimental('experimentalManager');
   const hydrated = useChatStore((s) => s.hydrated);
   // The Manager thread is always in the store; it has its own row, so it is
   // not a chat in the list. Counting it kept the empty state and the
@@ -709,7 +710,7 @@ function RegularSidebar({
     <>
       {/* Manager — always-visible top slot. Not in a lifecycle view, which is
           its own list. */}
-      {openKind === null && experimental ? (
+      {openKind === null && managerOn ? (
         <ManagerRow row={grouped.manager} active={activeChatId} />
       ) : null}
 
@@ -1254,7 +1255,7 @@ function BottomNav(): JSX.Element {
     return tab?.descriptor.kind === 'page' ? tab.descriptor.page : null;
   });
   const path = location.pathname;
-  const experimentalNav = useExperimentalFeatures();
+  const filesNav = useExperimental('experimentalFiles');
   const inboxOn = useExperimentalInbox();
   const triageOn = useExperimentalTriage();
   // The tab area is not on screen on every route (New chat is its own page):
@@ -1288,7 +1289,7 @@ function BottomNav(): JSX.Element {
     <>
       <nav className="sb-bottom" data-testid="bottom-nav" onClick={closeDrawerAfterPick}>
         <div className="nav-tabs" data-testid="nav-tabs">
-          {experimentalNav && (
+          {filesNav && (
             <button
               type="button"
               className={`nav-row ${filesActive ? 'active' : ''}`}

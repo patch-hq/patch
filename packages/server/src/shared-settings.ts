@@ -37,6 +37,7 @@ import type { Logger } from 'pino';
 import { DEFAULT_VOICE_AGENT } from '@patch/wire/audio';
 import {
   DEFAULT_SHARED_SETTINGS,
+  EXPERIMENTAL_FEATURES,
   DEFAULT_AUTO_JOBS,
   EMPTY_SHARED_SECRETS,
   ANTHROPIC_WORKSPACE_ID,
@@ -598,6 +599,20 @@ export class SharedSettingsService {
       if (named !== undefined && named !== 'auto' && named !== 'off') next['speechToText'] = named;
       raw['voiceConfig'] = next;
     }
+    // The single `experimentalFeatures` switch became one switch per feature.
+    // A person who had it on keeps every feature they were seeing: copy it into
+    // each per-feature key the file does not name yet, then drop it for good.
+    if (raw['experimentalFeatures'] === true) {
+      for (const f of EXPERIMENTAL_FEATURES) {
+        if (
+          f.key !== 'experimentalInbox' &&
+          f.key !== 'experimentalTriage' &&
+          raw[f.key] === undefined
+        )
+          raw[f.key] = true;
+      }
+    }
+    raw['experimentalFeatures'] = false;
     const parsed = SharedSettings.partial().strict().safeParse(raw);
     if (!parsed.success) {
       throw new Error(`${this.settingsPath} is not valid settings: ${parsed.error.message}`);

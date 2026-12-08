@@ -186,6 +186,23 @@ describe('SharedSettingsService', () => {
     expect(service.current().managerWake).toBe('off');
   });
 
+  it('the retired single experimental switch turns on every per-feature switch once', () => {
+    writeFileSync(
+      join(dir, 'settings.json'),
+      JSON.stringify({ experimentalFeatures: true, experimentalFiles: false }),
+    );
+    const s = make().current();
+    expect(s).toMatchObject({
+      experimentalTerminal: true,
+      experimentalManager: true,
+      experimentalPhoneControl: true,
+      experimentalFiles: false,
+      experimentalInbox: false,
+      experimentalTriage: false,
+      experimentalFeatures: false,
+    });
+  });
+
   it('finished chats: a file from before them gains the mode its sweep meant', () => {
     const load = (raw: object) => {
       writeFileSync(join(dir, 'settings.json'), JSON.stringify(raw));
@@ -232,10 +249,11 @@ describe('SharedSettingsService', () => {
     expect(() => service.update({ managerFolder: 'work' })).toThrow(SettingsError);
   });
 
-  it('has experimental features off by default, and a write persists across a restart', () => {
-    expect(service.current().experimentalFeatures).toBe(false);
-    expect(service.update({ experimentalFeatures: true }).experimentalFeatures).toBe(true);
-    expect(make().current().experimentalFeatures).toBe(true);
+  it('has each experimental feature off by default, and a write persists across a restart', () => {
+    expect(service.current().experimentalTerminal).toBe(false);
+    expect(service.update({ experimentalTerminal: true }).experimentalTerminal).toBe(true);
+    expect(make().current().experimentalTerminal).toBe(true);
+    expect(make().current().experimentalFiles).toBe(false);
   });
 
   it('a settings file from before the Manager redesign loads, with the sweep off and the old prompt replaced', () => {

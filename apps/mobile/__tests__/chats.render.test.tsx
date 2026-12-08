@@ -35,6 +35,7 @@ import { lightColors } from '../src/lib/theme';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { useSettingsStore } from '../src/stores/settingsStore';
+import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
 
 const { startVoiceNoteSpy, releaseVoiceNoteIfHeldSpy } = vi.hoisted(() => ({
   startVoiceNoteSpy: vi.fn(),
@@ -68,7 +69,7 @@ vi.mock('../src/api/rest', () => ({
 
 beforeEach(() => {
   __clearAllMmkv();
-  seedSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalFeatures: true } });
+  seedSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON } });
   useChatStore.getState()._reset();
   usePresenceStore.setState({
     connection: 'connecting',

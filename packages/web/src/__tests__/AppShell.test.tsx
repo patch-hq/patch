@@ -29,6 +29,7 @@ import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesS
 import type { ChatRow } from '../stores/types.js';
 import { testTitle } from './helpers/errorTitle.js';
 import { toastText } from './helpers/errorTitle.js';
+import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 // A minimal fake DiffEditor so the file.write save flow (EditorRail's
 // FileDiffPanel) can be driven: a real Monaco can't mount under jsdom. The
@@ -243,7 +244,7 @@ function makeFetch(chats: ChatRow[] = []): ReturnType<typeof vi.fn> {
     // the address word a quiet call carries), so /api/settings has to answer.
     if (u === '/api/settings') {
       return json({
-        preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+        preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
         devices: [],
       });
     }
@@ -272,7 +273,7 @@ async function renderShell(
 describe('AppShell', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
     document.head.innerHTML = '<link rel="icon" href="/app/favicon.svg" />';
     useChatStore.getState()._reset();
