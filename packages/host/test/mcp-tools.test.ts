@@ -538,6 +538,31 @@ describe('patch-tools MCP server — full client round-trip', () => {
     expect(wakeSet.content[0]!.text.length).toBeGreaterThan(0);
   });
 
+  it("patch_agent carries the SDK's tool-use id from the call's _meta onto the agent", async () => {
+    const parentId = await daemon.spawner.spawn({ folder });
+    const server4 = buildPatchToolsServer({
+      hostSocketPath: socketPath,
+      chatId: parentId,
+      localKey: LOCAL_KEY,
+    });
+    const [ct4, st4] = InMemoryTransport.createLinkedPair();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const c4: any = new Client({ name: 'test4', version: '0.0.0' });
+    await Promise.all([server4.connect(st4), c4.connect(ct4)]);
+    try {
+      sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
+      const res = (await c4.callTool({
+        name: 'patch_agent',
+        arguments: { prompt: 'work', title: 'Worker', background: true },
+        _meta: { 'claudecode/toolUseId': 'toolu_mcp1' },
+      })) as { content: { text: string }[] };
+      const { id } = JSON.parse(res.content[0]!.text) as { id: string };
+      expect(metaStore.read(id)?.subagent?.callId).toBe('toolu_mcp1');
+    } finally {
+      await c4.close();
+    }
+  });
+
   // patch_notify / patch_call — untouched by every test above. Both need a
   // REAL chatId in `daemon.chatState` as the caller (the shared `caller-1`
   // server was never spawned into chatState, only used for tools that don't

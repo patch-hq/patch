@@ -407,6 +407,14 @@ describe('agents cannot start agents', () => {
         payload: { chatId: parent, prompt: 'fine' },
       });
       expect(ok.statusCode).toBe(200);
+      const withCall = await app.inject({
+        method: 'POST',
+        url: '/internal/delegate',
+        headers: AUTH,
+        payload: { chatId: parent, prompt: 'tracked', callId: 'toolu_xyz' },
+      });
+      expect(withCall.statusCode).toBe(200);
+      expect(daemon.chatState.get(withCall.json().id)?.subagent?.callId).toBe('toolu_xyz');
     } finally {
       await app.close();
     }

@@ -223,6 +223,7 @@ export class Delegates {
         canStop: live,
         ...(live ? {} : { endedAt: sub.finishedAt ?? s.lastUpdated }),
         ...(s.model !== undefined ? { model: s.model } : {}),
+        ...(sub.callId !== undefined ? { callId: sub.callId } : {}),
         ...(sub.followUp ? { followUp: true } : {}),
         ...(live && this.host.recovery.parkedOnCredit(s.chatId)
           ? { outOfCredit: block?.resetsAt !== undefined ? { resetsAt: block.resetsAt } : {} }
@@ -249,6 +250,8 @@ export class Delegates {
     disallowedTools?: string[];
     /** The caller blocks for the result: `result` resolves when the subagent settles and the host does not also deliver it as a `[from]` turn. */
     wait?: boolean;
+    /** The parent's tool-use id for the patch_agent call. */
+    callId?: string;
   }): Promise<{ id: string; label: string; result?: Promise<DelegateResult> }> {
     const parent = this.host.chatState.require(opts.parentChatId);
     const label = opts.title?.trim() || (makePreviewSnippet(opts.prompt) ?? 'subagent');
@@ -269,6 +272,7 @@ export class Delegates {
           parentChatId: opts.parentChatId,
           label,
           ...(opts.disallowedTools?.length ? { disallowedTools: opts.disallowedTools } : {}),
+          ...(opts.callId !== undefined ? { callId: opts.callId } : {}),
         },
       });
     } catch (err) {

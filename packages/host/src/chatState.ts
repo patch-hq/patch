@@ -399,6 +399,8 @@ export interface ChatSubagentInfo {
   followUp?: boolean;
   /** Tools the parent withheld from this subagent. */
   disallowedTools?: string[];
+  /** The parent's tool-use id for the patch_agent call that created this subagent. */
+  callId?: string;
   /** The user paused it: idle and alive, not settled, until a turn runs again. */
   userPaused?: boolean;
 }
