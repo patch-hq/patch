@@ -60,6 +60,37 @@ describe('update probation watchdog', () => {
     expect(takeUpdateFailure(home)).toBeUndefined();
   });
 
+  it('stands down when the build on probation starts a newer update of its own', async () => {
+    const c = clock();
+    // 1.0.1 comes up, then installs 1.0.2 before its own minute is up: 1.0.2 is
+    // now on probation, judged by the watchdog 1.0.1 started.
+    tick = (t) => {
+      if (t === 10_000) recordAlive(home, '1.0.1', t);
+      if (t === 20_000)
+        writeProbation(home, {
+          from: '1.0.1',
+          to: '1.0.2',
+          startedAt: t,
+          rollbackInstaller: '/y/install',
+          serverUrl: 'https://s',
+        });
+      if (t >= 30_000) recordAlive(home, '1.0.2', t);
+    };
+    const log: string[] = [];
+    const verdict = await runWatchdog({
+      home,
+      ...c,
+      installedVersion: () => '1.0.2',
+      log: (l) => log.push(l),
+      rollback: async () => {
+        throw new Error('must not roll the newer update back to 1.0.0');
+      },
+    });
+    expect(verdict).toBe('superseded');
+    expect(readProbation(home)).toMatchObject({ from: '1.0.1', to: '1.0.2' });
+    expect(takeUpdateFailure(home)).toBeUndefined();
+  });
+
   it('rolls back and records why when the new host never connects', async () => {
     const c = clock();
     let rolled = false;
