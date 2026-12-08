@@ -2013,12 +2013,15 @@ body {
   /* Each group takes its own row and never wraps mid-group; the buttons share
      the row equally ("Manual" used to drop under the others at default width). */
   flex: 1 1 100%;
+  flex-wrap: wrap;
   min-width: 0;
   padding: 0;
   border: none;
 }
 .sidebar-sort-seg button {
-  flex: 1 1 0;
+  /* Sized to the label and never cut: in a narrow sidebar the last option
+     wraps to a second line rather than every label ending in "…". */
+  flex: 1 0 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3364,7 +3367,10 @@ button.nav-row {
   justify-content: center;
   gap: 12px;
   min-width: 0;
-  max-width: 100%;
+  /* 100% plus the side padding below, which the negative margin hands back: a
+     plain 100% clipped every title 6px short of fitting, so it always ended in
+     an ellipsis. */
+  max-width: calc(100% + 6px);
   /* Room for the status dot's edge and descenders, which overflow:hidden was
      shaving off. The negative margin cancels the padding in layout, so the header
      keeps the one height every page header shares (--page-head-height). */
@@ -20008,10 +20014,16 @@ a.drop-target,
   font-size: 14px;
   font-weight: 600;
 }
+.gs-head {
+  gap: 8px;
+}
 .gs-count {
   display: flex;
   align-items: center;
   gap: 4px;
+  /* "2 of 5" never splits across lines in a narrow sidebar. */
+  white-space: nowrap;
+  flex-shrink: 0;
   font-weight: 400;
   color: var(--ink-3);
   font-size: 14px;
