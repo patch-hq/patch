@@ -200,14 +200,10 @@ describe('phone with the account feed', () => {
     expect(ws.history.hasOlder('c1')).toBe(true);
     // Forward catch-up is not asked for: the last screen is already the end.
     expect(sent('chat.history_request')).toEqual([]);
-    // The open chat was answered by the feed: asking again is only for what
-    // follows its last screen…
+    // The feed brought the open chat level: opening it asks nothing more.
     ws.requestHistory('c1');
-    expect(sent('chat.history_request')).toEqual([
-      expect.objectContaining({ chatId: 'c1', after: 99 }),
-    ]);
-    // …and a followed chat whose answer went only to the offline copy resumes
-    // from it, because the feed's answer is what the ledger holds for it.
+    expect(sent('chat.history_request')).toEqual([]);
+    // A followed chat whose answer went only to the offline copy resumes from it.
     FakeWebSocket.last().emitMessage(
       JSON.stringify({
         type: 'chat.history',
@@ -220,10 +216,10 @@ describe('phone with the account feed', () => {
         queued: [],
       }),
     );
-    ws.requestHistory('c2');
-    expect(sent('chat.history_request')[1]).toEqual(
+    ws.requestHistory('c2', { force: true });
+    expect(sent('chat.history_request')).toEqual([
       expect.objectContaining({ chatId: 'c2', after: 5 }),
-    );
+    ]);
     ws.close();
   });
 

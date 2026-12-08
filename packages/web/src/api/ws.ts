@@ -839,7 +839,7 @@ export class PatchWs {
     if (event.type === 'chat.error' && typeof event.chatId === 'string') {
       useChatStore.getState().setReplaying(event.chatId, false);
       // A refusal (out of band, not a turn's recorded error) answers the ask.
-      if (event.seq < 0) this.history.reset(event.chatId);
+      if (event.seq < 0) this.history.abandon(event.chatId);
     }
     // Heartbeat pong (patch/todo.md train-internet resilience): the server acks
     // every surface.heartbeat. The first ack arms the zombie-socket watchdog;
