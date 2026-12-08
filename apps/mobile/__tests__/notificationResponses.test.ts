@@ -134,6 +134,46 @@ describe('registerNotificationResponseListener', () => {
     });
   });
 
+  it('a Sent notification keeps its chat and channel, so reading the chat clears it', async () => {
+    vi.mocked(delivery.sendBackgroundChatInput).mockResolvedValue('sent');
+    registerNotificationResponseListener();
+    const actions = JSON.stringify({ kind: 'message', quickReplies: ['Yes'] });
+
+    await fireResponse({
+      actionIdentifier: 'reply',
+      userText: 'on my way',
+      notification: {
+        request: {
+          identifier: 'notif-sent',
+          content: { title: 'Patch', data: { chatId: 'c1', channelId: 'patch_quiet', actions } },
+        },
+      },
+    });
+
+    const sent = Notifications.__getScheduledNotification('notif-sent');
+    // The chat id is what dismissChatNotifications and a body tap read.
+    expect(sent?.content.data).toEqual({ chatId: 'c1', channelId: 'patch_quiet' });
+    // Without a channel Android posts it to the fallback "Miscellaneous" channel.
+    expect(sent?.trigger).toEqual({ channelId: 'patch_quiet' });
+  });
+
+  it('a Not sent notification stays on the push channel', async () => {
+    vi.mocked(delivery.sendBackgroundChatInput).mockResolvedValue('failed');
+    registerNotificationResponseListener();
+
+    await fireResponse({
+      actionIdentifier: 'reply',
+      userText: 'on my way',
+      notification: {
+        request: { identifier: 'notif-ns', content: { title: 'Patch', data: { chatId: 'c1' } } },
+      },
+    });
+
+    expect(Notifications.__getScheduledNotification('notif-ns')?.trigger).toEqual({
+      channelId: 'patch_messages',
+    });
+  });
+
   it('a failed Reply keeps the notification up with the retry prompt and the text', async () => {
     vi.mocked(delivery.sendBackgroundChatInput).mockResolvedValue('failed');
     registerNotificationResponseListener();

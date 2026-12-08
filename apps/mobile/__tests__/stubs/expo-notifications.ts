@@ -148,6 +148,7 @@ export function __clearDismissed(): void {
 interface ScheduledNotification {
   identifier: string;
   content: { title?: string; body?: string; data?: unknown; categoryIdentifier?: string };
+  trigger: unknown;
 }
 const _scheduled: ScheduledNotification[] = [];
 let _scheduledCounter = 0;
@@ -158,7 +159,11 @@ export async function scheduleNotificationAsync(request: {
 }): Promise<string> {
   const identifier = request.identifier ?? `local-notif-${++_scheduledCounter}`;
   const existingIdx = _scheduled.findIndex((n) => n.identifier === identifier);
-  const entry: ScheduledNotification = { identifier, content: request.content };
+  const entry: ScheduledNotification = {
+    identifier,
+    content: request.content,
+    trigger: request.trigger,
+  };
   if (existingIdx >= 0) _scheduled[existingIdx] = entry;
   else _scheduled.push(entry);
   return identifier;
