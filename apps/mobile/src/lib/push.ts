@@ -12,7 +12,7 @@
 
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
-import { Alert, AppState } from 'react-native';
+import { AppState } from 'react-native';
 import { NotifyPriority, shouldShowNotification } from '@patch/wire';
 import { api, type ApiError } from '../api/rest';
 import { useChatStore } from '../stores/chatStore';
@@ -77,7 +77,7 @@ function refusedAsDead(e: unknown): boolean {
   );
 }
 
-async function mintAndRegister(): Promise<void> {
+async function mintAndRegister(fresh = false): Promise<void> {
   // Expo push token — the server posts to Expo's push API with this
   // (spec/09), never touching FCM directly. google-services.json stays in
   // the build only so the one-time FCM V1 credentials uploaded to the EAS
@@ -86,31 +86,22 @@ async function mintAndRegister(): Promise<void> {
   if (!tok.data) {
     throw new Error('initPush: empty Expo push token');
   }
-  await api.pushRegister(tok.data);
+  await api.pushRegister(tok.data, fresh);
 }
 
 /**
  * Mint the Expo push token and hand it to the server (spec/09). A token the
- * server has seen die is minted from a dead FCM registration, so asking Expo
- * for it again returns the same one: delete the native token and mint afresh.
- * A fresh token refused too is shown, not retried.
+ * server has seen die rests on a dead FCM registration: delete the native token
+ * and register the one minted afresh. Expo may keep the same token string, so
+ * the server is told it is fresh; if it is still dead, the next receipt says so.
  */
 async function registerToken(): Promise<void> {
   try {
     await mintAndRegister();
-    return;
   } catch (e) {
     if (!refusedAsDead(e)) throw e;
-  }
-  await Notifications.unregisterForNotificationsAsync();
-  try {
-    await mintAndRegister();
-  } catch (e) {
-    if (!refusedAsDead(e)) throw e;
-    const message =
-      'This phone cannot receive notifications: its push token is still rejected after minting a new one.';
-    Alert.alert('Notifications unavailable', message);
-    throw new Error(message);
+    await Notifications.unregisterForNotificationsAsync();
+    await mintAndRegister(true);
   }
 }
 

@@ -950,10 +950,10 @@ export const api = {
   /** Report a caught crash to the server (`POST /api/client-crashes`). */
   reportCrash: (report: CrashReport) =>
     request<{ ok: true }>('/api/client-crashes', { method: 'POST', body: report }),
-  pushRegister: (token: string) =>
+  pushRegister: (token: string, fresh = false) =>
     request<unknown>('/api/auth/push/register', {
       method: 'POST',
-      body: { token, platform: 'android-expo' },
+      body: { token, platform: 'android-expo', ...(fresh ? { fresh } : {}) },
     }),
   /** Drop this device's push token (the master Notifications switch is off). */
   pushUnregister: () => request<unknown>('/api/auth/push/register', { method: 'DELETE' }),

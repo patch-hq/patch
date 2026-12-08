@@ -42,6 +42,8 @@ const PushRegisterBody = z
       .max(4096)
       .regex(/^Expo(nent)?PushToken\[.+\]$/, 'not an Expo push token'),
     platform: z.string().min(1).max(64).optional(),
+    /** The device deleted its native token and minted this one afresh: accept it even if it is the token marked dead. */
+    fresh: z.boolean().optional(),
   })
   .strict();
 
@@ -116,6 +118,7 @@ export function registerNotificationRoutes(
         accountId: auth.accountId,
         token: parsed.data.token,
         registeredAt: now(),
+        fresh: parsed.data.fresh === true,
       });
     } catch (e) {
       if (!(e instanceof PushTokenDeadError)) throw e;
