@@ -122,7 +122,7 @@ export class ParkRegistry {
       taken,
       resumeAt: this.host.now() + delayMs,
     });
-    if (next === 1) this.host.delegates.onRetryScheduled(chatId);
+    this.host.delegates.onRecovery(chatId, line);
     this.arm(chatId, 'retry', delayMs, () =>
       this.resendRetried(chatId, `sdk-retry-${chatId}-${next}`, line),
     );

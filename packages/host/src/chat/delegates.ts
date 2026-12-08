@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { ChatDelegateUpdateEvent } from '@patch/wire';
-import { formatAgentReturn, spokenTime } from '@patch/wire';
+import type { ChatDelegateUpdateEvent, RecoveryLine } from '@patch/wire';
+import { formatAgentReturn, recoveryLabel, spokenTime } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 import type { ChatState, ChatSubagentInfo } from '../chatState.js';
 import { lastAssistantMessage } from '../chatState.js';
@@ -400,18 +400,11 @@ export class Delegates {
     this.lastActivity.set(chatId, this.host.now());
   }
 
-  /** A subagent's retry ladder started: tell its parent it is not dead. */
-  onRetryScheduled(chatId: string): void {
+  /** A subagent's retry ladder started: its parent hears the line the chat will show, once per ladder. */
+  onRecovery(chatId: string, line: RecoveryLine): void {
     const sub = this.host.chatState.get(chatId)?.subagent;
-    if (!sub) return;
-    this.deliver(
-      sub.parentChatId,
-      formatAgentReturn(
-        sub.label,
-        chatId,
-        'INTERRUPTED, RESTARTING AUTOMATICALLY — not finished; it will resume on its own, no action needed.',
-      ),
-    );
+    if (!sub || line.kind !== 'retrying' || (line.attempt ?? 1) !== 1) return;
+    this.deliver(sub.parentChatId, formatAgentReturn(sub.label, chatId, recoveryLabel(line)));
   }
 
   /**
