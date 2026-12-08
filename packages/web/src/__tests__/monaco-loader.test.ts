@@ -15,6 +15,10 @@ const monacoNamespace = {
   __esModule: true,
   Range: class MockRange {},
   marker: 'monaco-ns',
+  typescript: {
+    typescriptDefaults: { setDiagnosticsOptions: () => {} },
+    javascriptDefaults: { setDiagnosticsOptions: () => {} },
+  },
   editor: {
     defineTheme: (name: string, data: { base: string; colors: Record<string, string> }) => {
       definedThemes.push([name, data]);
