@@ -286,3 +286,25 @@ describe('running delegates in the status sheet', () => {
     expect(getDelegateHistory).toHaveBeenCalledWith('c1', 'sub-1');
   });
 });
+
+describe('transcript refresh', () => {
+  it('reads on open, then again only when the agent’s list item changes — no interval', async () => {
+    emitDelegateCall('mcp__patch__patch_delegate', { id: 'sub-1', label: 'draft the email' });
+    setAgents(['sub-1', 'draft the email', { lastActivityAt: 1 }]);
+    const r = renderRN(<ChatDetailScreen />);
+    await actAsync(async () => {
+      findHost(r.root, byTestId('delegate-tool-call-summary')).props.onPress();
+      await flush();
+    });
+    expect(getDelegateHistory).toHaveBeenCalledTimes(1);
+    await actAsync(async () => {
+      await flush();
+    });
+    expect(getDelegateHistory).toHaveBeenCalledTimes(1);
+    await actAsync(async () => {
+      setAgents(['sub-1', 'draft the email', { lastActivityAt: 2 }]);
+      await flush();
+    });
+    expect(getDelegateHistory).toHaveBeenCalledTimes(2);
+  });
+});
