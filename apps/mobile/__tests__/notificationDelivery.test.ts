@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { saveCredential, clearCredential } from '../src/lib/credential';
 import {
   sendBackgroundChatInput,
@@ -27,7 +28,11 @@ describe('sendBackgroundChatInput', () => {
     const promise = sendBackgroundChatInput('c1', 'hello');
     const ws = FakeWebSocket.last();
     ws.emitOpen();
-    expect(JSON.parse(ws.sent[0] as string)).toMatchObject({ type: 'hello', auth: 'jwt' });
+    expect(JSON.parse(ws.sent[0] as string)).toMatchObject({
+      type: 'hello',
+      auth: 'jwt',
+      protocol: WIRE_PROTOCOL_VERSION,
+    });
     const input = JSON.parse(ws.sent[1] as string) as {
       type: string;
       chatId: string;
