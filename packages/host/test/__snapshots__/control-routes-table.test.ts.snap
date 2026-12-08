@@ -2912,14 +2912,14 @@ exports[`control route table > a host with only a daemon answers every route the
   "POST /internal/phone empty": {
     "body": {
       "error": "experimental_off",
-      "message": "patch_phone is experimental: turn on Settings → Experimental features first",
+      "message": "patch_phone is experimental: turn on Settings → Experimental features → Phone control first",
     },
     "status": 403,
   },
   "POST /internal/phone junk": {
     "body": {
       "error": "experimental_off",
-      "message": "patch_phone is experimental: turn on Settings → Experimental features first",
+      "message": "patch_phone is experimental: turn on Settings → Experimental features → Phone control first",
     },
     "status": 403,
   },
