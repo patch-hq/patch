@@ -25,7 +25,7 @@ reset() {
   [ -e "$WORK/inst" ] && mv "$WORK/inst" "$WORK/stale.$$"
   mkdir -p "$WORK/feed" "$WORK/inst"
   cp "$WORK"/v2/PatchUT-*-arm64-mac.zip* "$WORK/v2/latest-mac.yml" "$WORK/feed/"
-  echo '{"pending":false}' > "$WORK/feed/status.json"
+  echo '{"build":"current"}' > "$WORK/feed/status.json"
   cp -R "$WORK/v1/mac-arm64/PatchUT.app" "$WORK/inst/"
   : > "$WORK/cmd.txt"; : > "$WORK/osascript.log"
   (SERVER_VERSION=1.1.9002 nohup node "$HERE/feed.mjs" "$WORK/feed" 18765 > "$WORK/feed.log" 2>&1 &)

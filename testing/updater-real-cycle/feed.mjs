@@ -16,7 +16,7 @@ createServer((req, res) => {
   if (p === '/api/desktop/status') {
     const f = join(dir, 'status.json');
     res.setHeader('content-type', 'application/json');
-    return res.end(existsSync(f) ? readFileSync(f) : '{"pending":false}');
+    return res.end(existsSync(f) ? readFileSync(f) : '{"build":"current"}');
   }
   if (p.startsWith('/api/desktop/')) {
     const f = join(dir, p.slice('/api/desktop/'.length));
