@@ -213,7 +213,7 @@ describe('RunningList', () => {
 
   it('tails a watch in the terminal when its row is clicked', () => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, experimentalTerminal: true },
     });
     renderList();
     publish([watch('w', 'build')]);
