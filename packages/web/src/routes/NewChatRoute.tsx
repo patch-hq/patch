@@ -1289,7 +1289,12 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
             that opens the picker for the rest, to browse, or to type a path.
             Same toggle and same host pairing as the pop-up's rows. No tooltip:
             the chip reads the project name and nothing hides behind it. */}
-        <span className="new-chat-setup-label top">Project</span>
+        {/* No label when the row is empty (no chips, no folder yet): the
+            folder invite above is the way in, and a bare "Project" says nothing.
+            The span stays so the cell keeps its grid column. */}
+        <span className="new-chat-setup-label top" data-testid="new-chat-project-label">
+          {quickFolders.length === 0 && folder.trim() === '' ? null : 'Project'}
+        </span>
         <div className="new-chat-project-cell" ref={folderAnchorRef}>
           <div className="new-chat-setup-row">
             <div

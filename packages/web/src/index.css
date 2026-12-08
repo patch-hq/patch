@@ -3118,6 +3118,10 @@ button.nav-row {
   text-align: center;
   color: var(--text-muted);
 }
+.new-chat-setup-reason a {
+  color: var(--accent);
+  text-decoration: underline;
+}
 .new-chat-setup {
   display: flex;
   flex-direction: column;
@@ -3361,10 +3365,11 @@ button.nav-row {
   min-width: 0;
   max-width: 100%;
   /* Room for the status dot's edge and descenders, which overflow:hidden was
-     shaving off. The negative margin cancels the padding in layout, so the header
-     keeps the one height every page header shares (--page-head-height). */
+     shaving off. The vertical negative margin cancels the padding so the header
+     keeps the one height every page header shares (--page-head-height). Not the
+     horizontal: cancelling that clipped 6px off every short title ("New c…"). */
   padding: 2px 3px;
-  margin: -2px -3px;
+  margin: -2px 0;
   overflow: hidden;
 }
 .chat-head-title-row > :not(.chat-title) {
