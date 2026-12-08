@@ -85,10 +85,24 @@ export function RunningList({ chatId }: { chatId: string }): JSX.Element | null 
 
   if (live.length === 0 && problemRows.length === 0) return null;
 
+  const showEndedLink = (
+    <button
+      type="button"
+      className="status-link status-link-underline status-muted"
+      data-testid="running-show-ended"
+      aria-pressed={showEnded}
+      onClick={() => setShowEnded(!showEnded)}
+    >
+      {showEnded ? 'hide ended' : `show ended (${ended.length})`}
+    </button>
+  );
+
   if (live.length < 2) {
     return (
       <div data-testid="running-list" role="status">
         {live.map((i) => row(i, false))}
+        {live.length > 0 && ended.length > 0 ? <StatusRow nested>{showEndedLink}</StatusRow> : null}
+        {showEnded ? ended.map((i) => row(i, true)) : null}
         {problemRows}
       </div>
     );
@@ -116,15 +130,7 @@ export function RunningList({ chatId }: { chatId: string }): JSX.Element | null 
           <span data-testid="running-count">{live.length}</span>
         </StatusPill>
         {open && ended.length > 0 ? (
-          <button
-            type="button"
-            className="status-link status-link-underline status-muted"
-            data-testid="running-show-ended"
-            aria-pressed={showEnded}
-            onClick={() => setShowEnded(!showEnded)}
-          >
-            {showEnded ? 'hide ended' : `show ended (${ended.length})`}
-          </button>
+          showEndedLink
         ) : open ? null : (
           <span className="status-grow status-names" data-testid="running-summary">
             {summary}
