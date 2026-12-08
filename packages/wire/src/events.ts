@@ -2089,29 +2089,14 @@ export const ChatStateEvent = z
      */
     turnRetrying: z.boolean().optional(),
     /**
-     * How many of this chat's background commands and sub-agents are still
-     * RUNNING (spec/02 § Background task completions, spec/14 § Status badges).
-     *
-     * A backgrounded `Bash` command or `Task` sub-agent outlives the turn that
-     * launched it, so a chat settles `idle` with work still in flight. The
-     * sidebar reads `idle` and draws the finished tick — it holds every chat but
-     * the transcript of none, so it has no way of its own to know better. The
-     * host does: it folds its own outgoing stream with the shared rules in
-     * `background-task-tracking.ts` and reports the count here.
-     *
-     * Optional, and its ABSENCE IS NOT ZERO. A host predating this field never
-     * sends it, and reading that as "nothing running" would state as fact
-     * something nobody measured — so a surface shows no background state at all
-     * rather than guessing one (spec/12 — NO FALLBACK). `0` is the positive
-     * claim that nothing is running, and only a host that tracks them sends it.
+     * How many of this chat's running items (agents, watches, stray processes)
+     * are live, and how many of those are agents. The same list `chat.running`
+     * carries whole, reduced to the numbers an unwatched chat's sidebar row
+     * needs. Optional, and absence is not zero: `0` is the positive claim that
+     * nothing is running, so a surface shows no background state at all for a
+     * host that never sent the field.
      */
     backgroundTasks: z.number().int().nonnegative().optional(),
-    /**
-     * How many of `backgroundTasks` are running `patch_delegate` sub-agents
-     * (the rest are `patch_watch` tasks), so a surface can draw the two
-     * differently. Optional, and absence is not zero — same rule as
-     * `backgroundTasks`.
-     */
     runningAgents: z.number().int().nonnegative().optional(),
     /**
      * How full the chat's context window is (spec/14 § Composer — context
@@ -2334,62 +2319,103 @@ export const ChatStoppedEvent = z
 export type ChatStoppedEvent = z.infer<typeof ChatStoppedEvent>;
 
 /**
- * A `patch_delegate` subagent's live state changed (spec/06 § Cross-chat
- * tools — patch_delegate). Emitted on the PARENT's `chatId`, never the
- * subagent's own (which never reaches the wire at all — spec/02 § Native
- * subagent dispatch): this is what lets the parent's tool row for the
- * `patch_delegate` call it started show running/done/failed live, and what a
- * surface uses to know the result it is about to read on `chat.message` is
- * attached to this delegate. `label` is the subagent's short description, so
- * a reconnecting surface (which never replayed the original tool call) can
- * still draw the row without a second lookup.
+ * One thing running (or recently ended) in a chat (spec/02 § Running work).
+ * `id` is stable for the item's life: an agent's own chat id, a watch's task
+ * id, a process's `pid:startTicks`. An item is ended when its `status` is
+ * `done`, `failed` or `stopped`, and then carries `endedAt`.
  */
-export const ChatDelegateUpdateEvent = z
+const RunningItemBase = {
+  id: z.string().min(1),
+  label: z.string(),
+  status: z.enum(['running', 'awaiting-permission', 'paused', 'done', 'failed', 'stopped']),
+  /** Epoch ms the item (an agent: its current run) began. */
+  startedAt: z.number().int().nonnegative(),
+  /** Epoch ms it last produced anything; absent where the host cannot tell. */
+  lastActivityAt: z.number().int().nonnegative().optional(),
+  /** One line of what it is doing: a watch's last output line. */
+  detail: z.string().optional(),
+  /** Whether `chat.running_stop` would do anything: false once it has ended. */
+  canStop: z.boolean(),
+  endedAt: z.number().int().nonnegative().optional(),
+};
+
+export const RunningItem = z.discriminatedUnion('kind', [
+  z
+    .object({
+      ...RunningItemBase,
+      kind: z.literal('agent'),
+      model: z.string().min(1).optional(),
+      /** The current run is a follow-up wake of a settled agent. */
+      followUp: z.boolean().optional(),
+      /** Parked on a usage limit: alive, and resumes by itself (at `resetsAt` when known). */
+      outOfCredit: z
+        .object({ resetsAt: z.number().int().positive().optional() })
+        .strict()
+        .optional(),
+    })
+    .strict(),
+  z
+    .object({
+      ...RunningItemBase,
+      kind: z.literal('watch'),
+      command: z.string(),
+      /** Where its output is written, for the terminal's tail. */
+      outputFile: z.string().min(1),
+      timeoutSec: z.number().int().positive().optional(),
+      checkInSec: z.number().int().positive().optional(),
+      nextCheckInAt: z.number().int().optional(),
+      exitCode: z.number().int().nullable().optional(),
+      timedOut: z.boolean().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      ...RunningItemBase,
+      kind: z.literal('process'),
+      pid: z.number().int().positive(),
+      command: z.string(),
+    })
+    .strict(),
+]);
+export type RunningItem = z.infer<typeof RunningItem>;
+
+/**
+ * Everything running in the chat, WHOLE: a surface replaces its list with
+ * `items` and never patches it. Newest-started first, ended items after the
+ * live ones (the host keeps the ten most recent ended). Sent whenever the list
+ * changes, and with the first page of `chat.history`, empty when nothing runs.
+ * Detail-level: only surfaces watching the chat receive it. The sidebar's
+ * counts are `chat.state`'s `backgroundTasks` / `runningAgents`.
+ */
+export const ChatRunningEvent = z
   .object({
-    type: z.literal('chat.delegate_update'),
+    type: z.literal('chat.running'),
     chatId: z.string().min(1),
-    delegateId: z.string().min(1),
-    label: z.string().min(1),
-    status: z.enum(['running', 'awaiting-permission', 'done', 'failed', 'stopped']),
-    /**
-     * Present only while the subagent is parked on a usage limit (status stays
-     * `running`: it is alive and resumes on its own). `resetsAt` is the epoch ms
-     * it resumes at, absent when the provider named no reset. A later update
-     * without it means the subagent is running again.
-     */
-    outOfCredit: z.object({ resetsAt: z.number().int().positive().optional() }).strict().optional(),
-    /**
-     * Host epoch ms the subagent's current run began. Present on live statuses
-     * (`running`, `awaiting-permission`). Surfaces time the run from this, not
-     * from when they first saw the update, so a reload does not restart the
-     * clock. Optional: older hosts omit it and surfaces fall back to local time.
-     */
-    runStartedAt: z.number().int().nonnegative().optional(),
-    /**
-     * Host epoch ms the subagent last produced anything (a message, tool call
-     * or result); the run start while it has been quiet since. Refreshed by
-     * the host about every 15 s while it changes. Present with `runStartedAt`.
-     */
-    lastActivityAt: z.number().int().nonnegative().optional(),
-    /** The current run is a follow-up wake of a settled subagent (by its parent or a timer). */
-    followUp: z.boolean().optional(),
-    /** The model id the subagent runs on. Absent from older hosts, or while the subagent has none recorded. */
-    model: z.string().min(1).optional(),
-    /**
-     * The user paused this subagent: it is alive, idle and waiting to be
-     * resumed (status stays `running`, so an older surface shows it as live).
-     */
-    paused: z.boolean().optional(),
-    /**
-     * The user spun this subagent off into a chat of its own. Status is
-     * `stopped` for the parent's row; this is the new ordinary chat's id.
-     */
-    spunOffChatId: z.string().min(1).optional(),
-    seq: z.number().int().nonnegative(),
+    items: z.array(RunningItem),
+    /** A source the host could not read, said rather than shown as nothing running. */
+    problems: z
+      .array(z.object({ kind: z.enum(['process']), message: z.string() }).strict())
+      .optional(),
     ...forSurfaceIdField,
   })
   .strict();
-export type ChatDelegateUpdateEvent = z.infer<typeof ChatDelegateUpdateEvent>;
+export type ChatRunningEvent = z.infer<typeof ChatRunningEvent>;
+
+/**
+ * Stop one item of the chat's list, whatever it is: the host routes it to the
+ * item's owner (an agent, a watch's process group, a stray process and what it
+ * started). No reply: the list that follows shows the item ended, and a stop
+ * that cannot be done comes back as `chat.error`.
+ */
+export const ChatRunningStopEvent = z
+  .object({
+    type: z.literal('chat.running_stop'),
+    chatId: z.string().min(1),
+    itemId: z.string().min(1),
+    ...forSurfaceIdField,
+  })
+  .strict();
+export type ChatRunningStopEvent = z.infer<typeof ChatRunningStopEvent>;
 
 /**
  * A user turn that arrived while the chat was already `running` has been
@@ -8405,111 +8431,6 @@ export type PatchBackgroundTaskStatsResponseEvent = z.infer<
   typeof PatchBackgroundTaskStatsResponseEvent
 >;
 
-// ---------------------------------------------------------------------------
-// patch_watch RPC (server → host → server), backing the web/mobile
-// Background task bar (spec/14 § Main chat panel — Background task bar).
-//
-// Distinct from `patch_watch`/`patch_watch_list`/etc's own agent-facing MCP
-// tools (host/src/mcp.ts) — those run INSIDE a chat's own turn, addressed by
-// `PATCH_CHAT_ID`. This pair is surface-facing: a REST client with no turn of
-// its own asks "what does THIS chat have running" and "kill this one", the
-// same server→host→server round-trip `patch.background_task_stats.*` uses.
-//
-// `WatchTaskRow` mirrors `packages/host/src/watch.ts`'s persisted
-// `WatchRecord`, minus the daemon-internal `chatId`/`pid` a surface has no use
-// for — `chatId` is already the request's own scope, and a kill goes through
-// `patch.watch_stop.request` below, never a raw pid. `outputFile` DOES cross:
-// it is the one thing that lets the bar's click-through open the interactive
-// terminal on a `tail -f` of the right file — the old Bash/Task mechanism's
-// bar had to glob `/tmp/claude-*/*/*/tasks/*.output` for it (session/project
-// unknown to the surface); a watch's record already names its own file
-// exactly, so there is nothing to guess.
-
-export const WatchTaskRow = z
-  .object({
-    taskId: z.string().min(1),
-    description: z.string().min(1),
-    /** The literal command string that was run — the bar's command preview. */
-    command: z.string().min(1),
-    /** Absolute path on the chat's own host — the terminal's tail target. */
-    outputFile: z.string().min(1),
-    status: z.enum(['running', 'exited', 'stopped', 'failed']),
-    /** Epoch ms — the bar computes elapsed time from this, ticking locally. */
-    startedAt: z.number().int(),
-    /** The limit the host enforces; the bar shows elapsed against it. */
-    timeoutSec: z.number().int().positive().optional(),
-    timedOut: z.boolean().optional(),
-    /** The process vanished with no exit code (host or machine restart) and was not re-run. */
-    killed: z.boolean().optional(),
-    /** The task's last non-empty output line, shown in the bar as its progress. */
-    lastLine: z.string().optional(),
-    /** Minutes between check-ins to the owning agent, and when the next one is due (running tasks). */
-    checkInSec: z.number().int().positive().optional(),
-    nextCheckInAt: z.number().int().optional(),
-    /** Epoch ms of the task's last output; the bar flags a long silence. */
-    lastOutputAt: z.number().int().optional(),
-    endedAt: z.number().int().optional(),
-    exitCode: z.number().int().nullable().optional(),
-    signal: z.string().nullable().optional(),
-  })
-  .strict();
-export type WatchTaskRow = z.infer<typeof WatchTaskRow>;
-
-export const PatchWatchListRequestEvent = z
-  .object({
-    type: z.literal('patch.watch_list.request'),
-    requestId: z.string().min(1),
-    chatId: z.string().min(1),
-  })
-  .strict();
-export type PatchWatchListRequestEvent = z.infer<typeof PatchWatchListRequestEvent>;
-
-export const PatchWatchListResponseEvent = z
-  .object({
-    type: z.literal('patch.watch_list.response'),
-    requestId: z.string().min(1),
-    ok: z.boolean(),
-    tasks: z.array(WatchTaskRow).optional(),
-    error: z
-      .object({
-        /** `chat_not_found` — no chat with that id on this host (→ 404). */
-        code: z.enum(['chat_not_found', 'internal']),
-        message: z.string(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-export type PatchWatchListResponseEvent = z.infer<typeof PatchWatchListResponseEvent>;
-
-export const PatchWatchStopRequestEvent = z
-  .object({
-    type: z.literal('patch.watch_stop.request'),
-    requestId: z.string().min(1),
-    chatId: z.string().min(1),
-    taskId: z.string().min(1),
-  })
-  .strict();
-export type PatchWatchStopRequestEvent = z.infer<typeof PatchWatchStopRequestEvent>;
-
-export const PatchWatchStopResponseEvent = z
-  .object({
-    type: z.literal('patch.watch_stop.response'),
-    requestId: z.string().min(1),
-    ok: z.boolean(),
-    /** False for an already-ended task — idempotent, mirrors `patch_watch_stop`. */
-    stopped: z.boolean().optional(),
-    error: z
-      .object({
-        code: z.enum(['chat_not_found', 'internal']),
-        message: z.string(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-export type PatchWatchStopResponseEvent = z.infer<typeof PatchWatchStopResponseEvent>;
-
 export const PatchDelegateControlRequestEvent = z
   .object({
     type: z.literal('patch.delegate_control.request'),
@@ -8517,7 +8438,7 @@ export const PatchDelegateControlRequestEvent = z
     /** The parent chat; the host refuses a delegate that is not this chat's own. */
     chatId: z.string().min(1),
     delegateId: z.string().min(1),
-    action: z.enum(['pause', 'resume', 'stop', 'spin_off']),
+    action: z.enum(['pause', 'resume', 'spin_off']),
   })
   .strict();
 export type PatchDelegateControlRequestEvent = z.infer<typeof PatchDelegateControlRequestEvent>;
@@ -8541,55 +8462,6 @@ export const PatchDelegateControlResponseEvent = z
   })
   .strict();
 export type PatchDelegateControlResponseEvent = z.infer<typeof PatchDelegateControlResponseEvent>;
-
-// ---------------------------------------------------------------------------
-// Stray processes (server → host → server), spec/02 § Stray processes. What a
-// chat started outside Patch's tracked tools (a `nohup … &` in a Bash call)
-// that is still running, or was when last seen. One pair: list, optionally
-// stopping one first (`stopPid`, which the host only honours for a pid it
-// currently reports as that chat's stray).
-
-export const StrayProcessRow = z
-  .object({
-    pid: z.number().int().positive(),
-    command: z.string(),
-    /** Epoch ms the process started. */
-    startedAt: z.number().int(),
-    running: z.boolean(),
-    /** Epoch ms the host first noticed it gone; absent while running. */
-    endedAt: z.number().int().optional(),
-  })
-  .strict();
-export type StrayProcessRow = z.infer<typeof StrayProcessRow>;
-
-export const PatchStrayProcessesRequestEvent = z
-  .object({
-    type: z.literal('patch.stray_processes.request'),
-    requestId: z.string().min(1),
-    chatId: z.string().min(1),
-    stopPid: z.number().int().positive().optional(),
-  })
-  .strict();
-export type PatchStrayProcessesRequestEvent = z.infer<typeof PatchStrayProcessesRequestEvent>;
-
-export const PatchStrayProcessesResponseEvent = z
-  .object({
-    type: z.literal('patch.stray_processes.response'),
-    requestId: z.string().min(1),
-    ok: z.boolean(),
-    processes: z.array(StrayProcessRow).optional(),
-    /** Present when `stopPid` was sent: false if it was not a running stray of that chat. */
-    stopped: z.boolean().optional(),
-    error: z
-      .object({
-        code: z.enum(['chat_not_found', 'unsupported_platform', 'internal']),
-        message: z.string(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-export type PatchStrayProcessesResponseEvent = z.infer<typeof PatchStrayProcessesResponseEvent>;
 
 // Change a running task's check-in interval (the bar's "next check-in" control).
 export const PatchWatchCheckInRequestEvent = z
@@ -11947,7 +11819,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatStateEvent,
   HostChatFactsEvent,
   ChatStoppedEvent,
-  ChatDelegateUpdateEvent,
+  ChatRunningEvent,
+  ChatRunningStopEvent,
   ChatQueuedEvent,
   ChatDequeuedEvent,
   ChatQueueRefusedEvent,
@@ -12141,12 +12014,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchDocExportResponseEvent,
   PatchBackgroundTaskStatsRequestEvent,
   PatchBackgroundTaskStatsResponseEvent,
-  PatchStrayProcessesRequestEvent,
-  PatchStrayProcessesResponseEvent,
-  PatchWatchListRequestEvent,
-  PatchWatchListResponseEvent,
-  PatchWatchStopRequestEvent,
-  PatchWatchStopResponseEvent,
   PatchDelegateControlRequestEvent,
   PatchDelegateControlResponseEvent,
   PatchWatchCheckInRequestEvent,
@@ -12318,7 +12185,8 @@ export const EVENT_SCHEMAS = {
   'chat.state': ChatStateEvent,
   'host.chat_facts': HostChatFactsEvent,
   'chat.stopped': ChatStoppedEvent,
-  'chat.delegate_update': ChatDelegateUpdateEvent,
+  'chat.running': ChatRunningEvent,
+  'chat.running_stop': ChatRunningStopEvent,
   'chat.queued': ChatQueuedEvent,
   'chat.dequeued': ChatDequeuedEvent,
   'chat.queue_refused': ChatQueueRefusedEvent,
@@ -12508,12 +12376,6 @@ export const EVENT_SCHEMAS = {
   'patch.doc_export.response': PatchDocExportResponseEvent,
   'patch.background_task_stats.request': PatchBackgroundTaskStatsRequestEvent,
   'patch.background_task_stats.response': PatchBackgroundTaskStatsResponseEvent,
-  'patch.stray_processes.request': PatchStrayProcessesRequestEvent,
-  'patch.stray_processes.response': PatchStrayProcessesResponseEvent,
-  'patch.watch_list.request': PatchWatchListRequestEvent,
-  'patch.watch_list.response': PatchWatchListResponseEvent,
-  'patch.watch_stop.request': PatchWatchStopRequestEvent,
-  'patch.watch_stop.response': PatchWatchStopResponseEvent,
   'patch.delegate_control.request': PatchDelegateControlRequestEvent,
   'patch.delegate_control.response': PatchDelegateControlResponseEvent,
   'patch.watch_checkin.request': PatchWatchCheckInRequestEvent,

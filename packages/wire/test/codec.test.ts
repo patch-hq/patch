@@ -143,14 +143,21 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     lastUpdated: 1700000000,
   },
   'chat.stopped': { type: 'chat.stopped', chatId: 'c1', reason: 'user' },
-  'chat.delegate_update': {
-    type: 'chat.delegate_update',
+  'chat.running': {
+    type: 'chat.running',
     chatId: 'c1',
-    delegateId: 'c2',
-    label: 'research task',
-    status: 'running',
-    seq: 5,
+    items: [
+      {
+        kind: 'agent',
+        id: 'c2',
+        label: 'research task',
+        status: 'running',
+        startedAt: 1,
+        canStop: true,
+      },
+    ],
   },
+  'chat.running_stop': { type: 'chat.running_stop', chatId: 'c1', itemId: 'c2' },
   'chat.queued': {
     type: 'chat.queued',
     chatId: 'c1',
@@ -1101,53 +1108,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     requestId: 'bts1',
     ok: true,
     stats: [{ taskId: 'baiw888mq', cpuPercent: 98.4, rssBytes: 412_000_000, processes: 3 }],
-  },
-  'patch.stray_processes.request': {
-    type: 'patch.stray_processes.request',
-    requestId: 'sp1',
-    chatId: 'c1',
-    stopPid: 4242,
-  },
-  'patch.stray_processes.response': {
-    type: 'patch.stray_processes.response',
-    requestId: 'sp1',
-    ok: true,
-    processes: [
-      { pid: 4242, command: 'node server.js', startedAt: 1_700_000_000_000, running: true },
-    ],
-    stopped: true,
-  },
-  'patch.watch_list.request': {
-    type: 'patch.watch_list.request',
-    requestId: 'wl1',
-    chatId: 'c1',
-  },
-  'patch.watch_list.response': {
-    type: 'patch.watch_list.response',
-    requestId: 'wl1',
-    ok: true,
-    tasks: [
-      {
-        taskId: 't1',
-        description: 'run the test suite',
-        command: 'pnpm test',
-        outputFile: '/tmp/c1/watch/t1.output',
-        status: 'running',
-        startedAt: 1_700_000_000_000,
-      },
-    ],
-  },
-  'patch.watch_stop.request': {
-    type: 'patch.watch_stop.request',
-    requestId: 'ws1',
-    chatId: 'c1',
-    taskId: 't1',
-  },
-  'patch.watch_stop.response': {
-    type: 'patch.watch_stop.response',
-    requestId: 'ws1',
-    ok: true,
-    stopped: true,
   },
   'patch.delegate_control.request': {
     type: 'patch.delegate_control.request',
