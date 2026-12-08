@@ -102,7 +102,12 @@ export function takeUpdateFailure(home: string): UpdateFailure | undefined {
   return failure;
 }
 
-export type ProbationVerdict = 'committed' | 'rolled-back' | 'no-probation';
+export type ProbationVerdict = 'committed' | 'rolled-back' | 'no-probation' | 'superseded';
+
+/** The same probation, not merely one: a newer update writes a new one over it. */
+function sameProbation(a: Probation, b: Probation): boolean {
+  return a.from === b.from && a.to === b.to && a.startedAt === b.startedAt;
+}
 
 export interface WatchdogDeps {
   home: string;
@@ -130,7 +135,15 @@ export async function runWatchdog(deps: WatchdogDeps): Promise<ProbationVerdict>
   let lastSeen = 'the new host never connected to the server';
   for (;;) {
     // Cleared from outside (the installer failed outright, so nothing is on probation).
-    if (!readProbation(deps.home)) return 'no-probation';
+    const current = readProbation(deps.home);
+    if (!current) return 'no-probation';
+    // The build on probation installed a newer one before it was committed. That
+    // update has its own probation and its own watchdog; judging it by this one's
+    // clock would roll the host back past both and clear the newer probation.
+    if (!sameProbation(current, probation)) {
+      deps.log(`${probation.to} started ${current.to} before it was committed — standing down`);
+      return 'superseded';
+    }
     const alive = readJson<Alive>(alivePath(deps.home));
     const t = now();
     if (alive && alive.version === probation.to) {
