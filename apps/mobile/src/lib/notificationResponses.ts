@@ -60,6 +60,12 @@ interface PendingRetry {
   localId?: string;
   /** The notification's own title, carried through so a retried update keeps it. */
   title?: string;
+  /**
+   * The push's channel. The Sent / Not sent update replaces the notification,
+   * and one posted without a channel lands in Android's fallback channel.
+   * Absent on a retry saved by an older build: those were all message pushes.
+   */
+  channelId?: string;
 }
 
 function loadRetryMap(): Record<string, PendingRetry> {
@@ -223,16 +229,23 @@ async function settle(
   result: NotificationDeliveryResult,
   retry: PendingRetry,
 ): Promise<void> {
+  const channelId = retry.channelId ?? DEFAULT_CHANNEL;
+  const trigger = { channelId };
   if (result === 'sent') {
     clearPendingRetry(identifier);
     if (retry.retryAs === 'permission') {
       await Notifications.dismissNotificationAsync(identifier);
       return;
     }
+    // Still names its chat: reading the chat clears it, and a tap opens it.
     await Notifications.scheduleNotificationAsync({
       identifier,
-      content: { title: retry.title, body: 'Sent' },
-      trigger: null,
+      content: {
+        title: retry.title,
+        body: 'Sent',
+        data: { chatId: retry.chatId, channelId },
+      },
+      trigger,
     });
     return;
   }
@@ -242,7 +255,7 @@ async function settle(
   await Notifications.scheduleNotificationAsync({
     identifier,
     content: { title: retry.title, body: 'Not sent — tap to retry' },
-    trigger: null,
+    trigger,
   });
 }
 
@@ -253,6 +266,7 @@ async function handleResponse(response: NotificationResponseLike): Promise<void>
   const chatId = typeof data['chatId'] === 'string' ? (data['chatId'] as string) : undefined;
   const actions = parseActionsPayload(data['actions']);
   const pendingRetry = getPendingRetry(identifier);
+  const channelId = typeof data['channelId'] === 'string' ? data['channelId'] : DEFAULT_CHANNEL;
 
   const intent = decideResponseIntent({
     actionIdentifier: response.actionIdentifier,
@@ -293,6 +307,7 @@ async function handleResponse(response: NotificationResponseLike): Promise<void>
       text: intent.text,
       localId,
       title,
+      channelId,
     });
     return;
   }
@@ -308,6 +323,7 @@ async function handleResponse(response: NotificationResponseLike): Promise<void>
       requestId: intent.requestId,
       decision: intent.decision,
       title,
+      channelId,
     });
     return;
   }
@@ -328,6 +344,7 @@ async function handleResponse(response: NotificationResponseLike): Promise<void>
     requestId: intent.requestId,
     questionText: intent.questionText,
     title,
+    channelId,
   });
 }
 
