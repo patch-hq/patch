@@ -4,7 +4,6 @@ import { CHAT_LOADING_TITLE, EMPTY_STATES } from '../../lib/emptyStates';
 import { type ChatEventEntry, useChatStore } from '../../stores/chatStore';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { ContinuationDivider } from '../ContinuationDivider';
-import { EarlierFooter } from './timeline/EarlierFooter';
 import { EmptyChatArt } from '../EmptyChatArt';
 import { HandoffSignInCard } from './timeline/HandoffSignInCard';
 import { FlatList, Pressable, Text, View } from 'react-native';
@@ -157,12 +156,7 @@ export function Transcript({
         // Inverted, the list's end is the top of the transcript: reaching it asks for the earlier page (spec/05 § Loading).
         onEndReached={onReachedTop}
         onEndReachedThreshold={0.5}
-        ListFooterComponent={
-          <View>
-            <ContinuationDivider chatId={chatId} edge="start" />
-            <EarlierFooter chatId={chatId} />
-          </View>
-        }
+        ListFooterComponent={<ContinuationDivider chatId={chatId} edge="start" />}
         keyExtractor={keyExtractor}
         contentContainerStyle={LIST_CONTENT_STYLE}
         renderItem={renderItem}

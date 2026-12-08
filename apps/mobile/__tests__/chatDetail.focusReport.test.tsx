@@ -15,7 +15,12 @@ vi.mock('../src/api/rest', () => ({
   api: { markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })) },
 }));
 vi.mock('../src/api/ws', () => ({
-  getWs: () => ({ send: vi.fn(), safeSend: send, requestHistory: vi.fn() }),
+  getWs: () => ({
+    send: vi.fn(),
+    reportFocus: (chatId: string | null) => send({ type: 'chat.focus_change', chatId }),
+    requestHistory: vi.fn(),
+    restoreFromCache: vi.fn(),
+  }),
 }));
 
 let ChatDetailScreen: React.ComponentType;

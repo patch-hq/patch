@@ -80,23 +80,31 @@ let app: App | null = null;
 const frames = (sock: FakeWebSocket): Array<Record<string, unknown>> =>
   sock.sent.map((s) => JSON.parse(s as string) as Record<string, unknown>);
 
-/** The server's answer to the phone's last-screen ask for a chat of `total` entries. */
+/**
+ * The server's answer for a chat of `total` entries: to the phone's own ask, or
+ * as the feed's last screen for a chat the phone follows (spec/03 § Account feed).
+ */
 function answerHistory(sock: FakeWebSocket, chatId: string, total: number): void {
-  const ask = frames(sock).find(
-    (f) => f['type'] === 'chat.history_request' && f['chatId'] === chatId,
+  const sent = frames(sock);
+  const ask = sent.find((f) => f['type'] === 'chat.history_request' && f['chatId'] === chatId);
+  const followed = sent.some(
+    (f) =>
+      f['type'] === 'feed.resume' &&
+      (f['follow'] as Array<{ chatId: string }>).some((c) => c.chatId === chatId),
   );
-  if (ask === undefined)
+  if (ask === undefined && !followed)
     throw new Error(
-      `the phone never asked for ${chatId}: ${JSON.stringify(frames(sock).map((f) => f['type']))}`,
+      `the phone never asked for ${chatId}: ${JSON.stringify(sent.map((f) => f['type']))}`,
     );
-  const limit = ask['limit'] as number;
-  const after = ask['after'] as number | undefined;
+  const requestId = ask?.['requestId'] ?? 'feed.last';
+  const limit = (ask?.['limit'] as number | undefined) ?? 100;
+  const after = ask?.['after'] as number | undefined;
   const from = after !== undefined ? after + 1 : Math.max(0, total - limit);
   const to = Math.min(total, from + limit);
   sock.emitMessage(
     JSON.stringify({
       type: 'chat.history',
-      requestId: ask['requestId'],
+      requestId,
       chatId,
       entries: Array.from({ length: to - from }, (_, i) => entry(chatId, from + i)),
       more: after === undefined ? from > 0 : to < total,
@@ -173,8 +181,6 @@ describe('load targets on the phone', { timeout: 120_000 }, () => {
     expect(a.render.hasText(screen.root, entryText(LONG_ENTRIES - 1))).toBe(true);
     expect(tookMs, `last screen took ${Math.round(tookMs)}ms to render`).toBeLessThan(1000);
     // Only a screen of it: older entries are paged in as the reader scrolls up.
-    const ask = frames(sock).find((f) => f['type'] === 'chat.history_request');
-    expect(ask!['limit']).toBeLessThan(500);
     expect(a.render.hasText(screen.root, entryText(0))).toBe(false);
     expect(a.useChatStore.getState().timelines[LONG]!.length).toBeLessThan(500);
   });

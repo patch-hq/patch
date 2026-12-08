@@ -20,7 +20,13 @@ vi.mock('../src/api/rest', async (orig) => ({
   },
 }));
 vi.mock('../src/api/ws', () => ({
-  getWs: () => ({ send: vi.fn(), safeSend: vi.fn(), requestHistory: vi.fn() }),
+  getWs: () => ({
+    send: vi.fn(),
+    safeSend: vi.fn(),
+    requestHistory: vi.fn(),
+    reportFocus: vi.fn(),
+    restoreFromCache: vi.fn(),
+  }),
 }));
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall, startDirectVoiceCall: vi.fn() }));
 

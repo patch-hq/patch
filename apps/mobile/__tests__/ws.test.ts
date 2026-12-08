@@ -176,14 +176,8 @@ describe('connect() / openOnce()', () => {
 
   it('asks for no chat history on open; the greeting resumes the feed', () => {
     useChatStore.getState().hydrate([row('c1')]);
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      seq: 5,
-      role: 'assistant',
-      content: 'hi',
-    });
     const ws = getWs();
+    ws.history.restore('c1', { first: 1, last: 5, atStart: true });
     ws.connect();
     const sock = FakeWebSocket.last();
     sock.emitOpen();
@@ -219,19 +213,13 @@ describe('connect() / openOnce()', () => {
     expect(follows(sock).get('c_push')).toBe(-1);
   });
 
-  it('re-follows the open chat on the NEXT connection, from the cursor it reached', () => {
+  it('re-follows the open chat on the NEXT connection, from the span it holds', () => {
     useChatStore.getState().setActiveChat('c_push');
     const ws = getWs();
     ws.connect();
     FakeWebSocket.last().emitOpen();
     greet(FakeWebSocket.last());
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c_push',
-      seq: 7,
-      role: 'assistant',
-      content: 'done',
-    });
+    ws.history.restore('c_push', { first: 1, last: 7, atStart: true });
     FakeWebSocket.last().emitClose(1006, 'network');
     vi.advanceTimersByTime(1000);
     const sock2 = FakeWebSocket.last();
@@ -240,32 +228,27 @@ describe('connect() / openOnce()', () => {
     expect(follows(sock2).get('c_push')).toBe(7);
   });
 
-  it('the cursor is the highest DURABLE seq rendered, not the last entry in the timeline', () => {
-    // An optimistic outgoing echo carries a negative placeholder seq, and a
-    // pending permission card can land at an OLDER seq than the tail; neither
-    // may move the cursor.
+  it('entries that arrive live before a chat is read are not held: the next connection follows it from the start', () => {
     useChatStore.getState().setActiveChat('c_push');
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c_push',
-      seq: 5,
-      role: 'assistant',
-      content: 'latest',
-    });
-    useChatStore.getState().applyEvent({
-      type: 'chat.permission_request',
-      chatId: 'c_push',
-      seq: 2,
-      requestId: 'r1',
-      request: { tool: 'Write', description: 'write a file', args: {} },
-    });
-    useChatStore.getState().appendLocalUserMessage('c_push', 'and another thing', 'local-1');
     const ws = getWs();
     ws.connect();
-    const sock = FakeWebSocket.last();
-    sock.emitOpen();
-    greet(sock);
-    expect(follows(sock).get('c_push')).toBe(5);
+    FakeWebSocket.last().emitOpen();
+    greet(FakeWebSocket.last());
+    FakeWebSocket.last().emitMessage(
+      JSON.stringify({
+        type: 'chat.message',
+        chatId: 'c_push',
+        seq: 5,
+        role: 'assistant',
+        content: 'latest',
+      }),
+    );
+    vi.advanceTimersByTime(100);
+    FakeWebSocket.last().emitClose(1006, 'network');
+    vi.advanceTimersByTime(1000);
+    FakeWebSocket.last().emitOpen();
+    greet(FakeWebSocket.last());
+    expect(follows(FakeWebSocket.last()).get('c_push')).toBe(-1);
   });
 
   it('calls deliveryTracker.onReconnect() once greeted', () => {
@@ -316,16 +299,12 @@ describe('connect() / openOnce()', () => {
 describe('foreground catch-up of the open chat', () => {
   it('re-asks for the open chat from its cursor when the app returns to the foreground on a live socket', () => {
     // Live events can be throttled or lost while the app is backgrounded, with
-    // the socket still reporting OPEN. The per-connection cursor guard would
-    // swallow a plain re-ask (same cursor), so the replies that went missing
-    // stayed missing until the chat was reopened.
+    // the socket still reporting OPEN. The first ask is still outstanding, so a
+    // plain re-ask would be swallowed and the replies that went missing would
+    // stay missing until the chat was reopened.
     useChatStore.getState().setActiveChat('c_fg');
-    useChatStore
-      .getState()
-      .applyEvents([
-        { type: 'chat.message', chatId: 'c_fg', seq: 4, role: 'user', content: 'hi' },
-      ] as never[]);
     const ws = connectAndOpen();
+    ws.history.restore('c_fg', { first: 1, last: 4, atStart: true });
     const sock = FakeWebSocket.last();
     ws.requestHistory('c_fg');
     __emitAppStateChange('background');

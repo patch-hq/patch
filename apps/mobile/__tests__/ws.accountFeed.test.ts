@@ -74,7 +74,7 @@ describe('phone with the account feed', () => {
         queued: [],
       }),
     );
-    expect(useChatStore.getState().historyMore['c1']).toBe(true);
+    expect(ws.history.hasOlder('c1')).toBe(true);
     ws.loadEarlier('c1');
     const older = sent('chat.history_request')[1];
     expect(older).toMatchObject({ chatId: 'c1', before: 8 });
@@ -91,82 +91,7 @@ describe('phone with the account feed', () => {
       }),
     );
     expect(useChatStore.getState().timelines['c1']?.map((e) => e.seq)).toEqual([6, 7, 8, 9]);
-    expect(useChatStore.getState().historyMore['c1']).toBe(false);
-    ws.close();
-  });
-
-  it('catching up in pages continues from the last entry it was given, not from the live turn ahead of it', () => {
-    // The chat is mid-turn while the phone catches up: the streaming reply and
-    // the turn's live entries are all ahead of the page just read. Taking the
-    // newest thing held as the cursor skipped everything in between.
-    const ws = connect();
-    FakeWebSocket.last().emitMessage(JSON.stringify(authOk));
-    useChatStore.getState().applyEvent(msg('c1', 5) as never);
-    ws.requestHistory('c1');
-    const [ask] = sent('chat.history_request');
-    expect(ask).toMatchObject({ chatId: 'c1', after: 5 });
-
-    const live = (e: unknown): void => FakeWebSocket.last().emitMessage(JSON.stringify(e));
-    live({ type: 'chat.message_delta', chatId: 'c1', messageSeq: 900, delta: 'still typing' });
-    live(msg('c1', 940));
-    live({
-      type: 'chat.history',
-      requestId: ask!['requestId'],
-      chatId: 'c1',
-      entries: [msg('c1', 6), msg('c1', 7)],
-      more: true,
-      through: 940,
-      pending: [],
-      queued: [],
-    });
-    vi.advanceTimersByTime(100);
-
-    expect(sent('chat.history_request')[1]).toMatchObject({ chatId: 'c1', after: 7 });
-    ws.close();
-  });
-
-  it('a page asked for earlier that never comes (socket dropped, or refused) does not leave loading stuck', () => {
-    let ws = connect();
-    FakeWebSocket.last().emitMessage(JSON.stringify(authOk));
-    useChatStore.getState().applyEvent(msg('c1', 8) as never);
-    useChatStore.getState().setHistoryMore('c1', true);
-    ws.loadEarlier('c1');
-    expect(useChatStore.getState().historyLoadingEarlier['c1']).toBe(true);
-    FakeWebSocket.last().close();
-    expect(useChatStore.getState().historyLoadingEarlier['c1']).toBeUndefined();
-    ws.close();
-
-    ws = connect();
-    FakeWebSocket.last().emitMessage(JSON.stringify(authOk));
-    ws.loadEarlier('c1');
-    expect(useChatStore.getState().historyLoadingEarlier['c1']).toBe(true);
-    FakeWebSocket.last().emitMessage(
-      JSON.stringify({
-        type: 'chat.error',
-        chatId: 'c1',
-        error: { code: 'chat_not_found', message: 'no such chat' },
-        seq: -1,
-      }),
-    );
-    expect(useChatStore.getState().historyLoadingEarlier['c1']).toBeUndefined();
-    ws.close();
-  });
-
-  it('asks for history from the last finished entry, not from a reply still streaming', () => {
-    // The phone comes back to a chat mid-turn: the streaming reply carries the
-    // seq it will END on, so counting it skipped everything between the last
-    // finished entry and the reply.
-    const ws = connect();
-    FakeWebSocket.last().emitMessage(JSON.stringify(authOk));
-    useChatStore.getState().applyEvent(msg('c1', 5) as never);
-    useChatStore.getState().applyEvent({
-      type: 'chat.message_delta',
-      chatId: 'c1',
-      messageSeq: 900,
-      delta: 'typing',
-    } as never);
-    ws.requestHistory('c1');
-    expect(sent('chat.history_request')[0]).toMatchObject({ chatId: 'c1', after: 5 });
+    expect(ws.history.hasOlder('c1')).toBe(false);
     ws.close();
   });
 
@@ -231,7 +156,7 @@ describe('phone with the account feed', () => {
     ws.close();
   });
 
-  it('takes a followed chat it held nothing of as its last screen, and asks for it itself when opened later', () => {
+  it('takes a followed chat it held nothing of as its last screen, and resumes from it when opened later', () => {
     useChatStore.setState({
       activeChatId: 'c1',
       chats: {
@@ -272,7 +197,7 @@ describe('phone with the account feed', () => {
       }),
     );
     expect(useChatStore.getState().timelines['c1']?.map((e) => e.seq)).toEqual([98, 99]);
-    expect(useChatStore.getState().historyMore['c1']).toBe(true);
+    expect(ws.history.hasOlder('c1')).toBe(true);
     // Forward catch-up is not asked for: the last screen is already the end.
     expect(sent('chat.history_request')).toEqual([]);
     // The open chat was answered by the feed: asking again is only for what
@@ -281,13 +206,24 @@ describe('phone with the account feed', () => {
     expect(sent('chat.history_request')).toEqual([
       expect.objectContaining({ chatId: 'c1', after: 99 }),
     ]);
-    // …while a followed chat whose answer went only to the offline copy asks
-    // for its own last screen when opened.
+    // …and a followed chat whose answer went only to the offline copy resumes
+    // from it, because the feed's answer is what the ledger holds for it.
+    FakeWebSocket.last().emitMessage(
+      JSON.stringify({
+        type: 'chat.history',
+        requestId: 'feed.last',
+        chatId: 'c2',
+        entries: [msg('c2', 4), msg('c2', 5)],
+        more: false,
+        through: 5,
+        pending: [],
+        queued: [],
+      }),
+    );
     ws.requestHistory('c2');
     expect(sent('chat.history_request')[1]).toEqual(
-      expect.objectContaining({ chatId: 'c2', limit: 100 }),
+      expect.objectContaining({ chatId: 'c2', after: 5 }),
     );
-    expect(sent('chat.history_request')[1]!['after']).toBeUndefined();
     ws.close();
   });
 

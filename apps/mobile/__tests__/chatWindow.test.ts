@@ -4,7 +4,13 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useChatStore } from '../src/stores/chatStore';
-import { CHAT_WINDOW, CHAT_WINDOW_SLACK, cutToWindow } from '../src/lib/chatWindow';
+import {
+  CHAT_WINDOW,
+  CHAT_WINDOW_SLACK,
+  cutToWindow,
+  growChatWindow,
+  resetChatWindows,
+} from '../src/lib/chatWindow';
 import type { ChatEventEntry } from '../src/stores/chatStore';
 import type { ChatListRow } from '../src/stores/types';
 
@@ -21,6 +27,7 @@ const run = (from: number, to: number) =>
 const timeline = () => useChatStore.getState().timelines[C] ?? [];
 
 beforeEach(() => {
+  resetChatWindows();
   useChatStore.getState()._reset();
 });
 
@@ -31,7 +38,6 @@ describe('chat window', () => {
     expect(tl.length).toBeLessThanOrEqual(CHAT_WINDOW + CHAT_WINDOW_SLACK);
     expect(tl.length).toBeGreaterThanOrEqual(CHAT_WINDOW);
     expect(tl[tl.length - 1]!.seq).toBe(10_000);
-    expect(useChatStore.getState().historyMore[C]).toBe(true);
   });
 
   it('10,000 live events one at a time never let the timeline pass the window plus slack', () => {
@@ -71,25 +77,20 @@ describe('chat window', () => {
     expect(tl.length).toBeLessThanOrEqual(CHAT_WINDOW + CHAT_WINDOW_SLACK + 2);
   });
 
-  it('the server saying there is nothing older does not hide what the window cut', () => {
-    const s = useChatStore.getState();
-    s.applyEvents(run(1, 2_000));
-    s.setHistoryMore(C, false);
-    expect(useChatStore.getState().historyMore[C]).toBe(true);
+  it('reports the highest seq each cut dropped, for the history ledger', () => {
+    const cuts = useChatStore.getState().applyEvents(run(1, 2_000));
+    const first = timeline()[0]!.seq;
+    expect(cuts.get(C)).toBe(first - 1);
   });
 
   it('an older page the reader asked for is kept: the window grows by its size', () => {
     const s = useChatStore.getState();
     s.applyEvents(run(1_001, 2_000));
     const before = timeline().length;
-    s.growWindow(C, 100);
+    growChatWindow(C, 100);
     s.applyEvents(run(901, 1_000));
     expect(timeline().length).toBe(before + 100);
     expect(timeline()[0]!.seq).toBeLessThan(timeline()[1]!.seq);
-    // The page reached the start: the server's "no more" now stands.
-    s.applyEvents(run(1, 900).slice(-5));
-    s.setHistoryMore(C, false);
-    expect(useChatStore.getState().historyMore[C]).toBe(false);
   });
 
   it('cutToWindow leaves a list within window plus slack alone', () => {

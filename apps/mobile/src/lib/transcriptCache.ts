@@ -6,11 +6,14 @@
 // chat you have already opened should not be downloaded again just because
 // the app was killed. Opening one paints from here synchronously — before a
 // frame is drawn, let alone before the socket answers — and the ask that
-// follows is only for what is newer than the last seq held.
+// follows is only for what is newer than the span held.
 //
 // The SERVER stays the record. This is a cache, never a source of truth:
 //   - Only DURABLE events are kept — the ones carrying a seq, exactly what a
 //     replay would re-send. Deltas and state frames are never stored.
+//   - Beside the events sits the SPAN of seqs they cover (`@patch/wire`'s
+//     history ledger). Events outside it are ignored; a chat with no span
+//     holds nothing, so it is dropped and fetched again once.
 //   - Keyed by branch. A fork, an edit or a branch switch makes the cached
 //     track the WRONG track, and the chat is dropped whole and refetched
 //     rather than merged into something plausible.
@@ -22,7 +25,7 @@
 // sends `chat.permission_response` without a seq, so it can never be kept as
 // an event — yet the `chat.permission_request` it settles was. Hold only the
 // request and a restart redraws the card open and blank while the agent
-// already has the answer, and the replay for seq > the highest held never
+// already has the answer, and the replay after the span held never
 // re-sends the settled pair. So answers are kept beside the events and
 // re-applied after them.
 //
@@ -31,17 +34,14 @@
 // refreshed (`pruneTranscripts`), so a chat deleted, archived or hidden
 // elsewhere does not stay on the phone until the bound pushes it out.
 
+import { isDurable, type Span } from '@patch/wire';
 import { store } from './credential';
 import { CHAT_WINDOW } from './chatWindow';
 
 const KEY_PREFIX = 'patch.transcript.v1.';
 const INDEX_KEY = 'patch.transcript.index.v1';
-/**
- * The highest seq held per chat, beside the blob. `heldCursor` runs for every
- * held chat on each connect; reading this one number instead of parsing the
- * whole transcript keeps launch from decoding hundreds of blobs on the JS thread.
- */
-const CURSOR_PREFIX = 'patch.transcript.cursor.v1.';
+/** The span of seqs held per chat. Read at connect for every held chat, so it is its own small key. */
+const SPAN_PREFIX = 'patch.transcript.span.v1.';
 /**
  * Events that arrived since the chat's blob was last written, kept beside it.
  *
@@ -87,18 +87,22 @@ interface CachedChat {
   resolutions: Record<string, CachedResolutionStep[]>;
 }
 
+/** A held transcript: the blob with its tail folded in, and the span the events cover. */
+export type HeldTranscript = CachedChat & { span: Span };
+
 /** chatId -> epoch ms last opened. */
 type CacheIndex = Record<string, number>;
 
-const pending = new Map<string, unknown[]>();
+/** Events waiting to be written, and the newest span: a flush never writes a span ahead of its events. */
+const pending = new Map<string, { events: unknown[]; span: Span }>();
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
 function key(chatId: string): string {
   return `${KEY_PREFIX}${chatId}`;
 }
 
-function cursorKey(chatId: string): string {
-  return `${CURSOR_PREFIX}${chatId}`;
+function spanKey(chatId: string): string {
+  return `${SPAN_PREFIX}${chatId}`;
 }
 
 function tailKey(chatId: string): string {
@@ -108,7 +112,7 @@ function tailKey(chatId: string): string {
 /** Every key held for one chat. */
 function deleteChatKeys(chatId: string): void {
   store().delete(key(chatId));
-  store().delete(cursorKey(chatId));
+  store().delete(spanKey(chatId));
   store().delete(tailKey(chatId));
 }
 
@@ -132,42 +136,41 @@ function readTail(chatId: string): unknown[] | null {
   }
 }
 
+const seqOf = (event: unknown): number | null =>
+  typeof event === 'object' && event !== null && isDurable(event) ? event.seq : null;
+
 /** `incoming` merged over `held` by seq — a re-delivery overwrites — oldest first. */
 function mergeBySeq(held: unknown[], incoming: unknown[]): unknown[] {
   const bySeq = new Map<number, unknown>();
-  for (const event of held) {
-    const seq = durableSeq(event);
-    if (seq !== null) bySeq.set(seq, event);
-  }
-  for (const event of incoming) {
-    const seq = durableSeq(event);
+  for (const event of [...held, ...incoming]) {
+    const seq = seqOf(event);
     if (seq !== null) bySeq.set(seq, event);
   }
   return [...bySeq.entries()].sort(([a], [b]) => a - b).map(([, e]) => e);
 }
 
-function trim(events: unknown[]): unknown[] {
-  return events.length > MAX_CACHED_EVENTS ? events.slice(-MAX_CACHED_EVENTS) : events;
+const within = (events: unknown[], span: Span): unknown[] =>
+  events.filter((e) => {
+    const seq = seqOf(e);
+    return seq !== null && seq >= span.first && seq <= span.last;
+  });
+
+/** The newest `MAX_CACHED_EVENTS` of `events`, with the span cut to match. */
+function trim(events: unknown[], span: Span): { events: unknown[]; span: Span } {
+  if (events.length <= MAX_CACHED_EVENTS) return { events, span };
+  const kept = events.slice(-MAX_CACHED_EVENTS);
+  return { events: kept, span: { ...span, first: seqOf(kept[0])!, atStart: false } };
 }
 
-function durableSeq(event: unknown): number | null {
-  if (typeof event !== 'object' || event === null) return null;
-  const e = event as { seq?: unknown; chatId?: unknown };
-  if (typeof e.chatId !== 'string') return null;
-  // A negative seq is an optimistic local echo the host has not persisted;
-  // caching one would resurrect a message that may never have been sent.
-  return typeof e.seq === 'number' && Number.isInteger(e.seq) && e.seq >= 0 ? e.seq : null;
-}
-
-/** Highest durable seq in `events`, or -1. A `chat.error` never moves it. */
-function cursorOf(events: unknown[]): number {
-  return events.reduce<number>((max, e) => {
-    // A failed turn's error reaches every surface, so it can be the only event
-    // held for a chat never replayed; it must not move the cursor.
-    if ((e as { type?: unknown }).type === 'chat.error') return max;
-    const seq = durableSeq(e);
-    return seq !== null && seq > max ? seq : max;
-  }, -1);
+function readSpan(chatId: string): Span | null {
+  const raw = store().getString(spanKey(chatId));
+  if (raw === undefined) return null;
+  try {
+    return JSON.parse(raw) as Span;
+  } catch (e) {
+    console.error('transcript cache:', (e as Error).message);
+    return null;
+  }
 }
 
 function readIndex(): CacheIndex {
@@ -210,8 +213,8 @@ function readBlob(chatId: string): CachedChat | null {
   }
 }
 
-/** What is held for a chat: the blob with the tail folded over it. */
-function readChat(chatId: string): CachedChat | null {
+/** What is held for a chat: the blob with the tail folded over it, within the span. No span: nothing held. */
+function readChat(chatId: string): HeldTranscript | null {
   const blob = readBlob(chatId);
   if (blob === null) {
     // A tail never outlives its blob (every delete takes both); one left over
@@ -219,17 +222,22 @@ function readChat(chatId: string): CachedChat | null {
     store().delete(tailKey(chatId));
     return null;
   }
+  const span = readSpan(chatId);
   const tail = readTail(chatId);
   if (tail === null) return null;
-  if (tail.length === 0) return blob;
-  return { ...blob, events: trim(mergeBySeq(blob.events, tail)) };
+  if (span === null) {
+    deleteChatKeys(chatId);
+    return null;
+  }
+  return { ...blob, events: within(mergeBySeq(blob.events, tail), span), span };
 }
 
 /** Write a chat's whole blob, folding the tail into it. */
-function writeBlob(chatId: string, chat: CachedChat): void {
-  const events = trim(chat.events);
-  store().set(cursorKey(chatId), String(cursorOf(events)));
-  store().set(key(chatId), JSON.stringify({ ...chat, events } satisfies CachedChat));
+function writeBlob(chatId: string, chat: HeldTranscript): void {
+  const { span, ...blob } = chat;
+  const kept = trim(within(chat.events, span), span);
+  store().set(spanKey(chatId), JSON.stringify(kept.span));
+  store().set(key(chatId), JSON.stringify({ ...blob, events: kept.events } satisfies CachedChat));
   store().delete(tailKey(chatId));
 }
 
@@ -238,7 +246,7 @@ function writeBlob(chatId: string, chat: CachedChat): void {
  * synchronously, which is the whole point: the transcript is on screen in
  * the first frame rather than after a round trip.
  */
-export function loadTranscript(chatId: string): CachedChat | null {
+export function loadTranscript(chatId: string): HeldTranscript | null {
   const held = readChat(chatId);
   if (held === null) return null;
   const index = readIndex();
@@ -248,30 +256,31 @@ export function loadTranscript(chatId: string): CachedChat | null {
 }
 
 /**
- * Merge `events` into what is held, newest `MAX_CACHED_EVENTS` kept.
+ * Merge `events` into what is held, newest `MAX_CACHED_EVENTS` kept, and record
+ * the span they now cover.
  *
  * Into the tail while it is short — reading and writing a few hundred events,
  * not the whole transcript — and into the blob once it has grown (see
  * `TAIL_PREFIX`). A chat with no blob yet gets one straight away.
  */
-function writeMerged(chatId: string, incoming: unknown[]): void {
+function writeMerged(chatId: string, incoming: unknown[], span: Span): void {
+  const events = within(incoming, span);
   if (store().getString(key(chatId)) === undefined) {
     store().delete(tailKey(chatId));
-    writeBlob(chatId, { branchId: null, events: mergeBySeq([], incoming), resolutions: {} });
+    writeBlob(chatId, { branchId: null, events: mergeBySeq([], events), resolutions: {}, span });
     return;
   }
   const held = readTail(chatId);
   if (held === null) return;
-  const tail = mergeBySeq(held, incoming);
+  const tail = mergeBySeq(held, events);
   if (tail.length >= TAIL_COMPACT_AT) {
     const chat = readChat(chatId);
     if (chat === null) return;
-    writeBlob(chatId, { ...chat, events: mergeBySeq(chat.events, tail) });
+    writeBlob(chatId, { ...chat, events: mergeBySeq(chat.events, tail), span });
     return;
   }
   store().set(tailKey(chatId), JSON.stringify(tail));
-  const cursor = Math.max(heldCursor(chatId), cursorOf(tail));
-  store().set(cursorKey(chatId), String(cursor));
+  store().set(spanKey(chatId), JSON.stringify(span));
 }
 
 function flush(): void {
@@ -279,7 +288,7 @@ function flush(): void {
   const batch = [...pending.entries()];
   pending.clear();
   try {
-    for (const [chatId, events] of batch) writeMerged(chatId, events);
+    for (const [chatId, { events, span }] of batch) writeMerged(chatId, events, span);
     const index = readIndex();
     const now = Date.now();
     // A chat that is receiving live events is in use: refresh its recency, or
@@ -299,16 +308,17 @@ function flush(): void {
 }
 
 /**
- * Keep these events for `chatId`. Coalesced: a streaming reply lands a run of
- * events a few milliseconds apart, and rewriting the chat's blob for each one
- * would cost more than the cache saves.
+ * Keep these events for `chatId`, which the device now holds as `span`.
+ * Coalesced: a streaming reply lands a run of events a few milliseconds apart,
+ * and rewriting the chat's blob for each one would cost more than the cache
+ * saves. A chat with no span holds nothing, so there is nothing to keep.
  */
-export function saveEvents(chatId: string, events: unknown[]): void {
-  const keepable = events.filter((e) => durableSeq(e) !== null);
+export function saveEvents(chatId: string, events: unknown[], span: Span | undefined): void {
+  if (span === undefined) return;
+  const keepable = events.filter((e) => seqOf(e) !== null);
   if (keepable.length === 0) return;
   const held = pending.get(chatId);
-  if (held) held.push(...keepable);
-  else pending.set(chatId, keepable);
+  pending.set(chatId, { events: held ? [...held.events, ...keepable] : keepable, span });
   if (flushTimer === null) flushTimer = setTimeout(flush, FLUSH_MS);
 }
 
@@ -375,20 +385,9 @@ export function heldChatIds(): Set<string> {
   return new Set(Object.keys(readIndex()));
 }
 
-/** The highest seq held for a chat, or -1 when nothing is. Reads only; no recency bump. */
-export function heldCursor(chatId: string): number {
-  const mark = store().getString(cursorKey(chatId));
-  if (mark !== undefined) {
-    const n = Number(mark);
-    if (Number.isInteger(n)) return n;
-    store().delete(cursorKey(chatId));
-  }
-  // A blob written before cursors were kept: derive it once and keep it.
-  const held = readChat(chatId);
-  if (held === null) return -1;
-  const cursor = cursorOf(held.events);
-  store().set(cursorKey(chatId), String(cursor));
-  return cursor;
+/** The span of seqs held for a chat. Reads only its own key; no transcript is parsed and no recency bumped. */
+export function heldSpan(chatId: string): Span | null {
+  return readSpan(chatId);
 }
 
 /**

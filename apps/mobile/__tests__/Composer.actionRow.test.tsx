@@ -56,7 +56,13 @@ vi.mock('../src/api/rest', () => ({
   },
 }));
 
-const wsMock = { send: vi.fn(), safeSend: vi.fn(), requestHistory: vi.fn() };
+const wsMock = {
+  send: vi.fn(),
+  safeSend: vi.fn(),
+  requestHistory: vi.fn(),
+  reportFocus: vi.fn(),
+  restoreFromCache: vi.fn(),
+};
 vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
 
 import { useComposerDraftStore } from '../src/lib/composerDraft';
