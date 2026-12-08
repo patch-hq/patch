@@ -15195,6 +15195,7 @@ select.permission-mode.is-pending {
   gap: 8px;
   width: 100%;
   padding: 8px 12px;
+  font-size: var(--text-min);
   border: 0;
   background: none;
   text-align: left;
@@ -19862,11 +19863,15 @@ a.drop-target,
 .triage-card .composer {
   padding: 8px 12px 12px;
 }
-.triage-empty,
-.triage-loading {
+.triage-empty {
   color: var(--ink-3);
   text-align: center;
   padding: 48px 16px;
+}
+/* Stands where the message will be, so it sits on the message's own line. */
+.triage-loading {
+  margin: 0;
+  color: var(--ink-3);
 }
 @media (max-width: 700px) {
   .triage-list {
@@ -20270,6 +20275,9 @@ a.drop-target,
 .inbox-answered {
   margin: 0;
   color: var(--ink-3);
+}
+.inbox-list .jobs-section-head {
+  padding: 12px 0 0;
 }
 .inbox-tick {
   align-self: flex-start;

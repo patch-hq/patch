@@ -18,6 +18,16 @@ describe('splitActionText', () => {
       'Open https://device.sso.eu-west-2.amazonaws.com/?user_code=ABCD-EFGH. Enter ABCD-EFGH to approve',
     );
   });
+  it('drops the backticks around a link or code written as markdown', () => {
+    expect(splitActionText('Sign in at `https://example.com/login` and enter `WDJB-MJHT`')).toEqual(
+      [
+        { kind: 'text', text: 'Sign in at ' },
+        { kind: 'link', text: 'https://example.com/login', href: 'https://example.com/login' },
+        { kind: 'text', text: ' and enter ' },
+        { kind: 'code', text: 'WDJB-MJHT' },
+      ],
+    );
+  });
   it('leaves plain prose, lowercase hyphenations and dates alone', () => {
     expect(splitActionText('plug in the well-known 2026-10-20 cable')).toEqual([
       { kind: 'text', text: 'plug in the well-known 2026-10-20 cable' },

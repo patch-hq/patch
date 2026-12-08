@@ -48,7 +48,7 @@ function Card({ card }: { card: InboxCard }): JSX.Element {
       ) : (
         <>
           <h2 className="inbox-title">{card.title}</h2>
-          <div className="inbox-body">
+          <div className="inbox-body md">
             <Markdown content={card.body} />
           </div>
           {card.done ? null : (

@@ -7,8 +7,8 @@ export type ActionSegment =
   | { kind: 'link'; text: string; href: string }
   | { kind: 'code'; text: string };
 
-/** http(s) URLs up to whitespace; trailing sentence punctuation is not part of the link. */
-const URL_RE = /https?:\/\/[^\s<>"']+/g;
+/** http(s) URLs up to whitespace or a backtick; trailing sentence punctuation is not part of the link. */
+const URL_RE = /https?:\/\/[^\s<>"'`]+/g;
 
 /**
  * A device/verification code: groups of 3-6 capitals/digits joined by hyphens
@@ -35,6 +35,15 @@ export function splitActionText(input: string): ActionSegment[] {
     const end = start + m[0].length;
     if (marks.some((k) => start < k.end && end > k.start)) continue;
     marks.push({ start, end, seg: { kind: 'code', text: m[0] } });
+  }
+  // Agents write the task as markdown, so a link or code is often wrapped in
+  // backticks; the segment is drawn as a link or code already, so the
+  // backticks go with it rather than showing as stray characters.
+  for (const k of marks) {
+    if (input[k.start - 1] === '`' && input[k.end] === '`') {
+      k.start -= 1;
+      k.end += 1;
+    }
   }
   marks.sort((a, b) => a.start - b.start);
   const out: ActionSegment[] = [];
