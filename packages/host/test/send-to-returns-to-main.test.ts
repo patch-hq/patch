@@ -44,7 +44,7 @@ function setup() {
 const tick = () => new Promise((r) => setTimeout(r, 30));
 
 describe('patch_send_to returns a chat to the main view', () => {
-  it('un-hides a hidden chat', async () => {
+  it('leaves a hidden chat hidden', async () => {
     const { daemon, folder, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder, hidden: true });
     await daemon.admission.submitInput({
@@ -55,8 +55,8 @@ describe('patch_send_to returns a chat to the main view', () => {
       fromAgent: true,
     });
     await tick();
-    expect(daemon.chatState.get(chatId)?.hidden).toBe(false);
-    expect(metaStore.read(chatId)?.hidden).toBe(false);
+    expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
+    expect(metaStore.read(chatId)?.hidden).toBe(true);
   });
 
   it('ends a snooze', async () => {
@@ -76,7 +76,7 @@ describe('patch_send_to returns a chat to the main view', () => {
     daemon.shutdown();
   });
 
-  it('un-archives and un-hides an archived hidden chat', async () => {
+  it('un-archives an archived hidden chat but keeps it hidden', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder, hidden: true });
     await daemon.lifecycle.setArchived(chatId, true);
@@ -89,7 +89,7 @@ describe('patch_send_to returns a chat to the main view', () => {
     });
     await tick();
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
-    expect(daemon.chatState.get(chatId)?.hidden).toBe(false);
+    expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
   });
 
   it('a host send that is not an agent writing leaves hidden and snoozed alone', async () => {

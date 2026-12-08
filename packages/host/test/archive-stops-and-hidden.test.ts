@@ -171,6 +171,23 @@ describe('a message into an archived chat starts it again, where it was', () => 
     expect(prompts).toEqual(['ping from sibling']);
   });
 
+  it("a sibling agent's patch_send_to leaves a hidden chat hidden", async () => {
+    const { daemon, prompts, folder } = setup();
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
+    await tick();
+
+    await daemon.pump.sendInput({
+      chatId,
+      message: 'ping from sibling',
+      localId: 'L1',
+      origin: 'machine',
+      fromAgent: true,
+    });
+
+    expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
+    expect(prompts).toContain('ping from sibling');
+  });
+
   it('a job tick into a hand-archived hidden run returns it to Hidden, not the inbox', async () => {
     const { daemon, events, folder, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder, hidden: true, prompt: 'first fire' });
