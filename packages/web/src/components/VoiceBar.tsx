@@ -24,7 +24,7 @@
 
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { Ear, MicOff, MessageSquare, Pause, PhoneOff, Play } from 'lucide-react';
+import { Ear, Mic, MicOff, MessageSquare, Pause, PhoneOff, Play } from 'lucide-react';
 import { callElapsedMs, formatCallCost, formatUsd, type AudioSessionMode } from '@patch/wire/audio';
 import { useVoiceStore, type CostWarning } from '../stores/voiceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
@@ -142,71 +142,72 @@ export function VoiceBar(): JSX.Element | null {
             <Waveform level={call.muted ? 0 : call.level} />
           )}
         </span>
-        {state === 'paused' ? (
-          <button
-            type="button"
-            className="vb-action"
-            data-testid="voice-bar-resume"
-            aria-label="resume call"
-            title="Resume"
-            onClick={() => void resumeVoiceCall()}
-          >
-            <Play size={16} aria-hidden />
-          </button>
-        ) : (
-          <>
-            <button
-              type="button"
-              className={`vb-action ${call.muted ? 'muted' : ''}`}
-              data-testid="voice-bar-mute"
-              aria-label={call.muted ? 'unmute' : 'mute'}
-              onClick={toggleCallMute}
-            >
-              <MicOff size={16} aria-hidden />
-            </button>
-            <CallVideoButtons />
-            {/* One control switches the two modes without tearing the session down. A direct call has one mode. */}
-            {direct ? null : (
-              <button
-                type="button"
-                className="vb-action"
-                data-testid="voice-bar-mode"
-                aria-label={`switch to ${MODE_HEAD[next].toLowerCase()}`}
-                title={
-                  next === 'hands-free'
-                    ? `Switch to hands-free — it then only answers when you say “${word}”`
-                    : 'Switch to a call — it answers everything you say'
-                }
-                onClick={() => setCallMode(next)}
-              >
-                {next === 'hands-free' ? (
-                  <Ear size={16} aria-hidden />
-                ) : (
-                  <MessageSquare size={16} aria-hidden />
-                )}
-              </button>
-            )}
+        <span className="vb-actions">
+          {state === 'paused' ? (
             <button
               type="button"
               className="vb-action"
-              data-testid="voice-bar-pause"
-              aria-label="pause call"
-              title="Pause"
-              onClick={() => pauseVoiceCall()}
+              data-testid="voice-bar-resume"
+              aria-label="resume call"
+              title="Resume"
+              onClick={() => void resumeVoiceCall()}
             >
-              <Pause size={16} aria-hidden />
+              <Play size={16} aria-hidden />
             </button>
-          </>
-        )}
-        <button
-          type="button"
-          className="vb-action end"
-          data-testid="voice-bar-end"
-          aria-label="end voice session"
-          onClick={() => endVoiceCall()}
-        >
-          <PhoneOff size={16} aria-hidden />
-        </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className={`vb-action ${call.muted ? 'muted' : ''}`}
+                data-testid="voice-bar-mute"
+                aria-label={call.muted ? 'unmute' : 'mute'}
+                aria-pressed={call.muted}
+                title={call.muted ? 'Unmute' : 'Mute'}
+                onClick={toggleCallMute}
+              >
+                {call.muted ? <MicOff size={16} aria-hidden /> : <Mic size={16} aria-hidden />}
+              </button>
+              <CallVideoButtons />
+              {/* One control switches the two modes without tearing the session down. A direct call has one mode. */}
+              {direct ? null : (
+                <button
+                  type="button"
+                  className="vb-action"
+                  data-testid="voice-bar-mode"
+                  aria-label={`switch to ${MODE_HEAD[next].toLowerCase()}`}
+                  title={next === 'hands-free' ? 'Switch to hands-free' : 'Switch to call'}
+                  onClick={() => setCallMode(next)}
+                >
+                  {next === 'hands-free' ? (
+                    <Ear size={16} aria-hidden />
+                  ) : (
+                    <MessageSquare size={16} aria-hidden />
+                  )}
+                </button>
+              )}
+              <button
+                type="button"
+                className="vb-action"
+                data-testid="voice-bar-pause"
+                aria-label="pause call"
+                title="Pause"
+                onClick={() => pauseVoiceCall()}
+              >
+                <Pause size={16} aria-hidden />
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="vb-action end"
+            data-testid="voice-bar-end"
+            aria-label="end voice session"
+            title="End"
+            onClick={() => endVoiceCall()}
+          >
+            <PhoneOff size={16} aria-hidden />
+          </button>
+        </span>
       </div>
       <CallVideoPreview />
       {warning === null ? null : (
