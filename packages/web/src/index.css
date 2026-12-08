@@ -14387,8 +14387,17 @@ input.browse-filter {
 }
 .vb-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+/* The controls keep to the right; on a narrow window they wrap onto their own
+   row rather than squeezing the status out of sight. */
+.vb-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 .vb-note {
   color: #cfc8b8;
@@ -14414,7 +14423,7 @@ input.browse-filter {
   flex: 0 0 auto;
 }
 .vb-line {
-  flex: 1 1 auto;
+  flex: 1 1 120px;
   min-width: 0;
   display: flex;
   align-items: baseline;
@@ -14494,7 +14503,11 @@ input.browse-filter {
 .vb-setup {
   color: #cfc8b8;
   font-size: var(--text-min);
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .vb-action {
   width: 28px;
@@ -21149,8 +21162,11 @@ button.set-row-open.vs-more-btn {
 }
 .dictation-popup .dp-actions {
   display: flex;
+  justify-content: flex-end;
   gap: 4px;
   flex: none;
+  /* Room for two buttons in every phase, so the pill keeps its width when they come and go. */
+  min-width: 60px;
 }
 .dictation-popup .dp-btn {
   width: 28px;
