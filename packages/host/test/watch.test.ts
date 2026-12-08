@@ -264,6 +264,45 @@ describe('WatchScheduler — stop during a poll tick', () => {
   });
 });
 
+describe('WatchScheduler — a check-in falling due during a wakeOnMatch turn', () => {
+  it('does not write the pre-turn record back over a watch the agent stopped during that turn', async () => {
+    let clock = Date.now();
+    let scheduler: ReturnType<typeof mkScheduler> | undefined;
+    let taskId = '';
+    const deps = makeDeps({
+      now: () => clock,
+      // The agent's turn for the match: it stops the watch, and the turn runs
+      // long enough for the hourly check-in to fall due.
+      deliver: async (chatId: string, message: string) => {
+        deps.delivered.push({ chatId, message });
+        if (message.includes('ALERT')) {
+          scheduler!.stop('c-checkin-race', taskId);
+          clock += 2 * 3600 * 1000;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+      },
+    });
+    scheduler = mkScheduler(deps);
+    taskId = scheduler.start({
+      chatId: 'c-checkin-race',
+      command: 'echo ALERT; sleep 30',
+      description: 'stopped during its own match turn',
+      wakeOnMatch: 'ALERT',
+      checkInSec: 3600,
+      timeoutSec: 100_000,
+      cwd: deps.home,
+    }).taskId;
+    try {
+      await flushUntil(() => deps.delivered.length > 0);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(scheduler.list('c-checkin-race')[0]?.status).toBe('stopped');
+      expect(deps.delivered.map((d) => d.message)).toHaveLength(1);
+    } finally {
+      scheduler.dispose();
+    }
+  });
+});
+
 describe('WatchScheduler — survives a host restart', () => {
   it('a fresh scheduler re-attaches to a still-alive pid from disk with no live handle at all', async () => {
     const depsA = makeDeps();

@@ -520,9 +520,13 @@ export class WatchScheduler {
       await this.timeOut(rec);
       return;
     }
-    const scanned = await this.wakeOnMatches(rec);
-    await this.checkInIfDue(scanned);
-    // The deliveries above may have let the agent stop the watch.
+    // Each delivery below can take a whole agent turn, in which the agent may
+    // stop the watch, it may end, or another tick may advance it: every step
+    // works from the record as it is on disk now, never the one read before.
+    await this.wakeOnMatches(rec);
+    rec = this.runningNow(rec);
+    if (!rec) return;
+    await this.checkInIfDue(rec);
     rec = this.runningNow(rec);
     if (!rec) return;
     const handle = this.liveHandles.get(rec.taskId);
@@ -692,19 +696,18 @@ export class WatchScheduler {
    * the command keeps running. Scans only bytes written since the last scan
    * (`matchOffset`), stops at the last newline so a half-written line is never
    * matched, and sends one message per tick however many lines matched.
-   * Returns the record with its advanced offset.
    */
-  private async wakeOnMatches(rec: WatchRecord): Promise<WatchRecord> {
-    if (rec.wakeOnMatch === undefined) return rec;
+  private async wakeOnMatches(rec: WatchRecord): Promise<void> {
+    if (rec.wakeOnMatch === undefined) return;
     const from = rec.matchOffset ?? 0;
     let size: number;
     try {
       size = statSync(rec.outputFile).size;
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return rec;
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
       throw err;
     }
-    if (size <= from) return rec;
+    if (size <= from) return;
     const len = Math.min(size - from, MATCH_SCAN_BYTES);
     const buf = Buffer.alloc(len);
     const fd = openSync(rec.outputFile, 'r');
@@ -716,10 +719,9 @@ export class WatchScheduler {
     const lastNl = buf.lastIndexOf(0x0a);
     if (lastNl < 0) {
       // No newline in a full-size chunk: skip it rather than stall behind one endless line.
-      if (len < MATCH_SCAN_BYTES) return rec;
-      const skipped = { ...rec, matchOffset: from + len };
-      this.writeRecord(skipped);
-      return skipped;
+      if (len < MATCH_SCAN_BYTES) return;
+      this.writeRecord({ ...rec, matchOffset: from + len });
+      return;
     }
     const re = new RegExp(rec.wakeOnMatch);
     const matched = buf
@@ -730,7 +732,7 @@ export class WatchScheduler {
       .filter((l) => l !== '' && re.test(l));
     const updated = { ...rec, matchOffset: from + lastNl + 1 };
     this.writeRecord(updated);
-    if (matched.length === 0) return updated;
+    if (matched.length === 0) return;
     const shown = matched.slice(0, MAX_MATCH_LINES_PER_WAKE).join('\n');
     const more =
       matched.length > MAX_MATCH_LINES_PER_WAKE
@@ -740,7 +742,6 @@ export class WatchScheduler {
       updated,
       `${WATCH_PREFIX} "${rec.description}" printed ${matched.length === 1 ? 'a line' : `${matched.length} lines`} matching /${rec.wakeOnMatch}/ and is still running (task ${rec.taskId}):\n${shown}${more}`,
     );
-    return updated;
   }
 
   /** Whenever a task's check-in is due while it is still running, ask the owning agent whether it is healthy. */
