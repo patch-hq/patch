@@ -6,6 +6,7 @@ import { AppState, type NativeEventSubscription } from 'react-native';
 import { create } from 'zustand';
 import { getRoute } from '../config';
 import { stageApk } from './apkInstall';
+import { usePresenceStore } from '../stores/presenceStore';
 import { fetchPublishedApk, type PublishedApk } from './updateCheck';
 
 interface PublishedApkState {
@@ -42,7 +43,12 @@ export function startPublishedApkPolling(): () => void {
     if (previous.match(/inactive|background/) && next === 'active') void refreshPublishedApk();
     previous = next;
   });
+  // A download cut off by a dropped link is retried the moment the link is back.
+  const unsubConn = usePresenceStore.subscribe((s, prev) => {
+    if (s.connection === 'connected' && prev.connection !== 'connected') void refreshPublishedApk();
+  });
   return () => {
+    unsubConn();
     clearInterval(timer);
     sub.remove();
   };

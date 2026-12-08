@@ -36,6 +36,9 @@ export const useApkInstallStore = create<{ state: ApkInstallState }>(() => ({
 
 const set = (state: ApkInstallState): void => useApkInstallStore.setState({ state });
 
+/** The link dropped while the file was coming down: transient, not a failure. */
+export class DownloadInterrupted extends Error {}
+
 const NOTIFIED_KEY = 'patch.apk.notifiedVersion';
 
 /** Download the APK into the cache, or return it if a finished copy is already
@@ -55,7 +58,13 @@ async function downloadApk(url: string, version: string): Promise<string> {
       p.totalBytesExpectedToWrite > 0 ? p.totalBytesWritten / p.totalBytesExpectedToWrite : null;
     set({ phase: 'downloading', version, fraction });
   });
-  const result = await download.downloadAsync();
+  let result;
+  try {
+    result = await download.downloadAsync();
+  } catch (err) {
+    // The connection dropped mid-download (the OS reports a raw socket error).
+    throw new DownloadInterrupted((err as Error).message);
+  }
   if (!result) throw new Error('the download was cancelled');
   if (result.status !== 200) throw new Error(`the download answered HTTP ${result.status}`);
   await FileSystem.moveAsync({ from: part, to: target });
@@ -112,6 +121,14 @@ export async function stageApk(url: string, version: string): Promise<void> {
     store().set(NOTIFIED_KEY, version);
   } catch (err) {
     const message = (err as Error).message;
+    if (err instanceof DownloadInterrupted) {
+      // Background download, nobody asked for it: no toast. Back to idle so the
+      // next poll, foreground or reconnect starts it again (the .part file is
+      // overwritten, never mistaken for a finished copy).
+      console.warn(`[apk] background download interrupted, will retry: ${message}`);
+      set({ phase: 'idle' });
+      return;
+    }
     set({ phase: 'error', version, message });
     useUiStore.getState().pushError(errorCopy.failed('download'), { detail: message });
   }
