@@ -24,7 +24,7 @@
 
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { Ear, Mic, MicOff, MessageSquare, Pause, PhoneOff, Play } from 'lucide-react';
+import { Ear, MicOff, MessageSquare, Pause, PhoneOff, Play } from 'lucide-react';
 import { callElapsedMs, formatCallCost, formatUsd, type AudioSessionMode } from '@patch/wire/audio';
 import { useVoiceStore, type CostWarning } from '../stores/voiceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
@@ -165,7 +165,7 @@ export function VoiceBar(): JSX.Element | null {
                 title={call.muted ? 'Unmute' : 'Mute'}
                 onClick={toggleCallMute}
               >
-                {call.muted ? <MicOff size={16} aria-hidden /> : <Mic size={16} aria-hidden />}
+                <MicOff size={16} aria-hidden />
               </button>
               <CallVideoButtons />
               {/* One control switches the two modes without tearing the session down. A direct call has one mode. */}
