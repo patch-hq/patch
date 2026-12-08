@@ -919,3 +919,37 @@ describe('goal judge — background work and snooze', () => {
     daemon.shutdown();
   });
 });
+
+describe('maybeEvaluateGoal — a ruling overtaken by a newer turn', () => {
+  it('drops the ruling on an older turn once a later turn has settled and is being judged', async () => {
+    const releases: Array<(v: GoalVerdict | null) => void> = [];
+    const evaluateGoal: EvaluateGoal = () =>
+      new Promise<GoalVerdict | null>((r) => releases.push(r));
+    const { daemon, folder, events } = setup(evaluateGoal);
+    const chatId = await daemon.spawner.spawn({ folder });
+    await tick();
+    await daemon.goals.setGoal(chatId, 'Get the test suite green');
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
+    await vi.waitFor(() => expect(releases).toHaveLength(1), SETTLED);
+    // While the judge thinks about turn 1, the user's next turn runs and settles.
+    await daemon.pump.sendInput({ chatId, message: 'more', localId: 'u2' });
+    await vi.waitFor(() => expect(releases).toHaveLength(2), SETTLED);
+
+    const nudges = () =>
+      events.filter(
+        (e): e is Extract<WireEvent, { type: 'chat.message' }> =>
+          e.type === 'chat.message' && 'goalTrigger' in e && e.goalTrigger !== undefined,
+      );
+    releases[0]!({ verdict: 'not_met', reason: 'stale: about turn 1' });
+    await tick(80);
+    expect(nudges()).toHaveLength(0);
+
+    releases[1]!({ verdict: 'not_met', reason: 'fresh: about turn 2' });
+    await vi.waitFor(() => expect(nudges()).toHaveLength(1), SETTLED);
+    expect(nudges()[0]?.goalTrigger).toEqual({ reason: 'fresh: about turn 2' });
+    // The nudge's own turn settles and is judged; end the loop there.
+    await vi.waitFor(() => expect(releases).toHaveLength(3), SETTLED);
+    releases[2]!(null);
+    expect(daemon.chatState.get(chatId)?.goalProgress?.lastReason).toBe('fresh: about turn 2');
+  });
+});
