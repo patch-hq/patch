@@ -816,6 +816,54 @@ describe('chat REST routes', () => {
     }
   });
 
+  it("archiving holds when the host's clock runs ahead of the server's, and a later republish still restores", async () => {
+    const artDir = join(dir, 'artifacts');
+    process.env['PATCH_ARTIFACTS_DIR'] = artDir;
+    const { registry, jwt } = await bootstrap();
+    const hostLink = new InProcessHostLink();
+    const built = await makeApp({ registry, hostLink });
+    const auth = { authorization: `Bearer ${jwt}` };
+    try {
+      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-skew', folder: '/work/a' });
+      const ahead = Date.now() + 10 * 60_000;
+      const art = (seq: number, updatedAt: number) =>
+        hostLink.emit({
+          type: 'chat.artifact',
+          chatId: 'c-skew',
+          artifactId: 'aa',
+          title: 'aa',
+          url: '/api/chats/c-skew/artifact/aa',
+          path: 'aa.html',
+          updatedAt,
+          seq,
+        });
+      art(1, ahead);
+      const list = async () =>
+        (
+          (
+            await built.app.inject({
+              method: 'GET',
+              url: '/api/chats/c-skew/artifacts',
+              headers: auth,
+            })
+          ).json() as { artifacts: Array<{ artifactId: string }> }
+        ).artifacts.map((a) => a.artifactId);
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/chats/c-skew/artifacts/archive',
+        headers: auth,
+        payload: { artifactIds: ['aa'] },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(await list()).toEqual([]);
+      art(2, ahead + 1);
+      expect(await list()).toEqual(['aa']);
+    } finally {
+      delete process.env['PATCH_ARTIFACTS_DIR'];
+      await built.app.close();
+    }
+  });
+
   it('GET /api/chats/:id/history from the record honours limit, and reads everything with no since', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();

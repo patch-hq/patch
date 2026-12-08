@@ -887,7 +887,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
       req.params.id,
       parsed.data.artifactIds,
       parsed.data.archived,
-      Date.now(),
+      (id) => known.get(id)!.updatedAt,
     );
     return reply
       .code(200)
