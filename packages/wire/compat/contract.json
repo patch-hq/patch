@@ -2380,6 +2380,7 @@
     "notify:message": {"kind":"string"},
     "notify:needsYou": {"kind":"boolean","optional":true},
     "notify:priority": {"kind":"enum","values":["silent","normal","urgent"],"optional":true},
+    "notify:spoken": {"kind":"string","optional":true},
     "pairing.nonce:": {"kind":"event"},
     "pairing.nonce:expiresAt": {"kind":"number"},
     "pairing.nonce:nonce": {"kind":"string"},
