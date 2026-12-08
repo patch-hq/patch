@@ -2636,6 +2636,23 @@ describe('Sidebar', () => {
       expect(screen.getByTestId('folder-collapse-/p/alpha')).toBeInTheDocument();
     });
 
+    it('does not repeat Failed on a row under the Failed heading', () => {
+      useChatStore.getState().hydrate([
+        rowFixture({
+          chatId: 'g-fail',
+          name: 'Broke',
+          folder: '/p/alpha',
+          chatStatus: { state: 'failed', since: 0 },
+        }),
+      ]);
+      renderInRouter();
+      expect(within(screen.getByTestId('chat-row-g-fail')).getByText('Failed')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('sidebar-grouping-status'));
+      const row = screen.getByTestId('chat-row-g-fail');
+      expect(within(row).queryByText('Failed')).toBeNull();
+      expect(within(row).getByTestId('badge-errored')).toBeInTheDocument();
+    });
+
     it("keeps a group's status badge out of the toggle, at the right of the heading", () => {
       useChatStore.getState().hydrate([
         rowFixture({
