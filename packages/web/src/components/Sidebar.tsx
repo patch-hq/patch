@@ -622,7 +622,13 @@ function RegularSidebar({
 }): JSX.Element {
   const experimental = useExperimentalFeatures();
   const hydrated = useChatStore((s) => s.hydrated);
-  const noChats = useChatStore((s) => Object.keys(s.chats).length === 0);
+  // The Manager thread is always in the store; it has its own row, so it is
+  // not a chat in the list. Counting it kept the empty state and the
+  // group/sort controls wrong on every new install.
+  const hasChats = useChatStore((s) =>
+    Object.keys(s.chats).some((id) => id !== SPECIAL_THREAD_IDS.manager),
+  );
+  const noChats = !hasChats;
   const archivedGlyphs = useActionGlyphs('toggleArchived');
   const navigate = useNavigate();
   const chatSort = useUiStore((s) => s.chatSort);
@@ -699,7 +705,6 @@ function RegularSidebar({
     useSelectionStore.getState().setOrder(selectableOrder);
   }, [selectableOrder]);
 
-  const hasChats = useChatStore((s) => Object.keys(s.chats).length > 0);
   return (
     <>
       {/* Manager — always-visible top slot. Not in a lifecycle view, which is
@@ -2095,7 +2100,17 @@ const ChatRowView = memo(function ChatRowView({
   const goalMet = row.goal === null && row.lastGoal?.outcome === 'met';
   const hostLabel = useAmbiguousHostLabel(row);
   // The server's status in words (spec/05 § Chat status), shared with the phone and the CLI.
-  const statusLabel = chatStatusLabel(row.chatStatus);
+  const serverLabel = chatStatusLabel(row.chatStatus);
+  // Grouped by status (the only time `project` is passed), a Failed row already
+  // sits under the Failed heading, so the row doesn't say it again.
+  const statusLabel =
+    serverLabel &&
+    !special &&
+    !archived &&
+    !deleted &&
+    !(project !== undefined && serverLabel.kind === 'failed')
+      ? serverLabel
+      : null;
   // Stable and context-free: a row must not re-render just because the location changed.
   const navigate = useStableNavigate();
   const menu = useContextMenu();
@@ -2142,7 +2157,7 @@ const ChatRowView = memo(function ChatRowView({
     active ? 'active' : '',
     isSelected ? 'selected' : '',
     badge === 'read' && !archived ? 'is-read' : '',
-    statusLabel && !special && !archived && !deleted ? `is-state state-${statusLabel.kind}` : '',
+    statusLabel ? `is-state state-${statusLabel.kind}` : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -2656,7 +2671,7 @@ const ChatRowView = memo(function ChatRowView({
             badge={badge}
             pendingWake={row.pendingWake}
             failureReason={row.chatStatus?.message ?? null}
-            statusKind={statusLabel?.kind ?? null}
+            statusKind={serverLabel?.kind ?? null}
           />
         )}
         {/* spec/04 § Goals, spec/14 § Sidebar § Row marks — the goal marker is
@@ -2692,7 +2707,7 @@ const ChatRowView = memo(function ChatRowView({
             {project}
           </span>
         ) : null}
-        {statusLabel && !special && !archived && !deleted ? (
+        {statusLabel ? (
           <span
             className={`preview status-label is-${statusLabel.kind}`}
             data-testid={`row-status-${row.chatId}`}
