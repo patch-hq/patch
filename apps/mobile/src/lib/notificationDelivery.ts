@@ -12,6 +12,7 @@
 // parameter neither caller needs. Same convention as `askUserQuestion.ts`'s
 // comment: deliberately duplicated rather than shared.
 
+import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { deviceIdentity } from './deviceIdentity';
 import { loadCredential } from './credential';
 import { mobileBuildInfo } from './buildInfo';
@@ -32,6 +33,7 @@ function buildHelloFrame(auth: string): Record<string, unknown> {
   return {
     type: 'hello',
     clientType: 'surface-mobile',
+    protocol: WIRE_PROTOCOL_VERSION,
     clientVersion: build.version,
     ...(build.gitSha ? { clientGitSha: build.gitSha } : {}),
     ...(build.builtAt ? { clientBuiltAt: build.builtAt } : {}),
