@@ -20,6 +20,8 @@ import {
 import {
   MAX_CHUNK,
   Msg,
+  SocketMessageParts,
+  socketMessage,
   decodeMessage,
   encodeMessage,
   json,
@@ -72,6 +74,8 @@ interface Stream {
   bytes: number;
   abort: AbortController;
   socket?: NodeWebSocket;
+  /** The leading parts of a socket message from the device still arriving. */
+  parts?: SocketMessageParts;
 }
 
 interface ClientState {
@@ -354,7 +358,13 @@ export class RelayHost {
         const { path, protocols } = parseJson<SocketOpen>(payload);
         if (!isTargetPath(path)) return fail(`could not open the socket: bad path`);
         const target = new NodeWebSocket(this.opts.target.replace(/^http/, 'ws') + path, protocols);
-        const stream: Stream = { body: [], bytes: 0, abort: new AbortController(), socket: target };
+        const stream: Stream = {
+          body: [],
+          bytes: 0,
+          abort: new AbortController(),
+          socket: target,
+          parts: new SocketMessageParts(this.opts.maxBodyBytes ?? 256 * 1024 * 1024),
+        };
         client.streams.set(id, stream);
         let opened = false;
         target.on('open', () => {
@@ -363,21 +373,8 @@ export class RelayHost {
         });
         target.on('message', (data: Buffer, isBinary: boolean) => {
           const bytes = new Uint8Array(data.buffer, data.byteOffset, data.length);
-          if (!isBinary) {
-            // A text message has no continuation frame, so one bigger than a
-            // frame cannot be carried: end this socket, not the whole host.
-            if (bytes.length > MAX_CHUNK) {
-              fail(`message too large for one frame (${bytes.length} bytes)`);
-              client.streams.delete(id);
-              target.close(1009, 'message too large');
-              return;
-            }
-            say(Msg.WsText, bytes);
-            return;
-          }
-          for (let at = 0; at < bytes.length || at === 0; at += MAX_CHUNK) {
-            say(Msg.WsBinary, bytes.subarray(at, at + MAX_CHUNK));
-            if (bytes.length === 0) break;
+          for (const [t, part] of socketMessage(isBinary ? Msg.WsBinary : Msg.WsText, bytes)) {
+            say(t, part);
           }
         });
         target.on('error', (e: Error) => {
@@ -390,12 +387,23 @@ export class RelayHost {
         });
         return;
       }
-      case Msg.WsText:
-        client.streams.get(id)?.socket?.send(text(payload));
+      case Msg.WsPart: {
+        const s = client.streams.get(id);
+        if (!s?.parts || s.parts.add(payload)) return;
+        client.streams.delete(id);
+        s.socket?.close(1009, 'message too large');
+        return fail('socket message too large');
+      }
+      case Msg.WsText: {
+        const s = client.streams.get(id);
+        if (s?.parts) s.socket?.send(text(s.parts.finish(payload)));
         return;
-      case Msg.WsBinary:
-        client.streams.get(id)?.socket?.send(payload);
+      }
+      case Msg.WsBinary: {
+        const s = client.streams.get(id);
+        if (s?.parts) s.socket?.send(s.parts.finish(payload));
         return;
+      }
       case Msg.WsClose: {
         const s = client.streams.get(id);
         const { code, reason } = parseJson<SocketClose>(payload);

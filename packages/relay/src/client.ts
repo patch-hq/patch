@@ -16,12 +16,14 @@ import {
 } from './crypto.js';
 import {
   Msg,
+  SocketMessageParts,
   carriedHeaders,
   chunks,
   decodeMessage,
   encodeMessage,
   json,
   parseJson,
+  socketMessage,
   text,
   utf8,
   type HeaderMap,
@@ -343,12 +345,23 @@ export class RelayClient {
       case Msg.WsOpened:
         this.sockets.get(msg.stream)?.opened();
         return;
-      case Msg.WsText:
-        this.sockets.get(msg.stream)?.message(text(msg.payload));
+      case Msg.WsPart: {
+        const socket = this.sockets.get(msg.stream);
+        if (!socket || socket.parts.add(msg.payload)) return;
+        this.sockets.delete(msg.stream);
+        socket.fail('socket message too large');
         return;
-      case Msg.WsBinary:
-        this.sockets.get(msg.stream)?.message(msg.payload.slice().buffer);
+      }
+      case Msg.WsText: {
+        const socket = this.sockets.get(msg.stream);
+        socket?.message(text(socket.parts.finish(msg.payload)));
         return;
+      }
+      case Msg.WsBinary: {
+        const socket = this.sockets.get(msg.stream);
+        socket?.message(socket.parts.finish(msg.payload).slice().buffer);
+        return;
+      }
       case Msg.WsClose: {
         const c = parseJson<SocketClose>(msg.payload);
         this.sockets.get(msg.stream)?.closed(c.code, c.reason);
@@ -381,6 +394,9 @@ export class RelayClient {
 
 type Listener = (ev: never) => void;
 
+/** The largest socket message the device will join from parts. */
+const MAX_SOCKET_MESSAGE_BYTES = 256 * 1024 * 1024;
+
 /** A WebSocket on the other side of a tunnel, with the shape of the browser's. */
 export class TunnelSocket {
   static readonly CONNECTING = 0;
@@ -392,6 +408,8 @@ export class TunnelSocket {
   readonly CLOSING = 2;
   readonly CLOSED = 3;
   binaryType: 'arraybuffer' | 'blob' = 'arraybuffer';
+  /** @internal The leading parts of a message from the server still arriving. */
+  readonly parts = new SocketMessageParts(MAX_SOCKET_MESSAGE_BYTES);
   readyState = 0;
   protocol = '';
   onopen: ((ev: { type: 'open' }) => void) | null = null;
@@ -418,13 +436,16 @@ export class TunnelSocket {
 
   send(data: string | ArrayBuffer | ArrayBufferView): void {
     if (this.readyState !== OPEN) throw new RelayError('socket is not open');
-    if (typeof data === 'string') this.emit(Msg.WsText, utf8(data));
-    else {
-      const bytes = ArrayBuffer.isView(data)
-        ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
-        : new Uint8Array(data);
-      this.emit(Msg.WsBinary, bytes);
-    }
+    const [final, bytes] =
+      typeof data === 'string'
+        ? [Msg.WsText, utf8(data)]
+        : [
+            Msg.WsBinary,
+            ArrayBuffer.isView(data)
+              ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+              : new Uint8Array(data),
+          ];
+    for (const [type, part] of socketMessage(final, bytes)) this.emit(type, part);
   }
 
   close(code = 1000, reason = ''): void {
