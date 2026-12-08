@@ -53,18 +53,18 @@ type MonacoEnv = { getWorker(_workerId: string, label: string): Worker };
   },
 };
 
-// The editor opens one file at a time with no project around it, so the TS
-// service can resolve none of its imports and underlined every one in red.
-// Keep syntax errors, drop the semantic pass that only knows about this file;
-// JSX on so a .tsx/.jsx file's markup isn't itself a syntax error.
+// The editor opens one file at a time, with no project around it and no file
+// name on the model: the TS service can resolve none of a file's imports and
+// parses .tsx markup as broken .ts. Every check it ran was a false alarm —
+// imports and JSX underlined in red — so these editors run none.
 for (const defaults of [
   monaco.typescript.typescriptDefaults,
   monaco.typescript.javascriptDefaults,
 ]) {
-  defaults.setDiagnosticsOptions({ noSemanticValidation: true, noSyntaxValidation: false });
-  defaults.setCompilerOptions({
-    ...defaults.getCompilerOptions(),
-    jsx: monaco.typescript.JsxEmit.Preserve,
+  defaults.setDiagnosticsOptions({
+    noSemanticValidation: true,
+    noSuggestionDiagnostics: true,
+    noSyntaxValidation: true,
   });
 }
 
