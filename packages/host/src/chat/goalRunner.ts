@@ -48,7 +48,10 @@ const sameQueue = (a: string[], b: string[]) =>
  * orchestrates the rulings: holding the goal, nudging the agent, and moving on to the next goal.
  */
 export class GoalRunner {
-  private readonly inFlight = new Set<string>();
+  /** Judgements still running per chat: a slow one can overlap the next turn's. */
+  private readonly inFlight = new Map<string, number>();
+  /** Bumped by every ruling that starts or lands, so an older judgement in flight knows it is stale. */
+  private readonly rulingGen = new Map<string, number>();
   private readonly failures = new Map<string, number>();
   private readonly lastRuling = new Map<string, Ruling>();
   private readonly deferLogged = new Set<string>();
@@ -182,6 +185,7 @@ export class GoalRunner {
       };
     }
     if (claimed === 'impossible' && result.verdict === 'blocked') {
+      this.supersede(chatId);
       this.settle(chatId, condition, base.turnsEvaluated, result);
       return {
         accepted: false,
@@ -192,6 +196,7 @@ export class GoalRunner {
     if (result.verdict !== claimed) {
       return { accepted: false, verdict: result.verdict, reason: result.reason };
     }
+    this.supersede(chatId);
     this.settle(chatId, condition, base.turnsEvaluated, result);
     return { accepted: true, verdict: result.verdict, reason: result.reason };
   }
@@ -232,8 +237,16 @@ export class GoalRunner {
         reason: `Appeal rejected (the judge rules ${result.verdict}): ${result.reason}`,
       };
     }
+    this.supersede(chatId);
     this.settle(chatId, condition, base.turnsEvaluated, result);
     return { accepted: true, verdict: result.verdict, reason: result.reason };
+  }
+
+  /** A newer ruling is starting or has landed: any judgement already in flight is about an older turn. */
+  private supersede(chatId: string): number {
+    const gen = (this.rulingGen.get(chatId) ?? 0) + 1;
+    this.rulingGen.set(chatId, gen);
+    return gen;
   }
 
   private judgeReady(chatId: string, noJudge: string) {
@@ -345,17 +358,25 @@ export class GoalRunner {
       (every.unit === 'turns'
         ? state.goalCheckInTurnsSince + 1 >= every.n
         : this.host.now() - state.goalCheckInLastAt >= every.n * 60_000);
-    this.inFlight.add(chatId);
+    const gen = this.supersede(chatId);
+    this.inFlight.set(chatId, (this.inFlight.get(chatId) ?? 0) + 1);
     void (async () => {
       try {
         const result = await evaluator({ chatId, ...base, ...(checkIn ? { checkIn: true } : {}) });
         const reviewed = result ? await this.reviewImpossible(chatId, result, base) : null;
+        // A later turn settled (or a claim landed) while the judge thought: its ruling stands instead.
+        if (this.rulingGen.get(chatId) !== gen) {
+          this.host.logger.warn({ chatId }, 'goal ruling dropped: a newer turn is being judged');
+          return;
+        }
         this.settle(chatId, condition, base.turnsEvaluated, reviewed);
       } catch (err) {
         this.host.logger.warn({ chatId, err }, 'goal evaluation failed');
         this.noteFailure(chatId, err instanceof Error ? err.message : String(err));
       } finally {
-        this.inFlight.delete(chatId);
+        const left = (this.inFlight.get(chatId) ?? 1) - 1;
+        if (left > 0) this.inFlight.set(chatId, left);
+        else this.inFlight.delete(chatId);
         // A verdict that left the goal open and queued nothing leaves the chat stranded.
         this.host.snooze.watchForStranded(chatId);
       }
