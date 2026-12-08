@@ -44,8 +44,7 @@ import type { OutgoingFile } from '../lib/sendQueue.js';
 import type { PatchWs } from '../api/ws.js';
 import { MeetingLayout } from '../components/MeetingPanel.js';
 import { isMeetingShown, useMeetingStore } from '../stores/meetingStore.js';
-import { BackgroundTaskBar } from '../components/BackgroundTaskBar.js';
-import { StrayProcessBar } from '../components/StrayProcessBar.js';
+import { RunningList } from '../components/running/RunningList.js';
 import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
 import { SignInCard } from '../components/SignInCard.js';
 import { ArtifactBar } from '../components/ArtifactBar.js';
@@ -258,8 +257,7 @@ function ChatScreen({
           row={row}
           onReset={(condition) => void handleSend(`/goal ${condition}`)}
         />
-        <BackgroundTaskBar chatId={chatId} />
-        <StrayProcessBar chatId={chatId} />
+        <RunningList chatId={chatId} />
         <ArtifactBar chatId={chatId} />
       </div>
       {chatId === SPECIAL_THREAD_IDS.manager ? <ManagerBar row={row} /> : null}

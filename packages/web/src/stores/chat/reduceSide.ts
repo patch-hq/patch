@@ -46,24 +46,10 @@ export const sideHandlers: Handlers = {
     };
   },
 
-  'chat.delegate_update'(d, e) {
-    bump(d, e.chatId, e.seq);
-    const held = d.delegateUpdates[e.chatId]?.[e.delegateId];
-    d.delegateUpdates = {
-      ...d.delegateUpdates,
-      [e.chatId]: {
-        ...d.delegateUpdates[e.chatId],
-        [e.delegateId]: {
-          label: e.label,
-          status: e.status,
-          ...(e.outOfCredit ? { outOfCredit: e.outOfCredit } : {}),
-          since: e.runStartedAt ?? held?.since ?? d.now,
-          ...(e.lastActivityAt !== undefined ? { lastActivityAt: e.lastActivityAt } : {}),
-          ...(e.followUp ? { followUp: true } : {}),
-          ...(e.paused ? { paused: true } : {}),
-          ...(e.model !== undefined ? { model: e.model } : {}),
-        },
-      },
+  'chat.running'(d, e) {
+    d.running = {
+      ...d.running,
+      [e.chatId]: { items: e.items, ...(e.problems ? { problems: e.problems } : {}) },
     };
   },
 

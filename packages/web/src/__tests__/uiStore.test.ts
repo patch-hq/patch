@@ -434,43 +434,40 @@ describe('uiStore collapsed projects (spec/14 § Sidebar §4)', () => {
   });
 });
 
-// spec/14 § Main chat panel — Background task bar. The stack of per-task bars
-// folds to one counted summary line, and the fold is a per-user display
-// preference: one boolean, not a per-chat set, so it survives a reload and
-// applies to whichever chat is open.
-describe('uiStore background-task fold (spec/14 § Background task bar)', () => {
-  const KEY = 'patch.chat.backgroundTasksCollapsed';
+// The running list's open and show-ended states are per-user display
+// preferences: one boolean each, not per chat, so they survive a reload.
+describe('uiStore running list preferences', () => {
+  const KEY = 'patch.chat.runningListOpen';
 
   beforeEach(() => {
     window.localStorage.clear();
-    useUiStore.setState({ backgroundTasksCollapsed: false });
+    useUiStore.setState({ runningListOpen: false });
   });
 
-  it('defaults to expanded — one bar per task is the resting state', () => {
-    expect(useUiStore.getState().backgroundTasksCollapsed).toBe(false);
+  it('defaults to folded', () => {
+    expect(useUiStore.getState().runningListOpen).toBe(false);
   });
 
-  it('persists the fold and the unfold to localStorage', () => {
-    useUiStore.getState().setBackgroundTasksCollapsed(true);
-    expect(useUiStore.getState().backgroundTasksCollapsed).toBe(true);
+  it('persists opening and folding to localStorage', () => {
+    useUiStore.getState().setRunningListOpen(true);
+    expect(useUiStore.getState().runningListOpen).toBe(true);
     expect(window.localStorage.getItem(KEY)).toBe('true');
-    useUiStore.getState().setBackgroundTasksCollapsed(false);
-    expect(useUiStore.getState().backgroundTasksCollapsed).toBe(false);
+    useUiStore.getState().setRunningListOpen(false);
     expect(window.localStorage.getItem(KEY)).toBe('false');
   });
 
-  it('round-trips a fold through localStorage into a freshly loaded store', async () => {
+  it('round-trips through localStorage into a freshly loaded store', async () => {
     window.localStorage.setItem(KEY, 'true');
     vi.resetModules();
     const fresh = await import('../stores/uiStore.js');
-    expect(fresh.useUiStore.getState().backgroundTasksCollapsed).toBe(true);
+    expect(fresh.useUiStore.getState().runningListOpen).toBe(true);
   });
 
-  it('a garbled stored value reads as expanded, not a crash', async () => {
+  it('a garbled stored value reads as folded, not a crash', async () => {
     window.localStorage.setItem(KEY, 'yes please');
     vi.resetModules();
     const fresh = await import('../stores/uiStore.js');
-    expect(fresh.useUiStore.getState().backgroundTasksCollapsed).toBe(false);
+    expect(fresh.useUiStore.getState().runningListOpen).toBe(false);
   });
 });
 

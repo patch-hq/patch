@@ -13,7 +13,7 @@ const base = (over: Partial<DraftState> = {}): DraftState => ({
   sideThreadPermissions: {},
   toolRunSummaries: {},
   voiceHandoffs: {},
-  delegateUpdates: {},
+  running: {},
   queueRefusal: null,
   ledger: emptyLedger(),
   ...over,

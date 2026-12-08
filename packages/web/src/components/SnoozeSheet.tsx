@@ -76,7 +76,7 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): JSX.Element {
   const close = useUiStore((s) => s.closeSnoozeSheet);
   const pushError = useUiStore((s) => s.pushError);
   const chats = useChatStore((s) => s.chats);
-  const delegateUpdates = useChatStore((s) => s.delegateUpdates);
+  const runningWork = useChatStore((s) => s.running);
   const navigate = useNavigate();
   const morningHour = usePreferencesStore((s) => s.preferences.snoozeMorningHour);
   const eveningHour = usePreferencesStore((s) => s.preferences.snoozeEveningHour);
@@ -109,8 +109,8 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): JSX.Element {
   const canUntilComplete =
     targets.length > 0 &&
     (target.kind === 'project'
-      ? targets.some((c) => hasWorkToWaitFor(c, delegateUpdates))
-      : targets.every((c) => hasWorkToWaitFor(c, delegateUpdates)));
+      ? targets.some((c) => hasWorkToWaitFor(c, runningWork))
+      : targets.every((c) => hasWorkToWaitFor(c, runningWork)));
   const presets = [...distinctPresets(allPresets), UNTIL_COMPLETE_PRESET];
   const wake = wakeFor(selected, customValue, allPresets, sliderIndex);
   const canConfirm = selected !== null && targets.length > 0;

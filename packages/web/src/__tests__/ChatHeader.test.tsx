@@ -133,12 +133,18 @@ describe('ChatHeader', () => {
   it('has no workers pill beside the title', () => {
     act(() => {
       useChatStore.getState().applyEvent({
-        type: 'chat.delegate_update',
+        type: 'chat.running',
         chatId: 'c1',
-        delegateId: 'a',
-        label: 'job a',
-        status: 'running',
-        seq: 1,
+        items: [
+          {
+            kind: 'agent',
+            id: 'a',
+            label: 'job a',
+            status: 'running',
+            startedAt: 1,
+            canStop: true,
+          },
+        ],
       } as never);
     });
     render(<ChatHeader row={row()} />);

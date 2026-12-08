@@ -22,8 +22,6 @@ import type {
   ToolLogEntry,
   UsageSample,
   ChatTokenUsage,
-  WatchTaskRow,
-  StrayProcessRow,
   ManagerFinishedStatus,
 } from '@patch/wire';
 import type { GoalPlan } from '../stores/types.js';
@@ -1592,17 +1590,6 @@ export const api = {
     request<{ stats: BackgroundTaskStat[] }>(
       `/api/chats/${chatId}/background-task-stats?taskIds=${encodeURIComponent(taskIds.join(','))}`,
     ),
-  // This chat's patch_watch tasks, running and recently ended (spec/14 § Main
-  // chat panel — Background task bar). Backs the bar's kill button, elapsed
-  // time and command preview — real fields off the host's persisted record,
-  // not scraped from the transcript.
-  watchList: (chatId: string) => request<{ tasks: WatchTaskRow[] }>(`/api/chats/${chatId}/watch`),
-  // Kill a running task outright. Idempotent: killing an already-ended task
-  // answers `stopped: false` rather than erroring.
-  watchStop: (chatId: string, taskId: string) =>
-    request<{ stopped: boolean }>(`/api/chats/${chatId}/watch/${encodeURIComponent(taskId)}/stop`, {
-      method: 'POST',
-    }),
   // The user's own controls over one delegated agent of this chat. `applied`
   // is false when the agent had already finished; `spunOffChatId` comes back
   // for `spin-off`, the id of the new ordinary chat.
@@ -1613,16 +1600,6 @@ export const api = {
   ) =>
     request<{ applied: boolean; spunOffChatId?: string }>(
       `/api/chats/${chatId}/delegates/${encodeURIComponent(delegateId)}/${action}`,
-      { method: 'POST' },
-    ),
-  // Processes the chat started outside Patch's tracked tools (a `nohup … &`
-  // in a Bash call), running or recently ended (spec/14 § Main chat panel —
-  // Stray process bar). A 501 means the host cannot detect them.
-  strayProcesses: (chatId: string) =>
-    request<{ processes: StrayProcessRow[] }>(`/api/chats/${chatId}/stray-processes`),
-  strayProcessStop: (chatId: string, pid: number) =>
-    request<{ processes: StrayProcessRow[]; stopped: boolean }>(
-      `/api/chats/${chatId}/stray-processes/${pid}/stop`,
       { method: 'POST' },
     ),
   // Change how often a running task's owning agent is checked in with. The

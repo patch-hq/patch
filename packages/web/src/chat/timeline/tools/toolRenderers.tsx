@@ -172,8 +172,15 @@ function SkillCard({ chatId, args, summary, time }: ToolCardProps): JSX.Element 
 
 const delegate: ToolRenderer = {
   ownsRow: always,
-  card: ({ chatId, args, result, summary, time }) => (
-    <DelegateToolCall chatId={chatId} args={args} result={result} summary={summary} time={time} />
+  card: ({ entry, chatId, args, result, summary, time }) => (
+    <DelegateToolCall
+      chatId={chatId}
+      callId={entry.callId}
+      args={args}
+      result={result}
+      summary={summary}
+      time={time}
+    />
   ),
 };
 
