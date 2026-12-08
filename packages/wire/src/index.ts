@@ -7,14 +7,14 @@ import type { LoopLagSummary } from './loop-lag.js';
 export type { LoopLagSummary } from './loop-lag.js';
 
 /**
- * The protocol hosts and the server speak to each other. Version 3: hosts send each chat's status facts whole (`host.chat_facts`). Version 2: a numbered,
+ * The protocol hosts and the server speak to each other. Version 4: a chat's running work is one list (`chat.running`, stopped by `chat.running_stop`), replacing `chat.delegate_update` and the watch and stray-process list requests. Version 3: hosts send each chat's status facts whole (`host.chat_facts`). Version 2: a numbered,
  * persisted inbox per host (`host.inbox`), the outbox as the only transcript
  * path, and no per-feature flags in `auth.ok`. A peer below the minimum is told
  * to update and dropped; nothing older is spoken.
  */
-export const WIRE_PROTOCOL_VERSION = 3;
-export const MIN_HOST_PROTOCOL = 3;
-export const MIN_SERVER_PROTOCOL = 3;
+export const WIRE_PROTOCOL_VERSION = 4;
+export const MIN_HOST_PROTOCOL = 4;
+export const MIN_SERVER_PROTOCOL = 4;
 /**
  * The oldest protocol a surface (web, desktop, phone) may speak. A surface's
  * `hello` states its protocol; one that states none predates the field and is
@@ -25,7 +25,7 @@ export const MIN_SERVER_PROTOCOL = 3;
  * compatibility contract (`compat/contract.json`, spec/03 § Compatibility
  * contract) is reset only when the lowest of them rises.
  */
-export const MIN_SURFACE_PROTOCOL = 3;
+export const MIN_SURFACE_PROTOCOL = 4;
 
 // Server healthz response — kept here because it's the one shape every
 // surface needs even before WS auth, and putting it next to the wire types
@@ -245,7 +245,6 @@ export * from './cron-describe.js';
 // by every surface that shows one (spec/08 § Recurrence).
 export * from './recurrence-describe.js';
 export * from './background-task.js';
-export * from './background-task-tracking.js';
 export * from './goal-outcome.js';
 // The Manager's Threads list — which chats it shows, needs-you first (spec/14
 // § Manager view). Shared by the desktop strip and the phone's Chats tab.
