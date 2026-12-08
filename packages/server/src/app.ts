@@ -132,6 +132,7 @@ import { JobAlerts, describeFailure } from './jobs/alerts.js';
 import { lateFireHandler } from './jobs/late-fire.js';
 import { CronScheduler } from './jobs/cron.js';
 import { HostWaker } from './jobs/host-wake.js';
+import { ChatWatchReaper } from './jobs/chat-watch-reaper.js';
 import { RecurrenceScheduler, nextOccurrence } from './jobs/recurrence.js';
 import { Cron } from 'croner';
 import { registerWebhookRoutes } from './jobs/webhooks.js';
@@ -3008,6 +3009,13 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     },
   });
   hostWaker.start();
+  // spec/08 § Chat watches — a watch goes with its chat and at its expiry.
+  const chatWatchReaper = new ChatWatchReaper({
+    jobs,
+    chatStatus: (chatId) => chatRegistry.get(chatId)?.status,
+    logger: log.child({ component: 'chat-watch-reaper' }),
+  });
+  chatWatchReaper.start();
   recurrenceScheduler = new RecurrenceScheduler({
     jobs,
     dispatcher: jobDispatcher,
@@ -3141,6 +3149,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // Tear down on close.
   app.addHook('onClose', async () => {
     hostWaker.stop();
+    chatWatchReaper.stop();
     cronScheduler.stop();
     recurrenceScheduler.stop();
     jobDispatcher.close();

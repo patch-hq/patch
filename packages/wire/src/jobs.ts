@@ -124,11 +124,26 @@ export const FollowsTrigger = z
   .strict();
 export type FollowsTrigger = z.infer<typeof FollowsTrigger>;
 
+/**
+ * Listens in on another webhook job's deliveries (spec/08 § Tap). `jobId` is
+ * the webhook job being tapped. Every delivery that job's own signature check
+ * accepts is also offered to this job, whatever the tapped job's own filter
+ * says, so a chat can watch a shared hook without owning it.
+ */
+export const TapTrigger = z
+  .object({
+    type: z.literal('tap'),
+    jobId: z.string().min(1),
+  })
+  .strict();
+export type TapTrigger = z.infer<typeof TapTrigger>;
+
 export const JobTrigger = z.discriminatedUnion('type', [
   CronTrigger,
   WebhookTrigger,
   RecurrenceTrigger,
   FollowsTrigger,
+  TapTrigger,
 ]);
 export type JobTrigger = z.infer<typeof JobTrigger>;
 
@@ -885,6 +900,17 @@ export const Job = z
      * stored copy of text the account setting might later change.
      */
     autonomyPrompt: z.string().min(1).optional(),
+    /**
+     * The chat this job belongs to (spec/08 § Chat watches). The server deletes
+     * the job when that chat is archived or deleted. OPTIONAL: absent is an
+     * ordinary job, which outlives every chat.
+     */
+    ownerChatId: z.string().min(1).optional(),
+    /**
+     * When the server deletes this job (epoch ms), whatever else is true of it.
+     * OPTIONAL: absent never expires.
+     */
+    expiresAt: z.number().int().optional(),
     createdAt: z.number().int(),
     updatedAt: z.number().int(),
   })
@@ -1012,6 +1038,10 @@ export const JobCreateBody = z
      * `create` and `patch`, since the editor submits one either way.
      */
     autonomyPrompt: z.string().min(1).nullable().optional(),
+    /** A chat watch: belongs to this chat and goes with it (spec/08 § Chat watches). */
+    ownerChatId: z.string().min(1).optional(),
+    /** Epoch ms at which the server deletes the job (spec/08 § Chat watches). */
+    expiresAt: z.number().int().optional(),
   })
   .strict();
 export type JobCreateBody = z.infer<typeof JobCreateBody>;
@@ -1062,6 +1092,8 @@ export const JobPatchBody = z
      * omitted key here means "leave it as it is", not "clear it".
      */
     autonomyPrompt: z.string().min(1).nullable().optional(),
+    /** Move or clear (`null`) the expiry (spec/08 § Chat watches). */
+    expiresAt: z.number().int().nullable().optional(),
   })
   .strict();
 export type JobPatchBody = z.infer<typeof JobPatchBody>;

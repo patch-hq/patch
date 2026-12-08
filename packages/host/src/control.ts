@@ -15,7 +15,7 @@
 
 import { expandHome } from './expandHome.js';
 import { accountTimeZone } from './accountTime.js';
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readdirSync, readFileSync, statSync, type Stats } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, extname, isAbsolute, resolve, join, sep } from 'node:path';
@@ -61,7 +61,9 @@ import {
   JobUpdate as JobUpdateSchema,
   JobsLinkOfflineError,
   type AsyncJobsInterface,
+  type JobCreateBody,
 } from './jobs-interface.js';
+import { parseDelayMs } from '@patch/wire';
 import {
   ArtifactInputError,
   MAX_ARTIFACT_BYTES,
@@ -565,6 +567,28 @@ const WakeBody = z
   .strict();
 
 const WakeCancelBody = z.object({ chatId: z.string().min(1) }).strict();
+
+// patch_watch_webhook / _list / _cancel (spec/08 § Chat watches). `chatId` is
+// baked in by the MCP child, so a watch only ever belongs to the calling chat.
+const WebhookWatchBody = z
+  .object({
+    chatId: z.string().min(1),
+    /** An existing webhook job to tap; omitted creates a new hook for this watch. */
+    jobId: z.string().min(1).optional(),
+    /** JSONata over `{ payload, now }`; omitted delivers everything. */
+    filter: z.string().min(1).optional(),
+    /** What the delivered turn says before the payload. */
+    message: z.string().min(1).optional(),
+    /** Stop watching at this time (ISO 8601). At most one of `until` / `for`. */
+    until: z.string().optional(),
+    /** Stop watching after this long ("2h", "90m", or seconds). */
+    for: z.union([z.string(), z.number()]).optional(),
+  })
+  .strict();
+const WebhookWatchListQuery = z.object({ chatId: z.string().min(1) }).strict();
+const WebhookWatchCancelBody = z
+  .object({ chatId: z.string().min(1), id: z.string().min(1) })
+  .strict();
 
 // patch_goal_set / patch_goal_clear (spec/04 § Goals, spec/06 § Tools). The
 // MCP child bakes `chatId` from PATCH_CHAT_ID, same as wake/watch — a tool
@@ -3462,6 +3486,88 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       }),
     );
   }
+  // patch_watch_webhook* — a job that belongs to the calling chat (spec/08 § Chat watches).
+  const WATCH_DEFAULT_MESSAGE = 'A webhook you are watching fired.';
+  app.post('/internal/webhook-watch', needsJobs, async (req) => {
+    const body = parse(WebhookWatchBody, req.body);
+    if (body.until !== undefined && body.for !== undefined) {
+      throw refuse(400, 'invalid_input', 'give at most one of `until` and `for`');
+    }
+    let expiresAt: number | undefined;
+    if (body.until !== undefined) {
+      expiresAt = Date.parse(body.until);
+      if (Number.isNaN(expiresAt))
+        throw refuse(400, 'invalid_input', '`until` is not a valid ISO 8601 time');
+    } else if (body.for !== undefined) {
+      try {
+        expiresAt = Date.now() + parseDelayMs(body.for);
+      } catch (err) {
+        throw refuse(400, 'invalid_input', (err as Error).message);
+      }
+    }
+    if (expiresAt !== undefined && expiresAt <= Date.now()) {
+      throw refuse(400, 'invalid_input', 'the watch would already have expired');
+    }
+    let secret: string | undefined;
+    let trigger: JobCreateBody['trigger'];
+    if (body.jobId !== undefined) {
+      trigger = { type: 'tap', jobId: body.jobId };
+    } else {
+      secret = randomBytes(24).toString('hex');
+      trigger = { type: 'webhook', scheme: 'bearer', secret };
+    }
+    const job = await jobCall('patch_watch_webhook', () =>
+      opts.jobs!.create({
+        name: `Watch for ${body.chatId}`,
+        trigger,
+        ...(body.filter !== undefined ? { filter: body.filter } : {}),
+        action: {
+          type: 'message',
+          chatId: body.chatId,
+          prompt: body.message ?? WATCH_DEFAULT_MESSAGE,
+          includePayload: true,
+        },
+        ownerChatId: body.chatId,
+        ...(expiresAt !== undefined ? { expiresAt } : {}),
+      }),
+    );
+    return {
+      ok: true,
+      id: job.id,
+      // A new hook is posted to `<server url>/api/webhooks/<id>` with
+      // `Authorization: Bearer <secret>`; `patch hooks list` prints the full URL.
+      ...(secret !== undefined
+        ? { hookPath: `/api/webhooks/${job.id}`, secret }
+        : { tapping: body.jobId }),
+      ...(expiresAt !== undefined ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
+    };
+  });
+  app.get('/internal/webhook-watch', needsJobs, async (req) => {
+    const { chatId } = parse(WebhookWatchListQuery, req.query);
+    const jobs = await jobCall('patch_watch_webhook_list', () => opts.jobs!.list());
+    return {
+      ok: true,
+      watches: jobs
+        .filter((j) => j.ownerChatId === chatId)
+        .map((j) => ({
+          id: j.id,
+          ...(j.trigger.type === 'tap'
+            ? { tapping: j.trigger.jobId }
+            : { hookPath: `/api/webhooks/${j.id}` }),
+          ...(j.filter ? { filter: j.filter } : {}),
+          ...(j.expiresAt !== undefined ? { expiresAt: new Date(j.expiresAt).toISOString() } : {}),
+        })),
+    };
+  });
+  app.post('/internal/webhook-watch/cancel', needsJobs, async (req) => {
+    const { chatId, id } = parse(WebhookWatchCancelBody, req.body);
+    const job = await jobCall(undefined, () => opts.jobs!.get(id));
+    // Someone else's job is reported as missing, the same as a job that is not there.
+    if (!job || job.ownerChatId !== chatId)
+      throw refuse(404, 'watch_not_found', `no watch ${id} in this chat`);
+    await jobCall('patch_watch_webhook_cancel', () => opts.jobs!.delete(id));
+    return { ok: true };
+  });
   // The run and webhook history are read from stores that keep it (the server's).
   for (const [what, key] of [
     ['runs', 'runs'],

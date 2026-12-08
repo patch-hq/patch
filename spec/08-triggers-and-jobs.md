@@ -144,6 +144,28 @@ A `follows` trigger — `{ type: 'follows', jobId, on? }` — fires the job when
 - A disabled or archived follower does not fire. The follower's own filter, gate, window and concurrency apply as for any trigger; the filter payload is `{ followedJobId, status, chatId? }`.
 - Its run entries carry `trigger: 'follows'`.
 
+### Tap
+
+A `tap` trigger — `{ type: 'tap', jobId }` — listens in on another webhook job. Every delivery the tapped job accepts (its own signature check passed) is also offered to each enabled job tapping it. The tapped job keeps doing exactly what it did; it need not be the one that wants the delivery, and its own filter does not hide a delivery from its taps.
+
+- `jobId` must name an existing job whose trigger is `webhook`, checked at write time.
+- The tap's filter, gate, window and concurrency apply as for any trigger, against the same `{ payload, now }` the tapped job built.
+- A disabled or archived tap does not fire. Its run entries carry `trigger: 'tap'`.
+- It has no URL of its own.
+
+A tap exists so a second consumer can watch a shared hook (one poller posting every new work message) without owning it or being able to change it.
+
+## Chat watches
+
+A chat watch is an ordinary job with two extra fields, which let a chat own it:
+
+- `ownerChatId` — the chat it belongs to. The server deletes the job when that chat is archived or deleted.
+- `expiresAt` — epoch ms. The server deletes the job once that time has passed, whatever else is true of it.
+
+Both are optional on any job, so absent means the job outlives every chat as before. A server sweep (every 30 seconds) enforces them against the chat registry's mirrored status. A chat the registry has no row for is left alone, since the mirror is empty after a restart until each host re-announces its chats.
+
+The chat sets one up with `patch_watch_webhook` (`06-threads-manager-speakers.md` § Cross-chat tools): without `jobId` it creates a new `bearer` webhook job whose `message` action delivers into the calling chat with the payload; with `jobId` the job is a `tap` of that webhook. `filter` and an end time (`until` or `for`) are optional. `patch_watch_webhook_list` and `patch_watch_webhook_cancel` list and end the calling chat's own watches; a watch of another chat is reported as not found. Watches show in the Jobs view like any job, with a `tap` described as "When another job's webhook fires".
+
 ## Filter
 
 Optional JSONata expression applied to the trigger payload. Returns truthy → action fires. Returns falsy → action skipped (logged as `filter rejected`, not a run).

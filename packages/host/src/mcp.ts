@@ -772,6 +772,67 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     async (args) => screenCall({ action: 'tv_limits', ...args }),
   );
 
+  // ---- patch_watch_webhook ------------------------------------------------
+  server.registerTool(
+    'patch_watch_webhook',
+    {
+      description:
+        'Wake THIS chat when a webhook fires: each matching delivery arrives here as a new turn carrying the payload. You do NOT wait — call this and END your turn. Without `jobId` it creates a new hook for this watch (the result gives `hookPath` and a bearer `secret`; the full URL is the server URL plus the path, see `patch hooks list`). With `jobId` it taps an existing webhook job: that job keeps doing what it does and this chat is ALSO sent each delivery it accepts. `filter` is JSONata over `{ payload, now }`. `until` (ISO 8601) or `for` ("2h", "90m") ends the watch; it also ends when this chat is archived. List with `patch_watch_webhook_list`, end early with `patch_watch_webhook_cancel`. Not for processes or files (that is `patch_watch`) and not for time (that is `patch_wake_me`).',
+      inputSchema: {
+        jobId: z.string().optional(),
+        filter: z.string().optional(),
+        message: z.string().optional(),
+        until: z.string().optional(),
+        for: z.union([z.string(), z.number()]).optional(),
+      },
+    },
+    async ({ jobId, filter, message, until, for: forDur }) => {
+      const body: Record<string, unknown> = { chatId: callerChatId };
+      if (jobId !== undefined) body['jobId'] = jobId;
+      if (filter !== undefined) body['filter'] = filter;
+      if (message !== undefined) body['message'] = message;
+      if (until !== undefined) body['until'] = until;
+      if (forDur !== undefined) body['for'] = forDur;
+      const res = await uds<unknown>({ method: 'POST', path: '/internal/webhook-watch', body });
+      return toolResult(res);
+    },
+  );
+
+  // ---- patch_watch_webhook_list -------------------------------------------
+  server.registerTool(
+    'patch_watch_webhook_list',
+    {
+      description:
+        "List this chat's webhook watches: id, the hook it listens on, filter and expiry.",
+      inputSchema: {},
+    },
+    async () => {
+      const res = await uds<unknown>({
+        method: 'GET',
+        path: `/internal/webhook-watch?chatId=${encodeURIComponent(callerChatId)}`,
+      });
+      return toolResult(res);
+    },
+  );
+
+  // ---- patch_watch_webhook_cancel -----------------------------------------
+  server.registerTool(
+    'patch_watch_webhook_cancel',
+    {
+      description:
+        "End one of this chat's webhook watches by id (from `patch_watch_webhook` or `patch_watch_webhook_list`). A hook created for the watch stops existing with it.",
+      inputSchema: { id: z.string().min(1) },
+    },
+    async ({ id }) => {
+      const res = await uds<unknown>({
+        method: 'POST',
+        path: '/internal/webhook-watch/cancel',
+        body: { chatId: callerChatId, id },
+      });
+      return toolResult(res);
+    },
+  );
+
   // ---- patch_wake_status --------------------------------------------------
   server.registerTool(
     'patch_wake_status',

@@ -89,6 +89,8 @@ export function describeTrigger(trigger: JobTrigger, viewerTimeZone?: string): s
     }
     case 'follows':
       return trigger.on === 'any' ? 'After another job runs' : 'After another job succeeds';
+    case 'tap':
+      return "When another job's webhook fires";
     case 'recurrence': {
       const zone = cronZoneLabel(trigger.timezone, viewerTimeZone ?? runtimeTimeZone());
       const label = describeRecurrenceRule(trigger.rrule);

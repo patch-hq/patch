@@ -110,7 +110,7 @@ export interface RunLogEntry {
    * `fireId`.
    */
   late?: true;
-  trigger: 'cron' | 'webhook' | 'recurrence' | 'follows' | 'manual';
+  trigger: 'cron' | 'webhook' | 'recurrence' | 'follows' | 'tap' | 'manual';
   payloadDigest?: string;
   error?: string;
   /**

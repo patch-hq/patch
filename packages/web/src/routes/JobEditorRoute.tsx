@@ -564,6 +564,8 @@ interface FormState {
   /** `follows` trigger: the followed job's id, and whether failures count. */
   followsJobId: string;
   followsAny: boolean;
+  /** `tap` trigger: the webhook job whose deliveries this job also receives. */
+  tapJobId: string;
   /** Natural-language schedule text the user typed (cron triggers only). */
   scheduleText: string;
   cronExpression: string;
@@ -727,6 +729,7 @@ const BASE_FORM: FormState = {
   triggerType: 'cron',
   followsJobId: '',
   followsAny: false,
+  tapJobId: '',
   scheduleText: '',
   cronExpression: '0 9 * * *',
   cronTimezone: '',
@@ -1664,8 +1667,23 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
               <option value="recurrence">Recurrence</option>
               <option value="webhook">Incoming request</option>
               <option value="follows">After another job</option>
+              <option value="tap">Another job's webhook</option>
             </select>
           </label>
+
+          {form.triggerType === 'tap' ? (
+            <label>
+              Tapped webhook job id
+              <input
+                value={form.tapJobId}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setForm((f) => ({ ...f, tapJobId: next }));
+                }}
+                data-testid="job-tap-id"
+              />
+            </label>
+          ) : null}
 
           {form.triggerType === 'follows' ? (
             <>
@@ -3110,6 +3128,7 @@ function jobToForm(job: Job): FormState {
     f.followsJobId = job.trigger.jobId;
     f.followsAny = job.trigger.on === 'any';
   }
+  if (job.trigger.type === 'tap') f.tapJobId = job.trigger.jobId;
   if (job.trigger.type === 'cron') {
     f.cronExpression = job.trigger.expression;
     // No stored zone means the server evaluates it in UTC, so that is what the
@@ -3238,6 +3257,9 @@ function formToBody(form: FormState): Omit<JobCreateBody, 'concurrency' | 'timeo
         jobId: form.followsJobId.trim(),
         ...(form.followsAny ? { on: 'any' as const } : {}),
       };
+      break;
+    case 'tap':
+      trigger = { type: 'tap', jobId: form.tapJobId.trim() };
       break;
     case 'recurrence':
       trigger = {
