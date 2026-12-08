@@ -147,6 +147,7 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
+      watchLiveness(ws);
       // An oversized or malformed frame is the sender's fault; `ws` has already
       // closed with the right code, and an unhandled 'error' would take the relay down.
       ws.on('error', () => undefined);
@@ -268,11 +269,13 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
   }
 
   // Liveness: ping everything; a socket that did not answer the last ping is closed.
+  // Wired from the upgrade itself: a `noServer` WebSocketServer never emits
+  // 'connection', so a listener there left every socket unanswered and closed.
   const alive = new WeakMap<WebSocket, boolean>();
-  wss.on('connection', (ws) => {
+  function watchLiveness(ws: WebSocket): void {
     alive.set(ws, true);
     ws.on('pong', () => alive.set(ws, true));
-  });
+  }
   const pinger = setInterval(() => {
     slots.sweep(now());
     for (const [ip, w] of lookups) if (now() - w.windowStart >= 60_000) lookups.delete(ip);

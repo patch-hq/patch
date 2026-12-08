@@ -123,6 +123,33 @@ describe('a server joining its channel', () => {
     expect((await tape.closedWith()).code).toBe(4401);
   });
 
+  it('stays connected while it answers the liveness pings', async () => {
+    // The local relay's pinger only: an external relay keeps its own schedule.
+    if (external) return;
+    const pinging = await startRelay({ pingIntervalMs: 50 });
+    const id = generateServerIdentity();
+    const channel = channelFor(id.publicKey);
+    const tape = open(`${pinging.url}/v1/connect?channel=${channel}&role=server`);
+    const challenge = await tape.text('challenge');
+    const sig = ed25519.sign(
+      new TextEncoder().encode(`patch-relay-v1|${channel}|${String(challenge['nonce'])}`),
+      id.secretKey,
+    );
+    tape.ws.send(
+      JSON.stringify({
+        type: 'hello',
+        publicKey: toBase64Url(id.publicKey),
+        signature: toBase64Url(sig),
+      }),
+    );
+    await tape.text('ready');
+    // `ws` answers every ping with a pong by itself; several intervals go by.
+    await new Promise((r) => setTimeout(r, 400));
+    expect(tape.closed).toBeNull();
+    expect(pinging.local?.stats().servers).toBe(1);
+    await pinging.close();
+  });
+
   it('is refused if it never answers the challenge', async () => {
     // An external relay has the timeout it was deployed with; a local one is made quick.
     const quick = external ? relay : await startRelay({ helloTimeoutMs: 50 });
