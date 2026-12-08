@@ -80,6 +80,7 @@ vi.mock('../src/api/rest', () => ({
 import { Composer } from '../src/components/Composer';
 import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { toastText } from './helpers/errorTitle';
+import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
 
 let submitSpy: ReturnType<typeof vi.spyOn>;
 
@@ -405,7 +406,7 @@ describe('Composer — dictation mode (long-press the mic)', () => {
         preferences: {
           dictationPauseSeconds: 5,
           dictationTurnDetection: true,
-          experimentalFeatures: true,
+          ...EXPERIMENTAL_ON,
         },
       } as unknown as SettingsResponse,
       error: null,

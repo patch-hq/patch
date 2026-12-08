@@ -14,9 +14,9 @@ import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { fonts, radii, space, textMin, useTheme } from '../../src/lib/theme';
-import { useExperimentalFeatures, useSettingsStore } from '../../src/stores/settingsStore';
+import { useSettingsStore } from '../../src/stores/settingsStore';
 import {
-  EXPERIMENTAL_PAGE_IDS,
+  isExperimentalPage,
   SETTINGS_GROUPS,
   visibleSettingsPages,
 } from '../../src/components/settings/pages';
@@ -32,7 +32,7 @@ export default function SettingsScreen(): React.ReactElement {
   const behind = useUpdatesBehind();
   // The server cannot read its stored accounts and keys, so no host is sent settings.
   const problem = useSettingsStore((s) => s.data?.shared?.problem);
-  const experimental = useExperimentalFeatures();
+  const prefs = useSettingsStore((s) => s.data?.preferences);
 
   React.useEffect(() => {
     const load = (): void => void useSettingsStore.getState().load();
@@ -89,7 +89,7 @@ export default function SettingsScreen(): React.ReactElement {
           <View style={{ marginHorizontal: space.xs, marginBottom: -2 }}>
             <GroupLabel>{group}</GroupLabel>
           </View>
-          {visibleSettingsPages(experimental)
+          {visibleSettingsPages((k) => prefs?.[k] === true)
             .filter((p) => p.group === group)
             .map((p) => (
               <Pressable
@@ -123,7 +123,7 @@ export default function SettingsScreen(): React.ReactElement {
                     >
                       {p.title}
                     </Text>
-                    {EXPERIMENTAL_PAGE_IDS.includes(p.id) ? (
+                    {isExperimentalPage(p.id) ? (
                       <View
                         testID={`settings-exp-${p.id}`}
                         accessibilityLabel="Experimental"

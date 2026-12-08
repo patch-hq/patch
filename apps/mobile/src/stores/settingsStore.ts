@@ -11,7 +11,7 @@
 // account's real ones.
 
 import { create } from 'zustand';
-import { withDisplayLabels } from '@patch/wire';
+import { withDisplayLabels, type ExperimentalFeatureKey } from '@patch/wire';
 import { api, type AccountPreferences, type SettingsResponse, type SharedState } from '../api/rest';
 
 interface SettingsState {
@@ -93,12 +93,12 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 }));
 
 /**
- * Whether the half-finished features (the Manager, Batch) are on. Not a seeded
- * default: until the server has answered this is false, which is also what an
- * account that never switched it on has.
+ * Whether one experimental feature is on. Not a seeded default: until the
+ * server has answered this is false, which is also what an account that never
+ * switched it on has.
  */
-export function useExperimentalFeatures(): boolean {
-  return useSettingsStore((s) => s.data?.preferences.experimentalFeatures === true);
+export function useExperimental(key: ExperimentalFeatureKey): boolean {
+  return useSettingsStore((s) => s.data?.preferences[key] === true);
 }
 
 /** Whether the Triage screen is on: its own switch, false until the server has answered. */

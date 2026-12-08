@@ -11,6 +11,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { ChatRow } from '../stores/types.js';
+import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 function row(chatId: string, over: Partial<ChatRow> = {}): ChatRow {
   const now = Date.now();
@@ -84,7 +85,7 @@ describe('MiniSidebar', () => {
     expect(screen.queryByTestId(`mini-row-${manager.chatId}`)).toBeNull();
     cleanup();
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
     mount();
     expect(screen.getByTestId(`mini-row-${manager.chatId}`)).toBeInTheDocument();

@@ -33,7 +33,7 @@ import {
   type ProviderKeyId,
 } from '@patch/wire';
 import { api, ApiError, type ReplaceHostPlan, type SharedState } from '../../api/rest';
-import { useExperimentalFeatures, useSettingsStore } from '../../stores/settingsStore';
+import { useExperimental, useSettingsStore } from '../../stores/settingsStore';
 import { patchShared, writeShared } from './sharedWrite';
 import { filesRoute, formatSize, terminalRoute } from '../../lib/hostFiles';
 import { fonts, space, typography, useTheme } from '../../lib/theme';
@@ -467,7 +467,8 @@ function HostComponents({ host }: { host: HostPresence }): React.ReactElement | 
 function HostTools({ host }: { host: HostPresence }): React.ReactElement | null {
   const router = useRouter();
   const colors = useTheme();
-  const experimental = useExperimentalFeatures();
+  const filesOn = useExperimental('experimentalFiles');
+  const terminalOn = useExperimental('experimentalTerminal');
   const conn = usePresenceStore((s) => s.connection);
   const reachable = conn === 'connected' && host.online;
   const tool = (key: 'files' | 'terminal', label: string, go: () => void): React.ReactElement => (
@@ -480,11 +481,13 @@ function HostTools({ host }: { host: HostPresence }): React.ReactElement | null 
       right={<Chevron />}
     />
   );
-  if (!experimental) return null;
+  if (!filesOn && !terminalOn) return null;
   return (
     <SettingsSection title="Tools" testID={`host-${host.hostId}-tools`}>
-      {tool('files', 'Files', () => router.push(filesRoute(host.hostId)))}
-      {tool('terminal', 'Terminal', () => router.push(terminalRoute(host.hostId)))}
+      {filesOn ? tool('files', 'Files', () => router.push(filesRoute(host.hostId))) : null}
+      {terminalOn
+        ? tool('terminal', 'Terminal', () => router.push(terminalRoute(host.hostId)))
+        : null}
     </SettingsSection>
   );
 }

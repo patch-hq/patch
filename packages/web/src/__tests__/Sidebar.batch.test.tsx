@@ -17,6 +17,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useBatchStore } from '../stores/batchStore.js';
 import { api } from '../api/rest.js';
 import type { ChatRow } from '../stores/types.js';
+import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 function seedChat(chatId: string, name: string): void {
   const row: ChatRow = {
@@ -64,7 +65,7 @@ function renderSidebar(): void {
 describe('Sidebar batch mode', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
     localStorage.clear();
     useChatStore.getState()._reset();

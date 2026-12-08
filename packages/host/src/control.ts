@@ -187,7 +187,7 @@ export interface BuildOptions {
   /** Optional upstream emit hook — used to surface cross-chat tool events for audit. */
   emitWire?: (event: WireEvent) => void;
   /** Whether Settings → Experimental features is on (gates patch_phone). */
-  experimentalFeatures?: () => boolean;
+  experimentalPhoneControl?: () => boolean;
   /**
    * Is another host linked right now (spec/03 § Cross-chat tools: "A call
    * naming an offline host returns an error to the calling agent, naming the
@@ -3240,11 +3240,11 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
 
   // patch_phone (experimental): control the linked phone from a chat.
   app.post('/internal/phone', needsDaemon, async (req) => {
-    if (!opts.experimentalFeatures?.()) {
+    if (!opts.experimentalPhoneControl?.()) {
       throw refuse(
         403,
         'experimental_off',
-        'patch_phone is experimental: turn on Settings → Experimental features first',
+        'patch_phone is experimental: turn on Settings → Experimental features → Phone control first',
       );
     }
     const input = parse(PhoneBody, req.body);

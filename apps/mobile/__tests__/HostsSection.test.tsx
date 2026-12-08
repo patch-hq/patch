@@ -111,7 +111,7 @@ function setSharedClaude(
 ) {
   useSettingsStore.setState({
     data: {
-      preferences: { experimentalFeatures: false },
+      preferences: { experimentalFiles: false, experimentalTerminal: false },
       shared: {
         version: 1,
         settings: {},
@@ -675,10 +675,13 @@ describe('mobile Settings → Hosts → a host’s page', () => {
   describe('Tools', () => {
     const setExperimental = (on: boolean): void =>
       useSettingsStore.setState((st) => ({
-        data: { ...st.data, preferences: { experimentalFeatures: on } } as never,
+        data: {
+          ...st.data,
+          preferences: { experimentalFiles: on, experimentalTerminal: on },
+        } as never,
       }));
 
-    it('are absent while experimental features are off', () => {
+    it('are absent while the Files and Terminal switches are off', () => {
       setExperimental(false);
       reportHost('host-a', { hostName: 'laptop' });
       const r = render(<HostDetail hostId="host-a" />);

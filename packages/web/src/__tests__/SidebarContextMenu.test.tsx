@@ -24,6 +24,7 @@ import * as newWindow from '../lib/newWindow.js';
 import { api } from '../api/rest.js';
 import { SPECIAL_THREAD_IDS, SNOOZE_UNTIL_COMPLETE } from '@patch/wire';
 import type { ChatRow } from '../stores/types.js';
+import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 function rowFixture(overrides: Partial<ChatRow> = {}): ChatRow {
   return {
@@ -75,7 +76,7 @@ const MENU = 'chat-context-menu-c1';
 describe('sidebar row context menu', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
     useChatStore.getState()._reset();
     useLayoutStore.getState()._reset();
@@ -519,7 +520,7 @@ describe('sidebar row context menu', () => {
 describe('sidebar row context menu over a multi-selection', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
     useChatStore.getState()._reset();
     useLayoutStore.getState()._reset();

@@ -1,9 +1,9 @@
-// Settings → Experimental features: off by default, hides Manager and Batch
-// everywhere until switched on, and writes the account-wide setting.
+// Settings → Experimental features: one switch per feature, all off by default,
+// each hiding its own feature until switched on and writing the account-wide setting.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
-import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
+import { DEFAULT_SHARED_SETTINGS, EXPERIMENTAL_FEATURES } from '@patch/wire';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { visibleSettingsPages } from '../routes/settings/pages.js';
 import { resetSettingsState, makeFetch, renderSettings, json } from './settingsHarness.js';
@@ -18,27 +18,31 @@ describe('Experimental features — settings', () => {
     vi.restoreAllMocks();
   });
 
-  it('is off by default', () => {
-    expect(DEFAULT_SHARED_SETTINGS.experimentalFeatures).toBe(false);
+  it('every feature is off by default', () => {
+    for (const f of EXPERIMENTAL_FEATURES) expect(DEFAULT_SHARED_SETTINGS[f.key]).toBe(false);
   });
 
-  it('hides the Manager page from the nav while off, and shows it when on', () => {
-    expect(visibleSettingsPages(false).map((p) => p.id)).not.toContain('manager');
-    expect(visibleSettingsPages(true).map((p) => p.id)).toContain('manager');
-    expect(visibleSettingsPages(false).map((p) => p.id)).toContain('experimental');
+  const none = DEFAULT_PREFERENCES;
+  const ids = (prefs: typeof none): string[] => visibleSettingsPages(prefs).map((p) => p.id);
+
+  it('shows each feature page only when that feature is on', () => {
+    expect(ids(none)).toContain('experimental');
+    for (const [page, key] of [
+      ['manager', 'experimentalManager'],
+      ['voice', 'experimentalCalls'],
+      ['computer', 'experimentalComputerUse'],
+    ] as const) {
+      expect(ids(none)).not.toContain(page);
+      expect(ids({ ...none, [key]: true })).toContain(page);
+    }
   });
 
-  it('hides the Voice page (dictation and calls) while off, and shows it when on', () => {
-    expect(visibleSettingsPages(false).map((p) => p.id)).not.toContain('voice');
-    expect(visibleSettingsPages(true).map((p) => p.id)).toContain('voice');
+  it('one feature switch does not turn on another', () => {
+    expect(ids({ ...none, experimentalManager: true })).not.toContain('voice');
+    expect(ids({ ...none, experimentalCalls: true })).not.toContain('manager');
   });
 
-  it('hides the Computer use page while off, and shows it when on', () => {
-    expect(visibleSettingsPages(false).map((p) => p.id)).not.toContain('computer');
-    expect(visibleSettingsPages(true).map((p) => p.id)).toContain('computer');
-  });
-
-  it('the page toggle writes experimentalFeatures through to the server', async () => {
+  it('has a switch per feature, and each writes only its own setting', async () => {
     const patches: unknown[] = [];
     vi.stubGlobal(
       'fetch',
@@ -52,10 +56,13 @@ describe('Experimental features — settings', () => {
       }),
     );
     renderSettings('/settings/experimental');
-    const toggle = await screen.findByTestId('experimental-features');
-    fireEvent.click(toggle);
-    await waitFor(() => expect(patches).toEqual([{ experimentalFeatures: true }]));
-    expect(usePreferencesStore.getState().preferences.experimentalFeatures).toBe(true);
+    for (const f of EXPERIMENTAL_FEATURES) {
+      await screen.findByTestId(`experimental-${f.key.slice('experimental'.length).toLowerCase()}`);
+    }
+    fireEvent.click(screen.getByTestId('experimental-terminal'));
+    await waitFor(() => expect(patches).toEqual([{ experimentalTerminal: true }]));
+    expect(usePreferencesStore.getState().preferences.experimentalTerminal).toBe(true);
+    expect(usePreferencesStore.getState().preferences.experimentalFiles).toBe(false);
   });
 
   it('Inbox is off by default and has its own toggle that writes experimentalInbox', async () => {
@@ -75,7 +82,7 @@ describe('Experimental features — settings', () => {
     renderSettings('/settings/experimental');
     fireEvent.click(await screen.findByTestId('experimental-inbox'));
     await waitFor(() => expect(patches).toEqual([{ experimentalInbox: true }]));
-    expect(usePreferencesStore.getState().preferences.experimentalFeatures).toBe(false);
+    expect(usePreferencesStore.getState().preferences.experimentalTerminal).toBe(false);
   });
   it('Triage is off by default and has its own toggle that writes experimentalTriage', async () => {
     expect(DEFAULT_SHARED_SETTINGS.experimentalTriage).toBe(false);
@@ -94,6 +101,6 @@ describe('Experimental features — settings', () => {
     renderSettings('/settings/experimental');
     fireEvent.click(await screen.findByTestId('experimental-triage'));
     await waitFor(() => expect(patches).toEqual([{ experimentalTriage: true }]));
-    expect(usePreferencesStore.getState().preferences.experimentalFeatures).toBe(false);
+    expect(usePreferencesStore.getState().preferences.experimentalTerminal).toBe(false);
   });
 });

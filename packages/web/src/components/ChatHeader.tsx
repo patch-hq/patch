@@ -16,7 +16,7 @@
 // handlers defined below — no logic is duplicated, only the JSX shape.
 
 import { ReachSwitch } from './ReachSwitch.js';
-import { useExperimentalFeatures } from '../stores/preferencesStore.js';
+import { useExperimental } from '../stores/preferencesStore.js';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -116,7 +116,9 @@ function GroupBadge({ row }: { row: ChatRow }): JSX.Element | null {
  *  focused pane, the same action as any other tab. Labels collapse to icons
  *  when the group is narrow (`.group-card` is the query container). */
 function GroupTools({ chatId, groupId }: { chatId: string; groupId: string }): JSX.Element | null {
-  const experimental = useExperimentalFeatures();
+  const filesOn = useExperimental('experimentalFiles');
+  const editorOn = useExperimental('experimentalEditor');
+  const terminalOn = useExperimental('experimentalTerminal');
   const toggleTab = useLayoutStore((s) => s.toggleTab);
   const root = useLayoutStore((s) => s.groups.find((g) => g.id === groupId)?.root ?? null);
   const items: { id: string; label: string; icon: JSX.Element; descriptor: TabDescriptor }[] = [
@@ -145,10 +147,18 @@ function GroupTools({ chatId, groupId }: { chatId: string; groupId: string }): J
       descriptor: { kind: 'terminal', chatId },
     },
   ];
-  if (!experimental) return null;
+  const shown = items.filter(
+    (it) =>
+      (it.id === 'files' && filesOn) ||
+      (it.id === 'editor' && editorOn) ||
+      (it.id === 'terminal' && terminalOn) ||
+      // Browser rides along with the tool strip: it appears once any tool does.
+      (it.id === 'browser' && (filesOn || editorOn || terminalOn)),
+  );
+  if (shown.length === 0) return null;
   return (
     <div className="group-tools" data-testid="group-tools">
-      {items.map((it) => {
+      {shown.map((it) => {
         const open = root !== null && findTabByKey(root, tabKey(it.descriptor)) !== null;
         return (
           <button
@@ -204,7 +214,9 @@ export function ChatHeader({
   row: ChatRow;
   group?: GroupHeaderProps;
 }): JSX.Element {
-  const experimental = useExperimentalFeatures();
+  const filesOn = useExperimental('experimentalFiles');
+  const editorOn = useExperimental('experimentalEditor');
+  const terminalOn = useExperimental('experimentalTerminal');
   const pill = headerPill(row.chatStatus);
   const archiveGlyphs = useActionGlyphs('archiveCurrent');
   const patchRow = useChatStore((s) => s.patchRow);
@@ -587,7 +599,7 @@ export function ChatHeader({
         <div className="chat-head-actions" data-testid="chat-head-actions">
           {group ? <GroupTools chatId={row.chatId} groupId={group.groupId} /> : null}
           <div className="head-action-rail" data-testid="head-action-rail">
-            {group || !experimental ? null : (
+            {group || !editorOn ? null : (
               <button
                 type="button"
                 className="head-action"
@@ -871,50 +883,50 @@ export function ChatHeader({
                 role="menu"
                 ref={hamburgerMenuRef}
               >
-                {experimental ? (
-                  <>
-                    <button
-                      type="button"
-                      className="head-menu-item"
-                      data-testid="hamburger-editor"
-                      role="menuitem"
-                      onClick={() => {
-                        setHamburgerOpen(false);
-                        toggleEditor();
-                      }}
-                    >
-                      <Edit3 size={14} aria-hidden />
-                      Editor
-                    </button>
-                    <button
-                      type="button"
-                      className="head-menu-item"
-                      data-testid="quicklink-files"
-                      role="menuitem"
-                      onClick={() => {
-                        setHamburgerOpen(false);
-                        useLayoutStore
-                          .getState()
-                          .toggleTab({ kind: 'page', page: 'files', chatId: row.chatId });
-                      }}
-                    >
-                      Files
-                    </button>
-                    <button
-                      type="button"
-                      className="head-menu-item"
-                      data-testid="quicklink-terminal"
-                      role="menuitem"
-                      onClick={() => {
-                        setHamburgerOpen(false);
-                        useLayoutStore
-                          .getState()
-                          .toggleTab({ kind: 'terminal', chatId: row.chatId });
-                      }}
-                    >
-                      Terminal
-                    </button>
-                  </>
+                {editorOn ? (
+                  <button
+                    type="button"
+                    className="head-menu-item"
+                    data-testid="hamburger-editor"
+                    role="menuitem"
+                    onClick={() => {
+                      setHamburgerOpen(false);
+                      toggleEditor();
+                    }}
+                  >
+                    <Edit3 size={14} aria-hidden />
+                    Editor
+                  </button>
+                ) : null}
+                {filesOn ? (
+                  <button
+                    type="button"
+                    className="head-menu-item"
+                    data-testid="quicklink-files"
+                    role="menuitem"
+                    onClick={() => {
+                      setHamburgerOpen(false);
+                      useLayoutStore
+                        .getState()
+                        .toggleTab({ kind: 'page', page: 'files', chatId: row.chatId });
+                    }}
+                  >
+                    Files
+                  </button>
+                ) : null}
+                {terminalOn ? (
+                  <button
+                    type="button"
+                    className="head-menu-item"
+                    data-testid="quicklink-terminal"
+                    role="menuitem"
+                    onClick={() => {
+                      setHamburgerOpen(false);
+                      useLayoutStore.getState().toggleTab({ kind: 'terminal', chatId: row.chatId });
+                    }}
+                  >
+                    Terminal
+                  </button>
                 ) : null}
                 {group ? (
                   <button

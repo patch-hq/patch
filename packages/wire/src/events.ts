@@ -2932,11 +2932,31 @@ export const BACKGROUND_ACCOUNT_AUTO = 'auto';
 
 export const SharedSettings = z
   .object({
-    /** Whether half-finished features (the Manager, Batch, Meeting mode) are shown. Off by default; Settings → Experimental features. */
+    /** Retired: the single switch that showed every experimental feature. Each feature has its own `experimental*` key now; the server copies a `true` here into all of them once, on load. Kept so older clients still parse snapshots. Nothing reads it. */
     experimentalFeatures: z.boolean(),
-    /** Whether the Inbox page is shown. Its own switch, independent of `experimentalFeatures`; Settings → Experimental features. */
+    /** Whether the experimental Terminal feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
+    experimentalTerminal: z.boolean().default(false),
+    /** Whether the experimental Files feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
+    experimentalFiles: z.boolean().default(false),
+    /** Whether the experimental Editor feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
+    experimentalEditor: z.boolean().default(false),
+    /** Whether the experimental Manager feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
+    experimentalManager: z.boolean().default(false),
+    /** Whether the experimental Batch feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
+    experimentalBatch: z.boolean().default(false),
+    /** Whether the experimental Calls feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
+    experimentalCalls: z.boolean().default(false),
+    /** Whether the experimental Meetings feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
+    experimentalMeetings: z.boolean().default(false),
+    /** Whether the experimental ComputerUse feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
+    experimentalComputerUse: z.boolean().default(false),
+    /** Whether the experimental PhoneControl feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
+    experimentalPhoneControl: z.boolean().default(false),
+    /** Whether the experimental Dictation feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
+    experimentalDictation: z.boolean().default(false),
+    /** Whether the Inbox page is shown; Settings → Experimental features. */
     experimentalInbox: z.boolean(),
-    /** Whether the Triage page is shown. Its own switch, independent of `experimentalFeatures`; Settings → Experimental features. */
+    /** Whether the Triage page is shown; Settings → Experimental features. */
     experimentalTriage: z.boolean().default(false),
     /** Whether the Getting started card in the sidebar has been hidden for good. Per account. */
     introDismissed: z.boolean(),
@@ -3273,8 +3293,80 @@ export type SharedSettings = z.infer<typeof SharedSettings>;
 export const SharedSettingsPatch = SharedSettings.partial().strict();
 export type SharedSettingsPatch = z.infer<typeof SharedSettingsPatch>;
 
+/**
+ * The experimental features, one switch each (Settings → Experimental features).
+ * Both settings pages render from this list, so a feature is added in one place.
+ */
+export const EXPERIMENTAL_FEATURES = [
+  {
+    key: 'experimentalTerminal',
+    label: 'Terminal',
+    description:
+      'Terminal tabs and panels on a chat, and opening a background task in the terminal.',
+  },
+  {
+    key: 'experimentalFiles',
+    label: 'Files',
+    description: 'The Files tab on a chat and the host-wide file browser.',
+  },
+  {
+    key: 'experimentalEditor',
+    label: 'Editor',
+    description: 'Open a chat’s files in the editor from the chat header.',
+  },
+  {
+    key: 'experimentalManager',
+    label: 'Manager',
+    description: 'The Manager chat at the top of the list, and its settings page.',
+  },
+  {
+    key: 'experimentalBatch',
+    label: 'Batch view',
+    description: 'The Batch option in the chat list view menu.',
+  },
+  {
+    key: 'experimentalCalls',
+    label: 'Voice calls',
+    description: 'Call, video call and hands-free from a chat, and the voice call settings.',
+  },
+  {
+    key: 'experimentalMeetings',
+    label: 'Meeting mode',
+    description: 'Take meeting notes from a chat, and offer them when a call app opens the mic.',
+  },
+  {
+    key: 'experimentalComputerUse',
+    label: 'Computer use',
+    description:
+      'The Computer use settings page, with a button to stop an agent driving a browser.',
+  },
+  {
+    key: 'experimentalPhoneControl',
+    label: 'Phone control',
+    description: 'Lets a chat control the linked phone (media keys, podcast links, APK install).',
+  },
+  {
+    key: 'experimentalDictation',
+    label: 'Phone dictation',
+    description: 'The microphone button in the phone composer.',
+  },
+  { key: 'experimentalInbox', label: 'Inbox', description: 'The Inbox page.' },
+  { key: 'experimentalTriage', label: 'Triage', description: 'Every waiting chat on one page.' },
+] as const satisfies readonly { key: keyof SharedSettings; label: string; description: string }[];
+export type ExperimentalFeatureKey = (typeof EXPERIMENTAL_FEATURES)[number]['key'];
+
 export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   experimentalFeatures: false,
+  experimentalTerminal: false,
+  experimentalFiles: false,
+  experimentalEditor: false,
+  experimentalManager: false,
+  experimentalBatch: false,
+  experimentalCalls: false,
+  experimentalMeetings: false,
+  experimentalComputerUse: false,
+  experimentalPhoneControl: false,
+  experimentalDictation: false,
   experimentalInbox: false,
   experimentalTriage: false,
   introDismissed: false,

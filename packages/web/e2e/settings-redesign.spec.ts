@@ -129,7 +129,13 @@ test.describe('Settings — desktop', () => {
   test.use({ viewport: { width: 1290, height: 900 } });
 
   test.beforeEach(async ({ page }) => {
-    await stubSettingsApi(page, { preferences: { experimentalFeatures: true } });
+    await stubSettingsApi(page, {
+      preferences: {
+        experimentalManager: true,
+        experimentalCalls: true,
+        experimentalComputerUse: true,
+      },
+    });
   });
 
   test('/settings shows Usage beside the nav', async ({ page }) => {
@@ -214,7 +220,13 @@ test.describe('Settings — phone', () => {
   test.use(PIXEL_7);
 
   test.beforeEach(async ({ page }) => {
-    await stubSettingsApi(page, { preferences: { experimentalFeatures: true } });
+    await stubSettingsApi(page, {
+      preferences: {
+        experimentalManager: true,
+        experimentalCalls: true,
+        experimentalComputerUse: true,
+      },
+    });
   });
 
   async function noSidewaysScroll(page: Page, what: string): Promise<void> {

@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { AudioLines, Ear, Phone, Settings, Video } from 'lucide-react';
-import { useExperimentalFeatures } from '../../stores/preferencesStore.js';
+import { useExperimental } from '../../stores/preferencesStore.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { endMeeting } from '../../lib/meetingControl.js';
 import { beginMeeting } from '../../lib/meetingSetup.js';
@@ -33,13 +33,14 @@ export function CallControls({
   onStartMeeting,
   onOpenVoiceSettings,
 }: Props): JSX.Element {
-  const experimental = useExperimentalFeatures();
+  const callsOn = useExperimental('experimentalCalls');
+  const meetingsOn = useExperimental('experimentalMeetings');
   const onCall = useVoiceStore((s) => s.call !== null && s.call.chatId === chatId);
   const inMeeting = useMeetingStore((s) => isMeetingOpen(s.byChat[chatId]));
   const callMenu = useContextMenu();
   // The Manager coordinates other chats; it takes no meeting notes.
   const hasMeetingButton =
-    (experimental || inMeeting) &&
+    (meetingsOn || inMeeting) &&
     chatId !== SPECIAL_THREAD_IDS.manager &&
     (chatId !== 'new' || onStartMeeting !== undefined);
 
@@ -100,7 +101,7 @@ export function CallControls({
 
   return (
     <div className="composer-tools">
-      {experimental ? (
+      {callsOn ? (
         <button
           type="button"
           className={`call-btn${onCall ? ' live' : ''}`}

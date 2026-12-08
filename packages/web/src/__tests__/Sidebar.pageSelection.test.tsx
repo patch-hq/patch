@@ -20,6 +20,7 @@ import { useLayoutStore, resolvePane } from '../stores/layoutStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { api } from '../api/rest.js';
 import type { ChatRow } from '../stores/types.js';
+import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 function rowFixture(overrides: Partial<ChatRow> = {}): ChatRow {
   return {
@@ -50,7 +51,7 @@ function renderAt(path: string, ui: JSX.Element = <Sidebar />): void {
 describe('Sidebar selection tracks the page you are actually on', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true, experimentalTriage: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON, experimentalTriage: true },
     });
     window.localStorage.clear();
     useChatStore.getState()._reset();
@@ -171,7 +172,7 @@ describe('Sidebar selection tracks the page you are actually on', () => {
     usePreferencesStore.setState({
       preferences: {
         ...DEFAULT_PREFERENCES,
-        experimentalFeatures: true,
+        ...EXPERIMENTAL_ON,
         experimentalTriage: false,
       },
     });

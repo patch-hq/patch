@@ -24,7 +24,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
 import { NavHistoryControls } from '../components/NavHistoryControls.js';
-import { useExperimentalFeatures, usePreferencesStore } from '../stores/preferencesStore.js';
+import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import {
   ADVANCED_GROUP,
@@ -197,8 +197,8 @@ function SettingsNav({
   onSelect: (p: SettingsPageId) => void;
 }): JSX.Element {
   const behind = useBehind();
-  const experimental = useExperimentalFeatures();
-  const pages = visibleSettingsPages(experimental);
+  const prefs = usePreferencesStore((s) => s.preferences);
+  const pages = visibleSettingsPages(prefs);
   // Advanced pages stay folded until asked for — or until one is on screen.
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const advancedCurrent = pages.some((p) => p.group === ADVANCED_GROUP && p.id === current);
@@ -247,7 +247,7 @@ function SettingsNav({
             data-testid={`settings-nav-${p.id}`}
           >
             <span>{p.title}</span>
-            {EXPERIMENTAL_SETTINGS_PAGES.includes(p.id) ? (
+            {EXPERIMENTAL_SETTINGS_PAGES[p.id] !== undefined ? (
               <i className="set-exp-dot" title="Experimental" aria-label="Experimental" />
             ) : null}
             {p.id === 'updates' && behind.length > 0 ? (

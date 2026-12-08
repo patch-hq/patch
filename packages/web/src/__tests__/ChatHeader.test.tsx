@@ -20,6 +20,7 @@ import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesS
 import { useSideThreadsStore } from '../stores/sideThreadsStore.js';
 import { api } from '../api/rest.js';
 import * as newWindowLib from '../lib/newWindow.js';
+import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 vi.mock('../api/rest.js', () => ({
   api: {
@@ -88,7 +89,7 @@ describe('ChatHeader', () => {
   beforeEach(() => {
     // Files, Editor, Terminal and Browser are experimental: on for these tests.
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
     // Kebab open-state lives in the shared chat store; reset between tests so a
     // prior test's open kebab doesn't toggle the next one closed.

@@ -31,7 +31,7 @@ import type { WatchTaskRow } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useExperimentalFeatures } from '../stores/preferencesStore.js';
+import { useExperimental } from '../stores/preferencesStore.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { runningWatchTasks, sortWatchTasks, watchTailCommand } from '../lib/backgroundTasks.js';
@@ -121,7 +121,7 @@ export function BackgroundTaskBar({ chatId }: { chatId: string }): JSX.Element |
   const showAll = useUiStore((s) => s.backgroundTasksShowAll);
   const setShowAll = useUiStore((s) => s.setBackgroundTasksShowAll);
   const queuePending = useTerminalStore((s) => s.queuePending);
-  const experimental = useExperimentalFeatures();
+  const experimental = useExperimental('experimentalTerminal');
   const [killing, setKilling] = useState<Set<string>>(new Set());
   const [editingCheckIn, setEditingCheckIn] = useState<string | null>(null);
   const [checkInMinutes, setCheckInMinutes] = useState('60');

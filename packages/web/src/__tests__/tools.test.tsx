@@ -13,6 +13,7 @@ import { TOOL_GROUPS, patchToolId as groupToolId } from '@patch/wire';
 import { useBatchStore } from '../stores/batchStore.js';
 import { SidebarViewMenu } from '../components/SidebarViewMenu.js';
 import { TOOL_CATALOG, describeTool, patchToolId, PATCH_MCP_PREFIX } from '../lib/toolsCatalog.js';
+import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 describe('toolsCatalog', () => {
   it('lists native tools first, then patch tools, each with a full definition', () => {
@@ -212,7 +213,7 @@ const KEY = 'patch.tools.disabledByChat.v1';
 describe('toolsStore', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
     window.localStorage.clear();
     useToolsStore.getState()._reset();
@@ -316,7 +317,7 @@ function GoTo({ to }: { to: string }): JSX.Element {
 describe('ToolsPanel', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
     window.localStorage.clear();
     useToolsStore.getState()._reset();
@@ -446,7 +447,7 @@ describe('ToolsPanel', () => {
 describe('ToolsPanel — closes when the chat it belongs to leaves the screen', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
     window.localStorage.clear();
     useToolsStore.getState()._reset();
@@ -508,7 +509,7 @@ describe('ToolsPanel — closes when the chat it belongs to leaves the screen', 
 describe('ToolsPanel — editing a Patch tool prompt', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
     window.localStorage.clear();
     useToolsStore.getState()._reset();

@@ -1006,16 +1006,16 @@ describe('Manager page', () => {
     );
   });
 
-  it('Experimental features is off by default and its switch writes the account setting', async () => {
+  it('a feature switch is off by default and writes only its own account setting', async () => {
     seedSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS } });
     const r = renderRN(<ExperimentalPage />);
-    const toggle = findHost(r.root, byTestId('experimental-features'));
+    const toggle = findHost(r.root, byTestId('experimental-terminal'));
     expect(toggle.props.value).toBe(false);
     await actAsync(async () => {
       toggle.props.onValueChange(true);
       await flush();
     });
-    expect(api.setPreferences).toHaveBeenCalledWith({ experimentalFeatures: true });
+    expect(api.setPreferences).toHaveBeenCalledWith({ experimentalTerminal: true });
   });
 
   it('Show Inbox switch writes experimentalInbox', async () => {

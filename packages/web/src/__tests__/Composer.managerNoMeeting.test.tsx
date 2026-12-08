@@ -7,11 +7,12 @@ import { Composer } from '../components/Composer.js';
 import { DEFAULT_PREFERENCES, usePreferencesStore } from '../stores/preferencesStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportAccount } from './presenceHelpers.js';
+import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 describe('composer meeting button', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
       loaded: true,
     });
     usePresenceStore.getState().setConnection('connected');

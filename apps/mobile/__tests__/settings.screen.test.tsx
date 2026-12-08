@@ -35,6 +35,7 @@ import { __resetUseUpdates, __setUseUpdates } from './stubs/expo-updates';
 import { __setSafeAreaInsets } from './stubs/safe-area-context';
 import { __lastCopied, __resetClipboard } from './stubs/expo-clipboard';
 import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
+import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
 
 vi.mock('../src/api/rest', () => ({
   api: {
@@ -169,7 +170,7 @@ describe('Settings tab — the list', () => {
     const fixture = settingsFixture();
     vi.mocked(api.settings).mockResolvedValue({
       ...fixture,
-      preferences: { ...fixture.preferences, experimentalFeatures: true },
+      preferences: { ...fixture.preferences, ...EXPERIMENTAL_ON },
     });
     const r = render(<SettingsScreen />);
     await flush();
@@ -211,7 +212,7 @@ describe('Settings tab — the list', () => {
     const fixture = settingsFixture();
     vi.mocked(api.settings).mockResolvedValue({
       ...fixture,
-      preferences: { ...fixture.preferences, experimentalFeatures: true },
+      preferences: { ...fixture.preferences, ...EXPERIMENTAL_ON },
     });
     const r = render(<SettingsScreen />);
     await flush();

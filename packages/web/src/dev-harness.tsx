@@ -67,7 +67,12 @@ import { useVoiceStore } from './stores/voiceStore.js';
 import { useMeetingStore } from './stores/meetingStore.js';
 import { DEMO_SCRIPT } from './dev/meetingScript.js';
 import { useBrowserHandoffStore } from './stores/browserHandoffStore.js';
-import { applyMeetingNotesOp, meetingElapsedMs, type MeetingState } from '@patch/wire';
+import {
+  EXPERIMENTAL_FEATURES,
+  applyMeetingNotesOp,
+  meetingElapsedMs,
+  type MeetingState,
+} from '@patch/wire';
 import { useDraftStore } from './stores/draftStore.js';
 import { useComposerDraftStore } from './stores/composerDraftStore.js';
 import type { ChatEventEntry } from './stores/chatStore.js';
@@ -3276,16 +3281,21 @@ if (verbosityParam === 'off' || verbosityParam === 'summary' || verbosityParam =
     loaded: true,
   });
 }
-// The Manager and Batch are experimental and off by default in the product, but
-// the sidebar specs here are about them, so the harness turns them on.
-// `?experimentalFeatures=off` shows the product default.
+// The experimental features are off by default in the product, but the specs
+// here are about them, so the harness turns them all on.
+// `?experimentalFeatures=off` shows the product default; `?triage=off` turns
+// Triage alone off. Inbox stays off, as in the product.
+const harnessParams = new URLSearchParams(window.location.search);
+const harnessExperimental = harnessParams.get('experimentalFeatures') !== 'off';
 usePreferencesStore.setState({
   preferences: {
     ...usePreferencesStore.getState().preferences,
-    experimentalFeatures:
-      new URLSearchParams(window.location.search).get('experimentalFeatures') !== 'off',
-    // Triage has its own switch; on here for the same reason, `?triage=off` for the default.
-    experimentalTriage: new URLSearchParams(window.location.search).get('triage') !== 'off',
+    ...Object.fromEntries(
+      EXPERIMENTAL_FEATURES.filter(
+        (f) => f.key !== 'experimentalTriage' && f.key !== 'experimentalInbox',
+      ).map((f) => [f.key, harnessExperimental]),
+    ),
+    experimentalTriage: harnessParams.get('triage') !== 'off',
   },
   loaded: true,
 });

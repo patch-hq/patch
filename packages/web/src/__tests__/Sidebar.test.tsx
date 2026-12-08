@@ -17,6 +17,7 @@ import type { ChatRow } from '../stores/types.js';
 import * as newWindow from '../lib/newWindow.js';
 import { __setAudioOpenerForTests } from '../lib/voiceController.js';
 import type { AudioSession, OpenAudioSessionOpts } from '../lib/audioSession.js';
+import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 // Stub for the streaming audio-session opener (Call / Hands-free), matching
 // the one `voiceController.test.ts` uses — no real audio/network is touched.
@@ -121,7 +122,7 @@ function selectUnreadView(): void {
 describe('Sidebar', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
     useChatStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');

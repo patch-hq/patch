@@ -10,6 +10,7 @@ import type { PhoneDictationEngine } from '@patch/wire/audio';
 import { usePresenceStore } from '../../src/stores/presenceStore';
 import { useSettingsStore } from '../../src/stores/settingsStore';
 import { useSettingsHostChoice } from '../../src/components/settings/HostSwitcher';
+import { EXPERIMENTAL_ON } from './experimentalOn';
 
 /**
  * The provider keys the ACCOUNT holds (Settings → Connected services): every
@@ -42,7 +43,7 @@ export function settingsFixture(patch: Partial<SettingsResponse> = {}): Settings
     // The shared settings (spec/01 § Settings) as the server starts them.
     // Dictation and calls sit behind the experimental switch, which the
     // product ships off; tests exercising them start with it on.
-    preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalFeatures: true },
+    preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     shared: {
       version: 1,
       secrets: {

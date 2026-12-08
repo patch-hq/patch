@@ -12,6 +12,7 @@
 import { create } from 'zustand';
 import {
   DEFAULT_SHARED_SETTINGS,
+  type ExperimentalFeatureKey,
   ACCOUNT_PROVIDERS,
   modelAccountConnected,
   withDisplayLabels,
@@ -160,7 +161,7 @@ export function useExperimentalTriage(): boolean {
   return usePreferencesStore((s) => s.preferences.experimentalTriage);
 }
 
-/** Whether the half-finished features (the Manager, Batch) are on. Off until Settings → Experimental features says so. */
-export function useExperimentalFeatures(): boolean {
-  return usePreferencesStore((s) => s.preferences.experimentalFeatures);
+/** Whether one experimental feature is on. Each has its own switch in Settings → Experimental features. */
+export function useExperimental(key: ExperimentalFeatureKey): boolean {
+  return usePreferencesStore((s) => s.preferences[key]);
 }

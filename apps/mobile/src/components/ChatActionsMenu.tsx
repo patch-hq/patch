@@ -9,7 +9,7 @@
 //   so from one the screen opens on its usual default.
 // - Previous / Next sit on one row at the top and open the chats either side of
 //   this one in the Chats tab's order, replacing this screen.
-// - Call starts a sustained voice call. With the experimental flag on, Video call,
+// - Call starts a sustained voice call. With the experimental Voice calls switch on, Video call,
 //   Hands-free and Voice settings sit with it.
 // - The Manager's menu also holds its settings and the account-wide reach.
 // - Tools pushes the full-screen per-chat tools page (app/chats/[chatId]/tools).
@@ -54,7 +54,7 @@ import { startCall, startVoiceCall } from '../lib/voiceCall';
 import { startVideoCall } from '../lib/callVideo';
 import { swipeNeighbours } from '../lib/chatSwipeOrder';
 import { toggleReach } from '../lib/reach';
-import { useExperimentalFeatures, useSettingsStore } from '../stores/settingsStore';
+import { useExperimental, useSettingsStore } from '../stores/settingsStore';
 import { useReadAloud } from '../lib/readAloud';
 import { api } from '../api/rest';
 import { useChatStore } from '../stores/chatStore';
@@ -82,7 +82,7 @@ export function ChatActionsMenu({
   const readAll = useReadAloud((s) => s.readAll);
   const readRate = useReadAloud((s) => s.rate);
   const [wakeOpen, setWakeOpen] = useState(false);
-  const experimental = useExperimentalFeatures();
+  const experimental = useExperimental('experimentalCalls');
   const autoNotify = useSettingsStore((s) => s.data?.preferences.reach === 'auto-notify');
   const isManager = chatId === SPECIAL_THREAD_IDS.manager;
   // Selected as the two ids, not the whole map, so a streamed event that only moves a preview does not

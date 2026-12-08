@@ -129,14 +129,14 @@ describe('composer dictation mode', () => {
 
   it('cuts utterances at the pause set in Settings', () => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true, dictationPauseSeconds: 8 },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON, dictationPauseSeconds: 8 },
       loaded: true,
     });
     mount();
     keepDictating();
     expect(factory.mock.calls[0]![0].segmenter).toEqual({ silenceMs: 8000 });
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
   });
 
@@ -195,7 +195,7 @@ describe('composer dictation mode', () => {
     usePreferencesStore.setState({
       preferences: {
         ...DEFAULT_PREFERENCES,
-        experimentalFeatures: true,
+        ...EXPERIMENTAL_ON,
         dictationTurnDetection: false,
       },
       loaded: true,
@@ -204,7 +204,7 @@ describe('composer dictation mode', () => {
     keepDictating();
     expect(factory.mock.calls[1]![0].turnCheck).toBeUndefined();
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalFeatures: true },
+      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
   });
 
@@ -237,6 +237,7 @@ describe('composer dictation mode', () => {
 
 import { cleanup } from '@testing-library/react';
 import { toastText } from './helpers/errorTitle.js';
+import { EXPERIMENTAL_ON } from './experimentalOn.js';
 function cleanupUnmount(): void {
   cleanup();
 }

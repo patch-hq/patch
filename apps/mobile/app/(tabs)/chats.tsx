@@ -39,7 +39,7 @@ import { EMPTY_STATES } from '../../src/lib/emptyStates';
 import { needsAttention, sortAttentionQueue } from '../../src/lib/attentionQueue';
 import { matchesStateFilter, type ChatStateFilter } from '../../src/lib/stateFilter';
 import { useBatchStore } from '../../src/stores/batchStore';
-import { useExperimentalFeatures } from '../../src/stores/settingsStore';
+import { useExperimental } from '../../src/stores/settingsStore';
 import { useUiStore } from '../../src/stores/uiStore';
 import { OptionPicker } from '../../src/components/OptionPicker';
 import {
@@ -427,7 +427,7 @@ function ChatsHeader({
 // Batch option carries the same non-zero member count web's dropdown shows —
 // the server's own membership count, the same the batch view lists.
 function SidebarViewMenu(): React.ReactElement {
-  const experimental = useExperimentalFeatures();
+  const experimental = useExperimental('experimentalBatch');
   const mode = useBatchStore((s) => s.mode);
   const setMode = useBatchStore((s) => s.setMode);
   const batchCount = useBatchStore((s) => s.batch?.members.length ?? 0);
@@ -555,7 +555,7 @@ function buildSections(
   attentionMatches: ((row: ChatRow) => boolean) | null,
   stateFilter: ChatStateFilter,
   grouping: SidebarGrouping = 'project',
-  experimental = false,
+  managerOn = false,
 ): Section[] {
   const searching = query.trim() !== '';
   const match = (rows: ChatRow[]): ChatRow[] => (searching ? filterChats(rows, query) : rows);
@@ -613,7 +613,7 @@ function buildSections(
 
   const out: Section[] = [];
   // No section header over Manager: the row is itself named "Manager".
-  if (experimental && manager && match([manager]).length > 0)
+  if (managerOn && manager && match([manager]).length > 0)
     out.push({ kind: 'manager', row: manager });
 
   if (attentionMatches && !searching) {
@@ -927,8 +927,9 @@ export default function ChatsScreen(): React.ReactElement {
   // Batch mode (spec/15 § Batch view): the `Batch` tab swaps the whole column
   // for BatchView, which owns its own scroll region — the Chats tab's own
   // FlatList/search is simply not rendered while it is active.
-  const experimental = useExperimentalFeatures();
-  const batchMode = useBatchStore((s) => s.mode) === 'batch' && experimental;
+  const managerOn = useExperimental('experimentalManager');
+  const batchOn = useExperimental('experimentalBatch');
+  const batchMode = useBatchStore((s) => s.mode) === 'batch' && batchOn;
 
   // Needs-attention mode (spec/15 § Needs attention). Opening a row marks it
   // read, which would ordinarily drop it out of the filter the instant you
@@ -975,17 +976,8 @@ export default function ChatsScreen(): React.ReactElement {
   const grouping = useUiStore((s) => s.grouping);
   const items = React.useMemo(
     () =>
-      buildSections(
-        chats,
-        open,
-        counts,
-        query,
-        attentionMatches,
-        stateFilter,
-        grouping,
-        experimental,
-      ),
-    [chats, open, counts, query, attentionMatches, stateFilter, grouping, experimental],
+      buildSections(chats, open, counts, query, attentionMatches, stateFilter, grouping, managerOn),
+    [chats, open, counts, query, attentionMatches, stateFilter, grouping, managerOn],
   );
 
   const toggle = (section: ChatsTabSection): void => {
