@@ -1736,30 +1736,14 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
     },
   );
 
-  // ---- GET /api/chats/:id/watch, POST /api/chats/:id/watch/:taskId/stop ----
-  // The Background task bar's real data (spec/14 § Main chat panel —
-  // Background task bar): this chat's `patch_watch` tasks, and a kill switch.
-  // Same server→host→server round-trip as background-task-stats above — the
-  // server has no filesystem access to the host's persisted watch records.
+  // ---- A running item's output and check-in, and the user's agent controls ----
+  // The host owns the watch records and the agents, so each is a server→host→server
+  // round-trip like background-task-stats above. What is running is `chat.running`.
   const WATCH_REQUEST_TIMEOUT_MS = 5_000;
-  const watchListPending = new Map<
-    string,
-    {
-      resolve: (ev: Extract<WireEvent, { type: 'patch.watch_list.response' }>) => void;
-      timeout: NodeJS.Timeout;
-    }
-  >();
   const delegateControlPending = new Map<
     string,
     {
       resolve: (ev: Extract<WireEvent, { type: 'patch.delegate_control.response' }>) => void;
-      timeout: NodeJS.Timeout;
-    }
-  >();
-  const watchStopPending = new Map<
-    string,
-    {
-      resolve: (ev: Extract<WireEvent, { type: 'patch.watch_stop.response' }>) => void;
       timeout: NodeJS.Timeout;
     }
   >();
@@ -1794,14 +1778,6 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
       w.resolve(event);
       return;
     }
-    if (event.type === 'patch.watch_list.response') {
-      const w = watchListPending.get(event.requestId);
-      if (!w) return;
-      watchListPending.delete(event.requestId);
-      clearTimeout(w.timeout);
-      w.resolve(event);
-      return;
-    }
     if (event.type === 'patch.delegate_control.response') {
       const w = delegateControlPending.get(event.requestId);
       if (!w) return;
@@ -1810,101 +1786,10 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
       w.resolve(event);
       return;
     }
-    if (event.type === 'patch.watch_stop.response') {
-      const w = watchStopPending.get(event.requestId);
-      if (!w) return;
-      watchStopPending.delete(event.requestId);
-      clearTimeout(w.timeout);
-      w.resolve(event);
-    }
   });
-  app.get<{ Params: { id: string } }>('/api/chats/:id/watch', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
-    if (!deps.chatRegistry.get(req.params.id)) {
-      return sendUnknownChat(reply, req.params.id);
-    }
-    const requestId = deps.idGenerator();
-    const result = await new Promise<
-      Extract<WireEvent, { type: 'patch.watch_list.response' }> | 'timeout'
-    >((resolveP) => {
-      const timeout = setTimeout(() => {
-        watchListPending.delete(requestId);
-        resolveP('timeout');
-      }, WATCH_REQUEST_TIMEOUT_MS);
-      watchListPending.set(requestId, { resolve: resolveP, timeout });
-      deps.hostLink.send(auth.surfaceId, {
-        type: 'patch.watch_list.request',
-        requestId,
-        chatId: req.params.id,
-      });
-    });
-    if (result === 'timeout') {
-      return reply.code(504).send({ error: 'daemon_timeout' });
-    }
-    if (!result.ok) {
-      const code = result.error?.code ?? 'internal';
-      const statusByCode: Record<string, number> = { chat_not_found: 404, internal: 502 };
-      return reply
-        .code(statusByCode[code] ?? 502)
-        .send({ error: code, message: result.error?.message ?? 'watch list error' });
-    }
-    return reply.code(200).send({ tasks: result.tasks ?? [] });
-  });
-
-  app.post<{ Params: { id: string; taskId: string } }>(
-    '/api/chats/:id/watch/:taskId/stop',
-    async (req, reply) => {
-      let auth;
-      try {
-        auth = await requireAuth(req, deps.registry);
-      } catch (e) {
-        return reply
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message });
-      }
-      if (!deps.chatRegistry.get(req.params.id)) {
-        return sendUnknownChat(reply, req.params.id);
-      }
-      const requestId = deps.idGenerator();
-      const result = await new Promise<
-        Extract<WireEvent, { type: 'patch.watch_stop.response' }> | 'timeout'
-      >((resolveP) => {
-        const timeout = setTimeout(() => {
-          watchStopPending.delete(requestId);
-          resolveP('timeout');
-        }, WATCH_REQUEST_TIMEOUT_MS);
-        watchStopPending.set(requestId, { resolve: resolveP, timeout });
-        deps.hostLink.send(auth.surfaceId, {
-          type: 'patch.watch_stop.request',
-          requestId,
-          chatId: req.params.id,
-          taskId: req.params.taskId,
-        });
-      });
-      if (result === 'timeout') {
-        return reply.code(504).send({ error: 'daemon_timeout' });
-      }
-      if (!result.ok) {
-        const code = result.error?.code ?? 'internal';
-        const statusByCode: Record<string, number> = { chat_not_found: 404, internal: 502 };
-        return reply
-          .code(statusByCode[code] ?? 502)
-          .send({ error: code, message: result.error?.message ?? 'watch stop error' });
-      }
-      return reply.code(200).send({ stopped: result.stopped ?? false });
-    },
-  );
-
   // ---- POST /api/chats/:id/delegates/:delegateId/:action ----
   // The user's own controls over one delegated agent of this chat: pause,
-  // resume, stop, or spin it off into a chat of its own. The host owns the
+  // resume, or spin it off into a chat of its own (stopping is `chat.running_stop`). The host owns the
   // agent, so this is the same server→host→server round-trip as above.
   app.post<{ Params: { id: string; delegateId: string; action: string } }>(
     '/api/chats/:id/delegates/:delegateId/:action',
@@ -1917,17 +1802,16 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
           .code((e as Error & { statusCode?: number }).statusCode ?? 401)
           .send({ error: (e as Error).message });
       }
-      const actions: Record<string, 'pause' | 'resume' | 'stop' | 'spin_off'> = {
+      const actions: Record<string, 'pause' | 'resume' | 'spin_off'> = {
         pause: 'pause',
         resume: 'resume',
-        stop: 'stop',
         'spin-off': 'spin_off',
       };
       const action = actions[req.params.action];
       if (action === undefined) {
         return reply.code(400).send({
           error: 'invalid_input',
-          message: 'action must be pause, resume, stop or spin-off',
+          message: 'action must be pause, resume or spin-off',
         });
       }
       if (!deps.chatRegistry.get(req.params.id)) {
@@ -2023,92 +1907,6 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
           .send({ error: code, message: result.error?.message ?? 'watch output error' });
       }
       return reply.code(200).send({ output: result.output ?? '' });
-    },
-  );
-
-  // ---- GET /api/chats/:id/stray-processes, POST .../stray-processes/:pid/stop ----
-  // Processes the chat started outside Patch's tracked tools (spec/02 § Stray
-  // processes). One host round trip serves both: a stop is the same request
-  // with `stopPid`, answered with the refreshed list.
-  const strayPending = new Map<
-    string,
-    {
-      resolve: (ev: Extract<WireEvent, { type: 'patch.stray_processes.response' }>) => void;
-      timeout: NodeJS.Timeout;
-    }
-  >();
-  deps.hostLink.onEvent((event: WireEvent) => {
-    if (event.type !== 'patch.stray_processes.response') return;
-    const w = strayPending.get(event.requestId);
-    if (!w) return;
-    strayPending.delete(event.requestId);
-    clearTimeout(w.timeout);
-    w.resolve(event);
-  });
-  const strayRoute = async (
-    req: { headers: unknown; params: { id: string; pid?: string } } & Parameters<
-      typeof requireAuth
-    >[0],
-    reply: import('fastify').FastifyReply,
-    stopPid: number | undefined,
-  ): Promise<unknown> => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
-    if (!deps.chatRegistry.get(req.params.id)) {
-      return sendUnknownChat(reply, req.params.id);
-    }
-    const requestId = deps.idGenerator();
-    const result = await new Promise<
-      Extract<WireEvent, { type: 'patch.stray_processes.response' }> | 'timeout'
-    >((resolveP) => {
-      const timeout = setTimeout(() => {
-        strayPending.delete(requestId);
-        resolveP('timeout');
-      }, WATCH_REQUEST_TIMEOUT_MS);
-      strayPending.set(requestId, { resolve: resolveP, timeout });
-      deps.hostLink.send(auth.surfaceId, {
-        type: 'patch.stray_processes.request',
-        requestId,
-        chatId: req.params.id,
-        ...(stopPid !== undefined ? { stopPid } : {}),
-      });
-    });
-    if (result === 'timeout') {
-      return reply.code(504).send({ error: 'daemon_timeout' });
-    }
-    if (!result.ok) {
-      const code = result.error?.code ?? 'internal';
-      const statusByCode: Record<string, number> = {
-        chat_not_found: 404,
-        unsupported_platform: 501,
-        internal: 502,
-      };
-      return reply
-        .code(statusByCode[code] ?? 502)
-        .send({ error: code, message: result.error?.message ?? 'stray processes error' });
-    }
-    return reply.code(200).send({
-      processes: result.processes ?? [],
-      ...(result.stopped !== undefined ? { stopped: result.stopped } : {}),
-    });
-  };
-  app.get<{ Params: { id: string } }>('/api/chats/:id/stray-processes', (req, reply) =>
-    strayRoute(req, reply, undefined),
-  );
-  app.post<{ Params: { id: string; pid: string } }>(
-    '/api/chats/:id/stray-processes/:pid/stop',
-    (req, reply) => {
-      const pid = Number(req.params.pid);
-      if (!Number.isInteger(pid) || pid <= 0) {
-        return reply.code(400).send({ error: 'invalid_pid' });
-      }
-      return strayRoute(req, reply, pid);
     },
   );
 

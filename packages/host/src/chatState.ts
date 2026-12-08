@@ -578,7 +578,40 @@ export class ChatStateMap {
 
   set(state: ChatState): void {
     this.states.set(state.chatId, state);
+    this.reindex(state.chatId);
     this.noteMirrored(state.chatId);
+  }
+
+  /** Loaded subagent → its parent, and the reverse: a parent's children are a lookup, not a scan of every chat. */
+  private readonly parentOfChild = new Map<string, string>();
+  private readonly childrenOfParent = new Map<string, Set<string>>();
+
+  /** Bring the parent→children index in step with the chat's `subagent` (call after changing it). */
+  reindex(chatId: string): void {
+    const was = this.parentOfChild.get(chatId);
+    const now = this.states.get(chatId)?.subagent?.parentChatId;
+    if (was === now) return;
+    if (was !== undefined) {
+      const kids = this.childrenOfParent.get(was);
+      kids?.delete(chatId);
+      if (kids?.size === 0) this.childrenOfParent.delete(was);
+      this.parentOfChild.delete(chatId);
+    }
+    if (now === undefined) return;
+    this.parentOfChild.set(chatId, now);
+    const kids = this.childrenOfParent.get(now) ?? new Set<string>();
+    kids.add(chatId);
+    this.childrenOfParent.set(now, kids);
+  }
+
+  /** The loaded subagents of `parentChatId`. */
+  childrenOf(parentChatId: string): ChatState[] {
+    const out: ChatState[] = [];
+    for (const id of this.childrenOfParent.get(parentChatId) ?? []) {
+      const s = this.states.get(id);
+      if (s) out.push(s);
+    }
+    return out;
   }
 
   /** Record that meta.json now holds this chat's current seq position and time. */
@@ -609,7 +642,9 @@ export class ChatStateMap {
 
   delete(chatId: string): boolean {
     this.mirrored.delete(chatId);
-    return this.states.delete(chatId);
+    const had = this.states.delete(chatId);
+    this.reindex(chatId);
+    return had;
   }
 
   size(): number {

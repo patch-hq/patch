@@ -12,12 +12,10 @@ import { handleHookCheck } from '../hookCheck.js';
 import { FolderRegistry } from '../folders.js';
 import { ModelCatalog } from '../modelCatalog.js';
 import { handleBackgroundTaskStatsRequest } from '../backgroundTaskStats.js';
-import { StrayProcessTracker, handleStrayProcessesRequest } from '../strayProcesses.js';
 import {
   handleWatchCheckInRequest,
   handleWatchOutputRequest,
-  handleWatchListRequest,
-  handleWatchStopRequest,
+  type WatchRequestsDeps,
 } from '../watchRequests.js';
 import { handleDelegateControlRequest } from '../delegateControlRequests.js';
 import { createAiJobs } from '../aiJobs.js';
@@ -61,8 +59,7 @@ export interface RequestFramesDeps {
   patchHome: string;
   logger: Logger;
   daemon: Daemon;
-  strayProcesses: StrayProcessTracker;
-  watchDeps: Parameters<typeof handleWatchListRequest>[1];
+  watchDeps: WatchRequestsDeps;
   modelCatalog: ModelCatalog;
   codexAccounts: CodexAccounts;
   modelEndpoints: ModelEndpointRegistry;
@@ -80,8 +77,7 @@ export interface RequestFramesDeps {
 }
 
 export function createRequestFrames(d: RequestFramesDeps): FrameTables {
-  const { logger, daemon, strayProcesses, watchDeps, modelCatalog, codexAccounts, modelEndpoints } =
-    d;
+  const { logger, daemon, watchDeps, modelCatalog, codexAccounts, modelEndpoints } = d;
   const { acpRegistry, claudeAccounts, accountService, aiJobs, folderRegistry, mcpApps } = d;
   const { secretsStore, usageHistory, chatTokens, routedBackend, describeHost, patchHome } = d;
   const selfHostId = d.hostId;
@@ -103,16 +99,6 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
           sender,
           logger,
         ),
-      'patch.stray_processes.request': (event, sender) =>
-        handleStrayProcessesRequest(
-          event,
-          strayProcesses,
-          (chatId) => daemon.chatState.get(chatId) !== undefined,
-          sender,
-          logger,
-        ),
-      'patch.watch_list.request': (event, sender) =>
-        handleWatchListRequest(event, watchDeps, sender, logger),
       'patch.watch_checkin.request': (event, sender) =>
         handleWatchCheckInRequest(event, watchDeps, sender, logger),
       'patch.watch_output.request': (event, sender) =>
@@ -125,14 +111,11 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
             isDelegateOf: (parent, id) => daemon.delegates.parentOf(id) === parent,
             pause: (parent, id) => daemon.delegates.pause(parent, id),
             resume: (parent, id) => daemon.delegates.resume(parent, id),
-            stop: (parent, id) => daemon.delegates.stop(parent, id),
             spinOff: (parent, id) => daemon.delegates.spinOff(parent, id),
           },
           sender,
           logger,
         ),
-      'patch.watch_stop.request': (event, sender) =>
-        handleWatchStopRequest(event, watchDeps, sender, logger),
       'patch.skills.request': (event, sender) => void handleSkillsRequest(event, sender, logger),
       'patch.backends.request': (event, sender) =>
         sender({

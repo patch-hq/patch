@@ -90,11 +90,14 @@ describe.each([true, false])(
       ]);
       expect(fromAgent()).toHaveLength(1);
       // The header pill is told too: still running, out of credit until the reset.
-      const updates = events.filter(
-        (e): e is Extract<WireEvent, { type: 'chat.delegate_update' }> =>
-          e.type === 'chat.delegate_update' && e.delegateId === id,
-      );
-      expect(updates.at(-1)).toMatchObject({
+      const shown = events
+        .filter(
+          (e): e is Extract<WireEvent, { type: 'chat.running' }> =>
+            e.type === 'chat.running' && e.chatId === parentChatId,
+        )
+        .at(-1)?.items;
+      expect(shown?.[0]).toMatchObject({
+        id,
         status: 'running',
         outOfCredit: { resetsAt: RESETS_AT },
       });

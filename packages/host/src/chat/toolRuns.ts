@@ -21,7 +21,7 @@ interface ToolRunState {
   closed?: boolean;
 }
 
-export type ToolRunsHost = ChatPart<'autoJobs', 'summarizeToolRun' | 'durableTurns'>;
+export type ToolRunsHost = ChatPart<'autoJobs' | 'strays', 'summarizeToolRun' | 'durableTurns'>;
 
 /** The live stream's tool runs, each narrated while it grows and labelled when it closes. */
 export class ToolRuns {
@@ -200,7 +200,8 @@ export class ToolRuns {
       // Calls cut off by a stop never return a result; keep the map small.
       if (calls.size > 20) calls.delete(calls.keys().next().value!);
     } else if (event.type === 'chat.tool_result') {
-      this.runningBash.get(event.chatId)?.delete(event.callId);
+      if (this.runningBash.get(event.chatId)?.delete(event.callId))
+        this.host.strays.note(event.chatId);
     }
   }
 

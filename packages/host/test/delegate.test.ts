@@ -63,6 +63,18 @@ function messagesOn(events: WireEvent[], chatId: string) {
   );
 }
 
+/** The chat's running list as the last `chat.running` showed it. */
+function shownRunning(events: WireEvent[], chatId: string) {
+  return (
+    events
+      .filter(
+        (e): e is Extract<WireEvent, { type: 'chat.running' }> =>
+          e.type === 'chat.running' && e.chatId === chatId,
+      )
+      .at(-1)?.items ?? []
+  );
+}
+
 describe('patch_delegate', () => {
   it('fails a subagent to its parent when its session ends without reporting', async () => {
     const { daemon, sdk, events, folder } = setup();
@@ -651,7 +663,7 @@ describe('patch_delegate', () => {
     const events: WireEvent[] = [];
     let clock = 1_700_000_000_000;
     const daemon = new Daemon({
-      delegateActivityRefreshMs: 20,
+      runningQuietMs: 20,
       hostId: 'd1',
       metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-delegate-act-'))),
       sdkBackend: hangingBackend(),
@@ -668,19 +680,14 @@ describe('patch_delegate', () => {
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-delegate-act-folder-')));
     const parentChatId = await daemon.spawner.spawn({ folder });
     const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
-    const updates = () =>
-      events.filter(
-        (e): e is Extract<WireEvent, { type: 'chat.delegate_update' }> =>
-          e.type === 'chat.delegate_update' && e.delegateId === id,
-      );
-    const first = updates().at(-1)!;
-    expect(first.lastActivityAt).toBe(first.runStartedAt);
+    const agent = () => shownRunning(events, parentChatId).find((i) => i.id === id)!;
+    expect(agent().lastActivityAt).toBe(agent().startedAt);
 
-    // The subagent produces something later: the refresh restates it.
+    // The subagent produces something later: the list restates it.
     clock += 90_000;
     daemon.delegates.noteActivity(id);
-    await flushUntil(() => updates().at(-1)!.lastActivityAt === clock);
-    expect(updates().at(-1)).toMatchObject({ status: 'running', runStartedAt: first.runStartedAt });
+    await flushUntil(() => agent().lastActivityAt === clock);
+    expect(agent()).toMatchObject({ kind: 'agent', status: 'running' });
     await daemon.stopChat(parentChatId, 'user');
   });
 
@@ -738,10 +745,9 @@ describe('patch_delegate', () => {
       expect.objectContaining({ id, status: 'running', paused: true }),
     ]);
     expect(messagesOn(events, parentChatId)).toHaveLength(0);
-    const update = events
-      .filter((e) => e.type === 'chat.delegate_update' && e.delegateId === id)
-      .at(-1);
-    expect(update).toMatchObject({ status: 'running', paused: true });
+    expect(shownRunning(events, parentChatId)).toEqual([
+      expect.objectContaining({ id, status: 'paused', canStop: true }),
+    ]);
 
     // Pausing again is idempotent; a stranger's id is refused.
     expect(await daemon.delegates.pause(parentChatId, id)).toBe(true);
@@ -807,9 +813,7 @@ describe('patch_delegate', () => {
       ),
     ).toBe(true);
     expect(events.at(-1)).toBeDefined();
-    expect(
-      events.filter((e) => e.type === 'chat.delegate_update' && e.delegateId === id).at(-1),
-    ).toMatchObject({ status: 'stopped', spunOffChatId: id });
+    expect(shownRunning(events, parentChatId)).toEqual([]);
     // Spun off, it is no longer stopped with its parent.
     await daemon.stopChat(id, 'user');
   });
@@ -942,8 +946,8 @@ describe('patch_delegate', () => {
     const { daemon, events, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });
     const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
-    expect(events.filter((e) => e.type === 'chat.delegate_update' && e.delegateId === id)).toEqual([
-      expect.objectContaining({ chatId: parentChatId, status: 'running' }),
+    expect(shownRunning(events, parentChatId)).toEqual([
+      expect.objectContaining({ kind: 'agent', id, status: 'running', canStop: true }),
     ]);
   });
 

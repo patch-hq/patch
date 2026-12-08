@@ -178,6 +178,7 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
     surface.send(
       encode({
         type: 'hello',
+        protocol: 4,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',
@@ -204,7 +205,7 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
         clientType: 'host',
         clientVersion: '1',
         auth: daemonKey,
-        protocol: 3,
+        protocol: 4,
         outboxEpoch: 'test',
       }),
     );
@@ -236,7 +237,7 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
         clientType: 'host',
         clientVersion: '1',
         auth: forgedKey,
-        protocol: 3,
+        protocol: 4,
         outboxEpoch: 'test',
       }),
     );
@@ -259,6 +260,7 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
     bad.send(
       encode({
         type: 'hello',
+        protocol: 4,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',
@@ -280,6 +282,7 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
     good.send(
       encode({
         type: 'hello',
+        protocol: 4,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',

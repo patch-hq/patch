@@ -76,7 +76,7 @@ describe('large artifact frames over the real host socket', () => {
         clientType: 'host',
         clientVersion: '1',
         auth: daemonKey,
-        protocol: 3,
+        protocol: 4,
         outboxEpoch: 'test',
       }),
     );
@@ -157,7 +157,7 @@ describe('artifact publish reply routing', () => {
             clientType: 'host',
             clientVersion: '1',
             auth: key,
-            protocol: 3,
+            protocol: 4,
             outboxEpoch: 'test',
           }),
         );

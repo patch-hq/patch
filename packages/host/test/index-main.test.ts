@@ -363,7 +363,7 @@ async function startFakeServer(): Promise<FakeServer> {
           hosts: [],
           accountId: 'acct-1',
           surfaceId: 'daemon-1',
-          protocol: 3,
+          protocol: 4,
         }),
       );
       current?.send(JSON.stringify({ type: 'host.online', hostId: 'd1' }));

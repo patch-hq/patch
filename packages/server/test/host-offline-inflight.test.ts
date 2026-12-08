@@ -126,6 +126,7 @@ describe('a host gone silent mid-turn makes its chats Host offline', () => {
     ws.send(
       encode({
         type: 'hello',
+        protocol: 4,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',
@@ -147,7 +148,7 @@ describe('a host gone silent mid-turn makes its chats Host offline', () => {
         clientType: 'host',
         clientVersion: '1',
         auth: key,
-        protocol: 3,
+        protocol: 4,
         outboxEpoch: 'test',
       }),
     );

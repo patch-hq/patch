@@ -90,7 +90,7 @@ function startFakeServer(): Promise<FakeServer> {
         ws.send(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 3,
+            protocol: 4,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -614,7 +614,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 3,
+            protocol: 4,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -667,7 +667,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 3,
+            protocol: 4,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -708,7 +708,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 3,
+            protocol: 4,
             hosts: [],
             accountId: 'a',
             surfaceId: 'daemon-1',
@@ -729,7 +729,7 @@ describe('serverLink', () => {
       socket.emit('open');
       const json = JSON.stringify({
         type: 'auth.ok',
-        protocol: 3,
+        protocol: 4,
         hosts: [],
         accountId: 'acct-1',
         surfaceId: 'daemon-1',
@@ -747,7 +747,7 @@ describe('serverLink', () => {
       socket.emit('open');
       const json = JSON.stringify({
         type: 'auth.ok',
-        protocol: 3,
+        protocol: 4,
         hosts: [],
         accountId: 'acct-1',
         surfaceId: 'daemon-1',
@@ -782,7 +782,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 3,
+            protocol: 4,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -828,7 +828,7 @@ describe('serverLink', () => {
           Buffer.from(
             JSON.stringify({
               type: 'auth.ok',
-              protocol: 3,
+              protocol: 4,
               hosts: [],
               accountId: 'a',
               surfaceId: 'd',
@@ -900,7 +900,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 3,
+            protocol: 4,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -930,7 +930,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 3,
+            protocol: 4,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -943,7 +943,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 3,
+            protocol: 4,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -996,7 +996,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 3,
+            protocol: 4,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -1070,7 +1070,7 @@ describe('serverLink', () => {
     // roster fails this build's schema.
     const unreadableGreeting = JSON.stringify({
       type: 'auth.ok',
-      protocol: 3,
+      protocol: 4,
       accountId: 'acct-1',
       surfaceId: 'daemon-1',
       hosts: [{ host: { type: 'host.host' } }],
@@ -1132,7 +1132,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 3,
+            protocol: 4,
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
             hosts: [],
@@ -1221,7 +1221,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 3,
+            protocol: 4,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',

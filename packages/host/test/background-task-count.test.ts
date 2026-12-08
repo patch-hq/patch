@@ -1,29 +1,17 @@
-// spec/02 § Background task completions + spec/14 § Status badges — the host
-// counts each chat's still-running background commands and sub-agents and puts
-// the number on `chat.state`.
+// spec/02 § Running work + spec/14 § Status badges — the host counts each chat's
+// running watches and agents and puts the number on `chat.state`, and publishes
+// the same work whole as `chat.running`.
 //
 // The sidebar holds every chat and the transcript of none, so it cannot derive
 // this for itself: it read `activity: 'idle'` and drew the finished tick over a
-// chat whose backgrounded build was still going. The count is the only thing
-// that tells it otherwise.
-//
-// Previously this counted native Bash/Task `run_in_background` launches,
-// folded from the transcript (`BackgroundTaskTracker`, deleted alongside this
-// rewrite). That mechanism is permanently denied now (sdkBackend.ts's
-// `canUseTool`, disallowed-tools.test.ts) — an agent can still ASK for it out
-// of habit, and the denied call's own `tool_call` would have been folded in as
-// "running" with no possible completion notice ever following it, wedging the
-// sidebar's count at a nonzero value forever. The count now reads straight off
-// `patch_watch`'s persisted records (watch.ts's `count()`, unit-tested in
-// watch.test.ts), which can never get stuck: a record only ever says `running`
-// while the resident poll can still find its real pid alive.
+// chat whose backgrounded build was still going.
 
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { ChatStateEvent, WireEvent } from '@patch/wire';
+import type { ChatRunningEvent, ChatStateEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
@@ -151,5 +139,41 @@ describe('chat.state carries the running patch_watch count', () => {
 
     for (const rec of daemon.watches.list('chat-1')) daemon.watches.stop('chat-1', rec.taskId);
     for (const rec of daemon.watches.list('chat-2')) daemon.watches.stop('chat-2', rec.taskId);
+  });
+
+  it('publishes the watch whole in chat.running, and shows it stopped once stopped by item id', async () => {
+    const { daemon, sdk, events, folder } = setup();
+    sdk.enqueue([
+      { type: 'result', sessionId: 'sess-A' },
+      { type: 'assistant', content: 'kicked it off', sessionId: 'sess-A' },
+    ]);
+    await daemon.spawner.spawn({ folder, prompt: 'build it in the background' });
+    const lastList = () =>
+      events
+        .filter((e): e is ChatRunningEvent => e.type === 'chat.running' && e.chatId === 'chat-1')
+        .at(-1);
+
+    const rec = daemon.watches.start('chat-1', {
+      command: 'sleep 5',
+      description: 'a slow build',
+      timeoutSec: 600,
+    });
+    expect(lastList()?.items).toEqual([
+      expect.objectContaining({
+        kind: 'watch',
+        id: rec.taskId,
+        label: 'a slow build',
+        status: 'running',
+        canStop: true,
+        command: 'sleep 5',
+      }),
+    ]);
+
+    await daemon.running.stop('chat-1', rec.taskId);
+    expect(lastList()?.items).toEqual([
+      expect.objectContaining({ id: rec.taskId, status: 'stopped', canStop: false }),
+    ]);
+    expect(states(events).at(-1)?.backgroundTasks).toBe(0);
+    await expect(daemon.running.stop('chat-1', rec.taskId)).rejects.toThrow(/nothing running/);
   });
 });

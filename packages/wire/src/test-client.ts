@@ -73,10 +73,9 @@ export class WireTestClient {
       clientType: opts.clientType ?? 'surface-cli',
       clientVersion: opts.clientVersion ?? '0.0.0-test',
       ...(opts.auth !== undefined ? { auth: opts.auth } : {}),
-      // A host states its protocol and outbox; a stand-in host here keeps no outbox file.
-      ...(opts.clientType === 'host'
-        ? { protocol: WIRE_PROTOCOL_VERSION, outboxEpoch: randomUUID() }
-        : {}),
+      // Every peer states its protocol; a stand-in host here keeps no outbox file.
+      protocol: WIRE_PROTOCOL_VERSION,
+      ...(opts.clientType === 'host' ? { outboxEpoch: randomUUID() } : {}),
       deviceId: opts.deviceId ?? randomUUID(),
       deviceName: opts.deviceName ?? 'Test client',
     };

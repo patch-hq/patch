@@ -17,9 +17,8 @@ export type StateEventHost = ChatPart<
   | 'turnControl'
   | 'recovery'
   | 'wake'
-  | 'watch'
+  | 'running'
   | 'permissionMode'
-  | 'delegates'
   | 'specialThread'
   | 'pump',
   'hostId' | 'accountService'
@@ -196,14 +195,14 @@ export class StateEventBuilder {
     };
   }
 
-  /** Read from the wake and watch records themselves: `0` is the positive claim that nothing is running. */
+  /** `0` is the positive claim that nothing is running. */
   private background(s: ChatState) {
     const { chatId } = s;
-    const agents = this.host.delegates.running(chatId).length;
+    const { running, agents } = this.host.running.counts(chatId);
     return {
       pendingWake: toPendingWake(this.host.wake.peek(chatId)),
       waitingForWakeSince: this.host.pump.waitingForWakeSince.get(chatId) ?? null,
-      backgroundTasks: this.host.watch.count(chatId) + agents,
+      backgroundTasks: running,
       runningAgents: agents,
     };
   }

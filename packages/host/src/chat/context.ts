@@ -16,6 +16,9 @@ import type { StopActor, TurnControl, TurnEnd } from '../turnControl.js';
 import type { ExtraMcpServer, SdkRunOptions } from '../sdkBackend.js';
 import type { WakeScheduler } from '../wake.js';
 import type { WatchScheduler } from '../watch.js';
+import type { StrayProcesses } from '../strayProcesses.js';
+import type { RunningWork } from './running.js';
+import type { ChatWatches } from './watches.js';
 import type { AccountRoute } from './accountRoute.js';
 import type { AgentResponseHooks } from './agentResponseHooks.js';
 import type { Admission } from './admission.js';
@@ -110,6 +113,9 @@ export interface ChatContext {
   readonly voice: VoiceBridge;
   readonly wake: WakeScheduler;
   readonly watch: WatchScheduler;
+  readonly watches: ChatWatches;
+  readonly strays: StrayProcesses;
+  readonly running: RunningWork;
 
   listAll(): ChatState[];
   stopChat(chatId: string, by: StopActor): Promise<void>;

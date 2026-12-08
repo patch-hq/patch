@@ -1,5 +1,5 @@
 // `patch.delegate_control.request` handler — the user's own controls over one
-// delegated agent (pause, resume, stop, spin off into its own chat), from the
+// delegated agent (pause, resume, spin off into its own chat; stopping is `chat.running_stop`), from the
 // running-agent bar. Same server→host→server round-trip as the watch RPCs
 // (watchRequests.ts). Thin wrapper over the Daemon's delegate methods; the
 // ownership check (is this the parent's own subagent) lives there.
@@ -12,7 +12,6 @@ export interface DelegateControlDeps {
   isDelegateOf(parentChatId: string, delegateId: string): boolean;
   pause(parentChatId: string, id: string): Promise<boolean>;
   resume(parentChatId: string, id: string): Promise<boolean>;
-  stop(parentChatId: string, id: string): Promise<boolean>;
   spinOff(parentChatId: string, id: string): string | undefined;
 }
 
@@ -52,7 +51,7 @@ export async function handleDelegateControlRequest(
       });
       return;
     }
-    const run = { pause: deps.pause, resume: deps.resume, stop: deps.stop }[event.action];
+    const run = { pause: deps.pause, resume: deps.resume }[event.action];
     reply({ ok: true, applied: await run(event.chatId, event.delegateId) });
   } catch (err) {
     logger.warn(

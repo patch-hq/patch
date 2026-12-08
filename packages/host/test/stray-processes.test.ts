@@ -2,19 +2,16 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WireEvent } from '@patch/wire';
-import {
-  StrayProcessTracker,
-  handleStrayProcessesRequest,
-  type StrayDeps,
-} from '../src/strayProcesses.js';
+import pino from 'pino';
+import { StrayProcesses, type StrayDeps } from '../src/strayProcesses.js';
 
-// spec/02 § Stray processes — a fixture /proc: the tracker reads real file
+// spec/02 § Stray processes — a fixture /proc: the scan reads real file
 // shapes (`stat`, `environ`, `cmdline`) so the parsing is the production path.
 
 let root: string;
 let now: number;
 const killed: Array<[number, string]> = [];
+const changed: string[] = [];
 
 function addProc(
   pid: number,
@@ -31,15 +28,30 @@ function addProc(
   writeFileSync(join(dir, 'cmdline'), (o.cmd ?? o.comm).split(' ').join('\0') + '\0');
 }
 
-function deps(): StrayDeps {
-  return { procRoot: root, now: () => now, kill: (pid, sig) => void killed.push([pid, sig]) };
-}
+const deps = (over: Partial<StrayDeps> = {}): StrayDeps => ({
+  procRoot: root,
+  kill: (pid, sig) => void killed.push([pid, sig]),
+  scanAfterNoteMs: 5,
+  rescanMs: 5,
+  ...over,
+});
+
+const strays = (d: StrayDeps = deps()) =>
+  new StrayProcesses(
+    {
+      changed: (chatId) => void changed.push(chatId),
+      now: () => now,
+      logger: pino({ level: 'silent' }),
+    },
+    d,
+  );
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'fake-proc-'));
   writeFileSync(join(root, 'stat'), 'cpu 1 2 3\nbtime 1000\n');
   now = 5_000_000;
   killed.length = 0;
+  changed.length = 0;
   addProc(1, { ppid: 0, comm: 'systemd' });
   addProc(50, { ppid: 40, comm: 'node' }); // the host
   addProc(100, { ppid: 50, comm: 'claude', chat: 'c1' }); // the agent: parent is the host
@@ -49,12 +61,15 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-describe('StrayProcessTracker', () => {
-  it('reports nothing while every process is inside the chat tree', () => {
-    expect(new StrayProcessTracker(deps()).list('c1')).toEqual([]);
+describe('StrayProcesses', () => {
+  it('reports nothing while every process is inside the chat tree', async () => {
+    const s = strays();
+    await s.scan();
+    expect(s.items('c1')).toEqual([]);
+    expect(changed).toEqual([]);
   });
 
-  it('lists a process adopted by init after its shell exited, with command and start time', () => {
+  it('lists a process adopted by init after its shell exited, with command and start time', async () => {
     addProc(200, {
       ppid: 1,
       comm: 'node',
@@ -62,89 +77,128 @@ describe('StrayProcessTracker', () => {
       cmd: 'node long-run.js --flag',
       startTicks: 6000,
     });
-    const rows = new StrayProcessTracker(deps()).list('c1');
-    expect(rows).toEqual([
-      { pid: 200, command: 'node long-run.js --flag', startedAt: 1_060_000, running: true },
+    const s = strays();
+    await s.scan();
+    expect(s.items('c1')).toEqual([
+      {
+        kind: 'process',
+        id: '200:6000',
+        label: 'node long-run.js --flag',
+        status: 'running',
+        startedAt: 1_060_000,
+        canStop: true,
+        pid: 200,
+        command: 'node long-run.js --flag',
+      },
     ]);
+    expect(s.liveCount('c1')).toBe(1);
+    expect(changed).toEqual(['c1']);
   });
 
-  it('also catches one adopted by a systemd --user subreaper', () => {
+  it('also catches one adopted by a systemd --user subreaper', async () => {
     addProc(60, { ppid: 1, comm: 'systemd' });
     addProc(201, { ppid: 60, comm: 'python3', chat: 'c1' });
-    expect(new StrayProcessTracker(deps()).list('c1').map((r) => r.pid)).toEqual([201]);
+    const s = strays();
+    await s.scan();
+    expect(s.items('c1').map((i) => i.kind === 'process' && i.pid)).toEqual([201]);
   });
 
-  it('ignores other chats, and processes carrying no chat id', () => {
+  it('keeps each stray with its own chat, and ignores processes carrying no chat id', async () => {
     addProc(202, { ppid: 1, comm: 'a', chat: 'other' });
     addProc(203, { ppid: 1, comm: 'b' });
-    expect(new StrayProcessTracker(deps()).list('c1')).toEqual([]);
+    const s = strays();
+    await s.scan();
+    expect(s.items('c1')).toEqual([]);
+    expect(s.items('other')).toHaveLength(1);
   });
 
-  it('keeps a stray after it exits, marked not running with when it was noticed gone', () => {
+  it('says nothing again while nothing moved, and keeps a stray after it exits as ended', async () => {
     addProc(200, { ppid: 1, comm: 'node', chat: 'c1' });
-    const t = new StrayProcessTracker(deps());
-    expect(t.list('c1')[0]?.running).toBe(true);
+    const s = strays();
+    await s.scan();
+    await s.scan();
+    expect(changed).toEqual(['c1']);
     rmSync(join(root, '200'), { recursive: true });
     now += 1234;
-    const rows = t.list('c1');
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ pid: 200, running: false, endedAt: now });
+    await s.scan();
+    expect(changed).toEqual(['c1', 'c1']);
+    expect(s.items('c1')).toEqual([
+      expect.objectContaining({ status: 'done', canStop: false, endedAt: now }),
+    ]);
+    expect(s.liveCount('c1')).toBe(0);
   });
 
-  it('a reused pid is a new process, not the old one resurrected', () => {
+  it('a reused pid is a new process, not the old one resurrected', async () => {
     addProc(200, { ppid: 1, comm: 'node', chat: 'c1', startTicks: 1000 });
-    const t = new StrayProcessTracker(deps());
-    t.list('c1');
+    const s = strays();
+    await s.scan();
     addProc(200, { ppid: 1, comm: 'node', chat: 'c1', startTicks: 9000 });
-    const rows = t.list('c1');
-    expect(rows.map((r) => r.running).sort()).toEqual([false, true]);
+    await s.scan();
+    expect(
+      s
+        .items('c1')
+        .map((i) => i.status)
+        .sort(),
+    ).toEqual(['done', 'running']);
   });
 
-  it('stop signals the stray and its descendants, and refuses a pid that is not a stray', () => {
-    addProc(200, { ppid: 1, comm: 'sh', chat: 'c1' });
+  it('keeps only the most recent ended strays', async () => {
+    const s = strays();
+    for (let i = 0; i < 14; i += 1) {
+      addProc(300 + i, { ppid: 1, comm: 'x', chat: 'c1', startTicks: 2000 + i });
+      await s.scan();
+      rmSync(join(root, String(300 + i)), { recursive: true });
+      now += 1;
+      await s.scan();
+    }
+    expect(s.items('c1')).toHaveLength(10);
+  });
+
+  it('stop signals the stray and its descendants, and refuses what is not a stray of that chat', async () => {
+    addProc(200, { ppid: 1, comm: 'sh', chat: 'c1', startTicks: 7000 });
     addProc(210, { ppid: 200, comm: 'worker', chat: 'c1' });
-    const t = new StrayProcessTracker(deps());
-    expect(t.stop('c1', 100)).toBe(false); // the agent itself
-    expect(t.stop('c1', 999)).toBe(false);
+    const s = strays();
+    expect(await s.stop('c1', '100:1000')).toBe(false); // the agent itself
+    expect(await s.stop('c1', '999:1')).toBe(false);
+    expect(await s.stop('other', '200:7000')).toBe(false);
     expect(killed).toEqual([]);
-    expect(t.stop('c1', 200)).toBe(true);
+    expect(await s.stop('c1', '200:7000')).toBe(true);
     expect(killed).toEqual([
       [210, 'SIGTERM'],
       [200, 'SIGTERM'],
     ]);
   });
 
-  it('fails loudly where there is no /proc', () => {
-    const t = new StrayProcessTracker({ ...deps(), procRoot: join(root, 'missing') });
-    expect(() => t.list('c1')).toThrow(/only available on Linux/);
-  });
-});
-
-describe('handleStrayProcessesRequest', () => {
-  const logger = { warn: vi.fn() } as never;
-  const run = (ev: object, tracker: StrayProcessTracker, has = true): WireEvent => {
-    const out: WireEvent[] = [];
-    handleStrayProcessesRequest(
-      { type: 'patch.stray_processes.request', requestId: 'r', chatId: 'c1', ...ev } as never,
-      tracker,
-      () => has,
-      (e) => out.push(e),
-      logger,
-    );
-    return out[0] as WireEvent;
-  };
-
-  it('answers the list, and stop-then-list in one round trip', () => {
-    addProc(200, { ppid: 1, comm: 'sh', chat: 'c1' });
-    const t = new StrayProcessTracker(deps());
-    expect(run({}, t)).toMatchObject({ ok: true, processes: [{ pid: 200 }] });
-    expect(run({ stopPid: 200 }, t)).toMatchObject({ ok: true, stopped: true });
+  it('scans only after a note, then keeps looking while a stray runs and stops when none do', async () => {
+    addProc(200, { ppid: 1, comm: 'node', chat: 'c1' });
+    const s = strays();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(s.items('c1')).toEqual([]);
+    s.note('c1');
+    await vi.waitFor(() => expect(s.liveCount('c1')).toBe(1));
+    rmSync(join(root, '200'), { recursive: true });
+    await vi.waitFor(() => expect(s.liveCount('c1')).toBe(0));
+    const seen = changed.length;
+    await new Promise((r) => setTimeout(r, 30));
+    expect(changed.length).toBe(seen);
+    s.dispose();
   });
 
-  it('reports an unknown chat and an unsupported host as errors, not as empty lists', () => {
-    const t = new StrayProcessTracker(deps());
-    expect(run({}, t, false)).toMatchObject({ ok: false, error: { code: 'chat_not_found' } });
-    const noProc = new StrayProcessTracker({ ...deps(), procRoot: join(root, 'missing') });
-    expect(run({}, noProc)).toMatchObject({ ok: false, error: { code: 'unsupported_platform' } });
+  it('reports a failed scan on the chats that asked, not as an empty list', async () => {
+    const s = strays();
+    rmSync(join(root, 'stat'));
+    s.note('c1');
+    await vi.waitFor(() => expect(s.problems('c1')).toMatch(/btime|ENOENT/));
+    expect(changed).toContain('c1');
+    s.dispose();
+  });
+
+  it('does nothing where there is no /proc', async () => {
+    const s = strays(deps({ procRoot: join(root, 'missing') }));
+    s.note('c1');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(s.items('c1')).toEqual([]);
+    expect(s.problems('c1')).toBeUndefined();
+    s.dispose();
   });
 });

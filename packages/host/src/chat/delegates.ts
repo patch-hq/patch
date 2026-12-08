@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ChatDelegateUpdateEvent, RecoveryLine } from '@patch/wire';
+import type { RecoveryLine, RunningItem } from '@patch/wire';
 import { formatAgentReturn, recoveryLabel, spokenTime } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 import type { ChatState, ChatSubagentInfo } from '../chatState.js';
@@ -7,6 +7,7 @@ import { lastAssistantMessage } from '../chatState.js';
 import type { ChatPart } from './context.js';
 import { makePreviewSnippet } from './prompt.js';
 import { KeyedTimers } from './keyedTimers.js';
+import { MAX_ENDED_ITEMS } from './running.js';
 
 /** `patch_delegate`'s live/settled state (spec/06 § Cross-chat tools). */
 export type DelegateStatus = 'running' | 'awaiting-permission' | 'done' | 'failed' | 'stopped';
@@ -68,7 +69,6 @@ export const SUBAGENT_REPLY_INSTRUCTION =
 
 const ORPHAN_SWEEP_MS = 60_000;
 const IDLE_NOTICE_MS = 30 * 60_000;
-const ACTIVITY_REFRESH_MS = 15_000;
 
 export type DelegatesHost = ChatPart<
   | 'recovery'
@@ -80,13 +80,13 @@ export type DelegatesHost = ChatPart<
   | 'runs'
   | 'spawner'
   | 'stopChat'
-  | 'pump',
+  | 'pump'
+  | 'running',
   | 'generateChatId'
   | 'agentDefaultModel'
   | 'accountService'
   | 'delegateOrphanSweepMs'
   | 'delegateIdleNoticeMs'
-  | 'delegateActivityRefreshMs'
 >;
 
 /**
@@ -100,17 +100,13 @@ export class Delegates {
   private readonly waiters = new Map<string, Array<(r: DelegateResult) => void>>();
   /** Host epoch ms of the last event each subagent produced. */
   private readonly lastActivity = new Map<string, number>();
-  /** The last-activity value most recently sent to surfaces. */
-  private readonly activitySent = new Map<string, number>();
-  /** Subagents parked on a usage limit. */
-  private readonly onCredit = new Set<string>();
   /** Unsettled subagents seen with no turn running on the previous sweep. */
   private readonly orphanSeen = new Set<string>();
   private orphanSweepLastAt: number | null = null;
   /** When an idle subagent was first seen waiting only on pending background work. */
   private readonly idlePendingSince = new Map<string, number>();
   private readonly idleNoticed = new Set<string>();
-  private readonly sweeps = new KeyedTimers<'orphan' | 'activity'>();
+  private readonly sweeps = new KeyedTimers<'orphan'>();
 
   private readonly orphanSweepMs: number;
   private readonly idleNoticeMs: number;
@@ -119,9 +115,6 @@ export class Delegates {
     const { opts } = host;
     this.orphanSweepMs = opts.delegateOrphanSweepMs ?? ORPHAN_SWEEP_MS;
     this.idleNoticeMs = opts.delegateIdleNoticeMs ?? IDLE_NOTICE_MS;
-    this.sweeps.every('activity', opts.delegateActivityRefreshMs ?? ACTIVITY_REFRESH_MS, () =>
-      this.refreshActivity(),
-    );
     this.sweeps.every('orphan', this.orphanSweepMs, () => this.sweepOrphans());
   }
 
@@ -163,47 +156,84 @@ export class Delegates {
     return sub !== undefined && sub.outcome === undefined && !sub.userPaused;
   }
 
-  /** The parent's subagents that have not finished, from memory (this runs on every state event). */
+  /** The parent's subagents that have not finished. */
   running(parentChatId: string): Array<{ chatId: string; label: string }> {
     return this.host.chatState
-      .list()
-      .filter((s) => s.subagent?.parentChatId === parentChatId && s.subagent.outcome === undefined)
+      .childrenOf(parentChatId)
+      .filter((s) => s.subagent!.outcome === undefined)
       .map((s) => ({ chatId: s.chatId, label: s.subagent!.label }));
+  }
+
+  liveCount(parentChatId: string): number {
+    return this.running(parentChatId).length;
+  }
+
+  /** What a subagent is doing, or how it ended. */
+  private statusOf(s: ChatState): DelegateStatus {
+    const { recovery } = this.host;
+    const sub = s.subagent!;
+    if (sub.outcome !== undefined) return sub.outcome;
+    // Ended without ever settling (its folder vanished, so the turn never
+    // started): an errored chat that is not retrying or parked is over.
+    const stranded =
+      !this.host.turnControl.isRunning(s.chatId) &&
+      !recovery.parkedOnCredit(s.chatId) &&
+      s.activity === 'errored' &&
+      !recovery.retrying(s.chatId);
+    if (stranded) return 'failed';
+    return s.activity === 'awaiting-permission' ? 'awaiting-permission' : 'running';
   }
 
   /** Every subagent the parent has created, newest first. */
   list(parentChatId: string): DelegateSummary[] {
-    const { recovery } = this.host;
     return this.host.chatState
-      .list()
-      .filter((s) => s.subagent?.parentChatId === parentChatId)
+      .childrenOf(parentChatId)
       .map((s): DelegateSummary => {
         const sub = s.subagent!;
-        // Ended without ever settling (its folder vanished, so the turn never
-        // started): an errored chat that is not retrying or parked is over.
-        const stranded =
-          sub.outcome === undefined &&
-          !this.host.turnControl.isRunning(s.chatId) &&
-          !recovery.parkedOnCredit(s.chatId) &&
-          s.activity === 'errored' &&
-          !recovery.retrying(s.chatId);
-        const status: DelegateStatus =
-          sub.outcome ??
-          (stranded
-            ? 'failed'
-            : s.activity === 'awaiting-permission'
-              ? 'awaiting-permission'
-              : 'running');
         return {
           id: s.chatId,
           label: sub.label,
-          status,
+          status: this.statusOf(s),
           ...(sub.userPaused && sub.outcome === undefined ? { paused: true } : {}),
           createdAt: s.createdAt,
           finishedAt: sub.finishedAt ?? null,
         };
       })
       .sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  /** The parent's subagents as running-list items: the live ones, and the most recently ended. */
+  runningItems(parentChatId: string): RunningItem[] {
+    const items = this.host.chatState.childrenOf(parentChatId).map((s): RunningItem => {
+      const sub = s.subagent!;
+      const status = this.statusOf(s);
+      const live = status === 'running' || status === 'awaiting-permission';
+      const startedAt = sub.runStartedAt ?? s.createdAt;
+      const seen = this.lastActivity.get(s.chatId);
+      const block = live ? this.host.recovery.parked(s.chatId)?.limit : undefined;
+      return {
+        kind: 'agent',
+        id: s.chatId,
+        label: sub.label,
+        status: live && sub.userPaused ? 'paused' : status,
+        startedAt,
+        ...(live && !sub.userPaused
+          ? { lastActivityAt: seen !== undefined && seen >= startedAt ? seen : startedAt }
+          : {}),
+        canStop: live,
+        ...(live ? {} : { endedAt: sub.finishedAt ?? s.lastUpdated }),
+        ...(s.model !== undefined ? { model: s.model } : {}),
+        ...(sub.followUp ? { followUp: true } : {}),
+        ...(live && this.host.recovery.parkedOnCredit(s.chatId)
+          ? { outOfCredit: block?.resetsAt !== undefined ? { resetsAt: block.resetsAt } : {} }
+          : {}),
+      };
+    });
+    const ended = items.filter((i) => i.endedAt !== undefined);
+    return [
+      ...items.filter((i) => i.endedAt === undefined),
+      ...ended.sort((a, b) => b.endedAt! - a.endedAt!).slice(0, MAX_ENDED_ITEMS),
+    ];
   }
 
   async create(opts: {
@@ -245,9 +275,7 @@ export class Delegates {
       this.waiters.delete(chatId);
       throw err;
     }
-    // Announced now so the parent's agent row appears while it works (a waited call has no ack).
-    this.announce(chatId, 'running');
-    this.host.emitState(opts.parentChatId);
+    this.host.running.changed(opts.parentChatId);
     return { id: chatId, label, ...(result ? { result } : {}) };
   }
 
@@ -293,14 +321,13 @@ export class Delegates {
 
   /** Stop every unfinished subagent of the parent, and theirs: stopping or archiving a parent stops its children. */
   async stopAllOf(parentChatId: string): Promise<void> {
-    const children = this.host.metaStore
-      .list()
-      .filter((m) => m.subagent?.parentChatId === parentChatId && m.subagent.outcome === undefined);
+    const children = this.host.chatState
+      .childrenOf(parentChatId)
+      .filter((c) => c.subagent!.outcome === undefined);
     await Promise.all(
-      children.map(async (meta) => {
-        if (!this.host.chatState.has(meta.chatId)) this.host.chatState.hydrate([meta]);
-        await this.host.stopChat(meta.chatId, 'other');
-        this.finish(meta.chatId, 'stopped');
+      children.map(async (child) => {
+        await this.host.stopChat(child.chatId, 'other');
+        this.finish(child.chatId, 'stopped');
       }),
     );
   }
@@ -312,7 +339,7 @@ export class Delegates {
     if (sub.userPaused) return true;
     this.patch(id, ({ userPaused: _u, ...rest }) => ({ ...rest, userPaused: true }));
     await this.host.stopChat(id, 'other');
-    this.announce(id, 'running');
+    this.changed(id);
     return true;
   }
 
@@ -349,17 +376,17 @@ export class Delegates {
       };
     });
     delete state.subagent;
+    this.host.chatState.reindex(id);
     state.spawnedByChatId = parentChatId;
     state.name = state.name ?? label;
-    this.onCredit.delete(id);
+    this.lastActivity.delete(id);
     this.settleWaiters(id, {
       status: 'stopped',
       reply: 'The user spun this agent off into its own chat.',
     });
     this.host.spawner.emitSpawned(id, parentChatId);
     this.host.emitState(id);
-    this.emit(parentChatId, id, label, 'stopped', { spunOffChatId: id });
-    this.host.emitState(parentChatId);
+    this.host.running.changed(parentChatId);
     return id;
   }
 
@@ -373,7 +400,7 @@ export class Delegates {
       runStartedAt,
       followUp: true,
     }));
-    this.announce(chatId, 'running');
+    this.changed(chatId);
   }
 
   /** A turn is starting: a paused or credit-parked subagent is running again. */
@@ -381,7 +408,7 @@ export class Delegates {
     const sub = this.host.chatState.get(chatId)?.subagent;
     if (!sub) return;
     if (sub.userPaused) this.patch(chatId, ({ userPaused: _u, ...rest }) => rest);
-    if (sub.userPaused || this.onCredit.has(chatId)) this.announce(chatId, 'running');
+    this.changed(chatId);
   }
 
   /** The chat's disabled tools, widened for a subagent: talking to the user is its parent's job. */
@@ -398,6 +425,13 @@ export class Delegates {
 
   noteActivity(chatId: string): void {
     this.lastActivity.set(chatId, this.host.now());
+    this.changed(chatId, { quiet: true });
+  }
+
+  /** The subagent's own state changed: its parent's running list may show it. */
+  private changed(chatId: string, opts?: { quiet?: boolean }): void {
+    const parent = this.host.chatState.get(chatId)?.subagent?.parentChatId;
+    if (parent !== undefined) this.host.running.changed(parent, opts);
   }
 
   /** A subagent's retry ladder started: its parent hears the line the chat will show, once per ladder. */
@@ -419,13 +453,13 @@ export class Delegates {
     const { recovery } = this.host;
     if (sub.userPaused) {
       // The stop that ended this turn is not a settle: it stays alive and unreported.
-      this.announce(chatId, 'running');
+      this.changed(chatId);
     } else if (this.host.turnControl.endedBy(chatId) !== undefined) {
       this.finish(chatId, 'stopped');
     } else if (state.activity === 'idle') {
       // A turn that ends with its own watch or wake pending is a progress note,
       // not the result; settling would hand the parent the note as the report.
-      if (this.host.pending.hasScheduledWork(chatId)) this.announce(chatId, 'running');
+      if (this.host.pending.hasScheduledWork(chatId)) this.changed(chatId);
       else this.finish(chatId, 'done');
     } else if (state.activity === 'errored' && !recovery.retrying(chatId)) {
       // Out of credit is a state, not an error: the chat settles later.
@@ -478,6 +512,7 @@ export class Delegates {
     const { parentChatId, label } = state.subagent;
     this.idlePendingSince.delete(chatId);
     this.idleNoticed.delete(chatId);
+    this.lastActivity.delete(chatId);
     const finishedAt = this.host.now();
     this.patch(chatId, (sub) => ({ ...sub, outcome, finishedAt }), finishedAt);
     const reply =
@@ -501,15 +536,12 @@ export class Delegates {
         this.deliver(parentChatId, formatAgentReturn(label, chatId, reply));
       }
     }
-    this.announce(chatId, outcome);
-    this.host.emitState(parentChatId);
+    this.host.running.changed(parentChatId);
   }
 
   private announceOutOfCredit(chatId: string, sub: ChatSubagentInfo): void {
     const block = this.host.recovery.parked(chatId)?.limit;
-    this.announce(chatId, 'running', {
-      outOfCredit: block?.resetsAt !== undefined ? { resetsAt: block.resetsAt } : {},
-    });
+    this.changed(chatId);
     // A caller blocked on `wait: true` keeps waiting for the real result.
     if (this.waiters.get(chatId)?.length) return;
     const on = block?.accountLabel === undefined ? '' : ` on ${block.accountLabel}`;
@@ -545,86 +577,6 @@ export class Delegates {
           err,
         ),
       );
-  }
-
-  private announce(
-    chatId: string,
-    status: DelegateStatus,
-    extras: { outOfCredit?: { resetsAt?: number } } = {},
-  ): void {
-    const sub = this.host.chatState.get(chatId)?.subagent;
-    if (sub) this.emit(sub.parentChatId, chatId, sub.label, status, extras);
-  }
-
-  /** Live status ping for the parent's `patch_delegate` tool row, emitted under the parent's own chat id. */
-  private emit(
-    parentChatId: string,
-    delegateId: string,
-    label: string,
-    status: DelegateStatus,
-    extras: { outOfCredit?: { resetsAt?: number }; spunOffChatId?: string } = {},
-  ): void {
-    const { chatState, metaStore, events } = this.host;
-    if (!chatState.has(parentChatId)) return;
-    if (extras.outOfCredit) this.onCredit.add(delegateId);
-    else this.onCredit.delete(delegateId);
-    const live = status === 'running' || status === 'awaiting-permission';
-    if (!live) {
-      this.lastActivity.delete(delegateId);
-      this.activitySent.delete(delegateId);
-    }
-    const userPaused =
-      status === 'running' && chatState.get(delegateId)?.subagent?.userPaused === true;
-    const model = chatState.get(delegateId)?.model ?? metaStore.read(delegateId)?.model;
-    const ev: ChatDelegateUpdateEvent = {
-      type: 'chat.delegate_update',
-      chatId: parentChatId,
-      delegateId,
-      label,
-      status,
-      ...(live && !userPaused ? this.runFields(delegateId) : {}),
-      ...(model !== undefined ? { model } : {}),
-      ...(extras.outOfCredit ? { outOfCredit: extras.outOfCredit } : {}),
-      ...(userPaused ? { paused: true } : {}),
-      ...(extras.spunOffChatId !== undefined ? { spunOffChatId: extras.spunOffChatId } : {}),
-      seq: events.nextSeq(parentChatId),
-    };
-    events.emit(ev);
-  }
-
-  /** When the current run began and when the subagent was last heard from; the second is remembered as sent. */
-  private runFields(id: string): {
-    runStartedAt?: number;
-    lastActivityAt?: number;
-    followUp?: boolean;
-  } {
-    const sub = this.host.chatState.get(id)?.subagent ?? this.host.metaStore.read(id)?.subagent;
-    const startedAt = sub?.runStartedAt ?? this.host.metaStore.read(id)?.createdAt;
-    // Quiet since the run began counts as "last active at the start".
-    const seen = this.lastActivity.get(id);
-    const lastActivityAt =
-      seen !== undefined && (startedAt === undefined || seen >= startedAt) ? seen : startedAt;
-    if (lastActivityAt !== undefined) this.activitySent.set(id, lastActivityAt);
-    return {
-      ...(startedAt !== undefined ? { runStartedAt: startedAt } : {}),
-      ...(lastActivityAt !== undefined ? { lastActivityAt } : {}),
-      ...(sub?.followUp ? { followUp: true } : {}),
-    };
-  }
-
-  /** Restate each live subagent whose last-activity time moved: subagent events never reach the wire. */
-  private refreshActivity(): void {
-    for (const state of this.host.chatState.list()) {
-      const sub = state.subagent;
-      if (!sub || sub.outcome !== undefined || sub.userPaused) continue;
-      if (this.onCredit.has(state.chatId)) continue;
-      const seen = this.lastActivity.get(state.chatId);
-      if (seen === undefined || seen === this.activitySent.get(state.chatId)) continue;
-      this.announce(
-        state.chatId,
-        state.activity === 'awaiting-permission' ? 'awaiting-permission' : 'running',
-      );
-    }
   }
 
   /**

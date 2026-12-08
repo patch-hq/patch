@@ -106,6 +106,8 @@ export interface WatchSchedulerDeps {
   allChatIds(): string[];
   /** A watch record was written for this chat: it now has work the host must find at start. */
   onPersisted?(chatId: string): void;
+  /** What the chat's running list shows of its watches may have changed; `quiet` for output progress that is only worth showing now and then. */
+  onChange?(chatId: string, opts?: { quiet?: boolean }): void;
   now(): number;
   logger: Logger;
   /** Injectable so tests never spawn a real process. */
@@ -244,7 +246,7 @@ export class WatchScheduler {
    * first tick, then by `writeRecord`; a chat leaves once nothing runs in it.
    */
   private activeChats: Set<string> | null = null;
-  private readonly warnedCorrupt = new Set<string>();
+  private readonly records = new Map<string, Map<string, WatchRecord>>();
 
   constructor(private readonly deps: WatchSchedulerDeps) {
     this.spawnFn = deps.spawnFn ?? spawn;
@@ -278,23 +280,38 @@ export class WatchScheduler {
     const tmp = `${path}.tmp`;
     writeFileSync(tmp, JSON.stringify(rec), 'utf8');
     renameSync(tmp, path); // atomic — a crash mid-write can't corrupt the record
+    this.recordsOf(rec.chatId).set(rec.taskId, rec);
     this.activeChats?.add(rec.chatId);
     this.deps.onPersisted?.(rec.chatId);
+    this.deps.onChange?.(rec.chatId);
   }
 
-  private readOne(chatId: string, taskId: string): WatchRecord | null {
-    const path = this.filePath(chatId, taskId);
-    if (!existsSync(path)) return null;
+  /** The chat's records, read from disk the first time and held from then on: this class is their only writer. */
+  private recordsOf(chatId: string): Map<string, WatchRecord> {
+    let records = this.records.get(chatId);
+    if (records) return records;
+    records = new Map();
+    const dir = this.dirFor(chatId);
+    for (const name of existsSync(dir) ? readdirSync(dir) : []) {
+      if (!name.endsWith('.json')) continue;
+      const rec = this.parseRecord(chatId, join(dir, name));
+      if (rec) records.set(rec.taskId, rec);
+    }
+    this.records.set(chatId, records);
+    return records;
+  }
+
+  private parseRecord(chatId: string, path: string): WatchRecord | null {
     try {
       return WatchRecord.parse(JSON.parse(readFileSync(path, 'utf8')));
     } catch (err) {
-      // Once per record: the tick re-reads every 3 s and would repeat this forever.
-      if (!this.warnedCorrupt.has(path)) {
-        this.warnedCorrupt.add(path);
-        this.deps.logger.warn({ chatId, taskId, err }, 'watch: corrupt record, dropping');
-      }
+      this.deps.logger.warn({ chatId, path, err }, 'watch: corrupt record, dropping');
       return null;
     }
+  }
+
+  private readOne(chatId: string, taskId: string): WatchRecord | null {
+    return this.recordsOf(chatId).get(taskId) ?? null;
   }
 
   /**
@@ -391,34 +408,15 @@ export class WatchScheduler {
     return child;
   }
 
-  /** Every watch this chat has running or recently ended. */
+  /** Every watch this chat has running or has ended, newest first. */
   list(chatId: string): WatchRecord[] {
-    const dir = this.dirFor(chatId);
-    if (!existsSync(dir)) return [];
-    const records: WatchRecord[] = [];
-    for (const name of readdirSync(dir)) {
-      if (!name.endsWith('.json')) continue;
-      const taskId = name.slice(0, -'.json'.length);
-      const rec = this.readOne(chatId, taskId);
-      if (rec) records.push(rec);
-    }
-    records.sort((a, b) => b.startedAt - a.startedAt);
-    return records;
+    return [...this.recordsOf(chatId).values()].sort((a, b) => b.startedAt - a.startedAt);
   }
 
-  /**
-   * How many of this chat's watches are still running — the sidebar's
-   * `chat.state.backgroundTasks` count (spec/02 § Background task completions,
-   * spec/14 § Status badges). Reads straight off the persisted records rather
-   * than a running in-memory fold: a watch's `running` status IS the count, so
-   * there is nothing to derive and nothing that can drift from it, and it
-   * answers correctly immediately after a restart re-attaches (unlike the old
-   * Bash/Task-launch fold, which was in-memory only and always read zero after
-   * one).
-   */
+  /** How many of this chat's watches are still running. */
   count(chatId: string): number {
     let n = 0;
-    for (const rec of this.list(chatId)) if (rec.status === 'running') n += 1;
+    for (const rec of this.recordsOf(chatId).values()) if (rec.status === 'running') n += 1;
     return n;
   }
 
@@ -488,12 +486,17 @@ export class WatchScheduler {
   private async tick(): Promise<void> {
     if (this.activeChats === null) {
       this.activeChats = new Set(
-        this.deps.allChatIds().filter((id) => this.list(id).some((r) => r.status === 'running')),
+        this.deps.allChatIds().filter((id) => {
+          if (this.count(id) > 0) return true;
+          this.records.delete(id);
+          return false;
+        }),
       );
     }
     for (const chatId of [...this.activeChats]) {
       const records = this.list(chatId);
       if (!records.some((r) => r.status === 'running')) this.activeChats.delete(chatId);
+      else this.deps.onChange?.(chatId, { quiet: true });
       for (const listed of records) {
         // One record the host cannot read or write (EACCES, EMFILE) is that
         // watch's failure, logged; escaping the interval callback it exited

@@ -113,6 +113,30 @@ describe("answering history from the server's record", () => {
     expect(history().entries[2]).not.toHaveProperty('branchId');
   });
 
+  it('follows the history with what is running: the latest list, and an empty one when nothing is', () => {
+    const { ask, sent, link } = setup();
+    ask();
+    expect(sent.find((e) => e.type === 'chat.running')).toMatchObject({ chatId: 'c1', items: [] });
+
+    const item = {
+      kind: 'agent',
+      id: 'a1',
+      label: 'a',
+      status: 'running',
+      startedAt: 1,
+      canStop: true,
+    };
+    link.emit({ type: 'chat.running', chatId: 'c1', items: [item] } as WireEvent);
+    sent.length = 0;
+    ask();
+    expect(sent.find((e) => e.type === 'chat.running')).toMatchObject({ items: [item] });
+
+    link.emit({ type: 'chat.running', chatId: 'c1', items: [] } as WireEvent);
+    sent.length = 0;
+    ask();
+    expect(sent.find((e) => e.type === 'chat.running')).toMatchObject({ items: [] });
+  });
+
   it('sends the branch graph with the answer', () => {
     const { store, ask, sent } = setup();
     store.commit(say(0, 'main'));
