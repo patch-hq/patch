@@ -227,6 +227,8 @@ export interface ChatState {
    * out. In-memory only.
    */
   hiddenNotice: 'hidden' | 'shown' | null;
+  /** Skills this chat has been sent by name (`/name`); a repeat resends the skill's current content. In-memory only. */
+  skillsRun: Set<string>;
   /**
    * Set when the chat's goal was set, replaced or cleared (spec/04 § Goals)
    * and the agent has not been told yet: the next turn is prefixed with a
@@ -455,6 +457,7 @@ export function chatStateFromMeta(meta: ChatMeta, now: number = Date.now()): Cha
     lastFiredTodo: null,
     todosEditedBySurface: false,
     hiddenNotice: null,
+    skillsRun: new Set(),
     goalNotice: null,
     pendingHookAdvice: [],
     consecutiveHookBlocks: 0,

@@ -141,6 +141,7 @@ export function ensureSpecialThreads(opts: EnsureSpecialThreadsOptions): void {
         lastFiredTodo: null,
         todosEditedBySurface: false,
         hiddenNotice: null,
+        skillsRun: new Set(),
         goalNotice: null,
         pendingHookAdvice: [],
         consecutiveHookBlocks: 0,
