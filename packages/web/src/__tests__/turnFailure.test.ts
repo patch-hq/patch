@@ -8,7 +8,7 @@ describe('classifyTurnFailure', () => {
     );
     expect(r?.kind).toBe('context_length');
     expect(r?.permanent).toBe(true);
-    expect(r?.headline).toMatch(/too large/);
+    expect(r?.headline).toMatch(/too large/i);
     expect(r?.headline).toMatch(/fail again/);
   });
   it.each([
