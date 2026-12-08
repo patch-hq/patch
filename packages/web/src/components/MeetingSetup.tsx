@@ -97,7 +97,7 @@ export function MeetingSetupPopover({ chatId }: { chatId: string }) {
       <label className="mm-perm" data-testid="meeting-record-raw-row">
         <span className="n">
           Save raw audio
-          <small>Mic, cleaned mic and call audio, kept on this Mac</small>
+          <small>Kept on this Mac</small>
         </span>
         <input
           type="checkbox"
