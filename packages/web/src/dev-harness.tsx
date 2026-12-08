@@ -2139,33 +2139,52 @@ useChatStore.setState((s) => ({
       },
     },
   },
-  delegateUpdates: {
-    ...s.delegateUpdates,
+  running: {
+    ...s.running,
     chat_delegate: {
-      'sub-1': {
-        label: 'resume job',
-        status: 'running' as const,
-        since: Date.now(),
-        model: 'claude-sonnet-5-5',
-      },
+      items: [
+        {
+          kind: 'agent' as const,
+          id: 'sub-1',
+          callId: 'call-delegate',
+          label: 'resume job',
+          status: 'running' as const,
+          startedAt: Date.now(),
+          canStop: true,
+          model: 'claude-sonnet-5-5',
+        },
+      ],
     },
     chat_status: {
-      'a-1': {
-        label: 'OpenNext review and repair',
+      items: [
+        ['a-1', 'OpenNext review and repair', 19, 'claude-opus-5-5'],
+        ['a-2', 'Check PR 412 against the Unite rules', 6, undefined],
+        ['a-3', 'Draft the release notes', 1, undefined],
+      ].map(([id, label, minutes, model]) => ({
+        kind: 'agent' as const,
+        id: id as string,
+        label: label as string,
         status: 'running' as const,
-        model: 'claude-opus-5-5',
-        since: Date.now() - 19 * 60_000,
-      },
-      'a-2': {
-        label: 'Check PR 412 against the Unite rules',
+        startedAt: Date.now() - (minutes as number) * 60_000,
+        lastActivityAt: Date.now() - 20_000,
+        canStop: true,
+        ...(model ? { model: model as string } : {}),
+      })),
+    },
+    chat_bgtask: {
+      items: [
+        ['diag-25045', 'Diagnose 25045 test failures', 5_000],
+        ['baiw888mq', 'Build web package to compile CSS', 65_000],
+      ].map(([id, label, age]) => ({
+        kind: 'watch' as const,
+        id: id as string,
+        label: label as string,
+        command: label as string,
+        outputFile: `/data/chats/chat_bgtask/watch/${id}.output`,
         status: 'running' as const,
-        since: Date.now() - 6 * 60_000,
-      },
-      'a-3': {
-        label: 'Draft the release notes',
-        status: 'running' as const,
-        since: Date.now() - 60_000,
-      },
+        startedAt: Date.now() - (age as number),
+        canStop: true,
+      })),
     },
   },
   timelines: {
@@ -3456,16 +3475,6 @@ const archiveSize = Number(new URLSearchParams(window.location.search).get('arch
           : [];
       return Promise.resolve(
         new Response(JSON.stringify({ jobs }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        }),
-      );
-    }
-    // No host here, so the stray-process bar would draw its "can't list" row in every chat and
-    // shift whatever a spec is measuring. The harness host has none running.
-    if (/\/api\/chats\/[^/?]+\/stray-processes(?:\?|$)/.test(url)) {
-      return Promise.resolve(
-        new Response(JSON.stringify({ processes: [] }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
         }),

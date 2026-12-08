@@ -13,38 +13,14 @@ import { test, expect } from '@playwright/test';
 // status needs).
 //
 // `chat_bgtask` is the harness chat that has two background tasks running — the
-// same two its Background task bar lists, so the sidebar row and the bar are
+// same two its running list shows, so the sidebar row and the list are
 // checked against each other in one page.
 const HARNESS = '/app/dev-harness.html?chat=chat_bgtask';
 
-// The bar's rows come from `GET /api/chats/:id/watch` and it draws only those
-// (not the live count the badge also reads), so the two running watch tasks
-// are stubbed here the way background-task-bar.spec.ts does.
-const NOW = Date.now();
-const watchTask = (taskId: string, description: string, startedAt: number): object => ({
-  taskId,
-  description,
-  command: description,
-  outputFile: `/data/chats/chat_bgtask/watch/${taskId}.output`,
-  status: 'running',
-  startedAt,
-});
-
 test.describe('sidebar background-job badge', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.route('**/api/chats/chat_bgtask/watch', (route) => {
-      if (route.request().method() !== 'GET') return route.fallback();
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          tasks: [watchTask('t1', 'build', NOW - 5_000), watchTask('t2', 'tests', NOW - 9_000)],
-        }),
-      });
-    });
-  });
-
-  test('the row shows a static glyph where the tick was, and the bar agrees', async ({ page }) => {
+  test('the row shows a static glyph where the tick was, and the running list agrees', async ({
+    page,
+  }) => {
     await page.goto(HARNESS);
     const row = page.getByTestId('chat-row-chat_bgtask');
     await expect(row).toBeVisible();
@@ -61,9 +37,9 @@ test.describe('sidebar background-job badge', () => {
     // A drawn glyph, not a dot.
     await expect(badge.locator('svg')).toHaveCount(1);
 
-    // The open chat's own bar counts the same work, so the two readouts cannot
-    // be telling the reader different things.
-    await expect(page.getByTestId('background-task-bar-count')).toHaveText('2 running');
+    // The open chat's running list counts the same work, so the two readouts
+    // cannot be telling the reader different things.
+    await expect(page.getByTestId('running-count')).toHaveText('2');
 
     // A chat with nothing running is unaffected: still the tick's own slot,
     // still the badge it always drew.

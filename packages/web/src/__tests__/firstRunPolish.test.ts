@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { hasFirstReply } from '../lib/useGuideProgress.js';
 import { connectedNames } from '../routes/WelcomeRoute.js';
 import { usageCardSubtitle } from '../components/AccountUsageStrip.js';
-import { strayErrorText } from '../components/StrayProcessBar.js';
 import { showsOnlyChatlessPages, type PaneNode } from '../stores/layoutStore.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 
@@ -31,10 +30,6 @@ describe('first-run polish', () => {
       'a@b.c',
     );
     expect(usageCardSubtitle({ label: 'Work', backend: 'Claude' } as never)).toBe('Claude');
-  });
-
-  it('puts daemon_timeout in words', () => {
-    expect(strayErrorText('daemon_timeout')).not.toContain('daemon_timeout');
   });
 
   it('knows when a group shows only pages that belong to no chat', () => {

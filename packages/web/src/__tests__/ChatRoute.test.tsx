@@ -795,14 +795,19 @@ describe('ChatRoute regression', () => {
         },
       ]);
       useChatStore.setState((st) => ({
-        delegateUpdates: {
-          ...st.delegateUpdates,
+        running: {
+          ...st.running,
           'c-agents': {
-            '01CHILDULID': {
-              status: 'running',
-              label: 'Wave 1 design: foundations',
-              since: 0,
-            } as never,
+            items: [
+              {
+                kind: 'agent',
+                id: '01CHILDULID',
+                label: 'Wave 1 design: foundations',
+                status: 'running',
+                startedAt: 0,
+                canStop: true,
+              },
+            ],
           },
         },
       }));

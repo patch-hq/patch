@@ -203,21 +203,11 @@ function persistStateFilter(v: ChatStateFilter): void {
   localStorage.setItem(STATE_FILTER_KEY, v);
 }
 
-// Whether the chat panel's background-task stack is folded to its one-line
-// summary (spec/14 § Main chat panel — Background task bar). This is a per-user
-// display preference rather than per-chat state: the stack only exists while
-// something of that chat is running, and keying it on chat id would grow a list
-// in localStorage that is never pruned. Expanded is the default — a missing or
-// garbled value reads as expanded, a legitimate first run and not a swallowed
-// error (`loadBool` below).
-const BACKGROUND_TASKS_COLLAPSED_KEY = 'patch.chat.backgroundTasksCollapsed';
-
-// Whether that stack also lists the chat's ENDED background tasks, struck
-// through under the running ones (spec/14 § Main chat panel — Background task
-// bar). Same kind of preference as the fold, stored the same way, and off by
-// default: the bar is a readout of work in flight, and what has already
-// finished is the answer to a question the reader has to ask.
-const BACKGROUND_TASKS_SHOW_ALL_KEY = 'patch.chat.backgroundTasksShowAll';
+// Whether the running list is opened to one row per item, and whether it also
+// lists the chat's ended items. Per-user display preferences, not per-chat:
+// keyed on chat id they would grow a list in localStorage that is never pruned.
+const RUNNING_LIST_OPEN_KEY = 'patch.chat.runningListOpen';
+const RUNNING_LIST_SHOW_ENDED_KEY = 'patch.chat.runningListShowEnded';
 
 const ARTIFACTS_OPEN_KEY = 'patch.chat.artifactsOpen';
 
@@ -868,10 +858,10 @@ interface UiState {
   browseTreeWidth: number;
   /** F1: whether the file-browser directory tree is collapsed to a thin strip. */
   browseTreeCollapsed: boolean;
-  /** Background-task stack folded to its one-line count summary? */
-  backgroundTasksCollapsed: boolean;
-  /** Background-task stack also listing this chat's ended tasks? */
-  backgroundTasksShowAll: boolean;
+  /** Running list opened to one row per item? */
+  runningListOpen: boolean;
+  /** Opened running list also listing ended items? */
+  runningListShowEnded: boolean;
   /** Artifacts group opened to one row per artifact? */
   artifactsOpen: boolean;
   /**
@@ -998,9 +988,8 @@ interface UiState {
   setBrowseTreeWidth(w: number): void;
   /** F1: collapse/expand the browse-tree column (persisted). */
   setBrowseTreeCollapsed(v: boolean): void;
-  /** Fold the chat's background-task bars to one summary line, or unfold (persisted). */
-  setBackgroundTasksCollapsed(v: boolean): void;
-  setBackgroundTasksShowAll(v: boolean): void;
+  setRunningListOpen(v: boolean): void;
+  setRunningListShowEnded(v: boolean): void;
   setArtifactsOpen(v: boolean): void;
   /** Record a pending permission diff for `d.chatId`. */
   setPendingDiff(d: PendingDiff): void;
@@ -1148,8 +1137,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
   browseTreeWidth: loadWidth(BROWSE_TREE_W_KEY, DEFAULT_BROWSE_TREE_W),
   browseTreeCollapsed: loadBool(BROWSE_TREE_COLLAPSED_KEY),
-  backgroundTasksCollapsed: loadBool(BACKGROUND_TASKS_COLLAPSED_KEY),
-  backgroundTasksShowAll: loadBool(BACKGROUND_TASKS_SHOW_ALL_KEY),
+  runningListOpen: loadBool(RUNNING_LIST_OPEN_KEY),
+  runningListShowEnded: loadBool(RUNNING_LIST_SHOW_ENDED_KEY),
   artifactsOpen: loadBool(ARTIFACTS_OPEN_KEY),
   pendingDiffByChat: {},
   fileDiff: null,
@@ -1324,13 +1313,13 @@ export const useUiStore = create<UiState>((set, get) => ({
     persistBool(BROWSE_TREE_COLLAPSED_KEY, v);
     set({ browseTreeCollapsed: v });
   },
-  setBackgroundTasksCollapsed(v) {
-    persistBool(BACKGROUND_TASKS_COLLAPSED_KEY, v);
-    set({ backgroundTasksCollapsed: v });
+  setRunningListOpen(v) {
+    persistBool(RUNNING_LIST_OPEN_KEY, v);
+    set({ runningListOpen: v });
   },
-  setBackgroundTasksShowAll(v) {
-    persistBool(BACKGROUND_TASKS_SHOW_ALL_KEY, v);
-    set({ backgroundTasksShowAll: v });
+  setRunningListShowEnded(v) {
+    persistBool(RUNNING_LIST_SHOW_ENDED_KEY, v);
+    set({ runningListShowEnded: v });
   },
   setArtifactsOpen(v) {
     persistBool(ARTIFACTS_OPEN_KEY, v);

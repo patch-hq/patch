@@ -141,7 +141,9 @@ export function useChatName(
   // A `patch_agent` child is not in the roster: the parent chat knows it by the
   // label it was started with (its own card shows the same name).
   const agentLabel = useChatStore((s) =>
-    parentChatId ? (s.delegateUpdates[parentChatId]?.[chatId]?.label ?? null) : null,
+    parentChatId
+      ? (s.running[parentChatId]?.items.find((i) => i.id === chatId)?.label ?? null)
+      : null,
   );
   const known = live ?? agentLabel ?? carried ?? fetchedNames.get(chatId) ?? null;
   const [, bump] = useState(0);

@@ -6,6 +6,7 @@
 // only ever stores that, so a slow request can't drift the wake time.
 
 import { DEFAULT_SHARED_SETTINGS, SNOOZE_UNTIL_COMPLETE, formatWakeAt } from '@patch/wire';
+import { hasLiveRunning } from './running.js';
 
 export { SNOOZE_SLIDER_HOURS, snoozeSliderLabel } from '@patch/wire';
 
@@ -138,12 +139,10 @@ export function hasWorkToWaitFor(
     pendingWake?: { every?: unknown } | null;
     backgroundTasks?: number | null;
   },
-  delegateUpdates: Record<string, Record<string, { status: string }>>,
+  running: Parameters<typeof hasLiveRunning>[0],
 ): boolean {
   if (chat.chatStatus?.state === 'running' || (chat.goal ?? null) !== null) return true;
   if (chat.pendingWake != null && chat.pendingWake.every === undefined) return true;
   if ((chat.backgroundTasks ?? 0) > 0) return true;
-  return Object.values(delegateUpdates[chat.chatId] ?? {}).some(
-    (d) => d.status === 'running' || d.status === 'awaiting-permission',
-  );
+  return hasLiveRunning(running, chat.chatId);
 }

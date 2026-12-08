@@ -1,6 +1,6 @@
 import type {
   AttachmentRef,
-  ChatDelegateUpdateEvent,
+  ChatRunningEvent,
   ChatVoiceHandoffEvent,
   MessageCompaction,
   PermissionMode,
@@ -43,22 +43,10 @@ export interface ToolRunSummary {
 /** Where a voice hand-off stands (spec/14 § Main chat panel — Hand-off rows). */
 export type VoiceHandoffView = Omit<ChatVoiceHandoffEvent, 'type' | 'chatId' | 'branchId'>;
 
-/** A `patch_delegate` subagent's live state, from `chat.delegate_update`. */
-export interface DelegateUpdateInfo {
-  label: string;
-  status: ChatDelegateUpdateEvent['status'];
-  /** Set while the subagent is parked on a usage limit; `resetsAt` is when it resumes. */
-  outOfCredit?: { resetsAt?: number };
-  /** Epoch ms the current run began (the host's `runStartedAt`). */
-  since: number;
-  /** Epoch ms the subagent last produced anything; the run start while quiet. Absent from older hosts. */
-  lastActivityAt?: number;
-  /** The current run is a follow-up wake of a settled subagent. */
-  followUp?: boolean;
-  /** The user paused it: alive and idle until resumed. */
-  paused?: boolean;
-  /** Model id it runs on; absent from older hosts. */
-  model?: string;
+/** What a chat has running, whole, as `chat.running` last said. */
+export interface RunningChat {
+  items: ChatRunningEvent['items'];
+  problems?: ChatRunningEvent['problems'];
 }
 
 /** One row of a chat's transcript. */

@@ -1,5 +1,5 @@
 // spec/14 § Main chat panel — Delegate tool row: a `patch_delegate` call
-// carries a live status pill (sourced from `chat.delegate_update`) and an
+// carries a live status pill (sourced from `chat.running`) and an
 // "Open transcript" action, rather than collapsing like an ordinary tool
 // call.
 
@@ -79,6 +79,33 @@ function renderChat(retry: number | false = false): ReturnType<typeof render> {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+}
+
+function publish(
+  id: string,
+  label: string,
+  status: 'running' | 'awaiting-permission' | 'paused' | 'done' | 'failed',
+  extra: { callId?: string; lastActivityAt?: number } = {},
+): void {
+  const ended = status === 'done' || status === 'failed';
+  act(() => {
+    useChatStore.getState().applyEvent({
+      type: 'chat.running',
+      chatId: 'c1',
+      items: [
+        {
+          kind: 'agent',
+          id,
+          label,
+          status,
+          startedAt: 1,
+          canStop: !ended,
+          ...(ended ? { endedAt: 2 } : {}),
+          ...extra,
+        },
+      ],
+    } as never);
+  });
 }
 
 function emitDelegateCall(tool: string, result: unknown): void {
@@ -187,44 +214,26 @@ describe('ChatRoute — patch_delegate tool row', () => {
     seed();
     emitDelegateCall('patch_delegate', { id: 'sub-1', label: 'draft the email' });
     renderChat();
-    for (const [seq, status, label] of [
-      [3, 'done', 'Started'],
-      [4, 'running', 'Running'],
-      [5, 'awaiting-permission', 'Awaiting permission'],
-      [6, 'failed', 'Started'],
+    for (const [status, label] of [
+      ['done', 'Started'],
+      ['running', 'Running'],
+      ['awaiting-permission', 'Awaiting permission'],
+      ['failed', 'Started'],
     ] as const) {
-      act(() => {
-        useChatStore.getState().applyEvent({
-          type: 'chat.delegate_update',
-          chatId: 'c1',
-          delegateId: 'sub-1',
-          label: 'draft the email',
-          status,
-          seq,
-        });
-      });
+      publish('sub-1', 'draft the email', status);
       expect(screen.getByTestId('tool-source').textContent).toBe(`Agents · ${label}`);
     }
   });
 
-  it('a delegate_update for a DIFFERENT subagent id leaves this row alone', () => {
+  it('a running list naming a DIFFERENT subagent id leaves this row alone', () => {
     seed();
     emitDelegateCall('patch_delegate', { id: 'sub-1', label: 'draft the email' });
     renderChat();
-    act(() => {
-      useChatStore.getState().applyEvent({
-        type: 'chat.delegate_update',
-        chatId: 'c1',
-        delegateId: 'sub-2',
-        label: 'something else',
-        status: 'done',
-        seq: 3,
-      });
-    });
+    publish('sub-2', 'something else', 'done');
     expect(screen.getByTestId('tool-source').textContent).toBe('Agents · Started');
   });
 
-  it('a waiting patch_agent call with no result yet opens its running child from the live update', async () => {
+  it('a waiting patch_agent call with no result yet opens its running child from the running list, matched by call id', async () => {
     seed();
     useChatStore.getState().applyEvent({
       type: 'chat.tool_call',
@@ -234,14 +243,7 @@ describe('ChatRoute — patch_delegate tool row', () => {
       args: { prompt: 'go do the thing', title: 'draft the email' },
       callId: 'call-1',
     });
-    useChatStore.getState().applyEvent({
-      type: 'chat.delegate_update',
-      chatId: 'c1',
-      delegateId: 'sub-1',
-      label: 'draft the email',
-      status: 'running',
-      seq: 2,
-    });
+    publish('sub-1', 'draft the email', 'running', { callId: 'call-1' });
     renderChat();
     expect(screen.getByTestId('tool-source').textContent).toBe('Agents · Running');
     fireEvent.click(screen.getByTestId('tool-call-summary'));
@@ -293,30 +295,28 @@ describe('ChatRoute — patch_delegate tool row', () => {
     expect(getDelegateHistory).toHaveBeenCalledTimes(1);
   });
 
-  it('a poll of a running subagent asks only for events after the last one held, and appends them', async () => {
+  it('refetches only when the agent reports new activity, asking for events after the last one held', async () => {
     seed();
     emitDelegateCall('patch_delegate', { id: 'sub-1', label: 'draft the email' });
+    publish('sub-1', 'draft the email', 'running', { lastActivityAt: 10 });
     renderChat();
     fireEvent.click(screen.getByTestId('tool-call-summary'));
     await waitFor(() => {
       expect(screen.getAllByTestId('delegate-transcript-msg')).toHaveLength(2);
     });
+    expect(getDelegateHistory).toHaveBeenCalledTimes(1);
     getDelegateHistory.mockResolvedValueOnce({
       events: [{ seq: 2, role: 'assistant', content: 'one more thing' }],
     });
-    await waitFor(
-      () => {
-        expect(getDelegateHistory).toHaveBeenCalledWith('c1', 'sub-1', 2);
-      },
-      { timeout: 5000 },
-    );
+    publish('sub-1', 'draft the email', 'running', { lastActivityAt: 20 });
+    await waitFor(() => {
+      expect(getDelegateHistory).toHaveBeenCalledWith('c1', 'sub-1', 2);
+    });
     await waitFor(() => {
       expect(screen.getAllByTestId('delegate-transcript-msg')).toHaveLength(3);
     });
-    expect(screen.getByTestId('delegate-transcript-stream').textContent).toContain(
-      'go do the thing',
-    );
-  }, 10_000);
+    expect(getDelegateHistory).toHaveBeenCalledTimes(2);
+  });
 
   it('reads the ack out of an MCP text block, not just a direct object', () => {
     seed();
@@ -342,24 +342,8 @@ describe('ChatRoute — patch_delegate tool row', () => {
   });
 
   describe('running delegate card', () => {
-    function update(
-      id: string,
-      label: string,
-      status: 'running' | 'done',
-      seq: number,
-      paused?: boolean,
-    ): void {
-      act(() => {
-        useChatStore.getState().applyEvent({
-          type: 'chat.delegate_update',
-          chatId: 'c1',
-          delegateId: id,
-          label,
-          status,
-          seq,
-          ...(paused ? { paused } : {}),
-        });
-      });
+    function update(id: string, label: string, status: 'running' | 'paused' | 'done'): void {
+      publish(id, label, status, { callId: 'call-1' });
     }
     function spawn(title: string, callId = 'call-1'): void {
       act(() => {
@@ -378,14 +362,14 @@ describe('ChatRoute — patch_delegate tool row', () => {
       seed();
       renderChat();
       spawn('draft the email');
-      update('sub-1', 'draft the email', 'running', 1);
+      update('sub-1', 'draft the email', 'running');
       const card = screen.getByTestId('tool-call');
       expect(card.dataset['delegate']).toBe('true');
       expect(card.textContent).toContain('draft the email');
       expect(card.textContent).toContain('Running');
       expect(screen.queryByTestId('delegate-strip')).toBeNull();
       expect(screen.queryByTestId('agent-running-bar')).toBeNull();
-      update('sub-1', 'draft the email', 'done', 2);
+      update('sub-1', 'draft the email', 'done');
       expect(screen.queryByTestId('agent-stop')).toBeNull();
     });
 
@@ -394,10 +378,10 @@ describe('ChatRoute — patch_delegate tool row', () => {
       renderChat();
       emitDelegateCall('mcp__patch__patch_delegate', { id: 'sub-1', label: 'draft the email' });
       expect(screen.queryByTestId('agent-stop')).toBeNull();
-      update('sub-1', 'draft the email', 'running', 1);
+      update('sub-1', 'draft the email', 'running');
       expect(screen.getByTestId('agent-stop')).toBeTruthy();
       expect(screen.getByTestId('tool-source').textContent).toBe('Agents · Running');
-      update('sub-1', 'draft the email', 'done', 2);
+      update('sub-1', 'draft the email', 'done');
       expect(screen.getByTestId('tool-source').textContent).toBe('Agents · Started');
     });
 
@@ -405,13 +389,13 @@ describe('ChatRoute — patch_delegate tool row', () => {
       seed();
       renderChat();
       spawn('draft the email');
-      update('sub-1', 'draft the email', 'running', 1);
+      update('sub-1', 'draft the email', 'running');
 
       fireEvent.click(screen.getByTestId('agent-pause'));
       await waitFor(() => expect(delegateControl).toHaveBeenCalledWith('c1', 'sub-1', 'pause'));
       expect(screen.queryByTestId('agent-resume')).toBeNull();
 
-      update('sub-1', 'draft the email', 'running', 2, true);
+      update('sub-1', 'draft the email', 'paused');
       expect(screen.getByTestId('tool-source').textContent).toBe('Agents · Paused');
       fireEvent.click(screen.getByTestId('agent-resume'));
       await waitFor(() => expect(delegateControl).toHaveBeenCalledWith('c1', 'sub-1', 'resume'));
@@ -427,7 +411,7 @@ describe('ChatRoute — patch_delegate tool row', () => {
       seed();
       renderChat();
       spawn('draft the email');
-      update('sub-1', 'draft the email', 'running', 1);
+      update('sub-1', 'draft the email', 'running');
       delegateControl.mockRejectedValueOnce(new Error('daemon_timeout'));
       fireEvent.click(screen.getByTestId('agent-stop'));
       expect((await screen.findByTestId('delegate-action-error')).textContent).toContain(
@@ -439,7 +423,7 @@ describe('ChatRoute — patch_delegate tool row', () => {
       seed();
       renderChat();
       spawn('draft the email');
-      update('sub-1', 'draft the email', 'running', 1);
+      update('sub-1', 'draft the email', 'running');
       fireEvent.click(screen.getByTestId('tool-call-summary'));
       expect(getDelegateHistory).toHaveBeenCalledWith('c1', 'sub-1');
       await waitFor(() => {

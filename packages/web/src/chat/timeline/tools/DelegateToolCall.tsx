@@ -1,21 +1,14 @@
 import type { JSX } from 'react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MessageSquareShare, Pause, Play, Square } from 'lucide-react';
-import { useChatStore } from '../../../stores/chatStore.js';
 import { api } from '../../../api/rest.js';
-import type { ChatEventEntry, DelegateUpdateInfo } from '../../../stores/chatStore.js';
-import { Markdown } from '../../../components/Markdown.js';
+import type { ChatEventEntry } from '../../../stores/chatStore.js';
+import { DelegateTranscript } from '../../../components/DelegateTranscript.js';
 import { ToolDisclosure } from '../../../components/ToolDisclosure.js';
 import { delegateAckPayload } from './jobAcks.js';
 import { ToolFields } from './toolResult.js';
-import {
-  DELEGATE_STATUS_LABEL,
-  NO_DELEGATES,
-  isLiveDelegate,
-  liveDelegateForCall,
-} from '../../../lib/delegates.js';
+import { STATUS_LABEL, isLive, useRunningAgent, type RunningAgent } from '../../../lib/running.js';
 
 type DelegateAction = 'pause' | 'resume' | 'stop' | 'spin-off';
 
@@ -27,7 +20,7 @@ function DelegateControls({
 }: {
   chatId: string;
   delegateId: string;
-  delegate: DelegateUpdateInfo;
+  delegate: RunningAgent;
 }): JSX.Element {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
@@ -60,7 +53,7 @@ function DelegateControls({
   return (
     <>
       <div className="delegate-actions">
-        {delegate.paused
+        {delegate.status === 'paused'
           ? btn('resume', 'Resume', <Play size={14} aria-hidden />)
           : btn('pause', 'Pause', <Pause size={14} aria-hidden />)}
         {btn('stop', 'Stop', <Square size={14} aria-hidden />)}
@@ -78,22 +71,25 @@ function DelegateControls({
 /** Delegate tool row: a `patch_delegate` call is a collapsible row INSIDE the parent transcript. */
 export function DelegateToolCall({
   chatId,
+  callId,
   args,
   result,
   summary,
   time,
 }: {
   chatId: string;
+  callId?: string;
   args: Record<string, unknown>;
   result?: ChatEventEntry;
   summary: string;
   time: string | undefined;
 }): JSX.Element {
   const resultAck = delegateAckPayload(result?.toolResult);
-  // A waiting `patch_agent` (the default) returns nothing until the child settles, so a RUNNING child has no ack yet.
-  const updates = useChatStore((s) => s.delegateUpdates[chatId]);
-  const ack = resultAck ?? (result ? null : liveDelegateForCall(updates ?? NO_DELEGATES, args));
-  const live = ack ? updates?.[ack.id] : undefined;
+  // A waiting `patch_agent` returns nothing until the child settles, so while it runs the list is the only place its id is.
+  const live = useRunningAgent(chatId, (a) =>
+    resultAck ? a.id === resultAck.id : callId !== undefined && a.callId === callId,
+  );
+  const ack = resultAck ?? (live ? { id: live.id, label: live.label } : null);
 
   if (!ack) {
     return (
@@ -118,15 +114,13 @@ export function DelegateToolCall({
   }
 
   const status = live?.status ?? 'running';
-  // A waiting call that has returned only records the spawn, unless the delegate is still live.
-  const running = live !== undefined ? isLiveDelegate(live) : resultAck === null;
+  // A waiting call that has returned only records the spawn, unless the agent is still live.
+  const running = live !== undefined ? isLive(live) : resultAck === null;
   const stateLabel = running
-    ? live?.paused
-      ? 'Paused'
-      : DELEGATE_STATUS_LABEL[status]
+    ? STATUS_LABEL[status]
     : resultAck !== null
       ? 'Started'
-      : DELEGATE_STATUS_LABEL[status];
+      : STATUS_LABEL[status];
 
   return (
     <ToolDisclosure
@@ -142,64 +136,13 @@ export function DelegateToolCall({
           <DelegateControls chatId={chatId} delegateId={ack.id} delegate={live} />
         ) : undefined
       }
-      detail={<DelegateTranscript parentId={chatId} delegateId={ack.id} status={status} />}
-    />
-  );
-}
-
-interface DelegateHistoryEvent {
-  seq: number;
-  role: 'user' | 'assistant' | 'system';
-  content: string;
-}
-
-/** The read-only transcript a Delegate tool row's "Open transcript" opens. */
-export function DelegateTranscript({
-  parentId,
-  delegateId,
-  status,
-}: {
-  parentId: string;
-  delegateId: string;
-  status: DelegateUpdateInfo['status'];
-}): JSX.Element {
-  const live = status === 'running' || status === 'awaiting-permission';
-  const qc = useQueryClient();
-  const queryKey = ['delegate-history', parentId, delegateId];
-  const { data, isLoading, error } = useQuery({
-    queryKey,
-    // Each poll asks only for events after the last one held, and appends.
-    queryFn: async () => {
-      const held = qc.getQueryData<{ events: Array<Record<string, unknown>> }>(queryKey)?.events;
-      const last = held?.length ? (held[held.length - 1] as { seq: number }).seq : undefined;
-      try {
-        const r =
-          last === undefined
-            ? await api.getDelegateHistory(parentId, delegateId)
-            : await api.getDelegateHistory(parentId, delegateId, last + 1);
-        return { events: [...(held ?? []), ...r.events] };
-      } catch (err) {
-        console.error('delegate transcript load failed', { parentId, delegateId }, err);
-        throw err;
+      detail={
+        <DelegateTranscript
+          parentId={chatId}
+          delegateId={ack.id}
+          activity={live ? `${live.status}:${live.lastActivityAt ?? ''}` : undefined}
+        />
       }
-    },
-    refetchInterval: live ? 2000 : false,
-    // A failed pull can already have sat out the server's 5s host timeout.
-    retry: false,
-  });
-  const events = (data?.events ?? []) as unknown as DelegateHistoryEvent[];
-
-  return (
-    <div className="delegate-transcript-stream" data-testid="delegate-transcript-stream">
-      {isLoading ? <div className="delegate-transcript-loading">Loading…</div> : null}
-      {error ? <div className="delegate-transcript-error">Couldn't load transcript.</div> : null}
-      {events.map((e) => (
-        <div key={e.seq} className={`msg msg-${e.role}`} data-testid="delegate-transcript-msg">
-          <div className="content md">
-            <Markdown content={e.content} />
-          </div>
-        </div>
-      ))}
-    </div>
+    />
   );
 }

@@ -9,7 +9,7 @@ import { emptyRow } from './rows.js';
 import type { ChatRow, PendingPermission } from '../types.js';
 import type {
   ChatEventEntry,
-  DelegateUpdateInfo,
+  RunningChat,
   ToolRunSummary,
   TurnEndMark,
   VoiceHandoffView,
@@ -51,7 +51,7 @@ export interface DraftState {
   sideThreadPermissions: Record<string, PendingPermission[]>;
   toolRunSummaries: Record<string, Record<string, ToolRunSummary>>;
   voiceHandoffs: Record<string, Record<number, VoiceHandoffView>>;
-  delegateUpdates: Record<string, Record<string, DelegateUpdateInfo>>;
+  running: Record<string, RunningChat>;
   queueRefusal: QueueRefusal | null;
   ledger: Ledger;
 }

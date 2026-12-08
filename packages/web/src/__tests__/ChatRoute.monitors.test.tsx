@@ -23,7 +23,6 @@ vi.mock('../api/rest.js', () => ({
     skills: vi.fn(async () => ({ skills: [] })),
     setGoal: vi.fn(async () => undefined),
     setReminder: vi.fn(async () => undefined),
-    watchList: vi.fn(async () => ({ tasks: [] })),
   },
 }));
 
@@ -90,8 +89,8 @@ describe('ChatRoute — monitors (historical replay)', () => {
     vi.setSystemTime(NOW);
     useChatStore.getState()._reset();
     useUiStore.getState().clearToasts();
-    useUiStore.getState().setBackgroundTasksCollapsed(false);
-    useUiStore.getState().setBackgroundTasksShowAll(false);
+    useUiStore.getState().setRunningListOpen(false);
+    useUiStore.getState().setRunningListShowEnded(false);
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     setActiveWs(null);
@@ -113,10 +112,10 @@ describe('ChatRoute — monitors (historical replay)', () => {
     expect(text).toContain('tail -f deploy.log');
   });
 
-  it('does not add a background-task-bar row for a replayed Monitor call', () => {
+  it('does not add a running-list row for a replayed Monitor call', () => {
     seed();
     armMonitor();
     renderChat();
-    expect(screen.queryByTestId('background-task-bar')).toBeNull();
+    expect(screen.queryByTestId('running-list')).toBeNull();
   });
 });

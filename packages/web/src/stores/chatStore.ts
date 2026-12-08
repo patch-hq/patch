@@ -36,7 +36,7 @@ import {
 } from './chat/rows.js';
 import type {
   ChatEventEntry,
-  DelegateUpdateInfo,
+  RunningChat,
   ToolRunSummary,
   TurnEndMark,
   VoiceHandoffView,
@@ -44,8 +44,8 @@ import type {
 
 export type {
   ChatEventEntry,
-  DelegateUpdateInfo,
   LocalAttachment,
+  RunningChat,
   ToolRunSummary,
   TurnAttempt,
   TurnEndMark,
@@ -75,8 +75,8 @@ interface ChatState extends OptimisticActions, PermissionActions, HistoryState {
   toolRunSummaries: Record<string, Record<string, ToolRunSummary>>;
   /** Voice hand-off state, keyed by the hand-off's message seq under its chat. */
   voiceHandoffs: Record<string, Record<number, VoiceHandoffView>>;
-  /** `patch_delegate` subagent state, keyed by subagent chatId under the parent chat. */
-  delegateUpdates: Record<string, Record<string, DelegateUpdateInfo>>;
+  /** What is running in each chat, as the host last published it (`chat.running`). */
+  running: Record<string, RunningChat>;
   /** Every folder with a non-deleted chat, archived included (`GET /api/chats/folders`). */
   folderRoster: FolderRosterEntry[];
   /** Collapsed-section sizes; `null` until the fetch lands, because 0 is a real count. */
@@ -138,7 +138,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   queueRefusal: null,
   toolRunSummaries: {},
   voiceHandoffs: {},
-  delegateUpdates: {},
+  running: {},
   folderRoster: [],
   sectionCounts: null,
 
@@ -233,7 +233,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       sideThreadPermissions: d.sideThreadPermissions,
       toolRunSummaries: d.toolRunSummaries,
       voiceHandoffs: d.voiceHandoffs,
-      delegateUpdates: d.delegateUpdates,
+      running: d.running,
       ledger: d.ledger,
     });
     for (const url of d.republished) refreshArtifact(url);
@@ -361,7 +361,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       queueRefusal: null,
       toolRunSummaries: {},
       voiceHandoffs: {},
-      delegateUpdates: {},
+      running: {},
       folderRoster: [],
       sectionCounts: null,
     });
