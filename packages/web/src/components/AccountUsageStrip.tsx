@@ -166,7 +166,7 @@ function UsageCard({
           {bedrockSpendText(row.bedrock)} this month · estimated
         </p>
       ) : row.usage === undefined ? (
-        <p className="new-chat-usage-empty">not read yet</p>
+        <p className="new-chat-usage-empty">Not read yet</p>
       ) : (
         <div className="new-chat-usage-meters">
           {METERS.map(({ scope, label }) => {
@@ -189,7 +189,7 @@ function UsageCard({
                   >
                     {notStarted
                       ? weekBlocked
-                        ? 'no session running'
+                        ? 'No session running'
                         : '0% · starts with your first message'
                       : 'Not used yet'}
                   </span>

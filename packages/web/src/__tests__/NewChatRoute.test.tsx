@@ -1634,7 +1634,7 @@ describe('/chats/new', () => {
     expect(first.querySelectorAll('.new-chat-usage-bar i')[0]).toHaveStyle({ width: '42%' });
     // An account nothing has read yet says so rather than drawing empty bars.
     expect(screen.getByTestId('new-chat-usage-claude-code:c1').textContent).toContain(
-      'not read yet',
+      'Not read yet',
     );
     // Nothing hides in a tooltip.
     expect(usage.querySelector('[title]')).toBeNull();
@@ -1906,10 +1906,12 @@ describe('/chats/new', () => {
     usePresenceStore.getState().setHostOnline('d2', true);
     reportHost('d2', { hostName: 'mac' });
     setSharedAccounts({ claude: [{ connected: true }, { connected: true }] });
+    useChatStore.setState({ chats: { c1: makeRow('c1', '/home/tom/projects/alpha', 100) } });
     stubPickerFetch({ folders: [] });
     renderPicker();
 
     await screen.findByTestId('new-chat-account');
+    await screen.findByTestId('folder-quick-/home/tom/projects/alpha');
     const labels = Array.from(
       screen.getByTestId('new-chat-setup-grid').querySelectorAll('.new-chat-setup-label'),
     ).map((l) => l.textContent);
@@ -1918,6 +1920,23 @@ describe('/chats/new', () => {
     expect(screen.getByTestId('new-chat-host')).toHaveAttribute('aria-label', 'Host');
     expect(screen.getByTestId('new-chat-host')).not.toHaveAttribute('title');
     expect(screen.getByTestId('host-option-d2')).not.toHaveAttribute('title');
+  });
+
+  it('draws no Project row when there is no project to show yet', async () => {
+    usePresenceStore.getState().setHostOnline('d2', true);
+    reportHost('d2', { hostName: 'mac' });
+    setSharedAccounts({ claude: [{ connected: true }] });
+    stubPickerFetch({ folders: [] });
+    renderPicker();
+
+    await screen.findByTestId('folder-invite');
+    const labels = Array.from(
+      screen.getByTestId('new-chat-setup-grid').querySelectorAll('.new-chat-setup-label'),
+    ).map((l) => l.textContent);
+    expect(labels).not.toContain('Project');
+    // The invite still opens the picker.
+    fireEvent.click(screen.getByTestId('folder-invite-choose'));
+    expect(await screen.findByTestId('folder-popup')).toBeInTheDocument();
   });
 
   it('draws no quick toggles when there are no projects to offer', async () => {
