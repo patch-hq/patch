@@ -112,7 +112,7 @@ test('this computer: every step, each choice written where Settings writes it', 
   await expect(page.getByTestId('welcome-permissions')).toBeVisible();
   await expect(page.getByTestId('welcome-dots').locator('li.done')).toHaveCount(3);
   const bypass = page.getByTestId('welcome-mode-bypassPermissions').locator('.welcome-option-hint');
-  await expect(bypass).toHaveText('Never asks. Can delete or overwrite anything');
+  await expect(bypass).toHaveText('Can delete or overwrite anything');
   await expect(bypass).toHaveClass(/warn/);
   await shot(page, '3-permissions');
   await page.getByTestId('welcome-mode-acceptEdits').click();

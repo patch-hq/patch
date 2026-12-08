@@ -19325,6 +19325,9 @@ a.drop-target,
 /* ---- Welcome: setup after the desktop app's first run (spec/05) ---- */
 .welcome {
   min-height: 100%;
+  /* Never squeezed by the shell's flex column: a card taller than a short
+     window grows the page, which scrolls, keeping its bottom padding. */
+  flex: none;
   display: grid;
   /* The 48px top padding clears the macOS traffic-light buttons. */
   justify-items: center;
@@ -19490,6 +19493,11 @@ a.drop-target,
 .welcome-provider .set-inline {
   align-items: flex-start;
 }
+/* Every provider card the same shape: the card's own gap spaces its rows, so
+   Settings' add-bar margin would make one card taller than the others. */
+.welcome-provider .set-add-bar {
+  margin-top: 0;
+}
 .welcome-primary {
   font: inherit;
   font-size: 16px;
@@ -19533,12 +19541,12 @@ a.drop-target,
 .welcome-footer > .welcome-primary {
   margin-left: auto;
 }
-/* Later: a real bordered button, sitting beside the way forward. */
+/* Later: a real bordered button, the same size as the way forward beside it. */
 .welcome-secondary {
   font: inherit;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 500;
-  padding: 10px 18px;
+  padding: 10px 20px;
   border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--bg-elevated);

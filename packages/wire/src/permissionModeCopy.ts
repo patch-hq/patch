@@ -55,7 +55,7 @@ export const PERMISSION_MODE_COPY: Record<PermissionMode, PermissionModeCopy> = 
   },
   bypassPermissions: {
     label: 'Never ask',
-    hint: 'Never asks. Can delete or overwrite anything',
+    hint: 'Can delete or overwrite anything',
     notes: {},
     warns: true,
   },

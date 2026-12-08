@@ -170,7 +170,7 @@ describe('Composer — approval mode', () => {
       'Asks only when something looks risky',
       'Asks before changing files or running commands',
       'Edits files, asks before running commands',
-      'Never asks. Can delete or overwrite anything',
+      'Can delete or overwrite anything',
       'Reads and plans, changes nothing',
     ]);
   });
