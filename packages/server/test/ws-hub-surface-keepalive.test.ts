@@ -4,7 +4,7 @@
 // to it in memory, and the surface read as connected, for as long as the TCP
 // connection took to die, which behind a proxy is never.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -82,7 +82,7 @@ describe('WS hub: a surface that stops answering', () => {
       expect(built.wsHub.connectedSurfaceIds()).toEqual([SURFACE]);
       const closed = new Promise((r) => ws.once('close', r));
       await closed;
-      expect(built.wsHub.connectedSurfaceIds()).toEqual([]);
+      await vi.waitFor(() => expect(built.wsHub.connectedSurfaceIds()).toEqual([]));
     } finally {
       await built.app.close();
     }
