@@ -240,7 +240,7 @@ describe('PatchWs history cursor (I1-d1/d2)', () => {
     ws.close();
   });
 
-  it('follows a chat that already rendered events from its max durable seq', async () => {
+  it('follows a chat it holds from the end of the span it holds', async () => {
     useChatStore.getState().hydrate([
       {
         chatId: 'c-warm',
@@ -274,6 +274,7 @@ describe('PatchWs history cursor (I1-d1/d2)', () => {
       ts: 2,
     } as never);
     const ws = new PatchWs('ws://test/ws');
+    ws.history.restore('c-warm', { first: 0, last: 1, atStart: true });
     ws.connect();
     await Promise.resolve();
     const fake = FakeWS.instances[0]!;

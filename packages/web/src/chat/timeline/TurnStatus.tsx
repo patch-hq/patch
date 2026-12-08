@@ -1,9 +1,9 @@
 import type { JSX } from 'react';
 import { useEffect, useRef } from 'react';
 import { classifyTurnFailure } from '../../lib/turnFailure.js';
-import { useChatStore } from '../../stores/chatStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
 import { getActiveWs } from '../../api/ws.js';
+import { useHistoryView } from '../useHistoryView.js';
 import { presentFailure } from '../../lib/usage.js';
 import type { ChatEventEntry } from '../../stores/chatStore.js';
 
@@ -87,30 +87,21 @@ export function TurnFailedStatus({
   );
 }
 
-/** The top of a transcript whose older entries are still on the server: coming into view asks for the page before what is shown. */
+/** Invisible: while older entries remain on the server, coming near the viewport asks for the page before what is held. */
 export function LoadEarlier({ chatId }: { chatId: string }): JSX.Element | null {
-  const more = useChatStore((s) => s.historyMore[chatId] === true);
-  const loading = useChatStore((s) => s.historyLoadingEarlier[chatId] === true);
+  const { hasOlder, loadingEarlier } = useHistoryView(chatId);
   const ref = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const el = ref.current;
-    if (!more || !el || typeof IntersectionObserver === 'undefined') return;
-    const io = new IntersectionObserver((seen) => {
-      if (seen.some((e) => e.isIntersecting)) getActiveWs()?.loadEarlier(chatId);
-    });
+    if (!el || loadingEarlier) return;
+    const io = new IntersectionObserver(
+      (seen) => {
+        if (seen.some((e) => e.isIntersecting)) getActiveWs()?.loadEarlier(chatId);
+      },
+      { rootMargin: '600px 0px' },
+    );
     io.observe(el);
     return () => io.disconnect();
-  }, [chatId, more]);
-  if (!more) return null;
-  return (
-    <div className="load-earlier" data-testid="load-earlier" ref={ref}>
-      {loading ? (
-        'Loading earlier messages…'
-      ) : (
-        <button type="button" onClick={() => getActiveWs()?.loadEarlier(chatId)}>
-          Load earlier messages
-        </button>
-      )}
-    </div>
-  );
+  }, [chatId, hasOlder, loadingEarlier]);
+  return hasOlder ? <div ref={ref} aria-hidden="true" data-testid="history-sentinel" /> : null;
 }

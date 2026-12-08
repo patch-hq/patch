@@ -56,32 +56,29 @@ export function useChatOpen(
   }, [chatId, focused]);
 
   // Paint the device's cached copy first (works offline), then ask only for
-  // what is newer: requestHistory derives its cursor from the timeline.
+  // what lies beyond the span it covers.
   useEffect(() => {
     if (!ws) return;
     let cancelled = false;
     void (async () => {
-      // A chat holding only error rows has no transcript: a failed turn's
-      // error reaches every surface, so it can land before the chat is opened.
-      if (!(useChatStore.getState().timelines[chatId] ?? []).some((e) => e.kind !== 'error')) {
-        const cached = await loadTranscript(chatId);
-        if (cancelled) return;
-        if (cached && cached.events.length > 0) {
-          cachedBranch.current = cached.branchId;
-          useChatStore.getState().applyEvents(cached.events as WireEvent[]);
-          // Answers to cached questions carry no seq: re-apply them or the cards come back blank.
-          for (const r of cached.resolutions) {
-            for (const step of r.steps) {
-              useChatStore
-                .getState()
-                .resolvePermission(chatId, r.requestId, step.decision, step.answers, {
-                  fromCache: true,
-                });
-            }
+      const cached = await loadTranscript(chatId);
+      if (cancelled) return;
+      if (cached) {
+        cachedBranch.current = cached.branchId;
+        useChatStore.getState().applyEvents(cached.events as WireEvent[]);
+        // Answers to cached questions carry no seq: re-apply them or the cards come back blank.
+        for (const r of cached.resolutions) {
+          for (const step of r.steps) {
+            useChatStore
+              .getState()
+              .resolvePermission(chatId, r.requestId, step.decision, step.answers, {
+                fromCache: true,
+              });
           }
         }
+        ws.history.restore(chatId, cached.span);
       }
-      if (!cancelled) ws.requestHistory(chatId);
+      ws.requestHistory(chatId);
     })();
     void trimCache();
     return () => {
@@ -109,8 +106,7 @@ export function useChatOpen(
         void setBranch(chatId, activeBranchId);
         return;
       }
-      useChatStore.getState().clearTimeline(chatId);
-      ws.requestHistory(chatId, { force: true });
+      ws.restartHistory(chatId);
       return;
     }
     cachedBranch.current = activeBranchId;

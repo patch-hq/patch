@@ -16,6 +16,9 @@
 //     is NO cache (the chat loads from the host, a little slower), never a
 //     chat that fails to open. It is re-derivable; the server's log is not.
 //
+// What the events cover is recorded beside them as a span of seqs: only events
+// inside it are kept, and a chat cached with no span counts as nothing held.
+//
 // One exception to "only events with a seq": a question's ANSWER. The host
 // sends `chat.permission_response` without a seq, so it can never be an
 // event row here — yet the cached `chat.permission_request` it settles WAS
@@ -28,6 +31,8 @@
 // cannot fill a browser's quota. And pruned to the chat list each time it is
 // loaded (`pruneTranscripts`), so a chat deleted, archived or hidden elsewhere
 // does not stay in the browser until it ages out.
+
+import type { Span } from '@patch/wire';
 
 const DB_NAME = 'patch-transcripts';
 const DB_VERSION = 2;
@@ -44,6 +49,8 @@ interface CachedChatMeta {
   branchId: string | null;
   /** Epoch ms this chat was last opened, for trimming. */
   openedAt: number;
+  /** The contiguous seqs the cached events cover. */
+  span?: Span;
 }
 
 /** One decision taken on a question, in the order it was taken. */
@@ -63,6 +70,7 @@ export interface CachedTranscript {
   /** Answers given to cached questions; re-apply after the events. */
   resolutions: CachedResolution[];
   branchId: string | null;
+  span: Span;
 }
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
@@ -121,24 +129,26 @@ function durableSeq(event: unknown): number | null {
   return typeof e.seq === 'number' && Number.isInteger(e.seq) && e.seq >= 0 ? e.seq : null;
 }
 
-/** Everything held for a chat, oldest first, or null when nothing is held. */
+/** The events inside the span held for a chat, oldest first, or null when no span is held. */
 export async function loadTranscript(chatId: string): Promise<CachedTranscript | null> {
   try {
     const db = await openDb();
     if (!db) return null;
     const tx = db.transaction([EVENTS, CHATS, RESOLUTIONS], 'readonly');
-    const rows = await promisify(
-      tx.objectStore(EVENTS).getAll(IDBKeyRange.bound([chatId, 0], [chatId, Infinity])),
-    );
-    if (rows.length === 0) return null;
     const meta = (await promisify(tx.objectStore(CHATS).get(chatId))) as CachedChatMeta | undefined;
+    if (!meta?.span || meta.span.last < meta.span.first) return null;
+    const { span } = meta;
+    const rows = await promisify(
+      tx.objectStore(EVENTS).getAll(IDBKeyRange.bound([chatId, span.first], [chatId, span.last])),
+    );
     const resolutions = (await promisify(
       tx.objectStore(RESOLUTIONS).getAll(IDBKeyRange.bound([chatId, ''], [chatId, '\uffff'])),
     )) as CachedResolution[];
     return {
       events: (rows as Array<{ event: unknown }>).map((r) => r.event),
       resolutions,
-      branchId: meta?.branchId ?? null,
+      branchId: meta.branchId,
+      span,
     };
   } catch (err) {
     console.warn('[patch] transcript cache read failed:', (err as Error).message);
@@ -147,15 +157,18 @@ export async function loadTranscript(chatId: string): Promise<CachedTranscript |
 }
 
 /**
- * Keep these events for `chatId`. Only the durable ones are stored, keyed by
- * seq, so re-delivering an event the cache already holds overwrites it rather
- * than duplicating it — which is what makes a reconnect's overlapping replay
- * safe to feed straight in.
+ * Keep these events for `chatId`, and the `span` the chat is now held over.
+ * Only durable events inside the span are stored, keyed by seq, so re-delivering
+ * one the cache already holds overwrites it rather than duplicating it; events
+ * outside the span, now no longer joined to it, are dropped.
  */
-export async function saveEvents(chatId: string, events: unknown[]): Promise<void> {
+export async function saveEvents(chatId: string, events: unknown[], span: Span): Promise<void> {
   const keepable = events
     .map((event) => ({ event, seq: durableSeq(event) }))
-    .filter((r): r is { event: unknown; seq: number } => r.seq !== null);
+    .filter(
+      (r): r is { event: unknown; seq: number } =>
+        r.seq !== null && r.seq >= span.first && r.seq <= span.last,
+    );
   if (keepable.length === 0) return;
   try {
     const db = await openDb();
@@ -163,12 +176,15 @@ export async function saveEvents(chatId: string, events: unknown[]): Promise<voi
     const tx = db.transaction([EVENTS, CHATS], 'readwrite');
     const store = tx.objectStore(EVENTS);
     for (const { event, seq } of keepable) store.put({ chatId, seq, event });
+    if (span.first > 0) store.delete(IDBKeyRange.bound([chatId, 0], [chatId, span.first - 1]));
+    store.delete(IDBKeyRange.bound([chatId, span.last + 1], [chatId, Infinity]));
     const chats = tx.objectStore(CHATS);
     const existing = (await promisify(chats.get(chatId))) as CachedChatMeta | undefined;
     chats.put({
       chatId,
       branchId: existing?.branchId ?? null,
       openedAt: Date.now(),
+      span,
     } satisfies CachedChatMeta);
   } catch (err) {
     console.warn('[patch] transcript cache write failed:', (err as Error).message);
@@ -226,6 +242,7 @@ export async function setBranch(chatId: string, branchId: string): Promise<void>
     const chats = tx.objectStore(CHATS);
     const existing = (await promisify(chats.get(chatId))) as CachedChatMeta | undefined;
     chats.put({
+      ...existing,
       chatId,
       branchId,
       openedAt: existing?.openedAt ?? Date.now(),

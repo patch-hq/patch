@@ -507,9 +507,11 @@ describe('Settings → Account', () => {
       lists.__resetChatListCacheForTests();
       transcripts.__resetCacheForTests();
       await lists.saveChatList([{ chatId: 'a', status: 'active', lastUpdated: 1 } as never]);
-      await transcripts.saveEvents('a', [
-        { type: 'chat.message', chatId: 'a', seq: 1, role: 'user', content: 'x' },
-      ]);
+      await transcripts.saveEvents(
+        'a',
+        [{ type: 'chat.message', chatId: 'a', seq: 1, role: 'user', content: 'x' }],
+        { first: 1, last: 1, atStart: true },
+      );
       // What the page can see at the moment it reloads: the copy must already be gone.
       let heldAtReload: unknown = 'unset';
       reloadSpy.mockImplementation(() => {
