@@ -296,7 +296,7 @@ describe('WatchScheduler — a check-in falling due during a wakeOnMatch turn', 
       await flushUntil(() => deps.delivered.length > 0);
       await new Promise((r) => setTimeout(r, 300));
       expect(scheduler.list('c-checkin-race')[0]?.status).toBe('stopped');
-      expect(deps.delivered.map((d) => d.message)).toHaveLength(1);
+      expect(deps.delivered.map((d: { message: string }) => d.message)).toHaveLength(1);
     } finally {
       scheduler.dispose();
     }
