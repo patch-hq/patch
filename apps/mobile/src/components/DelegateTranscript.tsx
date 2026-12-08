@@ -1,16 +1,11 @@
-// Inline delegate transcript (spec/15 § Chat detail — Delegate tool row): a
-// `patch_delegate` subagent's own message exchange, read-only — no composer,
-// no tool calls, no permission cards — rendered beneath the collapsible
-// delegate row inside the parent chat. A subagent is never a chat this
-// surface can open the ordinary way (spec/04 § Chats and folders —
-// Subagent), so the parent's row is the only door into it. Polls while the
-// subagent is still going, same pattern as `SideThreadsScreen`'s
-// `useBranchHistory` (nothing broadcasts a subagent's own traffic to this
-// surface — spec/02 § Native subagent dispatch).
+// Inline delegate transcript (spec/15 § Chat detail — Delegate tool row): a subagent's own message
+// exchange, read-only, rendered beneath the delegate row inside the parent chat. A subagent is never a
+// chat this surface can open the ordinary way (spec/04 § Chats and folders — Subagent). It is read on
+// open and again whenever the agent's item in the running list changes.
 
 import React from 'react';
 import { ActivityIndicator, View } from 'react-native';
-import { isLiveStatus, useAgent } from '../stores/running';
+import { useAgent } from '../stores/running';
 import { api } from '../api/rest';
 import { ChatMarkdown } from './ChatMarkdown';
 import { Text } from 'react-native';
@@ -25,49 +20,39 @@ interface DelegateHistoryEvent {
 function useDelegateHistory(
   parentId: string,
   delegateId: string,
-  live: boolean,
+  version: string,
 ): { events: DelegateHistoryEvent[]; failed: boolean } {
   const [events, setEvents] = React.useState<DelegateHistoryEvent[]>([]);
   const [failed, setFailed] = React.useState(false);
+  const held = React.useRef<DelegateHistoryEvent[]>([]);
+  const inFlight = React.useRef(false);
   React.useEffect(() => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     let cancelled = false;
-    let held: DelegateHistoryEvent[] = [];
-    let inFlight = false;
-    // Each poll asks only for events after the last one held, and appends.
-    const load = (): void => {
-      if (inFlight) return;
-      inFlight = true;
-      const last = held.length ? held[held.length - 1]!.seq : undefined;
-      const req =
-        last === undefined
-          ? api.getDelegateHistory(parentId, delegateId)
-          : api.getDelegateHistory(parentId, delegateId, last + 1);
-      req
-        .then((r) => {
-          if (cancelled) return;
-          held = [...held, ...(r.events as unknown as DelegateHistoryEvent[])];
-          setEvents(held);
-          setFailed(false);
-        })
-        .catch((err: unknown) => {
-          console.error('delegate transcript load failed', { parentId, delegateId }, err);
-          if (!cancelled) setFailed(true);
-        })
-        .finally(() => {
-          inFlight = false;
-        });
-    };
-    load();
-    if (!live)
-      return () => {
-        cancelled = true;
-      };
-    const t = setInterval(load, 2000);
+    const last = held.current.length ? held.current[held.current.length - 1]!.seq : undefined;
+    const req =
+      last === undefined
+        ? api.getDelegateHistory(parentId, delegateId)
+        : api.getDelegateHistory(parentId, delegateId, last + 1);
+    req
+      .then((r) => {
+        if (cancelled) return;
+        held.current = [...held.current, ...(r.events as unknown as DelegateHistoryEvent[])];
+        setEvents(held.current);
+        setFailed(false);
+      })
+      .catch((err: unknown) => {
+        console.error('delegate transcript load failed', { parentId, delegateId }, err);
+        if (!cancelled) setFailed(true);
+      })
+      .finally(() => {
+        inFlight.current = false;
+      });
     return () => {
       cancelled = true;
-      clearInterval(t);
     };
-  }, [parentId, delegateId, live]);
+  }, [parentId, delegateId, version]);
   return { events, failed };
 }
 
@@ -81,8 +66,11 @@ export function DelegateTranscript({
 }): React.ReactElement {
   const colors = useTheme();
   const agent = useAgent(chatId, delegateId);
-  const isLive = agent !== undefined && isLiveStatus(agent.status);
-  const { events, failed } = useDelegateHistory(chatId, delegateId, isLive);
+  const { events, failed } = useDelegateHistory(
+    chatId,
+    delegateId,
+    `${agent?.status}:${agent?.lastActivityAt}`,
+  );
 
   return (
     <View
