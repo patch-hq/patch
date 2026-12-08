@@ -147,6 +147,17 @@ test.describe('running list', () => {
     await expect(page.getByTestId('running-show-ended')).toHaveText('hide ended');
   });
 
+  test('a single live item still offers its ended ones', async ({ page }) => {
+    await page.goto(SOLO);
+    await publish(page, 'chat_delegate', [
+      item('agent', 'sub-1', 'resume job'),
+      item('agent', 'old', 'finished', { status: 'done', canStop: false, endedAt: NOW - 30_000 }),
+    ]);
+    await expect(page.getByTestId('running-item')).toHaveCount(1);
+    await page.getByTestId('running-show-ended').click();
+    await expect(page.getByTestId('running-item')).toHaveCount(2);
+  });
+
   test('stop sends one chat.running_stop for that item', async ({ page }) => {
     await page.goto(TASKS);
     await page.getByTestId('running-toggle').click();

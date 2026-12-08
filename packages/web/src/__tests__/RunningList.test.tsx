@@ -170,6 +170,16 @@ describe('RunningList', () => {
     expect(screen.getByTestId('running-show-ended').textContent).toBe('hide ended');
   });
 
+  it('keeps ended items reachable beside a single live item', () => {
+    renderList();
+    publish([agent('a', 'live'), ended(agent('b', 'old'))]);
+    expect(screen.getAllByTestId('running-item')).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('running-show-ended'));
+    const rows = screen.getAllByTestId('running-item');
+    expect(rows).toHaveLength(2);
+    expect(rows[1]!.getAttribute('data-ended')).toBe('true');
+  });
+
   it('replaces the list on every update rather than merging', () => {
     renderList();
     publish([agent('a', 'one'), agent('b', 'two')]);
