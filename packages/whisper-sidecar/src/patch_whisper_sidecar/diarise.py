@@ -78,6 +78,11 @@ class SpeakerTracker:
         return self._last
 
     @property
+    def last(self) -> int | None:
+        """The voice of the last segment assigned, None before the first."""
+        return self._last
+
+    @property
     def voices(self) -> int:
         return len(self._sums)
 
@@ -130,6 +135,9 @@ class Diariser:
                 self._sessions.popitem(last=False)
         self._sessions.move_to_end(session)
         out: list[int] = []
+        # Too short to embed and nothing heard before it (a meeting opening on "Hi."):
+        # it is the voice of the first segment after it that can be identified.
+        opening = 0
         for start, end in segments:
             a = max(0, int(start * SAMPLE_RATE))
             b = min(len(pcm), int(end * SAMPLE_RATE))
@@ -137,14 +145,21 @@ class Diariser:
             emb = None
             if seconds >= MIN_EMBED_SECONDS:
                 emb = self._embed(pcm[a:b])
-            if owner is not None:
-                if emb is None and out and out[-1] == OWNER_VOICE:
-                    out.append(OWNER_VOICE)
-                    continue
-                if emb is not None and float(np.dot(_unit(emb), owner)) >= self._owner_threshold:
-                    out.append(OWNER_VOICE)
-                    continue
-            out.append(tracker.assign(emb, seconds))
+            if emb is None and not out and tracker.last is None:
+                opening += 1
+                continue
+            if owner is not None and emb is None and out and out[-1] == OWNER_VOICE:
+                v = OWNER_VOICE
+            elif owner is not None and emb is not None and float(np.dot(_unit(emb), owner)) >= self._owner_threshold:
+                v = OWNER_VOICE
+            else:
+                v = tracker.assign(emb, seconds)
+            if opening:
+                out.extend([v] * opening)
+                opening = 0
+            out.append(v)
+        if opening:
+            raise RuntimeError("first segment of a meeting is too short to identify")
         return out
 
 

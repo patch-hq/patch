@@ -63,7 +63,7 @@ def test_websocket_returns_voiced_segments(tmp_path):
     (tmp_path / "model.bin").write_bytes(b"x")
     d = Diariser(lambda pcm: voice(int(pcm[0])))
     s = WhisperSidecar(str(tmp_path), diariser=d)
-    s._engine.transcribe_segments = lambda pcm: [(0.0, 2.0, "hello"), (2.0, 4.0, "hi there")]
+    s._engine.transcribe_segments = lambda pcm, prompt=None: [(0.0, 2.0, "hello"), (2.0, 4.0, "hi there")]
     pcm = np.concatenate([np.full(SR * 2, 0, "<i2"), np.full(SR * 2, 1, "<i2")])
 
     async def run():
@@ -84,7 +84,7 @@ def test_diarise_without_model_is_an_error_not_a_fallback(tmp_path, monkeypatch)
     monkeypatch.delenv("DIARISE_MODEL_PATH", raising=False)
     (tmp_path / "model.bin").write_bytes(b"x")
     s = WhisperSidecar(str(tmp_path))
-    s._engine.transcribe_segments = lambda pcm: [(0.0, 2.0, "hello")]
+    s._engine.transcribe_segments = lambda pcm, prompt=None: [(0.0, 2.0, "hello")]
 
     async def run():
         async with websockets.serve(s._handle, "127.0.0.1", 0) as srv:
@@ -158,7 +158,7 @@ def test_websocket_enrol_then_diarise_marks_owner(tmp_path, monkeypatch):
     monkeypatch.setenv("VOICEPRINT_PATH", str(tmp_path / "me.npy"))
     (tmp_path / "model.bin").write_bytes(b"x")
     s = WhisperSidecar(str(tmp_path), diariser=Diariser(_embed_by_first_sample, str(tmp_path / "me.npy")))
-    s._engine.transcribe_segments = lambda pcm: [(0.0, 2.0, "hello"), (2.0, 4.0, "hi")]
+    s._engine.transcribe_segments = lambda pcm, prompt=None: [(0.0, 2.0, "hello"), (2.0, 4.0, "hi")]
     pcm = np.concatenate([np.full(SR * 2, 3, "<i2"), np.full(SR * 2, 1, "<i2")])
 
     async def run():
@@ -175,3 +175,27 @@ def test_websocket_enrol_then_diarise_marks_owner(tmp_path, monkeypatch):
     enrolled, msg = asyncio.run(run())
     assert enrolled["enrolled"] is True
     assert [x["voice"] for x in msg["segments"]] == [0, 1]
+
+
+def test_short_opening_segment_takes_the_voice_that_follows_it():
+    # "Hi." then a sentence: the meeting's first segment is too short to embed.
+    d = Diariser(_embed_by_first_sample)
+    clip = np.full(SR * 3, 2, "<i2")
+    assert d.label("m", clip, [(0, 0.2), (0.2, 3)]) == [1, 1]
+
+
+def test_short_opening_segment_takes_the_owner_when_the_owner_follows(tmp_path):
+    path = str(tmp_path / "me.npy")
+    d = Diariser(_embed_by_first_sample, path)
+    d.enrol(np.full(SR * 6, 3, "<i2"))
+    clip = np.full(SR * 3, 3, "<i2")
+    assert d.label("m", clip, [(0, 0.2), (0.2, 3)]) == [0, 0]
+
+
+def test_a_first_clip_with_nothing_embeddable_is_still_loud():
+    d = Diariser(_embed_by_first_sample)
+    try:
+        d.label("m", np.full(SR, 2, "<i2"), [(0, 0.2)])
+    except RuntimeError:
+        return
+    raise AssertionError("expected RuntimeError")
