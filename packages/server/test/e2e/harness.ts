@@ -22,6 +22,7 @@
 // (packages/host/src/index.ts). The host-side frame routing below mirrors
 // index.ts's onFrame / onAuthed / emit closures faithfully.
 
+import * as nodeFs from 'node:fs';
 import { mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -76,6 +77,12 @@ export async function until(pred: () => boolean, timeoutMs: number, label: strin
 }
 
 export interface HarnessOptions {
+  /**
+   * Leave the host outbox's per-event fsync out. The outbox syncs every append
+   * by design; macOS makes each one a full-disk flush (~5ms), so a test that
+   * seeds thousands of entries cannot finish. Durability has its own tests.
+   */
+  unsyncedOutbox?: boolean;
   /** Shorten the server queue's stuck threshold and sweep (ms) so a stuck message shows within a test. */
   serverQueueStuck?: { stuckMs: number; sweepMs: number };
   /**
@@ -316,7 +323,11 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
     hostLink = createServerLink({
       url: `${wsUrl}/ws`,
       daemonKey,
-      outbox: new Outbox({ path: join(hostHome, 'outbox.jsonl'), logger: silent }),
+      outbox: new Outbox({
+        path: join(hostHome, 'outbox.jsonl'),
+        logger: silent,
+        ...(opts.unsyncedOutbox ? { fs: { ...nodeFs, fsyncSync: () => undefined } } : {}),
+      }),
       inbox: new InboxCursor(join(hostHome, 'inbox.json')),
       clientVersion: '1',
       logger: silent,

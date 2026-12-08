@@ -45,7 +45,7 @@ export interface RealStack {
 export const entryText = (seq: number): string => `entry-${String(seq).padStart(6, '0')}`;
 
 export async function startRealStack(): Promise<RealStack> {
-  const harness = await startHarness();
+  const harness = await startHarness({ unsyncedOutbox: true });
   const port = await freePort();
   const vite: ChildProcess = spawn(
     'npx',
@@ -110,13 +110,22 @@ export async function startRealStack(): Promise<RealStack> {
       // The server has committed the last entry once a surface can read it.
       const probe = await harness.connectSurface(`seed-probe-${chatId}`);
       try {
-        probe.send({ type: 'chat.history_request', requestId: 'seed', chatId, limit: 1 } as never);
         const deadline = Date.now() + 60_000;
         let last: number | undefined;
         for (;;) {
+          // Listen before asking: a reply that lands while nothing waits is lost,
+          // and a first page that is not yet complete (the server still taking
+          // the entries in, as on a slow disk) would then never be seen again.
           // A request made before the server has taken the chat in can go
           // unanswered: ask again until the deadline, which still fails loudly.
-          const page = await probe.waitFor('chat.history', undefined, 5000).catch((e: unknown) => {
+          const reply = probe.waitFor('chat.history', undefined, 5000);
+          probe.send({
+            type: 'chat.history_request',
+            requestId: 'seed',
+            chatId,
+            limit: 1,
+          } as never);
+          const page = await reply.catch((e: unknown) => {
             if (Date.now() > deadline) {
               throw new Error(
                 `seedChat: no history for ${chatId} (last seq ${last}): ${String(e)}`,
@@ -129,12 +138,6 @@ export async function startRealStack(): Promise<RealStack> {
             if (last === count - 1) break;
             if (Date.now() > deadline) throw new Error(`seedChat: server stopped at seq ${last}`);
           }
-          probe.send({
-            type: 'chat.history_request',
-            requestId: 'seed',
-            chatId,
-            limit: 1,
-          } as never);
           await new Promise((r) => setTimeout(r, 100));
         }
       } finally {
