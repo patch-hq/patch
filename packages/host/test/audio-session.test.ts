@@ -1423,6 +1423,46 @@ describe('VoiceSession.close()', () => {
   });
 });
 
+describe('VoiceSession.close() mid-reply', () => {
+  test('a hung-up call speaks nothing more of the reply still being written', async () => {
+    const synthTexts: string[] = [];
+    const audio: AudioEvent[] = [];
+    const deps = depsForTest({
+      whisper: mockWhisper('hello'),
+      tts: mockKokoro({ chunks: 2, onSynthesize: (t) => synthTexts.push(t) }),
+      vad: new ScriptedVad(['utterance_start', null, 'utterance_end']),
+      capturedAudio: audio,
+      binaryFrames: [],
+      reply: 'unused',
+    });
+    let finishTurn!: () => void;
+    const turnDone = new Promise<void>((r) => (finishTurn = r));
+    let feed!: (chunk: string) => void;
+    deps.submitUserTurn = async ({ onReplyText }) => {
+      feed = (c) => onReplyText?.(c);
+      feed('First sentence. ');
+      await turnDone;
+      return 'First sentence. Second sentence. Third sentence.';
+    };
+    const session = new VoiceSession(initBase, deps);
+    session.onSessionStart();
+    const frames = (async () => {
+      await session.onMicFrame(new Int16Array(480));
+      await session.onMicFrame(new Int16Array(480));
+      await session.onMicFrame(new Int16Array(480));
+    })();
+    await vi.waitFor(() => expect(synthTexts).toEqual(['First sentence.']));
+    await session.close();
+    // The chat turn carries on writing after the call has ended.
+    feed('Second sentence. Third sentence.');
+    finishTurn();
+    await frames;
+    await session.waitForSpeakDone();
+    expect(synthTexts).toEqual(['First sentence.']);
+    expect(audio.filter((e) => e.type === 'audio.error')).toEqual([]);
+  });
+});
+
 describe('VoiceSession — pre-"listening" no-op guards (state === "connecting")', () => {
   test('onMicFrame before onSessionStart is a no-op', async () => {
     const session = new VoiceSession(

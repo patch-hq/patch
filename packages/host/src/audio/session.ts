@@ -170,6 +170,8 @@ export class VoiceSession implements VoiceSessionLike {
   private utteranceLen = 0;
   private ttsStream?: TtsSynthesis;
   private bargedIn = false;
+  /** The call has ended: nothing more is synthesised, whatever the chat turn goes on writing. */
+  private closed = false;
   private speakPromise?: Promise<void>;
   // --- streaming-TTS turn state (spec/07 § Voice reply) ---
   // While true, speak() is one sentence of a larger streamed reply: it does NOT
@@ -964,6 +966,7 @@ export class VoiceSession implements VoiceSessionLike {
 
   /** Public so the permission-prompt path can also drive Kokoro. */
   async speak(text: string): Promise<void> {
+    if (this.closed) return;
     // The mock backend's auto-reply is "[mock] echo: <prompt>" — for a hands-free
     // button-press with no spoken words the prompt is empty, so the user hears
     // nothing. Replace it with a fixed, full test sentence so a bare button press
@@ -1314,6 +1317,11 @@ export class VoiceSession implements VoiceSessionLike {
   }
 
   async close(): Promise<void> {
+    this.closed = true;
+    // Ends the reply the way a barge-in does: the rest of the queue, the full-reply
+    // fallback and the turn's closing frames all stand down.
+    this.bargedIn = true;
+    this.speakQueue = [];
     this.closeLiveStream();
     if (this.ttsStream) {
       await this.ttsStream.cancel();
