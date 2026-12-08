@@ -230,7 +230,7 @@ describe('ExpoPushBackend.send — channels', () => {
     );
     const [, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
     const [message] = JSON.parse(init.body as string) as Array<{ channelId?: string }>;
-    expect(message.channelId).toBe(MESSAGES_CHANNEL_ID);
+    expect(message?.channelId).toBe(MESSAGES_CHANNEL_ID);
     expect(MESSAGES_CHANNEL_ID).toBe('patch_messages');
   });
 });
