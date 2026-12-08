@@ -75,6 +75,7 @@ const FAILED_VERBS = [
   'sign-in',
   'check-in',
   'set goal',
+  'draft goal',
   'clear goal',
   'set reminder',
   'clear reminder',

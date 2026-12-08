@@ -24,6 +24,7 @@ import {
   showSnoozeSheet,
   sliderIndexAt,
 } from '../src/components/SnoozeSheet';
+import { useSnoozeGoalDraftStore } from '../src/lib/snoozeGoalDraftStore';
 import { SnoozeDivider } from '../src/components/SnoozeDivider';
 import { ErrorToasts } from '../src/components/ErrorToasts';
 import ChatsScreen from '../app/(tabs)/chats';
@@ -88,6 +89,7 @@ beforeEach(() => {
   __clearAllMmkv();
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
+  useSnoozeGoalDraftStore.getState().close();
   useSnoozeSheetStore.getState().close();
   useSettingsStore.setState({ data: null, error: null });
   usePresenceStore.setState({
@@ -127,8 +129,9 @@ const press = (r: ReturnType<typeof renderRN>, id: string): void =>
   actSync(() => findHost(r.root, byTestId(id)).props['onPress']());
 
 describe('the Snooze sheet', () => {
-  it('offers Until complete for a running chat and sends the sentinel', () => {
+  it('sends the sentinel for Until complete on a chat that has a goal', () => {
     seedThree();
+    useChatStore.getState().hydrate([row('a', { name: 'Billing', goal: 'ship it' })]);
     const r = renderRN(<SnoozeSheet />);
     actSync(() => showSnoozeSheet({ kind: 'chat', chatId: 'a' }));
     press(r, 'snooze-sheet-preset-until-complete');
@@ -207,51 +210,17 @@ describe('the Snooze sheet', () => {
     expect(routerMock.push).toHaveBeenCalledWith('/settings/chats');
   });
 
-  it('greys out Until complete for an idle chat', () => {
+  it('offers a drafted goal for Until complete on an idle chat with no goal, instead of greying it out', () => {
     seedThree();
     const r = renderRN(<SnoozeSheet />);
     actSync(() => showSnoozeSheet({ kind: 'chat', chatId: 'c' }));
     const uc = findAllHost(r.root, byTestId('snooze-sheet-preset-until-complete'));
     expect(uc).toHaveLength(1);
-    expect(uc[0]!.props.accessibilityState).toMatchObject({ disabled: true });
-  });
-
-  it('enables Until complete for an idle chat with a one-shot wake, not for a loop', () => {
-    seedThree();
-    const wake = { message: 'check', fireAt: NOW + 3_600_000 };
-    useChatStore.getState().hydrate([row('c', { name: 'Timesheet', pendingWake: wake })]);
-    const r = renderRN(<SnoozeSheet />);
-    actSync(() => showSnoozeSheet({ kind: 'chat', chatId: 'c' }));
-    const uc = () => findAllHost(r.root, byTestId('snooze-sheet-preset-until-complete'))[0]!;
-    expect(uc().props.accessibilityState).toMatchObject({ disabled: false });
-    actSync(() =>
-      useChatStore
-        .getState()
-        .hydrate([row('c', { name: 'Timesheet', pendingWake: { ...wake, every: 60_000 } })]),
-    );
-    expect(uc().props.accessibilityState).toMatchObject({ disabled: true });
-  });
-
-  it('enables Until complete for an idle chat with a running agent, not once it has returned', () => {
-    seedThree();
-    const set = (status: 'running' | 'done') =>
-      useChatStore.setState({
-        running: {
-          c: {
-            items: [
-              { kind: 'agent', id: 'd1', label: 'agent', status, startedAt: NOW, canStop: true },
-            ] as never,
-            problems: [],
-          },
-        },
-      });
-    set('running');
-    const r = renderRN(<SnoozeSheet />);
-    actSync(() => showSnoozeSheet({ kind: 'chat', chatId: 'c' }));
-    const uc = () => findAllHost(r.root, byTestId('snooze-sheet-preset-until-complete'))[0]!;
-    expect(uc().props.accessibilityState).toMatchObject({ disabled: false });
-    actSync(() => set('done'));
-    expect(uc().props.accessibilityState).toMatchObject({ disabled: true });
+    expect(uc[0]!.props.accessibilityState).not.toHaveProperty('disabled');
+    press(r, 'snooze-sheet-preset-until-complete');
+    press(r, 'snooze-sheet-confirm');
+    expect(useSnoozeGoalDraftStore.getState().chatId).toBe('c');
+    expect(snoozeChatSpy).not.toHaveBeenCalled();
   });
 
   it('a chat: title, name, presets with wake times, run box for a running chat, rule, disabled Snooze', () => {

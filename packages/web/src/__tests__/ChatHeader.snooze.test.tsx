@@ -93,6 +93,7 @@ describe('ChatHeader — snooze', () => {
     useChatStore.getState()._reset();
     useUiStore.getState().clearToasts();
     useUiStore.getState().closeSnoozeSheet();
+    useUiStore.getState().closeGoalDraftSnooze();
     vi.mocked(api.snoozeChat)
       .mockReset()
       .mockResolvedValue(undefined as never);
@@ -123,8 +124,8 @@ describe('ChatHeader — snooze', () => {
     }
   });
 
-  it('menu has a direct "Snooze until complete" that posts the until-complete sentinel', async () => {
-    const r = row({ chatStatus: { state: 'running', since: 0 } });
+  it('menu has a direct "Snooze until complete" that posts the until-complete sentinel for a chat with a goal', async () => {
+    const r = row({ chatStatus: { state: 'running', since: 0 }, goal: 'ship it' });
     seed(r);
     render(<ChatHeader row={r} />);
     fireEvent.click(screen.getByTestId('action-more'));
@@ -135,12 +136,16 @@ describe('ChatHeader — snooze', () => {
     expect(screen.queryByTestId('snooze-sheet')).toBeNull();
   });
 
-  it('"Snooze until complete" is disabled when the chat has no work to wait for', () => {
+  it('"Snooze until complete" on a chat with no goal is offered a drafted goal, not greyed out', () => {
     const r = row();
     seed(r);
     render(<ChatHeader row={r} />);
     fireEvent.click(screen.getByTestId('action-more'));
-    expect(screen.getByTestId('action-snooze-until-complete')).toBeDisabled();
+    const item = screen.getByTestId('action-snooze-until-complete');
+    expect(item).toBeEnabled();
+    fireEvent.click(item);
+    expect(useUiStore.getState().goalDraftSnooze).toEqual({ chatId: 'c1' });
+    expect(api.snoozeChat).not.toHaveBeenCalled();
   });
 
   it('choosing "1 hour" posts an absolute now+1h and stamps the row optimistically', async () => {

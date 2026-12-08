@@ -14,15 +14,8 @@ import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
 import { isSnoozed } from '../stores/types.js';
 import type { ChatRow } from '../stores/types.js';
-import {
-  formatWakeTime,
-  UNTIL_COMPLETE_PRESET,
-  UNTIL_COMPLETE_DISABLED_TIP,
-} from '../lib/snoozePresets.js';
-import { applySnooze } from '../lib/snoozeApply.js';
-import { deriveChatTitle } from '../lib/chatTitle.js';
-import { stripMarkdown } from '../lib/stripMarkdown.js';
-import { isRunning } from '../stores/types.js';
+import { formatWakeTime } from '../lib/snoozePresets.js';
+import { snoozeUntilComplete } from '../lib/snoozeApply.js';
 import { errorCopy } from '@patch/wire';
 
 export { formatWakeTime };
@@ -44,20 +37,8 @@ export function SnoozeMenu({
   const openSnoozeSheet = useUiStore((s) => s.openSnoozeSheet);
   const navigate = useNavigate();
   const snoozed = isSnoozed(row);
-  // Same rule as the sheet: only a chat with work to wait for can be snoozed until complete.
-  const canUntilComplete =
-    isRunning(row) ||
-    row.goal !== null ||
-    (row.pendingWake != null && row.pendingWake.every === undefined);
-
-  function snoozeUntilComplete(): void {
-    applySnooze({
-      targets: [row],
-      until: UNTIL_COMPLETE_PRESET.resolve(),
-      name: stripMarkdown(deriveChatTitle(row.name ?? null)),
-      isProject: false,
-      navigate,
-    });
+  function snoozeUntilCompleteNow(): void {
+    snoozeUntilComplete(row, navigate);
   }
 
   async function unsnooze(): Promise<void> {
@@ -97,9 +78,7 @@ export function SnoozeMenu({
           className="head-menu-item"
           role="menuitem"
           data-testid="action-snooze-until-complete"
-          disabled={!canUntilComplete}
-          title={canUntilComplete ? undefined : UNTIL_COMPLETE_DISABLED_TIP}
-          onClick={snoozeUntilComplete}
+          onClick={snoozeUntilCompleteNow}
         >
           <CircleCheck size={iconSize} aria-hidden />
           Snooze until complete

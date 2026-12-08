@@ -21,7 +21,6 @@ import {
   errorCopy,
 } from '@patch/wire';
 import type { ChatRow } from '../stores/types';
-import { isLiveStatus } from '../stores/running';
 import { useChatStore } from '../stores/chatStore';
 import { useUiStore } from '../stores/uiStore';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -29,12 +28,11 @@ import {
   DEFAULT_SNOOZE_HOURS,
   snoozePresets,
   UNTIL_COMPLETE_PRESET,
-  UNTIL_COMPLETE_DISABLED_TIP,
   distinctPresets,
   parseCustomSnooze,
   type SnoozePreset,
 } from '../lib/snooze';
-import { applySnoozeSet, chatsInFolder } from '../lib/snoozeApply';
+import { applySnoozeSet, chatsInFolder, snoozeUntilComplete } from '../lib/snoozeApply';
 import { deriveChatTitle } from '../lib/labels';
 import { fonts, radii, space, textMin, typography, useTheme } from '../lib/theme';
 import { isRunning } from '../stores/types';
@@ -100,7 +98,6 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
   const router = useRouter();
   const close = useSnoozeSheetStore((s) => s.close);
   const chats = useChatStore((s) => s.chats);
-  const runningWork = useChatStore((s) => s.running);
   const prefs = useSettingsStore((s) => s.data?.preferences);
   // Until the account's settings have answered, the shipped defaults stand in.
   React.useEffect(() => {
@@ -124,16 +121,6 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
   const running = targets.filter((c) => isRunning(c));
   const notRunning = targets.length - running.length;
   const name = isProject ? target.name : deriveChatTitle(targets[0] ?? ({ name: null } as ChatRow));
-  // A chat needs work to wait for; a project waits for the whole project, so
-  // one busy chat is enough. The host refuses the rest.
-  const hasWork = (c: ChatRow): boolean =>
-    isRunning(c) ||
-    c.goal !== null ||
-    (c.pendingWake != null && c.pendingWake.every === undefined) ||
-    // An agent the chat started that is still going: the host waits on it too.
-    (runningWork[c.chatId]?.items ?? []).some((i) => i.kind === 'agent' && isLiveStatus(i.status));
-  const canUntilComplete =
-    targets.length > 0 && (isProject ? targets.some(hasWork) : targets.every(hasWork));
   const presets = [...distinctPresets(allPresets), UNTIL_COMPLETE_PRESET];
   const wake = wakeFor(selected, customValue, allPresets, sliderIndex);
   const wakeText =
@@ -157,6 +144,11 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
       at = wakeFor(selected, '', allPresets, sliderIndex)!;
     }
     close();
+    // A chat with no goal is offered a drafted one first.
+    if (selected === UNTIL_COMPLETE_PRESET.id && !isProject && targets[0]) {
+      snoozeUntilComplete(targets[0]);
+      return;
+    }
     applySnoozeSet({ targets, until: at, name, isProject });
   };
 
@@ -225,18 +217,14 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
               {[...presets, { id: CUSTOM, label: 'Custom…', resolve: () => 0 }].map((p) => {
                 const on = selected === p.id;
-                const disabled = p.id === UNTIL_COMPLETE_PRESET.id && !canUntilComplete;
                 return (
                   <Pressable
                     key={p.id}
                     testID={`snooze-sheet-preset-${p.id}`}
                     accessibilityRole="button"
-                    accessibilityState={{ selected: on, disabled }}
-                    accessibilityHint={disabled ? UNTIL_COMPLETE_DISABLED_TIP : undefined}
-                    disabled={disabled}
+                    accessibilityState={{ selected: on }}
                     onPress={() => setSelected(p.id)}
                     style={{
-                      opacity: disabled ? 0.45 : 1,
                       flexBasis: '48%',
                       flexGrow: 1,
                       flexDirection: 'row',

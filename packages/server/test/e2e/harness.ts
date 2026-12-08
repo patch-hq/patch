@@ -47,6 +47,7 @@ import { Outbox } from '../../../host/src/outbox.js';
 import { InboxCursor } from '../../../host/src/inboxCursor.js';
 import { describeHost } from '../../../host/src/host.js';
 import { ensureSpecialThreads } from '../../../host/src/specialThreads.js';
+import { handleGoalDraftRequest } from '../../../host/src/link/surfaceRequests.js';
 // J1: the REAL host files handler (server↔host file-content round-trip was
 // previously untested end-to-end — see files.e2e.test.ts). `handleFileOpRequest`
 // is its destructive sibling (create / rename / delete — file-ops.e2e.test.ts).
@@ -535,6 +536,10 @@ function routeInboundFrame(
       // pending request expires and the route answers 504 `daemon_timeout` —
       // which reads as a broken round-trip rather than the missing case it is.
       handleFileOpRequest(event, daemon, send);
+      return;
+    case 'patch.goal_draft.request':
+      // The goal "Snooze until complete" offers: the REAL host handler.
+      void handleGoalDraftRequest(event, daemon, send, silent);
       return;
     case 'patch.doc.request':
       // spec/14 § Document editor, step 2 of 3 — same reasoning as the file

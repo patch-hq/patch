@@ -24,8 +24,6 @@ import {
   snoozePresets,
   distinctPresets,
   UNTIL_COMPLETE_PRESET,
-  UNTIL_COMPLETE_DISABLED_TIP,
-  hasWorkToWaitFor,
   formatElapsed,
   formatWakeAt,
   resolveSliderHours,
@@ -33,7 +31,7 @@ import {
   snoozeSliderLabel,
   type SnoozePreset,
 } from '../lib/snoozePresets.js';
-import { applySnooze } from '../lib/snoozeApply.js';
+import { applySnooze, snoozeUntilComplete } from '../lib/snoozeApply.js';
 import type { ChatRow } from '../stores/types.js';
 import { isRunning } from '../stores/types.js';
 import { errorCopy } from '@patch/wire';
@@ -76,7 +74,6 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): JSX.Element {
   const close = useUiStore((s) => s.closeSnoozeSheet);
   const pushError = useUiStore((s) => s.pushError);
   const chats = useChatStore((s) => s.chats);
-  const runningWork = useChatStore((s) => s.running);
   const navigate = useNavigate();
   const morningHour = usePreferencesStore((s) => s.preferences.snoozeMorningHour);
   const eveningHour = usePreferencesStore((s) => s.preferences.snoozeEveningHour);
@@ -104,13 +101,6 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): JSX.Element {
       : target.kind === 'chats'
         ? `${targets.length} chats`
         : stripMarkdown(deriveChatTitle(targets[0]?.name ?? null));
-  // A chat or selection needs every chat to have work to wait for; the host
-  // refuses the rest. A project waits for the whole project, so one busy chat is enough.
-  const canUntilComplete =
-    targets.length > 0 &&
-    (target.kind === 'project'
-      ? targets.some((c) => hasWorkToWaitFor(c, runningWork))
-      : targets.every((c) => hasWorkToWaitFor(c, runningWork)));
   const presets = [...distinctPresets(allPresets), UNTIL_COMPLETE_PRESET];
   const wake = wakeFor(selected, customValue, allPresets, sliderIndex);
   const canConfirm = selected !== null && targets.length > 0;
@@ -137,6 +127,11 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): JSX.Element {
       at = wakeFor(selected, '', allPresets, sliderIndex)!;
     }
     close();
+    // A chat with no goal is offered a drafted one first.
+    if (selected === UNTIL_COMPLETE_PRESET.id && target.kind === 'chat' && targets[0]) {
+      snoozeUntilComplete(targets[0], navigate);
+      return;
+    }
     if (target.kind === 'chats') useSelectionStore.getState().clear();
     applySnooze({ targets, until: at, name, isProject, navigate });
   }
@@ -217,12 +212,6 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): JSX.Element {
               className={`snooze-preset${selected === p.id ? ' on' : ''}`}
               data-testid={`snooze-sheet-preset-${p.id}`}
               aria-pressed={selected === p.id}
-              disabled={p.id === UNTIL_COMPLETE_PRESET.id && !canUntilComplete}
-              title={
-                p.id === UNTIL_COMPLETE_PRESET.id && !canUntilComplete
-                  ? UNTIL_COMPLETE_DISABLED_TIP
-                  : undefined
-              }
               onClick={() => {
                 setSelected(p.id);
                 rootRef.current?.focus();

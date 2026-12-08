@@ -8996,6 +8996,34 @@ export const PatchLinkSummaryResponseEvent = z
   .strict();
 export type PatchLinkSummaryResponseEvent = z.infer<typeof PatchLinkSummaryResponseEvent>;
 
+// `patch.goal_draft.request` is server-originated: it backs
+// `POST /api/chats/:id/goal-draft`, the goal that "Snooze until complete" offers a
+// chat that has none (spec/04 § Snooze). The host writes the goal from the chat's
+// own conversation and only returns it; nothing is set until the user accepts or
+// edits it. NO FALLBACK: a draft that could not be written is `ok:false` with a
+// reason, never an empty or invented goal.
+
+export const PatchGoalDraftRequestEvent = z
+  .object({
+    type: z.literal('patch.goal_draft.request'),
+    requestId: z.string().min(1),
+    chatId: z.string().min(1),
+  })
+  .strict();
+export type PatchGoalDraftRequestEvent = z.infer<typeof PatchGoalDraftRequestEvent>;
+
+export const PatchGoalDraftResponseEvent = z
+  .object({
+    type: z.literal('patch.goal_draft.response'),
+    requestId: z.string().min(1),
+    ok: z.boolean(),
+    goal: z.string().min(1).optional(),
+    /** Present when `ok:false`. */
+    error: z.string().optional(),
+  })
+  .strict();
+export type PatchGoalDraftResponseEvent = z.infer<typeof PatchGoalDraftResponseEvent>;
+
 // ---------------------------------------------------------------------------
 // Terminal sessions (spec/02 § Terminal sessions, spec/03 § Terminal sessions,
 // spec/14 § Terminal).
@@ -12006,6 +12034,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchFilesResponseEvent,
   PatchFileOpRequestEvent,
   PatchFileOpResponseEvent,
+  PatchGoalDraftRequestEvent,
+  PatchGoalDraftResponseEvent,
   PatchDocRequestEvent,
   PatchDocResponseEvent,
   PatchDocActionRequestEvent,
@@ -12368,6 +12398,8 @@ export const EVENT_SCHEMAS = {
   'patch.files.response': PatchFilesResponseEvent,
   'patch.file_op.request': PatchFileOpRequestEvent,
   'patch.file_op.response': PatchFileOpResponseEvent,
+  'patch.goal_draft.request': PatchGoalDraftRequestEvent,
+  'patch.goal_draft.response': PatchGoalDraftResponseEvent,
   'patch.doc.request': PatchDocRequestEvent,
   'patch.doc.response': PatchDocResponseEvent,
   'patch.doc_action.request': PatchDocActionRequestEvent,
