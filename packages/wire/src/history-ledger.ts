@@ -91,9 +91,16 @@ export class HistoryLedger {
     return () => this.listeners.delete(listener);
   }
 
-  /** The request for what the device lacks after its span, or the last screen when it holds nothing. */
+  /**
+   * The request for what the device lacks after its span, or the last screen when it holds
+   * nothing. Null when the socket is already level or a forward ask is out, unless forced.
+   */
   forward(chatId: string, { force = false }: { force?: boolean } = {}): HistoryRequest | null {
-    if (!force && this.outstanding(chatId, (ask) => ask.kind !== 'before')) return null;
+    if (
+      !force &&
+      (this.level.has(chatId) || this.outstanding(chatId, (ask) => ask.kind !== 'before'))
+    )
+      return null;
     const span = this.span(chatId);
     return span
       ? this.ask(chatId, 'after', true, { after: span.last, limit: FORWARD_PAGE })
@@ -164,6 +171,11 @@ export class HistoryLedger {
   /** A span known from a cache; it does not make the socket level. */
   restore(chatId: string, span: Span): void {
     this.set(chatId, merge(this.span(chatId), span));
+  }
+
+  /** The chat's outstanding asks will not be answered (refused, or a follow-up not sent); what is held stays. */
+  abandon(chatId: string): void {
+    if (this.asks.delete(chatId)) this.emit();
   }
 
   reset(chatId: string): void {

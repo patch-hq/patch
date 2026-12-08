@@ -797,6 +797,7 @@ export class PatchWs {
     // chunk, so the loading state ends here rather than sitting there forever.
     if (event.type === 'chat.error' && typeof event.chatId === 'string') {
       useChatStore.getState().setReplaying(event.chatId, false);
+      if (event.seq < 0) this.history.abandon(event.chatId);
     }
     if (event.type === 'auth.ok') {
       this.positionSnapshotDue = true;
@@ -1155,7 +1156,8 @@ export class PatchWs {
       this.flushStoreQueue();
       store.setReplaying(chatId, false);
       if (event.turnEnds?.length) store.noteHistoryTurnEnds(chatId, event.turnEnds);
-      this.askHistory(followUp);
+      if (shown) this.askHistory(followUp);
+      else if (followUp) this.history.abandon(chatId);
       return;
     }
     if (event.type === 'feed.reset') {

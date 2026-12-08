@@ -10,6 +10,7 @@ import { usePresenceStore } from '../stores/presenceStore.js';
 import { deliveryTracker } from '../lib/deliveryTracker.js';
 import { setActiveWs } from '../api/ws.js';
 import { api } from '../api/rest.js';
+import { HistoryLedger } from '@patch/wire';
 
 vi.mock('../api/rest.js', () => ({
   api: {
@@ -46,7 +47,7 @@ const msg = (content: string): ChatEventEntry[] => [
   { kind: 'message', role: 'assistant', content, seq: 3 } as ChatEventEntry,
 ];
 
-const ws = { send: vi.fn(), requestHistory: vi.fn() };
+const ws = { send: vi.fn(), requestHistory: vi.fn(), history: new HistoryLedger() };
 
 function mount(): void {
   render(

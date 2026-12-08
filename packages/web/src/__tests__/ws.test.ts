@@ -400,12 +400,14 @@ describe('PatchWs requestHistory', () => {
     ws.close();
   });
 
-  it('asks again once the first ask was answered', async () => {
+  it('asks nothing more once an answer brought the chat level, unless forced', async () => {
     useChatStore.getState().hydrate([historyRow('c-1')]);
     const { ws, fake } = await connectAndOpen();
     ws.requestHistory('c-1');
     answer(fake, 'c-1');
     ws.requestHistory('c-1');
+    expect(historyAsks(fake, 'c-1')).toHaveLength(1);
+    ws.requestHistory('c-1', { force: true });
     expect(historyAsks(fake, 'c-1')).toHaveLength(2);
     ws.close();
   });

@@ -535,7 +535,7 @@ describe('switching between tracks at a fork point', () => {
     const restartHistory = vi.fn();
     seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 }]);
     useChatStore.getState().applyEvent(TWO_TRACKS);
-    renderChat('c-fork', { send, restartHistory } as unknown as Parameters<
+    renderChat('c-fork', { send, restartHistory, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
 

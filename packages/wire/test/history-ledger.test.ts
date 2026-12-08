@@ -161,7 +161,7 @@ describe('HistoryLedger', () => {
   test('reset removes the span and a late answer is ignored', () => {
     const ledger = new HistoryLedger();
     lastScreen(ledger, 0, 10, false);
-    const request = ledger.forward('c')!;
+    const request = ledger.forward('c', { force: true })!;
     ledger.reset('c');
     expect(ledger.span('c')).toBeUndefined();
     ledger.live('c', 11);
@@ -205,7 +205,8 @@ describe('HistoryLedger', () => {
     ledger.noteFollow(['c']);
     ledger.answered(page(FEED_LAST_SCREEN_REQUEST_ID, 20, 30, true, 30));
     expect(ledger.span('c')).toEqual({ first: 20, last: 30, atStart: false });
-    expect(ledger.forward('c')).not.toBeNull();
+    expect(ledger.forward('c')).toBeNull();
+    expect(ledger.earlier('c')).toMatchObject({ before: 20 });
     const catchUp = new HistoryLedger();
     catchUp.restore('d', { first: 0, last: 4, atStart: true });
     catchUp.answered(page(FEED_CATCH_UP_REQUEST_ID, 5, 9, false, 9, 'd'));
@@ -276,5 +277,24 @@ describe('HistoryLedger', () => {
     }
     expect(ledger.span('c')).toEqual({ first: 0, last: total - 1, atStart: true });
     expect(ledger.earlier('c')).toBeNull();
+  });
+
+  test('a level chat is not asked again unless forced', () => {
+    const ledger = new HistoryLedger();
+    lastScreen(ledger, 100, 199, true);
+    expect(ledger.forward('c')).toBeNull();
+    expect(ledger.forward('c', { force: true })).toMatchObject({ after: 199 });
+    ledger.socketClosed();
+    expect(ledger.forward('c')).toMatchObject({ after: 199 });
+  });
+
+  test('abandon frees the chat for a new ask and keeps what is held', () => {
+    const ledger = new HistoryLedger();
+    ledger.restore('c', { first: 0, last: 9, atStart: true });
+    ledger.forward('c');
+    expect(ledger.forward('c')).toBeNull();
+    ledger.abandon('c');
+    expect(ledger.span('c')).toEqual({ first: 0, last: 9, atStart: true });
+    expect(ledger.forward('c')).toMatchObject({ after: 9 });
   });
 });
