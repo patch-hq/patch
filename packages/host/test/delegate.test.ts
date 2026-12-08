@@ -434,7 +434,7 @@ describe('patch_delegate', () => {
     const parentChatId = await daemon.spawner.spawn({ folder });
     await daemon.delegates.create({ parentChatId, prompt: 'work' });
     await flushUntil(
-      () => messagesOn(events, parentChatId).some((m) => m.content.includes('RESTARTING')),
+      () => messagesOn(events, parentChatId).some((m) => m.content.includes('retrying (attempt 1')),
       3000,
     );
     await flushUntil(
