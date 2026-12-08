@@ -134,11 +134,10 @@ export function ChatGPTSignIn({
   return (
     <div className="chatgpt-signin waiting" role="status" data-testid="chatgpt-login-pending">
       <p className="claude-signin-label">
-        Waiting for you to sign in at ChatGPT… Enter this code at{' '}
+        Enter this code at{' '}
         <a href={started.url} target="_blank" rel="noreferrer" data-testid="chatgpt-login-link">
-          {started.url}
+          {started.url.replace(/^https?:\/\//, '')}
         </a>
-        .
       </p>
       <code className="set-code" data-testid="chatgpt-login-code" ref={codeRef}>
         {started.userCode}

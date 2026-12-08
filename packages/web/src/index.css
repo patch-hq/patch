@@ -19748,6 +19748,10 @@ a.drop-target,
   font-size: 14px;
   color: var(--ink-3);
 }
+/* The sign-in link reads as a link, not as more of the grey label. */
+.claude-signin-label a {
+  color: var(--accent-strong);
+}
 .claude-signin .set-input {
   width: 100%;
   box-sizing: border-box;
