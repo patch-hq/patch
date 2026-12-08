@@ -79,7 +79,6 @@ import { BrowserService } from './browserService.js';
 import { ChatAttachments } from './chatAttachments.js';
 import { ChatFiles } from './chatFiles.js';
 import { DocEditor } from './docEditor.js';
-import { RESTART_INTERRUPTION_MARKER } from './recordEntries.js';
 import { ChatCleanup } from './chat/cleanup.js';
 import { ChatSettings } from './chat/settings.js';
 import { ChatSpawner } from './chat/spawner.js';
@@ -127,7 +126,7 @@ async function* refusedRun(refusal: {
 export { OUT_OF_BAND_SEQ } from '@patch/wire';
 import { OUT_OF_BAND_SEQ, recoveryLabel } from '@patch/wire';
 import { ChatLog, HistoryWriteError } from './chatLog.js';
-import { readTrack, readTrackRecords } from './readTrack.js';
+import { readTrack } from './readTrack.js';
 import { recordEntries, turnBoundaryOf } from './recordEntries.js';
 import { cutAt } from './textClean.js';
 import {
