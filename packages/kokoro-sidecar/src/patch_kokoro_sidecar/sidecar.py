@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import struct
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 import numpy as np
@@ -139,27 +140,23 @@ class _Engine:
         self._pipeline_for(target)
         self._load_voice_pack(target)
 
-    def synthesize(self, text: str, voice: str | None = None) -> np.ndarray:
-        """Synthesize the full utterance, returning a float32 mono waveform."""
+    def segments(self, text: str, voice: str | None = None) -> Iterator[np.ndarray]:
+        """The utterance as Kokoro produces it, one float32 mono segment at a time."""
         target = voice or self._default_voice
         pipeline = self._pipeline_for(target)
         voice_pack = self._load_voice_pack(target)
-        chunks: list[np.ndarray] = []
         for result in pipeline(text, voice=voice_pack):
             audio = result.audio
             if audio is None:
                 continue
-            chunks.append(np.asarray(audio.detach().cpu().numpy(), dtype=np.float32))
-        if not chunks:
-            return np.zeros(0, dtype=np.float32)
-        return np.concatenate(chunks)
+            yield np.asarray(audio.detach().cpu().numpy(), dtype=np.float32)
 
 
 class KokoroSidecar:
     def __init__(self, model_path: str | None = None, default_voice: str = DEFAULT_VOICE) -> None:
         self._paths = _resolve_model_paths(model_path or os.environ.get("KOKORO_MODEL_PATH"))
         self._engine = _Engine(self._paths, default_voice)
-        # requestId -> asyncio.Event signalling cancellation.
+        # Requests received and not yet ended -> whether a cancel has named them.
         self._cancelled: dict[str, bool] = {}
 
     async def warmup(self) -> None:
@@ -167,38 +164,57 @@ class KokoroSidecar:
         await asyncio.to_thread(self._engine._ensure_loaded)
 
     async def _handle(self, websocket) -> None:  # noqa: ANN001 — websockets connection
-        async for raw in websocket:
-            if isinstance(raw, bytes):
-                # The protocol is text-driven for TTS; ignore stray binary.
-                continue
-            try:
-                msg = json.loads(raw)
-            except json.JSONDecodeError:
-                logger.warning("kokoro: dropping non-JSON text frame")
-                continue
-            request_id = msg.get("requestId")
-            if msg.get("cancel") is True and request_id is not None:
-                self._cancelled[request_id] = True
-                continue
-            text = msg.get("text")
-            if request_id is None or not isinstance(text, str):
-                continue
-            # Optional per-request voice override (added for voice-in-settings).
-            voice = msg.get("voice") if isinstance(msg.get("voice"), str) else None
+        # A request runs off the read loop, so a cancel is read while the request it names is
+        # still synthesising. They still run one at a time: binary frames carry no requestId.
+        turn = asyncio.Lock()
+        running: set[asyncio.Task] = set()
+        try:
+            async for raw in websocket:
+                if isinstance(raw, bytes):
+                    # The protocol is text-driven for TTS; ignore stray binary.
+                    continue
+                try:
+                    msg = json.loads(raw)
+                except json.JSONDecodeError:
+                    logger.warning("kokoro: dropping non-JSON text frame")
+                    continue
+                request_id = msg.get("requestId")
+                if msg.get("cancel") is True and request_id is not None:
+                    if request_id in self._cancelled:
+                        self._cancelled[request_id] = True
+                    continue
+                text = msg.get("text")
+                if request_id is None or not isinstance(text, str):
+                    continue
+                # Optional per-request voice override (added for voice-in-settings).
+                voice = msg.get("voice") if isinstance(msg.get("voice"), str) else None
+                self._cancelled[request_id] = False
+                task = asyncio.create_task(
+                    self._in_turn(turn, websocket, request_id, text, voice)
+                )
+                running.add(task)
+                task.add_done_callback(running.discard)
+        finally:
+            for task in running:
+                task.cancel()
+            await asyncio.gather(*running, return_exceptions=True)
+
+    async def _in_turn(self, turn: asyncio.Lock, websocket, request_id: str, text: str, voice: str | None) -> None:  # noqa: ANN001
+        async with turn:
             await self._synthesize_and_stream(websocket, request_id, text, voice)
 
     async def _synthesize_and_stream(self, websocket, request_id: str, text: str, voice: str | None = None) -> None:  # noqa: ANN001
-        self._cancelled.pop(request_id, None)
         try:
-            audio = await asyncio.to_thread(self._engine.synthesize, text, voice)
-            total = audio.shape[0]
-            sent = 0
-            for start in range(0, total, CHUNK_SAMPLES):
-                if self._cancelled.get(request_id):
+            segments = self._engine.segments(text, voice)
+            # Each segment streams as soon as it is made; a cancel stops before the next is made.
+            while not self._cancelled.get(request_id):
+                audio = await asyncio.to_thread(next, segments, None)
+                if audio is None:
                     break
-                chunk = audio[start : start + CHUNK_SAMPLES]
-                await websocket.send(_float_to_pcm16(chunk))
-                sent += chunk.shape[0]
+                for start in range(0, audio.shape[0], CHUNK_SAMPLES):
+                    if self._cancelled.get(request_id):
+                        break
+                    await websocket.send(_float_to_pcm16(audio[start : start + CHUNK_SAMPLES]))
         except Exception as exc:  # surface loudly, then end the request cleanly
             logger.exception("kokoro: synthesis failed for %s", request_id)
             await websocket.send(
