@@ -147,13 +147,13 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       hub as unknown as {
         handleHello: (
           socket: WebSocket,
-          hello: { type: 'hello'; auth: string; clientType?: string },
+          hello: { type: 'hello'; auth: string; clientType?: string; protocol?: number },
           log: typeof silentLogger,
         ) => Promise<unknown>;
       }
     ).handleHello(
       fs as unknown as WebSocket,
-      { type: 'hello', auth: jwt, deviceId: 'd1', deviceName: 'Test' },
+      { type: 'hello', auth: jwt, deviceId: 'd1', deviceName: 'Test', protocol: 4 },
       silentLogger,
     );
     expect(conn).not.toBeNull();
@@ -201,6 +201,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       Buffer.from(
         encode({
           type: 'hello',
+          protocol: 4,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -245,6 +246,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       Buffer.from(
         encode({
           type: 'hello',
+          protocol: 4,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -294,6 +296,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
         Buffer.from(
           encode({
             type: 'hello',
+            protocol: 4,
             clientType: 'surface-web',
             deviceId: randomUUID(),
             deviceName: 'Test',
@@ -341,6 +344,7 @@ describe('WsHub — fragmented (array) raw message payload on a surface socket',
       Buffer.from(
         encode({
           type: 'hello',
+          protocol: 4,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -513,6 +517,7 @@ describe('WsHub — drained-buffer loop stops once state leaves authed mid-drain
       Buffer.from(
         encode({
           type: 'hello',
+          protocol: 4,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -530,6 +535,7 @@ describe('WsHub — drained-buffer loop stops once state leaves authed mid-drain
       Buffer.from(
         encode({
           type: 'hello',
+          protocol: 4,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',

@@ -19,6 +19,7 @@ export type RunLoopHost = ChatPart<
   | 'agentHooks'
   | 'goals'
   | 'delegates'
+  | 'strays'
   | 'browser'
   | 'failures'
   | 'envelopes'
@@ -101,6 +102,7 @@ export async function runLoop(
     if (policy.settlesChat) {
       if (!host.turnControl.sideTurnRunning(chatId)) host.browser.closeForChat(chatId);
       host.delegates.onTurnSettled(chatId);
+      host.strays.note(chatId);
     }
   }
 }

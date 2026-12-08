@@ -349,8 +349,8 @@ export interface HostOptions {
   delegateOrphanSweepMs?: number;
   /** How long a subagent may sit idle on pending background work before its parent is told. */
   delegateIdleNoticeMs?: number;
-  /** How often a live subagent's last-activity time is restated; default 15 s. */
-  delegateActivityRefreshMs?: number;
+  /** How often a watch's output or an agent's activity is restated in the running list; default 15 s. */
+  runningQuietMs?: number;
   /**
    * How long a turn may sit silent after the provider reports a window
    * `rejected` before it is failed as a hit limit. Defaults to

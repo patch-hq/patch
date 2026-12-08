@@ -15,7 +15,7 @@ export interface GreetingServices {
   describeHost: () => WireEvent;
   /** Claude, Codex and ACP account reports, in announcement order. */
   accountReports: () => WireEvent[];
-  daemon: Pick<Daemon, 'chatState' | 'hostFacts' | 'allChatIds'>;
+  daemon: Pick<Daemon, 'chatState' | 'hostFacts' | 'running' | 'allChatIds'>;
   announceChat: (state: ReturnType<Daemon['chatState']['list']>[number]) => void;
   folderRegistry: Pick<FolderRegistry, 'snapshot'>;
   hostStateStore: Pick<HostStateStore, 'update'>;
@@ -93,6 +93,7 @@ export class LinkGreeting {
     // The server admits chat.state only for chats announced since it started.
     for (const state of s.daemon.chatState.list()) s.announceChat(state);
     send(s.daemon.hostFacts.snapshot());
+    for (const ev of s.daemon.running.snapshot()) send(ev);
     // Last: the server reads this folders.list as the end of the re-announcement.
     const folders = s.folderRegistry.snapshot();
     s.hostStateStore.update({ recentFolders: folders.recent.slice(0, 50) });

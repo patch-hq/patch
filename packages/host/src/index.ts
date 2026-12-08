@@ -36,7 +36,6 @@ import { Outbox } from './outbox.js';
 import { InboxCursor } from './inboxCursor.js';
 import { FolderRegistry } from './folders.js';
 import { assembleAccounts } from './assemble/accounts.js';
-import { StrayProcessTracker } from './strayProcesses.js';
 import { HostStateStore } from './hostState.js';
 import { createHarness } from './harness.js';
 import { createSpecialThreadsHost } from './specialThreadsHost.js';
@@ -443,7 +442,6 @@ async function startHost(
   });
   // spec/04 § Message queueing — the server-run queue's tool-boundary pull.
   const queuePull = new QueuePullClient(port);
-  const strayProcesses = new StrayProcessTracker();
   const sleepWatch = createSleepWatch({
     logger,
     // The link held across the gap is stale: re-handshake now.
@@ -632,7 +630,6 @@ async function startHost(
     daemon,
     folderRegistry,
     describeHost,
-    strayProcesses,
     aiJobs,
     mcpApps,
     secretsStore,

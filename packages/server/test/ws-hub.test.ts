@@ -129,6 +129,7 @@ describe('WS hub auth gate', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
+          protocol: 4,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -325,6 +326,7 @@ describe('WS hub auth gate', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
+          protocol: 4,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -1312,6 +1314,7 @@ describe('WS hub relay', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
+          protocol: 4,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -1434,6 +1437,7 @@ describe('WS hub relay', () => {
     ws.send(
       JSON.stringify({
         type: 'hello',
+        protocol: 4,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',
@@ -1535,6 +1539,7 @@ describe('WS hub relay', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
+          protocol: 4,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -1988,7 +1993,9 @@ async function connectExpectClose(
     ws.once('open', () => res());
     ws.once('error', rej);
   });
-  ws.send(JSON.stringify({ type: 'hello', clientType, clientVersion: '0.0.0-test', auth }));
+  ws.send(
+    JSON.stringify({ type: 'hello', clientType, clientVersion: '0.0.0-test', auth, protocol: 4 }),
+  );
   return new Promise<number>((resolve, reject) => {
     const t = setTimeout(() => reject(new Error('no close in time')), 3000);
     ws.on('close', (c: number) => {
@@ -2039,6 +2046,7 @@ describe('going-away notice carries the version (spec/12)', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
+          protocol: 4,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',

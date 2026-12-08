@@ -247,6 +247,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
       const send = (obj: unknown): void => ws.send(JSON.stringify(obj));
       send({
         type: 'hello',
+        protocol: 4,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',
@@ -256,6 +257,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
       await new Promise((r) => setTimeout(r, 100));
       send({
         type: 'hello',
+        protocol: 4,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',
@@ -293,6 +295,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
+          protocol: 4,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -902,6 +905,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
+          protocol: 4,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -940,6 +944,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
+          protocol: 4,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -978,6 +983,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
+          protocol: 4,
           clientType: 'host',
           clientVersion: '0.0.0-test',
           auth: daemonKeyJwt,
@@ -1011,6 +1017,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
+          protocol: 4,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -1051,6 +1058,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
+          protocol: 4,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',

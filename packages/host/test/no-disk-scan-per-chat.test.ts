@@ -45,6 +45,7 @@ describe('per-chat paths do not scan every chat on disk', () => {
     const parent = await daemon.spawner.spawn({ folder });
     const child = await daemon.spawner.spawn({ folder });
     daemon.chatState.get(child)!.subagent = { parentChatId: parent, label: 'worker' };
+    daemon.chatState.reindex(child);
 
     listCalls = 0;
     const delegates = daemon.delegates.list(parent);

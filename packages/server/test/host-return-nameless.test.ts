@@ -67,6 +67,7 @@ describe('a host with no name returns from an outage', () => {
       surface.send(
         encode({
           type: 'hello',
+          protocol: 4,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -96,7 +97,7 @@ describe('a host with no name returns from an outage', () => {
             clientType: 'host',
             clientVersion: '1',
             auth: key,
-            protocol: 3,
+            protocol: 4,
             outboxEpoch: 'test',
           }),
         );

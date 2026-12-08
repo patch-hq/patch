@@ -192,6 +192,8 @@ const DETAIL_LEVEL_EVENT_TYPES = new Set<WireEvent['type']>([
   // Meeting mode: the whole panel (transcript included) re-sent on every clip.
   // Only a surface watching the chat draws it.
   'meeting.state',
+  // The chat's running work, whole (spec/02 § Running work).
+  'chat.running',
 ]);
 
 /** A chat used within this long before its host went away gets the "was offline" line. */
@@ -741,6 +743,10 @@ export class WsHub {
       this.deps.hostLink.sendTo(otherId, 'presence', ev);
     }
     if (status !== 'offline') return;
+    // The host sends its non-empty lists again on return, so an empty one must not linger here.
+    for (const chatId of this.running.keys()) {
+      if (this.deps.chatRegistry.get(chatId)?.hostId === hostId) this.running.delete(chatId);
+    }
     this.reportUnansweredRequests(hostId);
     // A call's audio runs on its host, so a host gone offline has no calls.
     this.endCallsOnHost(hostId);
@@ -757,16 +763,13 @@ export class WsHub {
     }
   }
 
-  /** Each chat's latest `chat.delegate_update` per subagent. */
-  private readonly delegates = new Map<
-    string,
-    Map<string, Extract<WireEvent, { type: 'chat.delegate_update' }>>
-  >();
+  /** Each chat's latest `chat.running`, for the surface that opens it later. Absent means nothing is running. */
+  private readonly running = new Map<string, Extract<WireEvent, { type: 'chat.running' }>>();
 
   /**
    * Answer a page of a chat's record (spec/03 § Chat history): the entries,
-   * every request still open on the chat, its waiting messages, then the
-   * chat's running subagents and its list entry, so a surface that reloads
+   * every request still open on the chat, its waiting messages, then what the
+   * chat has running and its list entry, so a surface that reloads
    * draws exactly what a live one shows.
    */
   private sendHistory(
@@ -824,9 +827,11 @@ export class WsHub {
         turnEnds: page.turnEnds,
       }),
     );
-    for (const d of this.delegates.get(ask.chatId)?.values() ?? []) {
-      conn.socket.send(encode(d));
-    }
+    conn.socket.send(
+      encode(
+        this.running.get(ask.chatId) ?? { type: 'chat.running', chatId: ask.chatId, items: [] },
+      ),
+    );
     // The chat's branch graph comes with its history, so a surface learns its
     // tracks without asking (spec/04 § Branching).
     if (row !== undefined && activeBranchId !== undefined && branches.length > 0) {
@@ -2327,6 +2332,7 @@ export class WsHub {
       // switch is relayed untouched and answered by the `chat.state` that host
       // emits. The server holds no model of its own to keep in step.
       case 'chat.model_request':
+      case 'chat.running_stop':
       case 'chat.handoff_recover_request':
       case 'chat.account_request':
       case 'patch.peek.request':
@@ -2739,15 +2745,11 @@ export class WsHub {
       if (row?.continuedIn !== undefined) event = { ...event, continuedIn: row.continuedIn };
       this.noteStatus(event.chatId, chatStatus?.state);
     }
-    // The latest subagent status of each chat, so a page of history can restate
-    // the strip a reload would otherwise lose (spec/03 § Chat history).
-    if (event.type === 'chat.delegate_update') {
-      let held = this.delegates.get(event.chatId);
-      if (!held) {
-        held = new Map();
-        this.delegates.set(event.chatId, held);
-      }
-      held.set(event.delegateId, event);
+    // So the first page of a chat's history carries what is running (spec/03 § Chat history).
+    if (event.type === 'chat.running') {
+      if (event.items.length === 0 && event.problems === undefined)
+        this.running.delete(event.chatId);
+      else this.running.set(event.chatId, event);
     }
     if (event.type === 'chat.spawned') {
       const feedPos = this.deps.chatRegistry.get(event.chatId)?.feedPos;

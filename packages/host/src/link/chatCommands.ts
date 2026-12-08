@@ -36,6 +36,8 @@ export function createChatCommands(
       else await daemon.stopChat(chatId, opts.by);
       return true;
     },
+    /** Stop one item of the chat's running list, whatever it is. */
+    stopRunning: (id: string, itemId: string) => daemon.running.stop(target(id), itemId),
     /** True when a usage-limit pause was waiting. Logged either way, so "I pressed it and nothing happened" is answerable. */
     resumeNow(id: string): boolean {
       const chatId = target(id);
@@ -100,6 +102,7 @@ export const chatFrames = {
       by: 'user',
       ...(e.branchId !== undefined ? { branchId: e.branchId } : { withBranches: true }),
     }),
+  'chat.running_stop': (c, e) => c.stopRunning(e.chatId, e.itemId),
   'chat.continue_request': (c, e) => c.continueTurn(e.chatId),
   'chat.resume_now_request': (c, e) => c.resumeNow(e.chatId),
   'chat.promote_request': (c, e) => c.promote(e.chatId),

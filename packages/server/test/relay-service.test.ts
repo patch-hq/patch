@@ -158,6 +158,7 @@ describe('a device with only a pairing code', () => {
     sock.send(
       encode({
         type: 'hello',
+        protocol: 4,
         clientType: 'surface-mobile',
         deviceId: randomUUID(),
         deviceName: 'Test',

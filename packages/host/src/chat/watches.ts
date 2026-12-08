@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { RunningItem } from '@patch/wire';
 import {
   DEFAULT_CHECK_IN_MS,
   DEFAULT_CHECK_IN_PROMPT,
@@ -8,6 +9,7 @@ import {
 } from '../watch.js';
 import type { ChatPart } from './context.js';
 import { ChatNotFoundError } from './errors.js';
+import { MAX_ENDED_ITEMS } from './running.js';
 
 export type ChatWatchesHost = ChatPart<'lifecycle' | 'pump' | 'startup' | 'watch'>;
 
@@ -46,9 +48,6 @@ export class ChatWatches {
     if (!cwd) throw new Error(`startWatch: could not resolve a cwd for chat ${chatId}`);
     const rec = host.watch.start({ ...opts, chatId, cwd });
     host.logger.info({ chatId, taskId: rec.taskId }, 'watch: started');
-    // spec/02 § Background task completions — a launch starts work the turn will not wait for, so the
-    // sidebar's count must move NOW, not at the next turn settle.
-    host.emitState(chatId);
     return rec;
   }
 
@@ -64,10 +63,54 @@ export class ChatWatches {
 
   /** Kill a running task's whole process group (patch_watch_stop). */
   stop(chatId: string, taskId: string): boolean {
-    const stopped = this.host.watch.stop(chatId, taskId);
-    // The count must drop the moment a kill actually lands, not wait for the chat's next turn to settle.
-    if (stopped) this.host.emitState(chatId);
-    return stopped;
+    return this.host.watch.stop(chatId, taskId);
+  }
+
+  liveCount(chatId: string): number {
+    return this.host.watch.count(chatId);
+  }
+
+  /** The chat's watches as running-list items: every running one, and the most recently ended. */
+  runningItems(chatId: string): RunningItem[] {
+    const records = this.host.watch.list(chatId);
+    const live = records.filter((r) => r.status === 'running');
+    const ended = records
+      .filter((r) => r.status !== 'running')
+      .sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
+      .slice(0, MAX_ENDED_ITEMS);
+    return [...live, ...ended].map((rec): RunningItem => {
+      const { lastLine, lastOutputAt } = readProgress(rec.outputFile);
+      const running = rec.status === 'running';
+      const failed =
+        rec.status === 'failed' ||
+        rec.timedOut === true ||
+        rec.killed === true ||
+        (rec.status === 'exited' && rec.exitCode !== 0);
+      return {
+        kind: 'watch',
+        id: rec.taskId,
+        label: rec.description,
+        status: running
+          ? 'running'
+          : rec.status === 'stopped'
+            ? 'stopped'
+            : failed
+              ? 'failed'
+              : 'done',
+        startedAt: rec.startedAt,
+        ...(lastOutputAt !== undefined ? { lastActivityAt: lastOutputAt } : {}),
+        ...(lastLine !== undefined ? { detail: lastLine } : {}),
+        canStop: running,
+        ...(running ? {} : { endedAt: rec.endedAt ?? rec.startedAt }),
+        command: rec.command,
+        outputFile: rec.outputFile,
+        ...(rec.timeoutSec !== undefined ? { timeoutSec: rec.timeoutSec } : {}),
+        ...(rec.checkInSec !== undefined ? { checkInSec: rec.checkInSec } : {}),
+        ...(running ? { nextCheckInAt: this.host.watch.nextCheckInAt(rec) } : {}),
+        ...(rec.exitCode !== undefined ? { exitCode: rec.exitCode } : {}),
+        ...(rec.timedOut ? { timedOut: true } : {}),
+      };
+    });
   }
 
   /**

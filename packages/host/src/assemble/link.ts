@@ -55,7 +55,6 @@ export interface LinkDeps {
   daemon: Opt<Requests, 'daemon'>;
   folderRegistry: Opt<Requests, 'folderRegistry'>;
   describeHost: Opt<Requests, 'describeHost'>;
-  strayProcesses: Opt<Requests, 'strayProcesses'>;
   aiJobs: Opt<Requests, 'aiJobs'>;
   mcpApps: Opt<Requests, 'mcpApps'>;
   secretsStore: Opt<Requests, 'secretsStore'>;
@@ -98,7 +97,7 @@ export function assembleLink(d: LinkDeps) {
   const { audioRelayBridge, queuePull, serverApiClient, hostStateStore, secretsStore } = d;
   const { applySnapshot, answerAdopt, warmModelCatalog } = d.snapshot;
   const audioServer = d.audioServerNow;
-  const { sleepGuard, claude, components, hostOps, selfUpdate, providerKeys, strayProcesses } = d;
+  const { sleepGuard, claude, components, hostOps, selfUpdate, providerKeys } = d;
   const { aiJobs, mcpApps, usageHistory, chatTokens } = d;
   const { daemon, folderRegistry, describeHost, specialThreads, harness, voice, chatVoice } = d;
   const { codexAccounts, acp, accountService, modelCatalog, modelEndpoints, routedBackend } =
@@ -130,8 +129,6 @@ export function assembleLink(d: LinkDeps) {
   };
   const watchDeps = {
     hasChat: (chatId: string) => daemon.chatState.get(chatId) !== undefined,
-    listWatch: (chatId: string) => daemon.watches.list(chatId),
-    stopWatch: (chatId: string, taskId: string) => daemon.watches.stop(chatId, taskId),
     setWatchCheckIn: (chatId: string, taskId: string, sec: number) =>
       daemon.watch.setCheckIn(chatId, taskId, sec),
     watchOutput: (chatId: string, taskId: string, tail?: number) =>
@@ -193,7 +190,6 @@ export function assembleLink(d: LinkDeps) {
     patchHome: patchHome,
     logger,
     daemon,
-    strayProcesses,
     watchDeps,
     modelCatalog,
     codexAccounts,

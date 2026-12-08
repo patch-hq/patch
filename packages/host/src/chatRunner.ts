@@ -55,6 +55,8 @@ import { HostFacts } from './chat/hostFacts.js';
 import { StateEventBuilder } from './chat/stateEvent.js';
 import { VoiceBridge } from './chat/voiceBridge.js';
 import { WatchScheduler } from './watch.js';
+import { StrayProcesses } from './strayProcesses.js';
+import { RunningWork } from './chat/running.js';
 import { SPECIAL_THREAD_IDS, agentDisabledToolIds } from '@patch/wire';
 import { modelHasCapability, patchToolsOmittedFor } from '@patch/wire';
 import { ChatPermissionMode } from './permissionMode.js';
@@ -325,9 +327,15 @@ export class Daemon implements ChatContext {
       dirForChat: (chatId) => chatDirOf(this.metaStore, chatId),
       allChatIds: () => this.startup.liveChatIds(),
       onPersisted: (chatId) => this.liveChats.add(chatId),
+      onChange: (chatId, o) => this.running.changed(chatId, o),
       now: () => this.opts.now(),
       logger: this.opts.logger,
       checkIn: () => this.watches.checkIn,
+    });
+    this.strays = new StrayProcesses({
+      changed: (chatId) => this.running.changed(chatId),
+      now: () => this.opts.now(),
+      logger: this.opts.logger,
     });
     this.stateEvent = new StateEventBuilder(this);
     this.hostFacts = new HostFacts(this);
@@ -389,6 +397,8 @@ export class Daemon implements ChatContext {
   readonly specialThread: SpecialThread;
   readonly wake: WakeScheduler;
   readonly watch: WatchScheduler;
+  readonly strays: StrayProcesses;
+  readonly running = new RunningWork(this);
   readonly pending = new PendingWork(this);
 
   readonly snooze: ChatSnooze;
@@ -483,6 +493,8 @@ export class Daemon implements ChatContext {
     this.snooze.dispose();
     this.startup.stop();
     this.delegates.dispose();
+    this.running.dispose();
+    this.strays.dispose();
     this.parks.dispose();
     this.recovery.dispose();
     // NOT persisted away on shutdown: a parked turn is still owed, and
