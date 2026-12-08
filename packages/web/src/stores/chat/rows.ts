@@ -133,7 +133,7 @@ export function mergeRow(existing: ChatRow, incoming: Partial<ChatRow>): ChatRow
 
 /**
  * Fold a REST snapshot row into the store. Local-only state (read watermark,
- * live seq, pending permissions) survives; `persistedRead` is the watermark
+ * live seq, pending permissions a newer snapshot does not show answered) survives; `persistedRead` is the watermark
  * saved by an earlier visit and never lowers the in-memory one.
  */
 export function mergeSnapshotRow(
@@ -142,6 +142,12 @@ export function mergeSnapshotRow(
   persistedRead: number | undefined,
 ): ChatRow {
   const base = existing ?? emptyRow(r.chatId, r.folder);
+  // A newer snapshot that no longer says the chat waits on the user means its
+  // requests were answered, maybe elsewhere while this surface was away.
+  const answered =
+    existing !== undefined &&
+    r.lastUpdated > existing.lastUpdated &&
+    r.chatStatus?.state !== 'waiting_for_user';
   const merged = mergeRow(base, {
     ...r,
     // The host captures the preview once and never clears it.
@@ -149,6 +155,7 @@ export function mergeSnapshotRow(
     lastUserActivity: snapshotUserActivity(r, existing),
     lastReadSeq: Math.max(base.lastReadSeq, persistedRead ?? base.lastReadSeq),
     ...(existing ? { awaitingState: false } : {}),
+    ...(answered ? { pendingPermissions: [] } : {}),
   });
   return merged;
 }
