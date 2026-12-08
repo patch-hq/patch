@@ -113,7 +113,7 @@ export class TurnPump {
     }
 
     // Any send un-archives (spec/04 § Lifecycle). It comes back where it was: `hidden` survives, so a
-    // hidden job's chat returns to Hidden unless the message is a person's or another agent's.
+    // hidden job's chat returns to Hidden unless the message is a person's.
     if (state.status === 'archived') {
       await this.host.lifecycle.setArchived(req.chatId, false);
     }
@@ -124,7 +124,7 @@ export class TurnPump {
       req.message = `[Patch: this chat was archived, which stopped: ${archiveStopped.join(', ')}. No results will arrive from these; restart them if still needed.]\n\n${req.message}`;
     }
     if (req.fromUser === true) this.host.lifecycle.userSpoke(req.chatId);
-    if ((req.fromAgent === true || req.fromUser === true) && state.hidden) {
+    if (req.fromUser === true && state.hidden) {
       await this.host.lifecycle.setHidden(req.chatId, false);
     }
     // A person writing to a chat that came back is the first interaction with
