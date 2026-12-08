@@ -22,7 +22,14 @@ const apiMocks = {
 };
 vi.mock('../src/api/rest', () => ({ api: apiMocks }));
 
-const wsMock = { connect: vi.fn(), send: vi.fn(), safeSend: vi.fn(), requestHistory: vi.fn() };
+const wsMock = {
+  connect: vi.fn(),
+  send: vi.fn(),
+  safeSend: vi.fn(),
+  requestHistory: vi.fn(),
+  reportFocus: vi.fn(),
+  restoreFromCache: vi.fn(),
+};
 vi.mock('../src/api/ws', () => ({
   getWs: () => wsMock,
   resetWs: vi.fn(),

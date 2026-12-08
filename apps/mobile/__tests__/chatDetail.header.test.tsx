@@ -47,7 +47,13 @@ const apiMocks = vi.hoisted(() => ({
 }));
 vi.mock('../src/api/rest', () => ({ api: apiMocks }));
 
-const wsMock = { send: vi.fn(), safeSend: vi.fn(), requestHistory: vi.fn() };
+const wsMock = {
+  send: vi.fn(),
+  safeSend: vi.fn(),
+  requestHistory: vi.fn(),
+  reportFocus: vi.fn(),
+  restoreFromCache: vi.fn(),
+};
 vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
 
 const startVoiceCallMock = vi.fn();

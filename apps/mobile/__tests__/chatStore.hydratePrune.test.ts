@@ -31,9 +31,11 @@ const entry = (chatId: string): ChatListEntry => ({
 });
 
 function hold(chatId: string): void {
-  saveEvents(chatId, [
-    { type: 'chat.message', chatId, seq: 1, role: 'assistant', content: `in ${chatId}` },
-  ]);
+  saveEvents(
+    chatId,
+    [{ type: 'chat.message', chatId, seq: 1, role: 'assistant', content: `in ${chatId}` }],
+    { first: 1, last: 1, atStart: true },
+  );
   vi.advanceTimersByTime(1000);
 }
 

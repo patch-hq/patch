@@ -32,7 +32,7 @@ import { apiUrl } from '../config';
 import { formatReset } from '../lib/usage';
 import { refreshArtifactViewer } from '../components/ArtifactViewer';
 import { pruneTranscripts, saveResolution } from '../lib/transcriptCache';
-import { chatWindowOf, cutToWindow, growChatWindow, resetChatWindows } from '../lib/chatWindow';
+import { chatWindowOf, cutToWindow, resetChatWindows } from '../lib/chatWindow';
 import { loadCachedChatList, saveCachedChatList, scheduleChatListSave } from '../lib/chatListCache';
 import { loadVisited, saveVisited } from '../lib/visitedChats';
 
@@ -382,7 +382,8 @@ interface ChatState {
    * thread for seconds. Batching makes a replay one commit: the timeline array
    * is copied once per chat per batch and appended to in place.
    */
-  applyEvents(events: WireEvent[]): void;
+  /** Folds a batch in. Returns, per chat the window cut, the highest seq it dropped. */
+  applyEvents(events: WireEvent[]): ReadonlyMap<string, number>;
   /**
    * Locally resolve a pending permission once the user has answered (the WS
    * `chat.permission_response` is fired separately by the chat screen). Clears
@@ -480,9 +481,6 @@ interface ChatState {
   /** Chats whose transcript has been asked for and not yet fully delivered. */
   replaying: Record<string, true>;
   setReplaying(chatId: string, on: boolean): void;
-  /** Older entries remain on the server above what this chat shows (spec/05 § Loading). */
-  historyMore: Record<string, boolean>;
-  setHistoryMore(chatId: string, more: boolean): void;
   /** Turn ends a history page states, each drawn after the entry at its `seq`; ones already held are kept. */
   noteHistoryTurnEnds(
     chatId: string,
@@ -493,11 +491,6 @@ interface ChatState {
       seq: number;
     }>,
   ): void;
-  /** The reader loaded `by` older entries: keep them (see lib/chatWindow). */
-  growWindow(chatId: string, by: number): void;
-  /** An older page is on its way for this chat. */
-  historyLoadingEarlier: Record<string, true>;
-  setHistoryLoadingEarlier(chatId: string, on: boolean): void;
   /** Nothing in flight any more — the socket that carried the asks is gone. */
   clearReplaying(): void;
   removeLocalMessage(chatId: string, localId: string): void;
@@ -667,8 +660,7 @@ function mergeListRow(prior: ChatRow | undefined, rosterRow: ChatListRow): ChatR
  * chat-creation event. Mirrors web's `rosteredChatIds`.
  */
 const rosteredChatIds = new Set<string>();
-/** Highest seq the window has cut from each chat's timeline; older than anything still held. */
-const droppedBelow = new Map<string, number>();
+const NO_CUTS: ReadonlyMap<string, number> = new Map();
 /** False until the first roster lands; frames that beat it still create rows. */
 let rosterLanded = false;
 
@@ -821,8 +813,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
   voiceHandoffs: {},
   branchGraphs: {},
   replaying: {},
-  historyMore: {},
-  historyLoadingEarlier: {},
   sideThreadPermissions: {},
   rosterGeneration: 0,
 
@@ -860,7 +850,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   applyEvents(events) {
-    if (events.length === 0) return;
+    if (events.length === 0) return NO_CUTS;
     const foldStart = Date.now();
     const state = get();
     const chats = { ...state.chats };
@@ -1971,17 +1961,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
 
     if (listCacheDirty) scheduleChatListSave(() => Object.values(get().chats).map(toListRow));
-    if (!changed) return;
+    if (!changed) return NO_CUTS;
     // A timeline that has outgrown its window is cut back to it; the server
     // keeps the older entries (lib/chatWindow).
-    let historyMore: Record<string, boolean> | null = null;
+    const cuts = new Map<string, number>();
     for (const chatId of copied) {
       const cut = cutToWindow(timelines[chatId]!, chatWindowOf(chatId));
       if (cut === null) continue;
       timelines[chatId] = cut.kept;
-      droppedBelow.set(chatId, Math.max(droppedBelow.get(chatId) ?? -1, cut.droppedBelow));
-      historyMore ??= { ...state.historyMore };
-      historyMore[chatId] = true;
+      cuts.set(chatId, cut.droppedBelow);
     }
     // The chat on screen is read: anything landing while it is open has been seen.
     // Only while the app is foregrounded — a backgrounded phone has not seen it.
@@ -2006,9 +1994,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       voiceHandoffs,
       branchGraphs,
       sideThreadPermissions,
-      ...(historyMore !== null ? { historyMore } : {}),
     });
     lastCommitTiming = { foldMs: setStart - foldStart, setMs: Date.now() - setStart };
+    return cuts;
   },
 
   resolvePermission(chatId, requestId, decision, answers, opts) {
@@ -2368,12 +2356,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   clearTimeline(chatId) {
-    droppedBelow.delete(chatId);
     set((s) => ({ timelines: { ...s.timelines, [chatId]: [] } }));
-  },
-
-  growWindow(chatId, by) {
-    growChatWindow(chatId, by);
   },
 
   noteHistoryTurnEnds(chatId, ends) {
@@ -2396,30 +2379,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
         ],
       },
     }));
-  },
-
-  setHistoryMore(chatId, serverMore) {
-    // The server's word covers what is older than the page it just sent; the
-    // window may have cut entries since, which are older than what is held.
-    const cut = droppedBelow.get(chatId);
-    const held = get().timelines[chatId] ?? [];
-    const earliest = held.reduce((min, e) => (e.seq >= 0 && e.seq < min ? e.seq : min), Infinity);
-    const more = serverMore || (cut !== undefined && cut < earliest);
-    set((s) =>
-      (s.historyMore[chatId] ?? false) === more
-        ? s
-        : { historyMore: { ...s.historyMore, [chatId]: more } },
-    );
-  },
-
-  setHistoryLoadingEarlier(chatId, on) {
-    set((s) => {
-      if ((s.historyLoadingEarlier[chatId] === true) === on) return s;
-      const next = { ...s.historyLoadingEarlier };
-      if (on) next[chatId] = true;
-      else delete next[chatId];
-      return { historyLoadingEarlier: next };
-    });
   },
 
   setReplaying(chatId, on) {
@@ -2478,7 +2437,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
     for (const id of Object.keys(visited)) delete visited[id];
     saveVisited(visited);
     saveCachedChatList([]);
-    droppedBelow.clear();
     resetChatWindows();
     set({
       chats: {},
@@ -2492,8 +2450,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       voiceHandoffs: {},
       branchGraphs: {},
       replaying: {},
-      historyMore: {},
-      historyLoadingEarlier: {},
       sideThreadPermissions: {},
     });
   },

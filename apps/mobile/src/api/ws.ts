@@ -26,7 +26,9 @@ import {
   RESTART_RETRY_MS,
   RESTART_WINDOW_MS,
   decodeCompat,
-  hostOfflineSpan,
+  HistoryLedger,
+  isDurable,
+  type HistoryRequest,
   restartingVersion,
   type WireEvent,
   errorCopy,
@@ -35,7 +37,15 @@ import {
 import { clearCredential, loadCredential, store as feedStore } from '../lib/credential';
 import { lastCommitTiming, useChatStore } from '../stores/chatStore';
 import { noteCrumb } from '../lib/stallWatchdog';
-import { heldChatIds, heldCursor, saveEvents, saveResolution } from '../lib/transcriptCache';
+import {
+  dropTranscript,
+  heldChatIds,
+  heldSpan,
+  saveEvents,
+  saveResolution,
+  type HeldTranscript,
+} from '../lib/transcriptCache';
+import { growChatWindow } from '../lib/chatWindow';
 import { useFolderStore } from '../stores/folderStore';
 import { useHostRefusalStore } from '../stores/hostRefusalStore';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -176,12 +186,8 @@ export class PatchWs {
   /** Store events received but not yet committed — see `queueForStore`. */
   private storeQueue: WireEvent[] = [];
   private storeFlushTimer: TimerHandle | null = null;
-  /**
-   * The cursor each chat's last history read was asked from, ON THIS SOCKET. Cleared
-   * on every new connection, so a reconnect always re-asks while one connection
-   * never asks the same question twice.
-   */
-  private readonly lastHistoryCursor = new Map<string, number>();
+  /** What this device holds of each chat's history; outlives sockets, which only forget what they asked. */
+  readonly history = new HistoryLedger({ seed: heldSpan });
   /** True once this client has been greeted; later greetings are reconnects. */
   private greeted = false;
   /**
@@ -280,67 +286,15 @@ export class PatchWs {
     this.ws.send(JSON.stringify(event));
   }
 
-  /**
-   * The cursor to ask a chat's transcript from: the highest DURABLE seq this
-   * surface has actually rendered, or -1 when it holds nothing.
-   *
-   * Derived here rather than passed in, so the screen opening a chat and the
-   * connect handler catching it up always ask the same question — two callers
-   * computing it differently is a second read of the same transcript on the
-   * same connection, which the store folds for messages and permission cards
-   * but not for tool calls.
-   *
-   * Optimistic outgoing echoes carry a negative placeholder seq until the
-   * host persists them, so they never count toward the cursor. A roster row's
-   * `lastSeq` is deliberately not consulted: a metadata-only row has one
-   * without the transcript to match, and `fromSeq` is EXCLUSIVE, so asking from
-   * it would skip history this surface has never seen.
-   */
-  private readonly historyAsks = new Map<
-    string,
-    { chatId: string; kind: 'last' | 'before' | 'after' }
-  >();
-  private historySeq = 0;
-
-  /** Ask the server for a page of a chat (spec/03 § Chat history). */
-  private askHistory(chatId: string, at: { after?: number; before?: number }): void {
-    const requestId = `h${++this.historySeq}`;
-    const kind = at.after !== undefined ? 'after' : at.before !== undefined ? 'before' : 'last';
-    this.historyAsks.set(requestId, { chatId, kind });
-    this.ws?.send(
-      JSON.stringify({
-        type: 'chat.history_request',
-        requestId,
-        chatId,
-        ...at,
-        limit: kind === 'after' ? 500 : HISTORY_PAGE,
-      }),
-    );
+  private askHistory(request: HistoryRequest | null): void {
+    if (request === null) return;
+    this.ws?.send(JSON.stringify({ type: 'chat.history_request', ...request }));
   }
 
-  /** Drop history asks that will not be answered (all, or one chat's), ending "loading earlier". */
-  private forgetHistoryAsks(chatId?: string): void {
-    for (const [requestId, ask] of this.historyAsks) {
-      if (chatId !== undefined && ask.chatId !== chatId) continue;
-      this.historyAsks.delete(requestId);
-      if (ask.kind === 'before')
-        useChatStore.getState().setHistoryLoadingEarlier(ask.chatId, false);
-    }
-  }
-
-  /** The page before the earliest entry shown, as the reader scrolls up. */
+  /** The page before the earliest entry held, as the reader scrolls up. */
   loadEarlier(chatId: string): void {
     if (!this.ws || this.ws.readyState !== 1) return;
-    const store = useChatStore.getState();
-    if (store.historyLoadingEarlier[chatId] || store.historyMore[chatId] !== true) return;
-    this.flushStoreQueue();
-    const earliest = (store.timelines[chatId] ?? []).reduce(
-      (min, e) => (e.seq >= 0 && e.seq < min ? e.seq : min),
-      Number.POSITIVE_INFINITY,
-    );
-    if (!Number.isFinite(earliest)) return;
-    store.setHistoryLoadingEarlier(chatId, true);
-    this.askHistory(chatId, { before: earliest });
+    this.askHistory(this.history.earlier(chatId));
   }
 
   /**
@@ -365,17 +319,8 @@ export class PatchWs {
   }
 
   /** The followed chats with the position held in each. */
-  private followList(ids: Set<string>): Map<string, number> {
-    this.flushStoreQueue();
-    const { timelines } = useChatStore.getState();
-    const follow = new Map<string, number>();
-    for (const chatId of ids) {
-      follow.set(
-        chatId,
-        (timelines[chatId]?.length ?? 0) > 0 ? this.replayCursor(chatId) : heldCursor(chatId),
-      );
-    }
-    return follow;
+  private followList(ids: Set<string>): { chatId: string; after: number }[] {
+    return [...ids].map((chatId) => ({ chatId, after: this.history.cursor(chatId) }));
   }
 
   /**
@@ -384,32 +329,16 @@ export class PatchWs {
    */
   private resumeFeed(): void {
     const ids = this.followIds();
-    const follow = this.followList(ids);
-    this.noteFollowedCursors(follow, new Set());
+    this.history.noteFollow(ids);
     this.followed = ids;
     const after = loadFeedPos();
     this.ws?.send(
       JSON.stringify({
         type: 'feed.resume',
         ...(after !== null ? { after } : {}),
-        follow: [...follow].map(([chatId, a]) => ({ chatId, after: a })),
+        follow: this.followList(ids),
       }),
     );
-  }
-
-  /**
-   * The server answers each newly followed chat, so opening one need not ask
-   * again from the same cursor — except a chat held nothing of and not on
-   * screen: its answer went to the offline copy, so opening it asks for its
-   * last screen itself.
-   */
-  private noteFollowedCursors(follow: Map<string, number>, already: Set<string>): void {
-    const { activeChatId } = useChatStore.getState();
-    for (const [chatId, after] of follow) {
-      if (already.has(chatId)) continue;
-      if (after < 0 && chatId !== activeChatId) continue;
-      this.lastHistoryCursor.set(chatId, after);
-    }
   }
 
   private scheduleFollowSync(): void {
@@ -433,62 +362,50 @@ export class PatchWs {
     const ids = this.followIds();
     const followed = this.followed;
     if (ids.size === followed.size && [...ids].every((c) => followed.has(c))) return;
-    const follow = this.followList(ids);
-    this.noteFollowedCursors(follow, followed);
+    this.history.dropWatch(ids);
+    this.history.noteFollow([...ids].filter((chatId) => !followed.has(chatId)));
     this.followed = ids;
-    this.ws.send(
-      JSON.stringify({
-        type: 'feed.follow',
-        follow: [...follow].map(([chatId, after]) => ({ chatId, after })),
-      }),
-    );
-  }
-
-  private replayCursor(chatId: string): number {
-    // Committed store state only — anything still inside the batch window has
-    // to land first or the cursor is computed against a transcript missing
-    // entries that have already arrived. See `queueForStore`.
-    this.flushStoreQueue();
-    const timeline = useChatStore.getState().timelines[chatId];
-    if (timeline === undefined || timeline.length === 0) return -1;
-    // Error rows are left out: a failed turn's error reaches every surface, so
-    // it can be the only entry held for a chat never read, and counting it
-    // would put the cursor past the whole unseen history. A reply still
-    // streaming is left out too: it holds the seq it will end on, ahead of
-    // entries not yet read.
-    return timeline.reduce(
-      (max, e) =>
-        e.kind !== 'error' &&
-        !(e.kind === 'message' && e.role === 'system' && hostOfflineSpan(e, String) !== null) &&
-        e.streaming !== true &&
-        e.seq >= 0 &&
-        e.seq > max
-          ? e.seq
-          : max,
-      -1,
-    );
+    this.ws.send(JSON.stringify({ type: 'feed.follow', follow: this.followList(ids) }));
   }
 
   /**
-   * Ask the server for a chat's history from our cursor (spec/03 § Chat
-   * history), at most once per cursor per CONNECTION. The request is also what
-   * subscribes this surface to the chat's live detail events.
-   *
-   * Per connection, not for all time: a reconnect must still catch up from the
-   * same cursor, because the earlier request may have died with the old socket
-   * before one entry came back. A request made while the socket is shut isn't
-   * recorded — it never went. `force` drops the guard: a cached track the
-   * server disagrees with is cleared and asked for again from the same empty
-   * cursor (spec/15 § Instant open).
+   * Ask the server for what a chat's history lacks (spec/03 § Chat history). The
+   * request is also what subscribes this surface to the chat's live detail
+   * events. `force` asks again though an ask is outstanding: after a return to
+   * the foreground the socket may have lost frames without closing.
    */
   requestHistory(chatId: string, opts?: { force?: boolean }): void {
     if (!this.ws || this.ws.readyState !== 1) return;
-    if (opts?.force === true) this.lastHistoryCursor.delete(chatId);
-    const after = this.replayCursor(chatId);
-    if (this.lastHistoryCursor.get(chatId) === after) return;
-    this.lastHistoryCursor.set(chatId, after);
-    this.askHistory(chatId, after >= 0 ? { after } : {});
+    this.flushStoreQueue();
+    const request = this.history.forward(chatId, opts);
+    if (request === null) return;
+    this.askHistory(request);
     useChatStore.getState().setReplaying(chatId, true);
+  }
+
+  /** The cached track was wrong: forget what is held and read the chat again from the server. */
+  restartHistory(chatId: string): void {
+    dropTranscript(chatId);
+    this.history.reset(chatId);
+    useChatStore.getState().clearTimeline(chatId);
+    this.requestHistory(chatId, { force: true });
+  }
+
+  /** Paint what the phone cached for a chat and record the span it covers. */
+  restoreFromCache(chatId: string, held: HeldTranscript): void {
+    const cuts = useChatStore.getState().applyEvents(held.events as WireEvent[]);
+    this.history.restore(chatId, held.span);
+    this.noteCuts(cuts);
+  }
+
+  /** Tell the server which chat is in front; with none, it stops watching every chat not followed. */
+  reportFocus(chatId: string | null): void {
+    this.safeSend({ type: 'chat.focus_change', chatId });
+    if (chatId === null) this.history.dropWatch(this.followed ?? undefined);
+  }
+
+  private noteCuts(cuts: ReadonlyMap<string, number>): void {
+    for (const [chatId, droppedBelow] of cuts) this.history.trimmed(chatId, droppedBelow);
   }
 
   private handleAppState = (next: AppStateStatus): void => {
@@ -519,8 +436,8 @@ export class PatchWs {
       this.safeSend({ type: 'surface.foregrounded' });
       // Live events for the open chat may have been throttled or lost while
       // backgrounded with the socket still OPEN. The roster refresh does not
-      // touch the transcript, so ask again from our cursor — forced, because
-      // an unchanged cursor is exactly what the per-connection guard swallows.
+      // touch the transcript, so ask again from the span held — forced, because
+      // the earlier ask may be outstanding on a socket that lost the answer.
       // A reply that never arrived would otherwise stay missing until reopen.
       const { activeChatId } = useChatStore.getState();
       if (activeChatId !== null) this.requestHistory(activeChatId, { force: true });
@@ -601,9 +518,8 @@ export class PatchWs {
       this.reconnectNow();
     }, CONNECT_TIMEOUT_MS);
 
-    // A new socket has heard nothing: every held chat may need its history
-    // again, including one whose request died with the old connection.
-    this.lastHistoryCursor.clear();
+    // A new socket has heard nothing: whatever was asked on the old one is gone.
+    this.history.socketClosed();
     // Nothing is followed on a new socket until `feed.resume` says so.
     this.followed = null;
     ws.onopen = (): void => {
@@ -685,9 +601,8 @@ export class PatchWs {
         this.ws = null;
         this.stopHeartbeat();
         useChatStore.getState().clearReplaying();
-        // Nothing asked on this socket will be answered now. Left set, "loading
-        // earlier" never cleared and scrolling up loaded nothing more.
-        this.forgetHistoryAsks();
+        // Nothing asked on this socket will be answered now.
+        this.history.socketClosed();
       }
       // Record WHY, before the early return — a close during teardown is still
       // the last thing that happened to this socket (spec/12 § Connection
@@ -882,8 +797,6 @@ export class PatchWs {
     // chunk, so the loading state ends here rather than sitting there forever.
     if (event.type === 'chat.error' && typeof event.chatId === 'string') {
       useChatStore.getState().setReplaying(event.chatId, false);
-      // A refusal (out of band, not a turn's recorded error) answers the ask.
-      if (event.seq < 0) this.forgetHistoryAsks(event.chatId);
     }
     if (event.type === 'auth.ok') {
       this.positionSnapshotDue = true;
@@ -1215,59 +1128,34 @@ export class PatchWs {
     // same order, same reducer — and commit at once: there is nothing still to
     // come that it could coalesce with, and the transcript should paint once.
     if (event.type === 'chat.history') {
-      const ask = this.historyAsks.get(event.requestId);
-      this.historyAsks.delete(event.requestId);
+      const { chatId, requestId, entries } = event;
       const store = useChatStore.getState();
-      // A followed chat nobody has open goes to the offline copy; one on
-      // screen, or already in the store, goes to the store as well.
-      const shown =
-        store.activeChatId === event.chatId || (store.timelines[event.chatId]?.length ?? 0) > 0;
       // The reader asked for older entries: the window widens to hold them.
-      if (ask?.kind === 'before') store.growWindow(event.chatId, event.entries.length);
-      if (shown || ask !== undefined) {
-        for (const inner of event.entries) this.dispatch(inner as WireEvent);
+      const held = this.history.span(chatId);
+      if (held) {
+        const older = entries.filter(
+          (e) => ((e as { seq?: number }).seq ?? held.first) < held.first,
+        );
+        growChatWindow(chatId, older.length);
+      }
+      const followUp = this.history.answered(event);
+      // A followed chat nobody has open goes to the offline copy; one on
+      // screen, already in the store, or asked for by this surface goes to the store as well.
+      const shown =
+        (requestId !== FEED_LAST_SCREEN_REQUEST_ID && requestId !== FEED_CATCH_UP_REQUEST_ID) ||
+        store.activeChatId === chatId ||
+        (store.timelines[chatId]?.length ?? 0) > 0;
+      if (shown) {
+        for (const inner of entries) this.dispatch(inner as WireEvent);
       } else {
-        this.cacheOnly(event.entries as WireEvent[]);
+        this.cacheOnly(entries as WireEvent[]);
       }
       for (const inner of event.pending) this.dispatch(inner as WireEvent);
       for (const inner of event.queued) this.dispatch(inner as WireEvent);
       this.flushStoreQueue();
-      store.setReplaying(event.chatId, false);
-      if (event.turnEnds?.length) store.noteHistoryTurnEnds(event.chatId, event.turnEnds);
-      if (ask?.kind === 'before') {
-        store.setHistoryLoadingEarlier(event.chatId, false);
-      }
-      // `more` running backwards: older pages remain above what is held. A
-      // followed chat this phone held nothing of comes as its last screen.
-      if (
-        ask?.kind === 'last' ||
-        ask?.kind === 'before' ||
-        event.requestId === FEED_LAST_SCREEN_REQUEST_ID
-      )
-        store.setHistoryMore(event.chatId, event.more);
-      if (
-        (ask?.kind === 'after' || event.requestId === FEED_CATCH_UP_REQUEST_ID) &&
-        event.more &&
-        shown
-      ) {
-        // The next page starts after the last entry of THIS one, not after
-        // the newest thing held: while this catches up the chat may be
-        // mid-turn, and its live entries are all ahead of the page. Counting
-        // one jumps the cursor over everything in between, for good.
-        const pageEnd = event.entries.reduce((max, e) => {
-          const seq = (e as { seq?: unknown }).seq;
-          return typeof seq === 'number' && seq > max ? seq : max;
-        }, -1);
-        if (pageEnd < 0) {
-          // NO FALLBACK: a page that says there is more but names no place to
-          // continue from cannot be followed. Say so rather than guess a cursor.
-          console.error(
-            `[ws] chat.history for ${event.chatId} has more to read but no entry to continue from`,
-          );
-          return;
-        }
-        this.askHistory(event.chatId, { after: pageEnd });
-      }
+      store.setReplaying(chatId, false);
+      if (event.turnEnds?.length) store.noteHistoryTurnEnds(chatId, event.turnEnds);
+      this.askHistory(followUp);
       return;
     }
     if (event.type === 'feed.reset') {
@@ -1313,7 +1201,7 @@ export class PatchWs {
       else byChat.set(chatId, [e]);
     }
     for (const [chatId, list] of byChat) {
-      saveEvents(chatId, list);
+      saveEvents(chatId, list, this.history.span(chatId));
       useChatStore.getState().noteTranscriptHead(chatId, list);
     }
     for (const e of events) {
@@ -1333,7 +1221,7 @@ export class PatchWs {
     const batch = this.storeQueue;
     this.storeQueue = [];
     const began = Date.now();
-    useChatStore.getState().applyEvents(batch);
+    const cuts = useChatStore.getState().applyEvents(batch);
     // A stall report names what ran last: say so when a commit was the slow part.
     const took = Date.now() - began;
     if (took >= 100)
@@ -1348,11 +1236,13 @@ export class PatchWs {
     for (const event of batch) {
       const chatId = (event as { chatId?: unknown }).chatId;
       if (typeof chatId !== 'string') continue;
+      if (isDurable(event)) this.history.live(chatId, event.seq);
       const list = byChat.get(chatId);
       if (list) list.push(event);
       else byChat.set(chatId, [event]);
     }
-    for (const [chatId, events] of byChat) saveEvents(chatId, events);
+    this.noteCuts(cuts);
+    for (const [chatId, events] of byChat) saveEvents(chatId, events, this.history.span(chatId));
     // An answer carries no seq, so `saveEvents` skips it; the store's own
     // tap-to-answer path records its answers, this covers the host's echo of
     // one given elsewhere (spoken, or from another surface).
@@ -1378,8 +1268,6 @@ export function resetWs(): void {
   _singleton = null;
 }
 
-/** A page of history when opening a chat or scrolling up (spec/05 § Loading). */
-const HISTORY_PAGE = 100;
 /** How many of the most recently active chats the phone follows besides its offline copy. */
 const FEED_RECENT_CHATS = 30;
 /** How long store changes are gathered before checking whether the followed set changed. */

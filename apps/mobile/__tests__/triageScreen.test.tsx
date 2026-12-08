@@ -18,7 +18,11 @@ vi.mock('../src/lib/sendQueue', () => ({
   },
 }));
 vi.mock('../src/api/ws', () => ({
-  getWs: () => ({ requestHistory: (id: string) => replays.push(id) }),
+  getWs: () => ({
+    requestHistory: (id: string) => replays.push(id),
+    reportFocus: vi.fn(),
+    restoreFromCache: vi.fn(),
+  }),
 }));
 
 const row = (chatId: string, name: string, lastUpdated: number): ChatRow =>
