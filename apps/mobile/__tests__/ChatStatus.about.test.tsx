@@ -30,7 +30,6 @@ const apiMocks = vi.hoisted(() => ({
   snoozeChat: vi.fn(async (..._a: unknown[]): Promise<unknown> => undefined),
   getJob: vi.fn(async (..._a: unknown[]): Promise<unknown> => ({ id: 'j_bus', name: 'bus check' })),
   getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
-  strayProcesses: vi.fn(async () => ({ processes: [] })),
 }));
 vi.mock('../src/api/rest', () => ({ api: apiMocks }));
 

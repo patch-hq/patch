@@ -4,10 +4,6 @@
 // packages/web/src/lib/backgroundTasks.ts, minus `watchTailCommand`: mobile
 // has no interactive terminal to tail output into.
 
-import type { WatchTaskRow } from '@patch/wire';
-
-export type { WatchTaskRow };
-
 /**
  * A running task's elapsed time as a short clock string — `12s`, `3m 04s`,
  * `1h 02m`. Ticks locally off `startedAt`; no poll needed for this alone.

@@ -26,8 +26,6 @@ import type {
   VersionReport,
   StatusKind,
   TodoItem,
-  WatchTaskRow,
-  StrayProcessRow,
   UsageSample,
   ChatTokenUsage,
   BedrockRegionPrefix,
@@ -633,30 +631,10 @@ export const api = {
       deleted: number;
       automations: number;
     }>('/api/chats/counts'),
-  // This chat's patch_watch tasks, running and recently ended (spec/14 § Main
-  // chat panel — Background task bar; background-task reliability overhaul
-  // part 3). Real fields off the host's persisted watch record.
-  watchList: (chatId: string) => request<{ tasks: WatchTaskRow[] }>(`/api/chats/${chatId}/watch`),
-  // Kill a running task outright. Idempotent: killing an already-ended task
-  // answers `stopped: false` rather than erroring.
-  watchStop: (chatId: string, taskId: string) =>
-    request<{ stopped: boolean }>(`/api/chats/${chatId}/watch/${encodeURIComponent(taskId)}/stop`, {
-      method: 'POST',
-    }),
   // Last lines of a task's combined stdout+stderr, for the detail sheet's log.
   watchOutput: (chatId: string, taskId: string, tail = 200) =>
     request<{ output: string }>(
       `/api/chats/${chatId}/watch/${encodeURIComponent(taskId)}/output?tail=${tail}`,
-    ),
-  // Processes the chat started outside Patch's tracked tools (a `nohup … &`),
-  // running or recently ended (spec/15 § Chat detail — Stray process bar).
-  // A 501 means the host cannot detect them.
-  strayProcesses: (chatId: string) =>
-    request<{ processes: StrayProcessRow[] }>(`/api/chats/${chatId}/stray-processes`),
-  strayProcessStop: (chatId: string, pid: number) =>
-    request<{ processes: StrayProcessRow[]; stopped: boolean }>(
-      `/api/chats/${chatId}/stray-processes/${pid}/stop`,
-      { method: 'POST' },
     ),
   // POST /api/chats/:id/snooze — `snoozedUntil` is ABSOLUTE ms epoch, resolved
   // from a preset delta on this surface (spec/04 § Snooze); `null` unsnoozes.

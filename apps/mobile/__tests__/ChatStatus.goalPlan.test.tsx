@@ -12,7 +12,6 @@ import { openRow, openSheet } from './testUtils/status';
 const apiMocks = vi.hoisted(() => ({
   setGoal: vi.fn(async (..._a: unknown[]) => undefined),
   getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
-  strayProcesses: vi.fn(async () => ({ processes: [] })),
 }));
 vi.mock('../src/api/rest', () => ({ api: apiMocks }));
 

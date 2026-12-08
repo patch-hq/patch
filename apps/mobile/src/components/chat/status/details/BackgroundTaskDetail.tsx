@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState, type ReactElement } from 'react';
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
-import type { WatchTaskRow } from '@patch/wire';
+import type { RunningItem } from '@patch/wire';
+import { isEnded } from '../../../../stores/running';
 import { api } from '../../../../api/rest';
 import { fonts, space, textMin, useTheme } from '../../../../lib/theme';
 
@@ -42,14 +43,14 @@ export function BackgroundTaskDetail({
   task,
 }: {
   chatId: string;
-  task: WatchTaskRow;
+  task: Extract<RunningItem, { kind: 'watch' }>;
 }): ReactElement {
   const colors = useTheme();
-  const { output, error } = useWatchLog(chatId, task.taskId, task.status === 'running');
+  const { output, error } = useWatchLog(chatId, task.id, !isEnded(task));
   return (
     <View testID="background-task-detail" style={{ gap: space.sm }}>
       <Text testID="background-task-modal-description" selectable style={{ color: colors.ink }}>
-        {task.description}
+        {task.label}
       </Text>
       <Text
         testID="background-task-modal-command"

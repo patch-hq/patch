@@ -21,6 +21,7 @@ import {
   errorCopy,
 } from '@patch/wire';
 import type { ChatRow } from '../stores/types';
+import { isLiveStatus } from '../stores/running';
 import { useChatStore } from '../stores/chatStore';
 import { useUiStore } from '../stores/uiStore';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -99,7 +100,7 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
   const router = useRouter();
   const close = useSnoozeSheetStore((s) => s.close);
   const chats = useChatStore((s) => s.chats);
-  const delegateUpdates = useChatStore((s) => s.delegateUpdates);
+  const runningWork = useChatStore((s) => s.running);
   const prefs = useSettingsStore((s) => s.data?.preferences);
   // Until the account's settings have answered, the shipped defaults stand in.
   React.useEffect(() => {
@@ -130,9 +131,7 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
     c.goal !== null ||
     (c.pendingWake != null && c.pendingWake.every === undefined) ||
     // An agent the chat started that is still going: the host waits on it too.
-    Object.values(delegateUpdates[c.chatId] ?? {}).some(
-      (d) => d.status === 'running' || d.status === 'awaiting-permission',
-    );
+    (runningWork[c.chatId]?.items ?? []).some((i) => i.kind === 'agent' && isLiveStatus(i.status));
   const canUntilComplete =
     targets.length > 0 && (isProject ? targets.some(hasWork) : targets.every(hasWork));
   const presets = [...distinctPresets(allPresets), UNTIL_COMPLETE_PRESET];

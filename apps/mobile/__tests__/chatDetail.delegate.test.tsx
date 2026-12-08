@@ -74,6 +74,26 @@ beforeEach(async () => {
   __setLocalSearchParams({ chatId: 'c1' });
 });
 
+type AgentFields = Record<string, unknown>;
+
+function setAgents(...agents: Array<[id: string, label: string, over?: AgentFields]>): void {
+  actSync(() => {
+    useChatStore.getState().applyEvent({
+      type: 'chat.running',
+      chatId: 'c1',
+      items: agents.map(([id, label, over]) => ({
+        kind: 'agent',
+        id,
+        label,
+        status: 'running',
+        startedAt: Date.now(),
+        canStop: true,
+        ...over,
+      })),
+    } as never);
+  });
+}
+
 function emitDelegateCall(tool: string, result: unknown): void {
   useChatStore.getState().applyEvent({
     type: 'chat.tool_call',
@@ -114,7 +134,7 @@ describe('patch_delegate tool row', () => {
     expect(findAllHost(r.root, byTestId('delegate-tool-call'))).toHaveLength(0);
   });
 
-  it('a waiting patch_agent call with no result yet shows its running child from the live update', () => {
+  it('a waiting patch_agent call with no result yet shows its running child from the list by its call id', () => {
     useChatStore.getState().applyEvent({
       type: 'chat.tool_call',
       chatId: 'c1',
@@ -123,14 +143,7 @@ describe('patch_delegate tool row', () => {
       args: { prompt: 'go do the thing', title: 'draft the email' },
       callId: 'call-1',
     });
-    useChatStore.getState().applyEvent({
-      type: 'chat.delegate_update',
-      chatId: 'c1',
-      delegateId: 'sub-1',
-      label: 'draft the email',
-      status: 'running',
-      seq: 2,
-    });
+    setAgents(['sub-1', 'draft the email', { callId: 'call-1' }]);
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(findHost(r.root, byTestId('tool-source')), 'Agents · Running')).toBe(true);
     expect(findHost(r.root, byTestId('delegate-tool-call-summary'))).toBeDefined();
@@ -139,38 +152,16 @@ describe('patch_delegate tool row', () => {
   it('does not re-colour the spawn pill when the child later runs again or settles', () => {
     emitDelegateCall('patch_delegate', { id: 'sub-1', label: 'draft the email' });
     const r = renderRN(<ChatDetailScreen />);
-    for (const [seq, status] of [
-      [3, 'done'],
-      [4, 'running'],
-      [5, 'failed'],
-    ] as const) {
-      actSync(() => {
-        useChatStore.getState().applyEvent({
-          type: 'chat.delegate_update',
-          chatId: 'c1',
-          delegateId: 'sub-1',
-          label: 'draft the email',
-          status,
-          seq,
-        });
-      });
+    for (const status of ['done', 'running', 'failed']) {
+      setAgents(['sub-1', 'draft the email', { status }]);
       expect(hasText(findHost(r.root, byTestId('tool-source')), 'Agents · Started')).toBe(true);
     }
   });
 
-  it('a delegate_update for a DIFFERENT subagent id leaves this row alone', () => {
+  it('an update for a DIFFERENT subagent id leaves this row alone', () => {
     emitDelegateCall('patch_delegate', { id: 'sub-1', label: 'draft the email' });
     const r = renderRN(<ChatDetailScreen />);
-    actSync(() => {
-      useChatStore.getState().applyEvent({
-        type: 'chat.delegate_update',
-        chatId: 'c1',
-        delegateId: 'sub-2',
-        label: 'something else',
-        status: 'done',
-        seq: 3,
-      });
-    });
+    setAgents(['sub-2', 'something else', { status: 'done', endedAt: 1, canStop: false }]);
     expect(hasText(findHost(r.root, byTestId('tool-source')), 'Agents · Started')).toBe(true);
   });
 
@@ -234,26 +225,13 @@ describe('patch_delegate tool row', () => {
 });
 
 describe('running delegates in the status sheet', () => {
-  function update(id: string, label: string, status: 'running' | 'done', seq: number): void {
-    actSync(() => {
-      useChatStore.getState().applyEvent({
-        type: 'chat.delegate_update',
-        chatId: 'c1',
-        delegateId: id,
-        label,
-        status,
-        seq,
-      });
-    });
-  }
-
   const rows = (r: ReturnType<typeof renderRN>) => findAllHost(r.root, byTestId('status-delegate'));
+  const done = { status: 'done', endedAt: 1, canStop: false };
 
   it('counts live workers under the one Running spinner and lists each in the sheet', () => {
     const r = renderRN(<ChatDetailScreen />);
     expect(findAllHost(r.root, byTestId('status-running'))).toHaveLength(0);
-    update('sub-1', 'draft the email', 'running', 1);
-    update('sub-2', 'build the design', 'running', 2);
+    setAgents(['sub-1', 'draft the email'], ['sub-2', 'build the design']);
     expect(hasText(findHost(r.root, byTestId('status-running')), '2')).toBe(true);
     openSheet(r);
     expect(rows(r)).toHaveLength(2);
@@ -261,79 +239,45 @@ describe('running delegates in the status sheet', () => {
     expect(hasText(rows(r)[0]!, 'agent')).toBe(true);
   });
 
-  it('hides a "running" subagent that has been silent for hours', () => {
-    const r = renderRN(<ChatDetailScreen />);
-    const now = Date.now();
-    actSync(() => {
-      useChatStore.getState().applyEvent({
-        type: 'chat.delegate_update',
-        chatId: 'c1',
-        delegateId: 'dead-1',
-        label: 'long dead',
-        status: 'running',
-        runStartedAt: now - 900 * 3_600_000,
-        lastActivityAt: now - 800 * 3_600_000,
-        seq: 1,
-      });
-    });
-    expect(findAllHost(r.root, byTestId('status-line'))).toHaveLength(0);
-    update('sub-2', 'alive', 'running', 2);
-    expect(hasText(findHost(r.root, byTestId('status-running')), '1')).toBe(true);
-  });
-
   it('shows how long ago a running subagent last did anything', () => {
     const r = renderRN(<ChatDetailScreen />);
     const now = Date.now();
-    actSync(() => {
-      useChatStore.getState().applyEvent({
-        type: 'chat.delegate_update',
-        chatId: 'c1',
-        delegateId: 'sub-1',
-        label: 'draft the email',
-        status: 'running',
-        runStartedAt: now - 300_000,
-        lastActivityAt: now - 125_000,
-        seq: 1,
-      });
-    });
+    setAgents([
+      'sub-1',
+      'draft the email',
+      { startedAt: now - 300_000, lastActivityAt: now - 125_000 },
+    ]);
     openSheet(r);
     expect(hasText(rows(r)[0]!, 'active 2m')).toBe(true);
   });
 
   it('drops them from the line and the sheet when done', () => {
     const r = renderRN(<ChatDetailScreen />);
-    update('sub-1', 'draft the email', 'running', 1);
-    update('sub-2', 'build the design', 'running', 2);
+    setAgents(['sub-1', 'draft the email'], ['sub-2', 'build the design']);
     openSheet(r);
-    update('sub-1', 'draft the email', 'done', 3);
+    setAgents(['sub-1', 'draft the email', done], ['sub-2', 'build the design']);
     expect(rows(r)).toHaveLength(1);
-    update('sub-2', 'build the design', 'done', 4);
+    setAgents(['sub-1', 'draft the email', done], ['sub-2', 'build the design', done]);
     expect(findAllHost(r.root, byTestId('status-line'))).toHaveLength(0);
     expect(findAllHost(r.root, byTestId('status-sheet'))).toHaveLength(0);
   });
 
   it('shows "out of credit until <time>" for a parked subagent and running time again once it resumes', () => {
     const r = renderRN(<ChatDetailScreen />);
-    actSync(() => {
-      useChatStore.getState().applyEvent({
-        type: 'chat.delegate_update',
-        chatId: 'c1',
-        delegateId: 'sub-1',
-        label: 'draft the email',
-        status: 'running',
-        outOfCredit: { resetsAt: new Date(2030, 0, 15, 14, 5).getTime() },
-        seq: 1,
-      });
-    });
+    setAgents([
+      'sub-1',
+      'draft the email',
+      { outOfCredit: { resetsAt: new Date(2030, 0, 15, 14, 5).getTime() } },
+    ]);
     openSheet(r);
     expect(hasText(rows(r)[0]!, 'out of credit until')).toBe(true);
-    update('sub-1', 'draft the email', 'running', 2);
+    setAgents(['sub-1', 'draft the email']);
     expect(hasText(rows(r)[0]!, 'out of credit')).toBe(false);
   });
 
   it('opens the read-only transcript from the row', async () => {
     const r = renderRN(<ChatDetailScreen />);
-    update('sub-1', 'draft the email', 'running', 1);
+    setAgents(['sub-1', 'draft the email']);
     openSheet(r);
     await actAsync(async () => {
       findHost(r.root, byTestId('status-delegate-open')).props.onPress();

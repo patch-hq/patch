@@ -6,7 +6,6 @@ import { create } from 'zustand';
 import type {
   AttachmentRef,
   ChatBranch,
-  ChatDelegateUpdateEvent,
   ChatVoiceHandoffEvent,
   PermissionMode,
   QueueDelivery,
@@ -28,6 +27,7 @@ import {
   type PendingPermission,
   type ProviderContextEntry,
 } from './types';
+import type { RunningState } from './running';
 import { apiUrl } from '../config';
 import { formatReset } from '../lib/usage';
 import { refreshArtifactViewer } from '../components/ArtifactViewer';
@@ -44,21 +44,6 @@ export interface ToolRunSummary {
   error?: string;
   /** The run is still open and `summary` narrates it as it happens; the closed label replaces it. */
   live?: boolean;
-}
-
-/** A `patch_delegate` subagent's live state (spec/15 § Chat detail —
- *  mirrors web's store of the same name), from `chat.delegate_update`. */
-export interface DelegateUpdateInfo {
-  label: string;
-  status: ChatDelegateUpdateEvent['status'];
-  /** Set while the subagent is parked on a usage limit; `resetsAt` is when it resumes. */
-  outOfCredit?: { resetsAt?: number };
-  /** Epoch ms the current run began — the running-time clock. The host's `runStartedAt`; the time this surface first saw it only against a host that sends none. */
-  since: number;
-  /** Epoch ms the subagent last produced anything; the run start while quiet. Absent from older hosts. */
-  lastActivityAt?: number;
-  /** The current run is a follow-up wake of a settled subagent. */
-  followUp?: boolean;
 }
 
 export interface ChatEventEntry {
@@ -285,7 +270,7 @@ export interface ChatSnapshot {
   timeline: ChatEventEntry[] | undefined;
   providerContext: ChatState['providerContext'][string] | undefined;
   toolRunSummaries: ChatState['toolRunSummaries'][string] | undefined;
-  delegateUpdates: ChatState['delegateUpdates'][string] | undefined;
+  running: ChatState['running'][string] | undefined;
   voiceHandoffs: ChatState['voiceHandoffs'][string] | undefined;
   branchGraph: ChatState['branchGraphs'][string] | undefined;
   sideThreadPermissions: Record<string, PendingPermission[]>;
@@ -323,13 +308,8 @@ interface ChatState {
    * entries: a row of its own would split the run it labels.
    */
   toolRunSummaries: Record<string, Record<string, ToolRunSummary>>;
-  /**
-   * spec/15 § Chat detail — Delegate tool row: a `patch_delegate` call's live
-   * state from `chat.delegate_update`, keyed by the subagent's own chatId
-   * (the `id` its tool result returns) under the PARENT it was called from.
-   * Mirrors web's store of the same name.
-   */
-  delegateUpdates: Record<string, Record<string, DelegateUpdateInfo>>;
+  /** Everything running in each chat, replaced whole by `chat.running`. */
+  running: Record<string, RunningState>;
   /**
    * spec/15 § Chat detail — hand-off rows: where each voice hand-off stands
    * (`chat.voice_handoff`, the latest per hand-off), keyed by the hand-off's
@@ -809,7 +789,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   queueRefusal: null,
   providerContext: {},
   toolRunSummaries: {},
-  delegateUpdates: {},
+  running: {},
   voiceHandoffs: {},
   branchGraphs: {},
   replaying: {},
@@ -857,7 +837,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const timelines = { ...state.timelines };
     const providerContext = { ...state.providerContext };
     const toolRunSummaries = { ...state.toolRunSummaries };
-    const delegateUpdates = { ...state.delegateUpdates };
+    const running = { ...state.running };
     const voiceHandoffs = { ...state.voiceHandoffs };
     const branchGraphs = { ...state.branchGraphs };
     const sideThreadPermissions = { ...state.sideThreadPermissions };
@@ -1919,23 +1899,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
           voiceHandoffs[event.chatId] = { ...voiceHandoffs[event.chatId], [event.rowSeq]: view };
           break;
         }
-        case 'chat.delegate_update': {
-          delegateUpdates[event.chatId] = {
-            ...delegateUpdates[event.chatId],
-            [event.delegateId]: {
-              label: event.label,
-              status: event.status,
-              ...(event.outOfCredit ? { outOfCredit: event.outOfCredit } : {}),
-              since:
-                event.runStartedAt ??
-                delegateUpdates[event.chatId]?.[event.delegateId]?.since ??
-                Date.now(),
-              ...(event.lastActivityAt !== undefined
-                ? { lastActivityAt: event.lastActivityAt }
-                : {}),
-              ...(event.followUp ? { followUp: true } : {}),
-            },
-          };
+        case 'chat.running': {
+          running[event.chatId] = { items: event.items, problems: event.problems ?? [] };
           break;
         }
         default:
@@ -1990,7 +1955,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       queueRefusal,
       providerContext,
       toolRunSummaries,
-      delegateUpdates,
+      running,
       voiceHandoffs,
       branchGraphs,
       sideThreadPermissions,
@@ -2211,7 +2176,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           timeline: before.timelines[chatId],
           providerContext: before.providerContext[chatId],
           toolRunSummaries: before.toolRunSummaries[chatId],
-          delegateUpdates: before.delegateUpdates[chatId],
+          running: before.running[chatId],
           voiceHandoffs: before.voiceHandoffs[chatId],
           branchGraph: before.branchGraphs[chatId],
           sideThreadPermissions: Object.fromEntries(
@@ -2226,7 +2191,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const timelines = { ...get().timelines };
     const providerContext = { ...get().providerContext };
     const toolRunSummaries = { ...get().toolRunSummaries };
-    const delegateUpdates = { ...get().delegateUpdates };
+    const running = { ...get().running };
     const voiceHandoffs = { ...get().voiceHandoffs };
     const branchGraphs = { ...get().branchGraphs };
     const sideThreadPermissions = { ...get().sideThreadPermissions };
@@ -2236,7 +2201,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     delete timelines[chatId];
     delete providerContext[chatId];
     delete toolRunSummaries[chatId];
-    delete delegateUpdates[chatId];
+    delete running[chatId];
     delete voiceHandoffs[chatId];
     delete branchGraphs[chatId];
     for (const key of Object.keys(sideThreadPermissions)) {
@@ -2250,7 +2215,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       timelines,
       providerContext,
       toolRunSummaries,
-      delegateUpdates,
+      running,
       voiceHandoffs,
       branchGraphs,
       sideThreadPermissions,
@@ -2276,7 +2241,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       timelines: put(s.timelines, snap.timeline),
       providerContext: put(s.providerContext, snap.providerContext),
       toolRunSummaries: put(s.toolRunSummaries, snap.toolRunSummaries),
-      delegateUpdates: put(s.delegateUpdates, snap.delegateUpdates),
+      running: put(s.running, snap.running),
       voiceHandoffs: put(s.voiceHandoffs, snap.voiceHandoffs),
       branchGraphs: put(s.branchGraphs, snap.branchGraph),
       sideThreadPermissions: { ...s.sideThreadPermissions, ...snap.sideThreadPermissions },
@@ -2446,7 +2411,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       queueRefusal: null,
       providerContext: {},
       toolRunSummaries: {},
-      delegateUpdates: {},
+      running: {},
       voiceHandoffs: {},
       branchGraphs: {},
       replaying: {},
