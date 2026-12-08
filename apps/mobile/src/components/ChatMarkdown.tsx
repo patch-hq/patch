@@ -66,6 +66,11 @@ const TABLE_CELL_MIN_WIDTH = 104;
 // A table is held to the width of the message so its cells wrap; only one with
 // more columns than fit at TABLE_CELL_MIN_WIDTH each scrolls sideways. A fenced
 // block passes no column count and always scrolls at its natural width.
+//
+// One that scrolls takes the touch the moment a finger lands on it. Otherwise
+// the message's long-press Pressable becomes the JS responder, and on Android
+// the responder's view intercepts every move from its children, so the
+// scroller inside it never sees a drag that starts slowly.
 function TableScroll({
   children,
   columns,
@@ -74,10 +79,12 @@ function TableScroll({
   columns?: number;
 }): React.ReactElement {
   const [width, setWidth] = React.useState(0);
-  const fitted = columns !== undefined;
-  const contentStyle = fitted
-    ? { width: Math.max(width, columns * TABLE_CELL_MIN_WIDTH) }
-    : tableScrollContent;
+  const [contentWidth, setContentWidth] = React.useState(0);
+  const scrolls = contentWidth > width + 1;
+  const contentStyle =
+    columns !== undefined
+      ? { width: Math.max(width, columns * TABLE_CELL_MIN_WIDTH) }
+      : tableScrollContent;
   return (
     <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       <ScrollView
@@ -86,8 +93,11 @@ function TableScroll({
         nestedScrollEnabled
         contentContainerStyle={contentStyle}
         style={tableScroll}
+        onContentSizeChange={(w) => setContentWidth(w)}
       >
-        {children}
+        <View style={tableScrollContent} onStartShouldSetResponder={() => scrolls}>
+          {children}
+        </View>
       </ScrollView>
     </View>
   );
@@ -148,20 +158,8 @@ function leafRules(selectable: boolean): RenderRules {
         </Text>
       );
     },
-    // Plain text inside a table cell lets touches fall through to the cell, so a
-    // sideways drag anywhere on the table reaches the horizontal scroller (a
-    // text leaf took the touch and only the gaps between cells scrolled). Links
-    // are their own Text and stay tappable.
-    text: (node: ASTNode, _children, parent, styles, inheritedStyles = {}) => (
-      <Text
-        key={node.key}
-        selectable={selectable}
-        style={[
-          inheritedStyles,
-          styles.text,
-          parent.some((p) => p.type === 'td' || p.type === 'th') ? { pointerEvents: 'none' } : null,
-        ]}
-      >
+    text: (node: ASTNode, _children, _parent, styles, inheritedStyles = {}) => (
+      <Text key={node.key} selectable={selectable} style={[inheritedStyles, styles.text]}>
         {node.content}
       </Text>
     ),
