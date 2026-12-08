@@ -1656,6 +1656,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
           // rather than as something that went wrong.
           const row = ensureRow(event.chatId);
           chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
+          // A host-link notice can trail the state frame proving the chat recovered; as web.
+          if (
+            isTransientChatError(event.error.code) &&
+            (row.chatStatus?.state === 'running' || row.chatStatus?.state === 'waiting_for_user')
+          ) {
+            break;
+          }
           const cur = timelines[event.chatId] ?? [];
           const already = cur.some(
             (e) =>

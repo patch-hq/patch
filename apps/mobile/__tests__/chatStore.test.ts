@@ -1452,6 +1452,26 @@ describe('a resolved daemon_unavailable notice clears itself', () => {
     ).toHaveLength(1);
   });
 
+  it('does not draw a notice that arrives after the chat already reports running', () => {
+    blip();
+    const s = useChatStore.getState();
+    s.applyEvent({
+      type: 'chat.state',
+      chatId: 'c-blip',
+      permissionMode: 'auto',
+      chatStatus: { state: 'running', since: 0 },
+      lastUpdated: 2,
+    } as never);
+    // The server's link-lost notice can trail the state proving the turn carried on.
+    s.applyEvent({
+      type: 'chat.error',
+      chatId: 'c-blip',
+      error: { code: 'daemon_unavailable', message: 'Connection to the host was lost.' },
+      seq: -1,
+    } as never);
+    expect(errorRows()).toHaveLength(0);
+  });
+
   it('leaves a real turn failure in place when the chat goes running again', () => {
     const s = useChatStore.getState();
     s.applyEvent({
