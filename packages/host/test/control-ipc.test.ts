@@ -1799,7 +1799,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
     }
   });
 
-  it('reveals a target whose caller is a visible chat', async () => {
+  it('keeps a hidden target hidden even when the caller is a visible chat', async () => {
     const { daemon, jobs, folder } = setup();
     const callerChatId = await daemon.spawner.spawn({ folder });
     const targetChatId = await daemon.spawner.spawn({ folder, hidden: true });
@@ -1812,7 +1812,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
         payload: { chatId: targetChatId, message: 'hi', callerChatId },
       });
       expect(res.statusCode).toBe(200);
-      expect(daemon.chatState.get(targetChatId)?.hidden).toBe(false);
+      expect(daemon.chatState.get(targetChatId)?.hidden).toBe(true);
     } finally {
       await app.close();
     }
