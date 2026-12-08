@@ -204,6 +204,23 @@ describe('action source', () => {
     fireEvent.click(screen.getByTestId('meeting-action-toggle'));
     expect(screen.queryByTestId('meeting-action-source')).toBeNull();
   });
+
+  it('names a decided topic once, and an unnamed voice as Unknown', () => {
+    const decided = {
+      ...m,
+      topics: [topic('Decision: Pricing', 10_000)],
+      transcript: [{ at: 65_000, speaker: 'them', voice: 1, text: 'Can you top it up?' }],
+    } as unknown as MeetingState;
+    expect(actionSource(decided, { at: 66_000 }).speaker).toMatch(/^Unknown/);
+    render(
+      <MemoryRouter>
+        <ActionsList chatId="c1" meeting={decided} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByTestId('meeting-action-toggle'));
+    expect(screen.getByTestId('meeting-action-topic').textContent).toBe('Discussion: Pricing');
+    expect(screen.getByTestId('meeting-action-excerpt').textContent).toContain('Unknown 1:');
+  });
 });
 
 describe('PromptBlock', () => {
