@@ -205,3 +205,11 @@ export function __registeredTasks(): string[] {
 export function __setRegisterTaskError(e: Error | null): void {
   registerTaskError = e;
 }
+
+let _unregistered = 0;
+export async function unregisterForNotificationsAsync(): Promise<void> {
+  _unregistered += 1;
+}
+export function __unregisterCount(): number {
+  return _unregistered;
+}

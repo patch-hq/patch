@@ -50,25 +50,31 @@ export interface NotificationRouterDeps {
   nowMs?: () => number;
 }
 
-export interface PushBackend {
+/** A token Expo (or FCM behind it) refused, and whether no retry can ever fix it. */
+export interface PushRejection {
+  token: string;
+  reason: string;
+  permanent: boolean;
+}
+
+export interface PushSendResult {
+  delivered: number;
+  /** Every token Expo rejected at send time (logged to undelivered.jsonl). */
+  failed: string[];
+  /** The subset whose rejection is permanent — marked dead in the registry, never re-attempted. */
+  permanentlyRejected: string[];
+  /** Expo's error code (or message) per failed token, when it gave one. */
+  reasons?: Record<string, string>;
   /**
-   * Send a push to a list of Expo push tokens. Throws on failure.
-   *
-   * `failed` is every token Expo rejected (logged to undelivered.jsonl).
-   * `permanentlyRejected` is the subset whose rejection is permanent
-   * (unregistered / malformed token) — the router prunes these from the
-   * registry so they are never re-attempted (spec/09: no retry queue).
+   * Rejections found later, in the receipts for the pushes Expo accepted. Absent
+   * when the backend has no receipts to read.
    */
-  send(
-    tokens: string[],
-    payload: PushPayload,
-  ): Promise<{
-    delivered: number;
-    failed: string[];
-    permanentlyRejected: string[];
-    /** Expo's error code (or message) per failed token, when it gave one. */
-    reasons?: Record<string, string>;
-  }>;
+  receipts?: Promise<PushRejection[]>;
+}
+
+export interface PushBackend {
+  /** Send a push to a list of Expo push tokens. Throws on failure. */
+  send(tokens: string[], payload: PushPayload): Promise<PushSendResult>;
 }
 
 export interface RouteOptions {
@@ -205,11 +211,23 @@ export class NotificationRouter {
         'push notify delivered',
       );
     }
-    // Pruned before logging so a dead token neither re-fails on every push nor
-    // re-logs (spec/09: no retry queue).
-    if (result.permanentlyRejected.length > 0) {
-      const removed = this.deps.registry.removePushTokens(result.permanentlyRejected);
-      this.deps.logger.info({ removed }, 'push: pruned permanently-rejected Expo push token(s)');
+    // Marked dead before logging so a dead token neither re-fails on every push
+    // nor re-logs (spec/09: no retry queue).
+    this.markDead(
+      result.permanentlyRejected.map((token) => ({
+        token,
+        reason: result.reasons?.[token] ?? 'rejected',
+      })),
+    );
+    if (result.receipts) {
+      this.reportReceipts(
+        event,
+        result.receipts,
+        new Map(records.map((r) => [r.token, r.surfaceId])),
+      ).catch((err: Error) => {
+        this.deps.logger.error({ err: err.message }, 'push: could not read Expo receipts');
+        this.logUndelivered('push', event, `could not read Expo receipts: ${err.message}`);
+      });
     }
     // Expo resolves with per-token failures rather than throwing, so deliver()'s
     // catch never sees them.
@@ -225,6 +243,37 @@ export class NotificationRouter {
           .map((t) => (result.reasons?.[t] ? `${t} (${result.reasons[t]})` : t))
           .join(', ')}`,
       );
+    }
+  }
+
+  /**
+   * What the receipts for an accepted push say. Receipt problems are the ones
+   * the send call cannot see: Expo took the push and FCM refused it.
+   */
+  private async reportReceipts(
+    event: NotifyEvent,
+    receipts: Promise<PushRejection[]>,
+    surfaceOf: Map<string, string>,
+  ): Promise<void> {
+    const rejections = await receipts;
+    for (const r of rejections) {
+      this.deps.logger.warn(
+        { surfaceId: surfaceOf.get(r.token), reason: r.reason, permanent: r.permanent },
+        'push: Expo receipt reports the push was not delivered',
+      );
+      this.logUndelivered(
+        'push',
+        event,
+        `Expo receipt for surface ${surfaceOf.get(r.token) ?? 'unknown'}: ${r.reason}`,
+      );
+    }
+    this.markDead(rejections.filter((r) => r.permanent));
+  }
+
+  private markDead(dead: { token: string; reason: string }[]): void {
+    const removed = this.deps.registry.markPushDead(dead, this.now());
+    if (removed > 0) {
+      this.deps.logger.warn({ removed }, 'push: removed dead Expo push token(s) from the registry');
     }
   }
 

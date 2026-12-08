@@ -157,6 +157,45 @@ describe('initPush — re-pairing and retries', () => {
   });
 });
 
+describe('initPush — a token the server has seen die', () => {
+  const dead = Object.assign(new Error('push_token_dead'), {
+    status: 409,
+    body: { error: 'push_token_dead' },
+  });
+
+  it('deletes the native token and registers a freshly minted one', async () => {
+    const Notifications = await import('./stubs/expo-notifications');
+    const { api } = await import('../src/api/rest');
+    (api.pushRegister as ReturnType<typeof vi.fn>).mockClear();
+    (api.pushRegister as ReturnType<typeof vi.fn>).mockRejectedValueOnce(dead);
+    const { initPush } = await import('../src/lib/push');
+    await initPush();
+    expect(Notifications.__unregisterCount()).toBe(1);
+    expect(api.pushRegister).toHaveBeenCalledTimes(2);
+  });
+
+  it('says so to the user when the fresh token is refused too', async () => {
+    const RN = await import('./stubs/react-native');
+    RN.__clearLastAlert();
+    const { api } = await import('../src/api/rest');
+    (api.pushRegister as ReturnType<typeof vi.fn>).mockRejectedValue(dead);
+    const { initPush } = await import('../src/lib/push');
+    await expect(initPush()).rejects.toThrow(/cannot receive notifications/);
+    expect(RN.__getLastAlert()?.title).toBe('Notifications unavailable');
+    (api.pushRegister as ReturnType<typeof vi.fn>).mockReset().mockResolvedValue(undefined);
+  });
+
+  it('does not delete the native token for any other registration failure', async () => {
+    const Notifications = await import('./stubs/expo-notifications');
+    const before = Notifications.__unregisterCount();
+    const { api } = await import('../src/api/rest');
+    (api.pushRegister as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('offline'));
+    const { initPush } = await import('../src/lib/push');
+    await expect(initPush()).rejects.toThrow(/offline/);
+    expect(Notifications.__unregisterCount()).toBe(before);
+  });
+});
+
 describe('initPush — NO FALLBACK throws', () => {
   it('does not ask for notification permission at init, and registers no token without it', async () => {
     const Notifications = await import('./stubs/expo-notifications');

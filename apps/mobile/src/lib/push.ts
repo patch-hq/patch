@@ -12,9 +12,9 @@
 
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
-import { AppState } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { NotifyPriority, shouldShowNotification } from '@patch/wire';
-import { api } from '../api/rest';
+import { api, type ApiError } from '../api/rest';
 import { useChatStore } from '../stores/chatStore';
 import { ensurePermission } from './permissionGate';
 import { notificationsOff, persistNotificationsOff } from './notificationsMaster';
@@ -69,8 +69,15 @@ export async function initPush(): Promise<void> {
   }
 }
 
-/** Mint the Expo push token and hand it to the server (spec/09). */
-async function registerToken(): Promise<void> {
+/** The server has seen Expo report this token dead and will not take it (spec/09 § Delivery failure). */
+function refusedAsDead(e: unknown): boolean {
+  const err = e as Partial<ApiError>;
+  return (
+    err.status === 409 && (err.body as { error?: string } | undefined)?.error === 'push_token_dead'
+  );
+}
+
+async function mintAndRegister(): Promise<void> {
   // Expo push token — the server posts to Expo's push API with this
   // (spec/09), never touching FCM directly. google-services.json stays in
   // the build only so the one-time FCM V1 credentials uploaded to the EAS
@@ -80,6 +87,31 @@ async function registerToken(): Promise<void> {
     throw new Error('initPush: empty Expo push token');
   }
   await api.pushRegister(tok.data);
+}
+
+/**
+ * Mint the Expo push token and hand it to the server (spec/09). A token the
+ * server has seen die is minted from a dead FCM registration, so asking Expo
+ * for it again returns the same one: delete the native token and mint afresh.
+ * A fresh token refused too is shown, not retried.
+ */
+async function registerToken(): Promise<void> {
+  try {
+    await mintAndRegister();
+    return;
+  } catch (e) {
+    if (!refusedAsDead(e)) throw e;
+  }
+  await Notifications.unregisterForNotificationsAsync();
+  try {
+    await mintAndRegister();
+  } catch (e) {
+    if (!refusedAsDead(e)) throw e;
+    const message =
+      'This phone cannot receive notifications: its push token is still rejected after minting a new one.';
+    Alert.alert('Notifications unavailable', message);
+    throw new Error(message);
+  }
 }
 
 /**
@@ -242,14 +274,9 @@ async function register(): Promise<void> {
       if (notificationsOff()) return;
       // Runs from a native callback with nobody awaiting it: a failure has to be
       // shown here or it is an unhandled rejection with the old token still registered.
-      void Notifications.getExpoPushTokenAsync({ projectId: easProjectId() })
-        .then(async (t) => {
-          if (!t.data) return;
-          await api.pushRegister(t.data);
-        })
-        .catch((e: Error) => {
-          console.error('push token refresh:', e.message);
-        });
+      registerToken().catch((e: Error) => {
+        console.error('push token refresh:', e.message);
+      });
     }),
   );
 

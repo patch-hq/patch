@@ -306,6 +306,8 @@ export interface LinkedDevice {
   lastHeartbeat: number | null;
   /** When it last connected, to the hour; null until it has. */
   lastSeenAt: number | null;
+  /** Expo reported its push token dead; absent when it can receive notifications (spec/09 § Delivery failure). */
+  pushDead?: { reason: string; at: number };
   isCurrent: boolean;
   /** What it last reported it can run for a direct call; absent: never reported (spec/05 § Speech engines). */
   speechEngines?: SpeechEngineReport;

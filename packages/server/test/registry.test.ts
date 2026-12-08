@@ -12,7 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair } from '@patch/auth';
-import { Registry } from '../src/registry.js';
+import { PushTokenDeadError, Registry } from '../src/registry.js';
 
 // Deterministic keypairs for assertions on the (server-generated) account key.
 const KP_A = generateUserKeypair(() => new Uint8Array(32).fill(1));
@@ -343,15 +343,12 @@ describe('Registry', () => {
     expect(r.hostName('d1')).toBe('box');
   });
 
-  describe('removePushTokens', () => {
-    it('is a no-op that returns 0 for an empty token list', () => {
-      const r = Registry.load(dir);
-      expect(r.removePushTokens([])).toBe(0);
-    });
-
-    it('removes matching tokens and returns the removed count', () => {
+  describe('markPushDead', () => {
+    const setup = () => {
       const r = Registry.load(dir);
       const account = r.bootstrapAccount({ keypair: KP_A });
+      for (const id of ['srf-1', 'srf-2'])
+        r.upsertSurface({ surfaceId: id, surfaceKind: 'mobile', label: id, issuedAt: 1 });
       r.registerPushToken({
         surfaceId: 'srf-1',
         accountId: account.accountId,
@@ -364,22 +361,63 @@ describe('Registry', () => {
         token: 'tok-alive',
         registeredAt: 2,
       });
-      expect(r.removePushTokens(['tok-dead'])).toBe(1);
-      expect(r.listPushTokens(account.accountId)).toEqual(['tok-alive']);
+      return { r, account };
+    };
+
+    it('is a no-op for an empty list or a token nobody holds', () => {
+      const { r, account } = setup();
+      expect(r.markPushDead([], 5)).toBe(0);
+      expect(r.markPushDead([{ token: 'tok-nope', reason: 'x' }], 5)).toBe(0);
+      expect(r.listPushTokens(account.accountId)).toEqual(['tok-dead', 'tok-alive']);
     });
 
-    it('returns 0 when none of the given tokens are present (no-op)', () => {
-      const r = Registry.load(dir);
-      const account = r.bootstrapAccount({ keypair: KP_A });
-      r.registerPushToken({
+    it('removes the token and marks its surface with the reason and time', () => {
+      const { r, account } = setup();
+      expect(r.markPushDead([{ token: 'tok-dead', reason: 'DeviceNotRegistered' }], 9)).toBe(1);
+      expect(r.listPushTokens(account.accountId)).toEqual(['tok-alive']);
+      expect(r.getSurface('srf-1')?.pushDead).toEqual({
+        token: 'tok-dead',
+        reason: 'DeviceNotRegistered',
+        at: 9,
+      });
+      expect(r.getSurface('srf-2')?.pushDead).toBeUndefined();
+    });
+
+    it('refuses the same dead token again, and accepts a new one and clears the mark', () => {
+      const { r, account } = setup();
+      r.markPushDead([{ token: 'tok-dead', reason: 'DeviceNotRegistered' }], 9);
+      const again = {
         surfaceId: 'srf-1',
         accountId: account.accountId,
-        token: 'tok-alive',
-        registeredAt: 1,
-      });
-      expect(r.removePushTokens(['tok-does-not-exist'])).toBe(0);
+        token: 'tok-dead',
+        registeredAt: 10,
+      };
+      expect(() => r.registerPushToken(again)).toThrow(PushTokenDeadError);
       expect(r.listPushTokens(account.accountId)).toEqual(['tok-alive']);
+      r.registerPushToken({ ...again, token: 'tok-new' });
+      expect(r.getSurface('srf-1')?.pushDead).toBeUndefined();
+      expect(r.listPushTokens(account.accountId)).toEqual(['tok-alive', 'tok-new']);
     });
+
+    it('keeps the mark across a restart', () => {
+      const { r } = setup();
+      r.markPushDead([{ token: 'tok-dead', reason: 'InvalidCredentials' }], 9);
+      expect(Registry.load(dir).getSurface('srf-1')?.pushDead?.reason).toBe('InvalidCredentials');
+    });
+  });
+
+  it('revoking a surface removes its push token', () => {
+    const r = Registry.load(dir);
+    const account = r.bootstrapAccount({ keypair: KP_A });
+    r.upsertSurface({ surfaceId: 'srf-1', surfaceKind: 'mobile', label: 'p', issuedAt: 1 });
+    r.registerPushToken({
+      surfaceId: 'srf-1',
+      accountId: account.accountId,
+      token: 'tok',
+      registeredAt: 1,
+    });
+    r.revoke('srf-1');
+    expect(Registry.load(dir).snapshot().pushTokens ?? []).toEqual([]);
   });
 
   it('listPushTokens attributes a legacy record (no accountId) to the singleton account', () => {
@@ -426,13 +464,6 @@ describe('Registry', () => {
     const r = Registry.load(dir);
     expect(r.getAccount()).toBeNull();
     expect(r.getAccountPrivateKey()).toBeNull();
-  });
-
-  it('removePushTokens/listPushTokens tolerate a registry that never had any fcmTokens', () => {
-    const r = Registry.load(dir);
-    const account = r.bootstrapAccount({ keypair: KP_A });
-    expect(r.removePushTokens(['whatever'])).toBe(0);
-    expect(r.listPushTokens(account.accountId)).toEqual([]);
   });
 
   it('getProjectFolders returns [] for a registry that never set any + for an unknown account', () => {

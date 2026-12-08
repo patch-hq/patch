@@ -44,6 +44,12 @@ const SurfaceRecord = z
     deviceId: z.string().min(1).max(128).optional(),
     /** Epoch ms the device last connected or was heard from, to the hour. Absent: not since this was tracked. */
     lastSeenAt: z.number().int().optional(),
+    /**
+     * The push token Expo reported permanently dead for this surface, why, and
+     * when. Registering that same token again is refused until the device mints
+     * a new one; a new token clears this (spec/09 § Delivery failure).
+     */
+    pushDead: z.object({ token: z.string(), reason: z.string(), at: z.number().int() }).optional(),
   })
   .strict();
 export type SurfaceRecord = z.infer<typeof SurfaceRecord>;
@@ -179,6 +185,16 @@ const RegistryFile = z
   })
   .strict();
 export type RegistryFile = z.infer<typeof RegistryFile>;
+
+/** A surface offered a push token the server has already seen die. */
+export class PushTokenDeadError extends Error {
+  readonly reason: string;
+  constructor(reason: string) {
+    super(`push token is dead: ${reason}`);
+    this.name = 'PushTokenDeadError';
+    this.reason = reason;
+  }
+}
 
 export class AccountConflictError extends Error {
   constructor() {
@@ -687,6 +703,7 @@ export class Registry implements RevocationStoreInterface {
       /* v8 ignore next */
       if (!surface) throw new Error('Registry.revoke: lost surface mid-update');
       this.state.surfaces[idx] = { ...surface, revoked: true };
+      this.removePushTokenForSurface(id);
       this.flush();
       return;
     }
@@ -721,6 +738,15 @@ export class Registry implements RevocationStoreInterface {
     token: string;
     registeredAt: number;
   }): PushTokenRecord {
+    const surfaceIdx = this.state.surfaces.findIndex((s) => s.surfaceId === input.surfaceId);
+    const surface = this.state.surfaces[surfaceIdx];
+    if (surface?.pushDead) {
+      if (surface.pushDead.token === input.token) {
+        throw new PushTokenDeadError(surface.pushDead.reason);
+      }
+      const { pushDead: _cleared, ...alive } = surface;
+      this.state.surfaces[surfaceIdx] = alive;
+    }
     const tokens = this.state.pushTokens ?? [];
     const existing = tokens.findIndex((t) => t.surfaceId === input.surfaceId);
     const record: PushTokenRecord = {
@@ -740,22 +766,29 @@ export class Registry implements RevocationStoreInterface {
   }
 
   /**
-   * Remove Expo push tokens by their token string (spec/09: permanently-rejected
-   * tokens are pruned so they are never re-attempted). Returns the count
-   * removed. A no-op flush is skipped so a push that hits no dead tokens does
-   * not churn the registry file.
+   * Expo reported these tokens permanently dead (spec/09 § Delivery failure):
+   * drop them so they are never pushed again, and mark each owning surface as
+   * unable to receive push so the token is refused if the device offers it back.
+   * Returns the count removed.
    */
-  removePushTokens(tokens: string[]): number {
-    if (tokens.length === 0) return 0;
-    const dead = new Set(tokens);
+  markPushDead(dead: { token: string; reason: string }[], atMs: number): number {
+    if (dead.length === 0) return 0;
+    const reasons = new Map(dead.map((d) => [d.token, d.reason]));
     const current = this.state.pushTokens ?? [];
-    const kept = current.filter((t) => !dead.has(t.token));
-    const removed = current.length - kept.length;
-    if (removed > 0) {
-      this.state.pushTokens = kept;
-      this.flush();
+    const gone = current.filter((t) => reasons.has(t.token));
+    if (gone.length === 0) return 0;
+    this.state.pushTokens = current.filter((t) => !reasons.has(t.token));
+    for (const t of gone) {
+      const idx = this.state.surfaces.findIndex((s) => s.surfaceId === t.surfaceId);
+      const surface = this.state.surfaces[idx];
+      if (!surface) continue;
+      this.state.surfaces[idx] = {
+        ...surface,
+        pushDead: { token: t.token, reason: reasons.get(t.token)!, at: atMs },
+      };
     }
-    return removed;
+    this.flush();
+    return gone.length;
   }
 
   /** Forget the push token a surface registered (its owner turned notifications off on that device). */

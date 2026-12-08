@@ -4,7 +4,12 @@
 // network call is ever made.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { ExpoPushBackend, URGENT_CHANNEL_ID, URGENT_SOUND } from '../src/notifications/expo.js';
+import {
+  ExpoPushBackend,
+  MESSAGES_CHANNEL_ID,
+  URGENT_CHANNEL_ID,
+  URGENT_SOUND,
+} from '../src/notifications/expo.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -38,7 +43,12 @@ describe('ExpoPushBackend.send — request shape', () => {
       body: 'hello',
       data: { chatId: 'c1' },
     });
-    expect(result).toEqual({ delivered: 1, failed: [], permanentlyRejected: [], reasons: {} });
+    expect(result).toMatchObject({
+      delivered: 1,
+      failed: [],
+      permanentlyRejected: [],
+      reasons: {},
+    });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('https://exp.host/--/api/v2/push/send');
@@ -48,8 +58,9 @@ describe('ExpoPushBackend.send — request shape', () => {
         to: 'ExponentPushToken[tok-a]',
         title: 'Patch',
         body: 'hello',
-        data: { chatId: 'c1' },
+        data: { chatId: 'c1', channelId: 'patch_messages' },
         priority: 'high',
+        channelId: 'patch_messages',
       },
     ]);
   });
@@ -207,5 +218,125 @@ describe('ExpoPushBackend.send — chunking', () => {
     expect(firstChunk).toHaveLength(100);
     expect(secondChunk).toHaveLength(50);
     expect(result.delivered).toBe(150);
+  });
+});
+
+describe('ExpoPushBackend.send — channels', () => {
+  it('puts an ordinary push on the app messages channel, not the OS fallback channel', async () => {
+    const fetchSpy = vi.fn(async () => jsonResponse({ data: [{ status: 'ok', id: 't1' }] }));
+    await new ExpoPushBackend({ fetchImpl: fetchSpy as unknown as typeof fetch }).send(
+      ['ExponentPushToken[a]'],
+      { title: 't', body: 'b' },
+    );
+    const [, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
+    const [message] = JSON.parse(init.body as string) as Array<{ channelId?: string }>;
+    expect(message.channelId).toBe(MESSAGES_CHANNEL_ID);
+    expect(MESSAGES_CHANNEL_ID).toBe('patch_messages');
+  });
+});
+
+describe('ExpoPushBackend.send — permanent rejections at send time', () => {
+  it.each(['DeviceNotRegistered', 'InvalidCredentials'])('marks %s permanent', async (error) => {
+    const fetchSpy = vi.fn(async () =>
+      jsonResponse({ data: [{ status: 'error', message: 'x', details: { error } }] }),
+    );
+    const result = await new ExpoPushBackend({
+      fetchImpl: fetchSpy as unknown as typeof fetch,
+    }).send(['ExponentPushToken[a]'], { title: 't', body: 'b' });
+    expect(result.permanentlyRejected).toEqual(['ExponentPushToken[a]']);
+    expect(result.reasons).toEqual({ 'ExponentPushToken[a]': error });
+    expect(result.receipts).toBeUndefined();
+  });
+});
+
+describe('ExpoPushBackend.send — receipts', () => {
+  const A = 'ExponentPushToken[a]';
+  const B = 'ExponentPushToken[b]';
+  function backendWith(receiptResponses: unknown[]) {
+    const fetchSpy = vi.fn(async (url: string) => {
+      if (url.endsWith('/send')) {
+        return jsonResponse({
+          data: [
+            { status: 'ok', id: 'id-a' },
+            { status: 'ok', id: 'id-b' },
+          ],
+        });
+      }
+      return jsonResponse(receiptResponses.shift());
+    });
+    const backend = new ExpoPushBackend({
+      fetchImpl: fetchSpy as unknown as typeof fetch,
+      receiptDelayMs: 0,
+    });
+    return { backend, fetchSpy };
+  }
+  const push = (b: ExpoPushBackend) => b.send([A, B], { title: 't', body: 'b' });
+
+  it('reports a failed receipt with its token, reason and whether it is permanent', async () => {
+    const { backend, fetchSpy } = backendWith([
+      {
+        data: {
+          'id-a': { status: 'error', message: 'gone', details: { error: 'DeviceNotRegistered' } },
+          'id-b': { status: 'ok' },
+        },
+      },
+    ]);
+    const result = await push(backend);
+    await expect(result.receipts).resolves.toEqual([
+      { token: A, reason: 'DeviceNotRegistered', permanent: true },
+    ]);
+    const [url, init] = fetchSpy.mock.calls[1] as unknown as [string, RequestInit];
+    expect(url).toBe('https://exp.host/--/api/v2/push/getReceipts');
+    expect(JSON.parse(init.body as string)).toEqual({ ids: ['id-a', 'id-b'] });
+  });
+
+  it('treats other receipt errors as not permanent', async () => {
+    const { backend } = backendWith([
+      {
+        data: {
+          'id-a': { status: 'error', details: { error: 'MessageRateExceeded' } },
+          'id-b': { status: 'ok' },
+        },
+      },
+    ]);
+    const result = await push(backend);
+    await expect(result.receipts).resolves.toEqual([
+      { token: A, reason: 'MessageRateExceeded', permanent: false },
+    ]);
+  });
+
+  it('asks again once for receipts that are not ready yet', async () => {
+    const { backend, fetchSpy } = backendWith([
+      { data: { 'id-b': { status: 'ok' } } },
+      { data: { 'id-a': { status: 'error', details: { error: 'InvalidCredentials' } } } },
+    ]);
+    const result = await push(backend);
+    await expect(result.receipts).resolves.toEqual([
+      { token: A, reason: 'InvalidCredentials', permanent: true },
+    ]);
+    const [, retry] = fetchSpy.mock.calls[2] as unknown as [string, RequestInit];
+    expect(JSON.parse(retry.body as string)).toEqual({ ids: ['id-a'] });
+  });
+
+  it('reports a receipt that never appears', async () => {
+    const { backend } = backendWith([{ data: { 'id-b': { status: 'ok' } } }, { data: {} }]);
+    const result = await push(backend);
+    await expect(result.receipts).resolves.toEqual([
+      { token: A, reason: 'receipt not available from Expo', permanent: false },
+    ]);
+  });
+
+  it('rejects when the receipts API errors', async () => {
+    const fetchSpy = vi.fn(async (url: string) =>
+      url.endsWith('/send')
+        ? jsonResponse({ data: [{ status: 'ok', id: 'id-a' }] })
+        : new Response('boom', { status: 500 }),
+    );
+    const backend = new ExpoPushBackend({
+      fetchImpl: fetchSpy as unknown as typeof fetch,
+      receiptDelayMs: 0,
+    });
+    const result = await backend.send([A], { title: 't', body: 'b' });
+    await expect(result.receipts).rejects.toThrow(/receipts API returned 500/);
   });
 });

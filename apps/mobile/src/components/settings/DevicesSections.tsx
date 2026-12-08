@@ -96,11 +96,15 @@ export function LinkedDevicesSection(): React.ReactElement {
   );
 }
 
-/** `This device`, or its kind and, when it is not online, when it was last seen. */
+/** `This device`, or its kind and, when it is not online, when it was last seen; then why it cannot get notifications, if so. */
 export function deviceSubtitle(d: LinkedDevice, now: number = Date.now()): string {
-  if (d.isCurrent) return 'This device';
   const kind = friendlyDeviceName(d.surfaceKind);
-  return d.status === 'online' ? kind : `${kind} · seen ${agoLabel(d.lastHeartbeat, now)}`;
+  const parts = [
+    d.isCurrent ? 'This device' : kind,
+    d.isCurrent || d.status === 'online' ? null : `seen ${agoLabel(d.lastHeartbeat, now)}`,
+    d.pushDead ? `Cannot receive notifications: ${d.pushDead.reason}` : null,
+  ];
+  return parts.filter((p) => p !== null).join(' · ');
 }
 
 /**

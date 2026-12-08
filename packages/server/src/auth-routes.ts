@@ -1090,6 +1090,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
           issuedAt: s.issuedAt,
           // When it last connected, to the hour; null until it has (a new voice device waiting to be set up).
           lastSeenAt: s.lastSeenAt ?? null,
+          // Expo reported its push token dead: it cannot receive notifications until it mints a new one.
+          ...(s.pushDead ? { pushDead: { reason: s.pushDead.reason, at: s.pushDead.at } } : {}),
           // A device holds a control socket, not a surface socket.
           status: isDeviceSurfaceKind(s.surfaceKind)
             ? deps.isDeviceOnline?.(s.surfaceId)
