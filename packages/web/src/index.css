@@ -5136,6 +5136,13 @@ button.nav-row {
 }
 /* Phone: the time drops under the title so the title gets the full width and wraps to two lines. */
 @media (max-width: 760px) {
+  /* The column is already narrow: the desktop 85% cap only clipped titles
+     (and a running agent's status behind its buttons). */
+  .tool-call,
+  .tool-result,
+  .tool-group {
+    max-width: none;
+  }
   .tool-summary {
     flex-wrap: wrap;
     row-gap: 0;
@@ -10208,6 +10215,13 @@ button.view-file-download {
 .three-col.sidebar-collapsed .group-row > .group-card:first-child .pane:first-child .pane-tab-bar {
   padding-left: 44px;
 }
+/* …and over the top-left chat header's Back button (the overlay title bar has
+   its own, wider rule for the traffic lights). */
+.three-col.sidebar-collapsed .chat-head:not(.chat-head-group),
+.three-col.sidebar-collapsed .group-row > .group-card:first-child .chat-head.chat-head-group {
+  /* Back/Forward pull 12px left, and on a phone the card has no inset. */
+  padding-left: 52px;
+}
 .three-col.sidebar-collapsed .set-nav h1,
 .three-col.sidebar-collapsed .set-head {
   padding-left: 32px;
@@ -14591,6 +14605,9 @@ input.browse-filter {
   gap: 4px 12px;
 }
 .rate-limit-headline {
+  /* Grows, so the reset time sits right beside the retry icon rather than
+     floating mid-row between the headline and the icon. */
+  flex: 1 1 auto;
   margin: 0;
   font-size: 15px;
   font-weight: 600;
@@ -14695,10 +14712,14 @@ input.browse-filter {
 .limit-auto {
   margin-left: auto;
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   color: var(--ink-3);
   cursor: pointer;
+}
+.limit-auto > span {
+  white-space: nowrap;
 }
 .limit-auto input {
   accent-color: var(--accent);
