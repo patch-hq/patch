@@ -87,20 +87,6 @@ describe('mobile DeliveryTracker (spec/12 § Guaranteed input delivery)', () => 
       { type: 'chat.queued', chatId: 'c1', localId: 'L1', message: 'hi', queueSeq: 0 },
     ],
     [
-      'assistant chat.message',
-      { type: 'chat.message', chatId: 'c1', role: 'assistant', content: 'ok', seq: 1 },
-    ],
-    [
-      'running chat.state',
-      {
-        type: 'chat.state',
-        permissionMode: 'bypassPermissions',
-        chatId: 'c1',
-        chatStatus: { state: 'running', since: 0 },
-        lastUpdated: 0,
-      },
-    ],
-    [
       'chat.error',
       { type: 'chat.error', chatId: 'c1', error: { code: 'sdk_error', message: 'x' }, seq: 2 },
     ],
@@ -114,6 +100,68 @@ describe('mobile DeliveryTracker (spec/12 § Guaranteed input delivery)', () => 
     t.observe(ev);
     expect(entry('c1', 'L1')?.deliveryPending).toBe(false);
     expect(t.size()).toBe(0);
+  });
+
+  it.each<[string, WireEvent]>([
+    [
+      'assistant chat.message',
+      { type: 'chat.message', chatId: 'c1', role: 'assistant', content: 'ok', seq: 1 },
+    ],
+    [
+      'running chat.state',
+      {
+        type: 'chat.state',
+        permissionMode: 'bypassPermissions',
+        chatId: 'c1',
+        chatStatus: { state: 'running', since: 0 },
+        lastUpdated: 0,
+      },
+    ],
+  ])(
+    "a message sent mid-turn stays pending through the running turn's %s, and is redelivered",
+    (_label, ev) => {
+      const send = vi.fn();
+      const t = new DeliveryTracker({ send, reconnect: vi.fn(), timeoutMs: 1000, maxAttempts: 3 });
+      useChatStore.getState().appendLocalUserMessage('c1', 'hi', 'L1');
+      t.submit('c1', 'hi', 'L1');
+
+      t.observe(ev);
+      expect(entry('c1', 'L1')?.deliveryPending).toBe(true);
+      expect(t.size()).toBe(1);
+      vi.advanceTimersByTime(1000);
+      expect(send).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("waits on the CHAT's host: another host being online does not turn a queued input into a failure", () => {
+    usePresenceStore.getState().setHostOnline('asleep', false);
+    usePresenceStore.getState().setHostOnline('awake', true);
+    useChatStore
+      .getState()
+      .applyEvent({ type: 'chat.spawned', hostId: 'asleep', chatId: 'c1', folder: '/w' });
+    const send = vi.fn();
+    const reconnect = vi.fn();
+    const t = new DeliveryTracker({ send, reconnect, timeoutMs: 8000, maxAttempts: 3 });
+    useChatStore.getState().appendLocalUserMessage('c1', 'hi', 'L1');
+    t.submit('c1', 'hi', 'L1');
+
+    vi.advanceTimersByTime(8000 * 6);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(reconnect).not.toHaveBeenCalled();
+    expect(entry('c1', 'L1')?.deliveryFailed).toBeFalsy();
+  });
+
+  it("redelivers when the chat's own host is online even if another host is offline", () => {
+    usePresenceStore.getState().setHostOnline('asleep', false);
+    usePresenceStore.getState().setHostOnline('awake', true);
+    useChatStore
+      .getState()
+      .applyEvent({ type: 'chat.spawned', hostId: 'awake', chatId: 'c1', folder: '/w' });
+    const send = vi.fn();
+    const t = new DeliveryTracker({ send, reconnect: vi.fn(), timeoutMs: 1000, maxAttempts: 3 });
+    t.submit('c1', 'hi', 'L1');
+    vi.advanceTimersByTime(1000);
+    expect(send).toHaveBeenCalledTimes(2);
   });
 
   it('redelivers on timeout while online, then fails after the attempt budget', () => {
