@@ -19949,14 +19949,17 @@ a.drop-target,
 .delegate-actions {
   position: absolute;
   right: 8px;
-  top: 8px;
+  /* Centred on the two-line summary row (10px padding + 48px text). */
+  top: 16px;
   display: flex;
 }
 .tool-call-delegate {
   position: relative;
 }
-.tool-call-delegate .tool-summary-text {
-  padding-right: 120px;
+/* Room for the three 36px actions, so the summary's time sits to their left
+   instead of under them. */
+.tool-call-delegate .tool-summary {
+  padding-right: 124px;
 }
 .delegate-action {
   display: inline-grid;
