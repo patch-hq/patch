@@ -1185,12 +1185,14 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         background: z.boolean().optional(),
       },
     },
-    async ({ prompt, title, model, folder, account, disallowedTools, background }) => {
+    async ({ prompt, title, model, folder, account, disallowedTools, background }, extra) => {
       const body: Record<string, unknown> = {
         chatId: callerChatId,
         prompt,
         wait: background !== true,
       };
+      const callId = extra._meta?.['claudecode/toolUseId'];
+      if (typeof callId === 'string' && callId !== '') body['callId'] = callId;
       if (title !== undefined) body['title'] = title;
       if (model !== undefined) body['model'] = model;
       if (folder !== undefined) body['folder'] = folder;

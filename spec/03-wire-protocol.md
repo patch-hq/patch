@@ -348,11 +348,11 @@ What a chat has running, as one list (`02-host.md` § Running work). `chat.runni
 
 Each item is `{kind, id, label, status, startedAt, lastActivityAt?, detail?, canStop, endedAt?}` plus fields of its kind. `id` is stable for the item's life. `status` is `running`, `awaiting-permission`, `paused`, or ended: `done`, `failed`, `stopped`; an ended item carries `endedAt` and `canStop: false`. The list is the live items newest first, then the ten most recently ended.
 
-| `kind`    | Also carries                                                                                           | `id`                |
-| --------- | ------------------------------------------------------------------------------------------------------ | ------------------- |
-| `agent`   | `model?`, `followUp?`, `outOfCredit?: {resetsAt?}` (parked on a usage limit: alive, resumes by itself) | the agent's chat id |
-| `watch`   | `command`, `outputFile`, `timeoutSec?`, `checkInSec?`, `nextCheckInAt?`, `exitCode?`, `timedOut?`      | the watch's task id |
-| `process` | `pid`, `command` — a process the chat started outside Patch's tools; it ends as `done`, never `failed` | `pid:starttime`     |
+| `kind`    | Also carries                                                                                                                                                                             | `id`                |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `agent`   | `model?`, `callId?` (the parent's patch_agent tool-use id, matching that `chat.tool_call`), `followUp?`, `outOfCredit?: {resetsAt?}` (parked on a usage limit: alive, resumes by itself) | the agent's chat id |
+| `watch`   | `command`, `outputFile`, `timeoutSec?`, `checkInSec?`, `nextCheckInAt?`, `exitCode?`, `timedOut?`                                                                                        | the watch's task id |
+| `process` | `pid`, `command` — a process the chat started outside Patch's tools; it ends as `done`, never `failed`                                                                                   | `pid:starttime`     |
 
 `problems[]` is `{kind: 'process', message}`: the host could not read the process table. It is said, never shown as an empty list; a host without `/proc` says nothing.
 

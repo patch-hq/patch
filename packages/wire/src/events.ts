@@ -2345,6 +2345,8 @@ export const RunningItem = z.discriminatedUnion('kind', [
       ...RunningItemBase,
       kind: z.literal('agent'),
       model: z.string().min(1).optional(),
+      /** The parent's tool-use id for the patch_agent call that created it; matches the `callId` of that chat.tool_call. */
+      callId: z.string().min(1).optional(),
       /** The current run is a follow-up wake of a settled agent. */
       followUp: z.boolean().optional(),
       /** Parked on a usage limit: alive, and resumes by itself (at `resetsAt` when known). */

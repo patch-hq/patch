@@ -514,6 +514,8 @@ export const ChatMeta = z
         followUp: z.boolean().optional(),
         /** Tools the parent withheld from this subagent (patch_delegate `disallowedTools`). */
         disallowedTools: z.array(z.string().min(1)).optional(),
+        /** The parent's tool-use id for the patch_agent call that created this subagent. */
+        callId: z.string().min(1).optional(),
         /** The user paused it: idle and alive, not settled, until a turn runs again. */
         userPaused: z.boolean().optional(),
       })

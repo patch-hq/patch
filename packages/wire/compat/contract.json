@@ -888,6 +888,7 @@
     "chat.running:forSurfaceId": {"kind":"string","optional":true},
     "chat.running:items": {"kind":"array"},
     "chat.running:items[]": {"kind":"union:kind"},
+    "chat.running:items[]|kind=agent.callId": {"kind":"string","optional":true},
     "chat.running:items[]|kind=agent.canStop": {"kind":"boolean"},
     "chat.running:items[]|kind=agent.detail": {"kind":"string","optional":true},
     "chat.running:items[]|kind=agent.endedAt": {"kind":"number","optional":true},

@@ -936,6 +936,7 @@ const DelegateStartBody = z
     account: z.string().min(1).optional(),
     disallowedTools: z.array(z.string().min(1)).optional(),
     wait: z.boolean().optional(),
+    callId: z.string().min(1).optional(),
   })
   .strict();
 
@@ -2400,7 +2401,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
 
   // patch_delegate — create a durable subagent chat under the caller.
   app.post('/internal/delegate', needsDaemon, async (req, reply) => {
-    const { chatId, prompt, title, model, folder, account, disallowedTools, wait } = parse(
+    const { chatId, prompt, title, model, folder, account, disallowedTools, wait, callId } = parse(
       DelegateStartBody,
       req.body,
     );
@@ -2433,6 +2434,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
             ...(folder !== undefined ? { folder } : {}),
             ...(disallowedTools !== undefined ? { disallowedTools } : {}),
             ...(wait ? { wait } : {}),
+            ...(callId !== undefined ? { callId } : {}),
           });
           entry.targetChatId = created.id;
           return created;

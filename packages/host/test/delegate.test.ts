@@ -240,6 +240,24 @@ describe('patch_delegate', () => {
     );
   });
 
+  it("records the parent's tool-use id on the subagent and the running item, and omits it when none was given", async () => {
+    const { daemon, sdk, folder, metaStore } = setup();
+    const parentChatId = await daemon.spawner.spawn({ folder });
+    sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
+    const { id } = await daemon.delegates.create({
+      parentChatId,
+      prompt: 'work',
+      callId: 'toolu_abc',
+      wait: true,
+    });
+    const other = await daemon.delegates.create({ parentChatId, prompt: 'more', wait: true });
+    expect(metaStore.read(id)?.subagent?.callId).toBe('toolu_abc');
+    expect(metaStore.read(other.id)?.subagent).not.toHaveProperty('callId');
+    const items = daemon.delegates.runningItems(parentChatId);
+    expect(items.find((i) => i.id === id)).toMatchObject({ kind: 'agent', callId: 'toolu_abc' });
+    expect(items.find((i) => i.id === other.id)).not.toHaveProperty('callId');
+  });
+
   it('uses the given title as the label instead of the prompt', async () => {
     const { daemon, sdk, events, folder } = setup();
     const parentChatId = await daemon.spawner.spawn({ folder });
