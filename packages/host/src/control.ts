@@ -1091,6 +1091,8 @@ const NotifyBody = z
      * text as the user's reply when tapped.
      */
     quickReplies: z.array(z.string().min(1).max(NOTIFY_QUICK_REPLY_MAX)).max(2).optional(),
+    /** Short line read aloud with an urgent notification; refused at any other priority. */
+    spoken: z.string().min(1).max(200).optional(),
     callerChatId: z.string().min(1),
   })
   .strict();
@@ -3201,7 +3203,11 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   app.post('/internal/notify', needsDaemon, async (req) => {
     const start = Date.now();
     const input = parse(NotifyBody, req.body);
-    const { channel, message, priority, deviceId, deepLink, quickReplies, callerChatId } = input;
+    const { channel, message, priority, deviceId, deepLink, quickReplies, spoken, callerChatId } =
+      input;
+    if (spoken !== undefined && priority !== 'urgent') {
+      throw refuse(400, 'invalid_input', "spoken is only read out with importance 'urgent'");
+    }
     limit(`notify:${callerChatId}`, { tool: 'patch_notify', callerChatId });
     if (!daemon.chatState.has(callerChatId)) {
       throw refuse(404, 'chat_not_found', `chat not found: ${callerChatId}`);
@@ -3226,6 +3232,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         ...(quickReplies !== undefined && quickReplies.length > 0
           ? { actions: { kind: 'message' as const, quickReplies } }
           : {}),
+        ...(spoken !== undefined ? { spoken } : {}),
       };
       opts.emitWire(event);
     }

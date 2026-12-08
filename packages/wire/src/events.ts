@@ -11376,6 +11376,11 @@ export const NotifyEvent = z
      */
     actions: NotifyActions.optional(),
     /**
+     * A short line read aloud automatically alongside an `urgent` notification
+     * (spec/09 § Reaching the user). Ignored at any other priority.
+     */
+    spoken: z.string().min(1).optional(),
+    /**
      * Server-internal: this notification is about something that needs the
      * user (a permission prompt, a question, a failure). The router reads it
      * for a device on the `urgent` level and strips it before any surface sees it.

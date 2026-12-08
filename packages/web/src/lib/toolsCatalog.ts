@@ -165,7 +165,7 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     category: 'patch',
     description: 'Sends the user a notification they did not ask for, at a chosen importance.',
     params:
-      "message: string, importance: 'silent' | 'normal' | 'urgent', deepLink?: string, quickReplies?: string[]",
+      "message: string, importance: 'silent' | 'normal' | 'urgent', deepLink?: string, quickReplies?: string[], spoken?: string",
   },
   {
     name: patchToolId('patch_artifact'),

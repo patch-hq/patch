@@ -53,7 +53,8 @@ patch_notify({
   message: string,
   importance: 'silent' | 'normal' | 'urgent',
   deepLink?: string,
-  quickReplies?: string[] // at most 2
+  quickReplies?: string[], // at most 2
+  spoken?: string // urgent only, max 200 chars
 })
 ```
 
@@ -71,6 +72,8 @@ patch_speak({
 It fills the room, anyone in it hears, and nothing is left behind to read later. `deviceId` names a speaker; omitted, the server picks one as in `### speakers`.
 
 `deepLink` is a URI for an installed app — its own custom scheme (e.g. `citymapper://directions?...`) or an `https://` link the OS routes to that app — that the notification should open instead of the source chat. Only a delivery that lands as a push acts on it (see `### push` below); a desktop toast or a speaker ignores it. Every notify's tool-call record carries whatever `deepLink` was given, so the chat transcript shows the same tappable link that fired (`14-design-web.md` § Main chat panel, `15-design-mobile.md` § Chat detail).
+
+`spoken` is a short line read aloud automatically, on the phone or desktop app, when an `urgent` alert goes out — sent at any other importance it is refused. The tool description tells the agent this, so it writes one plain sentence meant to be heard.
 
 `quickReplies` is at most 2 short strings the agent can predict as likely answers (e.g. `["Yes", "Snooze 10 min"]`). Each becomes its own button on a push or desktop notification (§ Notification actions); tapping one sends that exact text back into the source chat as the user's reply, the same as typing it. Omitted, the notification carries Reply alone.
 
