@@ -53,10 +53,10 @@ describe('wake into a chat errored on credit', () => {
     // (a park lost to a restart, or retries spent).
     const internals = daemon as unknown as {
       parks: { disarm(chatId: string): void };
-      owed: { unpark(chatId: string): boolean };
+      recovery: { unpark(chatId: string): boolean };
     };
     internals.parks.disarm(chatId);
-    internals.owed.unpark(chatId);
+    internals.recovery.unpark(chatId);
     const before = runs.n;
     expect(before).toBeGreaterThan(0);
 

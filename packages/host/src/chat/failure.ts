@@ -322,7 +322,8 @@ export class FailureHandler {
         const origin = host.chatState.get(chatId)?.turnOrigin;
         void host.recovery
           .settle(chatId, {
-            taken: this.taken(chatId, turn),
+            // Failover only follows a refusal the harness calls safe to send again (decideFailure).
+            taken: false,
             prompt: turn.prompt,
             localId: `acct-failover-${chatId}-${host.now()}`,
             ...(turn.userMessageSeq !== undefined ? { anchorSeq: turn.userMessageSeq } : {}),
