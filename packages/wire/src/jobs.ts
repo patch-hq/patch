@@ -685,7 +685,17 @@ export type JobAction = z.infer<typeof JobAction>;
  */
 const WindowTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM (24-hour)');
 export const RunWindow = z
-  .object({ start: WindowTime, end: WindowTime, timezone: IanaTimeZone })
+  .object({
+    start: WindowTime,
+    end: WindowTime,
+    timezone: IanaTimeZone,
+    /** ISO weekdays the window opens on (1 = Mon … 7 = Sun); absent means every day. */
+    days: z
+      .array(z.number().int().min(1).max(7))
+      .min(1, 'days must name at least one weekday')
+      .refine((d) => new Set(d).size === d.length, 'days must not repeat')
+      .optional(),
+  })
   .strict()
   .refine((w) => w.start !== w.end, {
     message: 'window start and end are the same time — that is either never or always',
@@ -702,6 +712,7 @@ function minutesOf(hhmm: string): number {
 export function inRunWindow(window: RunWindow, nowMs: number): boolean {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: window.timezone,
+    weekday: 'short',
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
@@ -710,7 +721,17 @@ export function inRunWindow(window: RunWindow, nowMs: number): boolean {
   const now = get('hour') * 60 + get('minute');
   const start = minutesOf(window.start);
   const end = minutesOf(window.end);
-  return start < end ? now >= start && now < end : now >= start || now < end;
+  const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(
+    parts.find((p) => p.type === 'weekday')?.value ?? '',
+  );
+  if (wd < 0) throw new Error('inRunWindow: could not read the weekday');
+  const today = wd + 1;
+  const { days } = window;
+  if (start < end) return now >= start && now < end && (!days || days.includes(today));
+  // Wrapping window: the part after midnight belongs to the day the window opened on.
+  if (now >= start) return !days || days.includes(today);
+  if (now < end) return !days || days.includes(today === 1 ? 7 : today - 1);
+  return false;
 }
 
 /** A concurrency limit is a count of simultaneous fires — at least one. */

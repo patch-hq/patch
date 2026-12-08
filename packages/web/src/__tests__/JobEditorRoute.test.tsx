@@ -2687,6 +2687,37 @@ describe('JobEditorRoute (single-page form)', () => {
       });
     });
 
+    it('ticked run window days load, edit and save as ISO weekdays', async () => {
+      const calls: Array<{ body: unknown }> = [];
+      const WINDOWED = {
+        ...GATED,
+        window: { start: '09:00', end: '17:00', timezone: 'Europe/London', days: [1, 2, 3, 4, 5] },
+      };
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string, init?: RequestInit) => {
+          const u = String(url);
+          const method = (init?.method ?? 'GET').toUpperCase();
+          if (method === 'PATCH') {
+            calls.push({ body: JSON.parse(String(init?.body)) });
+            return jsonResponse(WINDOWED);
+          }
+          if (u.includes('/runs')) return jsonResponse({ runs: [] });
+          if (u.includes('/queue'))
+            return jsonResponse({ concurrency: 1, inFlight: [], queued: [] });
+          if (u.includes('/api/jobs/j_test1')) return jsonResponse(WINDOWED);
+          return defaultRoute(u);
+        }),
+      );
+      renderEdit();
+      await waitFor(() => expect(screen.getByTestId('job-window-day-1')).toBeChecked());
+      expect(screen.getByTestId('job-window-day-6')).not.toBeChecked();
+      fireEvent.click(screen.getByTestId('job-window-day-5'));
+      fireEvent.click(screen.getByTestId('job-save'));
+      await waitFor(() => expect(calls.length).toBe(1));
+      expect((calls[0]?.body as { window: { days: number[] } }).window.days).toEqual([1, 2, 3, 4]);
+    });
+
     it('unticking the run window posts window: null — an omitted key would leave it', async () => {
       const calls: Array<{ body: unknown }> = [];
       const WINDOWED = { ...GATED, window: { start: '07:00', end: '09:30', timezone: 'UTC' } };

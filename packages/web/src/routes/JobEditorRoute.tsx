@@ -706,6 +706,8 @@ interface FormState {
   windowStart: string;
   windowEnd: string;
   windowTimezone: string;
+  /** ISO weekdays (1 = Mon … 7 = Sun); empty means every day. */
+  windowDays: number[];
   /**
    * `script` only — the command each fire runs on `spawnHostId`, in
    * `spawnFolder` (spec/08 § Action). A script job has no chat, so it has no
@@ -783,6 +785,7 @@ const BASE_FORM: FormState = {
   windowStart: '07:00',
   windowEnd: '22:00',
   windowTimezone: 'Europe/London',
+  windowDays: [],
   scriptCommand: '',
   scriptTimeoutMs: '',
 };
@@ -2223,6 +2226,31 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
                   data-testid="job-window-end"
                 />
               </label>
+              <div role="group" aria-label="Days" data-testid="job-window-days">
+                {(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const).map((name, i) => {
+                  const day = i + 1;
+                  return (
+                    <label key={day}>
+                      <input
+                        type="checkbox"
+                        checked={form.windowDays.includes(day)}
+                        data-testid={`job-window-day-${day}`}
+                        onChange={(e) => {
+                          const on = e.target.checked;
+                          setForm((f) => ({
+                            ...f,
+                            windowDays: on
+                              ? [...f.windowDays, day]
+                              : f.windowDays.filter((d) => d !== day),
+                          }));
+                        }}
+                      />
+                      {name}
+                    </label>
+                  );
+                })}
+              </div>
+              <p className="field-hint">No days ticked means every day.</p>
               <label>
                 Timezone
                 <select
@@ -3136,6 +3164,7 @@ function jobToForm(job: Job): FormState {
     f.windowStart = job.window.start;
     f.windowEnd = job.window.end;
     f.windowTimezone = job.window.timezone;
+    f.windowDays = job.window.days ?? [];
   }
   f.actionType = job.action.type;
   if (job.action.type === 'spawn' || job.action.type === 'continue') {
@@ -3350,7 +3379,12 @@ function formToBody(form: FormState): Omit<JobCreateBody, 'concurrency' | 'timeo
         ? { timeoutMinutes: null }
         : {}),
     window: form.windowOn
-      ? { start: form.windowStart, end: form.windowEnd, timezone: form.windowTimezone }
+      ? {
+          start: form.windowStart,
+          end: form.windowEnd,
+          timezone: form.windowTimezone,
+          ...(form.windowDays.length > 0 ? { days: [...form.windowDays].sort() } : {}),
+        }
       : null,
     action,
   };
