@@ -2,8 +2,10 @@
 // list is derived from its transcript, which is append-only, so clearing stale
 // pages is a per-chat set of ids hidden from the list rather than a rewrite of
 // the log. The page itself stays served: a card already in the transcript keeps
-// working. State is `{ [artifactId]: archivedAtMs }`; a republish after that
-// instant brings the artifact back into the list.
+// working. State is `{ [artifactId]: updatedAt }` — the host-stamped
+// `updatedAt` of the publish that was archived, so it compares on the host's
+// own clock: a server clock behind the host's would otherwise read every
+// archive as older than the page. A later republish brings it back.
 //
 // NO FALLBACK: a malformed file throws — reading it as "nothing archived" would
 // resurrect every archived page and let the next write wipe the state.
@@ -27,17 +29,20 @@ export function readArchived(artifactsDir: string, chatId: string): Record<strin
   return parsed as Record<string, number>;
 }
 
-/** Archive (or restore) `ids`; returns the new state. Written atomically. */
+/**
+ * Archive (or restore) `ids`; returns the new state. Written atomically.
+ * `updatedAtOf` gives each artifact's latest publish, the one being archived.
+ */
 export function setArchived(
   artifactsDir: string,
   chatId: string,
   ids: readonly string[],
   archived: boolean,
-  now: number,
+  updatedAtOf: (id: string) => number,
 ): Record<string, number> {
   const state = readArchived(artifactsDir, chatId);
   for (const id of ids) {
-    if (archived) state[id] = now;
+    if (archived) state[id] = updatedAtOf(id);
     else delete state[id];
   }
   const dir = join(artifactsDir, chatId);
