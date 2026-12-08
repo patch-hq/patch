@@ -1,7 +1,7 @@
 // Guaranteed input delivery for the mobile surface (spec/12 § Guaranteed input
 // delivery). Mirrors packages/web/src/lib/deliveryTracker.ts: every outgoing
-// `chat.input` is held PENDING until the surface OBSERVES it take effect
-// (chat.input_ack / chat.queued / running / assistant reply / error), and is
+// `chat.input` is held PENDING until the surface OBSERVES it taken
+// (chat.input_ack / chat.queued for its localId, or a chat.error), and is
 // REDELIVERED (same localId — the host dedups) if it stays unacked while the
 // link + host are up. After a few unanswered attempts it flips to
 // "not delivered — tap to retry". A turn NEVER hangs as a silent spinner.
@@ -36,6 +36,19 @@ interface PendingInput {
   /** The link has been re-dialled once for this input (see onTimeout). */
   probed: boolean;
   timer: ReturnType<typeof setTimeout> | null;
+}
+
+/**
+ * Whether the host that will answer this chat is online. It is the CHAT's host
+ * that matters, not any host: with one machine awake and one asleep, an input
+ * to the sleeping one is queued, not lost. A row created optimistically has no
+ * host yet, so the only thing known is whether any host could take it.
+ */
+function chatHostOnline(chatId: string): boolean {
+  const { hosts, daemon } = usePresenceStore.getState();
+  const hostId = useChatStore.getState().chats[chatId]?.hostId;
+  if (!hostId) return daemon === 'online';
+  return hosts[hostId]?.online === true;
 }
 
 export interface DeliveryTrackerDeps {
@@ -94,10 +107,9 @@ export class DeliveryTracker {
 
   private onTimeout(entry: PendingInput): void {
     if (!this.pending.has(this.key(entry.chatId, entry.localId))) return;
-    const { connection, daemon } = usePresenceStore.getState();
-    // WS down OR host not online → the input is legitimately queued and
-    // flushes on reconnect. Keep waiting, do not escalate or burn an attempt.
-    if (connection !== 'connected' || daemon !== 'online') {
+    // WS down OR the chat's host not online → the input is legitimately queued
+    // and flushes on reconnect. Keep waiting, do not escalate or burn an attempt.
+    if (usePresenceStore.getState().connection !== 'connected' || !chatHostOnline(entry.chatId)) {
       this.arm(entry);
       return;
     }
@@ -173,6 +185,13 @@ export class DeliveryTracker {
     }
   }
 
+  /**
+   * Every input that is taken is acked by its `localId` (by the host, or by the
+   * server's queue when it holds it). A running turn's own replies and status
+   * say nothing about a message sent during it: counting them would retire an
+   * input the host never got, which then hangs unseen. Only a `chat.error`,
+   * which names no `localId`, retires by chat.
+   */
   observe(event: WireEvent): void {
     switch (event.type) {
       case 'chat.input_ack':
@@ -185,12 +204,6 @@ export class DeliveryTracker {
         // it the moment the host is back ("Message will resend" must be true).
         if (isTransientChatError(event.error.code)) return;
         this.resolveChat(event.chatId);
-        return;
-      case 'chat.message':
-        if (event.role === 'assistant') this.resolveChat(event.chatId);
-        return;
-      case 'chat.state':
-        if (event.chatStatus?.state === 'running') this.resolveChat(event.chatId);
         return;
       default:
         return;
