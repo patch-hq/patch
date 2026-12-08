@@ -2,7 +2,7 @@
 // scheduled jobs re-prompt (spec/14 § Main chat panel — Job tick bar). Same look
 // as the WakeBar it stacks with: job name, cadence, a live countdown to the next
 // fire, and a thin progress line. It shows the whole time, waiting between ticks.
-// Both the bar and the header chip sit at the top; nothing goes above the composer.
+// The bar sits at the top; nothing goes above the composer.
 
 import { useEffect, useState, type JSX } from 'react';
 import { CalendarClock } from 'lucide-react';
@@ -84,18 +84,5 @@ export function JobTickBar({ chatId }: { chatId: string }): JSX.Element | null {
         );
       })}
     </div>
-  );
-}
-
-/** The header chip: `Job · next 2m 14s`, counting down to the soonest job. */
-export function JobTickChip({ chatId }: { chatId: string }): JSX.Element | null {
-  const { jobs } = useChatJobTicks(chatId);
-  const soonest = soonestTick(jobs);
-  const now = useNow(soonest !== null);
-  if (soonest === null || soonest.nextFireAt === null) return null;
-  return (
-    <span className="job-tick-chip" data-testid="job-tick-chip">
-      Job · next {tickCountdown(soonest.nextFireAt, now)}
-    </span>
   );
 }

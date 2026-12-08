@@ -3,7 +3,7 @@ import { act, render, screen } from '@testing-library/react';
 import type { ChatJobTick } from '@patch/wire/jobs';
 import { api } from '../api/rest.js';
 import { soonestTick, tickCountdown, tickProgress, tickSchedule } from '../lib/jobTicks.js';
-import { JobTickBar, JobTickChip } from '../components/JobTickBar.js';
+import { JobTickBar } from '../components/JobTickBar.js';
 
 const job = (over: Partial<ChatJobTick> = {}): ChatJobTick => ({
   jobId: 'j1',
@@ -46,20 +46,14 @@ describe('JobTickBar', () => {
   );
   afterEach(() => vi.useRealTimers());
 
-  it('shows the bar and chip, and counts down live', async () => {
+  it('shows the bar and counts down live', async () => {
     const next = Date.now() + 134_000;
     vi.spyOn(api, 'chatJobTicks').mockResolvedValue({ jobs: [job({ nextFireAt: next })] });
-    render(
-      <>
-        <JobTickChip chatId="c1" />
-        <JobTickBar chatId="c1" />
-      </>,
-    );
+    render(<JobTickBar chatId="c1" />);
     await act(async () => {});
     expect(screen.getByTestId('job-tick-name').textContent).toBe('Resume Cadence Delivery');
     expect(screen.getByTestId('job-tick-schedule').textContent).toBe('every 5m');
     expect(screen.getByTestId('job-tick-countdown').textContent).toBe('next 2m 14s');
-    expect(screen.getByTestId('job-tick-chip').textContent).toBe('Job · next 2m 14s');
     await act(async () => {
       vi.advanceTimersByTime(4000);
     });

@@ -492,7 +492,7 @@ export function MessageEntry({
               data-testid="delivery-retry"
               onClick={() => onRetryDelivery(entry.localId!)}
             >
-              Tap to retry
+              Retry
             </button>
           ) : null}
         </div>

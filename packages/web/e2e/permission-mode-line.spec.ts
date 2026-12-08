@@ -12,9 +12,9 @@ test.describe('permission-mode change line', () => {
     await expect(page.getByTestId('permission-mode-change')).toBeVisible();
   });
 
-  test('names the mode with the agent’s own word for it', async ({ page }) => {
+  test('names the mode with the mode control’s label', async ({ page }) => {
     await expect(page.getByTestId('permission-mode-change')).toHaveText(
-      'Permission mode → acceptEdits',
+      'Permission mode → Allow edits',
     );
   });
 
@@ -61,7 +61,7 @@ test.describe('an automatic (Claude Code) permission-mode change', () => {
 
   test('reads as an info line, not an error — and names Claude Code', async ({ page }) => {
     await expect(page.getByTestId('permission-mode-change')).toHaveText(
-      'Permission mode → plan (set by Claude Code)',
+      'Permission mode → Plan only (set by Claude Code)',
     );
     await expect(page.locator('.chat-error, [data-testid="chat-error"]')).toHaveCount(0);
   });

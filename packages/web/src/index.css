@@ -11971,8 +11971,9 @@ main.empty-state p {
   background: transparent;
   color: var(--ink-2);
   font-size: var(--text-min);
-  /* 14px more on top: .chat-stream runs 14px down under whatever follows it. */
-  margin: 22px 16px 8px;
+  /* 14px more on top: .chat-stream runs 14px down under whatever follows it.
+     Sides: the same centred 780px column as the composer below it. */
+  margin: 22px max(20px, calc((100% - 780px) / 2)) 8px;
   border: 1px solid var(--line-soft);
   border-radius: 14px;
   overflow: hidden;
@@ -12251,16 +12252,6 @@ main.empty-state p {
   display: block;
   height: 100%;
   background: var(--ink-3);
-}
-.job-tick-chip {
-  flex: none;
-  font-size: var(--text-min);
-  padding: 2px 8px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--ink-2);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 /* ---------- Artifact bar ---------- */
