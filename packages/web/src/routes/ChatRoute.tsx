@@ -271,8 +271,10 @@ function ChatScreen({
       <ArchivedBanner row={row} />
       <HiddenBanner row={row} />
       <SnoozedBanner row={row} />
-      {/* Provider accounts are shared by every host (spec/10): no host is named. */}
-      <ClaudeDisconnectedBanner model={row.model ?? undefined} />
+      {/* Provider accounts are shared by every host (spec/10): no host is named.
+          Only when there is no composer: the composer says it itself, beside
+          the field it disables, so the banner would say it twice. */}
+      {composerBlocked ? <ClaudeDisconnectedBanner model={row.model ?? undefined} /> : null}
       <ChatSignInBanner status={row.chatStatus} model={row.model ?? undefined} />
       {/* And so is credit. Every chat on a spent host says so, because the
           per-chat bubble only reaches whichever chat you happen to have open —

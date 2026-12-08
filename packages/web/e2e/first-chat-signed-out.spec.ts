@@ -81,16 +81,17 @@ test('the Connect page leads with the Claude sign-in', async ({ page }) => {
   await shot(page, '9-connect');
 });
 
-test('the Manager with no AI: the illustration clears the banner', async ({ page }) => {
+test('the Manager with no AI: says signed out once, at the composer', async ({ page }) => {
   await page.goto('/app/dev-harness.html?chat=thread_manager');
-  const banner = page.getByTestId('claude-disconnected-banner');
-  await expect(banner).toBeVisible();
+  const notice = page.getByTestId('composer-signed-out');
+  await expect(notice).toBeVisible();
+  await expect(page.getByTestId('claude-disconnected-banner')).toHaveCount(0);
   const art = page.locator('.empty-chat-art');
   await expect(art).toBeVisible();
   await shot(page, '10-manager-signed-out');
-  const [a, b] = await Promise.all([art.boundingBox(), banner.boundingBox()]);
-  // Nothing of the drawing sits under the banner.
-  expect(a!.y).toBeGreaterThanOrEqual(b!.y + b!.height);
+  const [a, b] = await Promise.all([art.boundingBox(), notice.boundingBox()]);
+  // The drawing ends above the notice.
+  expect(a!.y + a!.height).toBeLessThanOrEqual(b!.y);
 });
 
 test('a newcomer’s app: Manager says what it is, and nothing empty or unexplained is drawn', async ({
