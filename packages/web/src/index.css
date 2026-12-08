@@ -18409,6 +18409,9 @@ select.permission-mode.is-pending {
   padding: 0 12px 6px 28px;
   font-size: var(--text-min);
 }
+.notif-links a {
+  color: var(--accent-strong);
+}
 .run-row-linked {
   background: rgba(127, 127, 127, 0.15);
 }
