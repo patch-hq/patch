@@ -231,8 +231,7 @@ export function QuestionCard({
           <QuestionCountdown expiry={entry.permissionExpiry} now={Date.now} />
         ) : null}
         <p role="alert" data-testid="question-parse-error">
-          The agent asked a question this app could not read. Cancel it and ask the agent to try
-          again.
+          Couldn't read this question. Cancel it and ask again.
         </p>
         <Footer entry={entry} onCancel={onCancel} />
       </div>

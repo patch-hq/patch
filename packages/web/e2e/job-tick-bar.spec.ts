@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 // Real-browser e2e (dev harness) for the scheduled-job tick bar: a chat that a
 // recurring job re-prompts shows a persistent bar under the header, stacked with
-// the wake bar, plus a `Job · next …` chip in the header. `chat_job_ticks` is
+// the wake bar. `chat_job_ticks` is
 // served a cron */5 job whose next fire is ~2m 14s out.
 const HARNESS = '/app/dev-harness.html?chat=chat_job_ticks';
 
@@ -18,11 +18,8 @@ test.describe('job tick bar', () => {
     await expect.poll(async () => countdown.textContent(), { timeout: 5000 }).not.toBe(first);
   });
 
-  test('header chip counts down and the bar sits under the header with the wake bar', async ({
-    page,
-  }) => {
+  test('the bar sits under the header with the wake bar', async ({ page }) => {
     await page.goto(HARNESS);
-    await expect(page.getByTestId('job-tick-chip')).toHaveText(/Job · next 2m \d+s/);
     const header = (await page.getByTestId('chat-head').boundingBox())!;
     const job = (await page.getByTestId('job-tick-bar').boundingBox())!;
     const wake = (await page.getByTestId('wake-bar').boundingBox())!;
@@ -46,10 +43,9 @@ test.describe('job tick bar', () => {
     expect(schedule.x + schedule.width).toBeLessThanOrEqual(countdown.x + 1);
   });
 
-  test('a chat no job targets shows neither bar nor chip', async ({ page }) => {
+  test('a chat no job targets shows no bar', async ({ page }) => {
     await page.goto('/app/dev-harness.html?chat=chat_md');
     await expect(page.getByTestId('chat-main')).toBeVisible();
     await expect(page.getByTestId('job-tick-bar')).toHaveCount(0);
-    await expect(page.getByTestId('job-tick-chip')).toHaveCount(0);
   });
 });

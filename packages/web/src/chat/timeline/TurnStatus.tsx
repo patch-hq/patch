@@ -58,7 +58,7 @@ export function TurnFailedStatus({
             data-testid="turn-retry"
             onClick={() => onRetryTurn(entry)}
           >
-            {summary?.permanent ? 'Retry anyway' : 'Tap to retry'}
+            {summary?.permanent ? 'Retry anyway' : 'Retry'}
           </button>
         ) : null}
         {onContinueTurn && !summary?.permanent ? (

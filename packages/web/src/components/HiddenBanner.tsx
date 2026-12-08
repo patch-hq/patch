@@ -8,7 +8,7 @@
 // (NO FALLBACK).
 
 import type { JSX } from 'react';
-import { EyeOff } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
@@ -44,6 +44,7 @@ export function HiddenBanner({ row }: { row: ChatRow }): JSX.Element | null {
         data-testid="show-banner-btn"
         onClick={() => void show()}
       >
+        <Eye size={14} aria-hidden />
         Unhide
       </button>
     </div>

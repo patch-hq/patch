@@ -35,29 +35,28 @@ export function classifyTurnFailure(message: string | undefined): TurnFailureSum
     return {
       kind: 'context_length',
       headline:
-        'This conversation is too large for the model. Retrying unchanged will fail again — switch to a model with a larger context window, or start a new chat.',
+        "Too large for this model's context, so a retry will fail again. Switch model or start a new chat.",
       permanent: true,
     };
   }
   if (RATE.test(message)) {
     return {
       kind: 'rate_limit',
-      headline: 'The provider is rate limiting requests. Retry in a little while.',
+      headline: 'Rate limited by the provider.',
       permanent: false,
     };
   }
   if (AUTH.test(message)) {
     return {
       kind: 'auth',
-      headline:
-        "The provider rejected the credentials. Check the account's sign-in or API key before retrying.",
+      headline: 'Sign-in or API key rejected by the provider.',
       permanent: false,
     };
   }
   if (NET.test(message)) {
     return {
       kind: 'network',
-      headline: 'The connection to the provider failed. Retry once the network is back.',
+      headline: "Couldn't reach the provider.",
       permanent: false,
     };
   }

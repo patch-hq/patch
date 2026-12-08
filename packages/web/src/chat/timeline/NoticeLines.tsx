@@ -12,6 +12,7 @@ import type { ChatEventEntry } from '../../stores/chatStore.js';
 import { Markdown } from '../../components/Markdown.js';
 import { Phone } from 'lucide-react';
 import { ToolDisclosure } from '../../components/ToolDisclosure.js';
+import { permissionModeLabel } from '../../lib/permissionModeLabel.js';
 
 // The compaction boundary as one quiet line.
 export function CompactionLine({ entry }: { entry: ChatEventEntry }): JSX.Element {
@@ -131,9 +132,16 @@ export function SyntheticNoticeLine({ entry }: { entry: ChatEventEntry }): JSX.E
 }
 
 export function PermissionModeLine({ entry }: { entry: ChatEventEntry }): JSX.Element {
+  // Named with the same label the composer's mode control uses, not the SDK's
+  // raw value (`acceptEdits`), so the line and the control agree.
+  const label =
+    entry.permissionMode != null
+      ? `Permission mode → ${permissionModeLabel(entry.permissionMode)}` +
+        (entry.permissionModeChangeAutomatic === true ? ' (set by Claude Code)' : '')
+      : (entry.content ?? '');
   return (
     <div className="mode-change" data-testid="permission-mode-change">
-      <span className="mode-change-label">{entry.content ?? ''}</span>
+      <span className="mode-change-label">{label}</span>
     </div>
   );
 }
