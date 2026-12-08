@@ -23,7 +23,7 @@ describe('e2e goal draft over the real server↔host path', () => {
       payload: { hostId: h.hostId, folder: h.folder },
     });
     const chatId = (spawned.json() as { chatId: string }).chatId;
-    await until(() => h!.built.chatRegistry.get(chatId) !== undefined, 5000);
+    await until(() => h!.built.chatRegistry.get(chatId) !== undefined, 5000, 'chat registered');
 
     const res = await h.built.app.inject({
       method: 'POST',
