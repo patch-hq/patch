@@ -1609,9 +1609,11 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       throw err;
     });
   };
-  app.get('/api/desktop/status', { logLevel: 'warn' }, async () => ({
-    build: await desktopBuild(downloadsDir, VERSION, releaseRun),
-  }));
+  app.get('/api/desktop/status', { logLevel: 'warn' }, async () => {
+    const build = await desktopBuild(downloadsDir, VERSION, releaseRun);
+    // `pending` is what shells before the `build` answer read.
+    return { build, pending: build === 'pending' };
+  });
 
   // Public desktop-shell update feed (spec/11 § Version reporting). This is what
   // electron-updater's `generic` provider polls: it fetches `latest-mac.yml`
