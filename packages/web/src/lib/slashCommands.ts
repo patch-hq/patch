@@ -59,7 +59,8 @@ const COMMANDS: SlashCommand[] = [
   // /clear empties the visible transcript only; the host keeps the history.
   command(
     (m) => (parseClearCommand(m) ? true : null),
-    (_p, { chatId }) => {
+    (_p, { chatId, ws }) => {
+      ws?.history.reset(chatId);
       useChatStore.getState().clearTimeline(chatId);
     },
   ),

@@ -74,6 +74,18 @@ function renderChat(chatId: string, ws: unknown) {
 const msg = (seq: number, content: string): WireEvent =>
   ({ type: 'chat.message', chatId: 'c-cache', seq, role: 'user', content }) as WireEvent;
 
+function fakeWs() {
+  const requestHistory = vi.fn();
+  const restartHistory = vi.fn();
+  const restore = vi.fn();
+  return {
+    requestHistory,
+    restartHistory,
+    restore,
+    ws: { send() {}, requestHistory, restartHistory, history: { restore } },
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   useChatStore.getState()._reset();
@@ -86,16 +98,16 @@ describe('the device’s cached transcript', () => {
       events: [msg(0, 'from the cache'), msg(1, 'also cached')],
       branchId: 'c-cache-b0',
       resolutions: [],
+      span: { first: 0, last: 1, atStart: true },
     });
     hydrate('c-cache');
-    const requestHistory = vi.fn();
-    renderChat('c-cache', { send() {}, requestHistory });
+    const { ws, requestHistory, restore } = fakeWs();
+    renderChat('c-cache', ws);
 
     await waitFor(() => {
       expect(useChatStore.getState().timelines['c-cache']?.length).toBe(2);
     });
-    // And only then is the host asked — `requestHistory` derives its cursor
-    // from the timeline, so by now it is asking for seq > 1, not the lot.
+    expect(restore).toHaveBeenCalledWith('c-cache', { first: 0, last: 1, atStart: true });
     expect(requestHistory).toHaveBeenCalledWith('c-cache');
   });
 
@@ -110,6 +122,7 @@ describe('the device’s cached transcript', () => {
     loadTranscript.mockResolvedValue({
       events: [request],
       branchId: null,
+      span: { first: 3, last: 3, atStart: false },
       resolutions: [
         {
           chatId: 'c-cache',
@@ -119,7 +132,7 @@ describe('the device’s cached transcript', () => {
       ],
     });
     hydrate('c-cache');
-    renderChat('c-cache', { send() {}, requestHistory: vi.fn() });
+    renderChat('c-cache', fakeWs().ws);
     await waitFor(() => {
       const e = useChatStore.getState().timelines['c-cache']?.[0];
       expect(e?.permissionResolved).toBe('approve');
@@ -133,10 +146,11 @@ describe('the device’s cached transcript', () => {
       events: [msg(0, 'from the cache')],
       branchId: null,
       resolutions: [],
+      span: { first: 0, last: 0, atStart: true },
     });
     hydrate('c-cache');
     const { act, screen } = await import('@testing-library/react');
-    renderChat('c-cache', { send() {}, requestHistory: vi.fn() });
+    renderChat('c-cache', fakeWs().ws);
     await waitFor(() => expect(useChatStore.getState().timelines['c-cache']?.length).toBe(1));
 
     act(() => useChatStore.getState().setReplaying('c-cache', true));
@@ -149,7 +163,7 @@ describe('the device’s cached transcript', () => {
   it('shows no catching-up line on a chat the device holds nothing of', async () => {
     hydrate('c-cache');
     const { act, screen } = await import('@testing-library/react');
-    renderChat('c-cache', { send() {}, requestHistory: vi.fn() });
+    renderChat('c-cache', fakeWs().ws);
     act(() => useChatStore.getState().setReplaying('c-cache', true));
     expect(screen.queryByTestId('catching-up')).toBeNull();
   });
@@ -157,8 +171,8 @@ describe('the device’s cached transcript', () => {
   it('still asks the host when the device holds nothing', async () => {
     loadTranscript.mockResolvedValue(null);
     hydrate('c-cache');
-    const requestHistory = vi.fn();
-    renderChat('c-cache', { send() {}, requestHistory });
+    const { ws, requestHistory } = fakeWs();
+    renderChat('c-cache', ws);
     await waitFor(() => expect(requestHistory).toHaveBeenCalledWith('c-cache'));
     expect(useChatStore.getState().timelines['c-cache'] ?? []).toHaveLength(0);
   });
@@ -168,10 +182,11 @@ describe('the device’s cached transcript', () => {
       events: [msg(0, 'old track')],
       branchId: 'c-cache-b0',
       resolutions: [],
+      span: { first: 0, last: 0, atStart: true },
     });
     hydrate('c-cache');
-    const requestHistory = vi.fn();
-    renderChat('c-cache', { send() {}, requestHistory });
+    const { ws, restartHistory } = fakeWs();
+    renderChat('c-cache', ws);
     await waitFor(() => expect(useChatStore.getState().timelines['c-cache']?.length).toBe(1));
 
     // The host's own word on which branch is live — a fork or an edit.
@@ -185,15 +200,13 @@ describe('the device’s cached transcript', () => {
     } as WireEvent);
 
     await waitFor(() => expect(dropTranscript).toHaveBeenCalledWith('c-cache'));
-    // Dropped whole and refetched, not merged into a half-right transcript.
-    expect(useChatStore.getState().timelines['c-cache'] ?? []).toHaveLength(0);
-    expect(requestHistory).toHaveBeenCalledWith('c-cache', { force: true });
+    expect(restartHistory).toHaveBeenCalledWith('c-cache');
   });
 
   it('records the branch the cached events belong to when they agree', async () => {
     loadTranscript.mockResolvedValue(null);
     hydrate('c-cache');
-    renderChat('c-cache', { send() {}, requestHistory: vi.fn() });
+    renderChat('c-cache', fakeWs().ws);
     useChatStore.getState().applyEvent({
       type: 'chat.branches',
       chatId: 'c-cache',

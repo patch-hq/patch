@@ -6,20 +6,12 @@ interface Slice {
   timelines: Record<string, ChatEventEntry[]>;
   turnEnds: Record<string, TurnEndMark[]>;
   replaying: Record<string, true>;
-  historyMore: Record<string, boolean>;
-  historyLoadingEarlier: Record<string, true>;
 }
 
 export interface HistoryState {
   /** Chats whose transcript has been asked for and not yet fully delivered. */
   replaying: Record<string, true>;
-  /** Older entries remain on the server above what this chat shows. */
-  historyMore: Record<string, boolean>;
-  /** An older page is on its way for this chat. */
-  historyLoadingEarlier: Record<string, true>;
   setReplaying(chatId: string, on: boolean): void;
-  setHistoryMore(chatId: string, more: boolean): void;
-  setHistoryLoadingEarlier(chatId: string, on: boolean): void;
   /** Nothing in flight any more: the socket that carried the asks is gone. */
   clearReplaying(): void;
   /** Drop a chat's transcript because the track changed; the host's replay is the authority. */
@@ -36,37 +28,21 @@ export interface HistoryState {
   ): void;
 }
 
-export const emptyHistory = (): Pick<
-  HistoryState,
-  'replaying' | 'historyMore' | 'historyLoadingEarlier'
-> => ({ replaying: {}, historyMore: {}, historyLoadingEarlier: {} });
-
-type Flags = 'replaying' | 'historyLoadingEarlier';
+export const emptyHistory = (): Pick<HistoryState, 'replaying'> => ({ replaying: {} });
 
 export function historyActions(
   set: (fn: (s: Slice) => Partial<Slice>) => void,
   get: () => Slice,
-): Omit<HistoryState, 'replaying' | 'historyMore' | 'historyLoadingEarlier'> {
-  /** Add or remove a chat from a set-like map, keeping the same object when nothing changes. */
-  const toggle = (key: Flags, chatId: string, on: boolean) =>
-    set((s) => {
-      if ((s[key][chatId] === true) === on) return s;
-      const next = { ...s[key] };
-      if (on) next[chatId] = true;
-      else delete next[chatId];
-      return { [key]: next };
-    });
-
+): Omit<HistoryState, 'replaying'> {
   return {
-    setReplaying: (chatId, on) => toggle('replaying', chatId, on),
-    setHistoryLoadingEarlier: (chatId, on) => toggle('historyLoadingEarlier', chatId, on),
-    setHistoryMore(chatId, more) {
-      set((s) =>
-        (s.historyMore[chatId] ?? false) === more
-          ? s
-          : { historyMore: { ...s.historyMore, [chatId]: more } },
-      );
-    },
+    setReplaying: (chatId, on) =>
+      set((s) => {
+        if ((s.replaying[chatId] === true) === on) return s;
+        const next = { ...s.replaying };
+        if (on) next[chatId] = true;
+        else delete next[chatId];
+        return { replaying: next };
+      }),
     clearReplaying() {
       set((s) => (Object.keys(s.replaying).length === 0 ? s : { replaying: {} }));
     },

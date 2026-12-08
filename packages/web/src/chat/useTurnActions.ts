@@ -20,7 +20,6 @@ export function useTurnActions(
   editedToBranchRef: { current: string | null },
 ) {
   const pushError = useUiStore((s) => s.pushError);
-  const clearTimeline = useChatStore((s) => s.clearTimeline);
   const branchGraph = useChatStore((s) => s.branchGraphs[chatId]);
 
   // One stable TrackNav per fork point, rebuilt only when the graph changes.
@@ -172,16 +171,14 @@ export function useTurnActions(
       }
       // A different track is a different conversation: drop this one and let
       // the host's replay of the new track repopulate it, in order on the socket.
-      clearTimeline(chatId);
       try {
         ws.send({ type: 'chat.branch_switch_request', chatId, branchId });
-        // force: the cleared timeline recomputes the cursor the first load cached.
-        ws.requestHistory(chatId, { force: true });
+        ws.restartHistory(chatId);
       } catch (err) {
         pushError(errorCopy.failed('switch track'), { detail: (err as Error).message });
       }
     },
-    [ws, chatId, pushError, clearTimeline],
+    [ws, chatId, pushError],
   );
 
   return {

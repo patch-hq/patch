@@ -92,6 +92,7 @@ describe('PatchWs with the account feed', () => {
     const { ws, fake } = await connect();
     useChatStore.getState().hydrate([row('c1', 1), row('c2', 2)]);
     useChatStore.getState().applyEvents([msg('c1', 0), msg('c1', 4)] as never);
+    ws.history.restore('c1', { first: 0, last: 4, atStart: true });
     window.localStorage.setItem('patch.feedPos', '7');
     fake.receive(authOk);
     expect(frames(fake, 'feed.resume')).toEqual([
@@ -101,6 +102,24 @@ describe('PatchWs with the account feed', () => {
     ws.close();
   });
 
+  const page = (
+    requestId: unknown,
+    chatId: string,
+    seqs: number[],
+    more: boolean,
+    through: number,
+  ) => ({
+    type: 'chat.history',
+    requestId,
+    chatId,
+    entries: seqs.map((n) => msg(chatId, n)),
+    more,
+    through,
+    pending: [],
+    queued: [],
+  });
+  const seqsOf = (chatId: string) => useChatStore.getState().timelines[chatId]?.map((e) => e.seq);
+
   it('opens a chat on its last screen, then pages older entries as asked', async () => {
     const { ws, fake } = await connect();
     fake.receive(authOk);
@@ -109,126 +128,135 @@ describe('PatchWs with the account feed', () => {
     const [ask] = frames(fake, 'chat.history_request');
     expect(ask).toMatchObject({ chatId: 'c1', limit: 100 });
     expect(ask).not.toHaveProperty('after');
-    fake.receive({
-      type: 'chat.history',
-      requestId: ask!['requestId'],
-      chatId: 'c1',
-      entries: [msg('c1', 8), msg('c1', 9)],
-      more: true,
-      through: 9,
-      pending: [],
-      queued: [],
-    });
+    fake.receive(page(ask!['requestId'], 'c1', [8, 9], true, 9));
     vi.advanceTimersByTime(100);
-    const st = useChatStore.getState();
-    expect(st.timelines['c1']?.map((e) => e.seq)).toEqual([8, 9]);
-    expect(st.historyMore['c1']).toBe(true);
-    expect(st.replaying['c1']).toBeUndefined();
+    expect(seqsOf('c1')).toEqual([8, 9]);
+    expect(ws.history.hasOlder('c1')).toBe(true);
+    expect(useChatStore.getState().replaying['c1']).toBeUndefined();
 
     ws.loadEarlier('c1');
     const older = frames(fake, 'chat.history_request')[1];
     expect(older).toMatchObject({ chatId: 'c1', before: 8 });
-    fake.receive({
-      type: 'chat.history',
-      requestId: older!['requestId'],
-      chatId: 'c1',
-      entries: [msg('c1', 6), msg('c1', 7)],
-      more: false,
-      through: 9,
-      pending: [],
-      queued: [],
-    });
+    expect(ws.history.loadingEarlier('c1')).toBe(true);
+    fake.receive(page(older!['requestId'], 'c1', [6, 7], false, 9));
     vi.advanceTimersByTime(100);
-    expect(useChatStore.getState().timelines['c1']?.map((e) => e.seq)).toEqual([6, 7, 8, 9]);
-    expect(useChatStore.getState().historyMore['c1']).toBe(false);
+    expect(seqsOf('c1')).toEqual([6, 7, 8, 9]);
+    expect(ws.history.hasOlder('c1')).toBe(false);
+    expect(ws.history.loadingEarlier('c1')).toBe(false);
     ws.close();
   });
 
-  it('a page asked for earlier that never comes (socket dropped, or refused) does not leave loading stuck', async () => {
-    // Left set, loadEarlier returned at once for ever: scrolling up loaded
-    // nothing more until a reload.
+  it('a chat that only received live entries still opens on its last screen and loads older', async () => {
     const { ws, fake } = await connect();
     fake.receive(authOk);
-    useChatStore.getState().applyEvents([msg('c1', 8)] as never);
+    useChatStore.getState().hydrate([row('c1', 1)]);
+    fake.receive(msg('c1', 245));
+    fake.receive(msg('c1', 246));
+    vi.advanceTimersByTime(100);
+    ws.requestHistory('c1');
+    const [ask] = frames(fake, 'chat.history_request');
+    expect(ask).not.toHaveProperty('after');
+    fake.receive(page(ask!['requestId'], 'c1', [246 - 3, 246 - 2, 246 - 1, 246], true, 246));
+    vi.advanceTimersByTime(100);
+    expect(ws.history.hasOlder('c1')).toBe(true);
     ws.loadEarlier('c1');
-    expect(useChatStore.getState().historyLoadingEarlier['c1']).toBe(true);
+    expect(frames(fake, 'chat.history_request')[1]).toMatchObject({ before: 243 });
+    ws.close();
+  });
+
+  it('a gap in the middle of a chat is not skipped: a live entry past it does not move the cursor', async () => {
+    const { ws, fake } = await connect();
+    fake.receive(authOk);
+    useChatStore.getState().hydrate([row('c1', 1)]);
+    ws.history.restore('c1', { first: 0, last: 10, atStart: true });
+    fake.receive(msg('c1', 50));
+    vi.advanceTimersByTime(100);
+    ws.requestHistory('c1');
+    expect(frames(fake, 'chat.history_request')[0]).toMatchObject({ after: 10 });
+    ws.close();
+  });
+
+  it('a reload from a partial cache asks for what follows the cached span and pages older from its start', async () => {
+    const { ws, fake } = await connect();
+    fake.receive(authOk);
+    useChatStore.getState().hydrate([row('c1', 1)]);
+    ws.history.restore('c1', { first: 40, last: 49, atStart: false });
+    ws.requestHistory('c1');
+    const [ask] = frames(fake, 'chat.history_request');
+    expect(ask).toMatchObject({ chatId: 'c1', after: 49 });
+    fake.receive(page(ask!['requestId'], 'c1', [50, 51], false, 51));
+    vi.advanceTimersByTime(100);
+    ws.loadEarlier('c1');
+    expect(frames(fake, 'chat.history_request')[1]).toMatchObject({ before: 40 });
+    ws.close();
+  });
+
+  it('an error row held before the chat is opened does not hide its history', async () => {
+    const { ws, fake } = await connect();
+    fake.receive(authOk);
+    useChatStore.getState().hydrate([row('c1', 1)]);
+    fake.receive({
+      type: 'chat.error',
+      chatId: 'c1',
+      seq: 500,
+      error: { code: 'sdk_error', message: 'a turn failed' },
+    });
+    vi.advanceTimersByTime(100);
+    ws.requestHistory('c1');
+    expect(frames(fake, 'chat.history_request')[0]).not.toHaveProperty('after');
+    ws.close();
+  });
+
+  it('a switched track forgets what was held and reads the new track from its last screen', async () => {
+    const { ws, fake } = await connect();
+    fake.receive(authOk);
+    useChatStore.getState().hydrate([row('c1', 1)]);
+    ws.history.restore('c1', { first: 0, last: 30, atStart: true });
+    useChatStore.getState().applyEvents([msg('c1', 30)] as never);
+    ws.restartHistory('c1');
+    expect(seqsOf('c1')).toEqual([]);
+    expect(frames(fake, 'chat.history_request')[0]).not.toHaveProperty('after');
+    ws.close();
+  });
+
+  it('a page asked for earlier that never comes does not leave loading stuck', async () => {
+    const { ws, fake } = await connect();
+    fake.receive(authOk);
+    ws.history.restore('c1', { first: 8, last: 9, atStart: false });
+    ws.loadEarlier('c1');
+    expect(ws.history.loadingEarlier('c1')).toBe(true);
     fake.emit('close', { code: 1006, reason: '' });
-    expect(useChatStore.getState().historyLoadingEarlier['c1']).toBeUndefined();
+    expect(ws.history.loadingEarlier('c1')).toBe(false);
 
     const again = await connect();
     again.fake.receive(authOk);
+    again.ws.history.restore('c1', { first: 8, last: 9, atStart: false });
     again.ws.loadEarlier('c1');
-    expect(useChatStore.getState().historyLoadingEarlier['c1']).toBe(true);
+    expect(again.ws.history.loadingEarlier('c1')).toBe(true);
     again.fake.receive({
       type: 'chat.error',
       chatId: 'c1',
       error: { code: 'chat_not_found', message: 'no such chat' },
       seq: -1,
     });
-    vi.advanceTimersByTime(100);
-    expect(useChatStore.getState().historyLoadingEarlier['c1']).toBeUndefined();
+    expect(again.ws.history.loadingEarlier('c1')).toBe(false);
     ws.close();
     again.ws.close();
   });
 
   it('catching up in pages continues from the last entry it was given, not from a reply still streaming', async () => {
-    // The chat is mid-turn while this surface catches up. The streaming reply
-    // carries the seq it will finally have, far past the page just read; taking
-    // that as the cursor skipped everything in between, for good.
     const { ws, fake } = await connect();
     fake.receive(authOk);
     useChatStore.getState().hydrate([row('c1', 1)]);
-    useChatStore.getState().applyEvent(msg('c1', 5) as never);
+    ws.history.restore('c1', { first: 0, last: 5, atStart: true });
     ws.requestHistory('c1');
     const [ask] = frames(fake, 'chat.history_request');
     expect(ask).toMatchObject({ chatId: 'c1', after: 5 });
-
-    fake.receive({
-      type: 'chat.message_delta',
-      chatId: 'c1',
-      messageSeq: 900,
-      delta: 'still typing',
-    });
-    // Live entries of the running turn land too, each ahead of the page.
+    fake.receive({ type: 'chat.message_delta', chatId: 'c1', messageSeq: 900, delta: 'typing' });
     fake.receive(msg('c1', 940));
-    fake.receive({
-      type: 'chat.error',
-      chatId: 'c1',
-      seq: 950,
-      error: { code: 'sdk_error', message: 'a later turn failed' },
-    });
-    fake.receive({
-      type: 'chat.history',
-      requestId: ask!['requestId'],
-      chatId: 'c1',
-      entries: [msg('c1', 6), msg('c1', 7)],
-      more: true,
-      through: 950,
-      pending: [],
-      queued: [],
-    });
+    fake.receive(page(ask!['requestId'], 'c1', [6, 7], true, 950));
     vi.advanceTimersByTime(100);
-
-    const next = frames(fake, 'chat.history_request')[1];
-    expect(next).toMatchObject({ chatId: 'c1', after: 7 });
-    ws.close();
-  });
-
-  it('asks for the last screen of a chat whose only held entry is a "was offline" line', async () => {
-    const { ws, fake } = await connect();
-    fake.receive(authOk);
-    useChatStore.getState().hydrate([row('c1', 1)]);
-    // The line is fanned out to every surface, so it can arrive for a chat never read.
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      seq: 300,
-      role: 'system',
-      content: 'Mac was offline 16:41 to 17:02',
-    } as never);
-    ws.requestHistory('c1');
-    const [ask] = frames(fake, 'chat.history_request');
-    expect(ask!['after']).toBeUndefined();
+    expect(frames(fake, 'chat.history_request')[1]).toMatchObject({ chatId: 'c1', after: 7 });
     ws.close();
   });
 
@@ -238,24 +266,25 @@ describe('PatchWs with the account feed', () => {
     useChatStore.getState().setActiveChat('c1');
     fake.receive(authOk);
     expect(frames(fake, 'feed.resume')[0]!['follow']).toEqual([{ chatId: 'c1', after: -1 }]);
-    fake.receive({
-      type: 'chat.history',
-      requestId: 'feed.last',
-      chatId: 'c1',
-      entries: [msg('c1', 98), msg('c1', 99)],
-      more: true,
-      through: 99,
-      pending: [],
-      queued: [],
-    });
+    fake.receive(page('feed.last', 'c1', [98, 99], true, 99));
     vi.advanceTimersByTime(100);
-    const st = useChatStore.getState();
-    expect(st.timelines['c1']?.map((e) => e.seq)).toEqual([98, 99]);
-    expect(st.historyMore['c1']).toBe(true);
-    // `more` runs backwards here: no forward catch-up is asked for.
-    expect(frames(fake, 'chat.history_request').filter((f) => f['after'] !== undefined)).toEqual(
-      [],
-    );
+    expect(seqsOf('c1')).toEqual([98, 99]);
+    expect(ws.history.hasOlder('c1')).toBe(true);
+    expect(frames(fake, 'chat.history_request')).toEqual([]);
+    ws.close();
+  });
+
+  it('leaving every chat drops the watch on those not followed, so opening one asks again', async () => {
+    const { ws, fake } = await connect();
+    fake.receive(authOk);
+    useChatStore.getState().hydrate([row('c1', 1)]);
+    ws.requestHistory('c1');
+    fake.receive(page(frames(fake, 'chat.history_request')[0]!['requestId'], 'c1', [1], false, 1));
+    ws.send({ type: 'chat.focus_change', chatId: null } as never);
+    fake.receive(msg('c1', 2));
+    vi.advanceTimersByTime(100);
+    ws.requestHistory('c1');
+    expect(frames(fake, 'chat.history_request')[1]).toMatchObject({ after: 1 });
     ws.close();
   });
 

@@ -4420,6 +4420,7 @@ const harnessWs: PatchWs | null =
           }
         },
         requestHistory: () => {},
+        restartHistory: () => {},
       } as unknown as PatchWs)
     : null;
 

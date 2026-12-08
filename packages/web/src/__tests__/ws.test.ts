@@ -376,16 +376,45 @@ function feedFollows(fake: FakeWS): Array<{ chatId: string; after: number }> {
   return resume?.follow ?? [];
 }
 
-describe('PatchWs history cursor excludes non-durable entries', () => {
-  it('skips an optimistic (localId-carrying) entry and a still-streaming entry', async () => {
+describe('PatchWs requestHistory', () => {
+  const answer = (fake: FakeWS, chatId: string) =>
+    fake.receive({
+      type: 'chat.history',
+      requestId: historyAsks(fake, chatId).at(-1)!['requestId'],
+      chatId,
+      entries: [],
+      more: false,
+      through: -1,
+      pending: [],
+      queued: [],
+    });
+
+  it('does not ask again while an ask is outstanding, unless forced', async () => {
+    useChatStore.getState().hydrate([historyRow('c-1')]);
+    const { ws, fake } = await connectAndOpen();
+    ws.requestHistory('c-1');
+    ws.requestHistory('c-1');
+    expect(historyAsks(fake, 'c-1')).toHaveLength(1);
+    ws.requestHistory('c-1', { force: true });
+    expect(historyAsks(fake, 'c-1')).toHaveLength(2);
+    ws.close();
+  });
+
+  it('asks again once the first ask was answered', async () => {
+    useChatStore.getState().hydrate([historyRow('c-1')]);
+    const { ws, fake } = await connectAndOpen();
+    ws.requestHistory('c-1');
+    answer(fake, 'c-1');
+    ws.requestHistory('c-1');
+    expect(historyAsks(fake, 'c-1')).toHaveLength(2);
+    ws.close();
+  });
+
+  it('an optimistic or streaming entry never moves what is held', async () => {
     useChatStore.getState().hydrate([historyRow('c-mixed')]);
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c-mixed',
-      seq: 2,
-      role: 'assistant',
-      content: 'durable',
-    } as never);
+    const { ws, fake } = await connectAndOpen();
+    fake.receive(authOk);
+    ws.history.restore('c-mixed', { first: 0, last: 2, atStart: true });
     useChatStore.getState().addLocalMessage('c-mixed', 'not yet acked', 'lid-1');
     useChatStore.getState().applyEvent({
       type: 'chat.message_delta',
@@ -393,145 +422,8 @@ describe('PatchWs history cursor excludes non-durable entries', () => {
       messageSeq: 99,
       delta: 'partial…',
     } as never);
-    const { ws, fake } = await connectAndOpen();
-    fake.receive(authOk);
-    // NOT 99 — the streaming/optimistic entries are excluded.
-    expect(feedFollows(fake)).toEqual([{ chatId: 'c-mixed', after: 2 }]);
-    ws.requestHistory('c-mixed', { force: true });
+    ws.requestHistory('c-mixed');
     expect(historyAsks(fake, 'c-mixed')[0]?.['after']).toBe(2);
-    ws.close();
-  });
-});
-
-describe('PatchWs history cursor ignores a lone error row', () => {
-  it('asks for the last screen when the only entry held is a failed-turn error', async () => {
-    useChatStore.getState().hydrate([historyRow('c-err')]);
-    // A failed turn's error is fanned out to every surface, so it lands in a
-    // chat this surface never opened and becomes its only timeline entry.
-    useChatStore.getState().applyEvent({
-      type: 'chat.error',
-      chatId: 'c-err',
-      seq: 500,
-      error: { code: 'sdk_error', message: 'process ended mid-turn' },
-    } as never);
-    const { ws, fake } = await connectAndOpen();
-    fake.receive(authOk);
-    ws.requestHistory('c-err', { force: true });
-    // No `after`: the history before the error is still unseen.
-    expect(historyAsks(fake, 'c-err')[0]).not.toHaveProperty('after');
-    ws.close();
-  });
-});
-
-describe('PatchWs requestHistory dedup guard vs. a deliberately cleared timeline', () => {
-  // Switching tracks (ChatRoute's handleSwitchTrack) clears the timeline back
-  // to empty and re-requests immediately — which recomputes the same empty
-  // cursor the first load cached, so the plain dedup guard drops the request
-  // that was supposed to fetch the new track's history.
-  it('a plain re-request after clearing the timeline is swallowed by the empty cursor', async () => {
-    useChatStore.getState().hydrate([historyRow('c-1')]);
-    const { ws, fake } = await connectAndOpen();
-    ws.requestHistory('c-1');
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c-1',
-      seq: 7,
-      role: 'assistant',
-      content: 'loaded',
-    } as never);
-    useChatStore.getState().clearTimeline('c-1');
-    ws.requestHistory('c-1');
-    expect(historyAsks(fake, 'c-1')).toHaveLength(1);
-    ws.close();
-  });
-
-  it('`force` bypasses the cursor so the cleared timeline actually refills', async () => {
-    useChatStore.getState().hydrate([historyRow('c-1')]);
-    const { ws, fake } = await connectAndOpen();
-    ws.requestHistory('c-1');
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c-1',
-      seq: 7,
-      role: 'assistant',
-      content: 'loaded',
-    } as never);
-    useChatStore.getState().clearTimeline('c-1');
-    ws.requestHistory('c-1', { force: true });
-    const asks = historyAsks(fake, 'c-1');
-    expect(asks).toHaveLength(2);
-    expect(asks[1]).not.toHaveProperty('after');
-    ws.close();
-  });
-});
-
-describe('PatchWs requestHistory same-cursor guard only covers an ask in flight', () => {
-  it('asks again from the same cursor once the first ask was answered empty', async () => {
-    useChatStore.getState().hydrate([historyRow('c-1')]);
-    const { ws, fake } = await connectAndOpen();
-    ws.requestHistory('c-1');
-    const requestId = historyAsks(fake, 'c-1')[0]!['requestId'];
-    fake.receive({
-      type: 'chat.history',
-      requestId,
-      chatId: 'c-1',
-      entries: [],
-      more: false,
-      through: -1,
-      pending: [],
-      queued: [],
-    });
-    ws.requestHistory('c-1');
-    expect(historyAsks(fake, 'c-1')).toHaveLength(2);
-    ws.close();
-  });
-
-  it('asks again from the same cursor once an unanswered ask is presumed lost', async () => {
-    useChatStore.getState().hydrate([historyRow('c-1')]);
-    const { ws, fake } = await connectAndOpen();
-    vi.useFakeTimers({ toFake: ['Date'] });
-    try {
-      ws.requestHistory('c-1');
-      ws.requestHistory('c-1');
-      expect(historyAsks(fake, 'c-1')).toHaveLength(1);
-      vi.advanceTimersByTime(11_000);
-      ws.requestHistory('c-1');
-      expect(historyAsks(fake, 'c-1')).toHaveLength(2);
-    } finally {
-      vi.useRealTimers();
-      ws.close();
-    }
-  });
-});
-
-describe("PatchWs history cursor vs. the hub dropping this surface's subscriptions", () => {
-  // `chat.focus_change` with `chatId: null` is "unsubscribe from everything":
-  // re-opening the chat must ask again even from the same cursor, or nothing
-  // resubscribes it and the reply that arrived while away never renders.
-  it('re-opening a chat after focus was cleared asks for its history again', async () => {
-    useChatStore.getState().hydrate([historyRow('c-1')]);
-    const { ws, fake } = await connectAndOpen();
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c-1',
-      seq: 0,
-      role: 'user',
-      content: 'why',
-    } as never);
-    ws.requestHistory('c-1');
-    ws.send({ type: 'chat.focus_change', chatId: null } as never);
-    ws.requestHistory('c-1');
-    expect(historyAsks(fake, 'c-1')).toHaveLength(2);
-    ws.close();
-  });
-
-  it('focusing a chat does not drop the cursor of another', async () => {
-    useChatStore.getState().hydrate([historyRow('c-1')]);
-    const { ws, fake } = await connectAndOpen();
-    ws.requestHistory('c-1');
-    ws.send({ type: 'chat.focus_change', chatId: 'c-2' } as never);
-    ws.requestHistory('c-1');
-    expect(historyAsks(fake, 'c-1')).toHaveLength(1);
     ws.close();
   });
 });
@@ -653,6 +545,7 @@ describe('PatchWs cold start loads metadata only (no per-chat transcript fan-in)
       content: 'already rendered',
     } as never);
     const { ws, fake } = await connectAndOpen();
+    ws.history.restore('c-1', { first: 0, last: 4, atStart: true });
     fake.receive(authOk);
     expect(sentOf(fake, 'chat.history_request')).toEqual([]);
     expect(feedFollows(fake)).toEqual([{ chatId: 'c-1', after: 4 }]);

@@ -22,9 +22,11 @@ describe('forgetAccountOnDevice', () => {
     await saveChatList([
       { chatId: 'a', status: 'active', lastUpdated: 1, name: 'a' } as unknown as ChatRow,
     ]);
-    await saveEvents('a', [
-      { type: 'chat.message', chatId: 'a', seq: 1, role: 'user', content: 'x' },
-    ]);
+    await saveEvents(
+      'a',
+      [{ type: 'chat.message', chatId: 'a', seq: 1, role: 'user', content: 'x' }],
+      { first: 1, last: 1, atStart: true },
+    );
     expect(await loadChatList()).not.toBeNull();
     expect(await loadTranscript('a')).not.toBeNull();
 

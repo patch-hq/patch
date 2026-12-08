@@ -111,6 +111,7 @@ describe('PatchWs — auth.ok resends the currently-open chat focus', () => {
       callId: 'k1',
     });
     const ws = new PatchWs('ws://test/ws');
+    ws.history.restore('c-held', { first: 3, last: 3, atStart: false });
     ws.connect();
     await Promise.resolve();
     const fake = FakeWS.instances[0]!;

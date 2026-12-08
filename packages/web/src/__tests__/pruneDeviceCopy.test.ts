@@ -15,7 +15,11 @@ import { useChatStore } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
 
 const hold = (chatId: string) =>
-  saveEvents(chatId, [{ type: 'chat.message', chatId, seq: 1, role: 'user', content: chatId }]);
+  saveEvents(chatId, [{ type: 'chat.message', chatId, seq: 1, role: 'user', content: chatId }], {
+    first: 1,
+    last: 1,
+    atStart: true,
+  });
 
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();

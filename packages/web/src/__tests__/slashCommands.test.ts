@@ -12,7 +12,7 @@ const send = vi.fn();
 const ctx = (over: Partial<SlashContext> = {}): SlashContext => ({
   chatId: 'c1',
   row: undefined,
-  ws: { send } as never,
+  ws: { send, history: { reset: vi.fn() } } as never,
   navigate: vi.fn(),
   ...over,
 });

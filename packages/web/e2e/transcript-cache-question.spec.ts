@@ -15,7 +15,11 @@ const CHAT = 'chat_cache_question';
 
 type CacheWindow = {
   __transcriptCache: {
-    saveEvents(chatId: string, events: unknown[]): Promise<void>;
+    saveEvents(
+      chatId: string,
+      events: unknown[],
+      span: { first: number; last: number; atStart: boolean },
+    ): Promise<void>;
     loadTranscript(chatId: string): Promise<{ events: unknown[]; resolutions: unknown[] } | null>;
   };
 };
@@ -50,7 +54,12 @@ async function seedAndReload(page: Page, event: Record<string, unknown>): Promis
   await page.goto(HARNESS);
   await page.waitForFunction(() => '__transcriptCache' in window);
   await page.evaluate(
-    (e) => (window as unknown as CacheWindow).__transcriptCache.saveEvents(e.chatId as string, [e]),
+    (e) =>
+      (window as unknown as CacheWindow).__transcriptCache.saveEvents(e.chatId as string, [e], {
+        first: e.seq as number,
+        last: e.seq as number,
+        atStart: false,
+      }),
     event,
   );
   // saveEvents resolves before its IndexedDB transaction commits, so a reload

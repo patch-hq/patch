@@ -532,10 +532,10 @@ describe('switching between tracks at a fork point', () => {
 
   it('the ‹ arrow switches to the previous track', () => {
     const send = vi.fn();
-    const requestHistory = vi.fn();
+    const restartHistory = vi.fn();
     seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 }]);
     useChatStore.getState().applyEvent(TWO_TRACKS);
-    renderChat('c-fork', { send, requestHistory } as unknown as Parameters<
+    renderChat('c-fork', { send, restartHistory } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
 
@@ -545,12 +545,7 @@ describe('switching between tracks at a fork point', () => {
       chatId: 'c-fork',
       branchId: 'b0',
     });
-    expect(useChatStore.getState().timelines['c-fork']).toEqual([]);
-    // The cleared timeline always recomputes fromSeq -1 — forcing past the
-    // dedup cursor is the only way the new track's history actually arrives
-    // (see api/ws.ts's requestHistory: without `force` this collides with the
-    // cursor cached by the chat's very first load and is silently dropped).
-    expect(requestHistory).toHaveBeenCalledWith('c-fork', { force: true });
+    expect(restartHistory).toHaveBeenCalledWith('c-fork');
   });
 
   it('the edited turn on the new track carries the switcher too, and ‹ returns to the original', () => {
