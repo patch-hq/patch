@@ -51,4 +51,33 @@ describe('Sidebar with no chats', () => {
     renderSidebar();
     expect(document.querySelector('.sidebar-controls')).toBeNull();
   });
+
+  it('treats the Manager thread alone as no chats', () => {
+    setSharedAccounts({ claude: [{ connected: true }] });
+    useChatStore.getState().hydrate([
+      {
+        chatId: 'thread_manager',
+        hostId: 'd1',
+        name: 'Manager',
+        folder: '~/threads/manager',
+        permissionMode: 'bypassPermissions',
+        chatStatus: { state: 'idle', since: 0 },
+        status: 'active',
+        pinned: false,
+        pinnedAt: null,
+        disabled: false,
+        lastUpdated: 1,
+        lastUserActivity: 1,
+        jobId: null,
+        model: null,
+        effort: null,
+        pendingWake: null,
+        todos: [],
+        snoozedUntil: null,
+      },
+    ]);
+    renderSidebar();
+    expect(screen.getByTestId('sidebar-empty')).toHaveTextContent('No chats yet');
+    expect(document.querySelector('.sidebar-controls')).toBeNull();
+  });
 });
