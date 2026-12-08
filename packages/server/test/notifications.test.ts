@@ -266,6 +266,35 @@ describe('NotificationRouter — push channel', () => {
     expect(wsHub.delivered.length).toBeGreaterThan(0);
   });
 
+  it('reads out the spoken line only for an urgent alert', async () => {
+    const { dir, registry } = makeRegistryDir();
+    registry.registerPushToken({
+      surfaceId: 'srf-1',
+      accountId: ACCOUNT.publicKey,
+      token: 'tok-1',
+      registeredAt: 1,
+    });
+    const wsHub = makeFakeWsHub();
+    const push = fakePush();
+    const router = new NotificationRouter({
+      logger: silent,
+      registry,
+      presence: new PresenceTracker(),
+      wsHub: wsHub as never,
+      dataDir: dir,
+      pushBackend: push.backend,
+      nowMs: () => 1_700_000_010_000,
+    });
+    const base = { type: 'notify', chatId: 'c1', channel: 'push', message: 'm' } as const;
+    await router.route({ ...base, priority: 'urgent', spoken: 'Build failed' });
+    await router.route({ ...base, priority: 'normal', spoken: 'ignored' });
+    const speaks = wsHub.delivered.filter((d) => d.event.type === 'chat.speak');
+    expect(speaks.length).toBeGreaterThan(0);
+    expect(speaks.every((d) => (d.event as { message: string }).message === 'Build failed')).toBe(
+      true,
+    );
+  });
+
   it('delivers a non-urgent push when no surface heartbeat is within 30s', async () => {
     const { dir, registry } = makeRegistryDir();
     const presence = new PresenceTracker();

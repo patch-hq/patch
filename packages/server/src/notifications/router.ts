@@ -13,6 +13,7 @@
 // /data/undelivered.jsonl.
 
 import { appendFileSync, mkdirSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import type { Logger } from 'pino';
 import type { NotificationLevel, NotifyChannel, NotifyEvent, WireEvent } from '@patch/wire';
@@ -108,7 +109,26 @@ export class NotificationRouter {
       },
       'notify routed',
     );
+    this.speak(event);
     for (const channel of channels) await this.deliver(channel, event);
+  }
+
+  /**
+   * An urgent alert may carry a short line to read out. It goes to the phone and
+   * desktop apps (those that have this notification turned on), which speak it in
+   * the same no-microphone session a spoken `patch_call` uses (`chat.speak`).
+   */
+  private speak(event: NotifyEvent): void {
+    if (event.priority !== 'urgent' || event.spoken === undefined) return;
+    const wire: WireEvent = {
+      type: 'chat.speak',
+      callId: randomUUID(),
+      chatId: event.chatId,
+      message: event.spoken,
+    };
+    const allow = (surfaceId: string): boolean => this.allows(surfaceId, event);
+    for (const kind of ['mobile', 'desktop'] as const)
+      this.deps.wsHub.sendToKind(kind, wire, allow);
   }
 
   /**
