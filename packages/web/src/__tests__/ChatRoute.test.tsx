@@ -2668,7 +2668,7 @@ describe('ChatRoute regression', () => {
       'data-failure-kind',
       'context_length',
     );
-    expect(screen.getByTestId('turn-failed-reason')).toHaveTextContent(/too large/);
+    expect(screen.getByTestId('turn-failed-reason')).toHaveTextContent(/too large/i);
     expect(screen.getByTestId('turn-failed-reason')).toHaveTextContent(/fail again/);
     expect(screen.getByTestId('turn-retry')).toHaveTextContent('Retry anyway');
     expect(screen.getByTestId('turn-failed-detail')).toHaveTextContent('context_length_exceeded');
