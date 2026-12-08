@@ -35,7 +35,7 @@ export function classifyTurnFailure(message: string | undefined): TurnFailureSum
     return {
       kind: 'context_length',
       headline:
-        "Too large for this model's context, so a retry will fail again. Switch model or start a new chat.",
+        'Too large for this model’s context, so a retry will fail again. Switch model or start a new chat.',
       permanent: true,
     };
   }
@@ -56,7 +56,7 @@ export function classifyTurnFailure(message: string | undefined): TurnFailureSum
   if (NET.test(message)) {
     return {
       kind: 'network',
-      headline: "Couldn't reach the provider.",
+      headline: 'Couldn’t reach the provider.',
       permanent: false,
     };
   }
