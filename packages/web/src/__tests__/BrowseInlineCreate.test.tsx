@@ -229,3 +229,30 @@ describe('FilesPage — inline "untitled" create', () => {
     expect(await screen.findByTestId('tree-rename-input-src/untitled')).toBeInTheDocument();
   });
 });
+
+describe('FilesPage — Rename from the row menu', () => {
+  beforeEach(() => {
+    useChatStore.getState()._reset();
+    useLayoutStore.getState()._reset();
+    openRail();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    cleanup();
+  });
+
+  it('starts the rename field filled with the current path, so a rename is an edit rather than a retype', async () => {
+    seedChat('c1');
+    stubMutableTree([
+      { name: 'src', type: 'dir' },
+      { name: 'src/foo.ts', type: 'file' },
+    ]);
+    const prompt = vi.spyOn(useUiStore.getState(), 'prompt').mockResolvedValue(null);
+    render(withQuery(<FilesPage chatId="c1" />));
+    fireEvent.click(await screen.findByTestId('tree-row-src'));
+    fireEvent.click(await screen.findByTestId('row-actions-src/foo.ts'));
+    fireEvent.click(await screen.findByTestId('row-actions-menu-rename'));
+    await waitFor(() => expect(prompt).toHaveBeenCalled());
+    expect(prompt.mock.calls[0]?.[0]).toMatchObject({ initialValue: 'src/foo.ts' });
+  });
+});

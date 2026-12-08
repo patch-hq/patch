@@ -93,4 +93,30 @@ test.describe('file browser — climb out of a chat folder', () => {
     await page.keyboard.type(' more');
     await expect(page.getByTestId('host-browse-save')).toBeEnabled();
   });
+
+  test('a deep folder and the search panel leave the editor its width', async ({ page }) => {
+    await stubSidebarApis(page);
+    await page.goto(HARNESS);
+    await page.getByTestId('browse-places-toggle').click();
+    await page.getByTestId('browse-place-Skills').click();
+    await page.getByTestId('host-browse-entry-plant').click();
+    await page.getByTestId('host-browse-entry-SKILL.md').click();
+    await expect(
+      page.getByTestId('host-browse-editor').locator('.monaco-editor').first(),
+    ).toBeVisible(MONACO_MOUNT);
+
+    const width = async (id: string): Promise<number> =>
+      (await page.getByTestId(id).boundingBox())?.width ?? 0;
+    // The tree keeps its own (resizable) width: a long breadcrumb wraps
+    // instead of stretching the column and squeezing the editor.
+    expect(await width('host-browse-tree')).toBeLessThanOrEqual(281);
+    const editorBefore = await width('host-browse-editor');
+
+    // Search opens above the editor, not as a third column beside it.
+    await page.getByTestId('host-browse-search-toggle').click();
+    await expect(
+      page.getByTestId('host-browse-editor').getByTestId('host-search-panel'),
+    ).toBeVisible();
+    expect(await width('host-browse-editor')).toBe(editorBefore);
+  });
 });

@@ -372,8 +372,18 @@ describe('⌘⇧F search in files (spec/14 § File browser, spec/03 § Host sear
     fireEvent.click(await screen.findByTestId('host-browse-entry-a.ts'));
     await screen.findByTestId('mock-editor');
 
+    // The Save button lives in the editor's footer, like a chat file tab's.
+    expect(screen.getByTestId('host-browse-actions')).toContainElement(
+      screen.getByTestId('host-browse-save'),
+    );
+
     fireEvent.click(screen.getByTestId('host-browse-search-toggle'));
     const input = await screen.findByTestId('host-search-input');
+    // Search opens above the editor, inside its column — not as a third column
+    // beside it that squeezes the editor.
+    expect(screen.getByTestId('host-browse-editor')).toContainElement(
+      screen.getByTestId('host-search-panel'),
+    );
     fireEvent.change(input, { target: { value: 'findMe' } });
     fireEvent.click(screen.getByTestId('host-search-run'));
 

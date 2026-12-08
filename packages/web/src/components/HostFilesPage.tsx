@@ -21,6 +21,7 @@ import {
   useSaveHotkey,
 } from './EditorRail.js';
 import { CloseIcon } from './icons.js';
+import { ColumnDivider } from './ColumnDivider.js';
 import { useUiStore, type RecentHostFile } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useHostSearchStore, newHostSearchId } from '../stores/hostSearchStore.js';
@@ -361,20 +362,31 @@ function HostSearchPanel({
           onKeyDown={(e) => {
             if (e.key === 'Enter') run();
           }}
-          placeholder={`Search in files under ${root}…`}
+          placeholder="Search in files…"
+          aria-label={`search in files under ${root}`}
         />
         {search.status === 'running' ? (
-          <button type="button" data-testid="host-search-cancel" onClick={cancel}>
+          <button
+            type="button"
+            className="host-search-btn"
+            data-testid="host-search-cancel"
+            onClick={cancel}
+          >
             Cancel
           </button>
         ) : (
-          <button type="button" data-testid="host-search-run" onClick={run}>
+          <button
+            type="button"
+            className="host-search-btn"
+            data-testid="host-search-run"
+            onClick={run}
+          >
             Search
           </button>
         )}
         <button
           type="button"
-          className="editor-icon-btn"
+          className="host-search-close"
           aria-label="close search"
           data-testid="host-search-close"
           onClick={onClose}
@@ -416,7 +428,7 @@ function HostSearchPanel({
       </div>
       {search.truncated ? (
         <div className="host-search-truncated" data-testid="host-search-truncated">
-          Showing the first {search.matches.length} matches — narrow the search to see more.
+          First {search.matches.length} matches
         </div>
       ) : null}
     </div>
@@ -590,6 +602,8 @@ function HostBrowsePanel({
   // which line to land on once it has mounted for the newly-opened file.
   const [goToLine, setGoToLine] = useState<number | null>(null);
   const [showHidden, setShowHidden] = useState(false);
+  const treeWidth = useUiStore((s) => s.browseTreeWidth);
+  const setBrowseTreeWidth = useUiStore((s) => s.setBrowseTreeWidth);
 
   if (hostId === null) {
     const ids = Object.keys(hosts);
@@ -625,9 +639,12 @@ function HostBrowsePanel({
 
   return (
     <div className="browse-panel" data-testid="host-browse-panel" ref={panelRef}>
-      <div className="browse-tree" data-testid="host-browse-tree">
+      <div
+        className="browse-tree"
+        data-testid="host-browse-tree"
+        style={{ width: treeWidth, flex: `0 1 ${treeWidth}px` }}
+      >
         <div className="browse-tree-header">
-          <PlacesMenu hostId={hostId} chatFolder={null} onPick={navigate} />
           <button
             type="button"
             className="browse-hidden-toggle"
@@ -637,6 +654,7 @@ function HostBrowsePanel({
           >
             {showHidden ? 'Hide hidden' : 'Show hidden'}
           </button>
+          <PlacesMenu hostId={hostId} chatFolder={null} onPick={navigate} />
         </div>
         {resolvedPath ? <Breadcrumb path={resolvedPath} onNavigate={navigate} /> : null}
         <div className="browse-tree-list" data-testid="host-browse-list">
@@ -678,32 +696,38 @@ function HostBrowsePanel({
           )}
         </div>
       </div>
+      <ColumnDivider
+        side="left"
+        width={treeWidth}
+        onResize={setBrowseTreeWidth}
+        testId="host-browse-tree-divider"
+      />
       <div className="browse-editor" data-testid="host-browse-editor">
+        {searchOpen && resolvedPath ? (
+          <HostSearchPanel
+            hostId={hostId}
+            root={resolvedPath}
+            onSend={(ev) => ws?.send(ev)}
+            onOpenAt={openAtLine}
+            onClose={() => setSearchOpen(false)}
+          />
+        ) : null}
         {hostBrowse.openFile ? (
           <>
-            <div className="browse-meta-strip">
-              <span className="browse-meta-name">{hostBrowse.openFile.name}</span>
+            <div className="browse-meta" data-testid="host-browse-meta">
+              <span className="browse-meta-path" title={hostBrowse.openFile.path}>
+                <span className="browse-meta-name">{hostBrowse.openFile.name}</span>
+              </span>
               <button
                 type="button"
-                className="editor-icon-btn"
+                className="browse-meta-btn browse-meta-icon-btn"
                 aria-label="search in files"
+                aria-pressed={searchOpen}
                 title={shortcutTitle('Search in files', '⌘⇧F')}
                 data-testid="host-browse-search-toggle"
                 onClick={() => setSearchOpen(!searchOpen)}
               >
-                <Search size={16} aria-hidden />
-              </button>
-              <button
-                type="button"
-                className="save-btn"
-                data-testid="host-browse-save"
-                disabled={
-                  hostBrowse.draft === null ||
-                  hostBrowse.draft === (contentQuery.data?.content ?? '')
-                }
-                onClick={() => void saveDraft()}
-              >
-                Save
+                <Search size={14} aria-hidden />
               </button>
             </div>
             {contentQuery.isPending ? (
@@ -730,22 +754,26 @@ function HostBrowsePanel({
                 onChange={(next) => setHostBrowse({ draft: next })}
               />
             )}
+            <footer className="browse-actions" data-testid="host-browse-actions">
+              <button
+                type="button"
+                data-testid="host-browse-save"
+                disabled={
+                  hostBrowse.draft === null ||
+                  hostBrowse.draft === (contentQuery.data?.content ?? '')
+                }
+                onClick={() => void saveDraft()}
+              >
+                Save
+              </button>
+            </footer>
           </>
         ) : (
           <div className="editor-empty" data-testid="host-browse-no-file">
-            Select a file to view it
+            Select a file
           </div>
         )}
       </div>
-      {searchOpen && resolvedPath ? (
-        <HostSearchPanel
-          hostId={hostId}
-          root={resolvedPath}
-          onSend={(ev) => ws?.send(ev)}
-          onOpenAt={openAtLine}
-          onClose={() => setSearchOpen(false)}
-        />
-      ) : null}
       {filePickerOpen ? (
         <HostFileSearch
           hostId={hostId}

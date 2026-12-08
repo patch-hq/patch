@@ -232,8 +232,8 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
   }): Promise<void> {
     const entered = await useUiStore.getState().prompt({
       title: entry.type === 'dir' ? 'Rename folder' : 'Rename file',
-      message: `Rename "${entry.path}". Give a path relative to the chat folder; the destination folder must already exist, and an existing file is never overwritten.`,
-      placeholder: entry.path,
+      message: 'Path relative to the chat folder. The folder must already exist.',
+      initialValue: entry.path,
       confirmLabel: 'Rename',
     });
     if (entered === null) return;
@@ -264,8 +264,8 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
       title: entry.type === 'dir' ? 'Delete folder' : 'Delete file',
       message:
         entry.type === 'dir'
-          ? `Delete the folder "${entry.path}" from the host? Only an empty folder can be deleted, and this cannot be undone.`
-          : `Delete "${entry.path}" from the host? This cannot be undone.`,
+          ? `Delete "${entry.path}"? Only empty folders can be deleted. This can't be undone.`
+          : `Delete "${entry.path}"? This can't be undone.`,
       confirmLabel: 'Delete',
       danger: true,
     });
@@ -326,7 +326,7 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
         <div
           className="browse-tree"
           data-testid="browse-tree"
-          style={{ width: treeWidth, flex: `0 0 ${treeWidth}px` }}
+          style={{ width: treeWidth, flex: `0 1 ${treeWidth}px` }}
         >
           <div className="browse-tree-header">
             <button
@@ -434,7 +434,7 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
         />
       )}
       <div className="browse-editor files-page-placeholder" data-testid="files-page-placeholder">
-        Select a file from the tree — it opens in its own tab.
+        Select a file
       </div>
       {filePickerOpen ? (
         <FileSearch

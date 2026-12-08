@@ -7568,6 +7568,9 @@ button.view-file-download {
   flex-shrink: 1;
   min-width: 0;
 }
+.browse-panel > .browse-tree:not(.collapsed) {
+  padding-top: 0;
+}
 .browse-editor .monaco-editor,
 .browse-editor section,
 .browse-editor > div {
@@ -7586,9 +7589,12 @@ button.view-file-download {
 .files-page-placeholder {
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: 24px 0;
   text-align: center;
   color: var(--ink-3);
+  /* Nothing to edit here, so in a narrow pane this gives way, not the tree. */
+  min-width: 0;
+  overflow: hidden;
 }
 /* Between the meta strip and the footer: the editor and the overlays that
    cover it while its content loads or fails. */
@@ -13641,7 +13647,10 @@ main.empty-state p {
 .browse-tree-header {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  /* Same height as the editor's meta strip beside it, so the two rules line up. */
+  min-height: 35px;
+  padding: 3px 8px;
   border-bottom: 1px solid var(--line-soft);
   margin-bottom: 4px;
 }
@@ -13666,9 +13675,6 @@ main.empty-state p {
   color: var(--ink-3);
   cursor: pointer;
   padding: 4px;
-}
-.browse-tree-toggle {
-  margin-right: 8px;
 }
 .browse-tree-toggle:hover,
 .browse-tree-expand:hover {
@@ -18000,12 +18006,19 @@ select.permission-mode.is-pending {
   padding: 1px 4px;
   color: var(--ink);
 }
+/* A single long folder name wraps inside the tree column instead of widening it. */
+.browse-breadcrumb-crumb,
+.browse-breadcrumb-current {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
 .browse-hidden-toggle {
-  padding: 1px 6px;
+  padding: 2px 8px;
   background: transparent;
-  border: 0;
+  border: 1px solid var(--line);
   border-radius: var(--radius-sm);
-  color: var(--ink-3);
+  color: var(--ink-2);
   font: inherit;
   font-size: var(--text-min);
   cursor: pointer;
@@ -18017,6 +18030,10 @@ select.permission-mode.is-pending {
 .browse-places {
   position: relative;
   margin-left: auto;
+}
+.browse-places-toggle:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
 }
 .browse-places-toggle {
   padding: 2px 8px;
@@ -18080,19 +18097,11 @@ select.permission-mode.is-pending {
   color: var(--ink-faint);
   cursor: default;
 }
-.browse-meta-strip {
-  display: flex;
+.browse-meta button.browse-meta-icon-btn {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  border-bottom: 1px solid var(--line-soft);
-}
-.browse-meta-strip .browse-meta-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  justify-content: center;
+  padding: 3px 6px;
 }
 .host-search-panel {
   display: flex;
@@ -18103,8 +18112,53 @@ select.permission-mode.is-pending {
 .host-search-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: 8px;
+  padding: 6px 12px;
+  color: var(--ink-3);
+}
+.host-search-bar input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-min);
+  outline: none;
+}
+.host-search-bar input:focus {
+  border-color: var(--accent);
+}
+.host-search-btn {
+  flex: 0 0 auto;
+  padding: 3px 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font-size: var(--text-min);
+  cursor: pointer;
+}
+.host-search-btn:hover {
+  background: var(--bg-soft);
+}
+.host-search-close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.host-search-close:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
 }
 .host-search-results {
   max-height: 40%;
