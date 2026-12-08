@@ -15,7 +15,8 @@ import {
   buildVersionReport,
   compareVersions,
   computeDrift,
-  desktopBuildPending,
+  desktopBuild,
+  releaseRunFor,
   parseVersion,
   readPublishedArtifact,
   readWebLayer,
@@ -214,28 +215,66 @@ describe('readPublishedArtifact', () => {
   });
 });
 
-describe('desktopBuildPending', () => {
-  const pending = (sidecar: object | null, serverVersion: string): boolean => {
+describe('desktopBuild', () => {
+  const build = async (
+    sidecar: object | null,
+    serverVersion: string,
+    run: { status: string; conclusion: string | null } | null,
+  ): Promise<string> => {
     const dir = mkdtempSync(join(tmpdir(), 'patch-dl-'));
     try {
       if (sidecar) writeFileSync(join(dir, 'desktop-latest.json'), JSON.stringify(sidecar));
-      return desktopBuildPending(dir, serverVersion);
+      return await desktopBuild(dir, serverVersion, async () => run);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   };
+  const behind = { version: '1.1.2890', release: '1.1.2894' };
 
-  it('is pending while the feed covers an older release than the server runs', () => {
-    expect(pending({ version: '1.1.2890', release: '1.1.2894' }, '1.1.2899')).toBe(true);
+  it('is current once the feed covers this release, built or carried forward', async () => {
+    expect(await build({ ...behind, release: '1.1.2899' }, '1.1.2899', null)).toBe('current');
   });
 
-  it('is not pending once the feed covers this release, built or carried forward', () => {
-    expect(pending({ version: '1.1.2890', release: '1.1.2899' }, '1.1.2899')).toBe(false);
+  it('is pending while the release run for this commit is going, or passed but not yet landed', async () => {
+    expect(await build(behind, '1.1.2899', { status: 'in_progress', conclusion: null })).toBe(
+      'pending',
+    );
+    expect(await build(behind, '1.1.2899', { status: 'completed', conclusion: 'success' })).toBe(
+      'pending',
+    );
   });
 
-  it('asserts nothing when the publisher does not say which release the feed covers', () => {
-    expect(pending({ version: '1.1.2890' }, '1.1.2899')).toBe(false);
-    expect(pending(null, '1.1.2899')).toBe(false);
+  it('is failed once the release run ended without success', async () => {
+    expect(await build(behind, '1.1.2899', { status: 'completed', conclusion: 'failure' })).toBe(
+      'failed',
+    );
+    expect(await build(behind, '1.1.2899', { status: 'completed', conclusion: 'cancelled' })).toBe(
+      'failed',
+    );
+  });
+
+  it('claims nothing coming when there is no run on record', async () => {
+    expect(await build(behind, '1.1.2899', null)).toBe('current');
+  });
+
+  it('asserts nothing when the publisher does not say which release the feed covers', async () => {
+    expect(await build({ version: '1.1.2890' }, '1.1.2899', null)).toBe('current');
+    expect(await build(null, '1.1.2899', null)).toBe('current');
+  });
+});
+
+describe('releaseRunFor', () => {
+  it('reads the newest run for the commit, and says nothing when there is none', async () => {
+    const answer = (body: object, status = 200): typeof fetch =>
+      (async () => new Response(JSON.stringify(body), { status })) as typeof fetch;
+    const run = { status: 'completed', conclusion: 'failure' };
+    expect(await releaseRunFor('o/r', 'abc', answer({ workflow_runs: [run] }))).toEqual(run);
+    expect(await releaseRunFor('o/r', 'abc', answer({ workflow_runs: [] }))).toBeNull();
+  });
+
+  it('throws when GitHub cannot say', async () => {
+    const down = (async () => new Response('no', { status: 503 })) as typeof fetch;
+    await expect(releaseRunFor('o/r', 'abc', down)).rejects.toThrow(/503/);
   });
 });
 

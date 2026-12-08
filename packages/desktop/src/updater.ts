@@ -77,13 +77,6 @@ export interface UpdaterState {
  */
 export type RestartState = 'none' | 'preparing' | 'ready' | 'installing' | 'failed';
 
-/**
- * How long a page that is behind waits for the Mac build the server says is coming.
- * It is the release workflow's Mac job limit: past it the build is not coming soon,
- * and reloading the page is all there is to offer.
- */
-export const BUILD_PENDING_GRACE_MS = 45 * 60_000;
-
 export function restartOf(s: UpdaterState): RestartState {
   if (s.installing) return 'installing';
   if (s.lastResult === 'error' && s.lastErrorKind === 'install') return 'failed';
@@ -236,7 +229,7 @@ export type UpdaterEvent =
   | { type: 'downloaded'; version: string; at: string }
   | { type: 'error'; kind: 'check' | 'install'; message: string; at: string }
   | { type: 'page-stale'; since: string | null }
-  | { type: 'build-pending'; pending: boolean; at: string }
+  | { type: 'build-pending'; pending: boolean }
   | { type: 'installing' };
 
 function settle(state: UpdaterState): UpdaterState {
@@ -310,10 +303,8 @@ function step(state: UpdaterState, event: UpdaterEvent): UpdaterState {
         buildPending: event.since === null ? false : state.pageStale ? state.buildPending : null,
         staleSince: state.staleSince ?? event.since,
       };
-    case 'build-pending': {
-      const waited = Date.parse(event.at) - Date.parse(state.staleSince ?? event.at);
-      return { ...state, buildPending: event.pending && waited < BUILD_PENDING_GRACE_MS };
-    }
+    case 'build-pending':
+      return { ...state, buildPending: event.pending };
     case 'installing':
       return { ...state, installing: true };
   }
@@ -338,7 +329,7 @@ export function persistedOf(state: UpdaterState): PersistedUpdaterState {
  * on a tie a prerelease (`1.0.0-rc.1`) is older than its release (`1.0.0`), per
  * semver, and prerelease identifiers compare numerically when both are numbers.
  */
-function versionAtMost(a: string, b: string): boolean {
+export function versionAtMost(a: string, b: string): boolean {
   const [coreA = '', preA] = a.split(/-(.*)/s);
   const [coreB = '', preB] = b.split(/-(.*)/s);
   const pa = coreA.split('.').map((n) => Number.parseInt(n, 10));

@@ -114,6 +114,22 @@ let runCheck: (() => Promise<void>) | null = null;
 const stateFile = (): string => join(app.getPath('userData'), 'update-state.json');
 const logFile = (): string => join(app.getPath('userData'), 'update-log.jsonl');
 
+/** The version staged by an earlier run, as the state file remembers it, or null. */
+export function stagedVersion(): string | null {
+  try {
+    return existsSync(stateFile())
+      ? parsePersisted(readFileSync(stateFile(), 'utf8')).availableVersion
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The version this copy is. */
+export function runningVersion(): string {
+  return readDesktopBuildInfo().version;
+}
+
 export function getUpdaterState(): UpdaterState | null {
   return state;
 }
@@ -170,13 +186,17 @@ export function checkForUpdates(): Promise<void> {
   return runCheck ? runCheck() : Promise.resolve();
 }
 
-/** Whether the server is still waiting on the Mac build for its release. */
+/** Whether the Mac build for the server's release is still coming; a failed one is said so, loudly. */
 async function buildPending(origin: string): Promise<boolean> {
   const res = await fetch(`${origin}/api/desktop/status`, { signal: AbortSignal.timeout(10_000) });
   // Servers before 1.1.2901 have no such route and never hold a restart.
   if (res.status === 404) return false;
   if (!res.ok) throw new Error(`the server's desktop status answered ${res.status}`);
-  return ((await res.json()) as { pending: boolean }).pending;
+  const { build } = (await res.json()) as { build: 'current' | 'pending' | 'failed' };
+  if (build === 'failed') {
+    logUpdate('build-failed', "the Mac build for the server's release failed; it will not arrive");
+  }
+  return build === 'pending';
 }
 
 async function restart(deps: UpdaterDeps): Promise<void> {
@@ -284,7 +304,7 @@ export function startUpdater(deps: UpdaterDeps): void {
       }
       await autoUpdater.checkForUpdates();
       if (state?.pageStale) {
-        apply({ type: 'build-pending', pending: await buildPending(origin), at: now() });
+        apply({ type: 'build-pending', pending: await buildPending(origin) });
       }
     },
     hasOutcomeSinceStart: () => state?.checking === false,

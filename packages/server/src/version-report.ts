@@ -138,22 +138,60 @@ export function readPublishedArtifact(
   };
 }
 
+/** The release workflow's run for a commit, as GitHub records it. */
+export interface ReleaseRun {
+  status: string;
+  conclusion: string | null;
+}
+
 /**
- * Whether the Mac app for the release this server runs has not been published
- * yet. The feed's own version cannot say: a release that changes nothing in the
- * app carries the old build forward, so the feed legitimately stays older than
- * the release. Only the publisher knows, and says so in `release`.
+ * The release workflow's run for `sha`, or null when GitHub has none. A failed
+ * lookup throws: the answer below is never guessed.
  */
-export function desktopBuildPending(downloadsDir: string, serverVersion: string): boolean {
+export async function releaseRunFor(
+  repo: string,
+  sha: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ReleaseRun | null> {
+  const res = await fetchImpl(
+    `https://api.github.com/repos/${repo}/actions/workflows/release.yml/runs?head_sha=${sha}&per_page=1`,
+    { headers: { accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(10_000) },
+  );
+  if (!res.ok) throw new Error(`looking up the release run for ${sha} answered ${res.status}`);
+  const body = (await res.json()) as { workflow_runs?: ReleaseRun[] };
+  return body.workflow_runs?.[0] ?? null;
+}
+
+/**
+ * Whether the Mac app for the release this server runs is current, still coming,
+ * or never will: `current` when the feed covers this release, `pending` while the
+ * release workflow's run for this server's commit is still going (or has passed
+ * and the mirror has yet to land it), `failed` once that run ended without
+ * success. The feed's own version cannot say this: a release that changes nothing
+ * in the app carries the old build forward, so the feed legitimately stays older
+ * than the release. The publisher says which release it covers in `release`.
+ */
+export type DesktopBuild = 'current' | 'pending' | 'failed';
+
+export async function desktopBuild(
+  downloadsDir: string,
+  serverVersion: string,
+  runOf: () => Promise<ReleaseRun | null>,
+): Promise<DesktopBuild> {
   const sidecarPath = join(downloadsDir, 'desktop-latest.json');
-  if (!existsSync(sidecarPath)) return false;
+  if (!existsSync(sidecarPath)) return 'current';
   let release: string | undefined;
   try {
     release = (JSON.parse(readFileSync(sidecarPath, 'utf8')) as ArtifactSidecar).release;
   } catch {
-    return false;
+    return 'current';
   }
-  return (compareVersions(release, serverVersion) ?? 0) < 0;
+  if ((compareVersions(release, serverVersion) ?? 0) >= 0) return 'current';
+  // The feed is behind this release. With no run on record nothing is known to be coming.
+  const run = await runOf();
+  if (run === null) return 'current';
+  if (run.status !== 'completed' || run.conclusion === 'success') return 'pending';
+  return 'failed';
 }
 
 /**

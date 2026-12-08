@@ -54,7 +54,7 @@ import {
   appendFileSync,
   mkdirSync,
 } from 'node:fs';
-import { logUpdate, startUpdater } from './updater-controller';
+import { logUpdate, runningVersion, stagedVersion, startUpdater } from './updater-controller';
 export { checkForUpdates, getUpdaterState } from './updater-controller';
 import {
   HANDOVER_WAIT_SECONDS,
@@ -62,7 +62,7 @@ import {
   bundleIdOf,
   cancelUpdateWindow,
   showUpdateWindow,
-  installerBusy,
+  mustYield,
   shipItLabel,
 } from './shipit';
 import { boundedStop } from './bounded';
@@ -2415,7 +2415,7 @@ function webUrlForHelp(): string | undefined {
 function yieldToInstaller(): boolean {
   const bundle = join(process.execPath, '..', '..', '..');
   const label = shipItLabel(bundleIdOf(bundle));
-  if (!installerBusy(label)) return false;
+  if (!mustYield(label, runningVersion(), stagedVersion())) return false;
   logUpdate('handover', `${label} is installing; this copy quit so the install can finish`);
   showUpdateWindow({
     label,

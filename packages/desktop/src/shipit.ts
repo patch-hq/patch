@@ -5,6 +5,7 @@
 // update: it hands over to a small script that says what is happening and exits.
 
 import { spawn, spawnSync } from 'node:child_process';
+import { versionAtMost } from './updater';
 
 /** The launchd job Squirrel registers for the installer of the app with this bundle id. */
 export const shipItLabel = (bundleId: string): string => `${bundleId}.ShipIt`;
@@ -29,24 +30,19 @@ function launchctl(cmd: string, args: string[]): string | null {
 }
 
 /**
- * Whether the installer is really mid-install. Its job lingers a moment after it
- * has relaunched the app, so a copy ShipIt itself started looks twice: that one
- * sees the job end, a copy opened during an install sees it carry on.
+ * Whether this copy must stand aside for the installer. A copy that already runs the
+ * staged version is the relaunch (the installer's job lingers a moment after it
+ * starts us), so it carries on; any other copy opened while the installer works
+ * would make it abort.
  */
-export function installerBusy(
+export function mustYield(
   label: string,
+  runningVersion: string,
+  stagedVersion: string | null,
   run?: (cmd: string, args: string[]) => string | null,
-  pause: (ms: number) => void = sleepSync,
 ): boolean {
   if (!installerRunning(label, run)) return false;
-  pause(SETTLE_MS);
-  return installerRunning(label, run);
-}
-
-const SETTLE_MS = 700;
-
-function sleepSync(ms: number): void {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  return !(stagedVersion !== null && versionAtMost(stagedVersion, runningVersion));
 }
 
 export function bundleIdOf(bundlePath: string): string {
