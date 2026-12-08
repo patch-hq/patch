@@ -4,6 +4,8 @@ import { ATTACHMENT_BLOCK_HEADER, attachmentLine } from '../chatAttachments.js';
 import type { ChatState } from '../chatState.js';
 import { prefixKeepingCommandFirst } from '../leadCommand.js';
 import { noteBlock } from '../notes.js';
+import { discoverSkills } from '../projectSkills.js';
+import { readFileSync } from 'node:fs';
 import {
   buildGoalNote,
   buildGoalReminder,
@@ -98,6 +100,29 @@ function cadenceDue(
   return every.unit === 'turns' ? turnsSince >= every.n : now - lastAt >= every.n * 60_000;
 }
 
+const LEADING_COMMAND = /^\/([A-Za-z0-9][\w:-]*)(?=\s|$)/;
+
+/**
+ * A skill run a second time in the same chat is sent again as it is now on
+ * disk: the point of re-running one is to pick up its edits. The first run is
+ * left to Claude Code's own expansion. In-memory, so the first run after a
+ * host restart counts as a first run.
+ */
+function skillRerunNote(state: ChatState, message: string): string | undefined {
+  const name = LEADING_COMMAND.exec(message)?.[1];
+  if (name === undefined) return undefined;
+  if (!state.skillsRun.has(name)) {
+    state.skillsRun.add(name);
+    return undefined;
+  }
+  const skill = discoverSkills(state.folder).find((s) => s.name === name);
+  if (skill === undefined) return undefined;
+  return noteBlock(
+    `Skill /${name} re-run`,
+    `You were already given /${name} earlier in this chat. This is its current content on disk; follow it in place of the earlier version.\n\n${readFileSync(skill.file, 'utf8')}`,
+  );
+}
+
 /**
  * The reminders a turn carries, in the order they are folded in. Each is consumed as it is
  * read (one reminder per change), so this runs once per accepted turn.
@@ -105,6 +130,8 @@ function cadenceDue(
 function reminders(host: PromptHost, state: ChatState, input: PromptInput): string[] {
   const out: string[] = [];
   const now = host.now();
+  const rerun = skillRerunNote(state, input.message);
+  if (rerun !== undefined) out.push(rerun);
   // spec/02 § Task list — the user edited the list from a surface; the agent's own TodoWrite
   // state cannot be written from out here, so it is told once per edit.
   if (state.todosEditedBySurface) {
