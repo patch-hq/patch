@@ -80,6 +80,7 @@ describe('chat watches', () => {
       let n = 0;
       const disp = new JobDispatcher({
         dataDir: dir,
+        timeZone: () => 'UTC',
         hostLink: link,
         logger: silentLogger,
         logs,

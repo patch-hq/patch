@@ -504,6 +504,28 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     params: 'taskId: string',
   },
   {
+    name: patchToolId('patch_watch_webhook'),
+    label: 'patch_watch_webhook',
+    category: 'patch',
+    description: 'Wakes this chat when a webhook fires, for a limited time, scoped to this chat.',
+    params:
+      'jobId?: string, filter?: string, message?: string, until?: string, for?: string | number',
+  },
+  {
+    name: patchToolId('patch_watch_webhook_list'),
+    label: 'patch_watch_webhook_list',
+    category: 'patch',
+    description: "Lists this chat's webhook watches.",
+    params: '(no params)',
+  },
+  {
+    name: patchToolId('patch_watch_webhook_cancel'),
+    label: 'patch_watch_webhook_cancel',
+    category: 'patch',
+    description: "Ends one of this chat's webhook watches.",
+    params: 'id: string',
+  },
+  {
     name: patchToolId('patch_history'),
     label: 'patch_history',
     category: 'patch',
