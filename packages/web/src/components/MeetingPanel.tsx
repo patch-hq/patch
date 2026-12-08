@@ -1137,6 +1137,7 @@ function TranscriptList({ chatId, meeting }: { chatId: string; meeting: MeetingS
     <div className="mm-scroll" ref={scroller}>
       <div className="mm-col mm-transcript" data-testid="meeting-transcript">
         <div className="mm-tx-head">
+          <span className="mm-sect">Transcript</span>
           <span className="mm-sp" />
           <button
             type="button"
@@ -1323,7 +1324,6 @@ function ResearchCard({ card }: { card: MeetingCard }) {
         <span className="mm-line-t" data-testid="meeting-card-title">
           {card.title}
         </span>
-        <ChevronDown className="mm-card-chev" size={14} aria-hidden="true" />
         {card.verdict ? (
           <span
             className="mm-verdict"
@@ -1333,6 +1333,7 @@ function ResearchCard({ card }: { card: MeetingCard }) {
             {VERDICT_LABEL[card.verdict]}
           </span>
         ) : null}
+        <ChevronDown className="mm-card-chev" size={14} aria-hidden="true" />
       </button>
       {open ? (
         <div className="mm-card-b">
@@ -1460,7 +1461,7 @@ export function actionSource(
   return {
     lines,
     topic,
-    speaker: said ? meetingSpeakerLabel(said, meeting.voices) : undefined,
+    speaker: said ? speakerDisplay(said, meeting.voices) : undefined,
   };
 }
 
@@ -1475,14 +1476,16 @@ function ActionSource({ meeting, action }: { meeting: MeetingState; action: Meet
         {src.speaker ? ` · ${src.speaker}` : ''}
       </div>
       {src.topic ? (
-        <div data-testid="meeting-action-topic">Discussion: {src.topic.title}</div>
+        <div data-testid="meeting-action-topic">
+          Discussion: {src.topic.title.replace(DECISION, '')}
+        </div>
       ) : null}
       {src.lines.length > 0 ? (
         <div className="mm-act-src-lines" data-testid="meeting-action-excerpt">
           {src.lines.map((l, i) => (
             <div key={i} className="mm-act-src-line">
               <span className="mm-act-src-at">{formatMeetingClock(l.at)}</span>{' '}
-              <b>{meetingSpeakerLabel(l, meeting.voices)}:</b> {l.text}
+              <b>{speakerDisplay(l, meeting.voices)}:</b> {l.text}
             </div>
           ))}
         </div>

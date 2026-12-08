@@ -15426,6 +15426,7 @@ select.permission-mode.is-pending {
   justify-content: flex-end;
 }
 .mm-wait {
+  font-size: 14px;
   color: var(--ink-3);
 }
 .mm-act-owner-name {
@@ -15898,6 +15899,11 @@ select.permission-mode.is-pending {
 .mm-chev:hover {
   color: var(--ink);
 }
+/* A summary that wraps keeps its chevron on the first line, not floating mid-block. */
+.mm-topic-h > .mm-chev {
+  align-self: flex-start;
+  height: 1lh;
+}
 .mm-topic .nm {
   flex: 1;
   min-width: 0;
@@ -16050,12 +16056,11 @@ select.permission-mode.is-pending {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 0 8px;
+  padding: 2px 0 6px;
   margin-bottom: 4px;
-  background: var(--bg-elevated);
-  border-bottom: 1px solid var(--line-soft);
+  background: var(--bg-panel);
 }
-.mm-tx-head .mm-label {
+.mm-tx-head .mm-sect {
   margin: 0;
 }
 /* The write-up that heads Notes once the meeting has ended. */
@@ -18365,6 +18370,10 @@ select.permission-mode.is-pending {
   gap: 8px;
   min-width: 0;
   cursor: pointer;
+}
+/* The verdict and chevron follow the title rather than sitting at the far edge. */
+.mm-card-h > .mm-line-t {
+  flex: 0 1 auto;
 }
 .mm-card[data-kind='fact'] .mm-chip {
   background: var(--waiting-tint);
