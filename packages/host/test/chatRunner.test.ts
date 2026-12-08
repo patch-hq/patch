@@ -4593,7 +4593,7 @@ describe('Host ChatRunner', () => {
       // Timer is now pending. Shut down — should clear it.
       host5.shutdown();
       expect(host5.parks.waitingOnCredit('chat-rl5-1')).toBe(false);
-      expect(host5['owed'].creditParks()).toHaveLength(0);
+      expect(host5.recovery.creditParks()).toHaveLength(0);
       void events5;
       void secondRunFired;
     });
