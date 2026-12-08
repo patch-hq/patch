@@ -8,6 +8,7 @@
 
 import React from 'react';
 import { describe, it, expect, afterEach } from 'vitest';
+import { act } from 'react-test-renderer';
 import { renderRN } from './testUtils/render';
 import { ChatMarkdown } from '../src/components/ChatMarkdown';
 import { darkColors, lightColors, type ThemeColors } from '../src/lib/theme';
@@ -150,37 +151,34 @@ describe('ChatMarkdown tables — wide', () => {
 });
 
 describe('ChatMarkdown tables — touch', () => {
-  type TextRule = (
-    node: { key: string; content: string },
+  type TableRule = (
+    node: { key: string; index: number },
     children: React.ReactNode[],
     parent: Array<{ type: string }>,
     styles: Record<string, unknown>,
-  ) => React.ReactElement<{ style: unknown }>;
+  ) => React.ReactElement;
 
-  function textStyle(parent: Array<{ type: string }>): Record<string, unknown> {
+  // Android hands every move to the JS responder's view, so whichever claims the
+  // touch decides whether a slow sideways drag reaches the scroller.
+  function claimsTouch(viewWidth: number, contentWidth: number): boolean {
     const r = renderIn('light', lightColors);
-    const el = (r.rules['text'] as unknown as TextRule)(
-      { key: 'k', content: 'x' },
-      [],
-      parent,
-      r.style,
+    const tree = renderRN(
+      (r.rules['table'] as unknown as TableRule)({ key: 't', index: 0 }, [], [], r.style),
     );
-    return ([] as unknown[])
-      .concat(el.props.style)
-      .flat()
-      .reduce<Record<string, unknown>>((acc, s) => ({ ...acc, ...((s as object) ?? {}) }), {});
+    const handler = (name: string) =>
+      tree.root.findAll((n) => typeof n.props[name] === 'function')[0]!.props[name];
+    act(() => {
+      handler('onLayout')({ nativeEvent: { layout: { width: viewWidth } } });
+      handler('onContentSizeChange')(contentWidth);
+    });
+    return handler('onStartShouldSetResponder')() as boolean;
   }
 
-  it('text inside a cell lets touches through so a drag on it scrolls the table', () => {
-    expect(textStyle([{ type: 'td' }, { type: 'tr' }, { type: 'table' }])['pointerEvents']).toBe(
-      'none',
-    );
-    expect(textStyle([{ type: 'th' }, { type: 'tr' }, { type: 'table' }])['pointerEvents']).toBe(
-      'none',
-    );
+  it('a table wider than the message takes the touch, so the drag scrolls it', () => {
+    expect(claimsTouch(360, 520)).toBe(true);
   });
 
-  it('text outside a table keeps its touches', () => {
-    expect(textStyle([{ type: 'paragraph' }])['pointerEvents']).toBeUndefined();
+  it('a table that fits leaves the touch to the message, so long-press still works', () => {
+    expect(claimsTouch(360, 360)).toBe(false);
   });
 });
