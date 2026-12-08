@@ -1179,6 +1179,17 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     ok: false,
     error: { code: 'exists', message: 'already exists: src/new.ts' },
   },
+  'patch.goal_draft.request': {
+    type: 'patch.goal_draft.request',
+    requestId: 'gd1',
+    chatId: 'c1',
+  },
+  'patch.goal_draft.response': {
+    type: 'patch.goal_draft.response',
+    requestId: 'gd1',
+    ok: true,
+    goal: 'Finish the refactor',
+  },
   'patch.doc.request': {
     type: 'patch.doc.request',
     requestId: 'doc1',

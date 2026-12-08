@@ -2523,6 +2523,60 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
     return reply.code(200).send({ ok: true });
   });
 
+  // ---- POST /api/chats/:id/goal-draft ----
+  // spec/04 § Snooze. "Snooze until complete" on a chat with no goal offers one:
+  // the host writes it from the conversation and returns it, setting nothing.
+  // NO FALLBACK: a timeout is a 504 and a failed draft keeps its reason.
+  const GOAL_DRAFT_TIMEOUT_MS = 90_000;
+  const goalDraftPending = new Map<
+    string,
+    {
+      resolve: (ev: Extract<WireEvent, { type: 'patch.goal_draft.response' }>) => void;
+      timeout: NodeJS.Timeout;
+    }
+  >();
+  deps.hostLink.onEvent((event: WireEvent) => {
+    if (event.type !== 'patch.goal_draft.response') return;
+    const w = goalDraftPending.get(event.requestId);
+    if (!w) return;
+    goalDraftPending.delete(event.requestId);
+    clearTimeout(w.timeout);
+    w.resolve(event);
+  });
+  app.post<{ Params: { id: string } }>('/api/chats/:id/goal-draft', async (req, reply) => {
+    let auth;
+    try {
+      auth = await requireAuth(req, deps.registry);
+    } catch (e) {
+      return reply
+        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
+        .send({ error: (e as Error).message });
+    }
+    if (!deps.chatRegistry.get(req.params.id)) {
+      return sendUnknownChat(reply, req.params.id);
+    }
+    const requestId = deps.idGenerator();
+    const result = await new Promise<
+      Extract<WireEvent, { type: 'patch.goal_draft.response' }> | 'timeout'
+    >((resolveP) => {
+      const timeout = setTimeout(() => {
+        goalDraftPending.delete(requestId);
+        resolveP('timeout');
+      }, GOAL_DRAFT_TIMEOUT_MS);
+      goalDraftPending.set(requestId, { resolve: resolveP, timeout });
+      deps.hostLink.send(auth.surfaceId, {
+        type: 'patch.goal_draft.request',
+        requestId,
+        chatId: req.params.id,
+      });
+    });
+    if (result === 'timeout') return reply.code(504).send({ error: 'daemon_timeout' });
+    if (!result.ok || result.goal === undefined) {
+      return reply.code(502).send({ error: result.error ?? 'could not draft a goal' });
+    }
+    return reply.code(200).send({ goal: result.goal });
+  });
+
   // ---- POST /api/chats/:id/snooze/back-clear ----
   // spec/04 § Snooze → Back. The user opened a chat that came back from a
   // snooze; the host clears the Back state for its whole set and broadcasts it.

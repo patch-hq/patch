@@ -10,6 +10,8 @@ import { useChatStore } from '../stores/chatStore';
 import { useUiStore } from '../stores/uiStore';
 import { api } from '../api/rest';
 import { navigateAfterSnooze } from './snoozeNav';
+import { showSnoozeGoalDraft } from './snoozeGoalDraftStore';
+import { deriveChatTitle } from './labels';
 import { isRunning } from '../stores/types';
 
 export function newSnoozeSetId(): string {
@@ -95,4 +97,21 @@ export function applySnoozeSet(opts: {
         }
       },
     );
+}
+
+/**
+ * "Until complete" for one chat. A chat with a goal snoozes on it; one without is offered a drafted
+ * goal first, because the goal is what brings the chat back.
+ */
+export function snoozeUntilComplete(row: ChatRow): void {
+  if (row.goal === null) {
+    showSnoozeGoalDraft(row.chatId);
+    return;
+  }
+  applySnoozeSet({
+    targets: [row],
+    until: SNOOZE_UNTIL_COMPLETE,
+    name: deriveChatTitle(row),
+    isProject: false,
+  });
 }

@@ -106,16 +106,12 @@ export function distinctPresets(presets: ReadonlyArray<SnoozePreset>): SnoozePre
   return kept.map((k) => k.preset);
 }
 
-/** "Until complete": wakes when the chat's work is done, not at a time. Enabled only for a chat with work to wait for. */
+/** "Until complete": wakes when the chat's work is done, not at a time. Offered on every chat; one with no goal is drafted one first. */
 export const UNTIL_COMPLETE_PRESET: SnoozePreset = {
   id: 'until-complete',
   label: 'Until complete',
   resolve: () => SNOOZE_UNTIL_COMPLETE,
 };
-
-/** Why "Until complete" is greyed out: shown as the tooltip / accessibility hint. */
-export const UNTIL_COMPLETE_DISABLED_TIP =
-  'Needs running work to wait for: this chat has no running turn, open goal, pending wake or running agent.';
 
 /** Parses a typed local `YYYY-MM-DD HH:mm`; throws on malformed or past input (no fallback). */
 export function parseCustomSnooze(text: string, now: number = Date.now()): number {

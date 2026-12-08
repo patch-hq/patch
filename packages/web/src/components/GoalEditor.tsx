@@ -81,8 +81,11 @@ export function GoalEditor({
   onSave,
   onSaveAndSnooze,
   onClose,
+  initialText,
 }: {
   goal: string | null;
+  /** Text to start with when there is no goal yet, e.g. a drafted one. */
+  initialText?: string;
   plan: Required<GoalPlan>;
   /** `goal: null` clears. Called only when something changed. */
   onSave: (draft: GoalDraft) => void;
@@ -90,7 +93,7 @@ export function GoalEditor({
   onSaveAndSnooze?: (draft: GoalDraft) => void;
   onClose: () => void;
 }): JSX.Element {
-  const [text, setText] = useState(goal ?? '');
+  const [text, setText] = useState(goal ?? initialText ?? '');
   const [then, setThen] = useState<string[]>(plan.then);
   const [remind, setRemind] = useState<ReminderEvery | null>(plan.remindEvery);
   const [checkIn, setCheckIn] = useState<ReminderEvery | null>(plan.checkInEvery);

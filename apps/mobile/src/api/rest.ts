@@ -685,6 +685,9 @@ export const api = {
   // `/goal` — set (or clear, with null) the chat's goal (same route as web).
   setGoal: (chatId: string, goal: string | null, plan: GoalPlan = {}) =>
     request<unknown>(`/api/chats/${chatId}/goal`, { method: 'POST', body: { goal, ...plan } }),
+  // spec/04 § Snooze — the goal "Snooze until complete" offers a chat with none. Sets nothing.
+  draftGoal: (chatId: string) =>
+    request<{ goal: string }>(`/api/chats/${chatId}/goal-draft`, { method: 'POST', body: {} }),
   // spec/02 § Task list — replace the chat's task list with `todos` (the WHOLE list).
   setTodos: (chatId: string, todos: TodoItem[]) =>
     request<unknown>(`/api/chats/${chatId}/todos`, { method: 'POST', body: { todos } }),

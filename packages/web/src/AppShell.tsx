@@ -15,6 +15,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SPECIAL_THREAD_IDS, errorCopy, type ExperimentalFeatureKey } from '@patch/wire';
 import { Sidebar } from './components/Sidebar.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
+import { SnoozeGoalDraft } from './components/SnoozeGoalDraft.js';
 import { loadSnoozedChats } from './lib/snoozedRows.js';
 import { pruneDeviceCopy } from './lib/pruneDeviceCopy.js';
 import { MiniSidebar } from './components/MiniSidebar.js';
@@ -845,6 +846,7 @@ export function AppShell(): JSX.Element {
       <ConnectionDiagnosticsGate />
       <ErrorToasts />
       <SnoozeSheet />
+      <SnoozeGoalDraft />
       <ConfirmModal />
       <SpeechSetupModal />
       <FeatureSetupModal />

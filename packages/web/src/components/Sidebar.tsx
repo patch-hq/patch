@@ -50,7 +50,6 @@ import {
   chatStatusLabel,
   folderLabels,
   type PermissionMode,
-  SNOOZE_UNTIL_COMPLETE,
   isSnoozeUntilComplete,
   errorCopy,
   SPECIAL_THREAD_IDS,
@@ -88,7 +87,7 @@ import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.j
 import { snoozedRowsForStore } from '../lib/snoozedRows.js';
 import { folderBackPill, rowBack } from '../lib/snoozeBack.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
-import { applySnooze } from '../lib/snoozeApply.js';
+import { applySnooze, snoozeUntilComplete } from '../lib/snoozeApply.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { distinctPresets, snoozePresets } from '../lib/snoozePresets.js';
 import { useAmbiguousHostLabel } from '../lib/hostLabel.js';
@@ -2489,21 +2488,14 @@ const ChatRowView = memo(function ChatRowView({
               ],
             },
           ]),
-      ...(snoozed || !(isRunning(row) || row.goal !== null)
+      ...(snoozed
         ? []
         : [
             {
               id: 'snooze-until-done',
               label: 'Snooze until done',
               icon: <Clock size={14} aria-hidden />,
-              run: () =>
-                applySnooze({
-                  targets: [row],
-                  until: SNOOZE_UNTIL_COMPLETE,
-                  name: stripMarkdown(deriveChatTitle(row.name)),
-                  isProject: false,
-                  navigate,
-                }),
+              run: () => snoozeUntilComplete(row, navigate),
             },
           ]),
       ...(hidden

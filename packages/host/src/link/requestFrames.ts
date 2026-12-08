@@ -29,6 +29,7 @@ import {
   handleModelsRequest,
   handleRecurrenceTranslateRequest,
   handleLinkSummaryRequest,
+  handleGoalDraftRequest,
   handleFoldersBrowseRequest,
   answerFoldersCheck,
   answerChatAdopt,
@@ -155,6 +156,8 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
           selfHostId,
           patchHome,
         ),
+      'patch.goal_draft.request': (event, sender) =>
+        void handleGoalDraftRequest(event, daemon, sender, logger),
       'patch.folders.browse.request': (event, sender) =>
         void handleFoldersBrowseRequest(event, folderRegistry, sender, logger, selfHostId),
       'patch.chat_move.request': (event, sender) =>

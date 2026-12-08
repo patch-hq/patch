@@ -942,6 +942,9 @@ export const api = {
       method: 'POST',
       body: { goal, ...plan },
     }),
+  // spec/04 § Snooze — the goal "Snooze until complete" offers a chat with none. Sets nothing.
+  draftGoal: (chatId: string) =>
+    request<{ goal: string }>(`/api/chats/${chatId}/goal-draft`, { method: 'POST', body: {} }),
   // spec/02 § Task list — replace the chat's task list with `todos` (the WHOLE
   // list, not a delta). The host adopts it and tells the agent on its next turn.
   setTodos: (chatId: string, todos: TodoItem[]) =>

@@ -162,7 +162,9 @@ describe('Snooze until complete', () => {
     const { backend } = gated();
     const { daemon, folder } = setup(backend);
     const id = await daemon.spawner.spawn({ folder });
-    await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(/no running work/);
+    await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(
+      /nothing to wait for/,
+    );
     const rec = daemon.watches.start(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
     await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
@@ -243,7 +245,9 @@ describe('Snooze until complete', () => {
     const { daemon, folder } = setup(backend);
     const id = await daemon.spawner.spawn({ folder });
     daemon.wakes.schedule(id, { in: '1h', every: '1h', message: 'tick' });
-    await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(/no running work/);
+    await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(
+      /nothing to wait for/,
+    );
     daemon.shutdown();
   });
 
@@ -278,7 +282,7 @@ describe('Snooze until complete', () => {
     const idle = await daemon.spawner.spawn({ folder });
     await expect(
       daemon.snooze.set(idle, SNOOZE_UNTIL_COMPLETE, { setId: 'set-p', waitForSet: true }),
-    ).rejects.toThrow(/no running work/);
+    ).rejects.toThrow(/nothing to wait for/);
     daemon.shutdown();
   });
 
@@ -286,7 +290,9 @@ describe('Snooze until complete', () => {
     const { backend } = gated();
     const { daemon, folder } = setup(backend);
     const id = await daemon.spawner.spawn({ folder });
-    await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(/no running work/);
+    await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(
+      /nothing to wait for/,
+    );
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
     daemon.shutdown();
   });
@@ -432,6 +438,42 @@ describe('Snooze until complete', () => {
       expect(drafts).toEqual([id]);
       expect(daemon.chatState.get(id)?.goal).toBe('Get the quote and bring Tom the decision');
       expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
+      daemon.shutdown();
+    });
+
+    it('drafts a goal for an idle chat with nothing running, and snoozes on it', async () => {
+      const { backend } = gated();
+      const { daemon, folder } = setup(backend, undefined, undefined, {
+        draftGoal: async () => 'Finish the refactor',
+      });
+      const id = await daemon.spawner.spawn({ folder });
+      daemon.chatState.pushMessage(id, { role: 'user', content: 'refactor it', seq: 1, ts: T0 });
+      await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
+      expect(daemon.chatState.get(id)?.goal).toBe('Finish the refactor');
+      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
+      daemon.shutdown();
+    });
+
+    it('offers a draft without setting a goal or a snooze', async () => {
+      const { backend } = gated();
+      const { daemon, folder } = setup(backend, undefined, undefined, {
+        draftGoal: async () => 'Finish the refactor',
+      });
+      const id = await daemon.spawner.spawn({ folder });
+      daemon.chatState.pushMessage(id, { role: 'user', content: 'refactor it', seq: 1, ts: T0 });
+      await expect(daemon.snooze.draftGoalText(id)).resolves.toBe('Finish the refactor');
+      expect(daemon.chatState.get(id)?.goal).toBe(null);
+      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
+      daemon.shutdown();
+    });
+
+    it('says so when there is no conversation to draft a goal from', async () => {
+      const { backend } = gated();
+      const { daemon, folder } = setup(backend, undefined, undefined, {
+        draftGoal: async () => 'x',
+      });
+      const id = await daemon.spawner.spawn({ folder });
+      await expect(daemon.snooze.draftGoalText(id)).rejects.toThrow(/no conversation/);
       daemon.shutdown();
     });
 

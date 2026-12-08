@@ -6,7 +6,6 @@
 // only ever stores that, so a slow request can't drift the wake time.
 
 import { DEFAULT_SHARED_SETTINGS, SNOOZE_UNTIL_COMPLETE, formatWakeAt } from '@patch/wire';
-import { hasLiveRunning } from './running.js';
 
 export { SNOOZE_SLIDER_HOURS, snoozeSliderLabel } from '@patch/wire';
 
@@ -102,16 +101,12 @@ export function distinctPresets(presets: ReadonlyArray<SnoozePreset>): SnoozePre
   return kept.map((k) => k.preset);
 }
 
-/** "Until complete": wakes when the chat's work is done, not at a time. Enabled only for a chat with work to wait for. */
+/** "Until complete": wakes when the chat's work is done, not at a time. Offered on every chat; one with no goal is drafted one first. */
 export const UNTIL_COMPLETE_PRESET: SnoozePreset = {
   id: 'until-complete',
   label: 'Until complete',
   resolve: () => SNOOZE_UNTIL_COMPLETE,
 };
-
-/** Why "Until complete" is greyed out: shown as the tooltip / accessibility hint. */
-export const UNTIL_COMPLETE_DISABLED_TIP =
-  'Needs running work to wait for: this chat has no running turn, open goal, pending wake or running agent.';
 
 /**
  * A wake time wherever a surface names one outside the sheet — the sidebar's
@@ -125,24 +120,3 @@ export function formatWakeTime(at: number, goalSet = false): string {
 }
 
 export { formatWakeAt, formatSnoozeMoment, formatElapsed } from '@patch/wire';
-
-/**
- * Whether a chat has work for "Until complete" to wait on: its own turn or goal,
- * a one-shot wake, a running patch_watch, or a delegated agent still going. The host decides the same (`hasWorkToComplete`)
- * and refuses the rest, so offering it any narrower hides a snooze it would accept.
- */
-export function hasWorkToWaitFor(
-  chat: {
-    chatId: string;
-    chatStatus?: { state: string };
-    goal?: unknown;
-    pendingWake?: { every?: unknown } | null;
-    backgroundTasks?: number | null;
-  },
-  running: Parameters<typeof hasLiveRunning>[0],
-): boolean {
-  if (chat.chatStatus?.state === 'running' || (chat.goal ?? null) !== null) return true;
-  if (chat.pendingWake != null && chat.pendingWake.every === undefined) return true;
-  if ((chat.backgroundTasks ?? 0) > 0) return true;
-  return hasLiveRunning(running, chat.chatId);
-}

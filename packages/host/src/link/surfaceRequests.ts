@@ -256,6 +256,28 @@ export async function handleLinkSummaryRequest(
   }
 }
 
+/** The goal "Snooze until complete" offers a chat with none; nothing is set, and a failure says why. */
+export async function handleGoalDraftRequest(
+  event: import('@patch/wire').PatchGoalDraftRequestEvent,
+  daemon: Daemon,
+  sender: (e: WireEvent) => void,
+  logger: Logger,
+): Promise<void> {
+  try {
+    const goal = await daemon.snooze.draftGoalText(event.chatId);
+    sender({ type: 'patch.goal_draft.response', requestId: event.requestId, ok: true, goal });
+  } catch (err) {
+    const message = (err as Error).message;
+    logger.warn({ err: message, chatId: event.chatId }, 'patch.goal_draft.request: draft failed');
+    sender({
+      type: 'patch.goal_draft.response',
+      requestId: event.requestId,
+      ok: false,
+      error: message,
+    });
+  }
+}
+
 /** Lists a directory's child directories (or the roots); an escape or missing dir is `folder_not_found`. */
 export async function handleFoldersBrowseRequest(
   event: import('@patch/wire').PatchFoldersBrowseRequestEvent,

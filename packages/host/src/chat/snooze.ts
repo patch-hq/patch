@@ -75,11 +75,12 @@ export class ChatSnooze {
     if (until === SNOOZE_UNTIL_COMPLETE) {
       const joinsBusySet =
         opts.waitForSet === true && this.setMembers(opts.setId!).some((id) => id !== chatId);
-      if (!this.host.pending.hasWorkToComplete(chatId) && !joinsBusySet) {
-        throw new Error(`setSnoozed: ${chatId} has no running work to snooze until complete`);
-      }
+      // A chat with nothing running is drafted a goal, and the goal is what it waits for.
       if (state.goal === null && opts.waitForSet !== true && state.snoozedUntil !== until) {
         await this.draftGoal(chatId, state);
+      }
+      if (!this.host.pending.hasWorkToComplete(chatId) && !joinsBusySet) {
+        throw new Error(`setSnoozed: ${chatId} has nothing to wait for, so it was not snoozed`);
       }
     }
     if (state.snoozedUntil === until) {
@@ -306,19 +307,34 @@ export class ChatSnooze {
     this.strandedTimers.clear(chatId);
   }
 
-  private async draftGoal(chatId: string, state: ChatState): Promise<void> {
+  /** The goal "Snooze until complete" offers a chat that has none, written from its conversation. Sets nothing. */
+  async draftGoalText(chatId: string): Promise<string> {
+    const state = this.host.chatState.require(chatId);
+    const goal = await this.writeGoal(chatId, state);
+    if (goal === undefined) throw new Error('this chat has no conversation to draft a goal from');
+    if (goal === null) throw new Error('could not draft a goal from this chat');
+    return goal;
+  }
+
+  /** `undefined`: no drafter or nothing to draft from. `null`: the draft failed. */
+  private async writeGoal(chatId: string, state: ChatState): Promise<string | null | undefined> {
     // Optional so host tests never touch the SDK; the real host always sets it.
     const { draftGoal } = this.host.opts;
-    if (!draftGoal) return;
+    if (!draftGoal) return undefined;
     // After a compaction the window can hold only the summary. With nothing to draft from, the
     // snooze still holds until the chat's work ends; a goal is only an extra check on that.
-    if (!state.lastMessages.some((m) => m.content.trim() !== '')) return;
-    const goal = await draftGoal({
+    if (!state.lastMessages.some((m) => m.content.trim() !== '')) return undefined;
+    return draftGoal({
       chatId,
       transcript: renderGoalTranscript(state.lastMessages),
       folder: state.folder,
       ...(state.model ? { chatModel: state.model } : {}),
     });
+  }
+
+  private async draftGoal(chatId: string, state: ChatState): Promise<void> {
+    const goal = await this.writeGoal(chatId, state);
+    if (goal === undefined) return;
     if (goal === null) {
       throw new Error('setSnoozed: could not draft a goal from this chat, so it was not snoozed');
     }
