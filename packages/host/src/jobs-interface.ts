@@ -209,6 +209,8 @@ export class MemoryJobsStore implements AsyncJobsInterface {
       filter: body.filter ?? null,
       enabled: body.enabled ?? true,
       ...(body.group !== undefined ? { group: body.group } : {}),
+      ...(body.ownerChatId !== undefined ? { ownerChatId: body.ownerChatId } : {}),
+      ...(body.expiresAt !== undefined ? { expiresAt: body.expiresAt } : {}),
       createdAt: t,
       updatedAt: t,
     };

@@ -250,6 +250,7 @@ export class JobStore implements JobsInterface {
     const now = this.nowMs();
     assertRecurrenceCanFire(body.trigger, new Date(now));
     this.assertFollowable(undefined, body.trigger);
+    this.assertTappable(body.trigger);
     const job: Job = {
       id: `j_${this.idGenerator()}`,
       name: body.name,
@@ -271,6 +272,8 @@ export class JobStore implements JobsInterface {
       ...(body.autonomyPrompt !== undefined && body.autonomyPrompt !== null
         ? { autonomyPrompt: body.autonomyPrompt }
         : {}),
+      ...(body.ownerChatId !== undefined ? { ownerChatId: body.ownerChatId } : {}),
+      ...(body.expiresAt !== undefined ? { expiresAt: body.expiresAt } : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -324,6 +327,17 @@ export class JobStore implements JobsInterface {
     }
   }
 
+  /** A `tap` trigger must name an existing webhook job (spec/08 § Tap). */
+  private assertTappable(trigger: JobTrigger | undefined): void {
+    if (!trigger || trigger.type !== 'tap') return;
+    const target = this.cache.get(trigger.jobId);
+    if (!target)
+      throw new JobValidationError(`tapped job not found: ${trigger.jobId}`, 'trigger.jobId');
+    if (target.trigger.type !== 'webhook') {
+      throw new JobValidationError('a tap must name a webhook job', 'trigger.jobId');
+    }
+  }
+
   private merge(id: string, body: JobPatchBody): Job {
     const existing = this.cache.get(id);
     if (!existing) throw new Error(`job not found: ${id}`);
@@ -338,6 +352,7 @@ export class JobStore implements JobsInterface {
       t.timezone === e.timezone;
     if (!unchanged) assertRecurrenceCanFire(t, new Date(this.nowMs()));
     this.assertFollowable(id, t);
+    this.assertTappable(t);
     const next: Job = {
       ...existing,
       ...(body.name !== undefined ? { name: body.name } : {}),
@@ -380,6 +395,8 @@ export class JobStore implements JobsInterface {
     // § Autonomy prompt); omitting the key leaves whatever override the job
     // already has.
     if (body.autonomyPrompt === null) delete next.autonomyPrompt;
+    if (body.expiresAt === null) delete next.expiresAt;
+    else if (body.expiresAt !== undefined) next.expiresAt = body.expiresAt;
     // An enabled job is never expired (spec/08 § One-off jobs): enabling is
     // exactly how a retired one-off is re-armed, so the stamp comes off here
     // rather than leaving a job that reads "retired" while firing again.

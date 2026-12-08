@@ -1398,18 +1398,35 @@ export class JobDispatcher {
         status,
         ...(chatId !== undefined ? { chatId } : {}),
       });
-      void this.fireFollower(follower, payload);
+      void this.fireFollower(follower, payload, 'follows');
+    }
+  }
+
+  /**
+   * Offer a verified delivery of webhook job `jobId` to every enabled job whose
+   * `tap` trigger names it (spec/08 § Tap). The payload is the one the tapped
+   * job built, so a tap's filter sees exactly what the tapped job's own would.
+   * Each tap fires or is turned away on its own; none can cost the tapped job
+   * its own handling.
+   */
+  fireTaps(jobId: string, payload: ReturnType<typeof filterContext>): void {
+    if (!this.jobs) return;
+    for (const tap of this.jobs.list()) {
+      const t = tap.trigger;
+      if (t.type !== 'tap' || t.jobId !== jobId || !jobFires(tap)) continue;
+      void this.fireFollower(tap, payload, 'tap');
     }
   }
 
   private async fireFollower(
     follower: Job,
     payload: ReturnType<typeof filterContext>,
+    trigger: 'follows' | 'tap',
   ): Promise<void> {
     const base = {
       ts: this.nowMs(),
       jobId: follower.id,
-      trigger: 'follows' as const,
+      trigger,
       payloadDigest: digestPayload(payload),
     };
     try {
@@ -1417,7 +1434,7 @@ export class JobDispatcher {
         this.logs.appendRun({ ...base, status: 'filter-rejected' });
         return;
       }
-      this.dispatch(follower, payload, 'follows');
+      this.dispatch(follower, payload, trigger);
     } catch (err) {
       const message = (err as Error).message;
       this.logger.error({ jobId: follower.id, err: message }, 'jobs: follower dispatch failed');

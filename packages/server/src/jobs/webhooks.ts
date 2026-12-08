@@ -281,6 +281,9 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
         // `github.event = 'check_suite'` in a filter, and in a script's payload.
         ...(job.trigger.scheme === 'github' ? { github: githubEvent(req.headers) } : {}),
       };
+      // Jobs tapping this hook are offered the delivery whatever this job's own
+      // filter decides (spec/08 § Tap).
+      deps.dispatcher.fireTaps(jobId, payload);
       let passed: boolean;
       try {
         passed = await evaluateFilter(job.filter, payload);

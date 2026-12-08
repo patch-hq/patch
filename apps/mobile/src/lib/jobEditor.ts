@@ -93,6 +93,8 @@ export interface FormState {
    */
   followsJobId: string;
   followsAny: boolean;
+  /** `tap` trigger: kept so editing a chat watch does not lose its target. */
+  tapJobId: string;
   filter: string;
   actionType: JobAction['type'];
   /** The host the spawned/ensured chat runs on (spec/08 § Action). */
@@ -178,6 +180,7 @@ const BASE_FORM: FormState = {
   webhookSecret: '',
   followsJobId: '',
   followsAny: false,
+  tapJobId: '',
   filter: '',
   gateOn: false,
   gateHostId: '',
@@ -250,6 +253,7 @@ export function jobToForm(job: Job, accountTimeZone: string): FormState {
     f.followsJobId = job.trigger.jobId;
     f.followsAny = job.trigger.on === 'any';
   }
+  if (job.trigger.type === 'tap') f.tapJobId = job.trigger.jobId;
   f.actionType = job.action.type;
   if (job.action.type === 'spawn' || job.action.type === 'continue') {
     f.spawnHostId = job.action.hostId;
@@ -387,6 +391,9 @@ export function formToBody(form: FormState): JobCreateBody {
         // this control serialises byte-identically to how it did before.
         ...(form.followsAny ? { on: 'any' as const } : {}),
       };
+      break;
+    case 'tap':
+      trigger = { type: 'tap', jobId: form.tapJobId.trim() };
       break;
     case 'recurrence':
       trigger = {
