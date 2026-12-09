@@ -3565,6 +3565,29 @@ describe('ChatRoute regression', () => {
     }
   });
 
+  it('disables open and reveal with a plain message when the file is gone', async () => {
+    const openPath = vi
+      .fn()
+      .mockRejectedValue(new Error('open-path: /home/u/chat/gone.md no longer exists'));
+    (window as unknown as { patch: unknown }).patch = {
+      openPath,
+      localHost: { status: async () => ({ installed: true, hostId: 'd1' }) },
+    };
+    try {
+      seedFileCard('c-file-gone', { absPath: '/home/u/chat/gone.md' });
+      renderChat('c-file-gone');
+      fireEvent.click(await screen.findByTestId('view-file-open-file'));
+      const err = await screen.findByTestId('view-file-open-error');
+      expect(err.textContent).not.toContain('open-path');
+      expect(err.textContent).toContain('moved or deleted');
+      expect(screen.getByTestId('view-file-open-file')).toBeDisabled();
+      expect(screen.getByTestId('view-file-open-folder')).toBeDisabled();
+      expect(screen.getByTestId('view-file-download')).toBeInTheDocument();
+    } finally {
+      delete (window as unknown as { patch?: unknown }).patch;
+    }
+  });
+
   it('hides open buttons when the chat lives on another host', async () => {
     (window as unknown as { patch: unknown }).patch = {
       openPath: vi.fn(),
