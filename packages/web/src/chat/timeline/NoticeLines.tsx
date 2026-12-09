@@ -10,7 +10,7 @@ import { useChatStore } from '../../stores/chatStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import type { ChatEventEntry } from '../../stores/chatStore.js';
 import { Markdown } from '../../components/Markdown.js';
-import { Phone } from 'lucide-react';
+import { Phone, Target } from 'lucide-react';
 import { ToolDisclosure } from '../../components/ToolDisclosure.js';
 import { approvalWord } from '../../lib/approvalModes.js';
 
@@ -300,7 +300,14 @@ export function GoalOutcomeLine({ outcome }: { outcome: GoalOutcomeNotice }): JS
   return (
     <ToolDisclosure
       testid="goal-outcome"
-      variant="trigger"
+      variant={outcome.outcome === 'met' ? 'trigger goal-met' : 'trigger goal-impossible'}
+      badge={
+        <Target
+          size={14}
+          className="goal-outcome-icon"
+          aria-label={outcome.outcome === 'met' ? 'goal met' : 'goal impossible'}
+        />
+      }
       summary={label}
       detail={<code>{outcome.reason}</code>}
     />
