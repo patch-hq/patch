@@ -17,6 +17,7 @@ import {
   hasText,
   actSync,
   actAsync,
+  touchRows,
 } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
 import { useChatStore } from '../src/stores/chatStore';
@@ -264,6 +265,7 @@ describe('Hidden section — Show', () => {
 
   it("Show is on the hidden row's swipe tray in Pin's place, and moves the chat into its folder", async () => {
     const r = renderWithHidden();
+    touchRows(r.root);
     const tray = findHost(r.root, byTestId('swipe-tray-left'));
     expect(findAllHost(tray, (i) => i.props['accessibilityLabel'] === 'Pin chat').length).toBe(0);
     actSync(() =>
@@ -278,6 +280,7 @@ describe('Hidden section — Show', () => {
   it('a refused Show puts the chat back in Hidden and raises a toast', async () => {
     hideChatSpy.mockRejectedValue(new Error('no such chat'));
     const r = renderWithHidden();
+    touchRows(r.root);
     const tray = findHost(r.root, byTestId('swipe-tray-left'));
     actSync(() =>
       findHost(tray, (i) => i.props['accessibilityLabel'] === 'Show chat').props['onPress'](),
@@ -293,6 +296,7 @@ describe('Hidden section — Show', () => {
   it("an ordinary row's tray keeps Pin and offers no Show", () => {
     useChatStore.getState().hydrate([row({ chatId: 'c1', name: 'Ordinary', folder: '/work' })]);
     const r = renderRN(<ChatsScreen />);
+    touchRows(r.root);
     const tray = findHost(r.root, byTestId('swipe-tray-left'));
     expect(
       findAllHost(tray, (i) => i.props['accessibilityLabel'] === 'Pin chat').length,

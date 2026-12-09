@@ -22,6 +22,7 @@ import {
   byTestId,
   actSync,
   actAsync,
+  touchRows,
 } from './testUtils/render';
 import { ChatRowItem, useSettledPreview } from '../src/components/ChatRow';
 import type { ChatRow as ChatRowT } from '../src/stores/types';
@@ -345,6 +346,7 @@ describe('ChatRowItem — swipe-to-reveal tray (spec/15 § Row tools)', () => {
   // either side reveals the same three actions), so a label lookup is scoped
   // to ONE tray to avoid matching its mirror on the other edge.
   function leftTrayOf(r: ReturnType<typeof renderRN>): ReturnType<typeof findHost> {
+    touchRows(r.root);
     return findHost(r.root, byTestId('swipe-tray-left'));
   }
 
@@ -390,8 +392,16 @@ describe('ChatRowItem — swipe-to-reveal tray (spec/15 § Row tools)', () => {
 });
 
 describe('ChatRowItem — tray order', () => {
+  it('draws no swipe trays until a touch lands on the row', () => {
+    const r = renderRN(show(makeRow()));
+    expect(findAllHost(r.root, byTestId('swipe-tray-left'))).toHaveLength(0);
+    touchRows(r.root);
+    expect(findAllHost(r.root, byTestId('swipe-tray-left'))).toHaveLength(1);
+  });
+
   it("reads Pin, Snooze, Archive — the long-press sheet's first three, in order", () => {
     const r = renderRN(show(makeRow()));
+    touchRows(r.root);
     const labels = findAllHost(
       findHost(r.root, byTestId('swipe-tray-left')),
       (i) =>
