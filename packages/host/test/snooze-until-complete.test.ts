@@ -381,11 +381,16 @@ describe('Snooze until complete', () => {
     daemon.shutdown();
   });
 
-  it('stays snoozed while a delegated agent is still running, and wakes once all agents are done', async () => {
+  it('snoozes on running agents without drafting a goal, and wakes once they are done', async () => {
     const { backend, release } = gated();
-    const { daemon, folder } = setup(backend);
+    const { daemon, folder } = setup(backend, undefined, undefined, {
+      draftGoal: async () => {
+        throw new Error('must not draft');
+      },
+    });
     const parent = await daemon.spawner.spawn({ folder });
-    // The parent itself is idle; only its agent has work in flight.
+    // A conversation to draft from, but the running agent is what it waits for.
+    daemon.chatState.pushMessage(parent, { role: 'user', content: 'research it', seq: 1, ts: T0 });
     const { id: agent } = await daemon.delegates.create({
       parentChatId: parent,
       prompt: 'research',
