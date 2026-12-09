@@ -18,9 +18,10 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.bridge.WritableArray
 import com.facebook.react.modules.core.DeviceEventManagerModule
-import com.facebook.react.uimanager.UIManagerModule
+import com.facebook.react.uimanager.UIManagerHelper
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -31,12 +32,11 @@ import java.util.concurrent.atomic.AtomicInteger
  * image on the clipboard AND a keyboard's image insertion (Gboard GIFs,
  * stickers, clipboard-chip images — `InputConnection.commitContent`).
  *
- * RN 0.76's TextInput has no paste event, so JS asks for this per input:
+ * RN's TextInput has no paste event, so JS asks for this per input:
  * `attach(reactTag)` resolves the input's `ReactEditText` (an
  * `AppCompatEditText`, whose context-menu paste and input connection route
- * through `performReceiveContent` once a listener is set) and installs the
- * listener. Old architecture only (UIManagerModule) — the app runs with
- * newArchEnabled=false.
+ * through `performReceiveContent` once a listener is set) through the UI manager
+ * (Fabric) and installs the listener. A view that is not mounted yet rejects.
  *
  * TEXT IS UNTOUCHED: the listener only takes clip items whose URI resolves to
  * an image type and hands everything else back, so a text paste still goes
@@ -72,16 +72,11 @@ class PatchPasteModule(private val ctx: ReactApplicationContext) :
   /** Install the image listener on the EditText behind React tag `tag`. */
   @ReactMethod
   fun attach(tag: Int, promise: Promise) {
-    val uiManager = ctx.getNativeModule(UIManagerModule::class.java)
-    if (uiManager == null) {
-      promise.reject("paste_attach_failed", "UIManagerModule missing (new architecture?)")
-      return
-    }
-    // A UI block runs after the batch that created the view, so a tag handed
-    // over from a just-mounted TextInput always resolves.
-    uiManager.addUIBlock { registry ->
+    UiThreadUtil.runOnUiThread {
       try {
-        val view = registry.resolveView(tag)
+        val view =
+          UIManagerHelper.getUIManagerForReactTag(ctx, tag)?.resolveView(tag)
+            ?: throw IllegalStateException("no mounted view for tag $tag")
         val edit =
           view as? EditText
             ?: throw IllegalStateException("view $tag is a ${view.javaClass.simpleName}, not an EditText")

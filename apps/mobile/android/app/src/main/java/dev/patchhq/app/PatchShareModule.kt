@@ -73,7 +73,7 @@ class PatchShareModule(private val ctx: ReactApplicationContext) :
   /** The share at COLD START (Patch launched via the share sheet), or null. */
   @ReactMethod
   fun getInitialShare(promise: Promise) {
-    val activity: Activity? = currentActivity
+    val activity: Activity? = ctx.currentActivity
     try {
       promise.resolve(shareMapFromIntent(activity?.intent))
     } catch (e: Throwable) {
