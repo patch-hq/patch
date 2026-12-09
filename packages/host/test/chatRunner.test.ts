@@ -3844,9 +3844,10 @@ describe('Host ChatRunner', () => {
       const chatId = await daemon.spawner.spawn({ folder });
       sdk.enqueue([{ type: 'assistant', content: 'done', sessionId: 's1' }]);
       await daemon.pump.sendInput({ chatId, message: 'midnight deploy', localId: 'L1' });
-      await new Promise((r) => setTimeout(r, 60));
+      await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.name).toBe('Late Title'), {
+        timeout: 5000,
+      });
       expect(calls).toBe(4);
-      expect(daemon.chatState.get(chatId)?.name).toBe('Late Title');
     });
 
     it('retries once after a transient failure and still names a job-spawned, single-message chat', async () => {
