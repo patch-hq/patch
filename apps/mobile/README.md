@@ -8,15 +8,15 @@ iOS is built in CI and shipped through TestFlight (`docs/ios.md`).
 
 ## Tech stack
 
-- Expo SDK 52, React Native 0.76, TypeScript strict + `noUncheckedIndexedAccess`.
+- Expo SDK 58, React Native 0.88 (New Architecture; the native modules run on its legacy-module interop), TypeScript strict + `noUncheckedIndexedAccess`.
 - `expo-router` (file-system routing under `app/`).
 - `zustand` for state (chatStore / presenceStore / voiceStore / uiStore).
-- `react-native-mmkv` for credential + identity persistence.
+- `react-native-mmkv` 4 (Nitro) for credential + identity persistence.
 - `expo-notifications` for the Expo push token + local notification channels (`patch_messages` + `patch_call`).
 - `react-native-callkeep` + a small Expo config plugin for the Android
   `ConnectionService` (full-screen incoming-call UI for `patch_call`).
-- `expo-av` for audio I/O (voice-note + voice-call). Spec allows falling
-  back to `react-native-webrtc` if expo-av can't deliver raw PCM frames.
+- `expo-audio` for voice-note recording and microphone permissions; voice-call
+  audio goes through Patch's own native modules.
 - `expo-camera` for QR pairing.
 - `lucide-react-native` for icons (matches the web SVG set).
 
@@ -119,7 +119,7 @@ Two one-time, separate steps — neither is a server env var:
     full-screen UI (timer, mute, end-call).
 5.  `endVoiceCall()` closes the WSS and clears the session.
 
-For voice notes the same `expo-av` Recording API captures the file; on
+For voice notes the same `expo-audio` recorder captures the file; on
 release we hand the resulting URI to the server's voice-note endpoint.
 
 ## QR pairing for new devices
