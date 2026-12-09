@@ -158,20 +158,15 @@ describe('Snooze until complete', () => {
     daemon.shutdown();
   });
 
-  it('a running patch_watch is work to wait for, and its end wakes the chat', async () => {
+  it('a running patch_watch alone is not work to wait for', async () => {
     const { backend } = gated();
     const { daemon, folder } = setup(backend);
     const id = await daemon.spawner.spawn({ folder });
+    const rec = daemon.watches.start(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
     await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(
       /nothing to wait for/,
     );
-    const rec = daemon.watches.start(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
-    await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
-    expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-    expect(rec.taskId).toBeTruthy();
     daemon.watches.stop(id, rec.taskId);
-    await sleep(300);
-    expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
     daemon.shutdown();
   });
 
@@ -488,7 +483,7 @@ describe('Snooze until complete', () => {
         },
       });
       const id = await daemon.spawner.spawn({ folder });
-      daemon.watches.start(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
+      daemon.wakes.schedule(id, { in: '1h', message: 'check again' });
       await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
       expect(daemon.chatState.get(id)?.goal).toBe(null);
       expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
