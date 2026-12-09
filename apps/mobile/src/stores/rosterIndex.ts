@@ -16,7 +16,7 @@ import { deriveBadge, isHidden, isSnoozed, type ChatRow, type DisplayBadge } fro
 import { deriveChatTitle } from '../lib/labels';
 
 export type Section = 'manager' | 'pinned' | 'folders' | 'snoozed' | 'hidden' | 'archived';
-export type Channel = 'structure' | 'lifecycle' | 'recent';
+export type Channel = 'structure' | 'lifecycle' | 'recent' | 'ready';
 type Rows = Readonly<Record<string, ChatRow>>;
 
 /** How many of the most recently active chats the phone follows besides its offline copy. */
@@ -31,6 +31,9 @@ interface Facet {
   badge: DisplayBadge;
   pending: boolean;
   attention: boolean;
+  /** Needs attention and drawn in Pinned or a folder: what the status-bar chip counts. */
+  ready: boolean;
+  activity: number;
   name: string | null;
   title: string;
   hostId: string;
@@ -79,6 +82,8 @@ function facetOf(row: ChatRow, rows: Rows, now: number): Facet {
     badge,
     pending: row.chatStatus === undefined,
     attention: needsAttention(row),
+    ready: needsAttention(row) && (section === 'pinned' || section === 'folders'),
+    activity: -row.lastUserActivity,
     name: row.name,
     title: deriveChatTitle(row),
     hostId: row.hostId,
@@ -101,16 +106,18 @@ const sections: Record<'pinned' | 'snoozed' | 'hidden' | 'archived', string[]> =
   archived: [],
 };
 const folders = new Map<string, string[]>();
+const readyIds: string[] = [];
 let manager: string | null = null;
 const attention = new Set<string>();
 const hostsByTitle = new Map<string, Map<string, number>>();
 let recent: { id: string; at: number }[] = [];
 let latest: Rows = {};
-const versions: Record<Channel, number> = { structure: 0, lifecycle: 0, recent: 0 };
+const versions: Record<Channel, number> = { structure: 0, lifecycle: 0, recent: 0, ready: 0 };
 const listeners: Record<Channel, Set<() => void>> = {
   structure: new Set(),
   lifecycle: new Set(),
   recent: new Set(),
+  ready: new Set(),
 };
 
 function bucketOf(f: Facet): string[] | null {
@@ -134,13 +141,21 @@ function compare(aId: string, aKey: number, bId: string, bKey: number): number {
   return aKey - bKey || (aId < bId ? -1 : aId > bId ? 1 : 0);
 }
 
-function positionIn(list: string[], id: string, key: number): number {
+const byKey = (f: Facet): number => f.key;
+const byActivity = (f: Facet): number => f.activity;
+
+function positionIn(
+  list: string[],
+  id: string,
+  key: number,
+  keyOf: (f: Facet) => number = byKey,
+): number {
   let lo = 0;
   let hi = list.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
     const other = list[mid]!;
-    if (compare(other, facets.get(other)!.key, id, key) < 0) lo = mid + 1;
+    if (compare(other, keyOf(facets.get(other)!), id, key) < 0) lo = mid + 1;
     else hi = mid;
   }
   return lo;
@@ -154,6 +169,7 @@ function remove(id: string, f: Facet): void {
     if (f.section === 'folders' && list.length === 0) folders.delete(f.folder);
   }
   attention.delete(id);
+  if (f.ready) readyIds.splice(positionIn(readyIds, id, f.activity, byActivity), 1);
   const hosts = hostsByTitle.get(f.title);
   if (hosts !== undefined) {
     const left = (hosts.get(f.hostId) ?? 0) - 1;
@@ -168,6 +184,7 @@ function add(id: string, f: Facet): void {
   const list = bucketOf(f);
   if (list !== null) list.splice(positionIn(list, id, f.key), 0, id);
   if (f.attention) attention.add(id);
+  if (f.ready) readyIds.splice(positionIn(readyIds, id, f.activity, byActivity), 0, id);
   const hosts = hostsByTitle.get(f.title) ?? new Map<string, number>();
   hosts.set(f.hostId, (hosts.get(f.hostId) ?? 0) + 1);
   hostsByTitle.set(f.title, hosts);
@@ -227,7 +244,12 @@ export function patch(ids: Iterable<string>, rows: Rows): void {
     if (was !== undefined) touched.add(was);
     if (will !== undefined) touched.add(will);
   }
-  const changed: Record<Channel, boolean> = { structure: false, lifecycle: false, recent: false };
+  const changed: Record<Channel, boolean> = {
+    structure: false,
+    lifecycle: false,
+    recent: false,
+    ready: false,
+  };
   for (const id of touched) {
     const row = rows[id];
     const prev = facets.get(id);
@@ -236,6 +258,7 @@ export function patch(ids: Iterable<string>, rows: Rows): void {
       remove(id, prev);
       facets.delete(id);
       changed.structure = true;
+      changed.ready ||= prev.ready;
       changed.lifecycle = true;
       changed.recent = noteUpdated(id, undefined, rows) || changed.recent;
       continue;
@@ -247,6 +270,7 @@ export function patch(ids: Iterable<string>, rows: Rows): void {
     facets.set(id, next);
     add(id, next);
     changed.structure = true;
+    changed.ready ||= next.ready || prev?.ready === true;
     changed.lifecycle ||= prev === undefined || prev.lifecycle !== next.lifecycle;
   }
   if (changed.structure) {
@@ -300,6 +324,8 @@ export const roster = {
   folders: (): [string, readonly string[]][] =>
     [...folders.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
   attention: (): ReadonlySet<string> => attention,
+  /** The chats the status-bar chip counts, in the attention queue's order. */
+  ready: (): readonly string[] => readyIds,
   recent: (): string[] => recent.map((r) => r.id),
   /** The chats the user can swipe between, in the Chats tab's top-to-bottom order. */
   order: (): readonly string[] => swipeOrder().ids,
