@@ -176,8 +176,8 @@ importers:
         specifier: 0.88.2
         version: 0.88.2(@babel/core@7.29.0)(@react-native/metro-config@0.88.2(@babel/core@7.29.0))(@types/react@19.3.3)(react@19.3.0)
       react-native-callkeep:
-        specifier: ^4.3.16
-        version: 4.3.16(react-native@0.88.2(@babel/core@7.29.0)(@react-native/metro-config@0.88.2(@babel/core@7.29.0))(@types/react@19.3.3)(react@19.3.0))
+        specifier: ^4.6.1
+        version: 4.6.1(react-native@0.88.2(@babel/core@7.29.0)(@react-native/metro-config@0.88.2(@babel/core@7.29.0))(@types/react@19.3.3)(react@19.3.0))
       react-native-markdown-display:
         specifier: ^7.0.2
         version: 7.0.2(react-native@0.88.2(@babel/core@7.29.0)(@react-native/metro-config@0.88.2(@babel/core@7.29.0))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)
@@ -7449,8 +7449,8 @@ packages:
       '@types/react': '>=18'
       react: '>=18'
 
-  react-native-callkeep@4.3.16:
-    resolution: {integrity: sha512-aIxn02T5zW4jNPyzRdFGTWv6xD3Vy/1AkBMB6iYvWZEHWnfmgNGF0hELqg03Vbc2BNUhfqpu17aIydos+5Hurg==}
+  react-native-callkeep@4.6.1:
+    resolution: {integrity: sha512-N5HaFrTg3p2WFIf0Vdgj0LUu2lsVmY4gDx01k93uEY5c2i/WLjmf3tzYEqZrTjyBl28StcepvdYnUW2L+g23/A==}
     peerDependencies:
       react-native: '>=0.40.0'
 
@@ -16280,7 +16280,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  react-native-callkeep@4.3.16(react-native@0.88.2(@babel/core@7.29.0)(@react-native/metro-config@0.88.2(@babel/core@7.29.0))(@types/react@19.3.3)(react@19.3.0)):
+  react-native-callkeep@4.6.1(react-native@0.88.2(@babel/core@7.29.0)(@react-native/metro-config@0.88.2(@babel/core@7.29.0))(@types/react@19.3.3)(react@19.3.0)):
     dependencies:
       react-native: 0.88.2(@babel/core@7.29.0)(@react-native/metro-config@0.88.2(@babel/core@7.29.0))(@types/react@19.3.3)(react@19.3.0)
 
