@@ -24,8 +24,8 @@ import {
 } from '../src/lib/exitLog';
 
 beforeEach(() => {
-  store().delete('patch.exitSession.v1');
-  store().delete('patch.shareCrashReports.v1');
+  store().remove('patch.exitSession.v1');
+  store().remove('patch.shareCrashReports.v1');
   clearExitLog();
   updates.updateId = 'u1';
 });

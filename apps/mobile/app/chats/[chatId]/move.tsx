@@ -11,7 +11,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft } from 'lucide-react-native';
 import { defaultMoveFolder } from '@patch/wire';
 import { api } from '../../../src/api/rest';
@@ -28,7 +27,6 @@ function hostName(h: HostPresence): string {
 
 export default function ChatMoveScreen(): React.ReactElement {
   const colors = useTheme();
-  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ chatId: string }>();
   const chatId = typeof params.chatId === 'string' ? params.chatId : '';
   const goBack = useGoBack(`/chats/${chatId}`);
@@ -129,7 +127,7 @@ export default function ChatMoveScreen(): React.ReactElement {
           padding: space.md,
           gap: space.md,
           // Nothing under the system navigation bar (CLAUDE.md § Android nav bar).
-          paddingBottom: space.md + insets.bottom,
+          paddingBottom: space.md,
         }}
       >
         <Text testID="move-from" style={{ ...typography.meta, color: colors.inkFaint }}>

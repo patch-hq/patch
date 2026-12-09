@@ -140,14 +140,14 @@ describe('Pair — permission states', () => {
     expect(hasText(r.root, 'Grant camera access')).toBe(true);
   });
 
-  it('tapping "Grant camera access" requests permission and re-renders the camera once granted', () => {
+  it('tapping "Grant camera access" requests permission and re-renders the camera once granted', async () => {
     __setCameraPermission({ granted: false });
     const r = renderScanner();
     const grantButton = findHost(
       r.root,
       (i) => byType('Pressable')(i) && textOf(i) === 'Grant camera access',
     );
-    actAsync(() => {
+    await actAsync(() => {
       (grantButton.props as { onPress: () => void }).onPress();
     });
     update(r, <Pair />);

@@ -111,9 +111,9 @@ function tailKey(chatId: string): string {
 
 /** Every key held for one chat. */
 function deleteChatKeys(chatId: string): void {
-  store().delete(key(chatId));
-  store().delete(spanKey(chatId));
-  store().delete(tailKey(chatId));
+  store().remove(key(chatId));
+  store().remove(spanKey(chatId));
+  store().remove(tailKey(chatId));
 }
 
 /**
@@ -180,7 +180,7 @@ function readIndex(): CacheIndex {
     const parsed: unknown = JSON.parse(raw);
     return typeof parsed === 'object' && parsed !== null ? (parsed as CacheIndex) : {};
   } catch {
-    store().delete(INDEX_KEY);
+    store().remove(INDEX_KEY);
     return {};
   }
 }
@@ -219,7 +219,7 @@ function readChat(chatId: string): HeldTranscript | null {
   if (blob === null) {
     // A tail never outlives its blob (every delete takes both); one left over
     // from an interrupted write has nothing to sit on and is dropped.
-    store().delete(tailKey(chatId));
+    store().remove(tailKey(chatId));
     return null;
   }
   const span = readSpan(chatId);
@@ -238,7 +238,7 @@ function writeBlob(chatId: string, chat: HeldTranscript): void {
   const kept = trim(within(chat.events, span), span);
   store().set(spanKey(chatId), JSON.stringify(kept.span));
   store().set(key(chatId), JSON.stringify({ ...blob, events: kept.events } satisfies CachedChat));
-  store().delete(tailKey(chatId));
+  store().remove(tailKey(chatId));
 }
 
 /**
@@ -266,7 +266,7 @@ export function loadTranscript(chatId: string): HeldTranscript | null {
 function writeMerged(chatId: string, incoming: unknown[], span: Span): void {
   const events = within(incoming, span);
   if (store().getString(key(chatId)) === undefined) {
-    store().delete(tailKey(chatId));
+    store().remove(tailKey(chatId));
     writeBlob(chatId, { branchId: null, events: mergeBySeq([], events), resolutions: {}, span });
     return;
   }
@@ -407,7 +407,7 @@ export function pruneTranscripts(keep: Set<string>): void {
       delete index[chatId];
     }
     store().set(INDEX_KEY, JSON.stringify(index));
-    store().delete(LEGACY_SYNCED_KEY);
+    store().remove(LEGACY_SYNCED_KEY);
   } catch (e) {
     console.error('transcript cache:', (e as Error).message);
   }

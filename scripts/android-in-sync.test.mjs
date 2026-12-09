@@ -63,7 +63,7 @@ test('every JVM test in plugins/native-test is in the committed Android project,
 });
 
 // Build outputs and local files inside android/ (apps/mobile/.gitignore), not part of the source tree.
-const BUILD_OUTPUT = /^(\.gradle|\.idea|build|app\/build|local\.properties)(\/|$)/;
+const BUILD_OUTPUT = /^(\.gradle|\.idea|build|app\/build|app\/\.cxx|local\.properties)(\/|$)/;
 
 function filesUnder(root) {
   const out = [];

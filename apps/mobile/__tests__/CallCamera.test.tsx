@@ -87,9 +87,10 @@ describe('the floating self-preview', () => {
     drag(r, -300, 0);
     expect(style(r).left).toBeLessThan(before.left - 200);
     drag(r, 0, 900);
-    // The bottom corners sit above the composer and the system navigation bar.
+    // The bottom corners sit above the composer. The navigation bar is already
+    // outside the area (the root layout pads past it), so it is not subtracted again.
     const s = style(r);
-    expect(s.top + s.height).toBeLessThanOrEqual(WINDOW.height - 24 - COMPOSER_CLEARANCE);
+    expect(s.top + s.height).toBeLessThanOrEqual(WINDOW.height - COMPOSER_CLEARANCE);
     expect(s.top).toBeGreaterThan(300);
   });
 

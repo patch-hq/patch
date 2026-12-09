@@ -7,7 +7,7 @@ const { permSpy, createSpy, writeSpy } = vi.hoisted(() => ({
   createSpy: vi.fn(),
   writeSpy: vi.fn(),
 }));
-vi.mock('expo-file-system', () => ({
+vi.mock('expo-file-system/legacy', () => ({
   EncodingType: { Base64: 'base64' },
   writeAsStringAsync: writeSpy,
   StorageAccessFramework: {

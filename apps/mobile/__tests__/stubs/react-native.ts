@@ -15,7 +15,6 @@
 
 import React from 'react';
 
-export const unstable_batchedUpdates = (fn: () => void): void => fn();
 export const AppState = {
   currentState: 'active' as AppStateStatus,
   _listeners: new Map<string, Set<(s: AppStateStatus) => void>>(),

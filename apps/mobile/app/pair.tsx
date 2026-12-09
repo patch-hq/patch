@@ -21,7 +21,6 @@
 
 import React from 'react';
 import { Alert, BackHandler, Linking, Pressable, Share, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRouter } from 'expo-router';
 import { api } from '../src/api/rest';
@@ -65,7 +64,6 @@ export default function Pair(): React.ReactElement {
   const authRejected = usePresenceStore((s) => s.authRejected);
   const [pasted, setPasted] = React.useState('');
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   // The welcome screen comes first; the camera opens only from Scan code.
   const [scanner, setScanner] = React.useState(false);
   const [pasteOpen, setPasteOpen] = React.useState(false);
@@ -287,7 +285,7 @@ export default function Pair(): React.ReactElement {
           style={{
             paddingHorizontal: space.xl,
             paddingTop: space.lg,
-            paddingBottom: space.xl + insets.bottom,
+            paddingBottom: space.xl,
             gap: space.sm,
           }}
         >
@@ -354,7 +352,7 @@ export default function Pair(): React.ReactElement {
           style={{
             paddingHorizontal: space.xl,
             paddingTop: space.lg,
-            paddingBottom: space.xl + insets.bottom,
+            paddingBottom: space.xl,
           }}
         >
           <Pressable
@@ -420,7 +418,7 @@ export default function Pair(): React.ReactElement {
           right: 0,
           paddingTop: space.xl,
           paddingHorizontal: space.xl,
-          paddingBottom: space.xl + insets.bottom,
+          paddingBottom: space.xl,
           backgroundColor: colors.paperRaised,
           borderTopLeftRadius: 20,
           borderTopRightRadius: 20,

@@ -3,6 +3,7 @@
 // line and where it stands. Opened, it shows the request as sent and the chat's
 // agent's answer, which is drawn here and nowhere else in the transcript.
 
+import type { JSX } from 'react';
 import type { VoiceHandoffView } from '../stores/chatStore.js';
 import { useNow } from '../lib/browserView.js';
 import { Markdown } from './Markdown.js';

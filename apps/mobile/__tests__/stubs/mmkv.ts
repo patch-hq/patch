@@ -1,16 +1,16 @@
 // In-memory MMKV stand-in for unit tests. Real MMKV persists to disk keyed
-// by `id`, surviving a JS reload — so two `new MMKV({id: 'x'})` calls (e.g.
+// by `id`, surviving a JS reload — so two `createMMKV({id: 'x'})` calls (e.g.
 // across a test's `vi.resetModules()`, which gives credential.ts/config.ts a
 // fresh module instance and hence a fresh MMKV construction) must share the
 // same underlying storage. A plain per-instance Map would NOT do that (each
-// `new MMKV()` would start empty), so the backing maps live in a
+// `createMMKV()` would start empty), so the backing maps live in a
 // `globalThis`-keyed registry — untouched by resetModules(), which only
 // clears the module cache, not global object state.
 const registry: Map<string, Map<string, string | number | boolean>> = ((
   globalThis as unknown as { __mmkvRegistry?: Map<string, Map<string, string | number | boolean>> }
 ).__mmkvRegistry ??= new Map());
 
-export class MMKV {
+class MMKVStub {
   private map: Map<string, string | number | boolean>;
   constructor(opts?: { id?: string }) {
     const id = opts?.id ?? 'default';
@@ -36,8 +36,8 @@ export class MMKV {
     const v = this.map.get(key);
     return typeof v === 'boolean' ? v : undefined;
   }
-  delete(key: string): void {
-    this.map.delete(key);
+  remove(key: string): boolean {
+    return this.map.delete(key);
   }
   clearAll(): void {
     this.map.clear();
@@ -48,6 +48,11 @@ export class MMKV {
   getAllKeys(): string[] {
     return [...this.map.keys()];
   }
+}
+
+export type MMKV = MMKVStub;
+export function createMMKV(opts?: { id?: string }): MMKV {
+  return new MMKVStub(opts);
 }
 
 /** Test helper: wipe every MMKV-backed store (all ids). Call in afterEach/
@@ -75,7 +80,7 @@ export function __clearAllMmkv(): void {
  */
 export const TEST_SERVER_URL = 'https://patch.test';
 export function seedRoute(): void {
-  new MMKV({ id: 'patch.mobile' }).set(
+  createMMKV({ id: 'patch.mobile' }).set(
     'patch.route.v1',
     JSON.stringify({ kind: 'direct', url: TEST_SERVER_URL }),
   );

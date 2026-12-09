@@ -12,7 +12,6 @@ import React from 'react';
 import { PanResponder, Pressable, Text, View } from 'react-native';
 import { CameraView } from 'expo-camera';
 import { SwitchCamera } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   VIDEO_SHARPNESS,
   nearestPreviewCorner,
@@ -46,7 +45,6 @@ export function CallCamera(): React.ReactElement | null {
 function CameraPreview(): React.ReactElement | null {
   const video = useVoiceStore((s) => s.callVideo);
   const sharpness = useSettingsStore((s) => s.data?.preferences.videoSharpness ?? 'low');
-  const insets = useSafeAreaInsets();
   const [area, setArea] = React.useState<{ width: number; height: number } | null>(null);
   const [corner, setCorner] = React.useState<PreviewCorner>('top-right');
   const [size, setSize] = React.useState<PreviewSize>('small');
@@ -171,7 +169,7 @@ function CameraPreview(): React.ReactElement | null {
       pointerEvents="box-none"
       onLayout={(e) => {
         const { width, height } = e.nativeEvent.layout;
-        setArea({ width, height: Math.max(0, height - insets.bottom - COMPOSER_CLEARANCE) });
+        setArea({ width, height: Math.max(0, height - COMPOSER_CLEARANCE) });
       }}
       style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
     >

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { JSX, ReactNode } from 'react';
 import { Mic } from 'lucide-react';
 import { editAroundDictation } from '../../lib/dictationInsert.js';
 import { chordGlyphs } from '../../lib/dictateChord.js';

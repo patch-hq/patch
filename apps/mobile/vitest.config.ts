@@ -33,6 +33,7 @@ export default defineConfig({
   test: {
     include: ['__tests__/**/*.test.ts', '__tests__/**/*.test.tsx'],
     environment: 'node',
+    setupFiles: ['__tests__/testUtils/reactActEnvironment.ts'],
     pool: 'forks',
     coverage: {
       provider: 'v8',
@@ -77,8 +78,8 @@ export default defineConfig({
       'react-native-svg': path.resolve(__dirname, '__tests__/stubs/svg.ts'),
       'react-native-callkeep': path.resolve(__dirname, '__tests__/stubs/callkeep.ts'),
       'react-native-webview': path.resolve(__dirname, '__tests__/stubs/webview.ts'),
-      'expo-av': path.resolve(__dirname, '__tests__/stubs/expo-av.ts'),
-      'expo-file-system': path.resolve(__dirname, '__tests__/stubs/expo-file-system.ts'),
+      'expo-audio': path.resolve(__dirname, '__tests__/stubs/expo-audio.ts'),
+      'expo-file-system/legacy': path.resolve(__dirname, '__tests__/stubs/expo-file-system.ts'),
       'expo-intent-launcher': path.resolve(__dirname, '__tests__/stubs/expo-intent-launcher.ts'),
       'expo-camera': path.resolve(__dirname, '__tests__/stubs/expo-camera.ts'),
       'expo-notifications': path.resolve(__dirname, '__tests__/stubs/expo-notifications.ts'),

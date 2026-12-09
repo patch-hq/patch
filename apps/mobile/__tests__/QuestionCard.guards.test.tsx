@@ -4,7 +4,7 @@
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderRN, findHost, findAllHost, byTestId, hasText } from './testUtils/render';
+import { renderRN, update, findHost, findAllHost, byTestId, hasText } from './testUtils/render';
 import { QuestionCard } from '../src/components/QuestionCard';
 import type { ChatEventEntry } from '../src/stores/chatStore';
 
@@ -71,7 +71,8 @@ describe('one decision per request', () => {
     const onCancel = vi.fn();
     const r = renderRN(<QuestionCard entry={entry()} onAnswer={vi.fn()} onCancel={onCancel} />);
     (findHost(r.root, byTestId('question-cancel')).props.onPress as () => void)();
-    r.update(
+    update(
+      r,
       <QuestionCard entry={entry({ requestId: 'req-2' })} onAnswer={vi.fn()} onCancel={onCancel} />,
     );
     (findHost(r.root, byTestId('question-cancel')).props.onPress as () => void)();

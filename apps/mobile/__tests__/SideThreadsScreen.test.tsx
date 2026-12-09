@@ -131,19 +131,20 @@ describe('SideThreadsScreen', () => {
     expect(useSideThreadsStore.getState().draftByChatId['c1']).toBeUndefined();
   });
 
-  it('keeps the draft composer clear of the system navigation bar', () => {
+  // The root layout pads past the navigation bar once; the screen must not add it again.
+  it('does not re-add the system navigation bar inset to the draft composer', () => {
     __setSafeAreaInsets({ bottom: 48 });
     seedBranches('c1');
     openSideThreadDraft('c1', 4, 'q');
     const r = renderRN(<SideThreadsScreen chatId="c1" />);
     const footer = findHost(r.root, byTestId('side-threads-draft-footer'));
-    expect((footer.props.style as { paddingBottom: number }).paddingBottom).toBeGreaterThanOrEqual(
-      48,
-    );
+    expect(
+      (footer.props.style as { padding: number; paddingBottom?: number }).paddingBottom,
+    ).toBeUndefined();
     __setSafeAreaInsets({ bottom: 10 });
   });
 
-  it("keeps a thread's controls and composer clear of the system navigation bar", async () => {
+  it("does not re-add the system navigation bar inset to a thread's composer", async () => {
     __setSafeAreaInsets({ bottom: 48 });
     seedBranches('c1', [
       {
@@ -159,9 +160,7 @@ describe('SideThreadsScreen', () => {
     const r = renderRN(<SideThreadsScreen chatId="c1" />);
     await actAsync(flush);
     const footer = findHost(r.root, byTestId('side-threads-footer-c1-b1'));
-    expect((footer.props.style as { paddingBottom: number }).paddingBottom).toBeGreaterThanOrEqual(
-      48,
-    );
+    expect((footer.props.style as { paddingBottom?: number }).paddingBottom).toBeUndefined();
     __setSafeAreaInsets({ bottom: 10 });
   });
 

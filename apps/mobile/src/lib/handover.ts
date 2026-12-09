@@ -57,7 +57,7 @@ function readJson<T>(key: string): T | null {
   } catch (err) {
     // Re-derivable: the next position replaces it. Say so and start clean.
     console.warn(`[patch] handover: unreadable ${key}, discarded`, err);
-    store().delete(key);
+    store().remove(key);
     return null;
   }
 }
@@ -245,7 +245,7 @@ export function defineHandoverTask(): void {
     return Promise.resolve();
   });
   Notifications.registerTaskAsync(HANDOVER_TASK)
-    .then(() => store().delete(TASK_ERROR_KEY))
+    .then(() => store().remove(TASK_ERROR_KEY))
     .catch((err: unknown) => {
       // Shown in Settings → Handover: without the task a put-away phone never moves.
       const msg = err instanceof Error ? err.message : String(err);

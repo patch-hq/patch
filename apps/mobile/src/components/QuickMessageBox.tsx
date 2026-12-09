@@ -4,13 +4,11 @@
 
 import React from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { sendMessage } from '../lib/sendQueue';
 import { space, typography, useTheme } from '../lib/theme';
 
 export function QuickMessageBox({ chatId }: { chatId: string }): React.ReactElement {
   const colors = useTheme();
-  const insets = useSafeAreaInsets();
   const [text, setText] = React.useState('');
   const trimmed = text.trim();
   const send = (): void => {
@@ -27,7 +25,7 @@ export function QuickMessageBox({ chatId }: { chatId: string }): React.ReactElem
         gap: space.sm,
         paddingHorizontal: space.sm,
         paddingTop: space.sm,
-        paddingBottom: space.sm + insets.bottom,
+        paddingBottom: space.sm,
         borderTopWidth: 1,
         borderColor: colors.divider,
         backgroundColor: colors.paper,

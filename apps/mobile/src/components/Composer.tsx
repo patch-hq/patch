@@ -90,6 +90,9 @@ import {
   View,
   useWindowDimensions,
   PanResponder,
+  type ScrollViewInstance,
+  type TextInputInstance,
+  type ViewInstance,
 } from 'react-native';
 import {
   Mic,
@@ -142,7 +145,7 @@ import {
   permissionModeLabel,
 } from '../lib/permissionModes';
 import { receiveImagePaste } from '../lib/nativePaste';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { extractLongPaste, pastedTextName } from '../lib/longPaste';
 import {
   filterSkills,
@@ -898,7 +901,7 @@ export function Composer({
     getWs().send({ type: 'chat.stop_request', chatId });
   };
 
-  const inputRef = React.useRef<TextInput>(null);
+  const inputRef = React.useRef<TextInputInstance>(null);
   // A completion/backspace-chip-removal computes the new cursor position
   // itself, but can only apply it once the input actually holds the new text
   // — set here and consumed once `draft` next changes (see the effect below).
@@ -950,7 +953,7 @@ export function Composer({
   // with it — otherwise a message past the height cap shows its top forever.
   const [inputScrollY, setInputScrollY] = React.useState(0);
   // Rendered height of the dictation mirror, so the input can grow to fit it.
-  const mirrorScrollRef = React.useRef<ScrollView>(null);
+  const mirrorScrollRef = React.useRef<ScrollViewInstance>(null);
   // Follow the newest words unless the user has scrolled up.
   const mirrorStickRef = React.useRef(true);
   const mirrorHeightRef = React.useRef(0);
@@ -1047,7 +1050,7 @@ export function Composer({
   const mountedRef = React.useRef(true);
   const screenFocusedRef = React.useRef(true);
   const inWindowRef = React.useRef(true);
-  const rootRef = React.useRef<View>(null);
+  const rootRef = React.useRef<ViewInstance>(null);
   function publishVisibility(): void {
     const token = sessionTokenRef.current;
     if (token === null) return;
@@ -1527,7 +1530,7 @@ export function Composer({
     try {
       if (!(await ensurePermission('photos'))) throw new Error('photo library permission denied');
       const res = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         quality: 1,
         // Multi-select (spec/15 § Composer): a phone pick is a whole trip
         // through the OS picker, so one trip must be able to bring back every
@@ -1558,7 +1561,7 @@ export function Composer({
     try {
       if (!(await ensurePermission('camera'))) throw new Error('camera permission denied');
       const res = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         quality: 1,
       });
       if (res.canceled) return;

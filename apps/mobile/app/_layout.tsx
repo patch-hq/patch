@@ -370,24 +370,23 @@ export default function RootLayout(): React.ReactElement | null {
           the app draws its own header with headerShown off, so without this the
           wordmark/title/back-bar collide with the status bar on every screen.
           Screens keep their normal space.* gap on top of this inset. The bottom
-          tab bar handles its own bottom inset, so only 'top' is claimed here. */}
+          inset is claimed here too, once, for every in-tree screen (the tab bar
+          and chat composer included): the app draws edge-to-edge, so without it
+          the bottom row sits under the system navigation buttons. Nothing
+          below this view pads for the nav bar again; a Modal is its own window
+          and pads itself. */}
         {/* `key` flips once when the fonts register: text painted in the fallback
           face was measured in it, and Android does not re-measure when the face
           changes under unchanged props — so narrow boxes clipped Inter ("Pinne",
           "Idl/e"). Remounting re-measures everything. */}
         <SafeAreaView
           key={fontsLoaded ? 'fonts' : 'fallback'}
-          edges={['top']}
+          edges={['top', 'bottom']}
           style={{ flex: 1, backgroundColor: colors.paper }}
         >
           {/* System bars adapt to the scheme: light glyphs on the dark paper,
             dark glyphs on the light paper (spec/15 § Dark mode). */}
-          {/* Background matches the theme dynamically (spec/15 § Dark mode —
-            "status bar adapts with the scheme"). app.config.ts's
-            `androidStatusBar` only covers the native splash window before
-            this component mounts; without this prop that native color (a
-            fixed light-mode value) would stay wrong for the rest of a
-            dark-mode session instead of just the first frame. */}
+          {/* Edge-to-edge: the strip paints the status-bar area, the style picks the glyphs. */}
           <StatusBarStrip scheme={scheme} />
           {/* Pinned above every screen while a call runs (spec/15 § Voice states). */}
           {/* A screen is a display, not a phone (spec/16 § Screens): it draws the
@@ -446,8 +445,8 @@ export default function RootLayout(): React.ReactElement | null {
 /**
  * The strip behind the status bar: `paper`, or white while a screen whose own top
  * bar is white is focused (lib/statusBarTone.ts), so the two read as one block.
- * Drawn over the root wrapper's top inset; the StatusBar's own colour follows for
- * the case where Android does not draw the app under the bar.
+ * Drawn over the root wrapper's top inset: the app is edge-to-edge, so this is
+ * the only status-bar colour there is; <StatusBar> only chooses the glyph tone.
  */
 function StatusBarStrip({ scheme }: { scheme: string | null | undefined }): React.ReactElement {
   const colors = useTheme();
@@ -468,7 +467,7 @@ function StatusBarStrip({ scheme }: { scheme: string | null | undefined }): Reac
           backgroundColor: color,
         }}
       />
-      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} backgroundColor={color} />
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
     </>
   );
 }

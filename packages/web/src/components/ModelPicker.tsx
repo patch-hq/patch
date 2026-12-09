@@ -15,7 +15,7 @@
 // that must be mutually exclusive, and only the caller knows about its
 // siblings; owning `open` here would let two lists overlap.
 
-import { useLayoutEffect, useState, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useState, type ReactNode, type RefObject, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import {
   compactModelLabel,

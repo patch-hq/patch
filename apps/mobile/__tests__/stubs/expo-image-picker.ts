@@ -1,7 +1,6 @@
 // expo-image-picker stub for unit tests. Defaults to a cancelled pick;
 // individual tests vi.mock() this module for a specific scenario (granted
 // permission + a chosen asset, or a denied permission).
-export const MediaTypeOptions = { Images: 'Images', Videos: 'Videos', All: 'All' } as const;
 
 export async function getMediaLibraryPermissionsAsync(): Promise<{ granted: boolean }> {
   return { granted: true };

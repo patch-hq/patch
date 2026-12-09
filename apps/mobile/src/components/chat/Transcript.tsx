@@ -176,7 +176,7 @@ export function Transcript({
         // long chat in the background and visibly slows Android.
         windowSize={5}
         ListEmptyComponent={
-          working ? null : (
+          working ? undefined : (
             // spec/15 § Empty states — the illustration and title only.
             <View
               style={{
@@ -221,7 +221,7 @@ export function Transcript({
                 />
               ))}
             </View>
-          ) : null
+          ) : undefined
         }
       />
       {/* Shown only once the user has scrolled away from the newest message. */}

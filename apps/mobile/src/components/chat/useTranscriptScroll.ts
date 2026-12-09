@@ -101,7 +101,7 @@ export function useTranscriptScroll({
   const listHeightRef = React.useRef<number | null>(null);
   const offsetRef = React.useRef(0);
   const onViewableItemsChanged = React.useRef(
-    ({ viewableItems }: { viewableItems: Array<{ index: number | null }> }): void => {
+    ({ viewableItems }: { viewableItems: Array<{ index?: number | null | undefined }> }): void => {
       if (viewableItems.length === 0) return;
       const mid = viewableItems[Math.floor((viewableItems.length - 1) / 2)];
       const index = mid?.index;

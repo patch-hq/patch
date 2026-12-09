@@ -15,6 +15,7 @@
 // fail later with a confusing route-literal error.
 
 import { mkdirSync, existsSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,7 +30,9 @@ mkdirSync(OUT_DIR, { recursive: true });
 const written = resolve(OUT_DIR, 'router.d.ts');
 rmSync(written, { force: true });
 
-const { regenerateDeclarations } = await import('expo-router/build/typed-routes/index.js');
+// The generator lives in @expo/router-server, a dependency of expo-router (not of this app).
+const fromRouter = createRequire(createRequire(import.meta.url).resolve('expo-router/package.json'));
+const { regenerateDeclarations } = fromRouter('@expo/router-server/build/typed-routes');
 regenerateDeclarations(OUT_DIR);
 
 // `regenerateDeclarations` is debounced by a second, so the write lands a tick

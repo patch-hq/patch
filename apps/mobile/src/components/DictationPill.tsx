@@ -8,7 +8,7 @@
 // is not showing, and goes the moment it is back.
 
 import React from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Mic } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -33,7 +33,7 @@ export function DictationPill(): React.ReactElement | null {
   // Dragged anywhere on screen; it stays where it was put for the app's life.
   const [offset, setOffset] = React.useState({ x: 0, y: 0 });
   const drag = React.useRef({ startX: 0, startY: 0, baseX: 0, baseY: 0 });
-  const scroll = React.useRef<ScrollView>(null);
+  const scroll = React.useRef<ScrollViewInstance>(null);
   if (!session || session.targetVisible) return null;
 
   const listening = session.phase === 'listening';

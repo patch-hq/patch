@@ -131,7 +131,7 @@ export const fixed = {
 // Pure scheme → palette resolver (unit-testable without a renderer). A null /
 // undefined scheme (OS setting unknown) resolves to light — the app's default
 // identity — which is a deliberate choice, not an error-hiding fallback.
-export function resolveTheme(scheme: ColorSchemeName): ThemeColors {
+export function resolveTheme(scheme: ColorSchemeName | null): ThemeColors {
   return scheme === 'dark' ? darkColors : lightColors;
 }
 

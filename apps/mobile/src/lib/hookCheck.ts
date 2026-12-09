@@ -5,7 +5,7 @@
 // state relies on.
 
 import type { HookCheckResponse, HookRunResult } from '@patch/wire/hooks';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { HOOK_IMAGES_MAX, HOOK_IMAGE_MAX_BASE64, type HookImage } from '@patch/wire/hooks';
 import { apiUrl } from '../config';
 import type { PendingAttachment } from '../stores/composerAttachmentStore';

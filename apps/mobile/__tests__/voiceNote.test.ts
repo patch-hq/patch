@@ -8,15 +8,15 @@
 //   2) a note released BEFORE the mic was ready surfaces a loud error instead
 //      of a silent no-op (NO FALLBACK).
 //
-// The expo-av Recording is the aliased test stub (__tests__/stubs/expo-av.ts):
-// prepare/start/stop all succeed and `getURI()` returns a fixed file:// uri.
+// The expo-audio AudioRecorder is the aliased test stub (__tests__/stubs/expo-audio.ts):
+// prepare/record/stop all succeed and `uri` is a fixed file:// uri.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { micNeedsPrompt } from './testUtils/permissionPrompt';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { useChatStore } from '../src/stores/chatStore';
-import { Audio } from 'expo-av';
+import * as Audio from 'expo-audio';
 
 // Mock the REST surface with a spy for `voiceNote` so we can assert the upload
 // call without opening a socket or hitting the network.
@@ -79,7 +79,7 @@ describe('voice note — upload path', () => {
     expect(voiceNoteSpy).toHaveBeenCalledTimes(1);
     const [chatId, uri] = voiceNoteSpy.mock.calls[0] as [string, string];
     expect(chatId).toBe('c1');
-    expect(uri).toMatch(/^file:\/\//); // the local clip uri from expo-av
+    expect(uri).toMatch(/^file:\/\//); // the local clip uri from expo-audio
     // The overlay stays up showing the whole transcript (spec/15 § Voice
     // states) — it closes itself after a reading pause.
     expect(useVoiceStore.getState().voiceNoteChatId).toBe('c1');
@@ -169,8 +169,8 @@ describe('voice note — upload path', () => {
     expect(useVoiceStore.getState().voiceNoteChatId).toBeNull();
   });
 
-  it('a stopAndUnloadAsync failure on commit surfaces an error and never uploads', async () => {
-    vi.spyOn(Audio.Recording.prototype, 'stopAndUnloadAsync').mockRejectedValueOnce(
+  it('a stop failure on commit surfaces an error and never uploads', async () => {
+    vi.spyOn(Audio.AudioModule.AudioRecorder.prototype, 'stop').mockRejectedValueOnce(
       new Error('hardware went away'),
     );
     startVoiceNote('c1', 'hold');
@@ -181,8 +181,8 @@ describe('voice note — upload path', () => {
     expect(useVoiceStore.getState().voiceNoteChatId).toBeNull();
   });
 
-  it('a null getURI() (nothing actually captured) surfaces an error and never uploads', async () => {
-    vi.spyOn(Audio.Recording.prototype, 'getURI').mockReturnValueOnce(null);
+  it('a null uri (nothing actually captured) surfaces an error and never uploads', async () => {
+    vi.spyOn(Audio.AudioModule.AudioRecorder.prototype, 'uri', 'get').mockReturnValueOnce(null);
     startVoiceNote('c1', 'hold');
     await endVoiceNote(true);
     expect(voiceNoteSpy).not.toHaveBeenCalled();
@@ -263,7 +263,7 @@ describe('voice note — released before the mic was ready', () => {
 describe('startVoiceNote — background prepare chain', () => {
   it('a denied mic permission surfaces an error and clears the overlay', async () => {
     micNeedsPrompt();
-    vi.spyOn(Audio, 'requestPermissionsAsync').mockResolvedValueOnce({ granted: false });
+    vi.spyOn(Audio, 'requestRecordingPermissionsAsync').mockResolvedValueOnce({ granted: false });
     startVoiceNote('c1', 'hold');
     await vi.waitFor(() =>
       expect(
@@ -278,13 +278,13 @@ describe('startVoiceNote — background prepare chain', () => {
   it('a note superseded (new gesture) while the permission prompt is open bails silently — no error, no clobber of the new note', async () => {
     let resolvePerm!: (p: { granted: boolean }) => void;
     micNeedsPrompt();
-    vi.spyOn(Audio, 'requestPermissionsAsync').mockReturnValueOnce(
+    vi.spyOn(Audio, 'requestRecordingPermissionsAsync').mockReturnValueOnce(
       new Promise((r) => {
         resolvePerm = r;
       }),
     );
     startVoiceNote('c1', 'hold'); // gen 1, stuck awaiting permission
-    await vi.waitFor(() => expect(Audio.requestPermissionsAsync).toHaveBeenCalled());
+    await vi.waitFor(() => expect(Audio.requestRecordingPermissionsAsync).toHaveBeenCalled());
     startVoiceNote('c2', 'tap'); // gen 2 — supersedes gen 1
     resolvePerm({ granted: true }); // gen 1's permission finally resolves, stale
     await new Promise((r) => setTimeout(r, 0));
@@ -300,13 +300,13 @@ describe('startVoiceNote — background prepare chain', () => {
     // rather than clobbering the newer note's state with a stale error.
     let resolvePerm!: (p: { granted: boolean }) => void;
     micNeedsPrompt();
-    vi.spyOn(Audio, 'requestPermissionsAsync').mockReturnValueOnce(
+    vi.spyOn(Audio, 'requestRecordingPermissionsAsync').mockReturnValueOnce(
       new Promise((r) => {
         resolvePerm = r;
       }),
     );
     startVoiceNote('c1', 'hold'); // gen 1
-    await vi.waitFor(() => expect(Audio.requestPermissionsAsync).toHaveBeenCalled());
+    await vi.waitFor(() => expect(Audio.requestRecordingPermissionsAsync).toHaveBeenCalled());
     startVoiceNote('c2', 'tap'); // gen 2 — supersedes gen 1
     resolvePerm({ granted: false }); // gen 1 rejects (mic permission denied), now stale
     await new Promise((r) => setTimeout(r, 0));
@@ -317,26 +317,28 @@ describe('startVoiceNote — background prepare chain', () => {
     expect(useVoiceStore.getState().voiceNoteChatId).toBeNull();
   });
 
-  it('never sets an expo-av audio mode, which leaves a speakerphone route registered', async () => {
+  it('never sets an audio mode, which leaves a speakerphone route registered', async () => {
     const spy = vi.spyOn(Audio, 'setAudioModeAsync');
-    const startSpy = vi.spyOn(Audio.Recording.prototype, 'startAsync');
+    const startSpy = vi.spyOn(Audio.AudioModule.AudioRecorder.prototype, 'record');
     startVoiceNote('c1', 'hold');
     await vi.waitFor(() => expect(startSpy).toHaveBeenCalled());
     expect(spy).not.toHaveBeenCalled();
   });
 
   it('a note superseded right after the recorder starts tears the just-started recording down', async () => {
-    let resolveStart!: () => void;
-    vi.spyOn(Audio.Recording.prototype, 'startAsync').mockReturnValueOnce(
+    let resolvePrepare!: () => void;
+    vi.spyOn(Audio.AudioModule.AudioRecorder.prototype, 'prepareToRecordAsync').mockReturnValueOnce(
       new Promise<void>((r) => {
-        resolveStart = r;
+        resolvePrepare = r;
       }),
     );
-    const stopSpy = vi.spyOn(Audio.Recording.prototype, 'stopAndUnloadAsync');
+    const stopSpy = vi.spyOn(Audio.AudioModule.AudioRecorder.prototype, 'stop');
     startVoiceNote('c1', 'hold');
-    await vi.waitFor(() => expect(Audio.Recording.prototype.startAsync).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(Audio.AudioModule.AudioRecorder.prototype.prepareToRecordAsync).toHaveBeenCalled(),
+    );
     startVoiceNote('c2', 'tap');
-    resolveStart();
+    resolvePrepare();
     await vi.waitFor(() => expect(stopSpy).toHaveBeenCalled());
   });
 });

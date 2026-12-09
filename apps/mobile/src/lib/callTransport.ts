@@ -80,8 +80,9 @@ function native(): PatchVoiceCallNative {
   return mod as PatchVoiceCallNative;
 }
 
-let _emitter: NativeEventEmitter | null = null;
-function emitter(): NativeEventEmitter {
+type CallEmitter = NativeEventEmitter<{ PatchVoiceCall: [CallEvent]; PatchVoiceTimer: [number] }>;
+let _emitter: CallEmitter | null = null;
+function emitter(): CallEmitter {
   _emitter ??= new NativeEventEmitter(
     (NativeModules as Record<string, unknown>)['PatchVoiceAudioService'] as never,
   );

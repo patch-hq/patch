@@ -150,7 +150,7 @@ export function verifyManifest(body, signature, certificateOrKey) {
 /** The runtime the committed Android project — and so the APK — reports. */
 export function runtimeVersionOf(androidDir = join(MOBILE, 'android')) {
   const strings = readFileSync(join(androidDir, 'app/src/main/res/values/strings.xml'), 'utf8');
-  const runtime = /<string name="expo_runtime_version">([^<]+)<\/string>/.exec(strings)?.[1];
+  const runtime = /<string name="expo_runtime_version"[^>]*>([^<]+)<\/string>/.exec(strings)?.[1];
   if (!runtime) throw new Error('android/ declares no expo_runtime_version');
   return runtime;
 }

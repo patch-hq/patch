@@ -7,7 +7,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { withDangerousMod, withMainApplication } = require('expo/config-plugins');
+const { withDangerousMod } = require('expo/config-plugins');
+const registerPackage = require('./registerPackage');
 
 const PKG_PATH = 'dev/patchhq/app';
 const FILES = ['PatchReadyChipModule.kt', 'PatchReadyChipPackage.kt'];
@@ -25,25 +26,4 @@ const withNativeFiles = (config) =>
     },
   ]);
 
-const withRegistration = (config) =>
-  withMainApplication(config, (cfg) => {
-    let src = cfg.modResults.contents;
-    if (!src.includes('PatchReadyChipPackage()')) {
-      src = src.replace(
-        /val packages = PackageList\(this\)\.packages\n/,
-        'val packages = PackageList(this).packages\n' +
-          '            // Status-bar ready chip (not autolinked) — see plugins/withReadyChip.js.\n' +
-          '            packages.add(PatchReadyChipPackage())\n',
-      );
-      if (!src.includes('PatchReadyChipPackage()')) {
-        throw new Error(
-          'withReadyChip: could not register PatchReadyChipPackage in MainApplication.kt — ' +
-            'the getPackages() anchor changed.',
-        );
-      }
-    }
-    cfg.modResults.contents = src;
-    return cfg;
-  });
-
-module.exports = (config) => withRegistration(withNativeFiles(config));
+module.exports = (config) => registerPackage(withNativeFiles(config), 'PatchReadyChipPackage');

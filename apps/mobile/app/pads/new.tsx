@@ -26,13 +26,11 @@ import {
 } from '../../src/lib/newPad';
 import { padRoute } from '../../src/lib/pads';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../src/lib/theme';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function NewPadScreen(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
   const goBack = useGoBack('/pads' as Href);
-  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ chatId?: string; app?: string }>();
   const chats = useRosterRows();
   const [library, setLibrary] = React.useState<PadLibrary | null>(null);
@@ -124,7 +122,7 @@ export default function NewPadScreen(): React.ReactElement {
       </View>
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: space.md, paddingBottom: insets.bottom + space.md }}
+        contentContainerStyle={{ padding: space.md, paddingBottom: space.md }}
       >
         <TextInput
           testID="new-pad-name"

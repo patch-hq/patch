@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { MouseEvent } from 'react';
+import type { JSX, MouseEvent } from 'react';
 import { Mic, Settings } from 'lucide-react';
 import { errorCopy } from '@patch/wire';
 import {

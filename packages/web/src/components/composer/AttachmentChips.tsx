@@ -1,4 +1,5 @@
 import { FileText, Pencil } from 'lucide-react';
+import type { JSX } from 'react';
 import { CloseIcon } from '../icons.js';
 import { ImageAnnotator } from '../ImageAnnotator.js';
 import { ImageLightbox } from '../ImageLightbox.js';

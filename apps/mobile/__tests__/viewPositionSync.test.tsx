@@ -250,7 +250,7 @@ describe('ViewPositionSync', () => {
     expect(routerMock.navigate).not.toHaveBeenCalled();
     actSync(() => {
       __setRootNavigationReady(true);
-      __emitNavigationEvent('ready');
+      __emitNavigationEvent('state');
     });
     expect(routerMock.navigate).toHaveBeenCalledWith('/chats/c9?seq=5');
   });

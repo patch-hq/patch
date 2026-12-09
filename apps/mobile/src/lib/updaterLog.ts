@@ -56,7 +56,7 @@ export function readUpdaterLog(): UpdaterLogEntry[] {
 }
 
 export function clearUpdaterLog(): void {
-  store().delete(LOG_KEY);
+  store().remove(LOG_KEY);
 }
 
 export function relaunchesSinceInstall(entries: UpdaterLogEntry[]): number {

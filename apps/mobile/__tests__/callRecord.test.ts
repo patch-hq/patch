@@ -19,7 +19,7 @@ async function reload(): Promise<typeof import('../src/lib/callRecord')> {
 beforeEach(async () => {
   wsSend.mockClear();
   const { store } = await import('../src/lib/credential');
-  store().delete('patch.callSessions.v1');
+  store().remove('patch.callSessions.v1');
 });
 
 describe('call sessions left by an earlier run', () => {

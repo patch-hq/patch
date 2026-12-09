@@ -12,7 +12,6 @@ import { groupPads, padBadge, padRoute } from '../../src/lib/pads';
 import { newPadHref } from '../../src/lib/newPad';
 import { agoLabel } from '../../src/lib/agoLabel';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../src/lib/theme';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export const PADS_POLL_MS = 5000;
 
@@ -20,7 +19,6 @@ export default function PadsScreen(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
   const goBack = useGoBack('/(tabs)/jobs');
-  const insets = useSafeAreaInsets();
   const chats = useRosterRows();
   const [pads, setPads] = React.useState<PadView[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -101,9 +99,7 @@ export default function PadsScreen(): React.ReactElement {
           }}
         />
       ) : null}
-      <ScrollView
-        contentContainerStyle={{ padding: space.md, paddingBottom: insets.bottom + space.md }}
-      >
+      <ScrollView contentContainerStyle={{ padding: space.md, paddingBottom: space.md }}>
         {error && pads === null ? (
           <View testID="pads-error">
             <Text style={{ color: colors.red }}>Failed to load pads: {error}</Text>

@@ -12,7 +12,6 @@
 import React from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { ChevronLeft } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { modelHasCapability, type ChatBranch } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore';
 import type { PendingPermission } from '../stores/types';
@@ -232,7 +231,6 @@ function DraftPane({
   draft: SideThreadDraft;
 }): React.ReactElement {
   const colors = useTheme();
-  const insets = useSafeAreaInsets();
   const [text, setText] = React.useState('');
   const send = (): void => {
     const trimmed = text.trim();
@@ -253,7 +251,6 @@ function DraftPane({
         style={{
           flexDirection: 'row',
           padding: space.md,
-          paddingBottom: space.md + insets.bottom,
           gap: space.sm,
         }}
       >
@@ -300,7 +297,6 @@ function ThreadPane({
   branch: ChatBranch;
 }): React.ReactElement {
   const colors = useTheme();
-  const insets = useSafeAreaInsets();
   const branchId = branch.branchId;
   const events = useBranchHistory(chatId, branchId, branch.running === true, branch.forkFromSeq);
   const mainTimeline = useChatStore((s) => s.timelines[chatId]);
@@ -417,7 +413,7 @@ function ThreadPane({
       </ScrollView>
       <View
         testID={`side-threads-footer-${branchId}`}
-        style={{ paddingBottom: insets.bottom, borderTopWidth: 1, borderColor: colors.divider }}
+        style={{ borderTopWidth: 1, borderColor: colors.divider }}
       >
         <View style={{ flexDirection: 'row', padding: space.sm, gap: space.sm }}>
           {branch.running && canInterrupt ? (

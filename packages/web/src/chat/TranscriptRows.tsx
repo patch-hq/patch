@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { modelHasCapability, sendToCall, turnEndOffersContinue } from '@patch/wire';
 import type { Row } from '@patch/wire/rows';
 import type { ChatRow } from '../stores/types.js';

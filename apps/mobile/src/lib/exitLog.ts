@@ -74,7 +74,7 @@ export function readExitLog(): ExitEntry[] {
 }
 
 export function clearExitLog(): void {
-  store().delete(LOG_KEY);
+  store().remove(LOG_KEY);
 }
 
 export function logExit(kind: ExitKind, detail: string, at = Date.now()): ExitEntry {

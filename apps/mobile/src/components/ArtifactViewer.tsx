@@ -22,6 +22,7 @@ import {
   View,
 } from 'react-native';
 import { QuickMessageBox } from './QuickMessageBox';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { PINCH_ZOOM_JS } from '../lib/pinchZoom';
 import { ExternalLink, X } from 'lucide-react-native';
@@ -81,6 +82,7 @@ export function __resetArtifactViewer(): void {
 /** `chatId` is the chat the viewer was opened from: messages typed under the page go there. */
 export function ArtifactViewerHost({ chatId }: { chatId: string }): React.ReactElement | null {
   const colors = useTheme();
+  const insets = useSafeAreaInsets();
   const artifact = useArtifactViewerStore((s) => s.artifact);
   const close = useArtifactViewerStore((s) => s.close);
   const rev = useArtifactViewerStore((s) => s.rev);
@@ -89,8 +91,17 @@ export function ArtifactViewerHost({ chatId }: { chatId: string }): React.ReactE
 
   return (
     <Modal testID="artifact-viewer" visible animationType="slide" onRequestClose={close}>
-      {/* A Modal is its own window, so the keyboard does not resize it: pad past it. */}
-      <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: colors.paper }}>
+      {/* A Modal is its own window: the keyboard does not resize it (pad past it) and
+          it draws under the status and navigation bars (pad past both). */}
+      <KeyboardAvoidingView
+        behavior="padding"
+        style={{
+          flex: 1,
+          backgroundColor: colors.paper,
+          paddingTop: insets.top,
+          paddingBottom: insets.bottom,
+        }}
+      >
         <View
           style={{
             flexDirection: 'row',
@@ -143,7 +154,7 @@ function Loading(): React.ReactElement {
   return (
     <View
       testID="artifact-viewer-loading"
-      style={{ ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' }}
+      style={{ ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' }}
     >
       <ActivityIndicator size="large" color={colors.ink2} />
     </View>

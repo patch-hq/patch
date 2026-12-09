@@ -15,7 +15,7 @@ beforeEach(() => {
   RN.AppState.currentState = 'active';
   report.mockReset();
   vi.useFakeTimers();
-  store().delete('patch.exitSession.v1');
+  store().remove('patch.exitSession.v1');
   clearExitLog();
   beginSession(Date.now());
 });

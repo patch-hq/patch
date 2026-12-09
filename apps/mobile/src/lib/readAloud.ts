@@ -11,7 +11,7 @@
 // NO FALLBACK: a host that cannot speak reaches the error toast.
 
 import { createVideoPlayer, type VideoPlayer } from 'expo-video';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { create } from 'zustand';
 import { api } from '../api/rest';
 import { store } from './credential';

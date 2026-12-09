@@ -8,5 +8,17 @@ supportedArchitectures:
   os: [linux, darwin]
   cpu: [x64, arm64]
 
-patchedDependencies:
-  expo-updates@0.27.5: patches/expo-updates@0.27.5.patch
+# These ship TS sources/typings against react-native's View but declare no
+# @types/react, so they were resolved against the one hoisted for the ink CLI
+# (React 18) and failed the app's typecheck. Peer it from the app instead.
+packageExtensions:
+  react-native-webview:
+    peerDependencies:
+      '@types/react': '*'
+    peerDependenciesMeta:
+      '@types/react': { optional: true }
+  react-native-view-shot:
+    peerDependencies:
+      '@types/react': '*'
+    peerDependenciesMeta:
+      '@types/react': { optional: true }

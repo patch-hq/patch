@@ -3,7 +3,7 @@
 // MMKV fails to initialise we throw — losing the credential silently
 // breaks pairing in non-obvious ways.
 
-import { MMKV } from 'react-native-mmkv';
+import { createMMKV, type MMKV } from 'react-native-mmkv';
 
 const STORAGE_KEY = 'patch.credential.v1';
 const ACCOUNT_KEY = 'patch.accountId.v1';
@@ -23,7 +23,7 @@ let _store: MMKV | null = null;
 
 export function store(): MMKV {
   if (!_store) {
-    _store = new MMKV({ id: 'patch.mobile' });
+    _store = createMMKV({ id: 'patch.mobile' });
   }
   return _store;
 }
@@ -41,12 +41,12 @@ export function saveCredential(jwt: string): void {
 }
 
 export function clearCredential(): void {
-  store().delete(STORAGE_KEY);
-  store().delete(ACCOUNT_KEY);
-  store().delete(SURFACE_KEY);
-  store().delete(CHAT_LIST_KEY);
-  store().delete(JOBS_LIST_KEY);
-  store().delete(VISITED_KEY);
+  store().remove(STORAGE_KEY);
+  store().remove(ACCOUNT_KEY);
+  store().remove(SURFACE_KEY);
+  store().remove(CHAT_LIST_KEY);
+  store().remove(JOBS_LIST_KEY);
+  store().remove(VISITED_KEY);
 }
 
 export function setIdentity(accountId: string, surfaceId: string): void {

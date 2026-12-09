@@ -2,7 +2,7 @@
 // install (spec/15 § Permissions on first use).
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { Audio } from 'expo-av';
+import * as Audio from 'expo-audio';
 import * as Notifications from 'expo-notifications';
 import { ensurePermission, answerExplainer, usePermissionGate } from '../src/lib/permissionGate';
 
@@ -13,15 +13,15 @@ afterEach(() => {
 
 describe('permission gate', () => {
   it('already granted: no modal, no OS request', async () => {
-    const req = vi.spyOn(Audio, 'requestPermissionsAsync');
+    const req = vi.spyOn(Audio, 'requestRecordingPermissionsAsync');
     expect(await ensurePermission('microphone')).toBe(true);
     expect(usePermissionGate.getState().pending).toBeNull();
     expect(req).not.toHaveBeenCalled();
   });
 
   it('not granted: shows the explainer first, requests only after Continue', async () => {
-    vi.spyOn(Audio, 'getPermissionsAsync').mockResolvedValue({ granted: false } as never);
-    const req = vi.spyOn(Audio, 'requestPermissionsAsync');
+    vi.spyOn(Audio, 'getRecordingPermissionsAsync').mockResolvedValue({ granted: false } as never);
+    const req = vi.spyOn(Audio, 'requestRecordingPermissionsAsync');
     const p = ensurePermission('microphone');
     await vi.waitFor(() => expect(usePermissionGate.getState().pending?.kind).toBe('microphone'));
     expect(req).not.toHaveBeenCalled();
@@ -42,8 +42,8 @@ describe('permission gate', () => {
   });
 
   it('concurrent callers share one explainer', async () => {
-    vi.spyOn(Audio, 'getPermissionsAsync').mockResolvedValue({ granted: false } as never);
-    const req = vi.spyOn(Audio, 'requestPermissionsAsync');
+    vi.spyOn(Audio, 'getRecordingPermissionsAsync').mockResolvedValue({ granted: false } as never);
+    const req = vi.spyOn(Audio, 'requestRecordingPermissionsAsync');
     const a = ensurePermission('microphone');
     const b = ensurePermission('microphone');
     await vi.waitFor(() => expect(usePermissionGate.getState().pending).not.toBeNull());

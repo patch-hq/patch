@@ -22,7 +22,8 @@ import {
   actSync,
 } from './testUtils/render';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
-import { lightColors as colors, darkColors } from '../src/lib/theme';
+import { lightColors as colors, darkColors, space } from '../src/lib/theme';
+import { __setSafeAreaInsets } from './stubs/safe-area-context';
 import { __setColorScheme } from './stubs/react-native';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
@@ -213,6 +214,21 @@ describe('ChatLongPressSheet — opened via showChatLongPressSheet(row)', () => 
     showChatLongPressSheet(row({ chatId: 'no-name-chat', name: null }));
     update(r, <ChatLongPressSheet />);
     expect(hasText(r.root, 'no-name-chat')).toBe(true);
+  });
+
+  // A Modal is its own window, outside the root layout's SafeAreaView, so the
+  // bottom-docked sheet pads past the navigation bar itself — once.
+  it('pads its bottom past the system navigation bar once', () => {
+    __setSafeAreaInsets({ bottom: 48 });
+    try {
+      const r = renderRN(<ChatLongPressSheet />);
+      showChatLongPressSheet(row());
+      update(r, <ChatLongPressSheet />);
+      const sheet = findHost(r.root, isSheetContainer);
+      expect((sheet.props['style'] as { paddingBottom: number }).paddingBottom).toBe(space.xl + 48);
+    } finally {
+      __setSafeAreaInsets({ bottom: 10 });
+    }
   });
 
   it('an active chat offers "Archive chat"; pressing closes the sheet and archives', () => {

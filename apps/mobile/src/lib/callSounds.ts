@@ -52,7 +52,9 @@ function native(): PatchCallSoundsNative {
 
 /** The bundled file behind a sound: a resource name when embedded, a file URI from an update. */
 function uriOf(name: CallSoundName): string {
-  return Image.resolveAssetSource(CALL_SOUND_ASSETS[name]).uri;
+  const source = Image.resolveAssetSource(CALL_SOUND_ASSETS[name]);
+  if (!source) throw new Error(`call sound ${name} has no bundled file`);
+  return source.uri;
 }
 
 const LOOPING: ReadonlySet<CallSoundName> = new Set([

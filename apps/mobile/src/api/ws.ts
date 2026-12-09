@@ -185,7 +185,7 @@ export class PatchWs {
   private closed = false;
   private url: string;
   private appStateSub: NativeEventSubscription | null = null;
-  private currentAppState: AppStateStatus = AppState.currentState;
+  private currentAppState: string | null | undefined = AppState.currentState;
   /** Store events received but not yet committed — see `queueForStore`. */
   private storeQueue: WireEvent[] = [];
   private storeFlushTimer: TimerHandle | null = null;
