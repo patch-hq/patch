@@ -30,6 +30,7 @@ import {
   isInterruption,
   recoveryLabel,
 } from '@patch/wire';
+import { compactionFigures } from '@patch/wire/rows';
 import { space, textMin, useTheme } from '../../../lib/theme';
 
 // Memoised: entries are immutable, so a row re-renders only when its own entry object is replaced.
@@ -216,6 +217,19 @@ export const TimelineItem = React.memo(function TimelineItem({
     // one-line record) and the row saying the chat was continued in a linked
     // fresh chat, which opens it.
     return <HandoffRow entry={entry} />;
+  }
+  if (entry.kind === 'compaction' && entry.compaction) {
+    return (
+      <View testID="compaction-entry" style={{ marginBottom: space.sm }}>
+        <ContextDisclosure
+          testID="compaction"
+          summary={entry.content ?? ''}
+          text={compactionFigures(entry.compaction)
+            .map(([label, value]) => `${label}: ${value}`)
+            .join('\n')}
+        />
+      </View>
+    );
   }
   if (entry.kind === 'permission_mode') {
     // spec/15 § Chat detail — where the permission mode changed: a rule across

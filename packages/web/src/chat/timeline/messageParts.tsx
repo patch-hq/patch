@@ -13,7 +13,6 @@ import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import type { ChatEventEntry } from '../../stores/chatStore.js';
 import { Markdown } from '../../components/Markdown.js';
 import { openExistingSideThread, ownThreadEvents } from '../../lib/sideThreadActions.js';
-import { turnEndLine } from '@patch/wire';
 import { Copy, X, Check, Volume2, Square } from 'lucide-react';
 import { ToolDisclosure } from '../../components/ToolDisclosure.js';
 import { useReadAloud } from '../../lib/readAloud.js';

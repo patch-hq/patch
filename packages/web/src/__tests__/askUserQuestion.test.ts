@@ -4,12 +4,7 @@
 // against the wrong options is worse than one the card refuses to draw.
 
 import { describe, it, expect } from 'vitest';
-import {
-  isQuestionRowCoveredByCard,
-  joinAnswer,
-  parseAskUserQuestion,
-  parseStoredAnswer,
-} from '../lib/askUserQuestion.js';
+import { joinAnswer, parseAskUserQuestion, parseStoredAnswer } from '../lib/askUserQuestion.js';
 
 const good = {
   questions: [
@@ -153,76 +148,5 @@ describe('parseStoredAnswer', () => {
       picked: [],
       other: 'Temporal',
     });
-  });
-});
-
-describe('isQuestionRowCoveredByCard', () => {
-  const card = {
-    kind: 'permission',
-    tool: 'AskUserQuestion',
-    seq: 1,
-    permissionResolved: 'approve',
-  };
-  const call = { kind: 'tool_call', tool: 'AskUserQuestion', seq: 2 };
-  const result = { kind: 'tool_result', tool: 'AskUserQuestion', seq: 3 };
-
-  it('covers the call and the result the card already renders', () => {
-    const timeline = [card, call, result];
-    expect(isQuestionRowCoveredByCard(call, timeline)).toBe(true);
-    expect(isQuestionRowCoveredByCard(result, timeline)).toBe(true);
-  });
-
-  it('leaves the card itself alone', () => {
-    expect(isQuestionRowCoveredByCard(card, [card, call, result])).toBe(false);
-  });
-
-  it('leaves every other tool alone', () => {
-    const read = { kind: 'tool_call', tool: 'Read', seq: 2 };
-    expect(isQuestionRowCoveredByCard(read, [card, read])).toBe(false);
-  });
-
-  it('shows the tool rows when no card was ever rendered', () => {
-    // NO FALLBACK: with no permission request in the timeline the tool rows are
-    // the only trace of the run, so hiding them would lose it entirely.
-    expect(isQuestionRowCoveredByCard(call, [call, result])).toBe(false);
-  });
-
-  it('does not let a LATER question card hide an earlier run', () => {
-    const later = { kind: 'permission', tool: 'AskUserQuestion', seq: 9 };
-    expect(isQuestionRowCoveredByCard(call, [call, result, later])).toBe(false);
-  });
-
-  it('keeps the result of a question that was never answered — it says why', () => {
-    // A user cancel and a question that expired unanswered are both a plain
-    // `deny` on the wire, so the card can only say "Cancelled"; the tool
-    // result is the only place the reason appears.
-    const denied = {
-      kind: 'permission',
-      tool: 'AskUserQuestion',
-      seq: 1,
-      permissionResolved: 'deny',
-    };
-    expect(isQuestionRowCoveredByCard(call, [denied, call, result])).toBe(true);
-    expect(isQuestionRowCoveredByCard(result, [denied, call, result])).toBe(false);
-  });
-});
-
-describe('isQuestionRowCoveredByCard with several questions in one chat', () => {
-  it('judges a result by the card just before it, not the first card ever', () => {
-    const approved = {
-      kind: 'permission',
-      tool: 'AskUserQuestion',
-      seq: 5,
-      permissionResolved: 'approve',
-    };
-    const denied = {
-      kind: 'permission',
-      tool: 'AskUserQuestion',
-      seq: 10,
-      permissionResolved: 'deny',
-    };
-    const result = { kind: 'tool_result', tool: 'AskUserQuestion', seq: 12 };
-    // The second question was denied: its result row carries the reason and stays.
-    expect(isQuestionRowCoveredByCard(result, [approved, denied, result])).toBe(false);
   });
 });

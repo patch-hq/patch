@@ -12,19 +12,12 @@ import type { ChatEventEntry } from '../../stores/chatStore.js';
 import { Markdown } from '../../components/Markdown.js';
 import { Phone, Target } from 'lucide-react';
 import { ToolDisclosure } from '../../components/ToolDisclosure.js';
+import { compactionFigures } from '@patch/wire/rows';
 import { approvalWord } from '../../lib/approvalModes.js';
 
 // The compaction boundary as one quiet line.
 export function CompactionLine({ entry }: { entry: ChatEventEntry }): JSX.Element {
-  const c = entry.compaction!;
-  const rows: [string, string][] = [
-    ['Trigger', c.trigger === 'auto' ? 'Automatic' : 'Manual'],
-    ['Before', `${c.preTokens.toLocaleString('en-GB')} tokens`],
-  ];
-  if (c.postTokens !== undefined) {
-    rows.push(['After', `${c.postTokens.toLocaleString('en-GB')} tokens`]);
-  }
-  if (c.durationMs !== undefined) rows.push(['Took', `${(c.durationMs / 1000).toFixed(1)}s`]);
+  const rows = compactionFigures(entry.compaction!);
   return (
     <ToolDisclosure
       testid="compaction"

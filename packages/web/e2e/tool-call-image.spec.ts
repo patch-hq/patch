@@ -11,9 +11,9 @@ test.describe('tool-call image content', () => {
     page,
   }) => {
     await page.goto(IMAGE_CHAT);
-    await page.getByTestId('tool-result-summary').click();
+    await page.getByTestId('tool-call-summary').click();
 
-    const detail = page.getByTestId('tool-result-detail');
+    const detail = page.getByTestId('tool-call-result');
     await expect(detail).toBeVisible();
     await expect(detail).not.toContainText('iVBORw0KGgo');
 
@@ -30,9 +30,9 @@ test.describe('tool-call image content', () => {
   // "0: artifact"), which read as part of the result rather than as scaffolding.
   test("does not label the content array's elements with their indices", async ({ page }) => {
     await page.goto(IMAGE_CHAT);
-    await page.getByTestId('tool-result-summary').click();
+    await page.getByTestId('tool-call-summary').click();
 
-    const detail = page.getByTestId('tool-result-detail');
+    const detail = page.getByTestId('tool-call-result');
     await expect(detail).toBeVisible();
     const keys = await detail.locator('.tool-field-key').allTextContents();
     expect(keys).not.toContain('0');

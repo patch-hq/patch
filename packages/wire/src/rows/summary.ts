@@ -3,7 +3,7 @@
 // tool-call row's own summary and a collapsed run's per-call labels, on every
 // surface.
 
-import { folderName } from '../index.js';
+import { folderName, type MessageCompaction } from '../index.js';
 
 /** Longest description we'll put on a row before eliding — the row is one line. */
 const MAX_DESCRIPTION = 60;
@@ -261,4 +261,17 @@ export function failureText(result: unknown): string | undefined {
         : '';
   const trimmed = text.trim();
   return trimmed === '' ? undefined : trimmed;
+}
+
+/** The figures behind a compaction line, as label and value, for any surface to list. */
+export function compactionFigures(c: MessageCompaction): [string, string][] {
+  const tokens = (n: number): string => `${n.toLocaleString('en-GB')} tokens`;
+  return [
+    ['Trigger', c.trigger === 'auto' ? 'Automatic' : 'Manual'],
+    ['Before', tokens(c.preTokens)],
+    ...(c.postTokens !== undefined ? [['After', tokens(c.postTokens)] as [string, string]] : []),
+    ...(c.durationMs !== undefined
+      ? [['Took', `${(c.durationMs / 1000).toFixed(1)}s`] as [string, string]]
+      : []),
+  ];
 }

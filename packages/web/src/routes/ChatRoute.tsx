@@ -3,7 +3,7 @@
 // Renders header + event stream + composer. Real diff viewer + file browser
 // land in group 19 (the Monaco editor right-rail).
 import type { JSX } from 'react';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useMarkChatNotificationsRead } from '../stores/notificationsStore.js';
 import { useParams } from 'react-router-dom';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
@@ -184,10 +184,11 @@ function ChatScreen({
     }
   }
 
-  const built = rowsOf(rowsStateOf(timeline), row.chatStatus?.lastEnd);
+  const rowsState = rowsStateOf(timeline);
+  const built = rowsOf(rowsState, row.chatStatus?.lastEnd);
   const model = deriveTranscript(timeline, row, built, attemptSelRaw, promoteHover);
   const { showThinking } = model;
-  const shown = rowsFrom(model.live, timeline, windowStart);
+  const shown = rowsFrom(model.live, rowsState, windowStart);
   const view: TranscriptView = {
     chatId,
     row,

@@ -1,5 +1,5 @@
 import { isInterruption } from '@patch/wire';
-import { pageAttempts, type Row } from '@patch/wire/rows';
+import { entriesOf, pageAttempts, type Row, type RowsState } from '@patch/wire/rows';
 import { liveAttemptSelection, type AttemptSelection } from '../../lib/turnAttempts.js';
 import type { ChatEventEntry } from '../../stores/chatStore.js';
 import { isRunning, type ChatRow } from '../../stores/types.js';
@@ -87,12 +87,8 @@ export function deriveTranscript(
 }
 
 /** The rows from the one holding timeline entry `start` on; the turns waiting on the server stay. */
-export function rowsFrom(
-  rows: readonly Row[],
-  timeline: readonly ChatEventEntry[],
-  start: number,
-): readonly Row[] {
-  const from = timeline[start]?.rank;
+export function rowsFrom(rows: readonly Row[], state: RowsState, start: number): readonly Row[] {
+  const from = entriesOf(state)[start]?.rank;
   if (start <= 0 || from === undefined) return rows;
   let kept = true;
   return rows.filter((r) => {
