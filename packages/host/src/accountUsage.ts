@@ -241,7 +241,7 @@ export class AccountUsageTracker {
       if (held?.utilization !== undefined && sameWindow) {
         folded = { ...window, utilization: held.utilization };
       } else {
-        void this.refresh(accountId).catch(() => undefined);
+        this.refresh(accountId).catch((err: unknown) => this.logProbeFailure(accountId, err));
       }
     }
     const windows = { ...(prior?.reading.windows ?? {}), [scope]: folded };
@@ -378,16 +378,16 @@ export class AccountUsageTracker {
     });
     const results = await Promise.allSettled(targets.map((a) => this.refresh(a.id)));
     results.forEach((r, i) => {
-      if (r.status === 'rejected') {
-        this.opts.logger?.warn(
-          {
-            accountId: targets[i]!.id,
-            err: r.reason instanceof Error ? r.reason.message : String(r.reason),
-          },
-          'usage probe failed',
-        );
-      }
+      if (r.status === 'rejected') this.logProbeFailure(targets[i]!.id, r.reason);
     });
+  }
+
+  /** Every unawaited probe path reports here, so a failure always names its account. */
+  private logProbeFailure(accountId: string, reason: unknown): void {
+    this.opts.logger?.warn(
+      { accountId, err: reason instanceof Error ? reason.message : String(reason) },
+      'usage probe failed',
+    );
   }
 
   stop(): void {
