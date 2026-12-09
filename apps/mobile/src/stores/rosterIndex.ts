@@ -145,7 +145,7 @@ const byKey = (f: Facet): number => f.key;
 const byActivity = (f: Facet): number => f.activity;
 
 function positionIn(
-  list: string[],
+  list: readonly string[],
   id: string,
   key: number,
   keyOf: (f: Facet) => number = byKey,
@@ -274,7 +274,6 @@ export function patch(ids: Iterable<string>, rows: Rows): void {
     changed.lifecycle ||= prev === undefined || prev.lifecycle !== next.lifecycle;
   }
   if (changed.structure) {
-    swipe = null;
     armWake();
   }
   for (const channel of Object.keys(changed) as Channel[]) {
@@ -289,9 +288,16 @@ export function subscribe(channel: Channel, fn: () => void): () => void {
   return () => void listeners[channel].delete(fn);
 }
 
+const subscribers: Record<Channel, (fn: () => void) => () => void> = {
+  structure: (fn) => subscribe('structure', fn),
+  lifecycle: (fn) => subscribe('lifecycle', fn),
+  recent: (fn) => subscribe('recent', fn),
+  ready: (fn) => subscribe('ready', fn),
+};
+
 /** `select()` of the index, re-read whenever `channel` moves; the component renders again only when the answer differs. */
 export function useRoster<T>(select: () => T, channel: Channel = 'structure'): T {
-  return React.useSyncExternalStore((fn) => subscribe(channel, fn), select);
+  return React.useSyncExternalStore(subscribers[channel], select);
 }
 
 /** A marker that changes whenever `channel` does, for memoising what is built from the index. */
@@ -299,18 +305,13 @@ export function useRosterVersion(channel: Channel = 'structure'): number {
   return useRoster(() => versions[channel], channel);
 }
 
-let swipe: { ids: string[]; at: Map<string, number> } | null = null;
-
-function swipeOrder(): { ids: string[]; at: Map<string, number> } {
-  if (swipe === null) {
-    const ids = [
-      ...(manager === null ? [] : [manager]),
-      ...sections.pinned,
-      ...roster.folders().flatMap(([, list]) => list),
-    ];
-    swipe = { ids, at: new Map(ids.map((id, i) => [id, i])) };
-  }
-  return swipe;
+/** Manager, Pinned, then each project folder A→Z: the lists the swipe order is made of. */
+function swipeLists(): (readonly string[])[] {
+  return [
+    manager === null ? [] : [manager],
+    sections.pinned,
+    ...roster.folders().map(([, ids]) => ids),
+  ];
 }
 
 export const roster = {
@@ -328,14 +329,33 @@ export const roster = {
   ready: (): readonly string[] => readyIds,
   recent: (): string[] => recent.map((r) => r.id),
   /** The chats the user can swipe between, in the Chats tab's top-to-bottom order. */
-  order: (): readonly string[] => swipeOrder().ids,
+  order: (): string[] => swipeLists().flat(),
   /** The chats either side of `id` in that order; null at an end or when `id` is outside it. */
   neighbours: (id: string): { prev: string | null; next: string | null } => {
-    const { ids, at } = swipeOrder();
-    const i = at.get(id);
-    return i === undefined
-      ? { prev: null, next: null }
-      : { prev: ids[i - 1] ?? null, next: ids[i + 1] ?? null };
+    const f = facets.get(id);
+    const lists = swipeLists();
+    const at =
+      f?.section === 'manager'
+        ? 0
+        : f?.section === 'pinned'
+          ? 1
+          : f?.section === 'folders'
+            ? 2 + [...folders.keys()].filter((p) => p < f.folder).length
+            : -1;
+    if (f === undefined || at < 0) return { prev: null, next: null };
+    const list = lists[at]!;
+    const i = positionIn(list, id, f.key);
+    const before =
+      i > 0
+        ? list[i - 1]
+        : lists
+            .slice(0, at)
+            .reverse()
+            .find((l) => l.length > 0)
+            ?.at(-1);
+    const after =
+      i < list.length - 1 ? list[i + 1] : lists.slice(at + 1).find((l) => l.length > 0)?.[0];
+    return { prev: before ?? null, next: after ?? null };
   },
   isAmbiguous: (title: string): boolean => (hostsByTitle.get(title)?.size ?? 0) > 1,
 };
