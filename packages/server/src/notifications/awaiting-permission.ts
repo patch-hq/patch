@@ -171,7 +171,7 @@ export class AwaitingPermissionNotifier {
     const chat = this.deps.chats.get(chatId);
     // NOTE the ordering this depends on. dd6f113 makes a chat that reaches
     // `awaiting-permission` unarchive itself, and it does so BEFORE emitting
-    // the state frame (`surfaceForPrompt` then `emitState`, and
+    // the state frame (`unarchiveForNotify` then `emitState`, and
     // `setArchived` does no awaiting) — so the frame that carries this edge
     // already says `active`, and this filter cannot swallow the very
     // notification that commit exists to make visible. If those two calls are

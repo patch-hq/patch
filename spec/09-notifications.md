@@ -92,7 +92,7 @@ patch_ask_human({
 
 Granting a permission the OS will only take by hand, plugging something in, signing a form, taking a photo. The agent is blocked, but there is nothing to approve and nothing to decide, so neither existing path fits, and without this a job in that position can only write into a chat nobody is looking at.
 
-It goes to the computer and the phone both, at the alert rung, and **declares the chat's status as `question`** (`04-chats-and-folders.md` § Chat model), which un-archives it on the same one-way rule as a permission block: a chat blocked on a person cannot stay hidden. Blocked on an answer and blocked on a person are the same fact about the chat, so they are the same kind.
+It goes to the computer and the phone both, at the alert rung, and **declares the chat's status as `question`** (`04-chats-and-folders.md` § Chat model), which un-archives it and shows it through Hidden while it stands: a chat blocked on a person cannot stay hidden. Blocked on an answer and blocked on a person are the same fact about the chat, so they are the same kind.
 
 Declaring is what makes the ask survive the notification. `task` becomes the line on the chat's row and is persisted, so a missed push does not lose the request and a restart does not either. It stays until the user puts a turn into the chat. Write `task` as an instruction the user could follow without opening the chat; `why` carries the consequence of not doing it. Having called it, the agent decides for itself whether to wait or carry on with whatever is still possible — the platform does not park the turn on its behalf.
 

@@ -242,7 +242,7 @@ export class ChatPermissions {
     this.host.events.emit(ev);
     // A side branch's request raises the chat's aggregate status only.
     if (isActive) this.host.chatState.setActivity(chatId, 'awaiting-permission');
-    this.host.lifecycle.surfaceForPrompt(chatId);
+    this.host.lifecycle.unarchiveForNotify(chatId);
     this.host.emitState(chatId);
     if (window) {
       this.arm(requestId, window.timeoutMs, false);
@@ -350,9 +350,6 @@ export class ChatPermissions {
       this.host.turnControl.isRunning(chatId) ? 'running' : 'idle',
     );
     this.host.emitState(chatId);
-    if (ans.by === 'expiry') this.afterPrompt(chatId);
-    // Deferred: a person's answer is followed by the activity that settles the chat.
-    else if (ans.by === undefined) setImmediate(() => this.afterPrompt(chatId));
   }
 
   /** Remember a settled answer so a redelivery of it is told the same outcome. */
@@ -448,10 +445,6 @@ export class ChatPermissions {
       denyMessage: cause === 'message' ? QUESTION_SUPERSEDED_MESSAGE : PERMISSION_STOPPED_MESSAGE,
       by: 'cancelled',
     });
-  }
-
-  private afterPrompt(chatId: string): void {
-    if (!this.hasPending(chatId)) this.host.lifecycle.promptEnded(chatId);
   }
 
   /** The surface resolved its card on tap and waits for an echo: repeat the outcome, or say nothing took the answer. */

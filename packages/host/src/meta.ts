@@ -464,17 +464,18 @@ export const ChatMeta = z
      * Running out of the active list (spec/04 § Hidden). Orthogonal to
      * `status`, and deliberately NOT cleared by archiving: while archived it
      * has no effect, and it is where a host message starting the chat again
-     * returns it to. Cleared by a user message, a declared status, a
-     * permission block, or Show. Absent ⇒ not hidden.
+     * returns it to. Intent only: set by Hide, a job's startHidden, cleared by
+     * Show or the user's own message. What surfaces see is derived from it
+     * (a chat that needs the user is shown). Absent ⇒ not hidden.
      */
     hidden: z.boolean().optional(),
-    /** Hidden by a person (not a job's startHidden): a finished watch brings it back. */
-    hiddenByUser: z.boolean().optional(),
     /**
      * Legacy, no longer read or written: "Hide until complete" was removed. Kept
      * only so a meta.json written by an older host still parses (the schema is strict).
      */
     hideUntilComplete: z.boolean().optional(),
+    /** Legacy like `hideUntilComplete`: whether a person hid the chat is no longer recorded. */
+    hiddenByUser: z.boolean().optional(),
     /**
      * The chat whose `patch_spawn` created this one; absent for a chat a person
      * or a job started. Set once at spawn and never changed — surfaces show it

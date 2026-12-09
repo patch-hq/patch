@@ -127,10 +127,6 @@ export class ChatWatches {
       host.logger.warn({ chatId }, 'watch: chat gone, dropping completion');
       return;
     }
-    // A chat the user hid to wait for this event comes back when it happens (spec/04 § Hidden).
-    if (host.chatState.get(chatId)?.hidden && host.metaStore.read(chatId)?.hiddenByUser === true) {
-      await host.lifecycle.setHidden(chatId, false);
-    }
     await host.pump.sendInput({ chatId, message, localId: randomUUID(), origin: 'machine' });
   }
 }
