@@ -328,15 +328,60 @@ describe('at scale', () => {
 });
 
 describe('commits keep what did not change', () => {
-  it('replaces no row, and not the roster, when nothing about a chat changed', () => {
+  it('replaces no row and tells nobody when nothing about a chat changed', () => {
     seed([row('a'), row('b')]);
-    const before = useChatStore.getState().chats;
+    const before = { ...useChatStore.getState().chats };
+    const heard = vi.fn();
+    const off = useChatStore.subscribe(heard);
     useChatStore.getState().setName('a', 'a');
     useChatStore.getState().setDisabled('a', false);
-    expect(useChatStore.getState().chats).toBe(before);
+    expect(heard).not.toHaveBeenCalled();
+    expect(useChatStore.getState().chats).toEqual(before);
     useChatStore.getState().setName('a', 'renamed');
     const after = useChatStore.getState().chats;
-    expect(after).not.toBe(before);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(after['a']).not.toBe(before['a']);
     expect(after['b']).toBe(before['b']);
+    off();
+  });
+
+  it('no commit on a 20,000-chat roster enumerates it, and a reorder moves one id', () => {
+    seed(
+      Array.from({ length: 20_000 }, (_, i) =>
+        row(`c${i}`, { folder: `/f${i % 50}`, lastUserActivity: i, lastUpdated: i }),
+      ),
+    );
+    let enumerations = 0;
+    let reads = 0;
+    useChatStore.setState({
+      chats: new Proxy(useChatStore.getState().chats, {
+        ownKeys: (t) => (enumerations++, Reflect.ownKeys(t)),
+        get: (t, k, r) => (reads++, Reflect.get(t, k, r)),
+      }),
+    });
+    enumerations = reads = 0;
+    const folder = (): readonly string[] => roster.folders().find(([f]) => f === '/f0')![1];
+    const before = [...folder()];
+    const heard = vi.fn();
+    const off = subscribe('structure', heard);
+    const s = useChatStore.getState();
+    s.applyEvent({ type: 'chat.message', chatId: 'c0', role: 'assistant', content: 'x', seq: 6 });
+    expect(heard).not.toHaveBeenCalled();
+    s.applyEvent({
+      type: 'chat.state',
+      chatId: 'c50',
+      hostId: 'h1',
+      folder: '/f0',
+      permissionMode: 'auto',
+      status: 'active',
+      lastUpdated: 30_000,
+      lastUserActivity: 30_000,
+    } as never);
+    s.setPinned('c100', true);
+    expect(heard).toHaveBeenCalledTimes(2);
+    expect(folder()).toEqual(['c50', ...before.filter((id) => id !== 'c50' && id !== 'c100')]);
+    expect(enumerations).toBe(0);
+    expect(reads).toBeLessThan(200);
+    off();
   });
 });

@@ -8,7 +8,6 @@
 import React from 'react';
 import { FlatList, Pressable, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
-import { useFrozenWhenBlurred } from '../../src/lib/useFrozenWhenBlurred';
 import {
   AlarmClock,
   Archive,
@@ -25,7 +24,6 @@ import {
 import { showNotificationsDrawer } from '../../src/components/NotificationsDrawer';
 import { useNotificationsStore } from '../../src/stores/notificationsStore';
 import { showSnoozeSheet } from '../../src/components/SnoozeSheet';
-import { folderBackPill } from '@patch/wire';
 import type { ChatSearchHit, ChatSearchHostResult } from '@patch/wire';
 import { useChatRow, useChatStore, useRosterRows } from '../../src/stores/chatStore';
 import { roster, useRosterVersion } from '../../src/stores/rosterIndex';
@@ -486,30 +484,26 @@ function SidebarViewMenu(): React.ReactElement {
   );
 }
 
-interface Section {
-  kind:
-    | 'header'
-    | 'manager'
-    | 'pinned-row'
-    | 'folder-row'
-    | 'hidden-row'
-    | 'snoozed-section'
-    | 'archived-row'
-    | 'attention-empty'
-    | 'chats-empty'
-    | 'search-empty';
-  label?: string;
-  /** A project's header: the folder path, so its clock can snooze the project. */
-  folder?: string;
-  /** A project's "back · snoozed 12h" pill (spec/04 § Snooze → Back). */
-  pill?: string | null;
-  /** The collapsible section this header opens and closes; absent = a plain label. */
-  toggle?: ChatsTabSection;
-  /** A collapsible header's count; `null` draws none (not loaded yet). */
-  count?: number | null;
-  chatId?: string;
-  chatIds?: readonly string[];
-}
+/** A list entry that is not a chat row; a chat row is its chat id. */
+type Marker =
+  | {
+      kind: 'header';
+      label: string;
+      /** A project's header: the folder path, so its clock can snooze the project. */
+      folder?: string;
+      /** A project's "back · snoozed 12h" pill (spec/04 § Snooze → Back). */
+      pill?: string | null;
+      /** The collapsible section this header opens and closes; absent = a plain label. */
+      toggle?: ChatsTabSection;
+      /** A collapsible header's count; `null` draws none (not loaded yet). */
+      count?: number | null;
+    }
+  | { kind: 'manager'; chatId: string }
+  | { kind: 'snoozed-section'; chatIds: readonly string[] }
+  | { kind: 'attention-empty' }
+  | { kind: 'chats-empty' }
+  | { kind: 'search-empty' };
+type ListItem = string | Marker;
 
 interface Open {
   hidden: boolean;
@@ -546,79 +540,83 @@ function buildSections(
   stateFilter: ChatStateFilter,
   grouping: SidebarGrouping = 'project',
   managerOn = false,
-): Section[] {
+): ListItem[] {
   const searching = query.trim() !== '';
-  const match = (rows: ChatRow[]): ChatRow[] => (searching ? filterChats(rows, query) : rows);
+  const rowsOf = (ids: readonly string[]): ChatRow[] => ids.map((id) => chats[id]!);
+  const idsOf = (rows: readonly ChatRow[]): string[] => rows.map((r) => r.chatId);
+  const match = (ids: readonly string[]): readonly string[] =>
+    searching ? idsOf(filterChats(rowsOf(ids), query)) : ids;
   // Only Pinned + Folders answer the state filter (see doc comment above) —
   // Manager, Hidden, Snoozed and Archived are untouched by it.
-  const matchPinnedOrFolder = (rows: ChatRow[]): ChatRow[] => {
-    const byQuery = match(rows);
+  const matchPinnedOrFolder = (ids: readonly string[]): readonly string[] => {
+    const byQuery = match(ids);
     return stateFilter === 'all'
       ? byQuery
-      : byQuery.filter((r) => matchesStateFilter(r, stateFilter));
+      : byQuery.filter((id) => matchesStateFilter(chats[id]!, stateFilter));
   };
 
   // Which section a chat is in and in what order is the roster index's (a
   // hidden chat is drawn in Hidden and nowhere else, a snoozed one wherever
   // the clock says); this only lays the sections out.
-  const rowsOf = (ids: readonly string[]): ChatRow[] => ids.map((id) => chats[id]!);
   const managerId = roster.manager();
-  const manager = managerId === null ? undefined : chats[managerId];
-  const hidden = rowsOf(roster.hidden());
-  const snoozed = rowsOf(roster.snoozed());
-  const userArchived = rowsOf(roster.archived());
-  const pinned = rowsOf(roster.pinned());
-  const folders = new Map(roster.folders().map(([folder, ids]) => [folder, rowsOf(ids)]));
+  const hidden = roster.hidden();
+  const snoozed = roster.snoozed();
+  const userArchived = roster.archived();
+  const pinned = roster.pinned();
+  const folders = roster.folders();
 
-  const out: Section[] = [];
+  const out: ListItem[] = [];
+  const rows = (ids: readonly string[]): void => {
+    for (const id of ids) out.push(id);
+  };
   // No section header over Manager: the row is itself named "Manager".
-  if (managerOn && manager && match([manager]).length > 0)
-    out.push({ kind: 'manager', chatId: manager.chatId });
+  if (managerOn && managerId !== null && match([managerId]).length > 0)
+    out.push({ kind: 'manager', chatId: managerId });
 
   if (attentionMatches && !searching) {
+    const attention = (ids: readonly string[]): string[] =>
+      idsOf(sortAttentionQueue(rowsOf(ids).filter(attentionMatches)));
     let anyRows = false;
-    const pinnedAttention = sortAttentionQueue(pinned.filter(attentionMatches));
+    const pinnedAttention = attention(pinned);
     if (pinnedAttention.length > 0) {
       anyRows = true;
       out.push({ kind: 'header', label: 'Pinned' });
-      for (const r of pinnedAttention) out.push({ kind: 'pinned-row', chatId: r.chatId });
+      rows(pinnedAttention);
     }
-    for (const [folder, rows] of folders) {
-      const shown = sortAttentionQueue(rows.filter(attentionMatches));
+    for (const [folder, ids] of folders) {
+      const shown = attention(ids);
       if (shown.length === 0) continue;
       anyRows = true;
       out.push({ kind: 'header', label: folder || '(no folder)' });
-      for (const r of shown) out.push({ kind: 'folder-row', chatId: r.chatId });
+      rows(shown);
     }
     if (!anyRows) out.push({ kind: 'attention-empty' });
     // Archived stays reachable under the Unread filter: it is an archive, not
     // part of the "what needs me" queue, but it is never hidden.
     out.push({ kind: 'header', label: 'Archived', toggle: 'archived', count: counts.archived });
-    if (open.archived) {
-      for (const r of userArchived) out.push({ kind: 'archived-row', chatId: r.chatId });
-    }
+    if (open.archived) rows(userArchived);
     return out;
   }
 
   const pinnedShown = matchPinnedOrFolder(pinned);
   if (pinnedShown.length > 0) {
     out.push({ kind: 'header', label: 'Pinned' });
-    for (const r of pinnedShown) out.push({ kind: 'pinned-row', chatId: r.chatId });
+    rows(pinnedShown);
   }
   let folderRows = 0;
   // Each folder's rows are already in spec/14 § Sidebar ordering — the user's
   // own last activity, never `lastUpdated`: an agent reply, a status change, a
   // job tick or a finished turn must not move a row.
-  const folderShown = [...folders]
-    .map(([folder, rows]): [string, ChatRow[]] => [folder, matchPinnedOrFolder(rows)])
+  const folderShown = folders
+    .map(([folder, ids]): [string, readonly string[]] => [folder, matchPinnedOrFolder(ids)])
     .filter(([, shown]) => shown.length > 0);
   if (grouping === 'status') {
     // Desktop's "Group by status": the same rows, re-bucketed under a status
     // heading each (pinned stay in their own section above).
-    for (const g of groupByStatus(folderShown.flatMap(([, shown]) => shown))) {
+    for (const g of groupByStatus(folderShown.flatMap(([, shown]) => rowsOf(shown)))) {
       folderRows += g.rows.length;
       out.push({ kind: 'header', label: g.label });
-      for (const r of g.rows) out.push({ kind: 'folder-row', chatId: r.chatId });
+      rows(idsOf(g.rows));
     }
   } else {
     for (const [folder, shown] of folderShown) {
@@ -627,9 +625,9 @@ function buildSections(
         kind: 'header',
         label: folder || '(no folder)',
         ...(folder ? { folder } : {}),
-        pill: folderBackPill(shown),
+        pill: roster.backPill(folder),
       });
-      for (const r of shown) out.push({ kind: 'folder-row', chatId: r.chatId });
+      rows(shown);
     }
   }
   // The section headers below always draw, so the list is never empty and the
@@ -653,17 +651,17 @@ function buildSections(
     const hiddenShown = match(hidden);
     if (hiddenShown.length > 0) {
       out.push({ kind: 'header', label: 'Hidden' });
-      for (const r of hiddenShown) out.push({ kind: 'hidden-row', chatId: r.chatId });
+      rows(hiddenShown);
     }
     const snoozedShown = match(snoozed);
     if (snoozedShown.length > 0) {
       out.push({ kind: 'header', label: 'Snoozed' });
-      out.push({ kind: 'snoozed-section', chatIds: snoozedShown.map((c) => c.chatId) });
+      out.push({ kind: 'snoozed-section', chatIds: snoozedShown });
     }
     const archivedShown = match(userArchived);
     if (archivedShown.length > 0) {
       out.push({ kind: 'header', label: 'Archived' });
-      for (const r of archivedShown) out.push({ kind: 'archived-row', chatId: r.chatId });
+      rows(archivedShown);
     }
     // A query that matches nothing gets a proper empty state, not a blank
     // list (spec/15 § Empty states — empty chat search).
@@ -675,19 +673,15 @@ function buildSections(
   // the server's total and opening it fetches the list (useHiddenChats), which
   // `chat.state` then keeps live.
   out.push({ kind: 'header', label: 'Hidden', toggle: 'hidden', count: counts.hidden });
-  if (open.hidden) {
-    for (const r of hidden) out.push({ kind: 'hidden-row', chatId: r.chatId });
-  }
+  if (open.hidden) rows(hidden);
   // Snoozed counts its own rows: the cold-start list includes every snoozed
   // chat (`snoozed=include`), so the local number is exactly what opens.
   out.push({ kind: 'header', label: 'Snoozed', toggle: 'snoozed', count: snoozed.length });
-  if (open.snoozed) out.push({ kind: 'snoozed-section', chatIds: snoozed.map((c) => c.chatId) });
+  if (open.snoozed) out.push({ kind: 'snoozed-section', chatIds: [...snoozed] });
   // Archived: its count is the server's total (useSectionCounts), and opening
   // it fetches the list behind it (useArchivedChats).
   out.push({ kind: 'header', label: 'Archived', toggle: 'archived', count: counts.archived });
-  if (open.archived) {
-    for (const r of userArchived) out.push({ kind: 'archived-row', chatId: r.chatId });
-  }
+  if (open.archived) rows(userArchived);
   return out;
 }
 
@@ -894,9 +888,10 @@ export default function ChatsScreen(): React.ReactElement {
   const grouping = useUiStore((s) => s.grouping);
   // The list is rebuilt when a chat changes section or order. What a state filter, the
   // Unread view or status grouping read (badge, attention) is followed only while one is on.
-  const structure = useFrozenWhenBlurred(useRosterVersion());
-  const status = useFrozenWhenBlurred(
-    useRosterVersion('status', attentionOnly || stateFilter !== 'all' || grouping === 'status'),
+  const structure = useRosterVersion();
+  const status = useRosterVersion(
+    'status',
+    attentionOnly || stateFilter !== 'all' || grouping === 'status',
   );
   const activeChatId = useChatStore((s) => s.activeChatId);
   const [heldChatId, setHeldChatId] = React.useState<string | null>(null);
@@ -954,7 +949,7 @@ export default function ChatsScreen(): React.ReactElement {
   // The header's Archive button: archived is the last section of a long list,
   // so open it and scroll straight to its header instead of making the user
   // hunt for the collapsed row at the bottom.
-  const listRef = React.useRef<FlatList<Section>>(null);
+  const listRef = React.useRef<FlatList<ListItem>>(null);
   const [jumpToArchived, setJumpToArchived] = React.useState(false);
   const showArchived = (): void => {
     setSectionOpen('archived', true);
@@ -963,7 +958,9 @@ export default function ChatsScreen(): React.ReactElement {
   };
   React.useEffect(() => {
     if (!jumpToArchived || batchMode || serverQuery !== null) return;
-    const index = items.findIndex((i) => i.kind === 'header' && i.toggle === 'archived');
+    const index = items.findIndex(
+      (i) => typeof i !== 'string' && i.kind === 'header' && i.toggle === 'archived',
+    );
     if (index < 0) return;
     setJumpToArchived(false);
     listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0 });
@@ -1008,17 +1005,19 @@ export default function ChatsScreen(): React.ReactElement {
           }}
           onEndReachedThreshold={1}
           keyboardShouldPersistTaps="handled"
-          keyExtractor={(item, idx) =>
-            item.kind === 'header'
-              ? `h-${idx}-${item.label}`
-              : item.kind === 'search-empty' ||
-                  item.kind === 'snoozed-section' ||
-                  item.kind === 'chats-empty' ||
-                  item.kind === 'attention-empty'
-                ? `${item.kind}-${idx}`
-                : `r-${item.chatId}`
+          keyExtractor={(item) =>
+            typeof item === 'string'
+              ? `r-${item}`
+              : item.kind === 'header'
+                ? `h-${item.label}`
+                : item.kind === 'manager'
+                  ? `r-${item.chatId}`
+                  : item.kind
           }
           renderItem={({ item }) => {
+            // pinned / folder / hidden / archived rows are regular user chats — full
+            // ChatRowItem (⋯ row-actions menu + long-press context sheet).
+            if (typeof item === 'string') return <ChatRowItem chatId={item} />;
             if (item.kind === 'header') {
               const section = item.toggle;
               return (
@@ -1101,7 +1100,7 @@ export default function ChatsScreen(): React.ReactElement {
               );
             }
             if (item.kind === 'snoozed-section') {
-              return <SnoozedSection chatIds={item.chatIds ?? []} />;
+              return <SnoozedSection chatIds={item.chatIds} />;
             }
             if (item.kind === 'chats-empty') {
               return (
@@ -1122,11 +1121,7 @@ export default function ChatsScreen(): React.ReactElement {
                 />
               );
             }
-            if (!item.chatId) return null;
-            if (item.kind === 'manager') return <ManagerRow chatId={item.chatId} />;
-            // pinned / folder / hidden / archived rows are regular user chats — full
-            // ChatRowItem (⋯ row-actions menu + long-press context sheet).
-            return <ChatRowItem chatId={item.chatId} />;
+            return <ManagerRow chatId={item.chatId} />;
           }}
           ListEmptyComponent={
             <EmptyState

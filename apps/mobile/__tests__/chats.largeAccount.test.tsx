@@ -36,6 +36,14 @@ vi.mock('../src/api/rest', () => ({
   },
 }));
 
+const { drawn } = vi.hoisted(() => ({ drawn: new Map<string, number>() }));
+vi.mock('../src/lib/hostLabel', () => ({
+  useAmbiguousHostLabel: (row: { chatId: string }) => {
+    drawn.set(row.chatId, (drawn.get(row.chatId) ?? 0) + 1);
+    return null;
+  },
+}));
+
 const HIDDEN_TOTAL = 7156;
 
 function wireRow(chatId: string, over: object = {}) {
@@ -118,5 +126,43 @@ describe('Chats tab on an account of 8,500 chats', () => {
     await actAsync(async () => {});
     expect(listHiddenSpy).toHaveBeenCalledTimes(1);
     expect(listArchivedSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('a streamed message redraws its own row and a reorder only the row that moved', async () => {
+    useChatStore
+      .getState()
+      .hydrate(
+        Array.from({ length: 2_000 }, (_, i) =>
+          wireRow(`c${i}`, { folder: `/f${i % 4}`, lastUserActivity: i }),
+        ) as never,
+      );
+    renderRN(<ChatsScreen />);
+    await actAsync(async () => {});
+    expect(drawn.size).toBeGreaterThan(0);
+    const settled = new Map(drawn);
+    const redrawn = (): string[] =>
+      [...drawn].filter(([id, n]) => n !== (settled.get(id) ?? 0)).map(([id]) => id);
+
+    actSync(() =>
+      useChatStore
+        .getState()
+        .applyEvent({ type: 'chat.message', chatId: 'c1996', seq: 9, role: 'user', content: 'hi' }),
+    );
+    expect(redrawn()).toEqual(['c1996']);
+
+    drawn.forEach((n, id) => settled.set(id, n));
+    actSync(() =>
+      useChatStore.getState().applyEvent({
+        type: 'chat.state',
+        chatId: 'c0',
+        hostId: 'h',
+        folder: '/f0',
+        permissionMode: 'default',
+        status: 'active',
+        lastUpdated: 5_000,
+        lastUserActivity: 5_000,
+      } as never),
+    );
+    expect(redrawn()).toEqual(['c0']);
   });
 });
