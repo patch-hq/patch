@@ -15,7 +15,7 @@ export type VoiceHandoffView = Omit<ChatVoiceHandoffEvent, 'type' | 'chatId' | '
 /** A call and the result it came back with, once it has. */
 export interface ToolCall<E extends Entry = Entry> {
   call: E;
-  result?: Entry;
+  result?: E;
 }
 
 interface RowBase {
@@ -41,7 +41,7 @@ export interface EntryRow<E extends Entry = Entry> extends RowBase {
 export interface ToolRow<E extends Entry = Entry> extends RowBase {
   kind: 'tool';
   call: E;
-  result?: Entry;
+  result?: E;
 }
 
 /** A run of more than one groupable call, folded into one row. */
@@ -54,7 +54,7 @@ export interface ToolRunRow<E extends Entry = Entry> extends RowBase {
 export interface SentToRow<E extends Entry = Entry> extends RowBase {
   kind: 'sentTo';
   call: E;
-  result?: Entry;
+  result?: E;
   targets: readonly { chatId: string; failed: boolean }[];
 }
 

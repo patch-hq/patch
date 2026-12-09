@@ -51,7 +51,7 @@ export const TimelineItem = React.memo(function TimelineItem({
   /** This call's own tool_result, folded into the same row (spec/15). */
   result?: ChatEventEntry;
   /** The same message also went to these chats (a grouped "Sent to" card). */
-  sendTargets?: { chatId: string; failed: boolean }[];
+  sendTargets?: readonly { chatId: string; failed: boolean }[];
   /** spec/15 § Chat detail — hand-off rows: where the voice hand-off this entry is stands. */
   handoff?: VoiceHandoffView;
   /** 1-based place in the queued block; set only on a queued entry. */

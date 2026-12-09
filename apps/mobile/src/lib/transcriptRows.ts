@@ -1,0 +1,27 @@
+import type { EntryRow, Placed, Row } from '@patch/wire/rows';
+import type { ChatEventEntry } from '../stores/chatStore';
+
+export type PlacedEntry = Placed<ChatEventEntry>;
+
+/** spec/04 § Forking — whether an edit or a side thread at an entry would fork. */
+export type BranchPoint = { edit: boolean; side: boolean };
+
+/** What the transcript list draws: wire's rows, with the fork points this surface knows on message rows. */
+export type TimelineRow =
+  | (EntryRow<PlacedEntry> & { branchPoint?: BranchPoint })
+  | Exclude<Row<PlacedEntry>, { kind: 'entry' }>;
+
+/** The first message seq a row stands for, or `null` for a row that is not a message. */
+export function rowFirstSeq(row: TimelineRow): number | null {
+  switch (row.kind) {
+    case 'entry':
+      return row.entry.seq;
+    case 'tool':
+    case 'sentTo':
+      return row.call.seq;
+    case 'toolRun':
+      return row.calls[0]?.call.seq ?? null;
+    default:
+      return null;
+  }
+}

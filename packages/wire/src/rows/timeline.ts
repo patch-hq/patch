@@ -29,6 +29,8 @@ function keyOf(e: FlatEntry): string {
   switch (e.kind) {
     case 'tool_call':
       return `t${e.callId}`;
+    case 'tool_result':
+      return `r${e.callId ?? e.seq}`;
     case 'permission':
       return `p${e.requestId}`;
     case 'artifact':
@@ -64,11 +66,11 @@ function keyed<E extends FlatEntry>(
 ): { calls: Placed<E>[]; results: Map<string, Placed<E>> } {
   const calls: Placed<E>[] = [];
   const results = new Map<string, Placed<E>>();
+  const called = new Set(timeline.flatMap((e) => (e.kind === 'tool_call' ? [e.callId] : [])));
   let anchor: E | undefined;
   for (const e of timeline) {
-    if (e.kind === 'tool_result') {
-      if (e.callId !== undefined && !results.has(e.callId))
-        results.set(e.callId, place(e, undefined));
+    if (e.kind === 'tool_result' && e.callId !== undefined && called.has(e.callId)) {
+      if (!results.has(e.callId)) results.set(e.callId, place(e, undefined));
       continue;
     }
     if (isTurnStart(e)) anchor = e;

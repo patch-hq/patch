@@ -2,7 +2,7 @@
 // route carries the matched message's canonical `seq`, and the chat screen
 // scrolls its transcript to the row holding it. These are the pure halves.
 
-import type { TimelineRow } from './toolSummary';
+import type { TimelineRow } from './transcriptRows';
 import type { ChatEventEntry } from '../stores/chatStore';
 
 /**
@@ -38,11 +38,20 @@ function holdsSeq(entry: ChatEventEntry, seq: number): boolean {
  * holds every seq inside it. -1 when it is not there (yet).
  */
 export function rowIndexForSeq(rows: readonly TimelineRow[], seq: number): number {
-  return rows.findIndex((r) =>
-    r.kind === 'snooze' || r.kind === 'turnEnd'
-      ? false
-      : r.kind === 'group'
-        ? r.entries.some((e) => holdsSeq(e, seq))
-        : holdsSeq(r.entry, seq) || (r.result !== undefined && holdsSeq(r.result, seq)),
-  );
+  return rows.findIndex((r) => {
+    switch (r.kind) {
+      case 'entry':
+        return holdsSeq(r.entry, seq) || (r.span !== undefined && holdsSeq(r.span.first, seq));
+      case 'tool':
+      case 'sentTo':
+        return holdsSeq(r.call, seq) || (r.result !== undefined && holdsSeq(r.result, seq));
+      case 'toolRun':
+        return r.calls.some(
+          ({ call, result }) =>
+            holdsSeq(call, seq) || (result !== undefined && holdsSeq(result, seq)),
+        );
+      default:
+        return false;
+    }
+  });
 }

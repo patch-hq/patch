@@ -28,7 +28,6 @@ import { useSnoozeGoalDraftStore } from '../src/lib/snoozeGoalDraftStore';
 import { SnoozeDivider } from '../src/components/SnoozeDivider';
 import { ErrorToasts } from '../src/components/ErrorToasts';
 import ChatsScreen from '../app/(tabs)/chats';
-import { insertSnoozeDividers, groupToolRuns } from '../src/lib/toolSummary';
 import { __resetRouterMock, routerMock } from './stubs/expo-router';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { seedSettings } from './testUtils/settingsFixtures';
@@ -435,20 +434,5 @@ describe('transcript divider', () => {
     expect(textOf(findHost(r.root, byTestId('snooze-divider')))).toContain(
       'Snoozed Wed 19:42 – 08:00 · finished 03:52',
     );
-  });
-
-  it('sits before the first row after where the snooze began, and at the end when nothing followed', () => {
-    const entry = (seq: number) => ({
-      seq,
-      kind: 'message' as const,
-      role: 'user' as const,
-      content: `m${seq}`,
-    });
-    const rows = groupToolRuns([entry(1), entry(2), entry(5)] as never);
-    const placed = insertSnoozeDividers(rows, [rec({ startSeq: 2 })]);
-    expect(placed.map((x) => x.kind)).toEqual(['entry', 'entry', 'snooze', 'entry']);
-    const atEnd = insertSnoozeDividers(rows, [rec({ startSeq: 9 })]);
-    expect(atEnd[atEnd.length - 1]!.kind).toBe('snooze');
-    expect(insertSnoozeDividers(rows, [])).toBe(rows);
   });
 });

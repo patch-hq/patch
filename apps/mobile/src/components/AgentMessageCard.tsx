@@ -38,7 +38,7 @@ export function AgentMessageCard({
   status?: string;
   testID?: string;
   /** The same message went to these chats too: one card names them all. */
-  extraTargets?: { chatId: string; failed?: boolean }[];
+  extraTargets?: readonly { chatId: string; failed?: boolean }[];
 }): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();

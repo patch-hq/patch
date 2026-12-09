@@ -25,6 +25,15 @@ const draw = (tl: FlatEntry[], prev: readonly Row<never>[] = []) =>
   rowsFromTimeline(tl, prev as never, ctx);
 
 describe('rowsFromTimeline', () => {
+  it('draws a result whose call is not loaded as a row of its own', () => {
+    const rows = draw([msg(5), result(6, 'gone'), msg(7)]);
+    expect(rows.map((r) => r.kind === 'entry' && r.entry.kind)).toEqual([
+      'message',
+      'tool_result',
+      'message',
+    ]);
+  });
+
   it('keeps every key when an older page is prepended', () => {
     const held = [
       msg(10, 'user'),
