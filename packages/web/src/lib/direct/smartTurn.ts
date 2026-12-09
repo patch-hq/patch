@@ -32,7 +32,8 @@ export async function fetchSmartTurnModel(fetchImpl: typeof fetch = fetch): Prom
   return bytes;
 }
 
-function startWorker(model: ArrayBuffer): Promise<DirectTurnDetector> {
+/** Smart Turn running `model` in its worker. */
+export function startSmartTurn(model: ArrayBuffer): Promise<DirectTurnDetector> {
   const worker = new Worker(new URL('./smartTurnWorker.ts', import.meta.url), { type: 'module' });
   const waiting = new Map<number, { ok(p: number): void; bad(e: Error): void }>();
   let nextId = 0;
@@ -84,7 +85,7 @@ let loading: Promise<DirectTurnDetector> | null = null;
 /** The page's one Smart Turn detector; a failed load is retried on the next call. */
 export function loadSmartTurn(): Promise<DirectTurnDetector> {
   loading ??= fetchSmartTurnModel()
-    .then(startWorker)
+    .then(startSmartTurn)
     .catch((err: Error) => {
       loading = null;
       throw err;

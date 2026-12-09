@@ -12,6 +12,7 @@ import multipartPlugin from '@fastify/multipart';
 import staticPlugin from '@fastify/static';
 import rateLimitPlugin from '@fastify/rate-limit';
 import helmetPlugin from '@fastify/helmet';
+import { APP_CSP } from '@patch/wire/app-csp';
 import { ulid } from 'ulid';
 import type { Logger } from 'pino';
 import {
@@ -3210,23 +3211,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     // it tightly scoped here.
     await app.register(async (scope) => {
       await scope.register(helmetPlugin, {
-        contentSecurityPolicy: {
-          directives: {
-            defaultSrc: [`'self'`],
-            scriptSrc: [`'self'`],
-            styleSrc: [`'self'`, `'unsafe-inline'`],
-            fontSrc: [`'self'`, 'data:'],
-            // A call the page runs with OpenAI itself posts its WebRTC offer to OpenAI
-            // (spec/07 § Direct provider sessions). The page never sees an account key.
-            connectSrc: [`'self'`, 'wss:', 'https://api.openai.com'],
-            // `blob:` is REQUIRED for composer attachment previews: a picked /
-            // pasted / screenshot-captured image is shown from a
-            // URL.createObjectURL(blob) before upload. Without it the CSP blocks
-            // the <img> and the thumbnail renders broken (the sent image works
-            // because it's served same-origin from /api/chats/:id/attachment).
-            imgSrc: [`'self'`, 'data:', 'blob:'],
-          },
-        },
+        contentSecurityPolicy: { useDefaults: false, directives: APP_CSP },
         xContentTypeOptions: true,
         // Same-origin framing only: Pads photograph a screen by loading it in an
         // off-screen frame of the app itself (spec/14 § Pads).

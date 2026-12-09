@@ -57,6 +57,11 @@
       "import": "./dist/utterance-segmenter.js",
       "default": "./dist/utterance-segmenter.js"
     },
+    "./app-csp": {
+      "types": "./dist/app-csp.d.ts",
+      "import": "./dist/app-csp.js",
+      "default": "./dist/app-csp.js"
+    },
     "./smart-turn": {
       "types": "./dist/smart-turn.d.ts",
       "import": "./dist/smart-turn.js",
