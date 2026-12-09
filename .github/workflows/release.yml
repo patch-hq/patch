@@ -801,8 +801,9 @@ jobs:
         run: |
           set -euo pipefail
           # Not this commit's own release, which may publish before this job runs.
+          last=""; BEFORE=""
           read -r last BEFORE < <(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq "[.[] | select((.tag_name | startswith(\"dev-\")) and .target_commitish != \"$RELEASE_SHA\")] | sort_by(.created_at) | last | \"\(.tag_name // \"\") \(.target_commitish // \"\")\"" || true)
+            --jq "[.[] | select((.tag_name | startswith(\"dev-\")) and .target_commitish != \"$RELEASE_SHA\")] | sort_by(.created_at) | last | \"\(.tag_name // \"\") \(.target_commitish // \"\")\"" || true) || true
           echo "last dev release: ${last:-none} at ${BEFORE:-unknown}"
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
