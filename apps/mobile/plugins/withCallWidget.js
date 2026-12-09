@@ -3,9 +3,6 @@
 // The widget is a single button. Tapping it fires patch://call?chat=thread_manager
 // at MainActivity, which resolveDeepLink turns into startVoiceCall. Native, so
 // shipping it needs a fresh APK (runtimeVersion bump in app.config.ts).
-//
-// Mirrored by hand in android/app/src/main (that directory is committed): keep
-// the two in step.
 
 const fs = require('fs');
 const path = require('path');

@@ -2,11 +2,11 @@ package dev.patchhq.app
 import expo.modules.splashscreen.SplashScreenManager
 
 import android.os.Build
-import android.content.Intent
 import android.content.res.Configuration
-import android.os.Bundle
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import android.content.Intent
+import android.os.Bundle
 
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate

@@ -1,13 +1,14 @@
 """Regenerate the circular launcher icon from assets/adaptive-icon.png.
 
 Writes assets/launcher-icon.png (green disc on transparent, the adaptive
-foreground) and the committed Android mipmaps derived from it.
+foreground) and the mipmaps derived from it (plugins/res, copied into android/ by
+plugins/withLauncherIcons.js).
 """
 from PIL import Image, ImageDraw
 import os
 
 ROOT = os.path.join(os.path.dirname(__file__), '..')
-RES = os.path.join(ROOT, 'android/app/src/main/res')
+RES = os.path.join(ROOT, 'plugins/res')
 DISC = 0.68    # disc diameter / canvas: the 72dp adaptive visible area of 108dp
 GLYPH = 0.9    # glyph scale inside the disc, leaves a margin
 SS = 4         # supersampling for the disc edge
