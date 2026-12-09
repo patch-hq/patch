@@ -107,7 +107,7 @@ describe('tool calls', () => {
     const [row] = rowsOf(state);
     expect(row).toMatchObject({ kind: 'toolRun', key: 'ta' });
     expect(
-      row!.kind === 'toolRun' && row.calls.map((c) => [c.call.callId, c.result?.callId]),
+      row?.kind === 'toolRun' && row.calls.map((c) => [c.call.callId, c.result?.callId]),
     ).toEqual([
       ['a', 'a'],
       ['b', 'b'],
@@ -145,7 +145,7 @@ describe('tool calls', () => {
     expect(b.problems).toEqual([]);
     expect(keys(b.state)).toEqual(['tc']);
     const [row] = rowsOf(b.state);
-    expect(row!.kind === 'toolRun' && row.calls).toHaveLength(4);
+    expect(row?.kind === 'toolRun' && row.calls).toHaveLength(4);
   });
 
   it('keep a run its key as calls are appended', () => {
