@@ -8,6 +8,8 @@ import { test, expect } from '@playwright/test';
 // and it never runs off the edge of the window.
 
 const HARNESS = '/app/dev-harness.html?chat=chat_md';
+// The Editor button's tooltip is its name and its shortcut.
+const EDITOR_TIP = 'Editor (Alt+E)';
 
 test.describe('the app tooltip', () => {
   test('appears on hover, names the control, and silences the native title meanwhile', async ({
@@ -16,20 +18,20 @@ test.describe('the app tooltip', () => {
     await page.goto(HARNESS);
     const editorBtn = page.getByTestId('group-tool-editor');
     await expect(editorBtn).toBeVisible();
-    await expect(editorBtn).toHaveAttribute('title', 'Editor');
+    await expect(editorBtn).toHaveAttribute('title', EDITOR_TIP);
 
     await editorBtn.hover();
     const tooltip = page.getByTestId('app-tooltip');
     await expect(tooltip).toBeVisible();
-    await expect(tooltip).toHaveText('Editor');
+    await expect(tooltip).toHaveText(EDITOR_TIP);
     // Only one tooltip may show at a time — the browser's own must be out of
     // the running while this one is up.
-    await expect(editorBtn).not.toHaveAttribute('title', 'Editor');
+    await expect(editorBtn).not.toHaveAttribute('title', EDITOR_TIP);
 
     // Moving away restores it and takes the app tooltip back down.
     await page.mouse.move(0, 0);
     await expect(tooltip).toBeHidden();
-    await expect(editorBtn).toHaveAttribute('title', 'Editor');
+    await expect(editorBtn).toHaveAttribute('title', EDITOR_TIP);
   });
 
   test('appears on keyboard focus, for a control reached without a pointer', async ({ page }) => {
@@ -40,7 +42,7 @@ test.describe('the app tooltip', () => {
     await editorBtn.focus();
     const tooltip = page.getByTestId('app-tooltip');
     await expect(tooltip).toBeVisible();
-    await expect(tooltip).toHaveText('Editor');
+    await expect(tooltip).toHaveText(EDITOR_TIP);
   });
 
   test('never runs off the edge of the window', async ({ page }) => {
