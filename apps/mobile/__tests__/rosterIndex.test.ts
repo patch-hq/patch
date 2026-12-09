@@ -217,6 +217,10 @@ function oracle(rows: ChatRow[]) {
     hidden: ids('hidden', (r) => -r.lastUpdated),
     archived: ids('archived', (r) => -r.lastUpdated),
     folders: [...folders].sort(([a], [b]) => (a < b ? -1 : 1)),
+    ready: listed
+      .filter((r) => ['pinned', 'folders'].includes(sectionOf(r)) && needsAttention(r))
+      .sort((a, b) => b.lastUserActivity - a.lastUserActivity || (a.chatId < b.chatId ? -1 : 1))
+      .map((r) => r.chatId),
     attention: rows
       .filter(needsAttention)
       .map((r) => r.chatId)
@@ -278,6 +282,7 @@ describe('the index agrees with working it out from scratch', () => {
       expect(roster.archived()).toEqual(want.archived);
       expect(roster.folders()).toEqual(want.folders);
       expect([...roster.attention()].sort()).toEqual(want.attention);
+      expect(roster.ready()).toEqual(want.ready);
       expect(roster.recent().map((c) => rows[c]!.lastUpdated)).toEqual(want.recent);
       for (const title of ['A', 'B', 'C', 'New chat']) {
         expect(roster.isAmbiguous(title)).toBe(want.ambiguous.includes(title));
