@@ -17977,7 +17977,7 @@ select.permission-mode.is-pending {
   border: 1px solid var(--line);
   margin: 0 auto 8px;
   max-width: 100%;
-  background: var(--bg-sunken, var(--line-soft));
+  background: var(--line-soft);
 }
 .signin-map-grid {
   position: absolute;
