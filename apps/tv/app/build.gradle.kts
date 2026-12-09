@@ -43,6 +43,10 @@ android {
 
     buildFeatures { buildConfig = true }
 
+    // lintVital pulls ~100 lint artifacts from Maven Central on every release
+    // build and fails the whole release when Central rate-limits (429).
+    lint { checkReleaseBuilds = false }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
