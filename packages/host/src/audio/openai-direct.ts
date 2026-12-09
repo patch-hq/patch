@@ -479,7 +479,7 @@ export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
     for (const held of this.heldReplies.values()) this.onReplyWords(held);
     this.heldReplies.clear();
     for (const turn of [...this.userTurns.values(), ...this.replyTurns.values()]) turn.finish();
-    this.call.close();
+    this.call.close(reason);
     this.closed = true;
   }
 }

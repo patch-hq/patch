@@ -997,7 +997,7 @@ export class CascadeSession implements VoiceSessionLike {
     void this.speech?.cancel();
     this.liveStream?.close();
     this.turnQueue = [];
-    this.call.close();
+    this.call.close(reason);
     this.reply?.flush();
     this.lastReply?.flush();
     await this.chain.catch(() => undefined);

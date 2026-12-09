@@ -387,6 +387,48 @@ describe('VoiceAgentCall', () => {
     expect(call.openHandoffs()).toBe(0);
   });
 
+  test('an answer queued but not yet spoken when the call ends reaches the user', async () => {
+    let reply!: (text: string) => void;
+    const { link, afterHangup } = fakeVoiceAgentLink({
+      sendToChat: async () => ({
+        ok: true,
+        name: 'Laptop build',
+        queued: false,
+        reply: new Promise<string>((r) => (reply = r)),
+      }),
+    });
+    const { call, engine, spoken, setIdle } = makeCall(link);
+    call.attach(engine);
+    await call.runTool(SEND_TO_CHAT_TOOL_NAME, { chat: 'laptop', message: 'run tests' });
+    setIdle(false);
+    reply('All 212 tests pass.');
+    await vi.waitFor(() => expect(call.pendingPushes()).toBe(1));
+    call.close();
+    expect(afterHangup).toHaveLength(1);
+    expect(afterHangup[0]!.text).toBe('Laptop build replied: All 212 tests pass.');
+    expect(spoken).toEqual([]);
+  });
+
+  test('a provider session limit keeps queued answers for the next session', async () => {
+    let reply!: (text: string) => void;
+    const { link, afterHangup } = fakeVoiceAgentLink({
+      sendToChat: async () => ({
+        ok: true,
+        name: 'Laptop build',
+        queued: false,
+        reply: new Promise<string>((r) => (reply = r)),
+      }),
+    });
+    const { call, engine, setIdle } = makeCall(link);
+    call.attach(engine);
+    await call.runTool(SEND_TO_CHAT_TOOL_NAME, { chat: 'laptop', message: 'run tests' });
+    setIdle(false);
+    reply('ok');
+    await vi.waitFor(() => expect(call.carry().pushes).toHaveLength(1));
+    call.close('provider_session_limit');
+    expect(afterHangup).toEqual([]);
+  });
+
   test('a chat’s reply that lands after the call ended reaches the user, in plain words', async () => {
     let reply!: (text: string) => void;
     const { link, afterHangup } = fakeVoiceAgentLink({

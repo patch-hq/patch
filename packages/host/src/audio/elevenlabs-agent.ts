@@ -923,7 +923,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     this.settleInterrupted(undefined);
     this.reply?.flush();
     this.lastReply?.flush();
-    this.call.close();
+    this.call.close(reason);
     this.closed = true;
     this.keepalive.stop();
     this.closedAt = Date.now();
