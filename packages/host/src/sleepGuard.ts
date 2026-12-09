@@ -94,3 +94,30 @@ export function createSleepGuard(opts: SleepGuardOptions): SleepGuard {
     },
   };
 }
+
+/**
+ * Keep the Mac awake for as long as process `pid` lives, from a process that is
+ * NOT the host. The host's own `caffeinate -w <host pid>` dies with it, so on a
+ * self-update restart (bootout, then bootstrap) a lid-closed Mac slept in the
+ * gap and the new host never connected in time. The installer calls this with
+ * its own pid: it outlives the host swap, and `-w` ends the hold when it exits.
+ */
+export function holdAwakeWhile(
+  pid: number,
+  opts: {
+    logger?: Pick<Logger, 'error'>;
+    platform?: NodeJS.Platform;
+    spawn?: (cmd: string, args: string[]) => Pick<ChildProcess, 'on' | 'unref'>;
+  } = {},
+): void {
+  if ((opts.platform ?? process.platform) !== 'darwin') return;
+  const spawn = opts.spawn ?? ((cmd, args) => nodeSpawn(cmd, args, { stdio: 'ignore' }));
+  const c = spawn('/usr/bin/caffeinate', ['-i', '-s', '-w', String(pid)]);
+  c.on('error', (err) => {
+    opts.logger?.error(
+      { err },
+      'sleep hold: caffeinate failed — the Mac may sleep during the update',
+    );
+  });
+  c.unref();
+}
