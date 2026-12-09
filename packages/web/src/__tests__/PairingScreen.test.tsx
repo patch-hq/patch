@@ -109,12 +109,27 @@ describe('PairingScreen', () => {
   });
 });
 
+async function ask(): Promise<void> {
+  fireEvent.click(await screen.findByTestId('signin-ask'));
+}
+
 describe('PairingScreen — approval from another device', () => {
-  it('asks on mount and takes a typed code for a credential', async () => {
+  it('sends nothing until the person clicks', async () => {
+    render(<PairingScreen onPaired={() => {}} />);
+    await screen.findByTestId('signin-ask');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(api.signInRequest).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('signin-ask'));
+    await screen.findByTestId('signin-waiting');
+    expect(api.signInRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks on click and takes a typed code for a credential', async () => {
     const onPaired = vi.fn();
     const token = jwt({ surface_id: 'web-9' });
     const redeem = vi.spyOn(api, 'signInRedeem').mockResolvedValue({ credential: token });
     render(<PairingScreen onPaired={onPaired} />);
+    await ask();
     await screen.findByTestId('signin-waiting');
     expect(api.signInRequest).toHaveBeenCalledTimes(1);
     const input = screen.getByTestId('signin-code-input');
@@ -134,6 +149,7 @@ describe('PairingScreen — approval from another device', () => {
       new ApiError(403, 'wrong_code', { error: 'wrong_code' }),
     );
     render(<PairingScreen onPaired={onPaired} />);
+    await ask();
     await screen.findByTestId('signin-waiting');
     fireEvent.change(screen.getByTestId('signin-code-input'), { target: { value: '000000' } });
     fireEvent.click(screen.getByTestId('signin-redeem'));
@@ -147,6 +163,7 @@ describe('PairingScreen — approval from another device', () => {
     try {
       vi.spyOn(api, 'signInState').mockResolvedValue({ state: 'denied' });
       render(<PairingScreen onPaired={() => {}} />);
+      await ask();
       await screen.findByTestId('signin-waiting');
       await vi.advanceTimersByTimeAsync(2100);
       expect((await screen.findByTestId('signin-ended')).textContent).toMatch(/denied/);
@@ -162,6 +179,7 @@ describe('PairingScreen — approval from another device', () => {
       new ApiError(400, 'no account bootstrapped', { error: 'no account bootstrapped' }),
     );
     render(<PairingScreen onPaired={() => {}} />);
+    await ask();
     expect((await screen.findByTestId('signin-ended')).textContent).toMatch(/no account/);
   });
 });

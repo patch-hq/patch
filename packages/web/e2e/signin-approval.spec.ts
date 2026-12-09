@@ -37,6 +37,7 @@ test('asks, takes the code typed from the other device, and stores the credentia
   );
 
   await page.goto('/app/');
+  await page.getByTestId('signin-ask').click();
   await expect(page.getByTestId('signin-waiting')).toBeVisible();
   await expect(page.getByTestId('pairing-screen')).toContainText('Allow this sign-in');
 
@@ -65,6 +66,7 @@ test('a denied request says so and can be asked again', async ({ page }) => {
     route.fulfill({ json: { state: 'denied' } }),
   );
   await page.goto('/app/');
+  await page.getByTestId('signin-ask').click();
   await expect(page.getByTestId('signin-ended')).toContainText('denied', { timeout: 10_000 });
   await page.getByTestId('signin-retry').click();
   await expect.poll(() => asks).toBe(2);
