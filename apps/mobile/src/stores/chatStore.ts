@@ -46,7 +46,7 @@ import { pruneTranscripts, saveResolution } from '../lib/transcriptCache';
 import { CHAT_WINDOW_SLACK, chatWindowOf, resetChatWindows } from '../lib/chatWindow';
 import { loadCachedChatList, saveCachedChatList, scheduleChatListSave } from '../lib/chatListCache';
 import { loadVisited, saveVisited } from '../lib/visitedChats';
-import { followRows, useRosterVersion } from './rosterIndex';
+import { followRows, touching, useRosterVersion } from './rosterIndex';
 
 /** A closed tool run's AI summary (spec/14 § Tool runs), or why there is none. */
 export interface ToolRunSummary {
@@ -571,6 +571,7 @@ function commitRows(changes: Record<string, ChatRow | null>, extra: Partial<Chat
     }
   }
   if (chats === before && Object.keys(extra).length === 0) return;
+  if (chats !== before) touching(moved);
   useChatStore.setState(chats === before ? extra : { ...extra, chats });
 }
 

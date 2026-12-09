@@ -89,7 +89,8 @@ function facetOf(row: ChatRow, rows: Rows, now: number): Facet {
 }
 
 function sameFacet(a: Facet, b: Facet): boolean {
-  return (Object.keys(a) as (keyof Facet)[]).every((k) => a[k] === b[k]);
+  for (const k in a) if (a[k as keyof Facet] !== b[k as keyof Facet]) return false;
+  return true;
 }
 
 const facets = new Map<string, Facet>();
@@ -313,6 +314,13 @@ export const roster = {
   isAmbiguous: (title: string): boolean => (hostsByTitle.get(title)?.size ?? 0) > 1,
 };
 
+let hinted: readonly string[] | null = null;
+
+/** Name the rows the store's next change to its rows touches, so the index need not look through all of them for it. */
+export function touching(ids: readonly string[]): void {
+  hinted = ids;
+}
+
 /** The ids whose row differs between two rosters: one reference comparison per chat. */
 function moved(next: Rows, prev: Rows): string[] {
   const ids = Object.keys(next).filter((id) => next[id] !== prev[id]);
@@ -327,7 +335,10 @@ export function followRows(store: {
 }): void {
   patch(Object.keys(store.getState().chats), store.getState().chats);
   store.subscribe((state, prev) => {
-    if (state.chats !== prev.chats) patch(moved(state.chats, prev.chats), state.chats);
+    if (state.chats === prev.chats) return;
+    const ids = hinted ?? moved(state.chats, prev.chats);
+    hinted = null;
+    patch(ids, state.chats);
   });
   AppState.addEventListener('change', (state) => {
     if (state === 'active') wakeDue();
