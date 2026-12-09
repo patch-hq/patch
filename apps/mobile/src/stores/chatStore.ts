@@ -1,7 +1,7 @@
 // Mobile chatStore — same model as the web one (chats keyed by id, per-chat
 // timeline). Ported with React Native idioms (no document/visibility).
 
-import { AppState, unstable_batchedUpdates } from 'react-native';
+import { AppState } from 'react-native';
 import React from 'react';
 import { create } from 'zustand';
 import type {
@@ -582,10 +582,8 @@ function commitRows(changes: Record<string, ChatRow | null>, extra: Partial<Chat
     if (next === null) delete chats[id];
     else chats[id] = next;
   }
-  unstable_batchedUpdates(() => {
-    patch(moved, chats);
-    useChatStore.setState({ ...extra, chats });
-  });
+  patch(moved, chats);
+  useChatStore.setState({ ...extra, chats });
 }
 
 /** Replace one chat's row with `change(row)`; nothing for a chat the store does not hold. */
