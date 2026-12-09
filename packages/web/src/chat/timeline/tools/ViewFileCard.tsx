@@ -90,6 +90,8 @@ export function ViewFileCard({
   const [expanded, setExpanded] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
+  // Set once open/reveal reports the path is gone: both buttons then stay disabled.
+  const [fileGone, setFileGone] = useState(false);
   const isImage = view.kind === 'image';
   const chatHostId = useChatStore((st) => st.chats[chatId]?.hostId ?? '');
   const chatFolder = useChatStore((st) => st.chats[chatId]?.folder ?? '');
@@ -119,7 +121,13 @@ export function ViewFileCard({
   const open = (mode: 'file' | 'folder'): void => {
     setOpenError(null);
     (openPathBridge as NonNullable<typeof openPathBridge>)(view.absPath as string, mode).catch(
-      (err: unknown) => setOpenError(err instanceof Error ? err.message : String(err)),
+      (err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('no longer exists')) {
+          setFileGone(true);
+          setOpenError('This file has been moved or deleted. You can still download the copy.');
+        } else setOpenError(msg);
+      },
     );
   };
   const revealButton = canOpen ? (
@@ -129,6 +137,7 @@ export function ViewFileCard({
       data-testid="view-file-open-folder"
       aria-label={`Open folder containing ${view.name}`}
       title="Open folder"
+      disabled={fileGone}
       onClick={() => open('folder')}
     >
       <FolderOpen size={14} aria-hidden />
@@ -186,6 +195,7 @@ export function ViewFileCard({
                 data-testid="view-file-open-file"
                 aria-label={`Open ${view.name}`}
                 title="Open file"
+                disabled={fileGone}
                 onClick={() => open('file')}
               >
                 <ExternalLink size={14} aria-hidden />
