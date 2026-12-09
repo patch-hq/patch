@@ -283,6 +283,15 @@ describe('the index agrees with working it out from scratch', () => {
       expect(roster.folders()).toEqual(want.folders);
       expect([...roster.attention()].sort()).toEqual(want.attention);
       expect(roster.ready()).toEqual(want.ready);
+      const order = [...want.pinned, ...want.folders.flatMap(([, ids]) => ids)];
+      expect(roster.order()).toEqual(order);
+      for (let k = 0; k < 4 && order.length > 0; k++) {
+        const i = rand(order.length);
+        expect(roster.neighbours(order[i]!)).toEqual({
+          prev: order[i - 1] ?? null,
+          next: order[i + 1] ?? null,
+        });
+      }
       expect(roster.recent().map((c) => rows[c]!.lastUpdated)).toEqual(want.recent);
       for (const title of ['A', 'B', 'C', 'New chat']) {
         expect(roster.isAmbiguous(title)).toBe(want.ambiguous.includes(title));
