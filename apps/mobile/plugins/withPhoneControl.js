@@ -4,7 +4,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { withDangerousMod, withMainApplication } = require('expo/config-plugins');
+const { withDangerousMod } = require('expo/config-plugins');
+const registerPackage = require('./registerPackage');
 
 const PKG_PATH = 'dev/patchhq/app';
 const FILES = ['PatchMediaKeyModule.kt', 'PatchMediaKeyPackage.kt'];
@@ -22,26 +23,4 @@ const withNativeFiles = (config) =>
     },
   ]);
 
-const withPackageRegistration = (config) =>
-  withMainApplication(config, (cfg) => {
-    let src = cfg.modResults.contents;
-    if (!src.includes('PatchMediaKeyPackage()')) {
-      src = src.replace(
-        /val packages = PackageList\(this\)\.packages\n/,
-        'val packages = PackageList(this).packages\n' +
-          '            // Media key presses for phone control (not autolinked) — see\n' +
-          '            // plugins/withPhoneControl.js.\n' +
-          '            packages.add(PatchMediaKeyPackage())\n',
-      );
-      if (!src.includes('PatchMediaKeyPackage()')) {
-        throw new Error(
-          'withPhoneControl: could not register PatchMediaKeyPackage in MainApplication.kt — ' +
-            'the getPackages() anchor changed.',
-        );
-      }
-      cfg.modResults.contents = src;
-    }
-    return cfg;
-  });
-
-module.exports = (config) => withPackageRegistration(withNativeFiles(config));
+module.exports = (config) => registerPackage(withNativeFiles(config), 'PatchMediaKeyPackage');

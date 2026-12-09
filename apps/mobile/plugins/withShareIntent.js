@@ -25,9 +25,10 @@ const {
   withAndroidManifest,
   withDangerousMod,
   withMainActivity,
-  withMainApplication,
   AndroidConfig,
 } = require('expo/config-plugins');
+
+const registerPackage = require('./registerPackage');
 
 const PKG = 'dev.patchhq.app';
 const PKG_PATH = PKG.split('.').join('/');
@@ -86,32 +87,7 @@ const withNativeFiles = (config) =>
   ]);
 
 // ---------------------------------------------------------------------------
-// 3. Register PatchSharePackage in MainApplication.kt.
-// ---------------------------------------------------------------------------
-const withPackageRegistration = (config) =>
-  withMainApplication(config, (cfg) => {
-    let src = cfg.modResults.contents;
-    if (!src.includes('PatchSharePackage()')) {
-      src = src.replace(
-        /val packages = PackageList\(this\)\.packages\n/,
-        'val packages = PackageList(this).packages\n' +
-          '            // Android share-sheet bridge (not autolinked) — see\n' +
-          '            // plugins/withShareIntent.js.\n' +
-          '            packages.add(PatchSharePackage())\n',
-      );
-      if (!src.includes('PatchSharePackage()')) {
-        throw new Error(
-          'withShareIntent: could not register PatchSharePackage in MainApplication.kt — ' +
-            'the getPackages() anchor changed.',
-        );
-      }
-      cfg.modResults.contents = src;
-    }
-    return cfg;
-  });
-
-// ---------------------------------------------------------------------------
-// 4. MainActivity.onNewIntent — re-deliver a share to an already-running app.
+// 3. MainActivity.onNewIntent — re-deliver a share to an already-running app.
 // ---------------------------------------------------------------------------
 const withShareActivity = (config) =>
   withMainActivity(config, (cfg) => {
@@ -147,4 +123,6 @@ const withShareActivity = (config) =>
   });
 
 module.exports = (config) =>
-  withShareActivity(withPackageRegistration(withNativeFiles(withShareManifest(config))));
+  withShareActivity(
+    registerPackage(withNativeFiles(withShareManifest(config)), 'PatchSharePackage'),
+  );

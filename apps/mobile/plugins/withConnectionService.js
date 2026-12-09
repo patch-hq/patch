@@ -23,11 +23,12 @@ const path = require('path');
 const {
   withAndroidManifest,
   withDangerousMod,
-  withMainApplication,
   withStringsXml,
   withAppBuildGradle,
   AndroidConfig,
 } = require('expo/config-plugins');
+
+const registerPackage = require('./registerPackage');
 
 const PKG = 'dev.patchhq.app';
 const PKG_PATH = PKG.split('.').join('/');
@@ -257,32 +258,7 @@ const withNativeFiles = (config) =>
   ]);
 
 // ---------------------------------------------------------------------------
-// 4. Register the package in MainApplication.kt.
-// ---------------------------------------------------------------------------
-const withPackageRegistration = (config) =>
-  withMainApplication(config, (cfg) => {
-    let src = cfg.modResults.contents;
-    if (!src.includes('PatchVoiceAudioServicePackage()')) {
-      src = src.replace(
-        /val packages = PackageList\(this\)\.packages\n/,
-        'val packages = PackageList(this).packages\n' +
-          '            // Hand-rolled foreground-audio-service module (not autolinked) —\n' +
-          '            // keeps the voice session alive while backgrounded (spec/15).\n' +
-          '            packages.add(PatchVoiceAudioServicePackage())\n',
-      );
-      if (!src.includes('PatchVoiceAudioServicePackage()')) {
-        throw new Error(
-          'withConnectionService: could not register PatchVoiceAudioServicePackage in ' +
-            'MainApplication.kt — the getPackages() anchor changed.',
-        );
-      }
-      cfg.modResults.contents = src;
-    }
-    return cfg;
-  });
-
-// ---------------------------------------------------------------------------
-// 5. Smart Turn runs on onnxruntime-android; its feature port has a JVM test.
+// 4. Smart Turn runs on onnxruntime-android; its feature port has a JVM test.
 // ---------------------------------------------------------------------------
 const DIRECT_CALL_DEPENDENCIES = [
   '    // Smart Turn on the phone for a direct call (spec/07 § Direct calls).',
@@ -299,8 +275,6 @@ const TELECOM_DEPENDENCY = [
   '    implementation("androidx.core:core-telecom:1.1.0")',
 ].join('\n');
 
-const KOTLIN_COMPILE_PIN = "\n// patch-kotlin-compile-pin: core-telecom 1.1.0 is built with Kotlin 2.x and pulls kotlin-stdlib 2.2.x,\n// which this project's Kotlin 1.9.24 compiler cannot read. Compile against the 1.9 stdlib and skip\n// the library's metadata check; the app still runs on the newer stdlib (it is backward compatible).\nconfigurations.configureEach { c ->\n    if (c.name.endsWith(\"CompileClasspath\")) {\n        c.resolutionStrategy.eachDependency { d ->\n            if (d.requested.group == \"org.jetbrains.kotlin\" && d.requested.name.startsWith(\"kotlin-stdlib\")) {\n                d.useVersion(rootProject.ext.kotlinVersion)\n            }\n        }\n    }\n}\nandroid {\n    kotlinOptions {\n        freeCompilerArgs += [\"-Xskip-metadata-version-check\"]\n    }\n}\n";
-
 const withDirectCallDependencies = (config) =>
   withAppBuildGradle(config, (cfg) => {
     let src = cfg.modResults.contents;
@@ -316,12 +290,14 @@ const withDirectCallDependencies = (config) =>
     if (!src.includes('androidx.core:core-telecom')) {
       src = src.replace(anchor, `${anchor}\n\n${TELECOM_DEPENDENCY}`);
     }
-    if (!src.includes('patch-kotlin-compile-pin')) src += KOTLIN_COMPILE_PIN;
     cfg.modResults.contents = src;
     return cfg;
   });
 
 module.exports = (config) =>
   withDirectCallDependencies(
-    withPackageRegistration(withNativeFiles(withShortcutStrings(withManifestNodes(config)))),
+    registerPackage(
+      withNativeFiles(withShortcutStrings(withManifestNodes(config))),
+      'PatchVoiceAudioServicePackage',
+    ),
   );

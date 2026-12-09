@@ -11,7 +11,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { withDangerousMod, withMainApplication } = require('expo/config-plugins');
+const { withDangerousMod } = require('expo/config-plugins');
+const registerPackage = require('./registerPackage');
 
 const PKG_PATH = 'dev/patchhq/app';
 const FILES = ['PatchPasteModule.kt', 'PatchPastePackage.kt'];
@@ -29,26 +30,4 @@ const withNativeFiles = (config) =>
     },
   ]);
 
-const withPackageRegistration = (config) =>
-  withMainApplication(config, (cfg) => {
-    let src = cfg.modResults.contents;
-    if (!src.includes('PatchPastePackage()')) {
-      src = src.replace(
-        /val packages = PackageList\(this\)\.packages\n/,
-        'val packages = PackageList(this).packages\n' +
-          '            // Image paste into the composer (not autolinked) — see\n' +
-          '            // plugins/withImagePaste.js.\n' +
-          '            packages.add(PatchPastePackage())\n',
-      );
-      if (!src.includes('PatchPastePackage()')) {
-        throw new Error(
-          'withImagePaste: could not register PatchPastePackage in MainApplication.kt — ' +
-            'the getPackages() anchor changed.',
-        );
-      }
-      cfg.modResults.contents = src;
-    }
-    return cfg;
-  });
-
-module.exports = (config) => withPackageRegistration(withNativeFiles(config));
+module.exports = (config) => registerPackage(withNativeFiles(config), 'PatchPastePackage');
