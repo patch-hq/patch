@@ -33,3 +33,34 @@ test('opening Find in chat mounts the whole transcript', async ({ page }) => {
   await page.keyboard.press('Control+f');
   await expect.poll(async () => page.locator('[data-testid="msg"]').count()).toBe(400);
 });
+
+test('an older page prepended to the timeline keeps the rows on screen mounted', async ({
+  page,
+}) => {
+  await page.goto('/app/dev-harness.html?chat=chat_long_history');
+  const msgs = page.locator('[data-testid="msg"]');
+  await expect(page.getByText('history line 399', { exact: false })).toBeVisible();
+
+  type Store = {
+    getState: () => { timelines: Record<string, unknown[]> };
+    setState: (fn: (s: { timelines: Record<string, unknown[]> }) => unknown) => void;
+  };
+  const setTimeline = (from: number | null): Promise<void> =>
+    page.evaluate((cut) => {
+      const store = (window as unknown as { __store: Store }).__store;
+      const w = window as unknown as { __full?: unknown[] };
+      w.__full ??= store.getState().timelines['chat_long_history'];
+      const next = cut === null ? w.__full! : w.__full!.slice(cut);
+      store.setState((s) => ({ timelines: { ...s.timelines, chat_long_history: next } }));
+    }, from);
+
+  await setTimeline(200);
+  await expect(page.getByText('history line 399', { exact: false })).toBeVisible();
+  const shown = await msgs.count();
+  await msgs.evaluateAll((els) => els.forEach((el) => el.setAttribute('data-mounted', '1')));
+
+  await setTimeline(null);
+  await expect(page.getByText('history line 399', { exact: false })).toBeVisible();
+
+  expect(await page.locator('[data-testid="msg"][data-mounted="1"]').count()).toBe(shown);
+});
