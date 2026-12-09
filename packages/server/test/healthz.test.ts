@@ -130,6 +130,8 @@ describe('healthz', () => {
       expect(workerSrc).not.toMatch(/blob:|data:/);
       // Smart Turn compiles WebAssembly in its worker (spec/07 § Direct calls).
       expect(workerSrc).toContain("'wasm-unsafe-eval'");
+      // A server reached over plain HTTP must still load its own assets.
+      expect(csp).not.toContain('upgrade-insecure-requests');
       expect(headers['x-frame-options']?.toUpperCase()).toBe('SAMEORIGIN');
       expect(headers['x-content-type-options']?.toLowerCase()).toBe('nosniff');
     } finally {

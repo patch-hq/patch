@@ -21,7 +21,9 @@ export const APP_CSP: Record<string, string[]> = {
   'base-uri': ["'self'"],
   'form-action': ["'self'"],
   'frame-ancestors': ["'self'"],
-  'upgrade-insecure-requests': [],
+  // No `upgrade-insecure-requests`: a server can be reached over plain HTTP on a
+  // private network, where upgrading every asset to https fails them all and the
+  // app shows nothing.
 };
 
 export function cspHeader(directives: Record<string, string[]>): string {
