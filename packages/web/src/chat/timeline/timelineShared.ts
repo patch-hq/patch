@@ -19,8 +19,6 @@ export function isSweepablePermission(e: ChatEventEntry): boolean {
 // A fresh `[]` from a Zustand selector re-renders forever, so share one.
 export const EMPTY_TIMELINE: ChatEventEntry[] = [];
 
-export const EMPTY_HANDOFFS: Record<number, VoiceHandoffView> = {};
-
 /** A question to the user (`AskUserQuestion` / `patch_ask_human`) waits on them; it is not a tool at work. */
 export function isQuestionTool(tool: string | undefined): boolean {
   return (

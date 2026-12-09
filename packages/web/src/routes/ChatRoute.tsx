@@ -57,16 +57,12 @@ import { useTurnActions } from '../chat/useTurnActions.js';
 import { useSend } from '../chat/useSend.js';
 import { useTranscriptScroll } from '../chat/useTranscriptScroll.js';
 import { ScrollControls } from '../chat/ScrollControls.js';
-import { renderPlan, type TranscriptView } from '../chat/TranscriptRows.js';
-import { deriveTranscript, newPlanState, planRows } from '../chat/derive/transcriptPlan.js';
-import { answerSeqsOf } from '../chat/timeline/TimelineEntry.js';
+import { renderRows, type TranscriptView } from '../chat/TranscriptRows.js';
+import { deriveTranscript, rowsFrom } from '../chat/derive/transcriptModel.js';
+import { rowsOf, rowsStateOf } from '@patch/wire/rows';
 import { LoadEarlier, WakeHoldBubble } from '../chat/timeline/TurnStatus.js';
 import { ProviderContextPanel } from '../chat/timeline/messageParts.js';
-import {
-  EMPTY_HANDOFFS,
-  EMPTY_TIMELINE,
-  PendingApprovalCountContext,
-} from '../chat/timeline/timelineShared.js';
+import { EMPTY_TIMELINE, PendingApprovalCountContext } from '../chat/timeline/timelineShared.js';
 import { BlobChatIdContext } from '../chat/timeline/tools/blobs.js';
 
 /** What the Manager is, said where a newcomer first meets it: its empty chat. */
@@ -121,11 +117,6 @@ function ChatScreen({
   // spec/04 § Branching — the chat's track graph (undefined until the host
   // publishes one; a single-root graph shows no switcher).
   const timeline = useChatStore((s) => s.timelines[chatId] ?? EMPTY_TIMELINE);
-  const turnEnds = useChatStore((s) => s.turnEnds[chatId]);
-  // spec/14 § Main chat panel — Hand-off rows: each hand-off's state, by its own message's seq.
-  const voiceHandoffs = useChatStore((s) => s.voiceHandoffs[chatId] ?? EMPTY_HANDOFFS);
-  // The chat's agent's answers, drawn inside their hand-off's row rather than again below.
-  const handoffAnswerSeqs = useMemo(() => answerSeqsOf(voiceHandoffs), [voiceHandoffs]);
   const pushError = useUiStore((s) => s.pushError);
   useReadAloudOfFresh(chatId, timeline);
   const replaying = useChatStore((s) => s.replaying[chatId] === true);
@@ -193,23 +184,19 @@ function ChatScreen({
     }
   }
 
-  const model = deriveTranscript(timeline, row, turnEnds, attemptSelRaw, promoteHover);
-  const { queuedFrom, showThinking } = model;
-  const planState = newPlanState();
+  const built = rowsOf(rowsStateOf(timeline), row.chatStatus?.lastEnd);
+  const model = deriveTranscript(timeline, row, built, attemptSelRaw, promoteHover);
+  const { showThinking } = model;
+  const shown = rowsFrom(model.live, timeline, windowStart);
   const view: TranscriptView = {
     chatId,
     row,
     model,
-    voiceHandoffs,
     hostOnline,
     actions,
     turns,
     handleAttemptAt,
   };
-  // The live transcript and the queued block sit either side of the thinking indicator.
-  const renderEntries = (from: number, to: number): JSX.Element[] =>
-    renderPlan(planRows(model, planState, from, to, handoffAnswerSeqs), view);
-
   return (
     <main
       className={`chat-main${chatDrop.dragActive ? ' chat-drag-active' : ''}`}
@@ -301,7 +288,7 @@ function ChatScreen({
                   <>
                     <ContinuationDivider row={row} edge="start" />
                     <LoadEarlier chatId={chatId} />
-                    {renderEntries(Math.min(windowStart, queuedFrom), queuedFrom)}
+                    {renderRows(shown, view)}
                   </>
                 )}
                 <SignInCard chatId={chatId} />
@@ -318,7 +305,7 @@ function ChatScreen({
                     </div>
                   </div>
                 ) : null}
-                {renderEntries(queuedFrom, timeline.length)}
+                {renderRows(model.queued, view)}
                 <ModelSwitchRule chatId={chatId} />
                 <ContinuationDivider row={row} edge="end" />
                 {/* The limit notice belongs HERE, under the last message, not

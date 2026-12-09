@@ -8,11 +8,9 @@ const base = (over: Partial<DraftState> = {}): DraftState => ({
   hydrated: true,
   chats: { c1: emptyRow('c1', 'f') },
   timelines: {},
-  turnEnds: {},
   branchGraphs: {},
   sideThreadPermissions: {},
   toolRunSummaries: {},
-  voiceHandoffs: {},
   running: {},
   queueRefusal: null,
   ledger: emptyLedger(),
@@ -23,10 +21,10 @@ const note = (seq: number): WireEvent =>
   ({ type: 'chat.note', chatId: 'c1', seq, label: 'l', text: 't' }) as WireEvent;
 
 describe('reduceEvents', () => {
-  it('stamps entries with the given clock and does not touch the input state', () => {
+  it('does not touch the input state', () => {
     const state = base();
-    const d = reduceEvents(state, [note(3)], 1234)!;
-    expect(d.timelines.c1).toEqual([expect.objectContaining({ kind: 'note', seq: 3, at: 1234 })]);
+    const d = reduceEvents(state, [note(3)])!;
+    expect(d.timelines.c1).toEqual([expect.objectContaining({ kind: 'note', seq: 3 })]);
     expect(state.timelines).toEqual({});
   });
 

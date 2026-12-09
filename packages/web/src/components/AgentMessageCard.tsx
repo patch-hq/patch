@@ -40,7 +40,7 @@ export function AgentMessageCard({
   status?: string;
   testid?: string;
   /** The same message went to these chats too: one card names them all. */
-  extraTargets?: { chatId: string; failed?: boolean }[];
+  extraTargets?: readonly { chatId: string; failed?: boolean }[];
   /** The chat this card sits in, so a `patch_agent` child it names can be called by its label. */
   parentChatId?: string;
 }): JSX.Element {

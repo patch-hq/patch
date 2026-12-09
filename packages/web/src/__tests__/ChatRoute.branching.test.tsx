@@ -101,11 +101,11 @@ afterEach(() => {
 describe('editing a user turn forks a track', () => {
   it('offers an edit affordance on a settled USER turn only', () => {
     seedChat('c-fork', [
-      { seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 },
-      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one', at: 0 },
+      { seq: 4, kind: 'message', role: 'user', content: 'ask one' },
+      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one' },
       // Still in flight (carries a localId) — it is not in the transcript yet,
       // so there is nothing to fork from.
-      { seq: 6, kind: 'message', role: 'user', content: 'in flight', localId: 'L9', at: 0 },
+      { seq: 6, kind: 'message', role: 'user', content: 'in flight', localId: 'L9' },
     ]);
     renderChat('c-fork');
     expect(screen.getAllByTestId('msg-edit')).toHaveLength(1);
@@ -113,8 +113,8 @@ describe('editing a user turn forks a track', () => {
 
   it('offers no edit affordance on a provider that does not declare editAtMessage', () => {
     seedChat('c-fork', [
-      { seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 },
-      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one', at: 0 },
+      { seq: 4, kind: 'message', role: 'user', content: 'ask one' },
+      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one' },
     ]);
     useChatStore.setState((s) => ({
       chats: { ...s.chats, 'c-fork': { ...s.chats['c-fork']!, model: 'acp/gemini/gemini-3-pro' } },
@@ -125,8 +125,8 @@ describe('editing a user turn forks a track', () => {
 
   it('offers no side thread on a provider that does not declare branchAtTurn', () => {
     seedChat('c-fork', [
-      { seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 },
-      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one', at: 0 },
+      { seq: 4, kind: 'message', role: 'user', content: 'ask one' },
+      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one' },
     ]);
     renderChat('c-fork');
     expect(screen.getAllByTestId('msg-side-thread-trigger').length).toBeGreaterThan(0);
@@ -146,8 +146,8 @@ describe('editing a user turn forks a track', () => {
 
   it('the pencil carries the turn into the MAIN composer, keeping every control', () => {
     seedChat('c-fork', [
-      { seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 },
-      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one', at: 0 },
+      { seq: 4, kind: 'message', role: 'user', content: 'ask one' },
+      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one' },
     ]);
     renderChat('c-fork', WS());
     fireEvent.click(screen.getByTestId('msg-edit'));
@@ -163,10 +163,10 @@ describe('editing a user turn forks a track', () => {
 
   it('marks the edited turn as the anchor the greying runs from', () => {
     seedChat('c-fork', [
-      { seq: 2, kind: 'message', role: 'user', content: 'earlier', at: 0 },
-      { seq: 3, kind: 'message', role: 'assistant', content: 'earlier answer', at: 0 },
-      { seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 },
-      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one', at: 0 },
+      { seq: 2, kind: 'message', role: 'user', content: 'earlier' },
+      { seq: 3, kind: 'message', role: 'assistant', content: 'earlier answer' },
+      { seq: 4, kind: 'message', role: 'user', content: 'ask one' },
+      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one' },
     ]);
     renderChat('c-fork', WS());
     fireEvent.click(screen.getAllByTestId('msg-edit')[1]!);
@@ -178,8 +178,8 @@ describe('editing a user turn forks a track', () => {
   it('sending from the composer fires chat.fork_request with that turn seq and the new text', async () => {
     const ws = WS();
     seedChat('c-fork', [
-      { seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 },
-      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one', at: 0 },
+      { seq: 4, kind: 'message', role: 'user', content: 'ask one' },
+      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one' },
     ]);
     renderChat('c-fork', ws);
 
@@ -218,7 +218,7 @@ describe('editing a user turn forks a track', () => {
       ok: true,
       ref: { id: 'a1', name: 'pic.png', mimeType: 'image/png', kind: 'image', url: '/x/a1' },
     });
-    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 }]);
+    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one' }]);
     renderChat('c-fork', ws);
 
     fireEvent.click(screen.getByTestId('msg-edit'));
@@ -241,8 +241,8 @@ describe('editing a user turn forks a track', () => {
   it("the new track's turns arriving in the same batch as the acknowledgement are kept", async () => {
     const ws = WS();
     seedChat('c-fork', [
-      { seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 },
-      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one', at: 0 },
+      { seq: 4, kind: 'message', role: 'user', content: 'ask one' },
+      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one' },
     ]);
     renderChat('c-fork', ws);
 
@@ -281,10 +281,10 @@ describe('editing a user turn forks a track', () => {
       requestHistory,
     } as unknown as Parameters<typeof ChatRoute>[0]['ws'];
     seedChat('c-fork', [
-      { seq: 0, kind: 'message', role: 'user', content: 'first ask', at: 0 },
-      { seq: 1, kind: 'message', role: 'assistant', content: 'first answer', at: 0 },
-      { seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 },
-      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one', at: 0 },
+      { seq: 0, kind: 'message', role: 'user', content: 'first ask' },
+      { seq: 1, kind: 'message', role: 'assistant', content: 'first answer' },
+      { seq: 4, kind: 'message', role: 'user', content: 'ask one' },
+      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one' },
     ]);
     act(() =>
       useChatStore.getState().applyEvents([
@@ -330,8 +330,8 @@ describe('editing a user turn forks a track', () => {
       ref: { id: 'a1', name: 'pic.png', mimeType: 'image/png', kind: 'image', url: '/x/a1' },
     });
     seedChat('c-fork', [
-      { seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 },
-      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one', at: 0 },
+      { seq: 4, kind: 'message', role: 'user', content: 'ask one' },
+      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one' },
     ]);
     renderChat('c-fork', ws);
 
@@ -353,8 +353,8 @@ describe('editing a user turn forks a track', () => {
   it('an edit with no text and no attachment cannot be sent and drops nothing', async () => {
     const ws = WS();
     seedChat('c-fork', [
-      { seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 },
-      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one', at: 0 },
+      { seq: 4, kind: 'message', role: 'user', content: 'ask one' },
+      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one' },
     ]);
     renderChat('c-fork', ws);
 
@@ -369,7 +369,7 @@ describe('editing a user turn forks a track', () => {
 
   it('cancelling sends nothing, restores the unsent draft and clears the grey-out', () => {
     const ws = WS();
-    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 }]);
+    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one' }]);
     useComposerDraftStore.getState().setDraft('c-fork', 'half-typed');
     renderChat('c-fork', ws);
 
@@ -386,7 +386,7 @@ describe('editing a user turn forks a track', () => {
 
   it('Esc in the composer cancels the edit', () => {
     const ws = WS();
-    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 }]);
+    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one' }]);
     renderChat('c-fork', ws);
     fireEvent.click(screen.getByTestId('msg-edit'));
     fireEvent.keyDown(screen.getByTestId('composer-input'), { key: 'Escape' });
@@ -399,7 +399,7 @@ describe('editing a user turn forks a track', () => {
   // step wires up the trigger on every settled message, user or assistant.
   it('offers no side-thread affordance on a turn still in flight (no fork point yet)', () => {
     seedChat('c-fork', [
-      { seq: 6, kind: 'message', role: 'user', content: 'in flight', localId: 'L9', at: 0 },
+      { seq: 6, kind: 'message', role: 'user', content: 'in flight', localId: 'L9' },
     ]);
     renderChat('c-fork');
     expect(screen.queryByTestId('msg-side-thread-trigger')).toBeNull();
@@ -420,8 +420,8 @@ describe('spec/14 § Side threads panel — trigger', () => {
 
   it('hovering reveals a side-thread button on a SETTLED message of either role', () => {
     seedChat('c-fork', [
-      { seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 },
-      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one', at: 0 },
+      { seq: 4, kind: 'message', role: 'user', content: 'ask one' },
+      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one' },
     ]);
     renderChat('c-fork');
     expect(screen.getAllByTestId('msg-side-thread-trigger')).toHaveLength(2);
@@ -447,7 +447,7 @@ describe('spec/14 § Side threads panel — trigger', () => {
   });
 
   it('clicking it opens the panel on a draft, "Off <quoted message>", cursor in its composer', () => {
-    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 }]);
+    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one' }]);
     renderChat('c-fork');
     fireEvent.click(screen.getByTestId('msg-side-thread-trigger'));
 
@@ -458,7 +458,7 @@ describe('spec/14 § Side threads panel — trigger', () => {
   });
 
   it('right-click offers "Open side thread" in the message context menu', () => {
-    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 }]);
+    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one' }]);
     renderChat('c-fork');
     fireEvent.contextMenu(screen.getByTestId('msg'));
     const item = screen.getByText('Open side thread');
@@ -471,7 +471,7 @@ describe('spec/14 § Side threads panel — trigger', () => {
   });
 
   it('a message with a side thread carries a marker; clicking it opens the panel on that tab', async () => {
-    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 }]);
+    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one' }]);
     useChatStore.getState().applyEvent({
       type: 'chat.branches',
       chatId: 'c-fork',
@@ -500,7 +500,7 @@ describe('spec/14 § Side threads panel — trigger', () => {
   });
 
   it('a side thread is never offered as a track to SWITCH to — only the marker', () => {
-    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 }]);
+    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one' }]);
     useChatStore.getState().applyEvent({
       type: 'chat.branches',
       chatId: 'c-fork',
@@ -524,7 +524,7 @@ describe('spec/14 § Side threads panel — trigger', () => {
 
 describe('switching between tracks at a fork point', () => {
   it('renders a track switcher on the forked turn showing which track is active', () => {
-    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 }]);
+    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one' }]);
     useChatStore.getState().applyEvent(TWO_TRACKS);
     renderChat('c-fork');
     expect(screen.getByTestId('track-switcher').textContent).toContain('2/2');
@@ -533,7 +533,7 @@ describe('switching between tracks at a fork point', () => {
   it('the ‹ arrow switches to the previous track', () => {
     const send = vi.fn();
     const restartHistory = vi.fn();
-    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 }]);
+    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one' }]);
     useChatStore.getState().applyEvent(TWO_TRACKS);
     renderChat('c-fork', { send, restartHistory, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
@@ -554,9 +554,9 @@ describe('switching between tracks at a fork point', () => {
     // The replacement is logged with a fresh seq (9), not the seq (4) of the
     // turn it replaced, which is no longer on this track.
     seedChat('c-fork', [
-      { seq: 2, kind: 'message', role: 'user', content: 'ask zero', at: 0 },
-      { seq: 3, kind: 'message', role: 'assistant', content: 'answer zero', at: 0 },
-      { seq: 9, kind: 'message', role: 'user', content: 'ask one, rephrased', at: 0 },
+      { seq: 2, kind: 'message', role: 'user', content: 'ask zero' },
+      { seq: 3, kind: 'message', role: 'assistant', content: 'answer zero' },
+      { seq: 9, kind: 'message', role: 'user', content: 'ask one, rephrased' },
     ]);
     useChatStore.getState().applyEvent(TWO_TRACKS);
     renderChat('c-fork', { send, requestHistory } as unknown as Parameters<
@@ -575,7 +575,7 @@ describe('switching between tracks at a fork point', () => {
   });
 
   it('a chat with a single root track shows no switcher at all', () => {
-    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 }]);
+    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one' }]);
     useChatStore.getState().applyEvent({
       type: 'chat.branches',
       chatId: 'c-fork',
@@ -601,7 +601,7 @@ describe('Retry on the message hover button and context menu', () => {
 
   it('hover button on a settled user turn forks at it rather than sending a second copy', () => {
     const send = vi.fn();
-    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 }]);
+    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one' }]);
     renderChat('c-fork', wsWith(send));
     fireEvent.click(screen.getByTestId('msg-retry-trigger'));
     expect(send).toHaveBeenCalledWith(forkOf(send, 4, 'ask one'));
@@ -610,7 +610,7 @@ describe('Retry on the message hover button and context menu', () => {
 
   it('right-click menu offers Retry on a user turn and it forks', () => {
     const send = vi.fn();
-    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 }]);
+    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one' }]);
     renderChat('c-fork', wsWith(send));
     fireEvent.contextMenu(screen.getByTestId('msg'));
     fireEvent.click(screen.getByText('Retry'));
@@ -620,8 +620,8 @@ describe('Retry on the message hover button and context menu', () => {
   it('Retry on an assistant reply forks at the user message it answered', () => {
     const send = vi.fn();
     seedChat('c-fork', [
-      { seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 },
-      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one', at: 0 },
+      { seq: 4, kind: 'message', role: 'user', content: 'ask one' },
+      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one' },
     ]);
     renderChat('c-fork', wsWith(send));
     fireEvent.click(screen.getAllByTestId('msg-retry-trigger')[1]!);
@@ -633,7 +633,7 @@ describe('Retry on the message hover button and context menu', () => {
     const send = vi.fn();
     const ref = { id: 'a1', name: 'page.png', mimeType: 'image/png', kind: 'image' as const };
     seedChat('c-fork', [
-      { seq: 4, kind: 'message', role: 'user', content: 'read for me', attachments: [ref], at: 0 },
+      { seq: 4, kind: 'message', role: 'user', content: 'read for me', attachments: [ref] },
     ]);
     renderChat('c-fork', wsWith(send));
     fireEvent.click(screen.getByTestId('msg-retry-trigger'));
@@ -650,8 +650,8 @@ describe('Retry on the message hover button and context menu', () => {
   it('assistant right-click menu offers Retry', () => {
     const send = vi.fn();
     seedChat('c-fork', [
-      { seq: 4, kind: 'message', role: 'user', content: 'ask one', at: 0 },
-      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one', at: 0 },
+      { seq: 4, kind: 'message', role: 'user', content: 'ask one' },
+      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one' },
     ]);
     renderChat('c-fork', wsWith(send));
     fireEvent.contextMenu(screen.getAllByTestId('msg')[1]!);
@@ -671,7 +671,6 @@ describe('placeTrackNav — which turn carries a fork point switcher', () => {
     kind: 'message',
     role: 'user',
     content: `u${seq}`,
-    at: 0,
   });
 
   it('a fork of a fork: only the turn that replaced the other edit carries the switcher', () => {

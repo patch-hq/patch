@@ -39,7 +39,6 @@ function entry(over: Partial<ChatEventEntry> = {}): ChatEventEntry {
     tool: 'AskUserQuestion',
     requestId: 'req-countdown',
     toolArgs: { questions },
-    at: 0,
     permissionExpiry: { at: NOW + WINDOW_MS, windowMs: WINDOW_MS },
     ...over,
   };

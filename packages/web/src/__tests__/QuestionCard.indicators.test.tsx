@@ -47,7 +47,6 @@ function renderCard(questions: unknown[]) {
     tool: 'AskUserQuestion',
     requestId: 'req-ind',
     toolArgs: { questions },
-    at: 0,
   };
   return render(<QuestionCard entry={entry} onAnswer={vi.fn()} onCancel={vi.fn()} />);
 }

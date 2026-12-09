@@ -11,7 +11,7 @@ export interface ArtifactRow {
   path: string;
   url: string;
   seq: number;
-  /** When this surface saw the publish (ms). */
+  /** When the page was last published (ms). */
   at: number;
 }
 
@@ -25,7 +25,7 @@ export function deriveArtifacts(entries: ChatEventEntry[]): ArtifactRow[] {
       path: entry.artifactPath ?? '',
       url: entry.artifactUrl ?? '',
       seq: entry.seq,
-      at: entry.at,
+      at: entry.messageAt ?? 0,
     });
   }
   return rows.sort((a, b) => b.seq - a.seq);

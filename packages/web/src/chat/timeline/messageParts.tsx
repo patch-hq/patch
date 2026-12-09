@@ -3,7 +3,7 @@ import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { type ChatBranch, type SystemContextItem, errorCopy } from '@patch/wire';
-import { useChatStore, type TurnEndMark } from '../../stores/chatStore.js';
+import { useChatStore } from '../../stores/chatStore.js';
 import { api } from '../../api/rest.js';
 import { SkillRefChatContext } from '../../components/SkillRef.js';
 import { linkSkillTokens } from '../../lib/skillToken.js';
@@ -106,17 +106,16 @@ export function MessageReadButton({
 /** Where a turn was stopped or cut off by a newer message. */
 
 export function TurnStopMarker({
-  mark,
+  text,
   onContinueTurn,
 }: {
-  mark: TurnEndMark;
+  text: string;
   onContinueTurn: (() => void) | undefined;
 }): JSX.Element {
-  const line = turnEndLine(mark);
   // Stopped: Continue nudges with a fresh turn rather than resubmitting text the agent already has in context.
   return (
     <div className="turn-divider" data-testid="turn-stopped" role="separator">
-      <span className="lbl">{line}</span>
+      <span className="lbl">{text}</span>
       <span className="rule" />
       {onContinueTurn ? (
         <button

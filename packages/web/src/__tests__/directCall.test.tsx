@@ -239,7 +239,7 @@ describe('direct call', () => {
       useChatStore.setState({
         chats: { c1: row(false) },
         timelines: {
-          c1: [{ seq: 7, at: 1, kind: 'message', role: 'assistant', content: 'All green.' }],
+          c1: [{ seq: 7, kind: 'message', role: 'assistant', content: 'All green.' }],
         },
       }),
     );

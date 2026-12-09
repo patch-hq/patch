@@ -14,7 +14,7 @@ import { parseAgentReturn, parseCallReply, parseChatSend } from '@patch/wire';
 import { AgentMessageCard } from '../../components/AgentMessageCard.js';
 import { hostOfflineSpan, isInterruption, recoveryLabel } from '@patch/wire';
 import { CONNECT_PATH } from '../../components/ClaudeDisconnectedBanner.js';
-import { presentFailure } from '../../lib/usage.js';
+import { accountSwitchLine, presentFailure } from '../../lib/usage.js';
 import type { ChatEventEntry, VoiceHandoffView } from '../../stores/chatStore.js';
 import { VoiceHandoffRow } from '../../components/VoiceHandoffRow.js';
 import { ASK_USER_QUESTION } from '../../lib/askUserQuestion.js';
@@ -44,32 +44,15 @@ import { ToolCall } from './tools/ToolCall.js';
 import { ToolResult } from './tools/toolResult.js';
 import { TrackNav } from './trackNav.js';
 
-/** The seqs of every agent message drawn inside a hand-off's row. */
-export function answerSeqsOf(handoffs: Record<number, VoiceHandoffView>): Set<number> {
-  const seqs = new Set<number>();
-  for (const h of Object.values(handoffs)) for (const seq of h.answerSeqs ?? []) seqs.add(seq);
-  return seqs;
-}
-
-/** Where entry `i` sits in a run of consecutive "<host> was offline" lines for the same host. */
-export function hostOfflineRun(
-  timeline: readonly ChatEventEntry[],
-  i: number,
-): { isLast: boolean; hostName: string; span: string } | null {
-  const parse = (e: ChatEventEntry | undefined) =>
-    e && e.kind === 'message' && e.role === 'system' ? hostOfflineSpan(e, formatClock) : null;
-  const here = parse(timeline[i]);
-  if (!here) return null;
-  let start = i;
-  while (parse(timeline[start - 1])?.hostName === here.hostName) start--;
-  let end = i;
-  while (parse(timeline[end + 1])?.hostName === here.hostName) end++;
-  if (start === end) return null;
-  return {
-    isLast: i === end,
-    hostName: here.hostName,
-    span: `${parse(timeline[start])!.from} to ${parse(timeline[end])!.to}`,
-  };
+/** The one line a run of "host was offline" entries is drawn as: the first's start to the last's end. */
+export function offlineRunLine(span: {
+  first: ChatEventEntry;
+  last: ChatEventEntry;
+}): ChatEventEntry {
+  const from = hostOfflineSpan(span.first, formatClock)!;
+  const to = hostOfflineSpan(span.last, formatClock)!;
+  const { hostOffline: _typed, ...rest } = span.last;
+  return { ...rest, content: `${from.hostName} was offline ${from.from} to ${to.to}` };
 }
 
 // One transcript entry is one memoised render unit: the store keeps the identity of untouched entries.
@@ -206,7 +189,7 @@ export const TimelineEntry = memo(function TimelineEntry({
     if (entry.accountSwitch) {
       return (
         <div className="call-summary-line" data-testid="account-switch">
-          {entry.content ?? ''}
+          {accountSwitchLine(entry.accountSwitch)}
         </div>
       );
     }
@@ -246,7 +229,7 @@ export const TimelineEntry = memo(function TimelineEntry({
       <VoiceHandoffRow
         request={stripVoiceTag(entry.content ?? '')}
         handoff={handoff}
-        at={entry.messageAt ?? entry.at}
+        at={entry.messageAt}
       />
     );
   }

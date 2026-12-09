@@ -48,6 +48,12 @@ export function formatReset(at: number, now: number = Date.now()): string {
   return formatWhen(at, now);
 }
 
+/** A turn's move to another account, with when the spent one comes back. */
+export function accountSwitchLine(sw: { from: string; to: string; until?: number }): string {
+  const back = sw.until !== undefined ? ` until ${formatReset(sw.until)}` : ' of credit';
+  return `Switched from ${sw.from} to ${sw.to} — ${sw.from} is out${back}`;
+}
+
 /** An instant with its full date, for tooltips and sentences: `17 Dec 10:16`. */
 export function formatResetDetail(at: number, now: number = Date.now()): string {
   return formatDateTime(at, now);

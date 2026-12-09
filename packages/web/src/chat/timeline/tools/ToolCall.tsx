@@ -66,7 +66,7 @@ export function ToolCall({
   const box = {
     state: boxState,
     source: toolSource(entry.tool),
-    time: boxTime(entry.startedAt ?? entry.at),
+    time: boxTime(entry.startedAt),
   };
 
   const card = renderer?.card?.({ entry, result, chatId, args, summary, time: box.time });

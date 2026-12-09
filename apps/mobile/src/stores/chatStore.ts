@@ -17,12 +17,13 @@ import {
   applyEvents,
   cutToWindow,
   editEntry,
+  editTimeline,
   entriesOf,
+  factsOf,
   noteTurnEnds,
   parkLocal,
   rowsStateOf,
   stripVoicePrefix,
-  type ChatFacts,
   type Entry,
   type FlatEntry,
   type RowsState,
@@ -39,7 +40,7 @@ import {
 } from './types';
 import type { RunningState } from './running';
 import { apiUrl } from '../config';
-import { formatReset } from '../lib/usage';
+import { accountSwitchLine } from '../lib/usage';
 import { refreshArtifactViewer } from '../components/ArtifactViewer';
 import { pruneTranscripts, saveResolution } from '../lib/transcriptCache';
 import { CHAT_WINDOW_SLACK, chatWindowOf, resetChatWindows } from '../lib/chatWindow';
@@ -521,12 +522,6 @@ function toListRow(row: ChatRow): ChatListRow {
   };
 }
 
-/** A turn's move to another account, with when the spent one comes back. */
-export function accountSwitchLine(sw: { from: string; to: string; until?: number }): string {
-  const back = sw.until !== undefined ? ` until ${formatReset(sw.until)}` : ' of credit';
-  return `Switched from ${sw.from} to ${sw.to} — ${sw.from} is out${back}`;
-}
-
 /**
  * True once a turn's persisted echo has landed. The optimistic entry loses its
  * `localId` when that happens, so a lookup by `localId` cannot tell "sent" from
@@ -538,29 +533,13 @@ export function isLocalIdSettled(chatId: string, localId: string): boolean {
   return sent !== undefined && sent.localId === undefined;
 }
 
-/** What the chat's row says that its log does not, handed to the rows with every batch. */
-function factsOf(
-  before: RowsState,
-  row: ChatRow | undefined,
-  activeBranchId: string | undefined,
-): ChatFacts {
-  return {
-    ...before.facts,
-    lastUpdated: row?.lastUpdated ?? 0,
-    chatStatus: row?.chatStatus,
-    snoozeRecords: row?.snoozeRecords,
-    activeBranchId,
-  };
-}
-
 /** Edit one chat's transcript and publish it; nothing is published for a chat with none. */
-function editTimeline(chatId: string, edit: (state: RowsState) => RowsState): void {
+function editChat(chatId: string, edit: (state: RowsState) => RowsState): void {
   const held = useChatStore.getState().timelines[chatId];
-  if (!held) return;
-  const next = edit(rowsStateOf(held));
-  useChatStore.setState((s) => ({
-    timelines: { ...s.timelines, [chatId]: entriesOf(next) },
-  }));
+  const next = held && editTimeline(held, edit);
+  if (next && next !== held) {
+    useChatStore.setState((s) => ({ timelines: { ...s.timelines, [chatId]: next } }));
+  }
 }
 
 export const useChatStore = create<ChatState>((set, get) => ({
@@ -1077,7 +1056,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (!row) return;
     const chats = { ...state.chats, [chatId]: rowWithPermissionResolved(row, requestId) };
     set({ chats });
-    editTimeline(
+    editChat(
       chatId,
       (rows) =>
         applyEvents(
@@ -1393,7 +1372,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         ? { localAttachments: local, upload: { done: 0, total: local.length, failed: false } }
         : {}),
     };
-    const list = entriesOf(parkLocal(rowsStateOf(state.timelines[chatId] ?? []), sent));
+    const list = editTimeline(state.timelines[chatId] ?? [], (rows) => parkLocal(rows, sent));
     const row = state.chats[chatId] ?? emptyRow(chatId, '');
     set({
       timelines: { ...state.timelines, [chatId]: list },
@@ -1412,7 +1391,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   patchLocalMessage(chatId, localId, patch) {
-    editTimeline(chatId, (rows) => editEntry(rows, localId, (e) => ({ ...e, ...patch }) as Entry));
+    editChat(chatId, (rows) => editEntry(rows, localId, (e) => ({ ...e, ...patch }) as Entry));
   },
 
   clearTimeline(chatId) {
@@ -1420,7 +1399,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   noteHistoryTurnEnds(chatId, ends) {
-    editTimeline(chatId, (rows) => noteTurnEnds(rows, ends));
+    editChat(chatId, (rows) => noteTurnEnds(rows, ends));
   },
 
   setReplaying(chatId, on) {
@@ -1438,7 +1417,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   removeLocalMessage(chatId, localId) {
-    editTimeline(chatId, (rows) => editEntry(rows, localId, () => null));
+    editChat(chatId, (rows) => editEntry(rows, localId, () => null));
   },
 
   clearDelivery(chatId, localId) {

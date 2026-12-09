@@ -48,7 +48,7 @@ function NotifyCard({ entry, args }: ToolCardProps): JSX.Element {
       state="done"
       summary="Sent you a notification"
       source={`Notifications · ${importance}`}
-      time={boxTime(entry.startedAt ?? entry.at)}
+      time={boxTime(entry.startedAt)}
       attrs={{ 'data-importance': importance, ...(deepLink ? { 'data-deeplink': 'true' } : {}) }}
       extra={
         <>
@@ -86,7 +86,7 @@ function JobCard({ entry, result, args }: ToolCardProps): JSX.Element | null {
       state={result?.toolIsError ? 'failed' : 'done'}
       summary={jobRow.name ? `${jobRow.verb}: ${jobRow.name}` : jobRow.verb}
       source={jobRow.trigger ? `Jobs · ${jobRow.trigger}` : 'Jobs'}
-      time={boxTime(entry.startedAt ?? entry.at)}
+      time={boxTime(entry.startedAt)}
       attrs={{ 'data-job': 'true' }}
       extra={
         jobRow.jobId ? (
@@ -122,7 +122,7 @@ function MonitorCard({ entry, args }: ToolCardProps): JSX.Element {
       state="working"
       summary={`Watching ${description || command}`}
       source="Terminal"
-      time={boxTime(entry.startedAt ?? entry.at)}
+      time={boxTime(entry.startedAt)}
       attrs={{ 'data-monitor': 'true' }}
       extra={<code className="tool-call-monitor-command">{command}</code>}
       detail={<ToolFields value={entry.toolArgs} />}

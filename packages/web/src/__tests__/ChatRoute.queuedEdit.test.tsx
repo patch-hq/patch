@@ -53,7 +53,6 @@ const queued = (localId: string, content: string, seq: number): ChatEventEntry =
   content,
   queued: true,
   localId,
-  at: 0,
 });
 
 function renderChat(chatId: string, ws: Ws) {
@@ -208,7 +207,7 @@ describe('ChatRoute — the type-ahead queue', () => {
 
   it('a message sent while the turn runs is sent and shows queued once the host says so', async () => {
     const { ws, send } = fakeWs();
-    seed('c-q', [{ seq: 1, kind: 'message', role: 'assistant', content: 'working', at: 0 }]);
+    seed('c-q', [{ seq: 1, kind: 'message', role: 'assistant', content: 'working' }]);
     renderChat('c-q', ws);
     typeAndSend('do this next');
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));

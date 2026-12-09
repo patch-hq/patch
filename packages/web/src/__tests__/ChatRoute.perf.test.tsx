@@ -62,7 +62,6 @@ function seed(): void {
       kind: 'message',
       role: i % 2 === 0 ? 'user' : 'assistant',
       content: `settled message ${i}`,
-      at: i,
     });
   }
   // One in-flight streaming assistant entry — the accumulator the delta lands on.
@@ -72,7 +71,6 @@ function seed(): void {
     role: 'assistant',
     content: 'streaming',
     streaming: true,
-    at: SETTLED,
   });
   useChatStore.setState((s) => ({ timelines: { ...s.timelines, [CHAT]: timeline } }));
 }

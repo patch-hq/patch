@@ -1,13 +1,12 @@
-import { modelHasCapability } from '@patch/wire';
-import type { VoiceHandoffView } from '../stores/chatStore.js';
+import { modelHasCapability, sendToCall, turnEndOffersContinue } from '@patch/wire';
+import type { Row } from '@patch/wire/rows';
 import type { ChatRow } from '../stores/types.js';
-import type { ChatEventEntry } from '../stores/chatStore.js';
 import { resnoozeTarget } from '../lib/resnoozeAfterAnswer.js';
 import { SnoozeDivider } from '../components/SnoozeDivider.js';
-import type { PlanItem, TranscriptModel } from './derive/transcriptPlan.js';
+import type { TranscriptModel } from './derive/transcriptModel.js';
 import { mcpAppCards } from './timeline/MessageAttachments.js';
 import { SentToCard } from './timeline/NoticeLines.js';
-import { TimelineEntry } from './timeline/TimelineEntry.js';
+import { TimelineEntry, offlineRunLine } from './timeline/TimelineEntry.js';
 import { TurnStopMarker } from './timeline/messageParts.js';
 import { ToolCall } from './timeline/tools/ToolCall.js';
 import { ToolGroup } from './timeline/tools/ToolGroup.js';
@@ -17,88 +16,77 @@ import type { useTurnActions } from './useTurnActions.js';
 type ChatActions = ReturnType<typeof useChatActions>;
 type TurnActions = ReturnType<typeof useTurnActions>;
 
-/** What the rows need beyond the plan. Callbacks keep their identity across renders (TimelineEntry is memoised). */
+/** What the rows need beyond the rows themselves. Callbacks keep their identity across renders (TimelineEntry is memoised). */
 export interface TranscriptView {
   chatId: string;
   row: ChatRow;
   model: TranscriptModel;
-  voiceHandoffs: Record<number, VoiceHandoffView>;
   hostOnline: boolean;
   actions: ChatActions;
   turns: TurnActions;
   handleAttemptAt: (seq: number, idx: number, lastSeq: number) => void;
 }
 
-/** A row's key is a durable fact of its entry, never its list position, so loading an older page or a shifting queue remounts nothing. */
-function rowKey(e: ChatEventEntry): string {
-  if (e.localId !== undefined) return `q-${e.localId}`;
-  if (e.callId) return `${e.kind}-${e.callId}`;
-  return `${e.kind}-${e.seq}`;
-}
-
-/** The plan as elements. */
-export function renderPlan(items: PlanItem[], v: TranscriptView): JSX.Element[] {
+/** The rows as elements; a row's key is its own, so loading an older page or a shifting queue remounts nothing. */
+export function renderRows(rows: readonly Row[], v: TranscriptView): JSX.Element[] {
   const { chatId, row, model, actions: a, turns: t } = v;
   const out: JSX.Element[] = [];
-  for (const item of items) {
-    switch (item.kind) {
-      case 'stopMarker':
+  for (const r of rows) {
+    if (model.limitTail.has(r.key)) continue;
+    switch (r.kind) {
+      case 'turnEnd':
         out.push(
           <TurnStopMarker
-            key={`stop-${item.mark.turnId}`}
-            mark={item.mark}
-            onContinueTurn={item.offersContinue ? a.handleContinueTurn : undefined}
+            key={r.key}
+            text={r.text}
+            onContinueTurn={
+              model.continueTurnId === r.turnId && turnEndOffersContinue(r)
+                ? a.handleContinueTurn
+                : undefined
+            }
           />,
         );
         break;
-      case 'snoozeDivider':
-        out.push(<SnoozeDivider key={`snooze-${item.record.startedAt}`} record={item.record} />);
+      case 'snooze':
+        out.push(<SnoozeDivider key={r.key} record={r.record} />);
         break;
-      case 'sentTo':
+      case 'sentTo': {
+        const head = sendToCall(r.call.tool, r.call.toolArgs);
+        if (!head) throw new Error(`sentTo row ${r.key} is not a send`);
         out.push(
           <SentToCard
-            key={`sent-${item.key}`}
-            chatId={item.head.chatId}
+            key={r.key}
+            chatId={head.chatId}
             parentChatId={chatId}
-            message={item.head.message}
-            extraTargets={item.targets}
-            {...(item.failed ? { failed: true } : {})}
+            message={head.message}
+            extraTargets={r.targets}
+            {...(r.result?.toolIsError ? { failed: true } : {})}
           />,
         );
         break;
+      }
       case 'tool':
         out.push(
-          <ToolCall
-            key={rowKey(item.entry)}
-            entry={item.entry}
-            result={item.result}
-            chatId={chatId}
-          />,
-          ...(item.apps ? mcpAppCards([item.entry, item.result], chatId) : []),
+          <ToolCall key={r.key} entry={r.call} result={r.result} chatId={chatId} />,
+          ...mcpAppCards([r], chatId),
         );
         break;
-      case 'toolGroup':
+      case 'toolRun':
         out.push(
-          <ToolGroup
-            key={`g-${item.entries[0] ? rowKey(item.entries[0]) : item.index}`}
-            entries={item.entries}
-            chatId={chatId}
-          />,
-          ...mcpAppCards(item.entries, chatId),
+          <ToolGroup key={r.key} runs={r.calls} chatId={chatId} />,
+          ...mcpAppCards(r.calls, chatId),
         );
         break;
       case 'entry': {
-        const { entry, index: i } = item;
-        const queuePos = entry.queued ? i - model.queuedFrom + 1 : undefined;
+        const entry = r.entry;
+        const queuePos = entry.queued ? model.queued.indexOf(r) + 1 : undefined;
         out.push(
           <TimelineEntry
-            key={rowKey(entry)}
-            entry={item.shown}
+            key={r.key}
+            entry={r.span ? offlineRunLine(r.span) : entry}
             chatId={chatId}
             isJobTrigger={entry.seq === model.firstUserSeq}
-            {...(entry.kind === 'message' && entry.voiceHandoff
-              ? { handoff: v.voiceHandoffs[entry.seq] }
-              : {})}
+            {...(r.handoff ? { handoff: r.handoff } : {})}
             queuePos={queuePos}
             {...(entry.queued && model.promoteHoverPos !== null && queuePos !== undefined
               ? { queueScope: queuePos <= model.promoteHoverPos ? 'send' : 'stay' }
@@ -131,7 +119,7 @@ export function renderPlan(items: PlanItem[], v: TranscriptView): JSX.Element[] 
             {...(t.turnEdit?.seq === entry.seq && !entry.queued ? { editAnchor: true } : {})}
             onSwitchTrack={t.handleSwitchTrack}
             tracks={t.trackNav.get(entry.seq)}
-            {...(model.paging.pageable.get(entry.seq) ? { attemptPageable: true } : {})}
+            {...(entry.pageable ? { attemptPageable: true } : {})}
             {...(model.attemptSel.has(entry.seq)
               ? { attemptAt: model.attemptSel.get(entry.seq)! }
               : {})}

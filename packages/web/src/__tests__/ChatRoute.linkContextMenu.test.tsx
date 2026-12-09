@@ -63,13 +63,12 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const TURNS: ChatEventEntry[] = [
-  { seq: 1, kind: 'message', role: 'user', content: 'hi', at: 0 },
+  { seq: 1, kind: 'message', role: 'user', content: 'hi' },
   {
     seq: 2,
     kind: 'message',
     role: 'assistant',
     content: 'see [docs](https://example.com/x)',
-    at: 0,
   },
 ];
 

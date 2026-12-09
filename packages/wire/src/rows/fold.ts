@@ -419,7 +419,8 @@ function onStopped(w: Work, e: Of<'chat.stopped'>): void {
     w.held.streaming = null;
     replace(w, held, { ...held, streaming: false });
   }
-  if (e.turnId !== undefined && e.cause !== undefined) {
+  // A stop with nothing before it has nothing to follow; the chat's status still states it.
+  if (e.turnId !== undefined && e.cause !== undefined && w.live.length > 0) {
     noteTurnEnd(w, e.turnId, {
       cause: e.cause,
       ...(e.stoppedBy !== undefined ? { stoppedBy: e.stoppedBy } : {}),
@@ -514,6 +515,7 @@ function onArtifact(w: Work, e: Of<'chat.artifact'>): void {
     artifactTitle: e.title,
     artifactUrl: e.url,
     artifactPath: e.path,
+    messageAt: e.updatedAt,
   };
   // A republish (same artifactId) replaces its card in place.
   if (!held) return insert(w, entry);

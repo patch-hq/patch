@@ -27,4 +27,11 @@ export {
   type RowsState,
 } from './state.js';
 export { pageAttempts } from './attempts.js';
-export { entriesOf, rowsStateOf, type FlatEntry, type Placed } from './flat.js';
+export {
+  editTimeline,
+  entriesOf,
+  factsOf,
+  rowsStateOf,
+  type FlatEntry,
+  type Placed,
+} from './flat.js';

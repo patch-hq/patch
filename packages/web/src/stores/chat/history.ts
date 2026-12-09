@@ -1,10 +1,9 @@
 import type { StoppedBy, TurnEndCause } from '@patch/wire';
-import { turnEndLine } from '@patch/wire';
-import type { ChatEventEntry, TurnEndMark } from './types.js';
+import { editTimeline, noteTurnEnds } from '@patch/wire/rows';
+import type { ChatEventEntry } from './types.js';
 
 interface Slice {
   timelines: Record<string, ChatEventEntry[]>;
-  turnEnds: Record<string, TurnEndMark[]>;
   replaying: Record<string, true>;
 }
 
@@ -50,24 +49,9 @@ export function historyActions(
       set((s) => ({ timelines: { ...s.timelines, [chatId]: [] } }));
     },
     noteHistoryTurnEnds(chatId, ends) {
-      const held = get().turnEnds[chatId] ?? [];
-      const fresh = ends.filter(
-        (e) => turnEndLine(e) !== null && !held.some((m) => m.turnId === e.turnId),
-      );
-      if (fresh.length === 0) return;
+      const held = get().timelines[chatId] ?? [];
       set((s) => ({
-        turnEnds: {
-          ...s.turnEnds,
-          [chatId]: [
-            ...held,
-            ...fresh.map((e) => ({
-              turnId: e.turnId,
-              cause: e.cause,
-              ...(e.stoppedBy !== undefined ? { stoppedBy: e.stoppedBy } : {}),
-              anchor: { seq: e.seq },
-            })),
-          ],
-        },
+        timelines: { ...s.timelines, [chatId]: editTimeline(held, (r) => noteTurnEnds(r, ends)) },
       }));
     },
   };

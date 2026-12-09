@@ -52,13 +52,10 @@ describe('chatStore — messageAt (the real time a message was written)', () => 
     });
     const entry = timeline().find((e) => e.kind === 'message');
     expect(entry?.messageAt).toBeUndefined();
-    // `at` (client-arrival bookkeeping) is still set — the two are distinct.
-    expect(entry?.at).toEqual(expect.any(Number));
   });
 
   it('does not conflate messageAt with at — a replayed message keeps its own time, not "now"', () => {
     spawn();
-    const before = Date.now();
     useChatStore.getState().applyEvent({
       type: 'chat.message',
       chatId: 'c1',
@@ -70,7 +67,6 @@ describe('chatStore — messageAt (the real time a message was written)', () => 
     });
     const entry = timeline().find((e) => e.kind === 'message');
     expect(entry?.messageAt).toBe(1_600_000_000_000);
-    expect(entry?.at).toBeGreaterThanOrEqual(before);
   });
 
   it('finalising a streamed assistant reply picks up createdAt from the settling chat.message', () => {
@@ -91,7 +87,7 @@ describe('chatStore — messageAt (the real time a message was written)', () => 
     });
     const entry = timeline().find((e) => e.kind === 'message' && e.role === 'assistant');
     expect(entry?.content).toBe('working on it');
-    expect(entry?.streaming).toBe(false);
+    expect(entry?.streaming).toBeFalsy();
     expect(entry?.messageAt).toBe(1_700_000_000_500);
   });
 
@@ -115,7 +111,7 @@ describe('chatStore — messageAt (the real time a message was written)', () => 
 });
 
 describe('isLocalIdSettled', () => {
-  it('forgets the oldest settled turn once 200 are held', () => {
+  it('stays settled for as long as the turn is held, however many follow', () => {
     const s = useChatStore.getState();
     s._reset();
     s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c9', folder: '~/p' });
@@ -130,7 +126,7 @@ describe('isLocalIdSettled', () => {
         localId: `lid-${i}`,
       });
     }
-    expect(isLocalIdSettled('c9', 'lid-0')).toBe(false);
+    expect(isLocalIdSettled('c9', 'lid-0')).toBe(true);
     expect(isLocalIdSettled('c9', 'lid-1')).toBe(true);
     expect(isLocalIdSettled('c9', 'lid-200')).toBe(true);
   });
