@@ -2,7 +2,7 @@
 // note (single utterance)", Mobile).
 //
 // On mobile a note does NOT commit via a per-frame streaming PCM tap. A note is
-// recorded locally with expo-av and, on the gesture-end commit, uploaded as ONE
+// recorded locally with expo-audio and, on the gesture-end commit, uploaded as ONE
 // m4a file to `POST /api/voice/note`. The server hands the clip to the host
 // (the Whisper owner) via `patch.voice_note.transcribe_request`, then injects
 // the transcript as the chat's next user turn tagged
@@ -21,11 +21,11 @@
 // loudly, never a silent no-op.
 //
 // IMPORTANT: the overlay MUST appear the instant the gesture fires. Mic
-// permission + expo-av prepare are async (seconds on a loaded device, or
+// permission + expo-audio prepare are async (seconds on a loaded device, or
 // reject), so we flip the store FIRST — synchronously — to mount the overlay,
 // THEN prepare/start recording in the background.
 
-import { Audio } from 'expo-av';
+import { AudioModule, RecordingPresets, type AudioRecorder } from 'expo-audio';
 import { Keyboard } from 'react-native';
 import { api } from '../api/rest';
 import { useVoiceStore, type VoiceNoteMode } from '../stores/voiceStore';
@@ -37,7 +37,7 @@ import { startMicCapture, stopMicCapture } from './voiceMic';
 import { startDictationPreview, type DictationPreview } from './dictationPreview';
 import { errorCopy } from '@patch/wire';
 
-let _recording: Audio.Recording | null = null;
+let _recording: AudioRecorder | null = null;
 // Live-words leg (spec/07 § Live transcript): an audio session opened alongside
 // the recording, fed by a second mic tap, always closed as cancelled. The clip
 // upload stays the authoritative transcript; this only lets the user watch
@@ -104,18 +104,18 @@ export function startVoiceNote(chatId: string, mode: VoiceNoteMode = 'tap'): voi
   _prepare = (async () => {
     if (!(await ensurePermission('microphone'))) throw new Error('mic permission denied');
     if (gen !== _noteGen) return; // released/replaced during permission prompt
-    // No expo-av audio mode: on Android it turns the speakerphone on and leaves
+    // No audio mode (setAudioModeAsync): on Android it turns the speakerphone on and leaves
     // a communication-route client registered after the recording.
-    const rec = new Audio.Recording();
-    await rec.prepareToRecordAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
-    await rec.startAsync();
+    const rec = new AudioModule.AudioRecorder(RecordingPresets.HIGH_QUALITY);
+    await rec.prepareToRecordAsync();
+    rec.record();
     if (gen !== _noteGen) {
       // Released during prepare — tear the just-started recording down.
-      await rec.stopAndUnloadAsync().catch(() => undefined);
+      await rec.stop().catch(() => undefined);
       return;
     }
     _recording = rec;
-    console.log('[patch-voice] note recording live (expo-av AudioRecorder)');
+    console.log('[patch-voice] note recording live (expo-audio AudioRecorder)');
     startNotePreview(chatId, gen);
   })();
   _prepare.catch((e: unknown) => {
@@ -171,7 +171,7 @@ export async function endVoiceNote(send: boolean): Promise<void> {
   // already toasted + cleared the overlay in startVoiceNote.
   const prep = _prepare;
   _taking = true;
-  let rec: Audio.Recording | null;
+  let rec: AudioRecorder | null;
   try {
     if (prep) await prep.catch(() => undefined);
     rec = _recording;
@@ -201,7 +201,7 @@ export async function endVoiceNote(send: boolean): Promise<void> {
   }
 
   if (!send) {
-    await rec.stopAndUnloadAsync().catch(() => undefined);
+    await rec.stop().catch(() => undefined);
     useVoiceStore.getState().endVoiceNote();
     console.log('[patch-voice] note cancelled');
     return;
@@ -210,8 +210,8 @@ export async function endVoiceNote(send: boolean): Promise<void> {
   useVoiceStore.getState().setVoiceNoteState('sending');
   let uri: string | null = null;
   try {
-    await rec.stopAndUnloadAsync();
-    uri = rec.getURI();
+    await rec.stop();
+    uri = rec.uri;
   } catch (e) {
     useUiStore
       .getState()

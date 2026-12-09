@@ -419,9 +419,9 @@ describe('startVoiceCall — setup failures (NO FALLBACK, overlay stays up with 
   });
 
   it('a denied mic permission surfaces an error and tears down the audio service', async () => {
-    const { Audio } = await import('expo-av');
+    const Audio = await import('expo-audio');
     micNeedsPrompt();
-    vi.spyOn(Audio, 'requestPermissionsAsync').mockResolvedValueOnce({ granted: false });
+    vi.spyOn(Audio, 'requestRecordingPermissionsAsync').mockResolvedValueOnce({ granted: false });
     const { startVoiceCall } = await import('../src/lib/voiceCall');
     startVoiceCall('c1');
     await vi.waitFor(() =>
@@ -463,9 +463,9 @@ describe('startVoiceCall — setup failures (NO FALLBACK, overlay stays up with 
 
   it('a call ended during the mic-permission wait bails before touching audio setup', async () => {
     let resolvePerm!: (p: { granted: boolean }) => void;
-    const { Audio } = await import('expo-av');
+    const Audio = await import('expo-audio');
     micNeedsPrompt();
-    vi.spyOn(Audio, 'requestPermissionsAsync').mockReturnValueOnce(
+    vi.spyOn(Audio, 'requestRecordingPermissionsAsync').mockReturnValueOnce(
       new Promise((r) => {
         resolvePerm = r;
       }),
@@ -475,15 +475,15 @@ describe('startVoiceCall — setup failures (NO FALLBACK, overlay stays up with 
     // Wait until we're KNOWN to be blocked on the (still-pending) permission
     // prompt — polling avoids guessing a fixed microtask-tick count, which
     // is fragile given the number of awaits ahead of this point.
-    await vi.waitFor(() => expect(Audio.requestPermissionsAsync).toHaveBeenCalled());
+    await vi.waitFor(() => expect(Audio.requestRecordingPermissionsAsync).toHaveBeenCalled());
     await endVoiceCall(); // bumps _callGen while the permission prompt is still open
     resolvePerm({ granted: true });
     await flush();
     expect(FakeCallTransport.instances.length).toBe(0);
   });
 
-  it('never sets an expo-av audio mode, which would take the call off the headset', async () => {
-    const { Audio } = await import('expo-av');
+  it('never sets an audio mode, which would take the call off the headset', async () => {
+    const Audio = await import('expo-audio');
     const spy = vi.spyOn(Audio, 'setAudioModeAsync');
     const { startVoiceCall } = await import('../src/lib/voiceCall');
     startVoiceCall('c1');

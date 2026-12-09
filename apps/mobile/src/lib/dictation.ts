@@ -30,7 +30,7 @@
 //     commit the full local PCM buffer is encoded to a WAV (`pcmWav.ts`) and
 //     POSTed to the existing, proven `POST /api/voice/transcribe`
 //     (`api.voiceTranscribe`) — the same transcribe-only endpoint the old
-//     expo-av dictation flow used, just fed a WAV instead of an m4a.
+//     expo-audio dictation flow used, just fed a WAV instead of an m4a.
 //   - The session is ALWAYS closed with `audio.session_end {reason:
 //     'cancelled'}` (session.ts: cancelled → `ws.close()` with no finalize) —
 //     NEVER `'committed'`, which would make the host run `finalizeNote` →
@@ -53,7 +53,7 @@
 // "A sustained session is not ended by silence… only a gesture ever ends the
 // session."
 
-import { Audio } from 'expo-av';
+import { getRecordingPermissionsAsync } from 'expo-audio';
 import { ensurePermission } from './permissionGate';
 import * as FileSystem from 'expo-file-system';
 import { decodeAudio, type AudioEvent } from '@patch/wire/audio';
@@ -183,7 +183,7 @@ export async function warmDictation(): Promise<void> {
   if (audioReady || audioReadyInFlight) return;
   if (warmInFlight) return warmInFlight;
   const run = (async (): Promise<void> => {
-    const perm = await Audio.getPermissionsAsync();
+    const perm = await getRecordingPermissionsAsync();
     if (!perm.granted) return;
     audioReady = true;
   })();

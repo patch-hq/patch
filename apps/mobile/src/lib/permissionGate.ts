@@ -6,7 +6,7 @@
 // the caller gets false and must surface the feature as unavailable (NO
 // FALLBACK — the feature reports why, it does not silently no-op).
 
-import { Audio } from 'expo-av';
+import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync } from 'expo-audio';
 import * as Notifications from 'expo-notifications';
 import { Camera } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
@@ -48,7 +48,7 @@ export const usePermissionGate = create<GateState>(() => ({ pending: null }));
 async function isGranted(kind: PermissionKind): Promise<boolean> {
   switch (kind) {
     case 'microphone':
-      return (await Audio.getPermissionsAsync()).granted;
+      return (await getRecordingPermissionsAsync()).granted;
     case 'camera':
       return (await Camera.getCameraPermissionsAsync()).granted;
     case 'notifications':
@@ -61,7 +61,7 @@ async function isGranted(kind: PermissionKind): Promise<boolean> {
 async function requestOs(kind: PermissionKind): Promise<boolean> {
   switch (kind) {
     case 'microphone':
-      return (await Audio.requestPermissionsAsync()).granted;
+      return (await requestRecordingPermissionsAsync()).granted;
     case 'camera':
       return (await Camera.requestCameraPermissionsAsync()).granted;
     case 'notifications':
