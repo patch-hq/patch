@@ -1,12 +1,13 @@
 # Patch on iPhone
 
-Status: the build pipeline and config are prepared and unverified; nothing can be built until an Apple Developer account exists. Nothing here has been run on a Mac or a phone.
+Status: the build pipeline and config are prepared; nothing can be uploaded until an Apple Developer account exists. `expo prebuild --platform ios` and `pod install` have been run on a Mac against SDK 58; nothing has run on an iPhone.
 
 ## What is ready
 
 - `apps/mobile/app.config.ts` declares iOS (bundle id `dev.patchhq.app`, usage strings, background audio and remote notification modes). The `ios/` project is generated in CI and never committed.
 - `apps/mobile/eas.json` has an `ios` build profile.
-- `.github/workflows/ios.yml` builds on a macOS runner and uploads to TestFlight. Manual trigger only; it fails naming the first missing secret.
+- `.github/workflows/ios.yml` builds on a `macos-26` runner and uploads to TestFlight. Manual trigger only; it fails naming the first missing secret.
+- Toolchain, from Expo SDK 58 / React Native 0.88 (New Architecture only): Xcode 26.4 or newer (the workflow selects `Xcode_26.4.app`), iOS deployment target 16.4, and a prebuild that emits `SceneDelegate.swift` (scene lifecycle). `react-native-mmkv` 4 and `react-native-nitro-modules` come in through CocoaPods.
 - `apps/mobile/__tests__/iosConfig.test.ts` guards the config and that Android-only native modules stay behind platform checks.
 
 ## The blocker: Tom enrols
