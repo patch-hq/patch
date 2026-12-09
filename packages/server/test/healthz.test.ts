@@ -127,7 +127,9 @@ describe('healthz', () => {
       const csp = headers['content-security-policy'] as string;
       const workerSrc =
         /(?:^|;)\s*worker-src ([^;]*)/.exec(csp)?.[1] ?? /script-src ([^;]*)/.exec(csp)?.[1];
-      expect(workerSrc).toBe("'self'");
+      expect(workerSrc).not.toMatch(/blob:|data:/);
+      // Smart Turn compiles WebAssembly in its worker (spec/07 § Direct calls).
+      expect(workerSrc).toContain("'wasm-unsafe-eval'");
       expect(headers['x-frame-options']?.toUpperCase()).toBe('SAMEORIGIN');
       expect(headers['x-content-type-options']?.toLowerCase()).toBe('nosniff');
     } finally {

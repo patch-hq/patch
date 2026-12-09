@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { build, buildAll, SCREEN_PAGE_CSP } from '../src/app.js';
+import { APP_CSP, cspHeader } from '@patch/wire/app-csp';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { JobStore } from '../src/jobs/store.js';
@@ -879,7 +880,7 @@ describe('app.ts — /app SPA mount: wildcard route + root redirect', () => {
       expect(csp).toContain("script-src 'self' 'unsafe-inline'");
       expect(csp).toContain('img-src * data: blob:');
       const index = await app.inject({ method: 'GET', url: '/app/index.html' });
-      expect(String(index.headers['content-security-policy'])).toContain("script-src 'self';");
+      expect(String(index.headers['content-security-policy'])).toBe(cspHeader(APP_CSP));
     } finally {
       await app.close();
     }
