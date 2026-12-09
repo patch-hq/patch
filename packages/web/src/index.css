@@ -18002,7 +18002,7 @@ select.permission-mode.is-pending {
   position: absolute;
   right: 4px;
   bottom: 2px;
-  font-size: 9px;
+  font-size: var(--text-min);
   color: #333;
   background: rgba(255, 255, 255, 0.7);
   padding: 0 3px;
