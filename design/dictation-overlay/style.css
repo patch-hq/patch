@@ -26,3 +26,8 @@ kbd{font:inherit;background:var(--paper);border:1px solid var(--divider);border-
 .card .l{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3);margin-bottom:6px}
 .field{background:var(--paper);border:1px solid var(--leaf);border-radius:12px;padding:10px 14px;min-height:44px;color:var(--ink)}
 .field .live{color:var(--ink3);font-style:italic}
+
+.ov{background:rgba(30,30,32,.9);color:#fff;border:1px solid #fff2;border-radius:22px;padding:14px 22px 14px 20px;display:flex;gap:12px;width:560px}
+.ov svg{width:20px;height:20px;flex:none;margin-top:2px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round}
+.ov .tx{font-weight:500;font-size:15px;line-height:22px;max-height:none;display:block}
+.ov .tx .live{color:#fff8;font-style:normal}

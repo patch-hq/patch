@@ -58,7 +58,18 @@ describe('VoiceNoteOverlay', () => {
     // No chat name, no state word, no key hints anywhere in the overlay.
     const overlay = screen.getByTestId('voice-note-overlay');
     expect(overlay.textContent).toBe('check on agent two');
-    expect(overlay.querySelector('svg')).toBeNull();
+    // Natter-style pill: one mic glyph beside the text, nothing else.
+    expect(overlay.querySelectorAll('svg')).toHaveLength(1);
+  });
+
+  it('shows a long transcript in full, not cut to one line', () => {
+    const long = 'word '.repeat(120).trim();
+    act(() => {
+      useVoiceStore.getState().startNote('c1', 'ptt');
+      useVoiceStore.getState().setNoteTranscript(long);
+    });
+    render(<VoiceNoteOverlay />);
+    expect(screen.getByTestId('voice-note-transcript').textContent).toBe(long);
   });
 
   it('marks the line as sending (dimmed) instead of a SENDING label', () => {

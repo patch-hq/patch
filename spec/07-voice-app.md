@@ -576,7 +576,7 @@ A note started from a composer APPENDS to what is in it; it never replaces it. T
 
 Because starting the note lifts that text out of the composer, a note that does not deliver has to give it back. On a failed upload, a failed transcription, an `esc`, or a gesture released before the mic ever started, the typed text returns to the target chat's composer — leading anything typed in the meantime — and the failure itself is surfaced. There is no path on which the words are both un-sent and un-returned: losing a half-written message to an error is the failure this whole mechanism exists to prevent.
 
-Overlay on web/desktop is just the transcript — deliberately NOT a call bar. A single bottom-centred line, persistent across alt-tab, showing `…` until the transcript lands. It carries no other chrome:
+Overlay on web/desktop is just the transcript — deliberately NOT a call bar. A bottom-centred dark pill with a mic glyph and the whole transcript wrapped in it (as Natter's), scrolling once tall, persistent across alt-tab, showing `…` until the transcript lands. It carries no other chrome:
 
 - No mic glyph or ripple.
 - No chat-name / `LISTENING` / `SENDING` label — while the utterance is committing the same line simply dims (`data-sending="true"`).
@@ -589,7 +589,7 @@ A single-turn note must not look like an ongoing session: the timer and mute/end
 
 Mobile keeps its controls. With no keyboard there is nowhere else to put send/cancel, so the mobile voice-note overlay retains its send and cancel buttons, and it names its state instead of tracking level: `Recording… 0:05` with a running timer while the mic is live and the words recognised so far beneath it (the same preview leg dictation uses, fed by a second microphone tap; if it cannot open the failure is shown and the note still records and sends), `Transcribing…` while the clip uploads, then the whole transcript of what was heard (`15-design-mobile.md` § Voice states).
 
-The overlay is pure visual feedback; focus stays with the underlying app so the user can keep typing in it.
+The dictate shortcut shows a `Dictation started` notice wherever it starts one; inside a Pad it toggles the mic on the Pad's open note box instead of opening an overlay (and says so when no note box is open). The overlay is pure visual feedback; focus stays with the underlying app so the user can keep typing in it.
 
 An in-flight note owns `⏎` and `esc` wherever focus is — including inside a text field. The overlay carries no controls of its own, so those two keys are the only way to commit or drop it; a handler that bails out when the target is an `<input>`/`<textarea>` leaves the note unendable and uncancellable. The new-chat flow makes that the DEFAULT case: it navigates into the chat it just created, whose composer auto-focuses. So while `voiceStore.note` is set, the composer's own bindings stand down — `⏎` commits the note instead of sending the typed text (which is left untouched in the field), `esc` cancels the note ahead of every other `esc` binding.
 

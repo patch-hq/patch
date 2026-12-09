@@ -1,7 +1,7 @@
 // VoiceNoteOverlay — mode 1 (voice note, single turn), web/desktop.
 //
-// Per spec/07 ## Voice-input modes this is JUST the live transcript: one
-// bottom-centred line, `…` until words arrive, dimmed while the utterance
+// Per spec/07 ## Voice-input modes this is JUST the live transcript, in a
+// Natter-style pill at the bottom centre, the whole text wrapped, `…` until words arrive, dimmed while the utterance
 // commits. No mic glyph, no chat-name/LISTENING label, no waveform, no
 // `⏎ send · esc cancel` hint — a single-turn note must not look like an
 // ongoing sustained session (that belongs to the top VoiceBar).
@@ -35,13 +35,19 @@ export function VoiceNoteOverlay(): JSX.Element | null {
   const level = note.transcript ? 0 : levelBucket(note.level);
   return (
     <div className="voice-note-overlay" data-testid="voice-note-overlay" role="status">
-      <div
-        className="vn-transcript"
-        data-testid="voice-note-transcript"
-        data-sending={note.sending ? 'true' : 'false'}
-        data-level={String(level)}
-      >
-        {note.transcript || '…'}
+      <div className="vn-pill">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="9" y="3" width="6" height="11" rx="3" />
+          <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+        </svg>
+        <div
+          className="vn-transcript"
+          data-testid="voice-note-transcript"
+          data-sending={note.sending ? 'true' : 'false'}
+          data-level={String(level)}
+        >
+          {note.transcript || '…'}
+        </div>
       </div>
     </div>
   );

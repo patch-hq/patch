@@ -13076,28 +13076,49 @@ main.empty-state p {
   pointer-events: none;
 }
 
+/* The pill is Natter's: dark glass, a mic glyph, the whole transcript wrapped
+   in a fixed column that grows upward from the bottom edge and scrolls once it
+   hits the cap. */
+.vn-pill {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  width: min(560px, 86vw);
+  padding: 14px 22px 14px 20px;
+  color: #fff;
+  background: rgba(30, 30, 32, 0.88);
+  backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 22px;
+  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.35);
+}
+.vn-pill > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
 .vn-transcript {
-  max-width: min(640px, 80vw);
-  text-align: center;
-  color: var(--text-muted);
-  background: var(--bg-elevated);
-  border-radius: var(--radius);
-  padding: 6px 14px;
-  box-shadow: var(--shadow-sm);
+  flex: 1;
+  max-height: 40vh;
+  overflow-y: auto;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .vn-transcript[data-sending='true'] {
   opacity: 0.5;
 }
-/* Live-mic feedback while there are no words yet: the same line brightens with
-   the input level (spec/07 — the mode-1 substitute for a waveform). Without it
-   a motionless `…` reads as a mic that never started. */
-.vn-transcript[data-level='1'] {
-  color: var(--ink-2);
-}
-.vn-transcript[data-level='2'],
-.vn-transcript[data-level='3'],
-.vn-transcript[data-level='4'] {
-  color: var(--ink);
+/* Live-mic feedback while there are no words yet: the `…` brightens with the
+   input level (spec/07). Without it a motionless `…` reads as a dead mic. */
+.vn-transcript[data-level='0'] {
+  opacity: 0.55;
 }
 .vn-transcript[data-level='2'] {
   letter-spacing: 0.06em;
@@ -13107,13 +13128,6 @@ main.empty-state p {
 }
 .vn-transcript[data-level='4'] {
   letter-spacing: 0.24em;
-}
-.vn-transcript {
-  font-style: italic;
-  font-size: var(--text-min);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* waveform visualiser, shared */

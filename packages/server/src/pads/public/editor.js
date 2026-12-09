@@ -1684,6 +1684,23 @@
     startNote({ x: 40, y: 80 }, t);
   });
 
+  // The dictate chord, relayed by PadPane: toggle the mic on the open note box.
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (e.source !== window.parent || !d || d.type !== 'pad:dictate-chord') return;
+    var reply = function (result) {
+      window.parent.postMessage({ type: 'pad:dictate-chord-result', result: result }, '*');
+    };
+    var live = dict ? dict.btn : null;
+    var box = document.activeElement;
+    var btn = live;
+    if (!btn && box && box.tagName === 'TEXTAREA' && box.parentNode) btn = box.parentNode.querySelector('button.mic');
+    if (!btn) return reply('no-box');
+    var stopping = !!(dict && dict.state === 'recording');
+    btn.click();
+    reply(stopping ? 'stopped' : 'started');
+  });
+
   // ---------- notes ----------
   function startNote(pt, text) {
     var anchor = hit(pt) || doc().body;
