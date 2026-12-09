@@ -34,8 +34,6 @@ export type LifecycleHost = ChatPart<
 >;
 
 export class ChatLifecycle {
-  /** Chats a permission prompt took out of Hidden, to put back if nobody answers. */
-  private readonly rehideOnExpiry = new Set<string>();
   private readonly questionPendingAtUserTurn = new Map<string, object>();
 
   /** Chats being moved to another host, which take no new turns. */
@@ -163,7 +161,7 @@ export class ChatLifecycle {
   }
 
   /** A hidden chat is running, so only an active ordinary chat can be hidden. */
-  async setHidden(chatId: string, hidden: boolean, opts: { byUser?: boolean } = {}): Promise<void> {
+  async setHidden(chatId: string, hidden: boolean): Promise<void> {
     const state = this.host.chatState.require(chatId);
     if (hidden) assertOrdinaryThread(chatId, 'setHidden', 'hidden');
     if (hidden && state.status !== 'active') {
@@ -171,7 +169,6 @@ export class ChatLifecycle {
         `setHidden: only an active chat can be hidden (${chatId} is ${state.status})`,
       );
     }
-    this.rehideOnExpiry.delete(chatId);
     this.changeChat(
       chatId,
       () => {
@@ -181,7 +178,7 @@ export class ChatLifecycle {
         const notice = hidden ? 'hidden' : 'shown';
         state.hiddenNotice =
           state.hiddenNotice !== null && state.hiddenNotice !== notice ? null : notice;
-        return { hidden, hiddenByUser: hidden && opts.byUser === true ? true : undefined };
+        return { hidden };
       },
       { touch: false },
     );
@@ -226,8 +223,8 @@ export class ChatLifecycle {
 
   /**
    * The agent declares what the chat is to the user: `question` when it is blocked on them,
-   * `report` when it wants to be seen. It records the status, brings the chat out of Archived
-   * and Hidden, and ends an until-complete snooze. It sends no notification.
+   * `report` when it wants to be seen. It records the status, brings the chat out of Archived,
+   * shows it through Hidden while it stands, and ends an until-complete snooze. It sends no notification.
    * `quietIfSnoozed`: a progress note that must not move or un-hide a snoozed chat.
    */
   async declareStatus(
@@ -252,10 +249,8 @@ export class ChatLifecycle {
       this.host.emitState(chatId);
       return;
     }
-    const moved = state.status === 'archived' || state.hidden;
     if (state.status === 'archived') await this.setArchived(chatId, false);
-    if (state.hidden) await this.setHidden(chatId, false);
-    if (!moved) this.host.emitState(chatId);
+    this.host.emitState(chatId);
     this.host.snooze.wakeIfUntilComplete(chatId);
   }
 
@@ -295,11 +290,6 @@ export class ChatLifecycle {
     else this.clearDeclared(chatId, state, false);
   }
 
-  /** A person wrote: a prompt that un-hid the chat is no longer waiting to be re-hidden. */
-  userSpoke(chatId: string): void {
-    this.rehideOnExpiry.delete(chatId);
-  }
-
   /** Settled turn after a user message: drop the question unless the agent re-declared it. */
   clearAnsweredQuestion(chatId: string): void {
     const pending = this.questionPendingAtUserTurn.get(chatId);
@@ -331,37 +321,6 @@ export class ChatLifecycle {
       this.host.events.backgroundFailure(
         chatId,
         'failed to unarchive a chat that needs the user',
-        err,
-      ),
-    );
-  }
-
-  /** A request is about to wait on the user: out of Archived and Hidden, and back to Hidden if it runs out unseen. */
-  surfaceForPrompt(chatId: string): void {
-    this.unarchiveForNotify(chatId);
-    if (!this.host.chatState.get(chatId)?.hidden) return;
-    void this.setHidden(chatId, false).catch((err: unknown) =>
-      this.host.events.backgroundFailure(
-        chatId,
-        'failed to unhide a chat that is awaiting permission',
-        err,
-      ),
-    );
-    this.rehideOnExpiry.add(chatId);
-  }
-
-  /** The prompt that took the chat out of Hidden was answered or ran out, and nothing else is waiting. */
-  promptEnded(chatId: string): void {
-    if (!this.rehideOnExpiry.has(chatId)) return;
-    const state = this.host.chatState.get(chatId);
-    if (!state || state.hidden || state.status !== 'active') {
-      this.rehideOnExpiry.delete(chatId);
-      return;
-    }
-    void this.setHidden(chatId, true).catch((err: unknown) =>
-      this.host.events.backgroundFailure(
-        chatId,
-        'failed to re-hide a chat whose prompt expired',
         err,
       ),
     );

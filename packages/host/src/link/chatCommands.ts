@@ -53,8 +53,7 @@ export function createChatCommands(
     archive: (id: string, archived: boolean) => daemon.lifecycle.setArchived(target(id), archived),
     disable: (id: string, disabled: boolean) => daemon.lifecycle.setDisabled(target(id), disabled),
     pin: (id: string, pinned: boolean) => daemon.lifecycle.setPinned(target(id), pinned),
-    hide: (id: string, hidden: boolean) =>
-      daemon.lifecycle.setHidden(target(id), hidden, { byUser: true }),
+    hide: (id: string, hidden: boolean) => daemon.lifecycle.setHidden(target(id), hidden),
     remove: (id: string, deleted: boolean) => daemon.lifecycle.setDeleted(target(id), deleted),
     rename: (id: string, name: string | null) => daemon.lifecycle.setName(target(id), name),
     reminder: (

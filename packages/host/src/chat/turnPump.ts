@@ -123,7 +123,6 @@ export class TurnPump {
       this.host.metaStore.update(req.chatId, (m) => ({ ...m, archiveStopped: undefined }));
       req.message = `[Patch: this chat was archived, which stopped: ${archiveStopped.join(', ')}. No results will arrive from these; restart them if still needed.]\n\n${req.message}`;
     }
-    if (req.fromUser === true) this.host.lifecycle.userSpoke(req.chatId);
     if (req.fromUser === true && state.hidden) {
       await this.host.lifecycle.setHidden(req.chatId, false);
     }

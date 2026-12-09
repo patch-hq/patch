@@ -281,15 +281,6 @@ describe('Hidden', () => {
     expect(lastState(events, chatId)?.hidden ?? false).toBe(false);
   });
 
-  it('declaring a status un-hides it', async () => {
-    const { daemon, folder } = setup();
-    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
-
-    await daemon.lifecycle.declareStatus(chatId, 'report', 'Found three new listings');
-
-    expect(daemon.chatState.get(chatId)?.hidden).toBe(false);
-  });
-
   it('stays hidden while it owns a running watch, and stays hidden once nothing is left', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder, hidden: true });
@@ -311,18 +302,12 @@ describe('Hidden', () => {
     expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
   });
 
-  it('a finished hidden job chat is never in Archived, and a question brings it from Hidden into the list', async () => {
+  it('a finished hidden job chat is never in Archived', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder, hidden: true, prompt: 'run' });
     await tick();
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
     expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
-
-    await daemon.lifecycle.declareStatus(chatId, 'question', 'Which phone number should I use?');
-
-    expect(daemon.chatState.get(chatId)?.hidden).toBe(false);
-    expect(daemon.chatState.get(chatId)?.status).toBe('active');
-    expect(daemon.chatState.get(chatId)?.statusKind).toBe('question');
   });
 
   it('Show un-hides without sending anything', async () => {

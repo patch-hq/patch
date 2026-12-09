@@ -175,19 +175,7 @@ describe('Snooze until complete', () => {
     daemon.shutdown();
   });
 
-  it('a watch ending brings back a chat the user hid, without the agent', async () => {
-    const { backend } = gated();
-    const { daemon, folder } = setup(backend);
-    const id = await daemon.spawner.spawn({ folder });
-    await daemon.lifecycle.setHidden(id, true, { byUser: true });
-    const rec = daemon.watches.start(id, { command: 'sleep 1', description: 'w', timeoutSec: 60 });
-    expect(rec.taskId).toBeTruthy();
-    await sleep(6000);
-    expect(daemon.chatState.get(id)?.hidden).toBe(false);
-    daemon.shutdown();
-  }, 20_000);
-
-  it('a watch ending leaves a job-hidden chat hidden', async () => {
+  it('a watch ending leaves a hidden chat hidden', async () => {
     const { backend } = gated();
     const { daemon, folder } = setup(backend);
     const id = await daemon.spawner.spawn({ folder });

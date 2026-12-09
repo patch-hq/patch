@@ -20,6 +20,7 @@ export type StateEventHost = ChatPart<
   | 'running'
   | 'permissionMode'
   | 'specialThread'
+  | 'permissions'
   | 'pump',
   'hostId' | 'accountService'
 >;
@@ -144,7 +145,8 @@ export class StateEventBuilder {
       pinned: s.pinned,
       pinnedAt: s.pinnedAt,
       disabled: s.disabled,
-      hidden: s.hidden,
+      // Hidden is the person's intent; a chat that needs them shows regardless, and re-hides when that settles.
+      hidden: s.hidden && !this.needsUser(s),
       name: s.name,
       preview: s.preview,
       folder: s.folder,
@@ -154,6 +156,10 @@ export class StateEventBuilder {
       ...(modelSupportsEffort(s.model) ? { effort: s.effort ?? null } : {}),
       context: s.context ?? null,
     };
+  }
+
+  private needsUser(s: ChatState): boolean {
+    return s.declaredStatus !== null || this.host.permissions.hasPending(s.chatId);
   }
 
   private goals(s: ChatState) {
