@@ -8,7 +8,7 @@ export type PendingWorkHost = ChatPart<
 export class PendingWork {
   constructor(private readonly host: PendingWorkHost) {}
 
-  private hasRunningDelegates(chatId: string): boolean {
+  hasRunningDelegates(chatId: string): boolean {
     return this.host.delegates.running(chatId).length > 0;
   }
 
@@ -42,8 +42,10 @@ export class PendingWork {
     );
   }
 
+  /** What an until-complete snooze waits for. A running watch is not on the list: only agents and a one-shot wake are. */
   hasWorkToComplete(chatId: string): boolean {
-    return this.turnPending(chatId) || this.hasGoal(chatId) || this.awaitingOutside(chatId);
+    const { delegates, oneShotWake } = this.describe(chatId);
+    return this.turnPending(chatId) || this.hasGoal(chatId) || delegates || oneShotWake;
   }
 
   /** A watch or any wake, looping included: something that will run another turn by itself. */

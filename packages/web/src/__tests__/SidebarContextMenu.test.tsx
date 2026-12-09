@@ -262,6 +262,19 @@ describe('sidebar row context menu', () => {
     expect(snooze).not.toHaveBeenCalled();
   });
 
+  it('Snooze until done on a chat with agents running snoozes at once, with no goal draft', async () => {
+    useUiStore.setState({ goalDraftSnooze: null });
+    useChatStore.getState().hydrate([rowFixture({ runningAgents: 2, backgroundTasks: 2 })]);
+    const snooze = vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
+    renderSidebar();
+    rightClick(screen.getByTestId('chat-row-c1'));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId(`${MENU}-snooze-until-done`));
+    });
+    expect(useUiStore.getState().goalDraftSnooze).toBeNull();
+    expect(snooze).toHaveBeenCalledWith('c1', SNOOZE_UNTIL_COMPLETE, expect.any(String));
+  });
+
   it('Mark as unread is offered on a read chat and flips it unread, persisted', async () => {
     useChatStore.getState().hydrate([rowFixture()]);
     useChatStore.setState((st) => ({

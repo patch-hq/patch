@@ -75,8 +75,14 @@ export class ChatSnooze {
     if (until === SNOOZE_UNTIL_COMPLETE) {
       const joinsBusySet =
         opts.waitForSet === true && this.setMembers(opts.setId!).some((id) => id !== chatId);
-      // A chat with nothing running is drafted a goal, and the goal is what it waits for.
-      if (state.goal === null && opts.waitForSet !== true && state.snoozedUntil !== until) {
+      // A chat with no goal is drafted one, and the goal is what it waits for. Running agents
+      // are already something to wait for, so a chat with some is snoozed on them as it is.
+      if (
+        state.goal === null &&
+        opts.waitForSet !== true &&
+        state.snoozedUntil !== until &&
+        !this.host.pending.hasRunningDelegates(chatId)
+      ) {
         await this.draftGoal(chatId, state);
       }
       if (!this.host.pending.hasWorkToComplete(chatId) && !joinsBusySet) {
