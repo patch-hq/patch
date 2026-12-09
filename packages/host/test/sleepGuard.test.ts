@@ -58,3 +58,30 @@ describe('sleepGuard', () => {
     expect(spawn).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('holdAwakeWhile', () => {
+  it('holds a caffeinate tied to the given pid on macOS', async () => {
+    const { holdAwakeWhile } = await import('../src/sleepGuard.js');
+    const calls: string[][] = [];
+    holdAwakeWhile(4242, {
+      platform: 'darwin',
+      spawn: (cmd, args) => {
+        calls.push([cmd, ...args]);
+        return { on: () => ({}) as never, unref: () => undefined };
+      },
+    });
+    expect(calls).toEqual([['/usr/bin/caffeinate', '-i', '-s', '-w', '4242']]);
+  });
+  it('does nothing off macOS', async () => {
+    const { holdAwakeWhile } = await import('../src/sleepGuard.js');
+    let n = 0;
+    holdAwakeWhile(1, {
+      platform: 'linux',
+      spawn: () => {
+        n++;
+        return { on: () => ({}) as never, unref: () => undefined };
+      },
+    });
+    expect(n).toBe(0);
+  });
+});

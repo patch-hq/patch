@@ -28,6 +28,7 @@
 // install where it is and says which step failed and why.
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import { holdAwakeWhile } from '../sleepGuard.js';
 import {
   chmodSync,
   copyFileSync,
@@ -1071,6 +1072,11 @@ export async function installerMain(): Promise<number> {
     },
     ...(rl ? { ask: (q: string): Promise<string> => rl.question(q) } : {}),
   };
+  // The host swap kills the host's own sleep assertion; this one lasts as long
+  // as the installer does, which spans the gap until the new host is up.
+  holdAwakeWhile(process.pid, {
+    logger: { error: (_o: unknown, m?: string) => installerLog(m ?? 'sleep hold failed') },
+  });
   try {
     const result = await runInstaller({
       artifactDir,
