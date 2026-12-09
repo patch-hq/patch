@@ -49,7 +49,7 @@ export async function startPhoneSpeech(
   language = 'en-GB',
 ): Promise<PhoneSpeechSession> {
   const mod = getModule();
-  const emitter = new NativeEventEmitter(mod as never);
+  const emitter = new NativeEventEmitter<{ [EVENT]: [PhoneSpeechEvent] }>(mod as never);
   const sub = emitter.addListener(EVENT, (ev: PhoneSpeechEvent) => {
     onEvent(ev);
     if (ev.type === 'end' || ev.type === 'error') sub.remove();

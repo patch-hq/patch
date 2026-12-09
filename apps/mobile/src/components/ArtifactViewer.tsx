@@ -143,7 +143,7 @@ function Loading(): React.ReactElement {
   return (
     <View
       testID="artifact-viewer-loading"
-      style={{ ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' }}
+      style={{ ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' }}
     >
       <ActivityIndicator size="large" color={colors.ink2} />
     </View>

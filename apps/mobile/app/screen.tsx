@@ -29,7 +29,7 @@ export default function ScreenRoute(): React.ReactElement {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const token = getScreenToken();
-  const webView = React.useRef<WebView>(null);
+  const webView = React.useRef<React.ComponentRef<typeof WebView>>(null);
 
   // A call the page holds gets the call notification and its foreground
   // service, and ends if the display goes away holding it (screenCall.ts).

@@ -127,7 +127,7 @@ function TerminalSession({
   const colors = useTheme();
   const [sessionId, setSessionId] = React.useState(newSessionId);
   const session = useTerminalStore((s) => s.sessions[sessionId]);
-  const webRef = React.useRef<WebView>(null);
+  const webRef = React.useRef<React.ComponentRef<typeof WebView>>(null);
   /** How many output chunks the page has been given (counted like `outputTotal`). */
   const drawn = React.useRef(0);
   /** The page's current size in cells, as it last reported it. */

@@ -40,7 +40,7 @@ export function startPublishedApkPolling(): () => void {
   const timer = setInterval(() => void refreshPublishedApk(), POLL_INTERVAL_MS);
   let previous = AppState.currentState;
   const sub: NativeEventSubscription = AppState.addEventListener('change', (next) => {
-    if (previous.match(/inactive|background/) && next === 'active') void refreshPublishedApk();
+    if (previous?.match(/inactive|background/) && next === 'active') void refreshPublishedApk();
     previous = next;
   });
   // A download cut off by a dropped link is retried the moment the link is back.

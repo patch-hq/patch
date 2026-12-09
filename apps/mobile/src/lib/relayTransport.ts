@@ -156,11 +156,14 @@ async function relayFetch(input: unknown, init: RequestInit | undefined): Promis
     ...(payload ? { body: payload.bytes } : {}),
     ...(init?.signal ? { signal: init.signal as never } : {}),
   });
-  return new Response(NO_BODY.has(res.status) ? null : res.body, {
-    status: res.status,
-    statusText: res.statusText,
-    headers: res.headers,
-  });
+  return new Response(
+    NO_BODY.has(res.status) ? null : (res.body as Uint8Array<ArrayBuffer> | null),
+    {
+      status: res.status,
+      statusText: res.statusText,
+      headers: res.headers,
+    },
+  );
 }
 
 /** The CSPRNG the key exchange draws on; some engines have none until it is given one. */

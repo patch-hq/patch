@@ -87,7 +87,7 @@ export function startOtaUpdatePolling(): () => void {
   const timer = setInterval(() => void checkForOtaUpdate(), POLL_INTERVAL_MS);
   let previous = AppState.currentState;
   const sub: NativeEventSubscription = AppState.addEventListener('change', (next) => {
-    if (previous.match(/inactive|background/) && next === 'active') void checkForOtaUpdate();
+    if (previous?.match(/inactive|background/) && next === 'active') void checkForOtaUpdate();
     previous = next;
   });
   return () => {

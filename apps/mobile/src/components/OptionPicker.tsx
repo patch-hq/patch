@@ -16,6 +16,7 @@ import {
   TextInput,
   useWindowDimensions,
   View,
+  type ViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, ChevronDown } from 'lucide-react-native';
@@ -58,7 +59,7 @@ export function OptionPicker({
   const colors = useTheme();
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const pillRef = React.useRef<View>(null);
+  const pillRef = React.useRef<ViewInstance>(null);
   // The pill's rect in the window, taken as the list opens; null while closed.
   const [anchor, setAnchor] = React.useState<{ x: number; y: number; w: number; h: number } | null>(
     null,

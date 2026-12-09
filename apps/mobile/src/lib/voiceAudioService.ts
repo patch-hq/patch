@@ -157,7 +157,7 @@ export function onVoiceServiceAction(handler: (action: VoiceServiceAction) => vo
   if (Platform.OS !== 'android') return () => {};
   const mod = (NativeModules as Record<string, unknown>)['PatchVoiceAudioService'];
   if (!mod) return () => {};
-  const emitter = new NativeEventEmitter(mod as never);
+  const emitter = new NativeEventEmitter<{ PatchVoiceAudioAction: [string] }>(mod as never);
   const sub = emitter.addListener('PatchVoiceAudioAction', (action: string) => {
     if (ACTIONS.has(action)) handler(action as VoiceServiceAction);
   });
