@@ -18,6 +18,7 @@ import {
   sketchName,
   parseAnnotatorMessage,
 } from '../lib/imageAnnotator';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { PendingAttachment } from '../stores/composerAttachmentStore';
 import { useUiStore } from '../stores/uiStore';
 import { fixed, fonts, radii, space, useTheme } from '../lib/theme';
@@ -48,6 +49,7 @@ export function ImageAnnotatorModal({
   onCancel: () => void;
 }): React.ReactElement {
   const colors = useTheme();
+  const insets = useSafeAreaInsets();
   const [html, setHtml] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -116,7 +118,15 @@ export function ImageAnnotatorModal({
       onRequestClose={onCancel}
       statusBarTranslucent
     >
-      <View testID="image-annotator" style={{ flex: 1, backgroundColor: fixed.camera }}>
+      <View
+        testID="image-annotator"
+        style={{
+          flex: 1,
+          backgroundColor: fixed.camera,
+          paddingTop: insets.top,
+          paddingBottom: insets.bottom,
+        }}
+      >
         {error !== null ? (
           <View style={{ padding: space.lg, gap: space.md }}>
             <Text testID="annotator-error" style={{ color: colors.red }}>
