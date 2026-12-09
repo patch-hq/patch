@@ -51,7 +51,6 @@ class MainActivity : ReactActivity() {
     window.setBackgroundDrawable(
       android.graphics.drawable.ColorDrawable(ContextCompat.getColor(this, R.color.window_background))
     )
-    window.statusBarColor = ContextCompat.getColor(this, R.color.status_bar)
     WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars =
       resources.getBoolean(R.bool.light_system_bars)
   }

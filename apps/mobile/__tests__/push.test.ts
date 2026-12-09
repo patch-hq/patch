@@ -42,7 +42,7 @@ describe('initPush — happy path', () => {
   });
 
   describe('foreground notification handler', () => {
-    type Shown = { shouldShowAlert: boolean; shouldPlaySound: boolean };
+    type Shown = { shouldShowBanner: boolean; shouldPlaySound: boolean };
     async function setup() {
       const Notifications = await import('./stubs/expo-notifications');
       const { AppState } = await import('react-native');
@@ -64,7 +64,7 @@ describe('initPush — happy path', () => {
         AppState.currentState = 'active';
         useChatStore.getState().setActiveChat('c1');
         await expect(show({ chatId: 'c1', priority })).resolves.toMatchObject({
-          shouldShowAlert: false,
+          shouldShowBanner: false,
           shouldPlaySound: false,
         });
       },
@@ -75,7 +75,7 @@ describe('initPush — happy path', () => {
       AppState.currentState = 'active';
       useChatStore.getState().setActiveChat('c1');
       await expect(show({ chatId: 'c1', priority: 'urgent' })).resolves.toMatchObject({
-        shouldShowAlert: true,
+        shouldShowBanner: true,
         shouldPlaySound: true,
       });
     });
@@ -85,12 +85,12 @@ describe('initPush — happy path', () => {
       AppState.currentState = 'active';
       useChatStore.getState().setActiveChat('c1');
       await expect(show({ chatId: 'c2', priority: 'normal' })).resolves.toMatchObject({
-        shouldShowAlert: true,
+        shouldShowBanner: true,
         shouldPlaySound: true,
       });
       AppState.currentState = 'background';
       await expect(show({ chatId: 'c1', priority: 'normal' })).resolves.toMatchObject({
-        shouldShowAlert: true,
+        shouldShowBanner: true,
         shouldPlaySound: true,
       });
     });
@@ -98,7 +98,7 @@ describe('initPush — happy path', () => {
     it('shows nothing for a handover push', async () => {
       const { show } = await setup();
       await expect(show({ kind: 'view_position', chatId: 'c2' })).resolves.toMatchObject({
-        shouldShowAlert: false,
+        shouldShowBanner: false,
         shouldPlaySound: false,
       });
     });
@@ -107,7 +107,7 @@ describe('initPush — happy path', () => {
       const { AppState, show } = await setup();
       AppState.currentState = 'active';
       await expect(show({ kind: 'timer' })).resolves.toMatchObject({
-        shouldShowAlert: true,
+        shouldShowBanner: true,
         shouldPlaySound: true,
       });
     });
@@ -116,11 +116,11 @@ describe('initPush — happy path', () => {
       const { show } = await setup();
       const actions = JSON.stringify({ kind: 'message', quickReplies: ['Yes', 'No'] });
       await expect(show({ chatId: 'c2', actions })).resolves.toMatchObject({
-        shouldShowAlert: false,
+        shouldShowBanner: false,
         shouldPlaySound: false,
       });
       await expect(show({ chatId: 'c2', actions, represented: '1' })).resolves.toMatchObject({
-        shouldShowAlert: true,
+        shouldShowBanner: true,
         shouldPlaySound: true,
       });
     });
@@ -392,11 +392,11 @@ describe('master notifications switch', () => {
     expect(api.pushUnregister).toHaveBeenCalledTimes(1);
     expect(notificationsOff()).toBe(true);
     const handler = Notifications.__getNotificationHandler() as {
-      handleNotification: (n: unknown) => Promise<{ shouldShowAlert: boolean }>;
+      handleNotification: (n: unknown) => Promise<{ shouldShowBanner: boolean }>;
     };
     await expect(
       handler.handleNotification({ request: { content: { data: { chatId: 'x' } } } }),
-    ).resolves.toMatchObject({ shouldShowAlert: false });
+    ).resolves.toMatchObject({ shouldShowBanner: false });
     await expect(enablePushNotifications()).resolves.toBe(false);
     expect(api.pushRegister).toHaveBeenCalledTimes(1);
 

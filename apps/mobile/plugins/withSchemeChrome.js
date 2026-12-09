@@ -1,9 +1,13 @@
 // Expo config plugin: the native window follows the OS colour scheme.
 //
-// AppTheme is a DayNight theme whose window background, status-bar colour and
-// status-bar icon tone come from night-qualified resources, and MainActivity
-// re-applies them on a scheme switch (it handles `uiMode` itself, so it is not
-// recreated). The colours match src/lib/theme.ts (__tests__/androidTheme.test.ts).
+// AppTheme is a DayNight theme whose window background and status-bar icon tone
+// come from night-qualified resources, and MainActivity re-applies them on a
+// scheme switch (it handles `uiMode` itself, so it is not recreated). The colours
+// match src/lib/theme.ts (__tests__/androidTheme.test.ts).
+//
+// There is no status-bar COLOUR here: the app is edge-to-edge (Android 15+
+// enforces it and ignores `statusBarColor`), so the bar is transparent and the
+// root layout paints the strip behind it (app/_layout.tsx StatusBarStrip).
 
 const fs = require('fs');
 const path = require('path');
@@ -16,11 +20,10 @@ const {
   AndroidConfig,
 } = require('expo/config-plugins');
 
-const DAY = { window_background: '#f2f0ea', status_bar: '#f2f0ea', text_primary: '#000000' };
+const DAY = { window_background: '#f2f0ea', text_primary: '#000000' };
 const NIGHT = {
   splashscreen_background: '#191817',
   window_background: '#191817',
-  status_bar: '#191817',
   text_primary: '#ffffff',
 };
 
@@ -66,7 +69,6 @@ const withBools = (config) =>
 const THEME_ITEMS = {
   'android:textColor': '@color/text_primary',
   'android:windowBackground': '@color/window_background',
-  'android:statusBarColor': '@color/status_bar',
   'android:windowLightStatusBar': '@bool/light_system_bars',
 };
 
@@ -103,7 +105,6 @@ const CHROME_KT = `
     window.setBackgroundDrawable(
       android.graphics.drawable.ColorDrawable(ContextCompat.getColor(this, R.color.window_background))
     )
-    window.statusBarColor = ContextCompat.getColor(this, R.color.status_bar)
     WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars =
       resources.getBoolean(R.bool.light_system_bars)
   }

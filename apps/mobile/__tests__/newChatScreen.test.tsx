@@ -975,6 +975,8 @@ describe('NewChat — back with nothing beneath it', () => {
 
 it('refreshes models when ChatGPT connects on the current host', async () => {
   const r = await renderReady();
+  // The compact pill reads the catalogue from its first open on.
+  await press(r, 'composer-model-pill');
   const calls = api.models.mock.calls.length;
   api.models.mockResolvedValue({ models: [{ id: 'openai/test', label: 'ChatGPT test' }] });
   await actAsync(async () => {
@@ -987,7 +989,6 @@ it('refreshes models when ChatGPT connects on the current host', async () => {
     await flush();
   });
   expect(api.models.mock.calls.length).toBeGreaterThan(calls);
-  await press(r, 'composer-model-pill');
   expect(findHost(r.root, byTestId('model-menu-option-openai/test'))).toBeTruthy();
 });
 
