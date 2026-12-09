@@ -8,7 +8,6 @@ import { Alert, BackHandler, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useKeepAwake } from 'expo-keep-awake';
 import * as ScreenOrientation from 'expo-screen-orientation';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { fixed } from '../src/lib/theme';
 import { useUiStore } from '../src/stores/uiStore';
@@ -27,7 +26,6 @@ import { errorCopy } from '@patch/wire';
 export default function ScreenRoute(): React.ReactElement {
   useKeepAwake();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const token = getScreenToken();
   const webView = React.useRef<React.ComponentRef<typeof WebView>>(null);
 
@@ -102,7 +100,6 @@ export default function ScreenRoute(): React.ReactElement {
       style={{
         flex: 1,
         backgroundColor: fixed.displayGround,
-        paddingBottom: insets.bottom,
       }}
     >
       <WebView

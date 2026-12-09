@@ -34,6 +34,7 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import { create } from 'zustand';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isReservedSpecialThread, errorCopy } from '@patch/wire';
 import type { ChatRow as ChatRowT } from '../stores/types';
 import { isHidden, isSnoozed } from '../stores/types';
@@ -281,6 +282,7 @@ function Item({ icon, label, onPress, destructive }: ItemProps): React.ReactElem
 
 export function ChatLongPressSheet(): React.ReactElement {
   const colors = useTheme();
+  const insets = useSafeAreaInsets();
   const row = useSheetStore((s) => s.row);
   const page = useSheetStore((s) => s.page);
   const close = useSheetStore((s) => s.close);
@@ -300,7 +302,7 @@ export function ChatLongPressSheet(): React.ReactElement {
             borderTopLeftRadius: radii.lg,
             borderTopRightRadius: radii.lg,
             paddingTop: space.md,
-            paddingBottom: space.xl,
+            paddingBottom: space.xl + insets.bottom,
           }}
         >
           <View style={{ paddingHorizontal: space.lg, paddingBottom: space.sm }}>

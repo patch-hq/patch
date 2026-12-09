@@ -46,6 +46,14 @@ describe('TabLayout — screen options', () => {
     expect(icon.type.displayName ?? icon.type.name).toBe('MessageCircle');
   });
 
+  // The root layout already pads past the navigation bar. If the tab bar padded
+  // it too, the bar would float above a second gap (the inset counted twice).
+  it('the tab bar adds no bottom inset of its own (the root layout owns it)', () => {
+    const r = renderRN(<TabLayout />);
+    const tabs = findHost(r.root, byType('Tabs'));
+    expect(tabs.props.safeAreaInsets).toEqual({ bottom: 0 });
+  });
+
   it('the new-chat tab is the raised button in the true centre of the bar', () => {
     const r = renderRN(<TabLayout />);
     const screens = findAllHost(r.root, byType('Tabs.Screen'));

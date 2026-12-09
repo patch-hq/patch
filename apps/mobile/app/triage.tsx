@@ -13,7 +13,6 @@ import {
   View,
 } from 'react-native';
 import { ArrowLeft } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useChatStore, useRosterRows } from '../src/stores/chatStore';
 import { getWs } from '../src/api/ws';
 import { sendMessage } from '../src/lib/sendQueue';
@@ -26,7 +25,6 @@ import { fonts, radii, space, textMin, typography, useTheme } from '../src/lib/t
 export default function TriageScreen(): React.ReactElement {
   const colors = useTheme();
   const goBack = useGoBack('/(tabs)/jobs');
-  const insets = useSafeAreaInsets();
   const chats = useRosterRows();
   const timelines = useChatStore((s) => s.timelines);
   const [answered, setAnswered] = React.useState<ReadonlyMap<string, number>>(new Map());
@@ -108,7 +106,7 @@ export default function TriageScreen(): React.ReactElement {
             style={{
               gap: space.sm,
               padding: space.md,
-              paddingBottom: insets.bottom + space.md,
+              paddingBottom: space.md,
               borderTopWidth: 1,
               borderColor: colors.lineSoft,
             }}

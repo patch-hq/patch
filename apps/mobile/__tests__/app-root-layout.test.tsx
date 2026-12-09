@@ -144,6 +144,16 @@ describe('RootLayout — structure', () => {
     expect(r.toJSON()).not.toBeNull();
   });
 
+  // The app draws edge-to-edge, so the ROOT owns both system-bar insets, once:
+  // every in-tree screen (tab bar, chat composer, ...) sits clear of the
+  // navigation buttons because of this one view, and nothing below it re-pads.
+  it('the root SafeAreaView claims the top AND bottom insets', () => {
+    const r = renderRN(<RootLayout />);
+    const safe = findAllHost(r.root, byType('SafeAreaView'));
+    expect(safe).toHaveLength(1);
+    expect(safe[0]!.props.edges).toEqual(['top', 'bottom']);
+  });
+
   it('the new-chat Stack.Screen has animation "none" (no slide-up, no dim — spec/15 New chat flow)', () => {
     const r = renderRN(<RootLayout />);
     const screens = findAllHost(r.root, byType('Stack.Screen'));

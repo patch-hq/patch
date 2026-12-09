@@ -61,6 +61,9 @@ export default function TabLayout(): React.ReactElement {
   return (
     <View style={{ flex: 1 }}>
       <Tabs
+        // The root layout already pads past the navigation bar; the bar must not add
+        // the same inset again (it would float above a second gap).
+        safeAreaInsets={{ bottom: 0 }}
         screenOptions={{
           headerShown: false,
           tabBarActiveTintColor: colors.leaf,

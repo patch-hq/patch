@@ -370,14 +370,18 @@ export default function RootLayout(): React.ReactElement | null {
           the app draws its own header with headerShown off, so without this the
           wordmark/title/back-bar collide with the status bar on every screen.
           Screens keep their normal space.* gap on top of this inset. The bottom
-          tab bar handles its own bottom inset, so only 'top' is claimed here. */}
+          inset is claimed here too, once, for every in-tree screen (the tab bar
+          and chat composer included): the app draws edge-to-edge, so without it
+          the bottom row sits under the system navigation buttons. Nothing
+          below this view pads for the nav bar again; a Modal is its own window
+          and pads itself. */}
         {/* `key` flips once when the fonts register: text painted in the fallback
           face was measured in it, and Android does not re-measure when the face
           changes under unchanged props — so narrow boxes clipped Inter ("Pinne",
           "Idl/e"). Remounting re-measures everything. */}
         <SafeAreaView
           key={fontsLoaded ? 'fonts' : 'fallback'}
-          edges={['top']}
+          edges={['top', 'bottom']}
           style={{ flex: 1, backgroundColor: colors.paper }}
         >
           {/* System bars adapt to the scheme: light glyphs on the dark paper,

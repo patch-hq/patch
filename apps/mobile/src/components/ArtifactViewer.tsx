@@ -92,10 +92,15 @@ export function ArtifactViewerHost({ chatId }: { chatId: string }): React.ReactE
   return (
     <Modal testID="artifact-viewer" visible animationType="slide" onRequestClose={close}>
       {/* A Modal is its own window: the keyboard does not resize it (pad past it) and
-          it draws under the status bar (pad past that). */}
+          it draws under the status and navigation bars (pad past both). */}
       <KeyboardAvoidingView
         behavior="padding"
-        style={{ flex: 1, backgroundColor: colors.paper, paddingTop: insets.top }}
+        style={{
+          flex: 1,
+          backgroundColor: colors.paper,
+          paddingTop: insets.top,
+          paddingBottom: insets.bottom,
+        }}
       >
         <View
           style={{

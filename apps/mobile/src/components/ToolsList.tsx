@@ -13,7 +13,6 @@
 
 import React from 'react';
 import { ScrollView, Switch, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { agentToolGroupOf } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore';
 import { TOOL_CATALOG, type ToolCategory } from '../lib/toolsCatalog';
@@ -114,7 +113,6 @@ function ToolPromptEditor({ tool }: { tool: string }): React.ReactElement | null
 
 export function ToolsList({ chatId }: { chatId: string }): React.ReactElement {
   const colors = useTheme();
-  const insets = useSafeAreaInsets();
   const disabledByChat = useToolsStore((s) => s.disabledByChat);
   const toggle = useToolsStore((s) => s.toggle);
   const disabled = disabledByChat[chatId] ?? [];
@@ -125,12 +123,7 @@ export function ToolsList({ chatId }: { chatId: string }): React.ReactElement {
   });
 
   return (
-    <ScrollView
-      testID="tools-scroll"
-      // The page reaches the bottom of the window, so its last row pads past the
-      // system nav bar (edge-to-edge) — counted once, here.
-      contentContainerStyle={{ paddingBottom: insets.bottom + space.lg }}
-    >
+    <ScrollView testID="tools-scroll" contentContainerStyle={{ paddingBottom: space.lg }}>
       {CATEGORIES.map((cat) => (
         <View key={cat} testID={`tools-group-${cat}`} style={{ paddingBottom: space.sm }}>
           <Text
