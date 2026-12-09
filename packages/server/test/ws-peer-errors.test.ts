@@ -11,7 +11,6 @@ import type { AddressInfo } from 'node:net';
 import { generateUserKeypair } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { PresenceTracker } from '../src/presence.js';
 
 describe('peer websocket protocol errors', () => {
   it('logs an unmasked client frame at warn, not error', async () => {
@@ -27,7 +26,6 @@ describe('peer websocket protocol errors', () => {
     registry.bootstrapAccount({ keypair: generateUserKeypair() });
     const built = await buildAll({
       registry,
-      presence: new PresenceTracker(),
       logger: { level: 'info', stream },
       hostAway: { graceMs: 0 },
     });
