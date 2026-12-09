@@ -34,7 +34,7 @@ export interface HostDescriptionParts {
   hostId: string;
   audioRelayHost: string | undefined;
   link: Pick<ReturnType<typeof createServerLink>, 'lastDrop' | 'send'>;
-  daemon: Pick<Daemon, 'permissionMode' | 'settings'>;
+  daemon: Pick<Daemon, 'permissionMode' | 'settings' | 'strays'>;
   claudeAccounts: Pick<ClaudeAccounts, 'awsProfiles' | 'credentialOk'>;
   oauthError: { message: string } | undefined;
   codexAccounts: Pick<CodexAccounts, 'runtime' | 'report'>;
@@ -153,6 +153,7 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       unsupportedMcpEntries: unsupportedClaudeMcpEntries(),
       patchMcpEnabled: settings.patchMcpEnabled,
       keepAwakeOnAc: settings.keepAwakeOnAc,
+      ...(p.daemon.strays.supported ? {} : { strayProcesses: 'unsupported' as const }),
       voiceToolGroupsOff: settings.voiceToolGroupsOff,
       agentToolGroupsOff: settings.agentToolGroupsOff,
       mcpTools: p.harness.mcpTools(),

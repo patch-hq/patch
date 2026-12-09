@@ -49,26 +49,33 @@ function setup(quietMs = 20) {
     strays: [] as RunningItem[],
   };
   let problem: string | undefined;
+  let parents: string[] = [];
+  let watchChats: string[] = [];
+  const scans: string[] = [];
   const sent: WireEvent[] = [];
   const stops: string[] = [];
   const states: string[] = [];
   const live = (xs: RunningItem[]) => xs.filter((i) => i.endedAt === undefined).length;
   const host = {
     chatState: {
-      loaded: (id: string) => (id === 'c1' ? {} : undefined),
+      loaded: (id: string) => (id === 'c1' || id === 'c2' ? {} : undefined),
       has: (id: string) => id === 'c1',
     },
+    startup: { ensureLoaded: (id: string) => (id === 'c1' || id === 'c2' ? {} : undefined) },
     delegates: {
+      liveParents: () => parents,
       runningItems: () => sources.agents,
       liveCount: () => live(sources.agents),
       stop: async (_p: string, id: string) => stops.push(`agent:${id}`) > 0,
     },
     watches: {
+      liveChatIds: () => watchChats,
       runningItems: () => sources.watches,
       liveCount: () => live(sources.watches),
       stop: (_c: string, id: string) => stops.push(`watch:${id}`) > 0,
     },
     strays: {
+      scan: async () => void scans.push('scan'),
       items: () => sources.strays,
       liveCount: () => live(sources.strays),
       problems: () => problem,
@@ -88,6 +95,11 @@ function setup(quietMs = 20) {
     states,
     lists,
     setProblem: (p?: string) => (problem = p),
+    setLive: (p: string[], w: string[]) => {
+      parents = p;
+      watchChats = w;
+    },
+    scans,
   };
 }
 
@@ -166,6 +178,24 @@ describe('RunningWork', () => {
       problems: [{ kind: 'process', message: 'no btime' }],
     });
     expect(t.running.snapshot()).toHaveLength(1);
+  });
+
+  it('at start publishes the list of every chat with live work, so a reconnect has it to resend', () => {
+    const t = setup();
+    t.sources.agents = [agent('a')];
+    t.setLive(['c1'], ['c1', 'c2']);
+    t.running.start();
+    expect(t.lists().map((l) => l.chatId)).toEqual(['c1', 'c2']);
+    expect(t.running.snapshot().map((l) => l.chatId)).toEqual(['c1', 'c2']);
+    expect(t.scans).toEqual(['scan']);
+  });
+
+  it('at start publishes nothing for a chat with no live work or one that is gone', () => {
+    const t = setup();
+    t.setLive(['nope'], []);
+    t.running.start();
+    expect(t.lists()).toEqual([]);
+    expect(t.running.snapshot()).toEqual([]);
   });
 
   it('does not publish for a chat this host does not hold', () => {

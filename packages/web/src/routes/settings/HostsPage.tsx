@@ -402,6 +402,11 @@ function HostDetail({ host }: { host: HostPresence }): JSX.Element {
                 />
               </Row>
             ) : null}
+            {report.strayProcesses === 'unsupported' ? (
+              <Note testid={`host-${host.hostId}-stray-unsupported`}>
+                Can’t detect stray processes on this host
+              </Note>
+            ) : null}
             {report.permissionOverrides > 0 ? (
               <Row
                 title="Permission mode"

@@ -32,10 +32,9 @@ export interface DelegateSummary {
 }
 
 /**
- * Tools a `patch_delegate` subagent never gets, on top of whatever the user
- * has switched off for the chat (spec/02 § Native subagent dispatch —
- * "talking to the user is the parent's job"). Fully-qualified MCP ids, same
- * form as the user's own Tools-panel toggle (`toolsCatalog.ts`'s
+ * Tools a `patch_agent` subagent never gets, on top of whatever the user has
+ * switched off for the chat (spec/02 § Background work: talking to the user is
+ * the parent's job). Fully-qualified MCP ids, same form as the user's own Tools-panel toggle (`toolsCatalog.ts`'s
  * `patchToolId`) — this is the one place the host itself needs that
  * prefix, so it is inlined rather than importing the web package for it.
  */
@@ -166,6 +165,11 @@ export class Delegates {
 
   liveCount(parentChatId: string): number {
     return this.running(parentChatId).length;
+  }
+
+  /** The chats with an agent still running, for the running list to publish at start. */
+  liveParents(): string[] {
+    return this.host.chatState.parentsOfUnsettled();
   }
 
   /** What a subagent is doing, or how it ended. */
@@ -502,6 +506,7 @@ export class Delegates {
     const state = this.host.chatState.get(chatId);
     if (!state?.subagent) return;
     state.subagent = change(state.subagent);
+    this.host.chatState.reindex(chatId);
     this.host.metaStore.update(chatId, (m) => ({
       ...m,
       ...(m.subagent ? { subagent: change(m.subagent) } : {}),
@@ -604,11 +609,10 @@ export class Delegates {
       return;
     }
     const seen = new Set<string>();
-    for (const state of chatState.list()) {
+    for (const state of chatState.unsettledChildren()) {
       const chatId = state.chatId;
-      if (!state.subagent || state.subagent.outcome !== undefined) continue;
       // Paused by the user: idle on purpose until they resume or stop it.
-      if (state.subagent.userPaused) continue;
+      if (state.subagent!.userPaused) continue;
       if (this.host.runs.has(chatId)) {
         this.idlePendingSince.delete(chatId);
         this.idleNoticed.delete(chatId);

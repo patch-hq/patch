@@ -1360,7 +1360,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   //                 absolute paths (the candidate set for shell completion).
   app.get<{ Querystring: { path?: string } }>('/chats/folders', needsDaemon, async (req) => {
     // Recent folders from the host's chat roster, most-recent first, deduped.
-    // Excludes patch_delegate subagents (spec/02 § Native subagent dispatch).
+    // Excludes patch_delegate subagents (spec/02 § Background work).
     const chats = daemon.listAll().filter((c) => !c.subagent) as Array<{
       folder?: string;
       lastUpdated?: number;

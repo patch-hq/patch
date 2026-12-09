@@ -218,6 +218,17 @@ describe('mobile Settings → Hosts → the list', () => {
     expect(__getLastAlert()?.message).toMatch(/no link to the server \(offline\)/);
   });
 
+  it('says on the host page when it cannot detect stray processes, and only then', () => {
+    reportHost('mac', { hostName: 'mac', platform: 'darwin', strayProcesses: 'unsupported' });
+    reportHost('box', { hostName: 'box', platform: 'linux' });
+    const mac = render(<HostDetail hostId="mac" />);
+    expect(textOf(findHost(mac.root, byTestId('host-mac-platform-note')))).toContain(
+      'Can’t detect stray processes on this host',
+    );
+    const box = render(<HostDetail hostId="box" />);
+    expect(textOf(findHost(box.root, byTestId('host-box-platform-note')))).not.toContain('stray');
+  });
+
   it('tapping a row opens that host’s own page', () => {
     reportHost('host-a', { hostName: 'laptop' });
     usePresenceStore.setState((s) => ({ hosts: { ...s.hosts, quiet: unreported('quiet') } }));

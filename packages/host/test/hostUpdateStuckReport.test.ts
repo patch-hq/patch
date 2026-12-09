@@ -20,4 +20,11 @@ describe('host.host update stuck', () => {
   it('leaves it out when there is none', () => {
     expect('updateStuck' in describeHost(base)).toBe(false);
   });
+
+  it('says stray detection is unsupported only when it is', () => {
+    expect(describeHost({ ...base, strayProcesses: 'unsupported' }).strayProcesses).toBe(
+      'unsupported',
+    );
+    expect('strayProcesses' in describeHost(base)).toBe(false);
+  });
 });
