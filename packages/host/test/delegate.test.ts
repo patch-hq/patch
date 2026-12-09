@@ -793,6 +793,19 @@ describe('patch_delegate', () => {
     await daemon.delegates.stop(parentChatId, id);
   });
 
+  it('indexes unsettled children, so the sweep and the start-up publish never walk every chat', async () => {
+    const { daemon, folder } = setupHanging();
+    const parentChatId = await daemon.spawner.spawn({ folder });
+    await daemon.spawner.spawn({ folder });
+    expect(daemon.delegates.liveParents()).toEqual([]);
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    expect(daemon.chatState.unsettledChildren().map((s) => s.chatId)).toEqual([id]);
+    expect(daemon.delegates.liveParents()).toEqual([parentChatId]);
+    await daemon.delegates.stop(parentChatId, id);
+    expect(daemon.chatState.unsettledChildren()).toEqual([]);
+    expect(daemon.delegates.liveParents()).toEqual([]);
+  });
+
   it('resume only applies to a paused agent, and runs it again', async () => {
     const { daemon, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });

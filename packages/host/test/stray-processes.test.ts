@@ -36,8 +36,9 @@ const deps = (over: Partial<StrayDeps> = {}): StrayDeps => ({
   ...over,
 });
 
-const strays = (d: StrayDeps = deps()) =>
-  new StrayProcesses(
+const made: StrayProcesses[] = [];
+const strays = (d: StrayDeps = deps()) => {
+  const s = new StrayProcesses(
     {
       changed: (chatId) => void changed.push(chatId),
       now: () => now,
@@ -45,6 +46,9 @@ const strays = (d: StrayDeps = deps()) =>
     },
     d,
   );
+  made.push(s);
+  return s;
+};
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'fake-proc-'));
@@ -59,7 +63,10 @@ beforeEach(() => {
   addProc(102, { ppid: 100, comm: 'bash', chat: 'c1' }); // a running foreground command
   addProc(103, { ppid: 102, comm: 'sleep', chat: 'c1' }); // its child
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  for (const s of made.splice(0)) s.dispose();
+  rmSync(root, { recursive: true, force: true });
+});
 
 describe('StrayProcesses', () => {
   it('reports nothing while every process is inside the chat tree', async () => {
@@ -193,12 +200,24 @@ describe('StrayProcesses', () => {
     s.dispose();
   });
 
-  it('does nothing where there is no /proc', async () => {
+  it('where there is no /proc it is unsupported, and nothing is scanned or reported on a chat', async () => {
     const s = strays(deps({ procRoot: join(root, 'missing') }));
+    expect(s.supported).toBe(false);
     s.note('c1');
-    await new Promise((r) => setTimeout(r, 30));
+    await s.scan();
     expect(s.items('c1')).toEqual([]);
     expect(s.problems('c1')).toBeUndefined();
-    s.dispose();
+    expect(changed).toEqual([]);
+  });
+
+  it('while a stray runs, rechecks only that stray rather than the whole table', async () => {
+    addProc(200, { ppid: 1, comm: 'node', chat: 'c1' });
+    const s = strays();
+    await s.scan();
+    rmSync(join(root, '200'), { recursive: true });
+    await vi.waitFor(() => expect(s.liveCount('c1')).toBe(0));
+    addProc(201, { ppid: 1, comm: 'node', chat: 'c1', startTicks: 2000 });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(s.items('c1')).toHaveLength(1);
   });
 });

@@ -654,7 +654,7 @@ export class Daemon implements ChatContext {
     const isSnoozed = (c: ChatState): boolean =>
       c.snoozedUntil !== null && c.snoozedUntil > now && c.status === 'active';
     const filtered = all.filter((c) => {
-      // spec/02 § Native subagent dispatch — a `patch_delegate` subagent is
+      // spec/02 § Background work — a `patch_delegate` subagent is
       // never in ANY listing, whatever filter was asked for (not even
       // `deleted:'only'` or `archived:'include'`): the only way into one is
       // the parent's own tool row.

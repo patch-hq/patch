@@ -270,11 +270,16 @@ function HostIdentity({ host }: { host: HostPresence }): React.ReactElement | nu
       <Row
         title={`${platformLabel(report.platform)} ${report.arch}`}
         titleTestID={`host-${hostId}-platform`}
-        subtitle={
-          report.updateStuck
-            ? `Host ${report.hostVersion}\n${describeUpdateStuck(report.hostName, report.hostVersion, report.updateStuck)}`
-            : `Host ${report.hostVersion}`
-        }
+        subtitleTestID={`host-${hostId}-platform-note`}
+        subtitle={[
+          `Host ${report.hostVersion}`,
+          ...(report.updateStuck
+            ? [describeUpdateStuck(report.hostName, report.hostVersion, report.updateStuck)]
+            : []),
+          ...(report.strayProcesses === 'unsupported'
+            ? ['Can’t detect stray processes on this host']
+            : []),
+        ].join('\n')}
         right={
           report.updateAvailable ? (
             <SettingsButton

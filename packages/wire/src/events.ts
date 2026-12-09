@@ -4448,6 +4448,8 @@ export const HostInfoEvent = z
      * predates it.
      */
     keepAwakeOnAc: z.boolean().optional(),
+    /** `'unsupported'` when this host cannot detect stray processes (no `/proc`); absent means it can. */
+    strayProcesses: z.literal('unsupported').optional(),
     /** Patch's own tool groups switched off for the voice on this host. */
     voiceToolGroupsOff: z.array(ToolGroup).optional(),
     /** Patch's own tool groups switched off for every chat's agent on this host. */

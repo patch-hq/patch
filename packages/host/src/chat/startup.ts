@@ -15,6 +15,7 @@ const LOG_TAIL_RESENT = 6;
 export type StartupHost = ChatPart<
   | 'chatLog'
   | 'liveChats'
+  | 'running'
   | 'recovery'
   | 'pending'
   | 'turnControl'
@@ -123,6 +124,7 @@ export class Startup {
       }
     }
     this.resendLogTails(metas);
+    this.host.running.start();
     this.startLiveListTrim();
     // Persisted wakes re-arm and any that came due while the host was down fire (spec/02 § Self-wake).
     if (options.deferWorkUntilReconciled) {

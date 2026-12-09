@@ -587,11 +587,16 @@ export class ChatStateMap {
   /** Loaded subagent → its parent, and the reverse: a parent's children are a lookup, not a scan of every chat. */
   private readonly parentOfChild = new Map<string, string>();
   private readonly childrenOfParent = new Map<string, Set<string>>();
+  /** Loaded subagents that have not finished. */
+  private readonly unsettled = new Set<string>();
 
   /** Bring the parent→children index in step with the chat's `subagent` (call after changing it). */
   reindex(chatId: string): void {
+    const sub = this.states.get(chatId)?.subagent;
+    if (sub !== undefined && sub.outcome === undefined) this.unsettled.add(chatId);
+    else this.unsettled.delete(chatId);
     const was = this.parentOfChild.get(chatId);
-    const now = this.states.get(chatId)?.subagent?.parentChatId;
+    const now = sub?.parentChatId;
     if (was === now) return;
     if (was !== undefined) {
       const kids = this.childrenOfParent.get(was);
@@ -614,6 +619,16 @@ export class ChatStateMap {
       if (s) out.push(s);
     }
     return out;
+  }
+
+  /** Every loaded subagent that has not finished. */
+  unsettledChildren(): ChatState[] {
+    return [...this.unsettled].flatMap((id) => this.states.get(id) ?? []);
+  }
+
+  /** The parents of those: the chats whose running list has an agent in it. */
+  parentsOfUnsettled(): string[] {
+    return [...new Set(this.unsettledChildren().map((s) => s.subagent!.parentChatId))];
   }
 
   /** Record that meta.json now holds this chat's current seq position and time. */

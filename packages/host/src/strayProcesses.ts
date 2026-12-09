@@ -12,9 +12,10 @@
 // what separates it from the agent process itself, whose parent is the host or
 // the durable runner.
 //
-// Reads `/proc`, so Linux only: elsewhere nothing is scanned and no strays are
-// reported.
+// Reads `/proc`, so Linux only: where there is none nothing is scanned, and the
+// host says so once in its own description (`strayProcesses: 'unsupported'`).
 
+import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
@@ -50,8 +51,12 @@ interface ProcInfo {
   ppid: number;
   comm: string;
   startTicks: number;
+}
+
+interface Stray {
+  pid: number;
+  startTicks: number;
   command: string;
-  chatId: string | undefined;
 }
 
 async function readText(path: string, encoding: BufferEncoding): Promise<string> {
@@ -63,47 +68,51 @@ async function readText(path: string, encoding: BufferEncoding): Promise<string>
   }
 }
 
-async function readProc(root: string, pid: number): Promise<ProcInfo | null> {
-  const dir = join(root, String(pid));
-  const stat = await readText(join(dir, 'stat'), 'latin1');
+async function readStat(root: string, pid: number): Promise<ProcInfo | null> {
+  const stat = await readText(join(root, String(pid), 'stat'), 'latin1');
   // `pid (comm) S ppid ...` — comm may hold spaces and parens, so split on the LAST ')'.
   const close = stat.lastIndexOf(')');
   const open = stat.indexOf('(');
   if (close < 0 || open < 0) return null;
-  const comm = stat.slice(open + 1, close);
   const rest = stat.slice(close + 2).split(' ');
   const ppid = Number(rest[1]);
   const startTicks = Number(rest[19]);
   if (!Number.isInteger(ppid) || !Number.isFinite(startTicks)) return null;
+  return { pid, ppid, comm: stat.slice(open + 1, close), startTicks };
+}
+
+/** The chat a process belongs to and what it is running; `environ` is read here only, for adopted processes. */
+async function readIdentity(
+  root: string,
+  p: ProcInfo,
+): Promise<{ chatId: string; command: string } | null> {
+  const dir = join(root, String(p.pid));
   const prefix = `${CHAT_ENV}=`;
   const chatVar = (await readText(join(dir, 'environ'), 'latin1'))
     .split('\0')
     .find((e) => e.startsWith(prefix));
+  if (chatVar === undefined) return null;
   const command = (await readText(join(dir, 'cmdline'), 'utf8')).split('\0').join(' ').trim();
   return {
-    pid,
-    ppid,
-    comm,
-    startTicks,
-    command: (command || comm).slice(0, MAX_COMMAND_CHARS),
-    chatId: chatVar === undefined ? undefined : chatVar.slice(prefix.length),
+    chatId: chatVar.slice(prefix.length),
+    command: (command || p.comm).slice(0, MAX_COMMAND_CHARS),
   };
 }
 
-/** The process table, or null where there is no `/proc`. */
-async function scanTable(root: string): Promise<Map<number, ProcInfo> | null> {
-  let names: string[];
-  try {
-    names = await readdir(root);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw e;
+/** Run `fn` over `items` a batch at a time, so a big process table never opens every file at once. */
+async function inBatches<T, R>(items: T[], fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (let i = 0; i < items.length; i += READ_BATCH) {
+    out.push(...(await Promise.all(items.slice(i, i + READ_BATCH).map(fn))));
   }
-  const pids = names.filter((n) => /^\d+$/.test(n)).map(Number);
+  return out;
+}
+
+async function scanTable(root: string): Promise<Map<number, ProcInfo>> {
+  const pids = (await readdir(root)).filter((n) => /^\d+$/.test(n)).map(Number);
   const table = new Map<number, ProcInfo>();
-  for (let i = 0; i < pids.length; i += READ_BATCH) {
-    const batch = await Promise.all(pids.slice(i, i + READ_BATCH).map((p) => readProc(root, p)));
-    for (const info of batch) if (info) table.set(info.pid, info);
+  for (const info of await inBatches(pids, (p) => readStat(root, p))) {
+    if (info) table.set(info.pid, info);
   }
   return table;
 }
@@ -149,25 +158,32 @@ export interface StrayHost {
 }
 
 /**
- * What the host has seen of each chat's strays. One scan of the process table
- * covers every chat, so it runs only when a chat could have grown one (a turn
- * ended, a Bash call returned) and then every few seconds while any stray is
- * running, to notice it exit. In memory only: a record of one that ended is the
- * host's own observation of it.
+ * What the host has seen of each chat's strays. A full scan of the process
+ * table finds every chat's strays; it runs when the host starts and when a chat
+ * could have started one (a turn ended, a Bash call returned). While any stray
+ * runs, a cheap recheck of just those pids notices one exit, because the host
+ * cannot be told that a process it did not start has ended. In memory only: a
+ * record of one that ended is the host's own observation of it.
  */
 export class StrayProcesses {
   private readonly book = new Map<string, Map<string, Row>>();
   private readonly failures = new Map<string, string>();
   /** Chats that asked for the scan now pending, told if it fails. */
   private readonly asked = new Set<string>();
-  private readonly timers = new KeyedTimers<'scan'>();
+  private readonly timers = new KeyedTimers<'scan' | 'recheck'>();
   private scanning: Promise<void> | null = null;
-  private unsupported = false;
+  /** Scans and rechecks run one at a time: a recheck's older snapshot must never land after a scan's. */
+  private serial: Promise<void> = Promise.resolve();
+  private bootMs: number | undefined;
+  /** Whether this host has a process table to read; false is the host's own fact, not a problem in a chat. */
+  readonly supported: boolean;
 
   constructor(
     private readonly host: StrayHost,
     private readonly deps: StrayDeps = defaultStrayDeps,
-  ) {}
+  ) {
+    this.supported = existsSync(deps.procRoot);
+  }
 
   dispose(): void {
     this.timers.dispose();
@@ -175,7 +191,7 @@ export class StrayProcesses {
 
   /** The chat may have started something that outlives its command: look soon. */
   note(chatId: string): void {
-    if (this.unsupported) return;
+    if (!this.supported) return;
     this.asked.add(chatId);
     if (!this.timers.has('scan')) {
       this.timers.set('scan', this.deps.scanAfterNoteMs ?? SCAN_AFTER_NOTE_MS, () => this.scan());
@@ -209,8 +225,8 @@ export class StrayProcesses {
   /** Stop one running stray and everything it started. False when it is not (or no longer) one of the chat's. */
   async stop(chatId: string, itemId: string): Promise<boolean> {
     const found = await this.find();
-    const target = found?.strays.get(chatId)?.find((p) => keyOf(p) === itemId);
-    if (!found || !target) return false;
+    const target = found.strays.get(chatId)?.find((p) => keyOf(p) === itemId);
+    if (!target) return false;
     for (const child of descendants(target.pid, found.table).reverse()) this.signal(child);
     this.signal(target.pid);
     await this.scan();
@@ -225,43 +241,57 @@ export class StrayProcesses {
     }
   }
 
-  /** Every chat's strays that are running right now, with the table and boot time they came from. */
-  private async find(): Promise<{
-    strays: Map<string, ProcInfo[]>;
-    table: Map<number, ProcInfo>;
-    boot: number;
-  } | null> {
-    const table = await scanTable(this.deps.procRoot);
-    if (table === null) {
-      this.unsupported = true;
-      return null;
-    }
-    const strays = new Map<string, ProcInfo[]>();
-    for (const p of table.values()) {
-      if (p.chatId === undefined || p.pid === process.pid) continue;
-      const parent = table.get(p.ppid);
-      if (parent?.chatId === p.chatId) continue; // still inside the chat's own tree
-      if (p.ppid === 1 || (parent !== undefined && REAPER_COMMS.has(parent.comm))) {
-        strays.set(p.chatId, [...(strays.get(p.chatId) ?? []), p]);
-      }
-    }
-    return { strays, table, boot: await bootTimeMs(this.deps.procRoot) };
+  private async boot(): Promise<number> {
+    this.bootMs ??= await bootTimeMs(this.deps.procRoot);
+    return this.bootMs;
   }
 
-  /** Look at the process table now. */
+  /**
+   * Every chat's strays running right now, with the table they came from. Only
+   * processes adopted by a reaper can be strays, so `environ` is read for
+   * those alone: the cost follows the orphans on the host, not every process.
+   */
+  private async find(): Promise<{
+    strays: Map<string, (Stray & ProcInfo)[]>;
+    table: Map<number, ProcInfo>;
+  }> {
+    const table = await scanTable(this.deps.procRoot);
+    const adopted = [...table.values()].filter((p) => {
+      if (p.pid === process.pid) return false;
+      const parent = table.get(p.ppid);
+      return p.ppid === 1 || (parent !== undefined && REAPER_COMMS.has(parent.comm));
+    });
+    const strays = new Map<string, (Stray & ProcInfo)[]>();
+    const identities = await inBatches(adopted, (p) => readIdentity(this.deps.procRoot, p));
+    adopted.forEach((p, i) => {
+      const id = identities[i];
+      if (id)
+        strays.set(id.chatId, [...(strays.get(id.chatId) ?? []), { ...p, command: id.command }]);
+    });
+    return { strays, table };
+  }
+
+  /** Look at the whole process table now. */
   scan(): Promise<void> {
-    this.scanning ??= this.scanOnce().finally(() => {
+    if (!this.supported) return Promise.resolve();
+    this.scanning ??= this.enqueue(() => this.scanOnce()).finally(() => {
       this.scanning = null;
     });
     return this.scanning;
   }
 
+  private enqueue(fn: () => Promise<void>): Promise<void> {
+    const done = this.serial.then(fn);
+    this.serial = done;
+    return done;
+  }
+
   private async scanOnce(): Promise<void> {
     const asked = [...this.asked];
     this.asked.clear();
-    let found: Awaited<ReturnType<StrayProcesses['find']>>;
     try {
-      found = await this.find();
+      const { strays } = await this.find();
+      this.apply(strays, await this.boot());
     } catch (err) {
       const message = (err as Error).message;
       this.host.logger.warn({ err: message }, 'stray processes: scan failed');
@@ -269,25 +299,46 @@ export class StrayProcesses {
         this.failures.set(chatId, message);
         this.host.changed(chatId);
       }
-      return;
     }
-    if (found === null) return;
+  }
+
+  /** Is each stray still running? Reads one file per known stray, so it costs what the strays do. */
+  private async recheck(): Promise<void> {
+    try {
+      const live = new Map<string, Stray[]>();
+      for (const [chatId, book] of this.book) {
+        const running = [...book.values()].filter((r) => r.endedAt === undefined);
+        const stats = await inBatches(running, (r) => readStat(this.deps.procRoot, r.pid));
+        live.set(
+          chatId,
+          running.filter((r, i) => stats[i]?.startTicks === r.startTicks),
+        );
+      }
+      this.apply(live, await this.boot());
+    } catch (err) {
+      this.host.logger.warn({ err: (err as Error).message }, 'stray processes: recheck failed');
+    }
+  }
+
+  private apply(found: Map<string, Stray[]>, boot: number): void {
     const cleared = [...this.failures.keys()];
     this.failures.clear();
     const now = this.host.now();
     const touched = new Set<string>(cleared);
-    for (const chatId of new Set([...found.strays.keys(), ...this.book.keys()])) {
-      if (this.reconcile(chatId, found.strays.get(chatId) ?? [], found.boot, now)) {
-        touched.add(chatId);
-      }
+    for (const chatId of new Set([...found.keys(), ...this.book.keys()])) {
+      if (this.reconcile(chatId, found.get(chatId) ?? [], boot, now)) touched.add(chatId);
     }
     for (const chatId of touched) this.host.changed(chatId);
     if ([...this.book.keys()].some((id) => this.liveCount(id) > 0)) {
-      this.timers.set('scan', this.deps.rescanMs ?? RESCAN_MS, () => this.scan());
+      this.timers.set(
+        'recheck',
+        this.deps.rescanMs ?? RESCAN_MS,
+        () => void this.enqueue(() => this.recheck()),
+      );
     }
   }
 
-  private reconcile(chatId: string, strays: ProcInfo[], boot: number, now: number): boolean {
+  private reconcile(chatId: string, strays: Stray[], boot: number, now: number): boolean {
     const book = this.book.get(chatId) ?? new Map<string, Row>();
     let changed = false;
     const live = new Set<string>();

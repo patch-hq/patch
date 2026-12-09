@@ -7,7 +7,10 @@ import { KeyedTimers } from './keyedTimers.js';
 export const MAX_ENDED_ITEMS = 10;
 const QUIET_PUBLISH_MS = 15_000;
 
-export type RunningWorkHost = ChatPart<'delegates' | 'watches' | 'strays', 'runningQuietMs'>;
+export type RunningWorkHost = ChatPart<
+  'delegates' | 'watches' | 'strays' | 'startup',
+  'runningQuietMs'
+>;
 
 const isLive = (i: RunningItem): boolean => i.endedAt === undefined;
 
@@ -27,6 +30,20 @@ export class RunningWork {
 
   dispose(): void {
     this.timers.dispose();
+  }
+
+  /**
+   * The host has loaded its chats. Nothing has changed since it started, so
+   * nothing would say that a chat already has work running: each source names
+   * its live chats and they publish now, so a reconnect has lists to resend.
+   */
+  start(): void {
+    const chats = new Set([
+      ...this.host.delegates.liveParents(),
+      ...this.host.watches.liveChatIds(),
+    ]);
+    for (const chatId of chats) if (this.host.startup.ensureLoaded(chatId)) this.publish(chatId);
+    void this.host.strays.scan();
   }
 
   /**

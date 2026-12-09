@@ -247,6 +247,8 @@ export class WatchScheduler {
    */
   private activeChats: Set<string> | null = null;
   private readonly records = new Map<string, Map<string, WatchRecord>>();
+  /** Each watch's last output line and time as the tick (and every write) last saw them, so listing never reads a file. */
+  private readonly progress = new Map<string, WatchProgress>();
 
   constructor(private readonly deps: WatchSchedulerDeps) {
     this.spawnFn = deps.spawnFn ?? spawn;
@@ -260,8 +262,8 @@ export class WatchScheduler {
     this.setIntervalFn = deps.setIntervalFn ?? ((cb, ms) => setInterval(cb, ms));
     this.clearIntervalFn = deps.clearIntervalFn ?? ((t) => clearInterval(t));
     // Resident from construction: unlike wake's per-record timers, there is
-    // nothing to "arm" — the tick discovers state fresh from disk every time,
-    // so a host restart needs no explicit re-load step at all.
+    // nothing to "arm" — records load from disk on first use, so a host
+    // restart needs no explicit re-load step at all.
     this.timer = this.setIntervalFn(() => void this.tick(), deps.pollMs ?? DEFAULT_POLL_MS);
   }
 
@@ -281,6 +283,7 @@ export class WatchScheduler {
     writeFileSync(tmp, JSON.stringify(rec), 'utf8');
     renameSync(tmp, path); // atomic — a crash mid-write can't corrupt the record
     this.recordsOf(rec.chatId).set(rec.taskId, rec);
+    if (rec.status !== 'running') this.progress.delete(rec.taskId);
     this.activeChats?.add(rec.chatId);
     this.deps.onPersisted?.(rec.chatId);
     this.deps.onChange?.(rec.chatId);
@@ -408,6 +411,22 @@ export class WatchScheduler {
     return child;
   }
 
+  /** The watch's last output line and time: what the tick last saw, read from the file only the first time. */
+  progressOf(rec: WatchRecord): WatchProgress {
+    return this.progress.get(rec.taskId) ?? this.refreshProgress(rec);
+  }
+
+  /** Read the watch's output now and keep it; `moved` is whether it differs from what was kept. */
+  private refreshProgress(rec: WatchRecord): WatchProgress & { moved: boolean } {
+    const next = readProgress(rec.outputFile);
+    const was = this.progress.get(rec.taskId);
+    this.progress.set(rec.taskId, next);
+    return {
+      ...next,
+      moved: was?.lastLine !== next.lastLine || was?.lastOutputAt !== next.lastOutputAt,
+    };
+  }
+
   /** Every watch this chat has running or has ended, newest first. */
   list(chatId: string): WatchRecord[] {
     return [...this.recordsOf(chatId).values()].sort((a, b) => b.startedAt - a.startedAt);
@@ -482,26 +501,30 @@ export class WatchScheduler {
     }
   }
 
+  /** Chats that have a running watch: the ones the tick visits, and the ones a restarted host publishes a list for. */
+  activeChatIds(): string[] {
+    this.activeChats ??= new Set(
+      this.deps.allChatIds().filter((id) => {
+        if (this.count(id) > 0) return true;
+        this.records.delete(id);
+        return false;
+      }),
+    );
+    return [...this.activeChats];
+  }
+
   /** The resident poll: notice every RUNNING record whose process has ended. */
   private async tick(): Promise<void> {
-    if (this.activeChats === null) {
-      this.activeChats = new Set(
-        this.deps.allChatIds().filter((id) => {
-          if (this.count(id) > 0) return true;
-          this.records.delete(id);
-          return false;
-        }),
-      );
-    }
-    for (const chatId of [...this.activeChats]) {
+    for (const chatId of this.activeChatIds()) {
       const records = this.list(chatId);
-      if (!records.some((r) => r.status === 'running')) this.activeChats.delete(chatId);
-      else this.deps.onChange?.(chatId, { quiet: true });
+      if (!records.some((r) => r.status === 'running')) this.activeChats?.delete(chatId);
+      let moved = false;
       for (const listed of records) {
         // One record the host cannot read or write (EACCES, EMFILE) is that
         // watch's failure, logged; escaping the interval callback it exited
         // the host, and every chat on it, every three seconds after restart.
         try {
+          if (listed.status === 'running' && this.refreshProgress(listed).moved) moved = true;
           await this.tickOne(listed);
         } catch (err) {
           this.deps.logger.error(
@@ -510,6 +533,7 @@ export class WatchScheduler {
           );
         }
       }
+      if (moved) this.deps.onChange?.(chatId, { quiet: true });
     }
   }
 
@@ -756,7 +780,7 @@ export class WatchScheduler {
     const vars: Record<string, string> = {
       description: rec.description,
       running: formatDuration(now - rec.startedAt),
-      lastOutput: readProgress(rec.outputFile).lastLine ?? 'none yet',
+      lastOutput: this.progressOf(rec).lastLine ?? 'none yet',
       taskId: rec.taskId,
     };
     await this.send(

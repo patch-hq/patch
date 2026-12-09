@@ -3,7 +3,6 @@ import type { RunningItem } from '@patch/wire';
 import {
   DEFAULT_CHECK_IN_MS,
   DEFAULT_CHECK_IN_PROMPT,
-  readProgress,
   type WatchProgress,
   type WatchRecord,
 } from '../watch.js';
@@ -56,7 +55,7 @@ export class ChatWatches {
     const { watch } = this.host;
     return watch.list(chatId).map((rec) => ({
       ...rec,
-      ...readProgress(rec.outputFile),
+      ...watch.progressOf(rec),
       ...(rec.status === 'running' ? { nextCheckInAt: watch.nextCheckInAt(rec) } : {}),
     }));
   }
@@ -70,6 +69,11 @@ export class ChatWatches {
     return this.host.watch.count(chatId);
   }
 
+  /** The chats with a watch running. */
+  liveChatIds(): string[] {
+    return this.host.watch.activeChatIds();
+  }
+
   /** The chat's watches as running-list items: every running one, and the most recently ended. */
   runningItems(chatId: string): RunningItem[] {
     const records = this.host.watch.list(chatId);
@@ -79,7 +83,7 @@ export class ChatWatches {
       .sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
       .slice(0, MAX_ENDED_ITEMS);
     return [...live, ...ended].map((rec): RunningItem => {
-      const { lastLine, lastOutputAt } = readProgress(rec.outputFile);
+      const { lastLine, lastOutputAt } = this.host.watch.progressOf(rec);
       const running = rec.status === 'running';
       const failed =
         rec.status === 'failed' ||

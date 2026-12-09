@@ -350,7 +350,7 @@ export class ChatEvents {
         ...(nativeRef !== undefined ? { nativeRef } : {}),
         ...(branchId !== undefined ? { branchId } : {}),
       }) as WireEvent;
-    // spec/02 § Native subagent dispatch: a subagent's entries reach the server only wrapped with their parent.
+    // spec/02 § Background work: a subagent's entries reach the server only wrapped with their parent.
     const subagent =
       typeof chatId === 'string' ? this.host.chatState.get(chatId)?.subagent : undefined;
     if (subagent) {

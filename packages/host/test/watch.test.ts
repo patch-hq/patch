@@ -623,6 +623,50 @@ describe('WatchScheduler — timeout, progress and stall nudge', () => {
     expect(readProgress(join(deps.home, 'missing'))).toEqual({});
   });
 
+  it("keeps each watch's last line from the tick, tells the list when it moves, and reads a finished one fresh", async () => {
+    const changes: Array<{ chatId: string; quiet?: boolean }> = [];
+    const deps = makeDeps({
+      onChange: (chatId: string, o?: { quiet?: boolean }) =>
+        void changes.push({ chatId, ...(o?.quiet ? { quiet: true } : {}) }),
+    });
+    const scheduler = mkScheduler(deps);
+    try {
+      const rec = scheduler.start({
+        chatId: 'c-pr',
+        command: 'echo one; sleep 0.3; echo two',
+        description: 'progress',
+        timeoutSec: 60,
+        cwd: deps.home,
+      });
+      await flushUntil(() => scheduler.progressOf(rec).lastLine === 'one');
+      expect(changes.some((c) => c.quiet)).toBe(true);
+      writeFileSync(rec.outputFile, 'changed behind the cache\n');
+      expect(scheduler.progressOf(rec).lastLine).not.toBe('changed behind the cache');
+      await flushUntil(() => scheduler.list('c-pr')[0]!.status !== 'running');
+      expect(scheduler.progressOf(scheduler.list('c-pr')[0]!).lastLine).toBeDefined();
+    } finally {
+      scheduler.dispose();
+    }
+  });
+
+  it('names the chats with a running watch without scanning them again', async () => {
+    const deps = makeDeps();
+    const scheduler = mkScheduler(deps);
+    try {
+      scheduler.start({
+        chatId: 'c-live',
+        command: 'sleep 5',
+        description: 'live',
+        timeoutSec: 60,
+        cwd: deps.home,
+      });
+      expect(scheduler.activeChatIds()).toEqual(['c-live']);
+      scheduler.stop('c-live', scheduler.list('c-live')[0]!.taskId);
+    } finally {
+      scheduler.dispose();
+    }
+  });
+
   it('checks in with the agent every interval while running, filling the prompt template', async () => {
     let t = 1_000_000;
     const deps = makeDeps({

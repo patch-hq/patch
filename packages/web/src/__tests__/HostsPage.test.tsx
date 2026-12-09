@@ -200,6 +200,18 @@ describe('Settings → Hosts', () => {
     });
   });
 
+  it('says on the host page when it cannot detect stray processes, and only then', () => {
+    reportHost('host-a', { hostName: 'laptop', strayProcesses: 'unsupported' });
+    reportHost('host-b', { hostName: 'beta-box' });
+    renderPage('hosts');
+    openRow('host-a');
+    expect(screen.getByTestId('host-host-a-stray-unsupported')).toHaveTextContent(
+      'Can’t detect stray processes on this host',
+    );
+    openRow('host-b');
+    expect(screen.queryByTestId('host-host-b-stray-unsupported')).toBeNull();
+  });
+
   it('shows no keep-awake row on a host that is not a Mac or predates the setting', () => {
     reportHost('host-a', { hostName: 'box', platform: 'linux', keepAwakeOnAc: true });
     reportHost('host-b', { hostName: 'old mac', platform: 'darwin' });
