@@ -8,7 +8,7 @@ export type PendingWorkHost = ChatPart<
 export class PendingWork {
   constructor(private readonly host: PendingWorkHost) {}
 
-  private hasRunningDelegates(chatId: string): boolean {
+  hasRunningDelegates(chatId: string): boolean {
     return this.host.delegates.running(chatId).length > 0;
   }
 
