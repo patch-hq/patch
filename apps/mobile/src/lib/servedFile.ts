@@ -5,7 +5,7 @@
 // file is fetched through it into the cache and the local file is what is shown.
 
 import React from 'react';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { toBase64Url } from '@patch/relay';
 import { getRoute } from '../config';
 

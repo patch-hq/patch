@@ -36,8 +36,8 @@ const pending = (): unknown[] => JSON.parse(store().getString('patch.crash.pendi
 
 beforeEach(() => {
   reportCrash.mockReset();
-  store().delete('patch.crash.pending');
-  store().delete('patch.exitSession.v1');
+  store().remove('patch.crash.pending');
+  store().remove('patch.exitSession.v1');
   clearExitLog();
   setTelemetryEnabled(true);
   setCrashContext({});

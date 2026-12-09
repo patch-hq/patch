@@ -24,7 +24,7 @@ export function loadVisited(): Record<string, number> {
     }
     return out;
   } catch (e) {
-    store().delete(VISITED_KEY);
+    store().remove(VISITED_KEY);
     console.error('visited chats:', (e as Error).message);
     return {};
   }

@@ -35,13 +35,13 @@ function read(): Sessions {
     // take calls down with it.
     const message = `The record of this phone's calls could not be read and was reset: ${(e as Error).message}`;
     console.log(`[patch-voice] ${message}`);
-    store().delete(KEY);
+    store().remove(KEY);
     return {};
   }
 }
 
 function write(sessions: Sessions): void {
-  if (Object.keys(sessions).length === 0) store().delete(KEY);
+  if (Object.keys(sessions).length === 0) store().remove(KEY);
   else store().set(KEY, JSON.stringify(sessions));
 }
 

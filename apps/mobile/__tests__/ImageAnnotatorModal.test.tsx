@@ -19,7 +19,7 @@ import {
 import { useUiStore } from '../src/stores/uiStore';
 
 const { readSpy, writeSpy } = vi.hoisted(() => ({ readSpy: vi.fn(), writeSpy: vi.fn() }));
-vi.mock('expo-file-system', () => ({
+vi.mock('expo-file-system/legacy', () => ({
   cacheDirectory: 'file:///cache/',
   EncodingType: { Base64: 'base64', UTF8: 'utf8' },
   readAsStringAsync: readSpy,

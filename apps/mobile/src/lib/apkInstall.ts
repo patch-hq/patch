@@ -12,7 +12,7 @@
 //
 // NO FALLBACK: every failure lands in `error` and is pushed to the user.
 
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
 import * as Notifications from 'expo-notifications';
 import { create } from 'zustand';

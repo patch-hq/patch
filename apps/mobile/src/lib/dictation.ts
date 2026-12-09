@@ -55,7 +55,7 @@
 
 import { getRecordingPermissionsAsync } from 'expo-audio';
 import { ensurePermission } from './permissionGate';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { decodeAudio, type AudioEvent } from '@patch/wire/audio';
 import { answerHeartbeat } from './audioHeartbeat';
 import { CLOSE_SERVER_RESTARTING } from '@patch/wire';

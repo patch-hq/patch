@@ -87,7 +87,7 @@ function mmkvKey(chatId: string): string {
 function persistOne(chatId: string, text: string): void {
   try {
     if (hasDraftText(text)) store().set(mmkvKey(chatId), text);
-    else store().delete(mmkvKey(chatId));
+    else store().remove(mmkvKey(chatId));
   } catch (err) {
     useUiStore
       .getState()
@@ -379,7 +379,7 @@ export const useComposerDraftStore = create<ComposerDraftState>((set, get) => ({
     localEditAt.clear();
     for (const chatId of Object.keys(get().drafts)) {
       try {
-        store().delete(mmkvKey(chatId));
+        store().remove(mmkvKey(chatId));
       } catch {
         // Nothing to clear if storage is unavailable.
       }

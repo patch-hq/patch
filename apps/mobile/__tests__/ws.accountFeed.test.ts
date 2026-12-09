@@ -33,8 +33,8 @@ beforeEach(() => {
   installFakeWebSocket();
   vi.useFakeTimers();
   saveCredential('a.b.c');
-  store().delete('patch.feedPos');
-  store().delete('patch.accountFeed');
+  store().remove('patch.feedPos');
+  store().remove('patch.accountFeed');
   useChatStore.getState()._reset();
 });
 
