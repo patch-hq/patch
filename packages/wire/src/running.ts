@@ -67,13 +67,13 @@ export function watchTailCommand(outputFile: string): string {
 /** When the current turn began: the latest user message that is not still queued. */
 export function turnStartOf(
   timeline:
-    | readonly { kind: string; role?: string; queued?: boolean; messageAt?: number; at: number }[]
+    | readonly { kind: string; role?: string; queued?: boolean; messageAt?: number }[]
     | undefined,
 ): number | undefined {
   if (timeline === undefined) return undefined;
   for (let i = timeline.length - 1; i >= 0; i--) {
     const e = timeline[i]!;
-    if (e.kind === 'message' && e.role === 'user' && e.queued !== true) return e.messageAt ?? e.at;
+    if (e.kind === 'message' && e.role === 'user' && e.queued !== true) return e.messageAt;
   }
   return undefined;
 }

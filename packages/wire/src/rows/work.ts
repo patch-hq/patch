@@ -1,3 +1,5 @@
+import type { StoppedBy, TurnEndCause } from '../events.js';
+import { turnEndLine } from '../turn-states.js';
 import { isTurnStart, type Entry } from './entry.js';
 import type { ChatFacts, Row, TurnEnd, VoiceHandoffView } from './types.js';
 
@@ -184,4 +186,23 @@ export function turnStartBefore(w: Work, from: number): Entry | undefined {
 export function afterLast(w: Work): number {
   const last = w.live[w.live.length - 1]?.rank ?? -1;
   return Number.isInteger(last) ? last + 0.5 : last + (1 - (last % 1)) / 2;
+}
+
+/** Note how a turn ended, once per `turnId`, anchored to `anchor` or else the last settled entry. */
+export function noteTurnEnd(
+  w: Work,
+  turnId: string,
+  end: { cause: TurnEndCause; stoppedBy?: StoppedBy },
+  anchor: string | null = w.live[w.live.length - 1]?.key ?? null,
+): void {
+  if (turnEndLine(end) === null || w.turnEnds.some((m) => m.turnId === turnId)) return;
+  w.turnEnds = [
+    ...w.turnEnds,
+    {
+      turnId,
+      cause: end.cause,
+      ...(end.stoppedBy !== undefined ? { stoppedBy: end.stoppedBy } : {}),
+      anchor,
+    },
+  ];
 }

@@ -63,7 +63,7 @@ export function SkillToolCallItem({
       state={result?.toolIsError ? 'failed' : 'done'}
       summary={summary}
       source="Skills"
-      time={boxTime(entry.startedAt ?? entry.at)}
+      time={boxTime(entry.startedAt)}
     >
       {link ? (
         <Pressable

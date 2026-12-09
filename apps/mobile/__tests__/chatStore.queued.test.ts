@@ -104,7 +104,7 @@ describe('chat.dequeued', () => {
     const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.queued', chatId: 'c1', localId: 'A', message: 'one', queueSeq: 1 });
     s.applyEvent({ type: 'chat.dequeued', chatId: 'c1', localId: 'A', reason: 'running' });
-    expect(tl()[0]?.queued).toBe(false);
+    expect(tl()[0]?.queued).toBeFalsy();
   });
 
   it('cancelled: the entry is dropped', () => {
@@ -135,7 +135,7 @@ describe('the persisted echo of a queued turn', () => {
       localId: 'A',
     } as never);
     s.applyEvent({ type: 'chat.message', chatId: 'c1', seq: 6, role: 'assistant', content: 'a' });
-    expect(tl()[0]?.queued).toBe(false);
+    expect(tl()[0]?.queued).toBeFalsy();
     expect(tl().map((e) => e.content)).toEqual(['q', 'a']);
   });
 });

@@ -10,6 +10,8 @@ import type {
 /** One run of a turn (spec/12); `seq` is the user `chat.message` it was persisted under. */
 export interface TurnAttempt {
   seq: number;
+  /** A retry asked for but not yet echoed by the host; its seq is past every real one. */
+  pending?: true;
   /** Set only on an attempt that ended in failure. */
   error?: string;
   errorCode?: string;
@@ -102,6 +104,12 @@ export interface Entry {
   unspoken?: string;
   /** An assistant message still streaming in. */
   streaming?: boolean;
+  /** A send this surface made and has not seen delivered, failed to deliver, or is still transcribing. */
+  deliveryPending?: boolean;
+  deliveryFailed?: boolean;
+  transcribing?: boolean;
+  /** Attachments of a send still uploading, or failed to (`failed`). */
+  upload?: { done: number; total: number; failed: boolean };
   /** Parked behind a running turn. */
   queued?: boolean;
   queuedOwnTurn?: boolean;

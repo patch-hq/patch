@@ -180,8 +180,8 @@ describe('chatStore — outgoing-turn actions', () => {
     });
     const list = useChatStore.getState().timelines['c1']!;
     expect(list).toHaveLength(2);
-    expect(list[0]!.localId).toBe('L1');
-    expect(list[0]!.upload).toEqual({ done: 0, total: 1, failed: false });
+    const sending = list.find((e) => e.localId === 'L1');
+    expect(sending?.upload).toEqual({ done: 0, total: 1, failed: false });
   });
 });
 

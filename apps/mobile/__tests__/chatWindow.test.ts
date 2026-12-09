@@ -7,11 +7,9 @@ import { useChatStore } from '../src/stores/chatStore';
 import {
   CHAT_WINDOW,
   CHAT_WINDOW_SLACK,
-  cutToWindow,
   growChatWindow,
   resetChatWindows,
 } from '../src/lib/chatWindow';
-import type { ChatEventEntry } from '../src/stores/chatStore';
 import type { ChatListRow } from '../src/stores/types';
 
 const C = 'big';
@@ -91,13 +89,6 @@ describe('chat window', () => {
     s.applyEvents(run(901, 1_000));
     expect(timeline().length).toBe(before + 100);
     expect(timeline()[0]!.seq).toBeLessThan(timeline()[1]!.seq);
-  });
-
-  it('cutToWindow leaves a list within window plus slack alone', () => {
-    const list = run(1, CHAT_WINDOW + CHAT_WINDOW_SLACK).map(
-      (e) => ({ seq: e.seq, kind: 'message' }) as ChatEventEntry,
-    );
-    expect(cutToWindow(list, CHAT_WINDOW)).toBeNull();
   });
 });
 

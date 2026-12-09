@@ -40,12 +40,9 @@ describe('chatStore — messageAt (the real time a message was written)', () => 
     });
     const entry = timeline().find((e) => e.kind === 'message');
     expect(entry?.messageAt).toBeUndefined();
-    // `at` (client-arrival bookkeeping) is still set — the two are distinct.
-    expect(entry?.at).toEqual(expect.any(Number));
   });
 
-  it('does not conflate messageAt with at — a replayed message keeps its own time, not "now"', () => {
-    const before = Date.now();
+  it('keeps a replayed message its own time, not "now"', () => {
     useChatStore.getState().applyEvent({
       type: 'chat.message',
       chatId: 'c1',
@@ -57,7 +54,6 @@ describe('chatStore — messageAt (the real time a message was written)', () => 
     });
     const entry = timeline().find((e) => e.kind === 'message');
     expect(entry?.messageAt).toBe(1_600_000_000_000);
-    expect(entry?.at).toBeGreaterThanOrEqual(before);
   });
 
   it('reconciles an optimistic outgoing user message with the persisted messageAt', () => {

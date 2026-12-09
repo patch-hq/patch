@@ -1,4 +1,5 @@
 export * from './summary.js';
+export { stripVoicePrefix } from './fold.js';
 export type { Entry, TurnAttempt } from './entry.js';
 export type {
   ChatFacts,
@@ -17,16 +18,13 @@ export type {
 export {
   applyEvents,
   cutToWindow,
+  editEntry,
   emptyRows,
+  noteTurnEnds,
+  parkLocal,
   rowsOf,
   type Applied,
   type RowsState,
 } from './state.js';
 export { pageAttempts } from './attempts.js';
-export {
-  rowsFromTimeline,
-  type FlatEntry,
-  type FlatTurnEnd,
-  type Placed,
-  type TimelineContext,
-} from './timeline.js';
+export { entriesOf, rowsStateOf, type FlatEntry, type Placed } from './flat.js';

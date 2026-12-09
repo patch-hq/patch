@@ -1027,9 +1027,17 @@ describe('tool call / tool result', () => {
 
   it('renders a tool_result line', () => {
     useChatStore.getState().applyEvent({
-      type: 'chat.tool_result',
+      type: 'chat.tool_call',
       chatId: 'c1',
       seq: 1,
+      tool: 'Bash',
+      args: {},
+      callId: 'call1',
+    });
+    useChatStore.getState().applyEvent({
+      type: 'chat.tool_result',
+      chatId: 'c1',
+      seq: 2,
       tool: 'Bash',
       result: 'ok',
       callId: 'call1',
@@ -1392,6 +1400,14 @@ describe('working indicator', () => {
       lastUpdated: 1,
     });
     useChatStore.getState().appendLocalUserMessage('c1', 'hi', 'L1');
+    useChatStore.getState().applyEvent({
+      type: 'chat.message',
+      chatId: 'c1',
+      seq: 4,
+      role: 'user',
+      content: 'hi',
+      localId: 'L1',
+    });
     useChatStore.getState().applyEvent({
       type: 'chat.message',
       chatId: 'c1',

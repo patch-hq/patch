@@ -6,18 +6,28 @@ import { create } from 'zustand';
 import type {
   AttachmentRef,
   ChatBranch,
-  ChatVoiceHandoffEvent,
-  PermissionMode,
-  QueueDelivery,
   ReminderEvery,
-  SystemContextItem,
   TodoItem,
   StoppedBy,
   TurnEndCause,
   WireEvent,
 } from '@patch/wire';
-import type { RecoveryLine } from '@patch/wire';
-import { headCodePoints, isHostAway, isTransientChatError, turnEndLine } from '@patch/wire';
+import { OUT_OF_BAND_SEQ, headCodePoints } from '@patch/wire';
+import {
+  applyEvents,
+  cutToWindow,
+  editEntry,
+  entriesOf,
+  noteTurnEnds,
+  parkLocal,
+  rowsStateOf,
+  stripVoicePrefix,
+  type ChatFacts,
+  type Entry,
+  type FlatEntry,
+  type RowsState,
+  type VoiceHandoffView,
+} from '@patch/wire/rows';
 import {
   deriveBadge,
   type ChatListRow,
@@ -32,7 +42,7 @@ import { apiUrl } from '../config';
 import { formatReset } from '../lib/usage';
 import { refreshArtifactViewer } from '../components/ArtifactViewer';
 import { pruneTranscripts, saveResolution } from '../lib/transcriptCache';
-import { chatWindowOf, cutToWindow, resetChatWindows } from '../lib/chatWindow';
+import { CHAT_WINDOW_SLACK, chatWindowOf, resetChatWindows } from '../lib/chatWindow';
 import { loadCachedChatList, saveCachedChatList, scheduleChatListSave } from '../lib/chatListCache';
 import { loadVisited, saveVisited } from '../lib/visitedChats';
 
@@ -46,224 +56,13 @@ export interface ToolRunSummary {
   live?: boolean;
 }
 
-export interface ChatEventEntry {
-  seq: number;
-  /**
-   * The entry carries a provider id, so an edit or side thread can fork at it
-   * (spec/04 § Forking; the server's `branchable`).
-   */
-  branchable?: boolean;
-  kind:
-    | 'message'
-    | 'tool_call'
-    | 'tool_result'
-    | 'permission'
-    | 'system'
-    | 'error'
-    | 'artifact'
-    | 'permission_mode'
-    | 'handoff'
-    | 'handoff_link'
-    | 'session_gone'
-    | 'note';
-  /** The chat a `handoff_link` row points at (spec/04 § Handoff budget). */
-  linkedChatId?: string;
-  /** spec/04 § Notes to the agent — the label of a `note` entry; `content` is the text the model was sent. */
-  noteLabel?: string;
-  /** tool_call only: when the host says the call started (wire `startedAt`), not when this phone received it. */
-  startedAt?: number;
-  role?: 'user' | 'assistant' | 'system';
-  content?: string;
-  /**
-   * spec/02 § Permission mode — the mode the chat moved to, on a
-   * `permission_mode` entry. `content` is the one-line record the host wrote.
-   */
-  permissionMode?: PermissionMode;
-  /**
-   * spec/02 § Per-turn process / warm sessions — a `system` line Claude Code
-   * wrote itself (`model: "<synthetic>"`), such as `No response requested.`.
-   * Not the agent speaking. Mirrors the wire `ChatMessageEvent.synthetic`.
-   */
-  synthetic?: boolean;
-  /** The quiet "host was offline" line (wire `ChatMessageEvent.hostOffline`). */
-  hostOffline?: { hostName: string; from: number; to: number };
-  /** A recovery line the host wrote (wire `ChatMessageEvent.recovery`). */
-  recovery?: RecoveryLine;
-  /** A `system` line marking a turn that moved to another account — a status note, not a message. */
-  accountSwitch?: { from: string; to: string; until?: number };
-  tool?: string;
-  toolArgs?: unknown;
-  toolResult?: unknown;
-  /** The result came back as an error (`chat.tool_result.isError`). */
-  toolIsError?: boolean;
-  callId?: string;
-  requestId?: string;
-  permissionDescription?: string;
-  /**
-   * Composer attachments carried by a user turn (spec/15 § Composer). Refs
-   * only; the renderer builds each inline URL from the chatId + id. Set on the
-   * optimistic outgoing echo and on a persisted `chat.message` that carries them.
-   */
-  attachments?: AttachmentRef[];
-  /**
-   * LEGACY — records written before notes were their own `note` entries carry
-   * their `<system-reminder>` blocks here. Still drawn as collapsed rows under
-   * the bubble; nothing new is written this way.
-   */
-  systemContext?: SystemContextItem[];
-  /**
-   * spec/20-hooks.md § On the user's message — hooks that advised on, or failed
-   * to check, this SENT message. This surface's own session only: never sent
-   * over the wire, not part of the persisted transcript.
-   */
+/** An entry of a chat's flat timeline: the shared facts, plus what only this phone knows of a send. */
+export type ChatEventEntry = FlatEntry & {
+  /** spec/20-hooks.md § On the user's message: hooks that advised on this SENT message, this session only. */
   hookAdvise?: { hookId: string; hookName: string; analysis?: string }[];
-  /**
-   * The user turn arrived by voice — the host prepends a `[voice • <surface>]`
-   * tag (specialThreads.ts). We strip that literal text (it's agent context, not
-   * display copy) and set this flag so the stream renders a small mic glyph next
-   * to the bubble instead of the raw bracket text (spec/15 § Chat detail).
-   */
-  voice?: boolean;
-  /**
-   * A voice reply's words not yet said: still to be spoken as the call plays
-   * it, or never spoken after the user cut in. `content` is what was heard;
-   * this follows it, in muted ink (spec/15 § Chat detail). Display only.
-   */
-  unspoken?: string;
-  /** An assistant message still arriving, built from live `chat.message_delta` chunks ahead of its final `chat.message`. */
-  streaming?: boolean;
-  /**
-   * spec/07 § The voice agent and the chat's agent — a request a call's voice
-   * agent handed to the chat's agent, not the user's words. Drawn as the
-   * hand-off's row, with its state from `voiceHandoffs`.
-   */
-  voiceHandoff?: boolean;
-  /** spec/04 § Send back — the row a side thread posted into this track (`ChatMessageEvent.branchSendBack`). */
-  branchSendBack?: { fromBranchId: string; fromBranchName: string | null };
-  /**
-   * A user-role turn Patch itself started, not a person (spec/09 § Whose turn
-   * it was): a watch update, self-wake, todo advance, job fire, hook block or
-   * goal resubmit. Mirrors the wire flags; drawn as a quiet row, never a bubble.
-   */
-  origin?: 'machine';
-  jobTrigger?: boolean;
-  hookTrigger?: { hooks: Array<{ hookId: string; hookName: string }> };
-  goalTrigger?: { reason: string };
-  /**
-   * Idempotency key of an OUTGOING user turn (spec/03). Set on the optimistic
-   * echo so the delivery state machine (below) can key its flags to it.
-   */
-  localId?: string;
-  /** What names this entry's row for as long as it exists: set to the `localId` on a turn this surface or a queue announced, and kept when it is committed. */
-  key?: string;
-  /**
-   * `chat.error.error.code` on an `error` entry — the machine-readable half of a
-   * failed turn (`sdk_error`, `claude_oauth_missing`, `daemon_unavailable`…).
-   * The human half is `content`.
-   */
-  errorCode?: string;
-  /**
-   * On an `artifact` entry (spec/14 § Artifacts, spec/15 § Artifacts) —
-   * `artifactId` is stable per source file, so a republish updates THIS entry
-   * (chatStore's `chat.artifact` handler) rather than appending a second one.
-   */
-  artifactId?: string;
-  artifactTitle?: string;
-  artifactUrl?: string;
-  artifactPath?: string;
-  /**
-   * spec/12 § Guaranteed input delivery — submitted but not yet OBSERVED to
-   * take effect (no ack / running / reply / error). Renders "Sending…" when the
-   * host is online and "Queued — will send when the agent reconnects" when it
-   * is offline. Cleared the moment delivery is observed. NOT a silent spinner.
-   */
-  deliveryPending?: boolean;
-  /** spec/12 — redeliveries exhausted: renders "Not delivered — tap to retry". */
-  deliveryFailed?: boolean;
-  /**
-   * spec/04 ## Message queueing — a user turn parked behind the running turn.
-   * Set by `chat.queued`, cleared by `chat.dequeued{running}`; removed by
-   * `chat.dequeued{cancelled}`. Held at the timeline tail. DISTINCT from
-   * `deliveryPending` (waiting on the host reconnecting): only one applies.
-   */
-  queued?: boolean;
-  /** On a queued turn: it needs a run of its own, so it waits for the running turn to end rather than a tool boundary. */
-  queuedOwnTurn?: boolean;
-  /** On a queued turn: when the server will put it in, as it last said (spec/04 § Message queueing). Absent from an older server. */
-  delivery?: QueueDelivery;
-  /**
-   * spec/15 § Composer → Attachments — the files an outgoing turn was sent
-   * with, as the LOCAL copies the user picked. The bubble draws its
-   * attachments from these (the turn is on screen before any upload lands);
-   * `attachments` above gains the server refs, index for index, once they do.
-   */
+  /** The files an outgoing turn was sent with, as the local copies the user picked, so it shows before any upload lands. */
   localAttachments?: LocalAttachment[];
-  /**
-   * spec/15 § Composer → Attachments — an outgoing turn whose attachments are
-   * still uploading (`Uploading done/total`) or failed to (`failed`: `Not
-   * uploaded`, Retry / ×). Absent once every upload has landed and the turn
-   * has been handed to delivery (`deliveryPending` takes over from there).
-   */
-  upload?: { done: number; total: number; failed: boolean };
-  /**
-   * Every ATTEMPT this ONE turn has been run as, oldest first (spec/12 § What a
-   * recovery leaves behind). A host re-send — a restart resume, a rung of the
-   * error ladder — is the same turn going round again, not a second message, so
-   * it folds in here instead of appending a bubble. Absent on a turn that has
-   * only ever run once, which is almost all of them.
-   */
-  attempts?: { seq: number; error?: string; errorCode?: string }[];
-  /**
-   * On a `permission` entry: the decision this request was answered with
-   * (spec/15 § Chat detail). Set once the answer is known — by this surface's
-   * own tap, or by the host's `chat.permission_response` echo when the answer
-   * came from somewhere else (another surface, or the spoken yes/no voice path).
-   * An entry carrying it renders the outcome instead of the options, so an
-   * already-answered request cannot be answered a second time.
-   */
-  permissionResolved?: 'approve' | 'deny';
-  /** Approved by the user, then resolved as a deny by the host (an interrupt). Keeps Approved; mirrors web. */
-  permissionCancelled?: boolean;
-  /**
-   * The `{[questionText]: selectedOptionLabel}` an `AskUserQuestion` was
-   * resolved with, once `permissionResolved` is set (mirrors web's
-   * `permissionAnswers`). Only ever present on a question card. Without it,
-   * a resolved card's picked options live only in transient screen state,
-   * which a remount (leaving the chat and back, a reload) throws away.
-   */
-  permissionAnswers?: Record<string, string>;
-  /**
-   * When the host will resolve this request itself if nobody answers, and
-   * the whole window it was given (spec/02 § Questions are not approvals). The
-   * question card counts down to THIS — the host's own deadline — rather
-   * than starting a clock when it renders, so a chat opened late shows the
-   * time actually left and a ring already partly gone. Absent means the
-   * request does not expire and no countdown is drawn.
-   */
-  permissionExpiry?: { at: number; windowMs: number; paused?: boolean };
-  at: number;
-  /**
-   * ms epoch this turn was actually written (`ChatMessageEvent.createdAt`) —
-   * the moment Claude Code persisted it, or the host minted it, NOT the
-   * moment this frame happened to arrive at this client (`at`, above). `at`
-   * is "now" on every replay, so it can't be shown as a message time; this is
-   * the one long-press shows (matches web's `messageAt` — spec/14 §
-   * Messages). Absent when the host that produced this message predates
-   * the field, or the transcript line carried no timestamp of its own.
-   */
-  messageAt?: number;
-}
-
-// The host tags spoken turns — the user's words and the voice agent's replies —
-// `[voice • <surfaceKind>]` / `[voice • device:<id>]` (specialThreads.ts,
-// audio/chatVoice.ts) — data, not display copy. Strip it for the transcript and
-// report whether it was present so the renderer can show a mic adornment. Tolerant
-// of either separator (•/·) and surrounding whitespace.
-function stripVoicePrefix(s: string): { text: string; voice: boolean; handoff: boolean } {
-  const m = /^\[voice(\s+hand-off)?\s*[•·]\s*[^\]]+\]\s*/.exec(s);
-  if (m) return { text: s.slice(m[0].length), voice: true, handoff: m[1] !== undefined };
-  return { text: s, voice: false, handoff: false };
-}
+};
 
 /** Everything the store holds for one chat, taken by `removeChat` so a refused delete can put it all back. */
 export interface ChatSnapshot {
@@ -273,21 +72,17 @@ export interface ChatSnapshot {
   providerContext: ChatState['providerContext'][string] | undefined;
   toolRunSummaries: ChatState['toolRunSummaries'][string] | undefined;
   running: ChatState['running'][string] | undefined;
-  voiceHandoffs: ChatState['voiceHandoffs'][string] | undefined;
   branchGraph: ChatState['branchGraphs'][string] | undefined;
   sideThreadPermissions: Record<string, PendingPermission[]>;
   visitedAt: number | undefined;
 }
 
-/** Where a voice hand-off stands (spec/15 § Chat detail — hand-off rows). */
-export type VoiceHandoffView = Omit<ChatVoiceHandoffEvent, 'type' | 'chatId' | 'branchId'>;
+export type { VoiceHandoffView };
 
 interface ChatState {
   chats: Record<string, ChatRow>;
   activeChatId: string | null;
   timelines: Record<string, ChatEventEntry[]>;
-  /** Where each stopped or interrupted turn ended, by `turnId` (spec/15 § Chat detail); the cause is the server's. */
-  turnEnds: Record<string, TurnEndMark[]>;
   /** The latest queue control the server refused; the chat screen says why. `nonce` makes a repeat a new event. */
   queueRefusal: {
     chatId: string;
@@ -312,12 +107,6 @@ interface ChatState {
   toolRunSummaries: Record<string, Record<string, ToolRunSummary>>;
   /** Everything running in each chat, replaced whole by `chat.running`. */
   running: Record<string, RunningState>;
-  /**
-   * spec/15 § Chat detail — hand-off rows: where each voice hand-off stands
-   * (`chat.voice_handoff`, the latest per hand-off), keyed by the hand-off's
-   * own message seq under its chat. Mirrors web's store of the same name.
-   */
-  voiceHandoffs: Record<string, Record<number, VoiceHandoffView>>;
   /**
    * spec/04 § Branching — each chat's track graph, as published by
    * `chat.branches`. Mirrors web's store of the same name. Absent for a chat
@@ -495,22 +284,6 @@ export interface LocalAttachment {
   kind: 'image' | 'file';
 }
 
-/** Patch the delivery flags of a timeline entry matched by `localId` (spec/12). */
-function patchDelivery(
-  timelines: Record<string, ChatEventEntry[]>,
-  chatId: string,
-  localId: string,
-  patch: { deliveryPending: boolean; deliveryFailed: boolean },
-): Record<string, ChatEventEntry[]> | null {
-  const cur = timelines[chatId];
-  if (!cur) return null;
-  const idx = cur.findIndex((e) => e.localId === localId && e.kind === 'message');
-  if (idx < 0) return null;
-  const list = [...cur];
-  list[idx] = { ...list[idx]!, ...patch };
-  return { ...timelines, [chatId]: list };
-}
-
 /**
  * The row with `requestId` dropped from its pending set. The paused flags clear
  * only when nothing else is outstanding — a turn can pause on several approvals
@@ -524,11 +297,6 @@ function rowWithPermissionResolved(row: ChatRow, requestId: string): ChatRow {
     ...row,
     pendingPermissions: remaining,
   };
-}
-
-/** `approve` is the legacy boolean; `decision` wins where the sender set it. */
-function decisionOf(ev: { approve: boolean; decision?: string }): 'approve' | 'deny' {
-  return ev.decision === 'deny' || ev.approve === false ? 'deny' : 'approve';
 }
 
 /** Where the last `applyEvents` spent its time: building the next state, then `set` (every subscriber runs inside it). */
@@ -759,24 +527,40 @@ export function accountSwitchLine(sw: { from: string; to: string; until?: number
   return `Switched from ${sw.from} to ${sw.to} — ${sw.from} is out${back}`;
 }
 
-/** `${chatId}::${localId}` of turns whose persisted echo has landed, so a late `chat.queued` is ignored. */
-const settledLocalIds = new Set<string>();
-
 /**
  * True once a turn's persisted echo has landed. The optimistic entry loses its
  * `localId` when that happens, so a lookup by `localId` cannot tell "sent" from
  * "removed" — this can.
  */
 export function isLocalIdSettled(chatId: string, localId: string): boolean {
-  return settledLocalIds.has(`${chatId}::${localId}`);
+  const timeline = useChatStore.getState().timelines[chatId];
+  const sent = timeline && rowsStateOf(timeline).held.byKey.get(localId);
+  return sent !== undefined && sent.localId === undefined;
 }
 
-/** How one turn ended and where in the transcript (`anchor`: the entry it follows; null: an empty transcript). */
-export interface TurnEndMark {
-  turnId: string;
-  cause: TurnEndCause;
-  stoppedBy?: StoppedBy;
-  anchor: { seq: number; localId?: string } | null;
+/** What the chat's row says that its log does not, handed to the rows with every batch. */
+function factsOf(
+  before: RowsState,
+  row: ChatRow | undefined,
+  activeBranchId: string | undefined,
+): ChatFacts {
+  return {
+    ...before.facts,
+    lastUpdated: row?.lastUpdated ?? 0,
+    chatStatus: row?.chatStatus,
+    snoozeRecords: row?.snoozeRecords,
+    activeBranchId,
+  };
+}
+
+/** Edit one chat's transcript and publish it; nothing is published for a chat with none. */
+function editTimeline(chatId: string, edit: (state: RowsState) => RowsState): void {
+  const held = useChatStore.getState().timelines[chatId];
+  if (!held) return;
+  const next = edit(rowsStateOf(held));
+  useChatStore.setState((s) => ({
+    timelines: { ...s.timelines, [chatId]: entriesOf(next) },
+  }));
 }
 
 export const useChatStore = create<ChatState>((set, get) => ({
@@ -787,12 +571,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
   chats: rowsToRecord(loadCachedChatList()),
   activeChatId: null,
   timelines: {},
-  turnEnds: {},
   queueRefusal: null,
   providerContext: {},
   toolRunSummaries: {},
   running: {},
-  voiceHandoffs: {},
   branchGraphs: {},
   replaying: {},
   sideThreadPermissions: {},
@@ -840,11 +622,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const providerContext = { ...state.providerContext };
     const toolRunSummaries = { ...state.toolRunSummaries };
     const running = { ...state.running };
-    const voiceHandoffs = { ...state.voiceHandoffs };
     const branchGraphs = { ...state.branchGraphs };
     const sideThreadPermissions = { ...state.sideThreadPermissions };
-    // Reassigned only by a turn end / queue refusal, so an ordinary batch hands zustand the same containers.
-    let turnEnds = state.turnEnds;
     let queueRefusal = state.queueRefusal;
     // Whether anything in this batch actually changed the store. A batch of
     // purely unhandled event types must not commit — an unconditional `set()`
@@ -853,41 +632,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     let changed = false;
     // Whether the cached chat list must be rewritten after this batch.
     let listCacheDirty = false;
-    // Timeline arrays this batch has already copied. The store is immutable to
-    // the OUTSIDE (subscribers only ever see the previous array or the new one),
-    // so within a batch we may copy once and then append in place instead of
-    // copying per event.
-    const copied = new Set<string>();
-
-    /** Note how a turn ended, once per `turnId`, anchored to the transcript as it stands. */
-    function noteTurnEnd(
-      chatId: string,
-      turnId: string,
-      end: { cause: TurnEndCause; stoppedBy?: StoppedBy },
-    ): void {
-      if (turnEndLine(end) === null) return;
-      if (turnEnds[chatId]?.some((m) => m.turnId === turnId)) return;
-      const tl = timelines[chatId] ?? [];
-      let anchor: TurnEndMark['anchor'] = null;
-      for (let i = tl.length - 1; i >= 0; i--) {
-        const e = tl[i]!;
-        if (e.queued) continue;
-        anchor = { seq: e.seq, ...(e.localId !== undefined ? { localId: e.localId } : {}) };
-        break;
-      }
-      turnEnds = {
-        ...turnEnds,
-        [chatId]: [
-          ...(turnEnds[chatId] ?? []),
-          {
-            turnId,
-            cause: end.cause,
-            ...(end.stoppedBy !== undefined ? { stoppedBy: end.stoppedBy } : {}),
-            anchor,
-          },
-        ],
-      };
-    }
+    // The events each chat's transcript is built from, in the order they came.
+    const transcripts = new Map<string, WireEvent[]>();
 
     function ensureRow(chatId: string, folder?: string): ChatRow {
       const existing = chats[chatId];
@@ -895,58 +641,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const created = emptyRow(chatId, folder ?? '');
       chats[chatId] = created;
       return created;
-    }
-
-    /** This batch's private, mutable copy of a chat's timeline. */
-    function ownTimeline(chatId: string): ChatEventEntry[] {
-      if (!copied.has(chatId)) {
-        timelines[chatId] = timelines[chatId] ? [...timelines[chatId]!] : [];
-        copied.add(chatId);
-      }
-      return timelines[chatId]!;
-    }
-
-    // A live-transcript entry slots in just before any trailing queued
-    // (type-ahead) messages — a queued message stays below the live transcript
-    // and never interleaves with the running turn's output (spec/04 ##
-    // Message queueing).
-    // An entry's place is its seq, the number it was given when it happened: it
-    // goes ahead of the first entry with a later seq, whenever it arrives.
-    function pushTimeline(chatId: string, entry: ChatEventEntry): void {
-      const list = ownTimeline(chatId);
-      let at = list.length;
-      while (at > 0 && list[at - 1]?.queued) at--;
-      if (entry.seq >= 0) {
-        // Only committed entries have a place by seq: a message still being
-        // sent (`localId`) sits at the end until it is committed.
-        // The list is in seq order and an entry nearly always belongs at its
-        // end, so look back from there rather than across the whole timeline.
-        let later = -1;
-        for (let i = at - 1; i >= 0; i--) {
-          const e = list[i]!;
-          if (e.localId !== undefined) continue;
-          if (e.seq > entry.seq) later = i;
-          else break;
-        }
-        if (later >= 0) at = later;
-      }
-      list.splice(at, 0, entry);
-    }
-
-    /**
-     * Drop the chat's TRANSIENT error entries (`isTransientChatError` —
-     * currently only `daemon_unavailable`). Mirrors web's `chatStore.ts`; see
-     * the contract on `TRANSIENT_CHAT_ERROR_CODES` in `@patch/wire`. A real turn
-     * failure is an outcome and is never removed.
-     */
-    function clearTransientErrors(chatId: string): void {
-      const held = timelines[chatId];
-      if (!held?.some((e) => e.kind === 'error' && isTransientChatError(e.errorCode))) return;
-      const list = ownTimeline(chatId);
-      for (let i = list.length - 1; i >= 0; i--) {
-        const e = list[i]!;
-        if (e.kind === 'error' && isTransientChatError(e.errorCode)) list.splice(i, 1);
-      }
     }
 
     for (const event of events) {
@@ -971,6 +665,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
         chats[event.chatId] === undefined
       ) {
         continue;
+      }
+      if ('chatId' in event && typeof event.chatId === 'string') {
+        const list = transcripts.get(event.chatId);
+        if (list) list.push(event);
+        else transcripts.set(event.chatId, [event]);
       }
       switch (event.type) {
         case 'chat.spawned': {
@@ -1005,7 +704,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           if (event.lastUpdated < row.lastUpdated) break;
           // The chat's status is the server's (spec/05 § Chat status): stored
           // as sent, never worked out or overridden here.
-          const state = event.chatStatus?.state ?? row.chatStatus?.state;
           chats[event.chatId] = {
             ...row,
             awaitingState: false,
@@ -1116,465 +814,45 @@ export const useChatStore = create<ChatState>((set, get) => ({
           ) {
             listCacheDirty = true;
           }
-          // The host is speaking for this chat again with a non-`errored`
-          // activity, so the server's host-link-lost notice has resolved —
-          // the turn carried on or was re-sent, as its message promised. Only
-          // this clears it: no timer, and not `host.online` on its own.
-          if (event.chatStatus?.lastEnd) {
-            noteTurnEnd(event.chatId, event.chatStatus.lastEnd.turnId, event.chatStatus.lastEnd);
-          }
-          if (!isHostAway(event.chatStatus ?? row.chatStatus)) {
-            clearTransientErrors(event.chatId);
-          }
-          // A chat that is not running cannot be holding anything behind a turn
-          // (the server's QueueTracker applies the same rule). `chat.dequeued`
-          // is live-only, so a missed one would leave the message QUEUED for good.
-          if (state === 'idle') {
-            const held = timelines[event.chatId];
-            if (held?.some((e) => e.queued === true)) {
-              timelines[event.chatId] = held.map((e) =>
-                e.queued === true ? { ...e, queued: false } : e,
-              );
-            }
-          }
           break;
         }
         case 'chat.message_delta': {
-          // Live assistant text, ahead of the turn's final `chat.message`: kept as
-          // one in-flight entry (matched by the flag, not the seq — a resumed
-          // chat's replayed seqs can collide with this turn's) that the final
-          // message then finishes in place. Direct calls read it as it grows.
           const row = ensureRow(event.chatId);
           chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.messageSeq) };
-          const list = ownTimeline(event.chatId);
-          const idx = list.findIndex(
-            (e) => e.kind === 'message' && e.role === 'assistant' && e.streaming === true,
-          );
-          if (idx >= 0) {
-            const prev = list[idx]!;
-            list[idx] = {
-              ...prev,
-              content: (prev.content ?? '') + event.delta,
-              seq: event.messageSeq,
-            };
-          } else {
-            pushTimeline(event.chatId, {
-              seq: event.messageSeq,
-              kind: 'message',
-              role: 'assistant',
-              content: event.delta,
-              streaming: true,
-              at: Date.now(),
-            });
-          }
           break;
         }
         case 'chat.message': {
           const row = ensureRow(event.chatId);
-          // A failure the host raised (a failed turn, a damaged transcript) is
-          // an error card, never a plain paragraph that reads as the model
-          // talking. (seq, kind) is its identity so a repeated replay draws it once.
-          if (event.error) {
-            chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
-            const held = timelines[event.chatId];
-            if (held?.some((e) => e.kind === 'error' && e.seq === event.seq)) break;
-            pushTimeline(event.chatId, {
-              seq: event.seq,
-              kind: 'error',
-              content: event.content,
-              at: Date.now(),
-            });
-            break;
-          }
-          // spec/02 § Permission mode — where the mode changed part-way through
-          // the conversation. Transcript furniture, not a message: none of the
-          // reconcile/preview bookkeeping below applies, and (seq, kind) is its
-          // identity so a repeated replay draws it once.
-          // spec/04 § Resume — the provider session is gone: a divider saying the
-          // model's memory of the chat ends here, with Start a linked chat.
-          if (event.role === 'system' && event.sessionGone === true) {
-            chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
-            const held = timelines[event.chatId];
-            if (held?.some((e) => e.kind === 'session_gone' && e.seq === event.seq)) break;
-            pushTimeline(event.chatId, {
-              seq: event.seq,
-              kind: 'session_gone',
-              content: event.content,
-              at: Date.now(),
-            });
-            break;
-          }
-          // spec/04 § Handoff budget — the provider-switch divider and the row
-          // saying the chat was continued in a linked fresh chat. Furniture:
-          // (seq, kind) is the identity, the host's one-line record the text.
-          if (
-            event.role === 'system' &&
-            (event.sessionChange?.handoff !== undefined || event.handoffLink !== undefined)
-          ) {
-            chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
-            const kind = event.handoffLink ? 'handoff_link' : 'handoff';
-            const held = timelines[event.chatId];
-            if (held?.some((e) => e.kind === kind && e.seq === event.seq)) break;
-            pushTimeline(event.chatId, {
-              seq: event.seq,
-              kind,
-              content: event.content,
-              ...(event.handoffLink ? { linkedChatId: event.handoffLink.chatId } : {}),
-              at: Date.now(),
-            });
-            break;
-          }
-          if (event.permissionModeChange !== undefined) {
-            chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
-            const held = timelines[event.chatId];
-            if (held?.some((e) => e.kind === 'permission_mode' && e.seq === event.seq)) break;
-            pushTimeline(event.chatId, {
-              seq: event.seq,
-              kind: 'permission_mode',
-              content: event.content,
-              permissionMode: event.permissionModeChange,
-              at: Date.now(),
-            });
-            break;
-          }
-          // spec/02 § Per-turn process / warm sessions — a reply Claude Code
-          // wrote itself. Shown as a muted line, never as the chat's preview
-          // (it is not what anyone said), and (seq) is its identity so a
-          // repeated replay draws it once.
-          // The quiet line a returned host writes: drawn from its typed field, and
-          // never the chat's preview (it is not what anyone said).
-          if (event.hostOffline) {
-            chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
-            if (timelines[event.chatId]?.some((e) => e.hostOffline && e.seq === event.seq)) break;
-            pushTimeline(event.chatId, {
-              seq: event.seq,
-              kind: 'message',
-              role: 'system',
-              content: '',
-              hostOffline: event.hostOffline,
-              at: Date.now(),
-            });
-            break;
-          }
-          if (event.recovery) {
-            chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
-            if (timelines[event.chatId]?.some((e) => e.recovery && e.seq === event.seq)) break;
-            pushTimeline(event.chatId, {
-              seq: event.seq,
-              kind: 'message',
-              role: 'system',
-              content: event.content,
-              recovery: event.recovery,
-              at: Date.now(),
-            });
-            break;
-          }
-          if (event.synthetic) {
-            chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
-            const held = timelines[event.chatId];
-            if (held?.some((e) => e.synthetic === true && e.seq === event.seq)) break;
-            pushTimeline(event.chatId, {
-              seq: event.seq,
-              kind: 'message',
-              role: 'system',
-              content: event.content,
-              synthetic: true,
-              at: Date.now(),
-            });
-            break;
-          }
-          // Strip the host's `[voice • …]` tag from spoken turns — the user's
-          // words and the voice agent's replies alike (display shows the clean
-          // text + a mic glyph; also lets the persisted copy reconcile with the
-          // optimistic, untagged echo — matches web).
-          const { text, voice, handoff } =
-            event.role === 'user' || event.role === 'assistant'
-              ? stripVoicePrefix(event.content)
-              : event.accountSwitch
-                ? // spec/10 § Backend credentials — a turn that moved account
-                  // because the last ran out; the reset in the reader's zone.
-                  { text: accountSwitchLine(event.accountSwitch), voice: false, handoff: false }
-                : { text: event.content, voice: false, handoff: false };
+          // What was said is the chat's preview; the quiet lines (a failure, a divider, a notice
+          // the host wrote itself) are not what anyone said.
+          const quiet =
+            event.error ||
+            event.permissionModeChange !== undefined ||
+            event.hostOffline ||
+            event.recovery ||
+            event.synthetic ||
+            event.compaction ||
+            (event.role === 'system' &&
+              (event.sessionGone === true ||
+                event.sessionChange?.handoff !== undefined ||
+                event.handoffLink !== undefined));
+          const said =
+            event.role === 'system' && event.accountSwitch
+              ? accountSwitchLine(event.accountSwitch)
+              : stripVoicePrefix(event.content);
           chats[event.chatId] = {
             ...row,
-            preview: headCodePoints(text, 140),
+            ...(quiet ? {} : { preview: headCodePoints(said, 140) }),
             // `lastUpdated` is the host's (`chat.state`), not this frame's arrival
             // time: a history read re-delivers entries, and stamping
             // "now" on each message would turn every read chat unread (as web).
             lastSeq: Math.max(row.lastSeq, event.seq),
           };
-          // A reply that streamed in already has its in-flight entry: finish that
-          // one in place rather than drawing the message twice.
-          if (event.role === 'assistant') {
-            const streamed = timelines[event.chatId]?.findIndex(
-              (e) => e.kind === 'message' && e.role === 'assistant' && e.streaming === true,
-            );
-            // Only a reply at or past the streaming one finishes it: an earlier
-            // reply re-read while the next streams is a different message.
-            if (
-              streamed !== undefined &&
-              streamed >= 0 &&
-              event.seq >= timelines[event.chatId]![streamed]!.seq
-            ) {
-              const updated = ownTimeline(event.chatId);
-              updated[streamed] = {
-                ...updated[streamed]!,
-                content: text,
-                seq: event.seq,
-                streaming: false,
-                ...(voice ? { voice: true } : {}),
-                ...(event.createdAt !== undefined ? { messageAt: event.createdAt } : {}),
-              };
-              chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
-              break;
-            }
-          }
-          // Reconcile an optimistic outgoing user echo (rendered locally on send —
-          // typed or voice) with its persisted copy when it re-arrives (e.g. on a
-          // history read after reconnect): match by content on an entry still
-          // carrying a `localId`, promote it to the real seq, and clear delivery
-          // marks — rather than appending a duplicate. Previously mobile relied
-          // ONLY on the `fromSeq` replay cursor and would double the turn if the
-          // same message re-arrived; this brings it in line with the web store.
-          // spec/12 § What a recovery leaves behind — the host is RE-SENDING a
-          // turn it has already drawn a bubble for. Fold it onto that bubble as
-          // another ATTEMPT rather than drawing the same sentence again: a turn
-          // that recovered is one turn, however many goes it took. A surface
-          // never sets this field, so a user retyping the same thing is
-          // unaffected — that is a new turn and gets a new bubble.
-          if (event.role === 'user' && event.retryOfSeq !== undefined) {
-            const list = timelines[event.chatId];
-            const anchor = list?.findIndex(
-              (e) =>
-                e.kind === 'message' &&
-                e.role === 'user' &&
-                (e.seq === event.retryOfSeq ||
-                  (e.attempts?.some((a) => a.seq === event.retryOfSeq) ?? false)),
-            );
-            if (list && anchor !== undefined && anchor >= 0) {
-              const prev = list[anchor]!;
-              const prior = prev.attempts ?? [{ seq: prev.seq }];
-              // Idempotent — a replay hands the same re-send back.
-              if (!prior.some((a) => a.seq === event.seq)) {
-                const updated = ownTimeline(event.chatId);
-                updated[anchor] = {
-                  ...prev,
-                  attempts: [...prior, { seq: event.seq }],
-                  // The turn is in flight again, so the marks that said it had
-                  // stopped describe a condition that is over.
-                  deliveryPending: false,
-                  deliveryFailed: false,
-                  // spec/02 § System-reminder disclosure — the re-send's own
-                  // blocks join the bubble's. A restart re-send carries the
-                  // restart notice, and this fold is the only place it lands.
-                  ...(event.systemContext && event.systemContext.length > 0
-                    ? { systemContext: [...(prev.systemContext ?? []), ...event.systemContext] }
-                    : {}),
-                };
-              }
-              break;
-            }
-            // NO anchor to fold onto (a trimmed timeline). Fall through and
-            // render it: showing the turn twice is bad, dropping a user message
-            // the host really persisted is worse.
-          }
-          // ALREADY HELD: this exact persisted turn is in the timeline. A surface
-          // can be handed the same transcript twice — opening a chat asks for a
-          // replay, and the socket completing its connect a moment later asks
-          // again — and that rendered two of every message. The canonical seq is
-          // the identity, so the same seq is the same message:
-          // update it in place, never append. Replayed history can carry seqs
-          // that collide with a live one, so a user turn also needs the same text.
-          {
-            const list = timelines[event.chatId];
-            const held = list
-              ? list.findIndex(
-                  (e) =>
-                    e.kind === 'message' &&
-                    e.seq === event.seq &&
-                    e.role === event.role &&
-                    e.localId === undefined &&
-                    // A reply is the same message however its words have changed,
-                    // and so are words spoken in a call (they grow and are cut in
-                    // place). A typed user turn is the same text — or, for one this
-                    // surface sent, the same localId: a promoted echo keeps what
-                    // was TYPED.
-                    (event.role === 'assistant' ||
-                      (voice && !handoff) ||
-                      e.content === text ||
-                      (event.localId !== undefined &&
-                        settledLocalIds.has(`${event.chatId}::${event.localId}`))),
-                )
-              : -1;
-            if (held >= 0 && list) {
-              // The same message at the same seq, as last written: a spoken
-              // reply is changed in place (more words, a cut, a correction).
-              const updated = ownTimeline(event.chatId);
-              updated[held] = {
-                ...updated[held]!,
-                // A typed message keeps what was typed; a reply, and words spoken
-                // in a call, are as last written.
-                ...(event.role === 'assistant' || (voice && !handoff) ? { content: text } : {}),
-                ...(voice ? { voice: true, unspoken: event.unspoken } : {}),
-                ...(event.createdAt !== undefined ? { messageAt: event.createdAt } : {}),
-              };
-              break;
-            }
-          }
-          if (event.role === 'user') {
-            const list = timelines[event.chatId];
-            // `localId` is the IDENTITY of the turn (spec/03 — chat.input carries
-            // it "for dedup"; the host echoes it on the persisted user message).
-            // Match on it FIRST; content only for an echo carrying none (a turn
-            // sent from another surface, or an older host). Content equality is
-            // not identity: the host persists what the transcript will yield,
-            // which drifts from what was typed, and every drift showed the user's
-            // message twice.
-            const byLocalId =
-              event.localId === undefined || !list
-                ? -1
-                : list.findIndex((e) => e.kind === 'message' && e.localId === event.localId);
-            const idx =
-              byLocalId >= 0
-                ? byLocalId
-                : // An echo that names a localId is a different turn from any
-                  // pending one (a replayed earlier same-text message, another
-                  // surface): folding it in moved the pending bubble up the
-                  // transcript, and the real echo then re-added it at the tail.
-                  list && event.localId === undefined
-                  ? list.findIndex(
-                      (e) =>
-                        e.localId !== undefined &&
-                        e.kind === 'message' &&
-                        e.role === 'user' &&
-                        e.content === text &&
-                        // A turn still uploading has not been sent, so no
-                        // persisted copy can be its echo — a same-text turn
-                        // from another surface must not swallow it.
-                        e.upload === undefined,
-                    )
-                  : -1;
-            const prev = idx >= 0 && list ? list[idx] : undefined;
-            if (prev && list) {
-              const updated = ownTimeline(event.chatId);
-              // A `chat.queued` can still arrive after this echo; remember the
-              // turn settled so it does not draw a second QUEUED bubble.
-              if (prev.localId !== undefined)
-                settledLocalIds.add(`${event.chatId}::${prev.localId}`);
-              updated[idx] = {
-                ...prev,
-                seq: event.seq,
-                localId: undefined,
-                deliveryPending: false,
-                deliveryFailed: false,
-                // The persisted copy only exists once the turn has left the
-                // queue; `chat.dequeued` is live-only (matches web).
-                queued: false,
-                ...(voice ? { voice: true } : {}),
-                // The optimistic echo cannot know what the host injected.
-                ...(event.systemContext && event.systemContext.length > 0
-                  ? { systemContext: event.systemContext }
-                  : {}),
-                ...(event.createdAt !== undefined ? { messageAt: event.createdAt } : {}),
-              };
-              break;
-            }
-          }
-          pushTimeline(event.chatId, {
-            seq: event.seq,
-            kind: 'message',
-            role: event.role,
-            content: text,
-            ...(event.attachments && event.attachments.length > 0
-              ? { attachments: event.attachments }
-              : {}),
-            ...(voice ? { voice: true } : {}),
-            ...(voice && event.unspoken ? { unspoken: event.unspoken } : {}),
-            ...(handoff ? { voiceHandoff: true } : {}),
-            ...(event.accountSwitch ? { accountSwitch: event.accountSwitch } : {}),
-            ...(event.branchSendBack ? { branchSendBack: event.branchSendBack } : {}),
-            ...(event.origin === 'machine' ? { origin: 'machine' as const } : {}),
-            ...(event.jobTrigger ? { jobTrigger: true } : {}),
-            ...(event.hookTrigger ? { hookTrigger: event.hookTrigger } : {}),
-            ...(event.goalTrigger ? { goalTrigger: event.goalTrigger } : {}),
-            ...(event.systemContext && event.systemContext.length > 0
-              ? { systemContext: event.systemContext }
-              : {}),
-            ...(event.createdAt !== undefined ? { messageAt: event.createdAt } : {}),
-            at: Date.now(),
-          });
           break;
         }
-        case 'chat.queued': {
-          // spec/04 ## Message queueing: a user turn parked behind the running
-          // turn. Flag the sender's optimistic message (by localId) as queued;
-          // one from another surface is appended as a queued turn.
+        case 'chat.queued':
           ensureRow(event.chatId);
-          const list = ownTimeline(event.chatId);
-          const idx = list.findIndex((e) => e.localId === event.localId && e.kind === 'message');
-          if (idx >= 0 && list[idx]!.queued === true) {
-            // The host re-announcing it after an edit (§ Edit): update the
-            // text IN PLACE — the turn keeps its place in the queue.
-            list[idx] = {
-              ...list[idx]!,
-              content: event.message,
-              ...(event.ownTurn ? { queuedOwnTurn: true } : {}),
-              ...(event.delivery ? { delivery: event.delivery } : {}),
-            };
-          } else if (idx >= 0) {
-            // A positive delivery signal (spec/12): clear the delivery marks so
-            // it reads as queued, not "sending…", and move it to the tail so it
-            // sits BELOW the live transcript even if output raced in meanwhile.
-            const [msg] = list.splice(idx, 1);
-            list.push({
-              ...msg!,
-              queued: true,
-              ...(event.ownTurn ? { queuedOwnTurn: true } : {}),
-              ...(event.delivery ? { delivery: event.delivery } : {}),
-              deliveryPending: false,
-              deliveryFailed: false,
-            });
-          } else if (settledLocalIds.has(`${event.chatId}::${event.localId}`)) {
-            // Late announcement for a turn whose persisted echo already landed.
-            break;
-          } else {
-            list.push({
-              seq: -Date.now(),
-              kind: 'message',
-              role: 'user',
-              content: event.message,
-              localId: event.localId,
-              key: event.localId,
-              queued: true,
-              ...(event.ownTurn ? { queuedOwnTurn: true } : {}),
-              ...(event.delivery ? { delivery: event.delivery } : {}),
-              at: Date.now(),
-            });
-          }
           break;
-        }
-        case 'chat.stopped': {
-          // spec/15 § Chat detail — the turn ended by a person's act. The host
-          // states which turn and why; it is noted by `turnId` so its line is
-          // drawn where it happened, and what was streaming is settled.
-          if (timelines[event.chatId]?.some((e) => e.kind === 'message' && e.streaming === true)) {
-            const list = ownTimeline(event.chatId);
-            for (let i = list.length - 1; i >= 0; i--) {
-              const e = list[i]!;
-              if (e.kind === 'message' && e.role === 'assistant' && e.streaming) {
-                list[i] = { ...e, streaming: false };
-                break;
-              }
-            }
-          }
-          if (event.turnId !== undefined && event.cause !== undefined) {
-            noteTurnEnd(event.chatId, event.turnId, {
-              cause: event.cause,
-              ...(event.stoppedBy !== undefined ? { stoppedBy: event.stoppedBy } : {}),
-            });
-          }
-          break;
-        }
         case 'chat.queue_refused': {
           // The server refused a queue control; nothing changed locally, so the
           // message stays put. The chat screen says why (and restores an edit).
@@ -1587,32 +865,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
           };
           break;
         }
-        case 'chat.dequeued': {
-          // 'running' → the turn is live now (clear the flag); 'cancelled' → drop it.
-          const held = timelines[event.chatId];
-          const at = held
-            ? held.findIndex((e) => e.localId === event.localId && e.kind === 'message')
-            : -1;
-          if (at < 0) break;
-          const list = ownTimeline(event.chatId);
-          if (event.reason === 'cancelled') list.splice(at, 1);
-          else list[at] = { ...list[at]!, queued: false };
-          break;
-        }
-        case 'chat.note': {
-          // spec/04 § Notes to the agent — its own entry, exactly what the
-          // model was sent; (seq, kind) is its identity so a replay draws it once.
+        case 'chat.note':
+        case 'chat.error':
+        case 'chat.tool_call':
+        case 'chat.tool_result':
+        case 'chat.artifact': {
           const row = ensureRow(event.chatId);
           chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
-          const held = timelines[event.chatId];
-          if (held?.some((e) => e.kind === 'note' && e.seq === event.seq)) break;
-          pushTimeline(event.chatId, {
-            seq: event.seq,
-            kind: 'note',
-            noteLabel: event.label,
-            content: event.text,
-            at: event.createdAt ?? Date.now(),
-          });
           break;
         }
         case 'chat.provider_context': {
@@ -1637,81 +896,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           };
           break;
         }
-        case 'chat.error': {
-          // A turn that FAILED is an outcome, not a non-event (spec/12 § No
-          // fallbacks). The host emits this at a canonical seq for every refused
-          // or errored turn; with no case here the message sat in the transcript
-          // with no reply and no reason, which reads as the app being broken
-          // rather than as something that went wrong.
-          const row = ensureRow(event.chatId);
-          chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
-          // A host-link notice can trail the state frame proving the chat recovered; as web.
-          if (
-            isTransientChatError(event.error.code) &&
-            (row.chatStatus?.state === 'running' || row.chatStatus?.state === 'waiting_for_user')
-          ) {
-            break;
-          }
-          const cur = timelines[event.chatId] ?? [];
-          const already = cur.some(
-            (e) =>
-              e.kind === 'error' &&
-              e.seq === event.seq &&
-              e.errorCode === event.error.code &&
-              e.content === event.error.message,
-          );
-          if (already) break;
-          pushTimeline(event.chatId, {
-            seq: event.seq,
-            kind: 'error',
-            errorCode: event.error.code,
-            content: event.error.message,
-            at: Date.now(),
-          });
-          break;
-        }
-        case 'chat.tool_call': {
-          const row = ensureRow(event.chatId);
-          chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
-          // callId is the identity of a call: a re-delivered replay (or a second
-          // delivery at another seq) must not add a second row.
-          if (
-            (timelines[event.chatId] ?? []).some(
-              (e) => e.kind === 'tool_call' && e.callId === event.callId,
-            )
-          )
-            break;
-          pushTimeline(event.chatId, {
-            seq: event.seq,
-            kind: 'tool_call',
-            tool: event.tool,
-            toolArgs: event.args,
-            callId: event.callId,
-            at: Date.now(),
-            ...(event.startedAt !== undefined ? { startedAt: event.startedAt } : {}),
-          });
-          break;
-        }
-        case 'chat.tool_result': {
-          const row = ensureRow(event.chatId);
-          chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
-          if (
-            (timelines[event.chatId] ?? []).some(
-              (e) => e.kind === 'tool_result' && e.callId === event.callId,
-            )
-          )
-            break;
-          pushTimeline(event.chatId, {
-            seq: event.seq,
-            kind: 'tool_result',
-            tool: event.tool,
-            toolResult: event.result,
-            ...(event.isError === true ? { toolIsError: true } : {}),
-            callId: event.callId,
-            at: Date.now(),
-          });
-          break;
-        }
         case 'chat.branches': {
           // spec/04 § Branching — the chat's track graph. Not a transcript
           // event (no seq, not persisted) — see web's chatStore.ts case of the
@@ -1720,33 +904,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
             activeBranchId: event.activeBranchId,
             branches: event.branches,
           };
-          break;
-        }
-        case 'chat.artifact': {
-          const row = ensureRow(event.chatId);
-          chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
-          // Republish = same artifactId: replace the existing card in place
-          // (spec/14 § Artifacts, spec/15 § Artifacts) rather than adding a
-          // near-identical second one. Mirrors web's `chatStore.ts`.
-          const list = ownTimeline(event.chatId);
-          const existing = list.findIndex(
-            (e) => e.kind === 'artifact' && e.artifactId === event.artifactId,
-          );
-          const entry: ChatEventEntry = {
-            seq: event.seq,
-            kind: 'artifact',
-            artifactId: event.artifactId,
-            artifactTitle: event.title,
-            artifactUrl: event.url,
-            artifactPath: event.path,
-            at: Date.now(),
-          };
-          if (existing >= 0) {
-            list[existing] = entry;
-            // The agent edited a page it already published: reload it if the
-            // viewer is showing it.
-            refreshArtifactViewer(apiUrl(event.url));
-          } else pushTimeline(event.chatId, entry);
           break;
         }
         case 'chat.permission_request': {
@@ -1781,9 +938,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
           // (`randomUUID()` per request in the host). Dedup BOTH halves: the
           // duplicate timeline card is the visible bug, and a duplicate
           // `pendingPermissions` entry inflates the awaiting-permission state.
-          const curPerm = timelines[event.chatId] ?? [];
           const alreadyHeld =
-            curPerm.some((e) => e.kind === 'permission' && e.requestId === event.requestId) ||
+            (timelines[event.chatId] !== undefined &&
+              rowsStateOf(timelines[event.chatId]!).held.byKey.has(`p${event.requestId}`)) ||
             row.pendingPermissions.some((p) => p.requestId === event.requestId);
           if (alreadyHeld) {
             chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
@@ -1800,19 +957,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
             pendingPermissions: [...row.pendingPermissions, perm],
             lastSeq: Math.max(row.lastSeq, event.seq),
           };
-          pushTimeline(event.chatId, {
-            seq: event.seq,
-            kind: 'permission',
-            tool: event.request.tool,
-            requestId: event.requestId,
-            permissionDescription: event.request.description,
-            // The card needs the tool's own arguments, not just its name: an
-            // `AskUserQuestion` renders the question and options from here
-            // (spec/15 § Chat detail).
-            toolArgs: event.request.args,
-            ...(event.expiry !== undefined ? { permissionExpiry: event.expiry } : {}),
-            at: Date.now(),
-          });
           break;
         }
         case 'chat.permission_response': {
@@ -1844,40 +988,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           // resolve — seeding a row from it would invent a chat out of an answer.
           if (!row) continue;
           chats[chatId] = rowWithPermissionResolved(row, event.requestId);
-          // Same batch may carry the request that created the card (a spoken
-          // answer resolves fast enough to share a flush window); the fold is
-          // sequential, so the card is already in this batch's timeline copy.
-          const permList = ownTimeline(chatId);
-          const permIdx = permList.findIndex(
-            (e) => e.kind === 'permission' && e.requestId === event.requestId,
-          );
-          if (permIdx >= 0) {
-            const prev = permList[permIdx]!;
-            permList[permIdx] =
-              prev.permissionResolved === 'approve' && decisionOf(event) === 'deny'
-                ? { ...prev, permissionCancelled: true }
-                : {
-                    ...prev,
-                    permissionResolved: decisionOf(event),
-                    ...(event.answers !== undefined ? { permissionAnswers: event.answers } : {}),
-                  };
-          }
-          break;
-        }
-        case 'chat.permission_expiry_update': {
-          // A pending question's deadline was reset by focus, on some OTHER
-          // surface — mobile does not send `chat.focus_change` itself yet, but
-          // it still renders the countdown ring (spec/15 § Chat detail) and
-          // must not keep ticking down toward a deadline the host already
-          // moved. Same batch-window race as `chat.permission_response` above.
-          const permList = ownTimeline(event.chatId);
-          const permIdx = permList.findIndex(
-            (e) =>
-              e.kind === 'permission' && e.requestId === event.requestId && !e.permissionResolved,
-          );
-          if (permIdx >= 0) {
-            permList[permIdx] = { ...permList[permIdx]!, permissionExpiry: event.expiry };
-          }
           break;
         }
         case 'chat.tool_run_summary': {
@@ -1894,14 +1004,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           };
           break;
         }
-        case 'chat.voice_handoff': {
-          const held = voiceHandoffs[event.chatId]?.[event.rowSeq];
-          // A replayed older state never overwrites a newer one.
-          if (held && held.seq > event.seq) continue;
-          const { type: _t, chatId: _c, branchId: _b, ...view } = event;
-          voiceHandoffs[event.chatId] = { ...voiceHandoffs[event.chatId], [event.rowSeq]: view };
-          break;
-        }
         case 'chat.running': {
           running[event.chatId] = { items: event.items, problems: event.problems ?? [] };
           break;
@@ -1911,34 +1013,33 @@ export const useChatStore = create<ChatState>((set, get) => ({
           continue;
       }
       changed = true;
-      // spec/04 § Forking — the entry carries a provider id, so an edit or side
-      // thread can fork at it (`canEditAt` / `canSideAt`). Kept on the entry
-      // so the device copy remembers it.
-      if ((event as { branchable?: unknown }).branchable === true && 'chatId' in event) {
-        const seq = (event as { seq?: unknown }).seq;
-        const chatId = (event as { chatId?: unknown }).chatId;
-        if (typeof seq === 'number' && typeof chatId === 'string' && timelines[chatId]) {
-          const list = ownTimeline(chatId);
-          for (let i = list.length - 1; i >= 0; i -= 1) {
-            if (list[i]!.seq !== seq) continue;
-            if (list[i]!.branchable !== true) list[i] = { ...list[i]!, branchable: true };
-            break;
-          }
-        }
-      }
     }
 
     if (listCacheDirty) scheduleChatListSave(() => Object.values(get().chats).map(toListRow));
-    if (!changed) return NO_CUTS;
-    // A timeline that has outgrown its window is cut back to it; the server
-    // keeps the older entries (lib/chatWindow).
     const cuts = new Map<string, number>();
-    for (const chatId of copied) {
-      const cut = cutToWindow(timelines[chatId]!, chatWindowOf(chatId));
-      if (cut === null) continue;
-      timelines[chatId] = cut.kept;
-      cuts.set(chatId, cut.droppedBelow);
+    const republished: string[] = [];
+    for (const [chatId, chatEvents] of transcripts) {
+      const before = rowsStateOf(timelines[chatId] ?? []);
+      const row = state.chats[chatId];
+      const applied = applyEvents(
+        before,
+        chatEvents,
+        factsOf(before, row, branchGraphs[chatId]?.activeBranchId),
+      );
+      republished.push(...applied.republished);
+      if (applied.state === before) continue;
+      changed = true;
+      // A transcript that has outgrown its window is cut back to it; the server
+      // keeps the older rows (lib/chatWindow).
+      const window = chatWindowOf(chatId);
+      const cut =
+        applied.state.rows.length > window + CHAT_WINDOW_SLACK
+          ? cutToWindow(applied.state, window)
+          : null;
+      if (cut) cuts.set(chatId, cut.droppedBelow);
+      timelines[chatId] = entriesOf(cut?.state ?? applied.state);
     }
+    if (!changed) return NO_CUTS;
     // The chat on screen is read: anything landing while it is open has been seen.
     // Only while the app is foregrounded — a backgrounded phone has not seen it.
     const activeId = state.activeChatId;
@@ -1954,15 +1055,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({
       chats,
       timelines,
-      turnEnds,
       queueRefusal,
       providerContext,
       toolRunSummaries,
       running,
-      voiceHandoffs,
       branchGraphs,
       sideThreadPermissions,
     });
+    for (const url of republished) refreshArtifactViewer(apiUrl(url));
     lastCommitTiming = { foldMs: setStart - foldStart, setMs: Date.now() - setStart };
     return cuts;
   },
@@ -1976,24 +1076,25 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const row = state.chats[chatId];
     if (!row) return;
     const chats = { ...state.chats, [chatId]: rowWithPermissionResolved(row, requestId) };
-    const existing = state.timelines[chatId];
-    const timelines = existing
-      ? {
-          ...state.timelines,
-          [chatId]: existing.map((e) =>
-            e.kind === 'permission' && e.requestId === requestId
-              ? e.permissionResolved === 'approve' && decision === 'deny'
-                ? { ...e, permissionCancelled: true }
-                : {
-                    ...e,
-                    permissionResolved: decision,
-                    ...(answers !== undefined ? { permissionAnswers: answers } : {}),
-                  }
-              : e,
-          ),
-        }
-      : state.timelines;
-    set({ chats, timelines });
+    set({ chats });
+    editTimeline(
+      chatId,
+      (rows) =>
+        applyEvents(
+          rows,
+          [
+            {
+              type: 'chat.permission_response',
+              requestId,
+              chatId,
+              approve: decision === 'approve',
+              decision,
+              answers,
+            },
+          ],
+          rows.facts,
+        ).state,
+    );
   },
 
   resolveSideThreadPermission(chatId, branchId, requestId) {
@@ -2045,7 +1146,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         e.accountSwitch === undefined;
       if (spoken && e.seq >= previewSeq) {
         previewSeq = e.seq;
-        const text = stripVoicePrefix(e.content as string).text;
+        const text = stripVoicePrefix(e.content as string);
         preview = headCodePoints(text, 140);
       }
     }
@@ -2180,7 +1281,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           providerContext: before.providerContext[chatId],
           toolRunSummaries: before.toolRunSummaries[chatId],
           running: before.running[chatId],
-          voiceHandoffs: before.voiceHandoffs[chatId],
           branchGraph: before.branchGraphs[chatId],
           sideThreadPermissions: Object.fromEntries(
             Object.entries(before.sideThreadPermissions).filter(([k]) =>
@@ -2195,7 +1295,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const providerContext = { ...get().providerContext };
     const toolRunSummaries = { ...get().toolRunSummaries };
     const running = { ...get().running };
-    const voiceHandoffs = { ...get().voiceHandoffs };
     const branchGraphs = { ...get().branchGraphs };
     const sideThreadPermissions = { ...get().sideThreadPermissions };
     delete visited[chatId];
@@ -2205,7 +1304,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
     delete providerContext[chatId];
     delete toolRunSummaries[chatId];
     delete running[chatId];
-    delete voiceHandoffs[chatId];
     delete branchGraphs[chatId];
     for (const key of Object.keys(sideThreadPermissions)) {
       if (key.startsWith(`${chatId}::`)) delete sideThreadPermissions[key];
@@ -2219,7 +1317,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       providerContext,
       toolRunSummaries,
       running,
-      voiceHandoffs,
       branchGraphs,
       sideThreadPermissions,
     };
@@ -2245,7 +1342,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       providerContext: put(s.providerContext, snap.providerContext),
       toolRunSummaries: put(s.toolRunSummaries, snap.toolRunSummaries),
       running: put(s.running, snap.running),
-      voiceHandoffs: put(s.voiceHandoffs, snap.voiceHandoffs),
       branchGraphs: put(s.branchGraphs, snap.branchGraph),
       sideThreadPermissions: { ...s.sideThreadPermissions, ...snap.sideThreadPermissions },
     });
@@ -2279,25 +1375,25 @@ export const useChatStore = create<ChatState>((set, get) => ({
       );
       if (alreadyPersisted) return;
     }
-    const list = state.timelines[chatId] ? [...state.timelines[chatId]!] : [];
     // A turn with local files to upload starts in the upload state, not
     // delivery-pending: nothing has been sent yet (spec/15 § Composer →
     // Attachments). It becomes an ordinary send once the uploads land.
     const local = opts?.localAttachments ?? [];
-    list.push({
-      seq: -Date.now(),
+    const sent: Entry = {
+      key: localId,
+      seq: OUT_OF_BAND_SEQ,
+      rank: OUT_OF_BAND_SEQ,
       kind: 'message',
       role: 'user',
       content,
       localId,
-      key: localId,
       deliveryPending: local.length === 0,
       ...(attachments && attachments.length > 0 ? { attachments } : {}),
       ...(local.length > 0
         ? { localAttachments: local, upload: { done: 0, total: local.length, failed: false } }
         : {}),
-      at: Date.now(),
-    });
+    };
+    const list = entriesOf(parkLocal(rowsStateOf(state.timelines[chatId] ?? []), sent));
     const row = state.chats[chatId] ?? emptyRow(chatId, '');
     set({
       timelines: { ...state.timelines, [chatId]: list },
@@ -2316,12 +1412,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   patchLocalMessage(chatId, localId, patch) {
-    const cur = get().timelines[chatId];
-    const idx = cur ? cur.findIndex((e) => e.localId === localId && e.kind === 'message') : -1;
-    if (!cur || idx < 0) return;
-    const list = [...cur];
-    list[idx] = { ...list[idx]!, ...patch };
-    set({ timelines: { ...get().timelines, [chatId]: list } });
+    editTimeline(chatId, (rows) => editEntry(rows, localId, (e) => ({ ...e, ...patch }) as Entry));
   },
 
   clearTimeline(chatId) {
@@ -2329,25 +1420,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   noteHistoryTurnEnds(chatId, ends) {
-    const held = get().turnEnds[chatId] ?? [];
-    const fresh = ends.filter(
-      (e) => turnEndLine(e) !== null && !held.some((m) => m.turnId === e.turnId),
-    );
-    if (fresh.length === 0) return;
-    set((st) => ({
-      turnEnds: {
-        ...st.turnEnds,
-        [chatId]: [
-          ...held,
-          ...fresh.map((e) => ({
-            turnId: e.turnId,
-            cause: e.cause,
-            ...(e.stoppedBy !== undefined ? { stoppedBy: e.stoppedBy } : {}),
-            anchor: { seq: e.seq },
-          })),
-        ],
-      },
-    }));
+    editTimeline(chatId, (rows) => noteTurnEnds(rows, ends));
   },
 
   setReplaying(chatId, on) {
@@ -2365,44 +1438,24 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   removeLocalMessage(chatId, localId) {
-    const cur = get().timelines[chatId];
-    if (!cur) return;
-    set({
-      timelines: {
-        ...get().timelines,
-        [chatId]: cur.filter((e) => !(e.localId === localId && e.kind === 'message')),
-      },
-    });
+    editTimeline(chatId, (rows) => editEntry(rows, localId, () => null));
   },
 
   clearDelivery(chatId, localId) {
-    const next = patchDelivery(get().timelines, chatId, localId, {
-      deliveryPending: false,
-      deliveryFailed: false,
-    });
-    if (next) set({ timelines: next });
+    get().patchLocalMessage(chatId, localId, { deliveryPending: false, deliveryFailed: false });
   },
 
   failDelivery(chatId, localId) {
-    const next = patchDelivery(get().timelines, chatId, localId, {
-      deliveryPending: false,
-      deliveryFailed: true,
-    });
-    if (next) set({ timelines: next });
+    get().patchLocalMessage(chatId, localId, { deliveryPending: false, deliveryFailed: true });
   },
 
   retryDelivery(chatId, localId) {
-    const next = patchDelivery(get().timelines, chatId, localId, {
-      deliveryPending: true,
-      deliveryFailed: false,
-    });
-    if (next) set({ timelines: next });
+    get().patchLocalMessage(chatId, localId, { deliveryPending: true, deliveryFailed: false });
   },
 
   _reset() {
     rosterLanded = false;
     rosteredChatIds.clear();
-    settledLocalIds.clear();
     for (const id of Object.keys(visited)) delete visited[id];
     saveVisited(visited);
     saveCachedChatList([]);
@@ -2411,12 +1464,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
       chats: {},
       activeChatId: null,
       timelines: {},
-      turnEnds: {},
       queueRefusal: null,
       providerContext: {},
       toolRunSummaries: {},
       running: {},
-      voiceHandoffs: {},
       branchGraphs: {},
       replaying: {},
       sideThreadPermissions: {},

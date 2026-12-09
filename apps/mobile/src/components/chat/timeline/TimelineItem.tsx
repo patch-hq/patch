@@ -89,7 +89,7 @@ export const TimelineItem = React.memo(function TimelineItem({
       <VoiceHandoffRow
         request={(entry.content ?? '').replace(/^\[voice[^\]]*\]\s*/, '')}
         handoff={handoff}
-        at={entry.messageAt ?? entry.at}
+        at={entry.messageAt}
       />
     );
   }

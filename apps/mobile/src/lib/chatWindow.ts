@@ -8,8 +8,6 @@
 // the rest: scrolling up asks for an older page, which widens the window by that
 // page (`growChatWindow`) so what the reader asked for stays.
 
-import type { ChatEventEntry } from '../stores/chatStore';
-
 /** Entries a chat holds until the reader scrolls up for more. */
 export const CHAT_WINDOW = 300;
 /**
@@ -32,37 +30,4 @@ export function growChatWindow(chatId: string, by: number): void {
 
 export function resetChatWindows(): void {
   widened.clear();
-}
-
-/** An entry the window must not drop: not yet on the server, or still awaiting an answer. */
-function pinned(e: ChatEventEntry): boolean {
-  return (
-    e.queued === true ||
-    e.localId !== undefined ||
-    e.seq < 0 ||
-    (e.kind === 'permission' && e.permissionResolved === undefined)
-  );
-}
-
-/**
- * The timeline cut back to `window` entries, oldest settled entries first, with
- * the highest seq dropped — or null when it is within the window plus slack.
- */
-export function cutToWindow(
-  list: readonly ChatEventEntry[],
-  window: number,
-): { kept: ChatEventEntry[]; droppedBelow: number } | null {
-  if (list.length <= window + CHAT_WINDOW_SLACK) return null;
-  let toDrop = list.length - window;
-  let droppedBelow = -1;
-  const kept: ChatEventEntry[] = [];
-  for (const e of list) {
-    if (toDrop > 0 && !pinned(e)) {
-      toDrop -= 1;
-      if (e.seq > droppedBelow) droppedBelow = e.seq;
-      continue;
-    }
-    kept.push(e);
-  }
-  return { kept, droppedBelow };
 }

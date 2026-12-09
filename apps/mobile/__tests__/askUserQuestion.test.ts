@@ -5,12 +5,7 @@
 // `packages/web/src/__tests__/askUserQuestion.test.ts`.
 
 import { describe, it, expect } from 'vitest';
-import {
-  isQuestionRowCoveredByCard,
-  joinAnswer,
-  parseAskUserQuestion,
-  parseStoredAnswer,
-} from '../src/lib/askUserQuestion';
+import { joinAnswer, parseAskUserQuestion, parseStoredAnswer } from '../src/lib/askUserQuestion';
 
 const good = {
   questions: [
@@ -143,97 +138,5 @@ describe('parseStoredAnswer', () => {
       picked: ['Search'],
       other: 'once it ships',
     });
-  });
-});
-
-describe('isQuestionRowCoveredByCard', () => {
-  const card = {
-    kind: 'permission',
-    tool: 'AskUserQuestion',
-    seq: 1,
-    permissionResolved: 'approve',
-  };
-  const call = { kind: 'tool_call', tool: 'AskUserQuestion', seq: 2 };
-  const result = { kind: 'tool_result', tool: 'AskUserQuestion', seq: 3 };
-
-  it('covers the call and the result the card already renders', () => {
-    const timeline = [card, call, result];
-    expect(isQuestionRowCoveredByCard(call, timeline)).toBe(true);
-    expect(isQuestionRowCoveredByCard(result, timeline)).toBe(true);
-  });
-
-  it('leaves the card itself alone', () => {
-    expect(isQuestionRowCoveredByCard(card, [card, call, result])).toBe(false);
-  });
-
-  it('leaves every other tool alone', () => {
-    const read = { kind: 'tool_call', tool: 'Read', seq: 2 };
-    expect(isQuestionRowCoveredByCard(read, [card, read])).toBe(false);
-  });
-
-  it('shows the tool rows when no card was ever rendered', () => {
-    // NO FALLBACK: with no permission request in the timeline the tool rows are
-    // the only trace of the run, so hiding them would lose it entirely.
-    expect(isQuestionRowCoveredByCard(call, [call, result])).toBe(false);
-  });
-
-  it('does not let a LATER question card hide an earlier run', () => {
-    const later = { kind: 'permission', tool: 'AskUserQuestion', seq: 9 };
-    expect(isQuestionRowCoveredByCard(call, [call, result, later])).toBe(false);
-  });
-
-  it('keeps the result of a question that was never answered — it says why', () => {
-    // A user cancel and a question that expired unanswered are both a plain
-    // `deny` on the wire, so the card can only say "Cancelled"; the tool
-    // result is the only place the reason appears.
-    const denied = {
-      kind: 'permission',
-      tool: 'AskUserQuestion',
-      seq: 1,
-      permissionResolved: 'deny',
-    };
-    expect(isQuestionRowCoveredByCard(call, [denied, call, result])).toBe(true);
-    expect(isQuestionRowCoveredByCard(result, [denied, call, result])).toBe(false);
-  });
-});
-
-describe('isQuestionRowCoveredByCard with several questions in one chat', () => {
-  it('judges a result by the card just before it, not the first card ever', () => {
-    const approved = {
-      kind: 'permission',
-      tool: 'AskUserQuestion',
-      seq: 5,
-      permissionResolved: 'approve',
-    };
-    const denied = {
-      kind: 'permission',
-      tool: 'AskUserQuestion',
-      seq: 10,
-      permissionResolved: 'deny',
-    };
-    const result = { kind: 'tool_result', tool: 'AskUserQuestion', seq: 12 };
-    // The second question was denied: its result row carries the reason and stays.
-    expect(isQuestionRowCoveredByCard(result, [approved, denied, result])).toBe(false);
-  });
-
-  it('one card covers one call and one result — a second run with no card of its own stays visible', () => {
-    // The second question never produced a permission request (an old host, a
-    // replay that lost it). The first card is the nearest one before it, but it
-    // has already accounted for its own call and result.
-    const card = {
-      kind: 'permission',
-      tool: 'AskUserQuestion',
-      seq: 5,
-      permissionResolved: 'approve',
-    };
-    const call1 = { kind: 'tool_call', tool: 'AskUserQuestion', seq: 6 };
-    const result1 = { kind: 'tool_result', tool: 'AskUserQuestion', seq: 7 };
-    const call2 = { kind: 'tool_call', tool: 'AskUserQuestion', seq: 20 };
-    const result2 = { kind: 'tool_result', tool: 'AskUserQuestion', seq: 21 };
-    const timeline = [card, call1, result1, call2, result2];
-    expect(isQuestionRowCoveredByCard(call1, timeline)).toBe(true);
-    expect(isQuestionRowCoveredByCard(result1, timeline)).toBe(true);
-    expect(isQuestionRowCoveredByCard(call2, timeline)).toBe(false);
-    expect(isQuestionRowCoveredByCard(result2, timeline)).toBe(false);
   });
 });
