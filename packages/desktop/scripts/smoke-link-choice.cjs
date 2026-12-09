@@ -46,7 +46,7 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
 server.listen(0, '127.0.0.1', async () => {
   const origin = `http://127.0.0.1:${server.address().port}`;
-  process.env.PATCH_SERVER_URL = `${origin}/`;
+  process.env.PATCH_DESKTOP_SERVER_URL = `${origin}/`;
 
   const { app, shell, BrowserWindow } = require('electron');
   app.disableHardwareAcceleration();

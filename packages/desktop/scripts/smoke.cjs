@@ -9,12 +9,12 @@
 // Asserts each step against the live Electron API (not source regex), prints a
 // JSON verdict to stdout, and quits. Exit code 0 = pass.
 //
-// Usage: electron scripts/smoke.cjs  (PATCH_SERVER_URL overrides the dev URL)
+// Usage: electron scripts/smoke.cjs  (PATCH_DESKTOP_SERVER_URL overrides the dev URL)
 
 const { app, BrowserWindow, Tray, globalShortcut, nativeImage } = require('electron');
 const { join } = require('node:path');
 
-const SERVER_URL = process.env.PATCH_SERVER_URL || 'http://localhost:5173/app/';
+const SERVER_URL = process.env.PATCH_DESKTOP_SERVER_URL || 'http://localhost:5173/app/';
 // Build a route URL under /app, preserving any ?credential= dev-bypass param
 // (appending `/menubar` to a `?credential=JWT` URL would corrupt the token).
 function routeUrl(routePath) {

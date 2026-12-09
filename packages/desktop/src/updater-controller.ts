@@ -231,7 +231,7 @@ export function startUpdater(deps: UpdaterDeps): void {
   // The feed is wherever the server this app uses publishes it; nothing is built
   // in (spec/05 § Desktop first run). A server only this Mac can see publishes none.
   const remembered =
-    app.isPackaged && !process.env['PATCH_SERVER_URL']
+    app.isPackaged && !process.env['PATCH_DESKTOP_SERVER_URL']
       ? loadFirstRun().remembered(app.getPath('userData'))
       : null;
   const noFeedReason =
