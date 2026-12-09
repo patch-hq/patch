@@ -7,6 +7,7 @@ import { View } from 'react-native';
 import { labelForRun, toolSource } from '@patch/wire';
 import { toolRunNarrative, type ToolCall } from '@patch/wire/rows';
 import type { PlacedEntry } from '../../../lib/transcriptRows';
+import { isTurnOpen } from '../../../stores/types';
 import { useTheme } from '../../../lib/theme';
 
 // spec/15 § Chat detail — a run of more than one tool call is ONE row narrating the batch; a tap
@@ -34,8 +35,15 @@ export const ToolGroupItem = React.memo(function ToolGroupItem({
   const summary = matched?.summary ?? toolRunNarrative(calls);
   const sources = [...new Set(calls.map((c) => toolSource(c.tool)))].join(', ');
   const failedCall = runCalls.some((c) => c.result?.toolIsError === true);
+  const turnOpen = useChatStore((s) => isTurnOpen(s.chats[chatId]));
+  // A call still waiting for its result is in progress while the turn is open, not done.
+  const inFlight = turnOpen && runCalls.some((c) => c.result === undefined);
   const state: ToolBoxState =
-    matched?.live === true ? 'working' : aiError !== undefined || failedCall ? 'failed' : 'done';
+    matched?.live === true || inFlight
+      ? 'working'
+      : aiError !== undefined || failedCall
+        ? 'failed'
+        : 'done';
   return (
     <ToolBox
       testID="tool-group"

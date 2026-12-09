@@ -11,7 +11,12 @@ import React from 'react';
 import { AppState } from 'react-native';
 import { needsAttention } from '../lib/attentionQueue';
 import { isContinued } from '../lib/chatThreads';
-import { SPECIAL_THREAD_IDS, type ChatSearchSection } from '@patch/wire';
+import {
+  SPECIAL_THREAD_IDS,
+  backRecord,
+  folderBackPill,
+  type ChatSearchSection,
+} from '@patch/wire';
 import { deriveBadge, isHidden, isSnoozed, type ChatRow, type DisplayBadge } from './types';
 import { deriveChatTitle } from '../lib/labels';
 
@@ -133,6 +138,8 @@ const sections: Record<'pinned' | 'snoozed' | 'hidden' | 'archived', string[]> =
 const folders = new Map<string, string[]>();
 const readyIds: string[] = [];
 const continuedBy = new Map<string, Set<string>>();
+/** Per folder, the listed chats showing Back for a finished snooze. */
+const backs = new Map<string, Set<string>>();
 let manager: string | null = null;
 const attention = new Set<string>();
 const hostsByTitle = new Map<string, Map<string, number>>();
@@ -182,6 +189,17 @@ function positionIn(
   return lo;
 }
 
+function join(map: Map<string, Set<string>>, key: string, id: string): void {
+  map.set(key, (map.get(key) ?? new Set<string>()).add(id));
+}
+
+function leave(map: Map<string, Set<string>>, key: string, id: string): void {
+  const ids = map.get(key);
+  if (ids?.delete(id) === true && ids.size === 0) map.delete(key);
+}
+
+const showsBack = (f: Facet): boolean => f.section === 'folders' && backRecord(f.records) !== null;
+
 function remove(id: string, f: Facet): void {
   if (f.section === 'manager') manager = null;
   const list = bucketOf(f);
@@ -190,10 +208,8 @@ function remove(id: string, f: Facet): void {
     if (f.section === 'folders' && list.length === 0) folders.delete(f.folder);
   }
   attention.delete(id);
-  if (f.into !== undefined) {
-    const earlier = continuedBy.get(f.into);
-    if (earlier?.delete(id) === true && earlier.size === 0) continuedBy.delete(f.into);
-  }
+  if (f.into !== undefined) leave(continuedBy, f.into, id);
+  if (showsBack(f)) leave(backs, f.folder, id);
   if (f.ready) readyIds.splice(positionIn(readyIds, id, f.recency, byRecency), 1);
   const hosts = hostsByTitle.get(f.title);
   if (hosts !== undefined) {
@@ -209,10 +225,8 @@ function add(id: string, f: Facet): void {
   const list = bucketOf(f);
   if (list !== null) list.splice(positionIn(list, id, f.key), 0, id);
   if (f.attention) attention.add(id);
-  if (f.into !== undefined) {
-    const earlier = continuedBy.get(f.into) ?? new Set<string>();
-    continuedBy.set(f.into, earlier.add(id));
-  }
+  if (f.into !== undefined) join(continuedBy, f.into, id);
+  if (showsBack(f)) join(backs, f.folder, id);
   if (f.ready) readyIds.splice(positionIn(readyIds, id, f.recency, byRecency), 0, id);
   const hosts = hostsByTitle.get(f.title) ?? new Map<string, number>();
   hosts.set(f.hostId, (hosts.get(f.hostId) ?? 0) + 1);
@@ -373,15 +387,11 @@ export const roster = {
       i < list.length - 1 ? list[i + 1] : lists.slice(at + 1).find((l) => l.length > 0)?.[0];
     return { prev: before ?? null, next: after ?? null };
   },
+  /** The folder header's "back · snoozed 12h", or null when no chat listed in it is back. */
+  backPill: (folder: string): string | null =>
+    folderBackPill([...(backs.get(folder) ?? [])].map((id) => latest[id]!)),
   isAmbiguous: (title: string): boolean => (hostsByTitle.get(title)?.size ?? 0) > 1,
 };
-
-let hinted: readonly string[] | null = null;
-
-/** Name the rows the store's next change to its rows touches, so the index need not look through all of them for it. */
-export function touching(ids: readonly string[]): void {
-  hinted = ids;
-}
 
 /** The ids whose row differs between two rosters: one reference comparison per chat. */
 function moved(next: Rows, prev: Rows): string[] {
@@ -390,7 +400,10 @@ function moved(next: Rows, prev: Rows): string[] {
   return ids;
 }
 
-/** Keep the index in step with `store`'s rows: every change to them is patched in before any other subscriber hears of it. */
+/**
+ * Keep the index in step with `store`'s rows. The store patches the index itself when it commits rows in place;
+ * this catches a roster swapped in whole, and gives the index its start.
+ */
 export function followRows(store: {
   getState(): { chats: Rows };
   subscribe(listener: (state: { chats: Rows }, prev: { chats: Rows }) => void): () => void;
@@ -398,9 +411,7 @@ export function followRows(store: {
   patch(Object.keys(store.getState().chats), store.getState().chats);
   store.subscribe((state, prev) => {
     if (state.chats === prev.chats) return;
-    const ids = hinted ?? moved(state.chats, prev.chats);
-    hinted = null;
-    patch(ids, state.chats);
+    patch(moved(state.chats, prev.chats), state.chats);
   });
   AppState.addEventListener('change', (state) => {
     if (state === 'active') wakeDue();

@@ -108,7 +108,7 @@ describe('roster at the size of the real account', () => {
   it('an event for one chat among 8,554 leaves every other row untouched', () => {
     const s = useChatStore.getState();
     s.hydrate(rows(8_554));
-    const before = useChatStore.getState().chats;
+    const before = { ...useChatStore.getState().chats };
     s.applyEvents([{ ...msg(1), chatId: 'chat7' }]);
     const after = useChatStore.getState().chats;
     let changed = 0;

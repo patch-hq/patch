@@ -195,3 +195,12 @@ export function pickFromAddMenu(
   if (menus.length === 0) throw new Error('pickFromAddMenu: no + menu rendered');
   (menus[0]!.props['onSelect'] as (id: string) => void)(id);
 }
+
+/** A touch lands on every row, as it does before a swipe: the swipe trays mount then. */
+export function touchRows(root: ReactTestInstance): void {
+  actSync(() => {
+    for (const surface of findAllHost(root, byTestId('chat-row-surface'))) {
+      surface.props.onTouchStart();
+    }
+  });
+}
