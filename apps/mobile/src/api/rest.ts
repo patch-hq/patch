@@ -5,6 +5,7 @@ import {
   assertVersionReport,
   type ManagerFinishedStatus,
   type RecentVoice,
+  type SignInContext,
   type TimerRequest,
 } from '@patch/wire';
 import type { GoalPlan } from '../stores/types';
@@ -940,9 +941,9 @@ export const api = {
   pushUnregister: () => request<unknown>('/api/auth/push/register', { method: 'DELETE' }),
   // Approving a new device's sign-in (spec/10 § Surface linking).
   signInPending: () =>
-    request<{ requests: { id: string; label: string; expiresAt: number }[] }>(
-      '/api/auth/signin/pending',
-    ),
+    request<{
+      requests: { id: string; label: string; expiresAt: number; context: SignInContext }[];
+    }>('/api/auth/signin/pending'),
   signInApprove: (id: string) =>
     request<{ code: string; label: string }>(`/api/auth/signin/${encodeURIComponent(id)}/approve`, {
       method: 'POST',

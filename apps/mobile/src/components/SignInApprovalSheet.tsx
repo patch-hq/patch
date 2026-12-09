@@ -6,6 +6,7 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { signInQuestion } from '@patch/wire';
 import { api } from '../api/rest';
+import { SignInContextPanel } from './SignInContextPanel';
 import { useSignInStore } from '../stores/signInStore';
 import { usePresenceStore } from '../stores/presenceStore';
 import { fixed, fonts, radii, space, useTheme } from '../lib/theme';
@@ -18,6 +19,12 @@ export function SignInApprovalSheet(): React.ReactElement | null {
   const [shown, setShown] = useState<{ label: string; code: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // A live event names the request but not where it came from.
+  const lacking = requests
+    .filter((r) => r.context === undefined)
+    .map((r) => r.id)
+    .join(',');
 
   // Re-checks every 30s. A failed check is logged, not shown: the connection
   // banner already says the server is unreachable, and the next check recovers.
@@ -45,6 +52,27 @@ export function SignInApprovalSheet(): React.ReactElement | null {
       clearInterval(t);
     };
   }, [surfaceId]);
+
+  // Fetches once when one appears.
+  useEffect(() => {
+    if (surfaceId === null || lacking === '') return;
+    let cancelled = false;
+    api
+      .signInPending()
+      .then((r) => {
+        if (cancelled) return;
+        useSignInStore.getState().replace(r.requests);
+      })
+      .catch((e: unknown) => {
+        if (!cancelled)
+          console.error(
+            `Could not load where the sign-in request came from: ${(e as Error).message}`,
+          );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [surfaceId, lacking]);
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 5000);
@@ -135,6 +163,7 @@ export function SignInApprovalSheet(): React.ReactElement | null {
           <Text style={{ color: fixed.onShade, fontFamily: fonts.bodyBold }}>
             {signInQuestion(current.label)}
           </Text>
+          <SignInContextPanel context={current.context} now={now} />
           <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: space.md }}>
             {button('Deny', () => void answer(current.id, false), false)}
             {button('Allow', () => void answer(current.id, true), true)}

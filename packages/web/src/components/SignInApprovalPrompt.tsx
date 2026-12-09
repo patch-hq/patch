@@ -6,6 +6,7 @@ import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { signInQuestion } from '@patch/wire';
 import { api } from '../api/rest.js';
+import { SignInContextPanel } from './SignInContextPanel.js';
 import { useSignInStore } from '../stores/signInStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 
@@ -16,6 +17,12 @@ export function SignInApprovalPrompt(): JSX.Element | null {
   const [shown, setShown] = useState<{ label: string; code: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // A live event names the request but not where it came from.
+  const lacking = requests
+    .filter((r) => r.context === undefined)
+    .map((r) => r.id)
+    .join(',');
 
   // What was asked while this surface was away: the live event is gone, the list is not.
   // Re-checks every 30s. A failed check is logged, not popped up: the connection
@@ -42,6 +49,27 @@ export function SignInApprovalPrompt(): JSX.Element | null {
       clearInterval(t);
     };
   }, [surfaceId]);
+
+  // Fetches once when one appears.
+  useEffect(() => {
+    if (surfaceId === null || lacking === '') return;
+    let cancelled = false;
+    api
+      .signInPending()
+      .then((r) => {
+        if (cancelled) return;
+        for (const req of r.requests) useSignInStore.getState().add(req);
+      })
+      .catch((e: unknown) => {
+        if (!cancelled)
+          console.error(
+            `Could not load where the sign-in request came from: ${(e as Error).message}`,
+          );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [surfaceId, lacking]);
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 5000);
@@ -101,6 +129,7 @@ export function SignInApprovalPrompt(): JSX.Element | null {
       {current !== undefined ? (
         <>
           <p>{signInQuestion(current.label)}</p>
+          <SignInContextPanel context={current.context} now={now} />
           <div className="signin-buttons">
             <button
               type="button"

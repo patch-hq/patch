@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, cleanup, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import type { SignInContext } from '@patch/wire';
 import { SignInApprovalPrompt } from '../components/SignInApprovalPrompt.js';
 import { api } from '../api/rest.js';
 import { useSignInStore } from '../stores/signInStore.js';
@@ -13,6 +14,24 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+const ctx = (over: Partial<SignInContext> = {}): SignInContext => ({
+  requestedAt: Date.now(),
+  ip: '203.0.113.7',
+  clientType: 'surface-web',
+  knownDevice: null,
+  place: {
+    city: 'Bristol',
+    region: 'England',
+    country: 'United Kingdom',
+    latitude: 51.45,
+    longitude: -2.58,
+    network: 'Example ISP',
+    timezone: 'Europe/London',
+  },
+  placeNote: null,
+  ...over,
 });
 
 const soon = (): number => Date.now() + 60_000;
@@ -55,7 +74,7 @@ describe('SignInApprovalPrompt', () => {
 
   it('picks up a request made while it was away', async () => {
     vi.spyOn(api, 'signInPending').mockResolvedValue({
-      requests: [{ id: 'r3', label: 'Safari on iOS', expiresAt: soon() }],
+      requests: [{ id: 'r3', label: 'Safari on iOS', expiresAt: soon(), context: ctx() }],
     });
     render(<SignInApprovalPrompt />);
     expect((await screen.findByTestId('signin-prompt')).textContent).toContain(
@@ -81,7 +100,9 @@ describe('SignInApprovalPrompt', () => {
       expect(String(logged.mock.calls[0]?.join(' '))).toMatch(/sign-in requests.*HTTP 502/);
       expect(screen.queryByTestId('signin-prompt')).toBeNull();
 
-      pending.mockResolvedValue({ requests: [{ id: 'r9', label: 'Firefox', expiresAt: soon() }] });
+      pending.mockResolvedValue({
+        requests: [{ id: 'r9', label: 'Firefox', expiresAt: soon(), context: ctx() }],
+      });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(30_000);
       });
@@ -89,5 +110,52 @@ describe('SignInApprovalPrompt', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('shows where the request came from, on a map, with the network and address', async () => {
+    render(<SignInApprovalPrompt />);
+    act(() =>
+      useSignInStore
+        .getState()
+        .add({ id: 'c1', label: 'Chrome on Mac', expiresAt: soon(), context: ctx() }),
+    );
+    expect((await screen.findByTestId('signin-place')).textContent).toBe(
+      'Bristol, England, United Kingdom',
+    );
+    expect(screen.getByTestId('signin-map').querySelectorAll('img')).toHaveLength(9);
+    const text = screen.getByTestId('signin-context').textContent ?? '';
+    expect(text).toContain('Example ISP');
+    expect(text).toContain('203.0.113.7');
+    expect(text).toContain('New to this account');
+  });
+
+  it('says why there is no map when the address could not be placed', async () => {
+    render(<SignInApprovalPrompt />);
+    act(() =>
+      useSignInStore.getState().add({
+        id: 'c2',
+        label: 'Chrome on Mac',
+        expiresAt: soon(),
+        context: ctx({ place: null, placeNote: 'Location lookup failed: offline' }),
+      }),
+    );
+    expect((await screen.findByTestId('signin-place-note')).textContent).toBe(
+      'Location lookup failed: offline',
+    );
+    expect(screen.queryByTestId('signin-map')).toBeNull();
+  });
+
+  it('fetches the context for a live request that arrived without it', async () => {
+    const pending = vi.spyOn(api, 'signInPending').mockResolvedValue({
+      requests: [{ id: 'c3', label: 'Chrome on Mac', expiresAt: soon(), context: ctx() }],
+    });
+    render(<SignInApprovalPrompt />);
+    await waitFor(() => expect(pending).toHaveBeenCalledTimes(1));
+    act(() =>
+      useSignInStore.getState().add({ id: 'c3', label: 'Chrome on Mac', expiresAt: soon() }),
+    );
+    expect(screen.getByTestId('signin-context-loading')).toBeTruthy();
+    expect(await screen.findByTestId('signin-place')).toBeTruthy();
+    expect(pending).toHaveBeenCalledTimes(2);
   });
 });

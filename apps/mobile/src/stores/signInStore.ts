@@ -3,11 +3,14 @@
 // `signin.requested` / `signin.resolved` and the `pending` list.
 
 import { create } from 'zustand';
+import type { SignInContext } from '@patch/wire';
 
 export interface SignInRequestRow {
   id: string;
   label: string;
   expiresAt: number;
+  /** What the server saw of the asking device; absent on the live event, filled by the pending list. */
+  context?: SignInContext;
 }
 
 interface SignInStoreState {

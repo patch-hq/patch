@@ -17954,11 +17954,84 @@ select.permission-mode.is-pending {
   box-shadow: var(--shadow-lg);
   padding: 20px 24px;
   min-width: 320px;
+  max-width: calc(100vw - 24px);
   text-align: center;
   z-index: 1100;
 }
 .signin-prompt p {
   margin: 0 0 14px;
+}
+.signin-ctx {
+  margin: 0 0 14px;
+  text-align: left;
+}
+.signin-ctx-note,
+.signin-place-note {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.signin-map {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  margin: 0 auto 8px;
+  max-width: 100%;
+  background: var(--bg-sunken, var(--line-soft));
+}
+.signin-map-grid {
+  position: absolute;
+}
+.signin-map-grid img {
+  position: absolute;
+  display: block;
+}
+.signin-map-pin {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.signin-map-credit {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  font-size: 9px;
+  color: #333;
+  background: rgba(255, 255, 255, 0.7);
+  padding: 0 3px;
+}
+.signin-place {
+  font-weight: 600;
+  text-align: center;
+}
+.signin-place-note {
+  text-align: center;
+  margin-bottom: 10px;
+}
+.signin-facts {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+  font-size: var(--text-min);
+}
+.signin-facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.signin-facts dt {
+  color: var(--ink-3);
+}
+.signin-facts dd {
+  margin: 0;
+  text-align: right;
 }
 .signin-code {
   font-family: 'JetBrains Mono Variable', ui-monospace, monospace;

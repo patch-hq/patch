@@ -92,4 +92,34 @@ describe('SignInApprovalSheet', () => {
     expect(r.toJSON()).toBeNull();
     logged.mockRestore();
   });
+
+  it('shows where the request came from, with a map, and fetches it when the live event lacks it', async () => {
+    const context = {
+      requestedAt: Date.now(),
+      ip: '203.0.113.7',
+      clientType: 'surface-web',
+      knownDevice: null,
+      place: {
+        city: 'Bristol',
+        region: 'England',
+        country: 'United Kingdom',
+        latitude: 51.45,
+        longitude: -2.58,
+        network: 'Example ISP',
+        timezone: 'Europe/London',
+      },
+      placeNote: null,
+    };
+    const row = { id: 'c1', label: 'Chrome on Mac', expiresAt: soon() };
+    vi.mocked(api.signInPending).mockResolvedValue({ requests: [{ ...row, context }] });
+    const r = renderRN(<SignInApprovalSheet />);
+    await actAsync(async () => {});
+    await actAsync(async () => {
+      useSignInStore.getState().add(row);
+    });
+    expect(hasText(r.root, 'Bristol, England, United Kingdom')).toBe(true);
+    expect(hasText(r.root, 'Example ISP')).toBe(true);
+    expect(hasText(r.root, '203.0.113.7')).toBe(true);
+    expect(hasText(r.root, 'New to this account')).toBe(true);
+  });
 });

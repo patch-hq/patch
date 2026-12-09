@@ -79,6 +79,7 @@ import { type HostLink, InboundHostLink } from './host-link.js';
 import { WsHub } from './ws-hub.js';
 import { IngressReader } from './wire-ingress.js';
 import { registerAuthRoutes } from './auth-routes.js';
+import type { GeoResult } from './ip-geo.js';
 import { ensureLocalAdminToken } from './local-admin.js';
 import { DirectSlotClaimer, type RelayService } from './relay-service.js';
 import { ChatRegistry } from './chat-registry.js';
@@ -182,6 +183,8 @@ const SETTINGS_SURFACE = 'shared-settings';
 
 export interface BuildOptions {
   logger?: boolean | object;
+  /** Where an address is, for sign-in requests (`ip-geo.ts` when unset). Tests inject. */
+  locateIp?: (ip: string) => Promise<GeoResult>;
   webDistDir?: string;
   /** Required for WS auth + pairing — file-backed registry is loaded from this dir. */
   dataDir?: string;
@@ -2799,6 +2802,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // ---- auth + presence REST routes ----
   registerAuthRoutes(app, {
     logger: log.child({ component: 'auth-routes' }),
+    ...(opts.locateIp ? { locateIp: opts.locateIp } : {}),
     registry,
     isDeviceOnline: (id) => deviceControl?.list().some((d) => d.deviceId === id) ?? false,
     deviceFirmware: (id) => deviceControl?.list().find((d) => d.deviceId === id)?.fwVersion,
@@ -2850,13 +2854,13 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     // is corrected by the `host.host` reconcile when it comes back.
     terminateSurface: (surfaceId: string) => wsHub.terminateSurface(surfaceId),
     broadcast: (event) => wsHub.sendToAll(event),
-    pushSignInRequest: ({ label }) =>
+    pushSignInRequest: ({ label, place }) =>
       notificationRouter.route({
         type: 'notify',
         chatId: 'signin-request',
         kind: 'signin-request',
         channel: 'push',
-        message: `${signInQuestion(label)} Open Patch to answer.`,
+        message: `${signInQuestion(label)}${place === null ? '' : ` Near ${place}.`} Open Patch to answer.`,
         priority: 'urgent',
       }),
     ...(hostLink instanceof InboundHostLink
