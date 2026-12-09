@@ -18,7 +18,7 @@ import { ToolBox, boxTime } from '../../ToolBox';
 import { ToolResultBody } from './ToolResultBody';
 import { UnifiedDiff, diffFromToolCall } from '../../UnifiedDiff';
 import { copyableText } from '../../../lib/messageText';
-import { isRunning } from '../../../stores/types';
+import { isTurnOpen } from '../../../stores/types';
 import { labelForRun, parseAskHuman, sendToCall, todoCardItems, toolSource } from '@patch/wire';
 import { linkFilePayload, viewFilePayload } from './helpers';
 import { showMessageActions } from '../../MessageActions';
@@ -89,11 +89,13 @@ export function ToolCallItem({
     const id = entry.callId;
     return id === undefined ? undefined : s.toolRunSummaries[chatId]?.[id];
   });
-  const chatRunning = useChatStore((s) => isRunning(s.chats[chatId]));
-  const runningSince = !result && chatRunning ? entry.startedAt : undefined;
+  const turnOpen = useChatStore((s) => isTurnOpen(s.chats[chatId]));
+  // In progress = no result yet while the turn is open; the start stamp only feeds the elapsed timer.
+  const inFlight = !result && turnOpen;
+  const runningSince = inFlight ? entry.startedAt : undefined;
   const phrase =
     labelForRun(ownLabel, [entry.callId])?.summary ??
-    toolCallSummary(entry.tool, entry.toolArgs, undefined, runningSince === undefined);
+    toolCallSummary(entry.tool, entry.toolArgs, undefined, !inFlight);
   const turnSince = useChatStore((s) => turnStartOf(s.timelines[chatId]));
   // A patch_notify deepLink is a tappable row on the collapsed box (spec/09 § `### push`).
   const deepLink =
@@ -107,16 +109,18 @@ export function ToolCallItem({
   return (
     <ToolBox
       testID="tool-call"
-      state={result?.toolIsError ? 'failed' : runningSince !== undefined ? 'working' : 'done'}
+      state={result?.toolIsError ? 'failed' : inFlight ? 'working' : 'done'}
       summary={phrase}
       source={toolSource(entry.tool)}
       time={boxTime(entry.startedAt)}
       onLongPress={() => showMessageActions(copyableText(entry) ?? '')}
       accessibilityLabel={`Tool call ${entry.tool ?? ''} — tap to expand`}
       right={
-        runningSince !== undefined ? (
+        inFlight ? (
           <>
-            <ToolElapsed since={runningSince} turnSince={turnSince} />
+            {runningSince !== undefined ? (
+              <ToolElapsed since={runningSince} turnSince={turnSince} />
+            ) : null}
             {entry.tool === 'Bash' && entry.callId ? (
               <CancelCommandButton chatId={chatId} callId={entry.callId} />
             ) : null}

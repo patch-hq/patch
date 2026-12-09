@@ -331,6 +331,12 @@ export function isRunning(row: { chatStatus?: { state: string } } | undefined): 
   return statusOf(row) === 'running';
 }
 
+/** A turn is open on this chat: running, or parked on a permission or answer the user owes it. */
+export function isTurnOpen(row: { chatStatus?: { state: string } } | undefined): boolean {
+  const s = statusOf(row);
+  return s === 'running' || s === 'waiting_for_user';
+}
+
 /** What surrounds a goal when it is set from a surface (spec/04 § Goals). */
 export interface GoalPlan {
   then?: string[];
