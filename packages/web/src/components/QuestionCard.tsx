@@ -274,7 +274,7 @@ function Footer({
           ? entry.permissionCancelled
             ? // Resolved optimistically on Send, then the host denied it (the
               // question's window had run out): the agent never got this answer.
-              'Not received: the question had timed out'
+              'The question had timed out: your answer was sent as a message'
             : 'Answered'
           : 'Cancelled'}
       </p>
