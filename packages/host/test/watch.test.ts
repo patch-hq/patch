@@ -638,8 +638,9 @@ describe('WatchScheduler — timeout, progress and stall nudge', () => {
         timeoutSec: 60,
         cwd: deps.home,
       });
-      await flushUntil(() => scheduler.progressOf(rec).lastLine === 'one');
-      expect(changes.some((c) => c.quiet)).toBe(true);
+      expect(scheduler.progressOf(rec)).toEqual({});
+      await flushUntil(() => changes.some((c) => c.quiet));
+      expect(scheduler.progressOf(rec).lastLine).toMatch(/^(one|two)$/);
       writeFileSync(rec.outputFile, 'changed behind the cache\n');
       expect(scheduler.progressOf(rec).lastLine).not.toBe('changed behind the cache');
       await flushUntil(() => scheduler.list('c-pr')[0]!.status !== 'running');

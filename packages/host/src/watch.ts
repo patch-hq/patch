@@ -411,9 +411,14 @@ export class WatchScheduler {
     return child;
   }
 
-  /** The watch's last output line and time: what the tick last saw, read from the file only the first time. */
+  /**
+   * The watch's last output line and time. A running watch's comes only from the tick, so the tick
+   * is what notices it moved; an ended one is read once and kept.
+   */
   progressOf(rec: WatchRecord): WatchProgress {
-    return this.progress.get(rec.taskId) ?? this.refreshProgress(rec);
+    const held = this.progress.get(rec.taskId);
+    if (held !== undefined || rec.status === 'running') return held ?? {};
+    return this.refreshProgress(rec);
   }
 
   /** Read the watch's output now and keep it; `moved` is whether it differs from what was kept. */
