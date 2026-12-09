@@ -5,7 +5,7 @@
 import React, { useState } from 'react';
 import { Image, Text, View } from 'react-native';
 import { signInFacts, signInMapGrid, signInPlaceName, type SignInContext } from '@patch/wire';
-import { fixed, fonts, radii, space } from '../lib/theme';
+import { fixed, fonts, radii, space, textMin } from '../lib/theme';
 
 const MAP_HEIGHT = 132;
 
@@ -75,9 +75,9 @@ export function SignInContextPanel({
                 width: 14,
                 height: 14,
                 borderRadius: 7,
-                backgroundColor: '#d9342b',
+                backgroundColor: fixed.mapPin,
                 borderWidth: 2,
-                borderColor: '#fff',
+                borderColor: fixed.mapPinRing,
               }}
             />
             <Text
@@ -85,9 +85,9 @@ export function SignInContextPanel({
                 position: 'absolute',
                 right: 4,
                 bottom: 2,
-                fontSize: 9,
-                color: '#333',
-                backgroundColor: 'rgba(255,255,255,0.7)',
+                fontSize: textMin,
+                color: fixed.mapCreditText,
+                backgroundColor: fixed.mapCreditGround,
                 paddingHorizontal: 3,
               }}
             >
@@ -100,7 +100,7 @@ export function SignInContextPanel({
           >
             {signInPlaceName(place)}
           </Text>
-          <Text style={{ color: fixed.onShade2, fontSize: 12 }}>Approximate, from the address</Text>
+          <Text style={{ color: fixed.onShade2, fontSize: textMin }}>Approximate, from the address</Text>
         </>
       ) : (
         <Text testID="signin-place-note" style={{ color: fixed.onShade2 }}>
@@ -110,8 +110,8 @@ export function SignInContextPanel({
       <View style={{ marginTop: space.sm }}>
         {signInFacts(context, now).map((f) => (
           <View key={f.label} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-            <Text style={{ color: fixed.onShade2, fontSize: 13 }}>{f.label}</Text>
-            <Text style={{ color: fixed.onShade, fontSize: 13, flexShrink: 1, textAlign: 'right' }}>
+            <Text style={{ color: fixed.onShade2, fontSize: textMin }}>{f.label}</Text>
+            <Text style={{ color: fixed.onShade, fontSize: textMin, flexShrink: 1, textAlign: 'right' }}>
               {f.value}
             </Text>
           </View>
