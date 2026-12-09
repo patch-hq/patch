@@ -12,6 +12,7 @@ import { TimelineItem } from './timeline/TimelineItem';
 import type { TimelineRow } from '../../lib/transcriptRows';
 import { ToolGroupItem } from './timeline/ToolGroupItem';
 import { TranscriptScroll } from './useTranscriptScroll';
+import { LIST_PADDING } from './rowGeometry';
 import { WorkingIndicator } from './timeline/WorkingIndicator';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../../lib/theme';
 import { getWs } from '../../api/ws';
@@ -20,7 +21,15 @@ import { CONTINUE_TEXT, turnEndOffersContinue } from '@patch/wire';
 import { sendMessage } from '../../lib/sendQueue';
 
 // Hoisted so the style object identity is stable: an inline literal is a new prop every render.
-const LIST_CONTENT_STYLE = { padding: space.lg, flexGrow: 1 } as const;
+const LIST_CONTENT_STYLE = { padding: LIST_PADDING, flexGrow: 1 } as const;
+
+// A reader scrolled back through history keeps the row they are on: whatever changes size between it and the
+// newest end (a row laid out for the first time, the working indicator, a new message) moves the list instead.
+const KEEP_READING_POSITION = { minIndexForVisible: 0 } as const;
+
+// Older history is asked for when the reader is this many screens from the end of what is held: a fling covers
+// that faster than a page can arrive.
+const PREFETCH_SCREENS = 3;
 
 const keyExtractor = (r: TimelineRow): string => r.key;
 
@@ -160,7 +169,8 @@ export function Transcript({
         inverted
         // Inverted, the list's end is the top of the transcript: reaching it asks for the earlier page (spec/05 § Loading).
         onEndReached={onReachedTop}
-        onEndReachedThreshold={0.5}
+        onEndReachedThreshold={PREFETCH_SCREENS}
+        maintainVisibleContentPosition={showScrollToBottom ? KEEP_READING_POSITION : undefined}
         ListFooterComponent={<ContinuationDivider chatId={chatId} edge="start" />}
         keyExtractor={keyExtractor}
         contentContainerStyle={LIST_CONTENT_STYLE}

@@ -7,15 +7,10 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import {
-  JUMP_HIGHLIGHT_MS,
-  JUMP_MAX_RETRIES,
-  JUMP_RETRY_DELAY_MS,
-  JUMP_WAIT_MS,
-  rowIndexForSeq,
-} from '../../lib/chatJump';
+import { JUMP_HIGHLIGHT_MS, JUMP_WAIT_MS, rowIndexForSeq } from '../../lib/chatJump';
 import { type TimelineRow, rowFirstSeq } from '../../lib/transcriptRows';
 import { answerInputFocusedRef } from './shared';
+import { createRowGeometry } from './rowGeometry';
 import { isDictatedSend } from '../../lib/dictatedSends';
 import { useViewPositionStore } from '../../stores/viewPositionStore';
 import { useVoiceStore } from '../../stores/voiceStore';
@@ -88,8 +83,15 @@ export function useTranscriptScroll({
   const openedAtRef = React.useRef(0);
   // Jump-to (spec/03 § Chat search): the message this open should land on, until found or JUMP_WAIT_MS runs
   // out. Looked for on every content measurement, as the transcript hydrates over several frames. Never
-  // writes chatScrollMemory: only the user's own scroll does.
-  const jumpRef = React.useRef<{ seq: number; deadline: number } | null>(null);
+  // writes chatScrollMemory: only the user's own scroll does. Once scrolled to, `key` is the row jumped to
+  // until the list has laid it out: only then does it know where it is, so the jump is made once more.
+  const jumpRef = React.useRef<{
+    seq: number;
+    deadline: number;
+    highlight: boolean;
+    key?: string;
+  } | null>(null);
+  const geometry = React.useMemo(createRowGeometry, []);
   // The list's data as of the last render, for `onContentSizeChange` to search
   // without taking the rows as a dependency.
   const invertedRowsRef = React.useRef(invertedRows);
@@ -114,8 +116,6 @@ export function useTranscriptScroll({
     },
   ).current;
   const viewabilityConfig = React.useRef({ itemVisiblePercentThreshold: 50 }).current;
-  const jumpRetriesRef = React.useRef(0);
-  const jumpRetryTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   // The row jumped to, tinted for `JUMP_HIGHLIGHT_MS` so the eye finds it.
   const [highlightKey, setHighlightKey] = React.useState<string | null>(null);
 
@@ -146,6 +146,7 @@ export function useTranscriptScroll({
     anchorSeqRef.current = null;
     listHeightRef.current = null;
     offsetRef.current = 0;
+    geometry.reset();
     if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
     // `justCreated` skips the hide: this chat's only content is the message the send already put in the store,
     // so there is nothing to paint over.
@@ -156,17 +157,16 @@ export function useTranscriptScroll({
     return () => {
       if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
     };
-  }, [chatId, justCreated]);
+  }, [chatId, justCreated, geometry]);
 
   // Arm the jump for this open, after the chatId effect so the restore is re-armed; past the first measurement, look straight away.
   React.useEffect(() => {
     jumpRef.current =
-      targetSeq === null ? null : { seq: targetSeq, deadline: Date.now() + JUMP_WAIT_MS };
+      targetSeq === null
+        ? null
+        : { seq: targetSeq, deadline: Date.now() + JUMP_WAIT_MS, highlight: true };
     setHighlightKey(null);
     if (restoredRef.current) tryJumpRef.current();
-    return () => {
-      if (jumpRetryTimerRef.current) clearTimeout(jumpRetryTimerRef.current);
-    };
   }, [chatId, targetSeq]);
 
   React.useEffect(() => {
@@ -227,49 +227,42 @@ export function useTranscriptScroll({
     }, wait);
   }, []);
 
+  // Scroll the list to the row holding `seq`; its key, or null when the list does not hold it (yet).
+  const scrollToSeq = React.useCallback((seq: number): string | null => {
+    const rows = invertedRowsRef.current;
+    const index = rowIndexForSeq(rows, seq);
+    if (index === -1) return null;
+    listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
+    return rows[index]!.key;
+  }, []);
+
   // Scroll to the pending jump target if the list now holds it. True when it
   // jumped. The target sits mid-screen, following stops (the user is reading
   // history now, so the scroll-to-bottom button shows) and the row is tinted.
   const tryJump = React.useCallback((): boolean => {
     const jump = jumpRef.current;
-    if (jump === null) return false;
+    if (jump === null || jump.key !== undefined) return false;
     if (Date.now() > jump.deadline) {
       // Never arrived: give up and leave the chat where it normally opens.
       jumpRef.current = null;
       return false;
     }
-    const rows = invertedRowsRef.current;
-    const index = rowIndexForSeq(rows, jump.seq);
-    if (index === -1) return false;
-    jumpRef.current = null;
+    const key = scrollToSeq(jump.seq);
+    if (key === null) return false;
     followRef.current = false;
     setShowScrollToBottom(true);
-    jumpRetriesRef.current = 0;
-    listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
-    setHighlightKey(rows[index]!.key);
+    if (jump.highlight) setHighlightKey(key);
+    jumpRef.current = geometry.hasSeen(key) ? null : { ...jump, key };
     return true;
-  }, []);
+  }, [geometry, scrollToSeq]);
   const tryJumpRef = React.useRef(tryJump);
   tryJumpRef.current = tryJump;
-
-  // scrollToIndex on a row the list has not measured fails. Jump to the estimated offset so that neighbourhood
-  // renders, then ask again; bounded so a row that never measures cannot loop.
-  const onScrollToIndexFailed = React.useCallback(
-    (info: { index: number; averageItemLength: number }): void => {
-      listRef.current?.scrollToOffset({
-        offset: info.averageItemLength * info.index,
-        animated: false,
-      });
-      if (jumpRetriesRef.current >= JUMP_MAX_RETRIES) return;
-      jumpRetriesRef.current += 1;
-      if (jumpRetryTimerRef.current) clearTimeout(jumpRetryTimerRef.current);
-      jumpRetryTimerRef.current = setTimeout(() => {
-        jumpRetryTimerRef.current = null;
-        listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.5, animated: false });
-      }, JUMP_RETRY_DELAY_MS);
-    },
-    [],
-  );
+  geometry.onSeen = (key) => {
+    const jump = jumpRef.current;
+    if (jump?.key !== key) return;
+    jumpRef.current = null;
+    scrollToSeq(jump.seq);
+  };
 
   // Fires as content grows. The first fire for an open does the restore-or-pin (a no-op unless restoring a
   // scrolled-away offset, as offset 0 is already the newest); later fires re-assert offset 0 while following.
@@ -288,15 +281,17 @@ export function useTranscriptScroll({
         // following, rather than yanking them back to the newest message.
         followRef.current = false;
         setShowScrollToBottom(true);
-        // Prefer the anchor message's current index over the raw offset; fall back to the offset when nothing was anchored or it is gone.
-        const anchorIndex =
-          saved.anchorSeq === null ? -1 : rowIndexForSeq(invertedRowsRef.current, saved.anchorSeq);
-        if (anchorIndex !== -1) {
-          listRef.current?.scrollToIndex({
-            index: anchorIndex,
-            viewPosition: 0.5,
-            animated: false,
-          });
+        // Prefer the anchor message over the raw offset; fall back to the offset when nothing was anchored or it is gone.
+        if (
+          saved.anchorSeq !== null &&
+          rowIndexForSeq(invertedRowsRef.current, saved.anchorSeq) !== -1
+        ) {
+          jumpRef.current = {
+            seq: saved.anchorSeq,
+            deadline: Date.now() + JUMP_WAIT_MS,
+            highlight: false,
+          };
+          tryJump();
         } else {
           listRef.current?.scrollToOffset({ offset: saved.offset, animated: false });
         }
@@ -335,6 +330,7 @@ export function useTranscriptScroll({
   );
 
   const onScrollBeginDrag = React.useCallback((): void => {
+    jumpRef.current = null;
     draggingRef.current = true;
     gestureOpenRef.current = true;
   }, []);
@@ -405,7 +401,7 @@ export function useTranscriptScroll({
   }, []);
   /** Land on a message by seq: the same path a search hit uses. */
   const jumpToSeq = React.useCallback((seq: number): void => {
-    jumpRef.current = { seq, deadline: Date.now() + JUMP_WAIT_MS };
+    jumpRef.current = { seq, deadline: Date.now() + JUMP_WAIT_MS, highlight: true };
     tryJumpRef.current();
   }, []);
 
@@ -437,7 +433,8 @@ export function useTranscriptScroll({
       onScrollEndDrag,
       onMomentumScrollEnd,
       onContentSizeChange,
-      onScrollToIndexFailed,
+      getItemLayout: geometry.getItemLayout,
+      CellRendererComponent: geometry.Cell,
       onViewableItemsChanged,
       viewabilityConfig,
     },
