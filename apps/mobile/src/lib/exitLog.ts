@@ -40,7 +40,7 @@ interface Session {
   build: string;
   updateId: string | null;
   /** Set when the session ended for a reason we already know. */
-  endedBy?: 'crash' | 'restart';
+  endedBy?: 'crash' | 'restart' | 'install';
   /** What the app was showing and doing, kept current by the stall watchdog. */
   context?: string;
 }
@@ -119,6 +119,21 @@ export function noteContext(context: string): void {
 export function noteIntentionalRestart(): void {
   logExit('restart', 'restarted from Settings to apply an update');
   writeSession({ endedBy: 'restart' });
+}
+
+/**
+ * Android's installer is about to replace this app with a new APK. A finished
+ * install kills the process with no callback, so mark the ending as expected
+ * first; `noteInstallAborted` takes the mark back if the app is still running.
+ */
+export function noteInstallStarting(): void {
+  if (readSession()) writeSession({ endedBy: 'install' });
+}
+
+/** The installer closed and this app is still running: nothing was installed. */
+export function noteInstallAborted(): void {
+  const session = readSession();
+  if (session?.endedBy === 'install') writeSession({ endedBy: undefined });
 }
 
 /** A crash was caught this session; the next launch should not call it unexplained. */

@@ -17,6 +17,7 @@ import * as IntentLauncher from 'expo-intent-launcher';
 import * as Notifications from 'expo-notifications';
 import { create } from 'zustand';
 import { store } from './credential';
+import { noteInstallAborted, noteInstallStarting } from './exitLog';
 import { useUiStore } from '../stores/uiStore';
 import { errorCopy } from '@patch/wire';
 
@@ -83,13 +84,16 @@ export async function installApk(url: string, version: string): Promise<void> {
     // Resolves when the installer screen closes, whatever the user chose there:
     // a completed install replaces this app before that, so reaching the next
     // line means it was not installed and the offer stays open.
+    noteInstallStarting();
     await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
       data: contentUri,
       flags: FLAG_GRANT_READ_URI_PERMISSION,
       type: APK_MIME,
     });
+    noteInstallAborted();
     set({ phase: 'idle' });
   } catch (err) {
+    noteInstallAborted();
     const message = (err as Error).message;
     set({ phase: 'error', version, message });
     useUiStore.getState().pushError(errorCopy.failed('install'), { detail: message });
