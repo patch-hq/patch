@@ -120,6 +120,9 @@ function GroupTools({ chatId, groupId }: { chatId: string; groupId: string }): J
   const editorOn = useExperimental('experimentalEditor');
   const terminalOn = useExperimental('experimentalTerminal');
   const toggleTab = useLayoutStore((s) => s.toggleTab);
+  const editorGlyphs = useActionGlyphs('toggleEditor');
+  const terminalGlyphs = useActionGlyphs('toggleTerminal');
+  const chords: Record<string, string> = { editor: editorGlyphs, terminal: terminalGlyphs };
   const root = useLayoutStore((s) => s.groups.find((g) => g.id === groupId)?.root ?? null);
   const items: { id: string; label: string; icon: JSX.Element; descriptor: TabDescriptor }[] = [
     {
@@ -168,7 +171,7 @@ function GroupTools({ chatId, groupId }: { chatId: string; groupId: string }): J
             data-testid={`group-tool-${it.id}`}
             aria-label={it.label}
             aria-pressed={open}
-            title={it.label}
+            title={chords[it.id] ? shortcutTitle(it.label, chords[it.id]!) : it.label}
             onClick={() => toggleTab(it.descriptor)}
           >
             {it.icon}
@@ -219,6 +222,8 @@ export function ChatHeader({
   const terminalOn = useExperimental('experimentalTerminal');
   const pill = headerPill(row.chatStatus);
   const archiveGlyphs = useActionGlyphs('archiveCurrent');
+  const zenGlyphs = useActionGlyphs('toggleZen');
+  const editorGlyphs = useActionGlyphs('toggleEditor');
   const patchRow = useChatStore((s) => s.patchRow);
   const setGoal = useChatStore((s) => s.setGoal);
   const [goalOpen, setGoalOpen] = useState(false);
@@ -567,7 +572,11 @@ export function ChatHeader({
               className={`head-action chat-title-zen${zen ? ' on' : ''}`}
               data-testid="action-zen"
               aria-label={zen ? 'Leave zen mode' : 'Zen mode'}
-              title={zen ? 'Leave zen mode (Esc)' : 'Zen mode'}
+              title={
+                zen
+                  ? shortcutTitle('Leave zen mode', zenGlyphs)
+                  : shortcutTitle('Zen mode', zenGlyphs)
+              }
               onClick={() => setZenMode(!zen)}
             >
               <YinYangIcon size={16} />
@@ -605,7 +614,7 @@ export function ChatHeader({
                 className="head-action"
                 data-testid="action-editor"
                 aria-label="Editor"
-                title="Editor"
+                title={shortcutTitle('Editor', editorGlyphs)}
                 onClick={toggleEditor}
               >
                 <Edit3 size={ICON} aria-hidden />
