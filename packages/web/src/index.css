@@ -5589,6 +5589,21 @@ button.view-file-download {
   font-size: var(--text-min);
   color: var(--ink-2);
 }
+/* A resolved goal: the target glyph and label take the goal colour so a win
+   reads as a win while the row stays collapsed furniture. */
+.tool-call.goal-met .goal-outcome-icon,
+.tool-call.goal-met .tool-summary-text {
+  color: var(--goal-met);
+}
+.tool-call.goal-met .tool-summary-text {
+  font-weight: 600;
+}
+.tool-call.goal-impossible .goal-outcome-icon {
+  color: var(--ink-3);
+}
+.goal-outcome-icon {
+  flex: 0 0 auto;
+}
 .tool-call.compaction .tool-detail code,
 .tool-call.trigger .tool-detail code {
   font-family: inherit;
