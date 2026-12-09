@@ -51,7 +51,8 @@ describe('mobile Settings → Providers → Model endpoints', () => {
     seedSettings();
     usePresenceStore.setState({ connection: 'connected' });
     const update = vi.spyOn(useSettingsStore.getState(), 'updatePreferences').mockResolvedValue();
-    vi.mocked(api.setEndpointKey).mockResolvedValue(useSettingsStore.getState().data!.shared!);
+    const { shared, preferences } = useSettingsStore.getState().data!;
+    vi.mocked(api.setEndpointKey).mockResolvedValue({ ...shared!, settings: preferences });
     const r = await open();
     await actAsync(() => findHost(r.root, byTestId('model-endpoint-add')).props.onPress());
     expect(findHost(r.root, byTestId('model-endpoint-new-save')).props.disabled).toBe(true);

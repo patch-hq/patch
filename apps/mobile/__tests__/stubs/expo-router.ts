@@ -97,8 +97,8 @@ let _navListeners = new Map<string, Set<() => void>>();
 export function __setCurrentRoute(name?: string, params?: Record<string, unknown>): void {
   _route = name === undefined ? undefined : { name, ...(params ? { params } : {}) };
 }
-/** Test helper: fire a container event ('state' | 'ready') at its listeners. */
-export function __emitNavigationEvent(type: 'state' | 'ready'): void {
+/** Test helper: fire a container event at its listeners. */
+export function __emitNavigationEvent(type: 'state'): void {
   for (const cb of [...(_navListeners.get(type) ?? [])]) cb();
 }
 /** Test helper: how many listeners the container has right now. */

@@ -468,7 +468,7 @@ function StatusBarStrip({ scheme }: { scheme: string | null | undefined }): Reac
           backgroundColor: color,
         }}
       />
-      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} backgroundColor={color} />
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
     </>
   );
 }

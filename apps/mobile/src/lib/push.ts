@@ -152,7 +152,8 @@ async function register(): Promise<void> {
     handleNotification: async (n) => {
       const data = n.request.content.data ?? {};
       const display = (show: boolean, sound = show) => ({
-        shouldShowAlert: show,
+        shouldShowBanner: show,
+        shouldShowList: show,
         shouldPlaySound: sound,
         shouldSetBadge: false,
       });
