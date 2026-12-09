@@ -8,6 +8,7 @@ import { dirname, join, resolve as resolvePath, sep } from 'node:path';
 import { existsSync, readFileSync, createReadStream, statSync } from 'node:fs';
 import Fastify, { type FastifyInstance, type FastifyError } from 'fastify';
 import websocketPlugin from '@fastify/websocket';
+import { isPeerWsProtocolError } from './ws-peer-errors.js';
 import multipartPlugin from '@fastify/multipart';
 import staticPlugin from '@fastify/static';
 import rateLimitPlugin from '@fastify/rate-limit';
@@ -365,6 +366,11 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const errorSink: { current: ((args: unknown[]) => void) | null } = { current: null };
   const issueHooks = {
     logMethod(this: unknown, args: unknown[], method: (...a: unknown[]) => void, level: number) {
+      // A peer breaking the WebSocket protocol is its own fault: warn, and never filed.
+      if (level === 50 && isPeerWsProtocolError(args[0])) {
+        (this as { warn(...a: unknown[]): void }).warn(...args);
+        return;
+      }
       if (level >= 50) errorSink.current?.(args);
       method.apply(this, args);
     },
