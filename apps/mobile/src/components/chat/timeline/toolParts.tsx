@@ -1,7 +1,7 @@
 import React from 'react';
 import { ExternalLink, X } from 'lucide-react-native';
 import { Linking, Pressable, Text, View } from 'react-native';
-import { formatElapsed as formatToolElapsed } from '../../../lib/backgroundTasks';
+import { formatRunElapsed } from '@patch/wire';
 import { getWs } from '../../../api/ws';
 import { radii, space, typography, useTheme } from '../../../lib/theme';
 
@@ -68,9 +68,9 @@ export function ToolElapsed({
       style={{ ...typography.meta, color: colors.ink3, marginLeft: space.sm }}
     >
       {turnSince !== undefined ? 'this step ' : ''}
-      {formatToolElapsed(since, now)}
+      {formatRunElapsed(since, now)}
       {turnSince !== undefined ? (
-        <Text testID="tool-running-turn"> · whole turn {formatToolElapsed(turnSince, now)}</Text>
+        <Text testID="tool-running-turn"> · whole turn {formatRunElapsed(turnSince, now)}</Text>
       ) : null}
     </Text>
   );

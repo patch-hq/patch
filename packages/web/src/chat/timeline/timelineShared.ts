@@ -21,16 +21,6 @@ export const EMPTY_TIMELINE: ChatEventEntry[] = [];
 
 export const EMPTY_HANDOFFS: Record<number, VoiceHandoffView> = {};
 
-/** When the current turn began: the latest user message that is not still queued. */
-export function turnStartOf(timeline: readonly ChatEventEntry[] | undefined): number | undefined {
-  if (timeline === undefined) return undefined;
-  for (let i = timeline.length - 1; i >= 0; i--) {
-    const e = timeline[i]!;
-    if (e.kind === 'message' && e.role === 'user' && e.queued !== true) return e.messageAt ?? e.at;
-  }
-  return undefined;
-}
-
 /** A question to the user (`AskUserQuestion` / `patch_ask_human`) waits on them; it is not a tool at work. */
 export function isQuestionTool(tool: string | undefined): boolean {
   return (
