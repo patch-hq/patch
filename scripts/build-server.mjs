@@ -152,7 +152,7 @@ export function buildServerRelease({ root, info, out, reuseServer = null, log = 
   }
 
   const tmpl = join(root, 'packages/server/release');
-  for (const f of ['patch-server', 'install', 'server.env.example']) {
+  for (const f of ['patch-server', 'install', 'server.env.example', 'open-check.mjs']) {
     cpSync(join(tmpl, f), join(dir, f));
   }
   chmodSync(join(dir, 'patch-server'), 0o755);

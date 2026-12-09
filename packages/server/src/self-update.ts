@@ -18,7 +18,7 @@
 // logged loudly with where to look, and the same release is tried again later.
 
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -48,7 +48,8 @@ export function isNewer(candidate: string, running: string): boolean {
 export type SelfUpdatePlan =
   | { kind: 'current' }
   | { kind: 'install'; to: string }
-  | { kind: 'manual'; to: string; why: string };
+  | { kind: 'manual'; to: string; why: string }
+  | { kind: 'rejected'; to: string };
 
 /** What to do about a mirrored release. Pure, so the decisions can be tested. */
 export function planSelfUpdate(opts: {
@@ -56,9 +57,12 @@ export function planSelfUpdate(opts: {
   mirrored: string | null;
   tarballPresent: boolean;
   userUnit: boolean;
+  /** A release the installer put back because its app did not open (rejected-release.json). */
+  rejected?: string | null;
 }): SelfUpdatePlan {
   const { running, mirrored } = opts;
   if (!mirrored || !isNewer(mirrored, running)) return { kind: 'current' };
+  if (opts.rejected === mirrored) return { kind: 'rejected', to: mirrored };
   if (!opts.tarballPresent) {
     return { kind: 'manual', to: mirrored, why: 'the mirrored release carries no server tarball' };
   }
@@ -116,6 +120,32 @@ function runsAsUserUnit(): boolean {
   return Boolean(process.env.INVOCATION_ID) && existsSync(join(unitDir, 'patch-server.service'));
 }
 
+/**
+ * The release the installer rolled back because the app did not open on an
+ * entrance. A newer release is a different version and is tried as normal.
+ */
+function readRejected(
+  home: string,
+  logError: (m: string) => void,
+): { release: string; reason: string; at: string } | null {
+  const file = join(home, 'rejected-release.json');
+  if (!existsSync(file)) return null;
+  try {
+    const j = JSON.parse(readFileSync(file, 'utf8')) as {
+      release?: unknown;
+      reason?: unknown;
+      at?: unknown;
+    };
+    if (typeof j.release !== 'string') throw new Error('no release field');
+    return { release: j.release, reason: String(j.reason ?? ''), at: String(j.at ?? '') };
+  } catch (err: unknown) {
+    logError(
+      `self-update: ${file} is unreadable (${err instanceof Error ? err.message : String(err)}); delete it`,
+    );
+    return null;
+  }
+}
+
 /** One check: called after every mirror tick. A check while an install is starting does nothing. */
 export function createSelfUpdater(opts: SelfUpdaterOptions): () => Promise<void> {
   const now = opts.now ?? Date.now;
@@ -126,18 +156,32 @@ export function createSelfUpdater(opts: SelfUpdaterOptions): () => Promise<void>
   const deferred = new Map<string, { since: number; alertedAt: number }>();
   const tarball = join(opts.downloadsDir, 'server-release', 'patch-server.tar.gz');
 
+  const rejectedAlertedAt = new Map<string, number>();
   let starting = false;
 
   return async () => {
     if (starting) return;
     const mirrored = readMirrorState(opts.downloadsDir, opts.log)?.version ?? null;
+    const rejected = readRejected(opts.home, opts.logError);
     const plan = planSelfUpdate({
       running: opts.running,
       mirrored,
       tarballPresent: existsSync(tarball),
       userUnit: runsAsUserUnit(),
+      rejected: rejected?.release ?? null,
     });
     if (plan.kind === 'current') return;
+    if (plan.kind === 'rejected') {
+      const last = rejectedAlertedAt.get(plan.to);
+      if (last === undefined || now() - last >= DEFER_ALERT_EVERY_MS) {
+        rejectedAlertedAt.set(plan.to, now());
+        opts.logError(
+          `self-update: release ${plan.to} is NOT installed — it was rolled back at ${rejected?.at} because ${rejected?.reason}. ` +
+            `Running ${opts.running}. A newer release is installed as normal; to retry this one, delete ${join(opts.home, 'rejected-release.json')}.`,
+        );
+      }
+      return;
+    }
     if (plan.kind === 'install' && opts.busy?.()) {
       const wait = deferred.get(plan.to);
       if (!wait) {

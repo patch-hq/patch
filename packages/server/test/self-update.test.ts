@@ -148,6 +148,25 @@ describe('createSelfUpdater', () => {
     expect(launches).toHaveLength(0);
   });
 
+  it('does not install a release the installer rolled back, and says so; a newer one installs', async () => {
+    mirror('1.1.5');
+    writeFileSync(
+      join(home, 'rejected-release.json'),
+      JSON.stringify({
+        release: '1.1.5',
+        reason: 'the app did not mount',
+        at: '2026-12-09T16:00:00Z',
+      }),
+    );
+    const { check, launches, errors } = updater();
+    await check();
+    expect(launches).toHaveLength(0);
+    expect(errors.join('\n')).toMatch(/1\.1\.5 is NOT installed.*did not mount/);
+    mirror('1.1.6');
+    await check();
+    expect(launches).toHaveLength(1);
+  });
+
   it('leaves a current server alone', async () => {
     mirror('1.1.4');
     const { check, launches, logs } = updater();

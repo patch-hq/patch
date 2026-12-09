@@ -31,6 +31,16 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    server's `downloads/`, and the server installs its own part of it
    (`self-update.ts`): the release's installer runs as a transient systemd unit,
    swaps `current`, restarts the server and waits for `/api/healthz`.
+   Up is not open: it then signs in as a local credential and loads `/app/` in
+   a real headless browser through every entrance clients use —
+   `PATCH_PUBLIC_URL` plus any further ones in `PATCH_OPEN_CHECK_URLS` (comma
+   separated, e.g. a tailnet-only address) — and waits for `#root` to mount
+   (`packages/server/release/open-check.mjs`). If an entrance stays blank the
+   installer puts the previous release back, writes `rejected-release.json` in
+   the home, and fails; the server then refuses to reinstall that release
+   (logged as an error until a newer one arrives or the file is deleted). A
+   check that cannot run (no entrance, no browser) is reported loudly and rolls
+   nothing back.
 3. **Hosts, the desktop app and the phone** update from their server, as they
    always have: a host is told to update as it reconnects, the desktop app
    checks the feed, and the phone checks `/api/mobile/updates` for its signed

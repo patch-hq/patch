@@ -150,6 +150,8 @@ trap 'exit 1' INT TERM HUP
 # repair: it replaces that directory's contents. The copy goes to a staging dir
 # of its own and is moved over the target, so the target is never half-copied.
 TARGET="${HOME_DIR}/versions/${RELEASE}"
+# What `current` pointed at before this install, for the open check's rollback.
+PREV=$(readlink "${HOME_DIR}/current" 2>/dev/null || true)
 if [ "${REL}" != "${TARGET}" ]; then
   STAGE="${TARGET}.new.$$"
   rm -rf "${STAGE}"
@@ -313,18 +315,58 @@ else
   HEALTH_CURL="curl -sf --max-time 5 http://127.0.0.1:${PORT}/api/healthz"
   WHERE=":${PORT}"
 fi
-i=0
-while :; do
-  SERVED=$(${HEALTH_CURL} 2>/dev/null | "${NODE}" -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{process.stdout.write(JSON.parse(s).gitSha??'')}catch{}})" || true)
-  [ "${SERVED}" = "${GIT_SHA}" ] && break
-  i=$((i + 1))
-  if [ "${i}" -ge 60 ]; then
-    tail -n 30 "${HOME_DIR}/logs/server.log" >&2 || true
-    die "server did not come up on ${WHERE} reporting ${GIT_SHA} within 60s (last answer: '${SERVED}')"
-  fi
-  sleep 1
-done
+wait_serving() {
+  WANT_SHA="$1"
+  i=0
+  while :; do
+    SERVED=$(${HEALTH_CURL} 2>/dev/null | "${NODE}" -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{process.stdout.write(JSON.parse(s).gitSha??'')}catch{}})" || true)
+    [ "${SERVED}" = "${WANT_SHA}" ] && return 0
+    i=$((i + 1))
+    if [ "${i}" -ge 60 ]; then
+      tail -n 30 "${HOME_DIR}/logs/server.log" >&2 || true
+      die "server did not come up on ${WHERE} reporting ${WANT_SHA} within 60s (last answer: '${SERVED}')"
+    fi
+    sleep 1
+  done
+}
+wait_serving "${GIT_SHA}"
 echo "patch-server is up on ${WHERE} serving ${GIT_SHA}"
+
+# Up is not open: load /app/ in a real browser through every entrance clients
+# use (open-check.mjs). A blank app puts the previous release back.
+REJECTED="${HOME_DIR}/rejected-release.json"
+rm -f "${REJECTED}"
+set +e
+(set -a; . "${ENV_FILE}"; set +a; PATCH_SERVER_HOME="${HOME_DIR}" exec "${NODE}" "${REL}/open-check.mjs" --home "${HOME_DIR}")
+CHECK=$?
+set -e
+case "${CHECK}" in
+  0) echo "the app opens on every entrance" ;;
+  3) echo "install: WARNING — the open check could not run (above); release ${RELEASE} stays installed unchecked" >&2 ;;
+  *)
+    echo "install: !!! release ${RELEASE} is up but the app does not open — rolling back !!!" >&2
+    if [ -z "${PREV}" ] || [ "${PREV}" = "${TARGET}" ] || [ ! -f "${PREV}/build-info.json" ]; then
+      die "release ${RELEASE} does not open and there is no previous release to put back (was: '${PREV}')"
+    fi
+    PREV_SHA=$("${NODE}" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).gitSha" "${PREV}/build-info.json")
+    "${NODE}" -e "
+      const fs = require('fs');
+      const [home, target] = process.argv.slice(1);
+      const tmp = home + '/current.new.' + process.pid;
+      fs.rmSync(tmp, { force: true });
+      fs.symlinkSync(target, tmp);
+      fs.renameSync(tmp, home + '/current');
+    " "${HOME_DIR}" "${PREV}"
+    ${SYSTEMCTL} restart patch-server
+    wait_serving "${PREV_SHA}"
+    "${NODE}" -e "
+      const fs = require('fs');
+      const [file, release, gitSha, rolledBackTo] = process.argv.slice(1);
+      fs.writeFileSync(file, JSON.stringify({ release, gitSha, rolledBackTo, at: new Date().toISOString(), reason: 'the app did not mount on an entrance' }) + '\\n');
+    " "${REJECTED}" "${RELEASE}" "${GIT_SHA}" "$(basename "${PREV}")"
+    die "release ${RELEASE} REJECTED: the app did not open, so $(basename "${PREV}") is running again. It will not be installed again; see the lines above for the entrance that failed."
+    ;;
+esac
 
 if [ "${SYSTEM}" = 0 ] && command -v loginctl >/dev/null && [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" != yes ]; then
   echo "NOTE: lingering is off for $(id -un), so the server stops when you log out. To keep it running: sudo loginctl enable-linger $(id -un)"
