@@ -15,6 +15,7 @@ import {
   STORE_BATCH_MS,
   DISCONNECT_GRACE_MS,
   SERVER_LOST_MS,
+  TOO_OLD_RETRY_MS,
 } from '../src/api/ws';
 import { saveCredential, clearCredential } from '../src/lib/credential';
 import { useSettingsStore } from '../src/stores/settingsStore';
@@ -1105,12 +1106,14 @@ describe('reconnect with backoff', () => {
     expect(usePresenceStore.getState().restarting).toBeNull();
   });
 
-  it('a hello refused as too old is not redialled: the app updates itself', () => {
+  it('a hello refused as too old is redialled slowly, not hammered, so a late update is picked up', () => {
     connectAndOpen();
     FakeWebSocket.last().emitClose(4426, 'client too old, update');
     expect(usePresenceStore.getState().connection).toBe('offline');
-    vi.advanceTimersByTime(60_000);
+    vi.advanceTimersByTime(TOO_OLD_RETRY_MS - 1000);
     expect(FakeWebSocket.instances.length).toBe(1);
+    vi.advanceTimersByTime(1000);
+    expect(FakeWebSocket.instances.length).toBe(2);
   });
 
   it('an unplanned drop is not a restart and keeps the normal backoff', () => {

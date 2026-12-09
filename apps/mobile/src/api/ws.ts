@@ -157,6 +157,8 @@ export const DISCONNECT_GRACE_MS = 3000;
  * rather than a reconnect (spec/12 § Server lost). The banner changes wording.
  */
 export const SERVER_LOST_MS = 60_000;
+/** How often a phone the server refused as too old dials again (and re-checks for its update). */
+export const TOO_OLD_RETRY_MS = 60_000;
 
 type TimerHandle = ReturnType<typeof setTimeout>;
 
@@ -631,12 +633,17 @@ export class PatchWs {
       // The hello was refused as too old: update (OTA, else a new APK) rather
       // than redial the same hello.
       if (ev?.code === CLOSE_CLIENT_TOO_OLD) {
-        this.closed = true;
+        // Keep dialling, slowly. Stopping here left the phone "Offline" for
+        // good when the OTA was not published yet at the moment of the refusal
+        // (a host restart lands before its OTA does): nothing ever asked again.
+        // Each refusal re-checks for the update, so the phone picks it up the
+        // minute it exists.
         this.clearOutage();
         usePresenceStore.getState().setConnection('offline');
         void updateTooOldClient().catch((err: unknown) =>
           console.error('ws update:', (err as Error).message),
         );
+        this.scheduleReconnect(TOO_OLD_RETRY_MS);
         return;
       }
       usePresenceStore.getState().setConnection('reconnecting');
@@ -771,10 +778,12 @@ export class PatchWs {
     usePresenceStore.getState().setServerLost(false);
   }
 
-  private scheduleReconnect(): void {
+  private scheduleReconnect(fixedDelay?: number): void {
     if (this.closed) return;
     let delay = this.backoff;
-    if (this.restartingUntil > Date.now()) {
+    if (fixedDelay !== undefined) {
+      delay = fixedDelay;
+    } else if (this.restartingUntil > Date.now()) {
       delay = RESTART_RETRY_MS;
     } else {
       this.restartingUntil = 0;
