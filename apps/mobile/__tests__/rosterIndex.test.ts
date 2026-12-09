@@ -95,14 +95,12 @@ describe('sections and order', () => {
 });
 
 describe('streaming', () => {
+  const all = ['structure', 'status', 'titles', 'lifecycle', 'recent', 'ready'] as const;
+
   it('tells nobody when only a seq, preview or update time moves', () => {
     seed([row('a'), row('b')]);
     const heard = vi.fn();
-    const off = [
-      subscribe('structure', heard),
-      subscribe('lifecycle', heard),
-      subscribe('recent', heard),
-    ];
+    const off = all.map((c) => subscribe(c, heard));
     put(row('a', { lastSeq: 6, lastReadSeq: 5 }));
     heard.mockClear();
     put(row('a', { lastSeq: 7, lastReadSeq: 5, preview: 'more', lastUpdated: 3 }));
@@ -111,27 +109,25 @@ describe('streaming', () => {
     off.forEach((f) => f());
   });
 
-  it('a chat becoming unread, or leaving a section, is heard', () => {
+  it('each channel hears only what it is about', () => {
     seed([row('a')]);
-    const heard = vi.fn();
-    const off = subscribe('structure', heard);
+    const heard = Object.fromEntries(all.map((c) => [c, vi.fn()]));
+    const off = all.map((c) => subscribe(c, heard[c]!));
     put(row('a', { lastSeq: 6 }));
     expect(roster.attention().has('a')).toBe(true);
+    expect(heard['status']).toHaveBeenCalledTimes(1);
+    expect(heard['ready']).toHaveBeenCalledTimes(1);
+    expect(heard['structure']).not.toHaveBeenCalled();
     put(row('a', { lastSeq: 6, pinned: true, pinnedAt: 1 }));
     expect(roster.pinned()).toEqual(['a']);
-    expect(heard).toHaveBeenCalledTimes(2);
-    off();
-  });
-
-  it('lifecycle moves on status or hidden, not on a pin', () => {
-    seed([row('a')]);
-    const heard = vi.fn();
-    const off = subscribe('lifecycle', heard);
-    put(row('a', { pinned: true, pinnedAt: 1 }));
-    expect(heard).not.toHaveBeenCalled();
-    put(row('a', { pinned: true, pinnedAt: 1, hidden: true }));
-    expect(heard).toHaveBeenCalledTimes(1);
-    off();
+    expect(heard['structure']).toHaveBeenCalledTimes(1);
+    put(row('a', { lastSeq: 6, pinned: true, pinnedAt: 1, name: 'renamed' }));
+    expect(heard['titles']).toHaveBeenCalledTimes(1);
+    expect(heard['structure']).toHaveBeenCalledTimes(1);
+    expect(heard['lifecycle']).not.toHaveBeenCalled();
+    put(row('a', { lastSeq: 6, pinned: true, pinnedAt: 1, name: 'renamed', hidden: true }));
+    expect(heard['lifecycle']).toHaveBeenCalledTimes(1);
+    off.forEach((f) => f());
   });
 });
 

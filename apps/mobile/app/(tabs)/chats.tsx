@@ -851,7 +851,6 @@ export default function ChatsScreen(): React.ReactElement {
     });
     router.setParams({ view: undefined });
   }, [linkedView, router]);
-  const structure = useFrozenWhenBlurred(useRosterVersion());
   // Hidden, Snoozed and Archived are COLLAPSED by default (§§5–7) — they are
   // cold storage, and their header count says what is in them without opening.
   // Every toggle is remembered across launches.
@@ -892,6 +891,13 @@ export default function ChatsScreen(): React.ReactElement {
   // Chats tab). Mutually exclusive with `attentionOnly`/batch mode — the
   // dropdown only ever sets one of the three at a time (lib/sidebarView.ts).
   const stateFilter = useUiStore((s) => s.stateFilter);
+  const grouping = useUiStore((s) => s.grouping);
+  // The list is rebuilt when a chat changes section or order. What a state filter, the
+  // Unread view or status grouping read (badge, attention) is followed only while one is on.
+  const structure = useFrozenWhenBlurred(useRosterVersion());
+  const status = useFrozenWhenBlurred(
+    useRosterVersion('status', attentionOnly || stateFilter !== 'all' || grouping === 'status'),
+  );
   const activeChatId = useChatStore((s) => s.activeChatId);
   const [heldChatId, setHeldChatId] = React.useState<string | null>(null);
   const prevAttentionIdsRef = React.useRef<Set<string>>(new Set());
@@ -912,7 +918,7 @@ export default function ChatsScreen(): React.ReactElement {
       setHeldChatId(null);
     }
     prevAttentionIdsRef.current = currentIds;
-  }, [structure, attentionOnly, activeChatId, activeIsWorking, heldChatId]);
+  }, [status, attentionOnly, activeChatId, activeIsWorking, heldChatId]);
   const attentionMatches = React.useMemo(
     () =>
       attentionOnly ? (row: ChatRow) => needsAttention(row) || row.chatId === heldChatId : null,
@@ -920,7 +926,6 @@ export default function ChatsScreen(): React.ReactElement {
   );
 
   const serverQuery = searching ? searchableQuery(query) : null;
-  const grouping = useUiStore((s) => s.grouping);
   const items = React.useMemo(
     () =>
       buildSections(
@@ -935,7 +940,7 @@ export default function ChatsScreen(): React.ReactElement {
       ),
     // `structure` stands for the roster: it moves when a chat changes section,
     // order, attention or title, not on every streamed token.
-    [structure, open, counts, query, attentionMatches, stateFilter, grouping, managerOn],
+    [structure, status, open, counts, query, attentionMatches, stateFilter, grouping, managerOn],
   );
 
   const toggle = (section: ChatsTabSection): void => {
