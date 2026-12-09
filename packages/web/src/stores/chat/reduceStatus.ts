@@ -1,6 +1,6 @@
 import { isSettled, mergeRow, stateRowFields } from './rows.js';
 import { ensureRow, ledgerAdd } from './draft.js';
-import type { Draft, Handlers } from './draft.js';
+import type { Handlers } from './draft.js';
 
 const handlers: Handlers = {
   'chat.spawned'(d, e) {

@@ -1647,15 +1647,44 @@ const toolRunFailedEntries: ChatEventEntry[] = [
 
 const toolRunEntries: ChatEventEntry[] = [
   { seq: 1, kind: 'message', role: 'user', content: 'bump the timeout' },
-  { seq: 2, kind: 'tool_call', tool: 'Grep', toolArgs: { pattern: 'timeout' } },
-  { seq: 3, kind: 'tool_result', tool: 'Grep', toolResult: { files: ['src/poll.ts'] } },
-  { seq: 4, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: 'src/poll.ts' } },
-  { seq: 5, kind: 'tool_result', tool: 'Read', toolResult: { lines: 120 } },
-  { seq: 6, kind: 'tool_call', tool: 'Glob', toolArgs: { pattern: 'src/**/*.ts' } },
-  { seq: 7, kind: 'tool_result', tool: 'Glob', toolResult: { matches: 12 } },
+  {
+    seq: 2,
+    kind: 'tool_call',
+    callId: 'h1',
+    startedAt: 1_700_000_000_000 + 1_000,
+    tool: 'Grep',
+    toolArgs: { pattern: 'timeout' },
+  },
+  {
+    seq: 3,
+    kind: 'tool_result',
+    callId: 'h1',
+    tool: 'Grep',
+    toolResult: { files: ['src/poll.ts'] },
+  },
+  {
+    seq: 4,
+    kind: 'tool_call',
+    callId: 'h2',
+    startedAt: 1_700_000_000_000 + 2_000,
+    tool: 'Read',
+    toolArgs: { file_path: 'src/poll.ts' },
+  },
+  { seq: 5, kind: 'tool_result', callId: 'h2', tool: 'Read', toolResult: { lines: 120 } },
+  {
+    seq: 6,
+    kind: 'tool_call',
+    callId: 'h3',
+    startedAt: 1_700_000_000_000 + 3_000,
+    tool: 'Glob',
+    toolArgs: { pattern: 'src/**/*.ts' },
+  },
+  { seq: 7, kind: 'tool_result', callId: 'h3', tool: 'Glob', toolResult: { matches: 12 } },
   {
     seq: 8,
     kind: 'tool_call',
+    callId: 'h4',
+    startedAt: 1_700_000_000_000 + 4_000,
     tool: 'Edit',
     toolArgs: {
       file_path: 'src/poll.ts',
@@ -1663,11 +1692,25 @@ const toolRunEntries: ChatEventEntry[] = [
       new_string: 'const timeout = 30_000;\n',
     },
   },
-  { seq: 9, kind: 'tool_result', tool: 'Edit', toolResult: { ok: true } },
-  { seq: 10, kind: 'tool_call', tool: 'Bash', toolArgs: { command: 'pnpm test' } },
-  { seq: 11, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0 } },
-  { seq: 12, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: 'src/poll.ts' } },
-  { seq: 13, kind: 'tool_result', tool: 'Read', toolResult: { lines: 120 } },
+  { seq: 9, kind: 'tool_result', callId: 'h4', tool: 'Edit', toolResult: { ok: true } },
+  {
+    seq: 10,
+    kind: 'tool_call',
+    callId: 'h5',
+    startedAt: 1_700_000_000_000 + 5_000,
+    tool: 'Bash',
+    toolArgs: { command: 'pnpm test' },
+  },
+  { seq: 11, kind: 'tool_result', callId: 'h5', tool: 'Bash', toolResult: { code: 0 } },
+  {
+    seq: 12,
+    kind: 'tool_call',
+    callId: 'h6',
+    startedAt: 1_700_000_000_000 + 6_000,
+    tool: 'Read',
+    toolArgs: { file_path: 'src/poll.ts' },
+  },
+  { seq: 13, kind: 'tool_result', callId: 'h6', tool: 'Read', toolResult: { lines: 120 } },
   { seq: 14, kind: 'message', role: 'assistant', content: 'Done — 5s to 30s.' },
 ];
 // Three calls that each sit ALONE between turns, so none of them folds into a
@@ -2003,6 +2046,7 @@ const boxesEntries: ChatEventEntry[] = [
     role: 'user',
     voice: true,
     content: 'Make the living room lights a bit less bright',
+    messageAt: T0,
   },
   {
     seq: 2,
@@ -2026,6 +2070,7 @@ const boxesEntries: ChatEventEntry[] = [
     role: 'user',
     voice: true,
     content: 'How are my chats getting on?',
+    messageAt: T0 + 60_000,
   },
   {
     seq: 6,
@@ -2033,6 +2078,7 @@ const boxesEntries: ChatEventEntry[] = [
     role: 'user',
     voiceHandoff: true,
     content: '[voice hand-off \u2022 web] How are my chats getting on?',
+    messageAt: T0 + 61_000,
   },
   {
     seq: 8,
@@ -2040,6 +2086,7 @@ const boxesEntries: ChatEventEntry[] = [
     role: 'user',
     voice: true,
     content: 'Oh, and add salt to the grocery list',
+    messageAt: T0 + 70_000,
   },
   {
     seq: 9,
@@ -2063,6 +2110,7 @@ const boxesEntries: ChatEventEntry[] = [
     role: 'user',
     voice: true,
     content: 'Ask the portfolio chat to rebuild the deploy pipeline',
+    messageAt: T0 + 200_000,
   },
   {
     seq: 13,
@@ -2357,6 +2405,13 @@ useChatStore.setState((s) => ({
     chat_tool_image: [
       {
         seq: 0,
+        kind: 'tool_call',
+        tool: 'Read',
+        toolArgs: { file_path: 'screenshot.png' },
+        callId: 'call-tool-image',
+      },
+      {
+        seq: 1,
         kind: 'tool_result',
         tool: 'Read',
         toolResult: {

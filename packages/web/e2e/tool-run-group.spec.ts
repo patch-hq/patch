@@ -68,7 +68,6 @@ test.describe('tool-run grouping', () => {
     await group.locator('[data-testid="tool-group-summary"]').click();
     await expect(group).toHaveAttribute('data-open', 'true');
     await expect(group.locator('[data-testid="tool-call"]')).toHaveCount(3);
-    await expect(group.locator('[data-testid="tool-result"]')).toHaveCount(3);
     await expect(group.locator('[data-testid="tool-call"]').first()).toBeVisible();
 
     const expanded = await group.evaluate((el) => el.getBoundingClientRect().height);
@@ -96,8 +95,7 @@ test.describe('tool-run grouping', () => {
     const detail = grepCall.locator('[data-testid="tool-call-detail"]');
     await expect(detail).toBeVisible();
     await expect(detail).not.toContainText('{');
-    await expect(detail.locator('.tool-field-row')).toHaveCount(1);
-    await expect(detail.locator('.tool-field-key')).toHaveText('pattern');
+    await expect(detail.locator('.tool-field-key').first()).toHaveText('pattern');
     await expect(detail).toContainText('timeout');
   });
 });

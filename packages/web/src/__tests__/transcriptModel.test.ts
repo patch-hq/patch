@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { entriesOf, rowsOf, rowsStateOf } from '@patch/wire/rows';
+import { rowsOf, rowsStateOf } from '@patch/wire/rows';
 import { deriveTranscript, rowsFrom } from '../chat/derive/transcriptModel.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
@@ -67,7 +67,7 @@ describe('rowsFrom', () => {
       msg(3, 'user', { queued: true, localId: 'q' }),
     ];
     const rows = rowsOf(rowsStateOf(tl));
-    const placed = entriesOf(rowsStateOf(tl));
+    const placed = rowsStateOf(tl);
     expect(seqs(rowsFrom(rows, placed, 0))).toEqual([0, 1, 2, 3]);
     expect(seqs(rowsFrom(rows, placed, 2))).toEqual([2, 3]);
   });

@@ -1,6 +1,6 @@
 import { createContext } from 'react';
 import { useChatStore } from '../../stores/chatStore.js';
-import type { ChatEventEntry, VoiceHandoffView } from '../../stores/chatStore.js';
+import type { ChatEventEntry } from '../../stores/chatStore.js';
 import { ASK_USER_QUESTION } from '../../lib/askUserQuestion.js';
 import { toolLabel } from '../../lib/toolsCatalog.js';
 
