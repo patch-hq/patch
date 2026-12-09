@@ -5,13 +5,13 @@ import type { Entry } from './entry.js';
 import type { EntryRow, Row, RowKey, ToolCall, VoiceHandoffView } from './types.js';
 
 /** What a row's layout reads besides the entries themselves. */
-export interface LayoutEnv {
+export interface LayoutEnv<E extends Entry = Entry> {
   results: ReadonlyMap<string, Entry>;
   handoffs: ReadonlyMap<number, VoiceHandoffView>;
   /** Seqs of the agent's messages drawn inside a hand-off's row, not again below. */
   answers: ReadonlySet<number>;
   /** A call whose question is already shown by its card has no row of its own. */
-  covered(call: Entry): boolean;
+  covered(call: E): boolean;
 }
 
 /**
@@ -53,7 +53,7 @@ function inherited(previous: readonly Row[], rank: number, lastRank: number): Ro
   return previous.find((r) => r.rank >= rank && r.rank <= lastRank)?.key;
 }
 
-function entryRow(e: Entry, env: LayoutEnv): EntryRow {
+function entryRow<E extends Entry>(e: E, env: LayoutEnv<E>): EntryRow<E> {
   const handoff = e.voiceHandoff ? env.handoffs.get(e.seq) : undefined;
   return {
     kind: 'entry',
@@ -65,13 +65,17 @@ function entryRow(e: Entry, env: LayoutEnv): EntryRow {
   };
 }
 
-function sendTarget(c: ToolCall): { chatId: string; message: string } | null {
+function sendTarget(c: ToolCall<Entry>): { chatId: string; message: string } | null {
   return c.result ? sendToCall(c.call.tool, c.call.toolArgs) : null;
 }
 
-function callsRows(calls: readonly ToolCall[], env: LayoutEnv, previous: readonly Row[]): Row[] {
-  const rows: Row[] = [];
-  const lone = (c: ToolCall): Row => ({
+function callsRows<E extends Entry>(
+  calls: readonly ToolCall<E>[],
+  env: LayoutEnv<E>,
+  previous: readonly Row<E>[],
+): Row<E>[] {
+  const rows: Row<E>[] = [];
+  const lone = (c: ToolCall<E>): Row<E> => ({
     kind: 'tool',
     key: c.call.key,
     rank: c.call.rank,
@@ -142,14 +146,14 @@ function callsRows(calls: readonly ToolCall[], env: LayoutEnv, previous: readonl
  * was drawn for those entries before: a row that has grown or changed kind
  * inherits the key of the earliest row it absorbed.
  */
-export function layout(
-  live: readonly Entry[],
+export function layout<E extends Entry>(
+  live: readonly E[],
   from: number,
   to: number,
-  env: LayoutEnv,
-  previous: readonly Row[],
-): Row[] {
-  const rows: Row[] = [];
+  env: LayoutEnv<E>,
+  previous: readonly Row<E>[],
+): Row<E>[] {
+  const rows: Row<E>[] = [];
   for (let i = from; i < to; ) {
     const e = live[i]!;
     const block = blockOf(e);

@@ -35,6 +35,7 @@ export interface Entry {
     | 'message'
     | 'tool_call'
     | 'tool_result'
+    | 'system'
     | 'permission'
     | 'artifact'
     | 'error'
@@ -122,5 +123,5 @@ export interface Entry {
   messageAt?: number;
 }
 
-export const isTurnStart = (e: Entry): boolean =>
+export const isTurnStart = (e: Pick<Entry, 'kind' | 'role' | 'midTurn' | 'queued'>): boolean =>
   e.kind === 'message' && e.role === 'user' && e.midTurn !== true && e.queued !== true;

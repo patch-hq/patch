@@ -13,8 +13,8 @@ export type RowKey = string;
 export type VoiceHandoffView = Omit<ChatVoiceHandoffEvent, 'type' | 'chatId' | 'branchId'>;
 
 /** A call and the result it came back with, once it has. */
-export interface ToolCall {
-  call: Entry;
+export interface ToolCall<E extends Entry = Entry> {
+  call: E;
   result?: Entry;
 }
 
@@ -28,32 +28,32 @@ interface RowBase {
 }
 
 /** Any single entry that is not a tool call: a message, a notice, a permission card, an artifact. */
-export interface EntryRow extends RowBase {
+export interface EntryRow<E extends Entry = Entry> extends RowBase {
   kind: 'entry';
-  entry: Entry;
+  entry: E;
   /** Where the voice hand-off this message is stands. */
   handoff?: VoiceHandoffView;
   /** Consecutive "host was offline" lines for one host, drawn as one: `entry` is the last. */
-  span?: { first: Entry; last: Entry };
+  span?: { first: E; last: E };
 }
 
 /** One call with its result: a lone call, or a call that owns its row (a file card, a plan). */
-export interface ToolRow extends RowBase {
+export interface ToolRow<E extends Entry = Entry> extends RowBase {
   kind: 'tool';
-  call: Entry;
+  call: E;
   result?: Entry;
 }
 
 /** A run of more than one groupable call, folded into one row. */
-export interface ToolRunRow extends RowBase {
+export interface ToolRunRow<E extends Entry = Entry> extends RowBase {
   kind: 'toolRun';
-  calls: readonly ToolCall[];
+  calls: readonly ToolCall<E>[];
 }
 
 /** The same message sent to several chats, as one card naming them all. */
-export interface SentToRow extends RowBase {
+export interface SentToRow<E extends Entry = Entry> extends RowBase {
   kind: 'sentTo';
-  call: Entry;
+  call: E;
   result?: Entry;
   targets: readonly { chatId: string; failed: boolean }[];
 }
@@ -73,7 +73,13 @@ export interface TurnEndRow extends RowBase {
   text: string;
 }
 
-export type Row = EntryRow | ToolRow | ToolRunRow | SentToRow | SnoozeRow | TurnEndRow;
+export type Row<E extends Entry = Entry> =
+  | EntryRow<E>
+  | ToolRow<E>
+  | ToolRunRow<E>
+  | SentToRow<E>
+  | SnoozeRow
+  | TurnEndRow;
 
 /** What a chat's row knows that the log does not say. Supplied afresh with every batch. */
 export interface ChatFacts {

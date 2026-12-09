@@ -137,6 +137,13 @@ function stepsInCurrentTurn(w: Work, entry: Entry | undefined): number {
   return steps;
 }
 
+/** The attempt a reply at `seq` belongs to: the last begun by then. */
+const ownerOf = (attempts: readonly { seq: number }[], seq: number): number => {
+  let owner = 0;
+  for (let k = 0; k < attempts.length; k++) if (attempts[k]!.seq <= seq) owner = k;
+  return owner;
+};
+
 /**
  * The attempt of a re-sent turn that a reply at `seq` belongs to: the last one
  * begun by then. Absent when the turn ran once.
@@ -145,10 +152,7 @@ function attemptAt(w: Work, seq: number): number | undefined {
   const open = w.held.openTurn === null ? undefined : get(w, w.held.openTurn);
   const anchor = open && seq >= open.rank ? open : turnStartBefore(w, upperBound(w.live, seq));
   const attempts = anchor?.attempts;
-  if (!anchor || !attempts || attempts.length < 2) return undefined;
-  let owner = 0;
-  for (let k = 0; k < attempts.length; k++) if (attempts[k]!.seq <= seq) owner = k;
-  return owner;
+  return anchor && attempts && attempts.length > 1 ? ownerOf(attempts, seq) : undefined;
 }
 
 /**
@@ -180,12 +184,18 @@ function foldRetryAttempt(w: Work, e: Of<'chat.message'>): boolean {
   );
   const { turnFailed: _f, turnErrorMessage: _m, turnFailedSeq: _s, ...rest } = anchor;
   const context = e.systemContext;
+  const attempts = [...settled, { seq: e.seq }];
   replace(w, anchor, {
     ...rest,
-    attempts: [...settled, { seq: e.seq }],
+    attempts,
     pageable: settled.some((a) => a.error !== undefined) || at < w.live.length - 1,
     ...(context?.length ? { systemContext: [...(anchor.systemContext ?? []), ...context] } : {}),
   });
+  // What the turn had already drawn belongs to the attempts before this one.
+  for (let i = at + 1; i < w.live.length && !isTurnStart(w.live[i]!); i++) {
+    const owner = ownerOf(attempts, w.live[i]!.seq);
+    if (w.live[i]!.attempt !== owner) replace(w, w.live[i]!, { ...w.live[i]!, attempt: owner });
+  }
   return true;
 }
 

@@ -3,6 +3,7 @@ import type { WireEvent } from '../events.js';
 import type { Entry } from './entry.js';
 import { blockBounds, layout, type LayoutEnv } from './layout.js';
 import { fold, markBranchable } from './fold.js';
+import { insertMarks, sameRow } from './marks.js';
 import type { ChatFacts, Row, RowKey, SnoozeRow, TurnEnd, TurnEndRow } from './types.js';
 import { emptyHeld, lowerBound, upperBound, type Held, type Work } from './work.js';
 
@@ -49,43 +50,6 @@ export function emptyRows(): RowsState {
     held: emptyHeld(),
     version: 0,
   };
-}
-
-function sameRow(a: Row, b: Row): boolean {
-  if (a.kind !== b.kind || a.key !== b.key || a.attempt !== b.attempt) return false;
-  switch (a.kind) {
-    case 'entry': {
-      const o = b as typeof a;
-      return (
-        a.entry === o.entry &&
-        a.handoff === o.handoff &&
-        a.span?.first === o.span?.first &&
-        a.span?.last === o.span?.last
-      );
-    }
-    case 'tool':
-      return a.call === (b as typeof a).call && a.result === (b as typeof a).result;
-    case 'sentTo': {
-      const o = b as typeof a;
-      return (
-        a.call === o.call &&
-        a.result === o.result &&
-        a.targets.length === o.targets.length &&
-        a.targets.every(
-          (t, i) => t.chatId === o.targets[i]!.chatId && t.failed === o.targets[i]!.failed,
-        )
-      );
-    }
-    case 'toolRun': {
-      const o = b as typeof a;
-      return (
-        a.calls.length === o.calls.length &&
-        a.calls.every((c, i) => c.call === o.calls[i]!.call && c.result === o.calls[i]!.result)
-      );
-    }
-    default:
-      return false;
-  }
 }
 
 function envOf(held: Held): LayoutEnv {
@@ -254,26 +218,16 @@ const rowsCache = new WeakMap<RowsState, readonly Row[]>();
 export function rowsOf(state: RowsState): readonly Row[] {
   const cached = rowsCache.get(state);
   if (cached) return cached;
-  const { rows } = state;
-  const before = new Map<number, Row[]>();
-  const put = (at: number, row: Row): void => {
-    before.set(at, [...(before.get(at) ?? []), row]);
-  };
-  const anchored: [number, TurnEndRow][] = [];
-  const closing: TurnEndRow[] = [];
-  for (const m of state.marks) {
-    if (m.kind === 'snooze') continue;
-    const end = state.turnEnds.find((t) => t.turnId === m.turnId)!;
-    const anchor = end.anchor === null ? undefined : state.held.byKey.get(end.anchor);
-    if (anchor) anchored.push([upperBound(rows, anchor.rank), m]);
-    else closing.push(m);
-  }
-  anchored.forEach(([at, m]) => put(at, m));
-  for (const m of state.marks) if (m.kind === 'snooze') put(upperBound(rows, m.record.startSeq), m);
-  const out: Row[] = [];
-  rows.forEach((row, i) => out.push(...(before.get(i) ?? []), row));
-  out.push(...(before.get(rows.length) ?? []), ...closing);
-  for (const e of state.tail) out.push({ kind: 'entry', key: e.key, rank: e.rank, entry: e });
+  const ends = state.marks.flatMap((m) => {
+    if (m.kind !== 'turnEnd') return [];
+    const anchor = state.turnEnds.find((t) => t.turnId === m.turnId)!.anchor;
+    return [{ row: m, after: anchor === null ? undefined : state.held.byKey.get(anchor)?.rank }];
+  });
+  const snoozes = state.marks.filter((m): m is SnoozeRow => m.kind === 'snooze');
+  const out = [
+    ...insertMarks(state.rows, snoozes, ends),
+    ...state.tail.map((e): Row => ({ kind: 'entry', key: e.key, rank: e.rank, entry: e })),
+  ];
   rowsCache.set(state, out);
   return out;
 }
