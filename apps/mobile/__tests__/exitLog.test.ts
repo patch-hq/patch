@@ -15,6 +15,8 @@ import {
   clearExitLog,
   exitLogText,
   noteCrashed,
+  noteInstallAborted,
+  noteInstallStarting,
   noteIntentionalRestart,
   readExitLog,
   setTelemetryEnabled,
@@ -48,6 +50,15 @@ describe('beginSession', () => {
     noteIntentionalRestart();
     expect(beginSession().unexplained).toBe(false);
     expect(readExitLog().map((e) => e.kind)).toEqual(['restart']);
+  });
+
+  it('does not flag a run replaced by an APK install, but does if the install was abandoned', () => {
+    beginSession();
+    noteInstallStarting();
+    expect(beginSession().unexplained).toBe(false);
+    noteInstallStarting();
+    noteInstallAborted();
+    expect(beginSession().unexplained).toBe(true);
   });
 
   it('does not flag a run whose native crash was found', () => {
