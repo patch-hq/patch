@@ -215,6 +215,8 @@ const TITLES = {
   cantCallDirect: 'Can’t call direct',
   backForwardBlocked: 'Can’t go back',
   noUnread: 'No unread chats',
+  padNoNoteBox: 'No note box open',
+  padDictationFailed: 'Dictation failed',
   noRecentDiff: 'No recent diff',
   timeInPast: 'Time in the past',
   keepDictatingOff: 'Can’t keep dictating',

@@ -578,13 +578,12 @@ export function AppShell(): JSX.Element {
             .toggle()
             .then((r) => {
               if (r === 'started') useUiStore.getState().pushNotice('Dictation started');
-              if (r === 'no-box')
-                useUiStore.getState().pushError('Open a note box in the Pad to dictate');
+              if (r === 'no-box') useUiStore.getState().pushError(errorCopy.title('padNoNoteBox'));
             })
             .catch((err: unknown) =>
-              useUiStore
-                .getState()
-                .pushError('Pad dictation failed', undefined, (err as Error).message),
+              useUiStore.getState().pushError(errorCopy.title('padDictationFailed'), {
+                detail: (err as Error).message,
+              }),
             );
           return;
         }
