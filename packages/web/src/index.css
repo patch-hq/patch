@@ -5145,6 +5145,18 @@ button.nav-row {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* With a pointer the time stays hidden until the row is hovered or focused.
+   Touch has no hover, so it keeps showing there. */
+@media (hover: hover) {
+  .tool-summary > .tool-time {
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+  .tool-summary:hover > .tool-time,
+  .tool-summary:focus-visible > .tool-time {
+    opacity: 1;
+  }
+}
 /* Phone: the time drops under the title so the title gets the full width and wraps to two lines. */
 @media (max-width: 760px) {
   /* The column is already narrow: the desktop 85% cap only clipped titles
