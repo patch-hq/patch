@@ -43,6 +43,12 @@ describe('PendingWork', () => {
     expect(make({ wake: { fireAt: 1, every: 60_000 } }).awaitingOutside('c')).toBe(false);
   });
 
+  it('a snooze until complete waits for an agent or a one-shot wake, not for a watch', () => {
+    expect(make({ delegates: true }).hasWorkToComplete('c')).toBe(true);
+    expect(make({ wake: { fireAt: 1 } }).hasWorkToComplete('c')).toBe(true);
+    expect(make({ watches: 1 }).hasWorkToComplete('c')).toBe(false);
+  });
+
   it('a looping wake still counts as scheduled work that keeps a chat loaded', () => {
     expect(make({ wake: { fireAt: 1, every: 60_000 } }).hasScheduledWork('c')).toBe(true);
     expect(make().hasScheduledWork('c')).toBe(false);
