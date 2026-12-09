@@ -9,13 +9,17 @@
 // optimistic, reverting + surfacing a toast on failure (NO FALLBACK).
 
 import { useEffect, useState, type JSX } from 'react';
-import { GOAL_PAUSED_BY_STOP_TEXT, goalPausedByStop, errorCopy } from '@patch/wire';
+import {
+  GOAL_PAUSED_BY_STOP_TEXT,
+  goalPausedByStop,
+  errorCopy,
+  formatRunElapsed,
+} from '@patch/wire';
 import { CircleCheck, CircleX, Pause, Target, X } from 'lucide-react';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
 import type { ChatRow, GoalPlan } from '../stores/types.js';
-import { formatElapsed } from '../lib/elapsed.js';
 import { formatDateTime } from '../lib/formatDateTime.js';
 import { GoalEditor, planOf, type GoalDraft } from './GoalEditor.js';
 import { StatusPill, StatusRow } from './StatusRow.js';
@@ -87,7 +91,7 @@ export function GoalBanner({
   const stopped = goalPausedByStop(row.chatStatus, progress?.pausedByStop);
   const paused = archived || stopped || waiting;
   const meta = progress
-    ? `${formatElapsed(progress.startedAt, now)} · ${progress.turnsEvaluated} check${progress.turnsEvaluated === 1 ? '' : 's'}${(row.goalQueue ?? []).length > 0 ? ` · ${(row.goalQueue ?? []).length} to follow` : ''}`
+    ? `${formatRunElapsed(progress.startedAt, now)} · ${progress.turnsEvaluated} check${progress.turnsEvaluated === 1 ? '' : 's'}${(row.goalQueue ?? []).length > 0 ? ` · ${(row.goalQueue ?? []).length} to follow` : ''}`
     : null;
   const detail: string[] = [];
   if (progress && progress.tokensSpent > 0)
@@ -260,7 +264,7 @@ export function FinishedGoalBanner({
       sub={
         expanded ? (
           <div data-testid="finished-goal-detail">
-            {formatElapsed(last.startedAt, last.endedAt)} · {last.turns} check
+            {formatRunElapsed(last.startedAt, last.endedAt)} · {last.turns} check
             {last.turns === 1 ? '' : 's'}
             {last.tokens > 0 ? ` · ${formatTokenCount(last.tokens)} tokens` : ''}. {last.reason}
           </div>

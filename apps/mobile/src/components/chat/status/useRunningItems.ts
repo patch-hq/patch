@@ -4,13 +4,18 @@
 import React from 'react';
 import { useRouter } from 'expo-router';
 import { Bot, CalendarClock, Globe, Terminal } from 'lucide-react-native';
-import type { RunningItem } from '@patch/wire';
+import {
+  activeNote,
+  formatRunElapsed,
+  isLive,
+  watchTailCommand,
+  type RunningItem,
+} from '@patch/wire';
 import { getWs } from '../../../api/ws';
 import { useBrowserHandoffStore } from '../../../stores/browserHandoffStore';
 import { useChatStore } from '../../../stores/chatStore';
 import type { ChatRow } from '../../../stores/types';
-import { isEnded, useRunning, type AgentItem } from '../../../stores/running';
-import { formatElapsed, watchTailCommand } from '../../../lib/backgroundTasks';
+import { useRunning, type AgentItem } from '../../../stores/running';
 import {
   browsingSummary,
   canStopBrowser,
@@ -44,12 +49,12 @@ function runningToStatusItem(
   row: ChatRow | undefined,
   router: ReturnType<typeof useRouter>,
 ): StatusItem {
-  const ended = isEnded(item);
+  const ended = !isLive(item);
   const stop = (): void => getWs().safeSend({ type: 'chat.running_stop', chatId, itemId: item.id });
   const elapsed = (now: number): string =>
     ended
-      ? `${item.status} · ${formatElapsed(item.startedAt, item.endedAt!)}`
-      : formatElapsed(item.startedAt, now);
+      ? `${item.status} · ${formatRunElapsed(item.startedAt, item.endedAt!)}`
+      : formatRunElapsed(item.startedAt, now);
   const base = {
     tier: 'running' as const,
     icon: item.kind === 'agent' ? Bot : Terminal,
@@ -71,10 +76,7 @@ function runningToStatusItem(
         kindNote:
           ended || item.outOfCredit || lastActivityAt === undefined
             ? undefined
-            : (now) =>
-                now - lastActivityAt < 10_000
-                  ? 'active now'
-                  : `active ${formatElapsed(lastActivityAt, now)} ago`,
+            : (now) => activeNote(now - lastActivityAt),
         clock: item.outOfCredit && !ended ? () => outOfCreditNote(item.outOfCredit!) : elapsed,
         detail: React.createElement(DelegateTranscript, { chatId, delegateId: item.id }),
         actions: stopAction,
@@ -146,7 +148,7 @@ export function useBrowserItem(chatId: string): StatusItem | null {
     icon: Globe,
     kind: 'browser',
     summary: browsingSummary(timeline ?? [], summaries) ?? status?.action ?? site ?? 'Browser',
-    clock: since === undefined ? undefined : (now) => formatElapsed(since, now),
+    clock: since === undefined ? undefined : (now) => formatRunElapsed(since, now),
     expanded: view === 'card',
     onPress: () => setView(chatId, view === 'card' ? undefined : 'card'),
     detail: React.createElement(BrowserLiveCard, { chatId }),

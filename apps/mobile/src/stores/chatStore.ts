@@ -620,7 +620,7 @@ function mergeListRow(prior: ChatRow | undefined, rosterRow: ChatListRow): ChatR
     hidden: r.hidden !== undefined ? r.hidden : base.hidden,
     // `null` is the server's "not measured" (cold registry), not zero — it must
     // not wipe a live count the chat's own state events already delivered, or
-    // the background-task bar vanishes while tasks are still running.
+    // the running list vanishes while tasks are still running.
     backgroundTasks: r.backgroundTasks ?? base.backgroundTasks,
     runningAgents: r.runningAgents !== undefined ? r.runningAgents : base.runningAgents,
     ...((r.chatStatus ?? base.chatStatus) ? { chatStatus: r.chatStatus ?? base.chatStatus } : {}),

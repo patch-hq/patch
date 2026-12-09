@@ -8,7 +8,8 @@ import { DelegateTranscript } from '../../../components/DelegateTranscript.js';
 import { ToolDisclosure } from '../../../components/ToolDisclosure.js';
 import { delegateAckPayload } from './jobAcks.js';
 import { ToolFields } from './toolResult.js';
-import { STATUS_LABEL, isLive, useRunningAgent, type RunningAgent } from '../../../lib/running.js';
+import { STATUS_LABEL, isLive } from '@patch/wire';
+import { useRunningAgent, type RunningAgent } from '../../../lib/running.js';
 
 type DelegateAction = 'pause' | 'resume' | 'stop' | 'spin-off';
 

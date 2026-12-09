@@ -7,7 +7,7 @@ import {
   midTurnPositionLabel,
   retriedLabel,
 } from '../chat/timeline/messageParts.js';
-import { turnStartOf } from '../chat/timeline/timelineShared.js';
+import { turnStartOf } from '@patch/wire';
 import { accountSwitchLine, type ChatEventEntry } from '../stores/chatStore.js';
 
 const NOW = new Date(2026, 11, 6, 15, 30).getTime();

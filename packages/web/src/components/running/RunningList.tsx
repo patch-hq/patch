@@ -6,8 +6,8 @@ import { useState, type JSX } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import type { RunningItem } from '@patch/wire';
 import { getActiveWs } from '../../api/ws.js';
-import { formatElapsed } from '../../lib/elapsed.js';
-import { countSummary, isLive, useRunningItems, watchTailCommand } from '../../lib/running.js';
+import { countSummary, formatRunElapsed, isLive, watchTailCommand } from '@patch/wire';
+import { useRunningItems } from '../../lib/running.js';
 import { useNow } from '../../lib/useNow.js';
 import { useChatStore } from '../../stores/chatStore.js';
 import { useExperimental } from '../../stores/preferencesStore.js';
@@ -119,7 +119,7 @@ export function RunningList({ chatId }: { chatId: string }): JSX.Element | null 
       <StatusRow
         icon={<LoaderCircle className="status-spinner" size={16} aria-hidden />}
         label="Running"
-        meta={formatElapsed(oldest, now)}
+        meta={formatRunElapsed(oldest, now)}
       >
         <StatusPill
           open={open}
