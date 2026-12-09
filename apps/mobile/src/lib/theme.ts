@@ -126,6 +126,11 @@ export const fixed = {
   stripOn: '#f4f0e4',
   // A screen's display page draws its own light ground in both schemes; the margins around it match.
   displayGround: '#f2f0ea',
+  // Sign-in map overlay: drawn over light map tiles in both schemes.
+  mapPin: '#d9342b',
+  mapPinRing: '#ffffff',
+  mapCreditText: '#333333',
+  mapCreditGround: 'rgba(255, 255, 255, 0.7)',
 } as const;
 
 // Pure scheme → palette resolver (unit-testable without a renderer). A null /
