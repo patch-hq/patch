@@ -9,7 +9,15 @@
 
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { renderRN, findAllHost, byType, hasText, actSync, actAsync } from './testUtils/render';
+import {
+  renderRN,
+  findAllHost,
+  byType,
+  hasText,
+  actSync,
+  actAsync,
+  touchRows,
+} from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
 import { useChatStore } from '../src/stores/chatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
@@ -97,6 +105,8 @@ describe('archiving from the Chats tab', () => {
     expect(hasText(r.root, 'Archived ▾')).toBe(true);
     expect(texts(r).filter((t) => t === 'Plan the trip')).toHaveLength(1);
 
+    touchRows(r.root);
+
     actSync(() => trayButton(r, 'Plan the trip', 'Archive chat').props.onPress());
     await actAsync(async () => {});
 
@@ -119,6 +129,7 @@ describe('archiving from the Chats tab', () => {
       ]);
     const r = renderRN(<ChatsScreen />);
     await actAsync(async () => {});
+    touchRows(r.root);
     actSync(() => trayButton(r, 'Put me away', 'Archive chat').props.onPress());
     await actAsync(async () => {});
     const t = texts(r);
@@ -133,6 +144,7 @@ describe('archiving from the Chats tab', () => {
     useChatStore.getState().hydrate([row({ chatId: 'c1', name: 'Plan the trip' })]);
     const r = renderRN(<ChatsScreen />);
     await actAsync(async () => {});
+    touchRows(r.root);
     actSync(() => trayButton(r, 'Plan the trip', 'Archive chat').props.onPress());
     await actAsync(async () => {});
 
@@ -174,6 +186,8 @@ describe('unarchiving from the Archived section', () => {
     actSync(() => header.props.onPress());
     await actAsync(async () => {});
     expect(hasText(r.root, 'Old project')).toBe(true);
+
+    touchRows(r.root);
 
     actSync(() => trayButton(r, 'Old project', 'Unarchive chat').props.onPress());
     await actAsync(async () => {});

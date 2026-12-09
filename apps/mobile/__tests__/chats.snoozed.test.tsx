@@ -10,7 +10,15 @@
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { renderRN, findHost, findAllHost, byType, byTestId, hasText } from './testUtils/render';
+import {
+  renderRN,
+  findHost,
+  findAllHost,
+  byType,
+  byTestId,
+  hasText,
+  touchRows,
+} from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
 import { useChatStore } from '../src/stores/chatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
@@ -150,6 +158,7 @@ describe('Snoozed section — row controls', () => {
         row({ chatId: 'c1', name: 'Sleeping chat', folder: '/work', snoozedUntil: IN_AN_HOUR }),
       ]);
     const r = renderRN(<ChatsScreen />);
+    touchRows(r.root);
     const tray = findHost(r.root, byTestId('swipe-tray-left'));
     findHost(tray, (i) => i.props['accessibilityLabel'] === 'Unsnooze chat').props['onPress']();
 

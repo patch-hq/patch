@@ -115,6 +115,126 @@ function TrayButton({
   );
 }
 
+/** The swipe trays behind a row. They change only with the few facts they show, not with every preview the row gets. */
+const RowTrays = React.memo(function RowTrays({
+  chatId,
+  hidden,
+  pinned,
+  snoozed,
+  archived,
+  translateX,
+  closeTray,
+}: {
+  chatId: string;
+  hidden: boolean;
+  pinned: boolean;
+  snoozed: boolean;
+  archived: boolean;
+  translateX: Animated.Value;
+  closeTray: () => void;
+}): React.ReactElement {
+  const colors = useTheme();
+  const current = (): ChatRowT => useChatStore.getState().chats[chatId]!;
+  const buttons = (
+    <>
+      {/* A hidden row's first slot is Show: it is what the Hidden section is
+          for, and pinning a chat that stays hidden changes nothing visible. */}
+      {hidden ? (
+        <TrayButton
+          icon={<Eye size={20} color={colors.ink2} />}
+          label="Show chat"
+          onPress={() => {
+            closeTray();
+            showHiddenChat(chatId);
+          }}
+        />
+      ) : (
+        <TrayButton
+          icon={<Pin size={20} color={colors.ink2} />}
+          label={pinned ? 'Unpin chat' : 'Pin chat'}
+          onPress={() => {
+            closeTray();
+            togglePin(current());
+          }}
+        />
+      )}
+      <TrayButton
+        icon={
+          snoozed ? (
+            <AlarmClockOff size={20} color={colors.ink2} />
+          ) : (
+            <AlarmClock size={20} color={colors.ink2} />
+          )
+        }
+        label={snoozed ? 'Unsnooze chat' : 'Snooze chat'}
+        onPress={() => {
+          closeTray();
+          if (snoozed) unsnoozeChat(chatId);
+          else showChatSnoozeSheet(current());
+        }}
+      />
+      <TrayButton
+        icon={
+          archived ? (
+            <PackageOpen size={20} color={colors.ink2} />
+          ) : (
+            <Archive size={20} color={colors.ink2} />
+          )
+        }
+        label={archived ? 'Unarchive chat' : 'Archive chat'}
+        onPress={() => {
+          closeTray();
+          toggleArchive(current());
+        }}
+      />
+    </>
+  );
+  const edge = {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: TRAY_WIDTH,
+    flexDirection: 'row',
+    borderRadius: radii.md,
+    overflow: 'hidden',
+  } as const;
+  return (
+    <>
+      <Animated.View
+        testID="swipe-tray-left"
+        pointerEvents="box-none"
+        style={{
+          ...edge,
+          // Invisible until the row slides, so it can never show through the card.
+          opacity: translateX.interpolate({
+            inputRange: [0, 8],
+            outputRange: [0, 1],
+            extrapolate: 'clamp',
+          }),
+          left: 0,
+        }}
+      >
+        {buttons}
+      </Animated.View>
+      <Animated.View
+        testID="swipe-tray-right"
+        pointerEvents="box-none"
+        style={{
+          ...edge,
+          opacity: translateX.interpolate({
+            inputRange: [-8, 0],
+            outputRange: [1, 0],
+            extrapolate: 'clamp',
+          }),
+          right: 0,
+        }}
+      >
+        {buttons}
+      </Animated.View>
+    </>
+  );
+});
+
 /** A chat's row in the Chats tab, reading its own row so only a change to this chat redraws it. */
 export const ChatRowItem = React.memo(function ChatRowItem({
   chatId,
@@ -144,12 +264,14 @@ function ChatRowView({ row, to, matchLine, onOpened }: Props): React.ReactElemen
   // sheet, not instead of it). `translateX` slides the row itself; the tray
   // behind it is always mounted at both edges but only reachable once the row
   // has slid clear, since the row sits on top and blocks touches at 0.
-  const translateX = React.useRef(new Animated.Value(0)).current;
+  const [translateX] = React.useState(() => new Animated.Value(0));
+  // The trays are mounted when a touch lands on the row, not with every row of the list: a row nobody swipes never draws them.
+  const [traysOn, setTraysOn] = React.useState(false);
   const dragStartX = React.useRef(0);
   const closeTray = React.useCallback((): void => {
     Animated.spring(translateX, { toValue: 0, useNativeDriver: true }).start();
   }, [translateX]);
-  const panResponder = React.useRef(
+  const [panResponder] = React.useState(() =>
     PanResponder.create({
       // A vertical drag must reach the FlatList untouched — only claim the
       // gesture once the motion is clearly more horizontal than vertical, and
@@ -178,112 +300,26 @@ function ChatRowView({ row, to, matchLine, onOpened }: Props): React.ReactElemen
         }
       },
     }),
-  ).current;
-
-  const trayButtons = (
-    <>
-      {/* A hidden row's first slot is Show: it is what the Hidden section is
-          for, and pinning a chat that stays hidden changes nothing visible. */}
-      {isHidden(row) ? (
-        <TrayButton
-          icon={<Eye size={20} color={colors.ink2} />}
-          label="Show chat"
-          onPress={() => {
-            closeTray();
-            showHiddenChat(row.chatId);
-          }}
-        />
-      ) : (
-        <TrayButton
-          icon={<Pin size={20} color={colors.ink2} />}
-          label={row.pinned ? 'Unpin chat' : 'Pin chat'}
-          onPress={() => {
-            closeTray();
-            togglePin(row);
-          }}
-        />
-      )}
-      <TrayButton
-        icon={
-          isSnoozed(row) ? (
-            <AlarmClockOff size={20} color={colors.ink2} />
-          ) : (
-            <AlarmClock size={20} color={colors.ink2} />
-          )
-        }
-        label={isSnoozed(row) ? 'Unsnooze chat' : 'Snooze chat'}
-        onPress={() => {
-          closeTray();
-          if (isSnoozed(row)) unsnoozeChat(row.chatId);
-          else showChatSnoozeSheet(row);
-        }}
-      />
-      <TrayButton
-        icon={
-          row.status === 'archived' ? (
-            <PackageOpen size={20} color={colors.ink2} />
-          ) : (
-            <Archive size={20} color={colors.ink2} />
-          )
-        }
-        label={row.status === 'archived' ? 'Unarchive chat' : 'Archive chat'}
-        onPress={() => {
-          closeTray();
-          toggleArchive(row);
-        }}
-      />
-    </>
   );
 
   return (
     <View style={{ marginHorizontal: space.lg, marginBottom: space.sm }}>
       {/* Trays sit UNDER the row (rendered first) at both edges; the row on
           top only lets them show once it has slid clear. */}
-      <Animated.View
-        testID="swipe-tray-left"
-        pointerEvents="box-none"
-        style={{
-          // Invisible until the row slides, so it can never show through the card.
-          opacity: translateX.interpolate({
-            inputRange: [0, 8],
-            outputRange: [0, 1],
-            extrapolate: 'clamp',
-          }),
-          position: 'absolute',
-          left: 0,
-          top: 0,
-          bottom: 0,
-          width: TRAY_WIDTH,
-          flexDirection: 'row',
-          borderRadius: radii.md,
-          overflow: 'hidden',
-        }}
-      >
-        {trayButtons}
-      </Animated.View>
-      <Animated.View
-        testID="swipe-tray-right"
-        pointerEvents="box-none"
-        style={{
-          opacity: translateX.interpolate({
-            inputRange: [-8, 0],
-            outputRange: [1, 0],
-            extrapolate: 'clamp',
-          }),
-          position: 'absolute',
-          right: 0,
-          top: 0,
-          bottom: 0,
-          width: TRAY_WIDTH,
-          flexDirection: 'row',
-          borderRadius: radii.md,
-          overflow: 'hidden',
-        }}
-      >
-        {trayButtons}
-      </Animated.View>
+      {traysOn ? (
+        <RowTrays
+          chatId={row.chatId}
+          hidden={isHidden(row)}
+          pinned={row.pinned}
+          snoozed={isSnoozed(row)}
+          archived={row.status === 'archived'}
+          translateX={translateX}
+          closeTray={closeTray}
+        />
+      ) : null}
       <Animated.View
         testID="chat-row-surface"
+        onTouchStart={() => setTraysOn(true)}
         {...panResponder.panHandlers}
         style={{
           transform: [{ translateX }],

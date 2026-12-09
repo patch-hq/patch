@@ -685,6 +685,16 @@ function buildSections(
   return out;
 }
 
+function listItemKey(item: ListItem): string {
+  return typeof item === 'string'
+    ? `r-${item}`
+    : item.kind === 'header'
+      ? `h-${item.label}`
+      : item.kind === 'manager'
+        ? `r-${item.chatId}`
+        : item.kind;
+}
+
 /** One row of the search results list (spec/03 § Chat search). */
 type SearchItem =
   | { kind: 'searching' }
@@ -971,6 +981,120 @@ export default function ChatsScreen(): React.ReactElement {
     setSearching(false);
   };
 
+  // Stable while the sections stay as they are, so the list's mounted rows do not draw again when the roster moves.
+  const renderItem = React.useCallback(
+    ({ item }: { item: ListItem }) => {
+      // pinned / folder / hidden / archived rows are regular user chats — full
+      // ChatRowItem (⋯ row-actions menu + long-press context sheet).
+      if (typeof item === 'string') return <ChatRowItem chatId={item} />;
+      if (item.kind === 'header') {
+        const section = item.toggle;
+        return (
+          <Pressable
+            onPress={section ? () => toggle(section) : undefined}
+            disabled={!section}
+            accessibilityRole={section ? 'button' : 'header'}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              paddingHorizontal: space.lg,
+              paddingTop: space.lg,
+              paddingBottom: space.sm,
+            }}
+          >
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="head"
+              style={{ ...typography.sectionHeader, color: colors.ink3, flexShrink: 1 }}
+            >
+              {section ? `${item.label} ${open[section] ? '▾' : '▸'}` : item.label}
+            </Text>
+            {item.pill ? (
+              <View
+                testID={`folder-back-${item.folder}`}
+                style={{
+                  marginLeft: space.sm,
+                  paddingHorizontal: space.sm,
+                  borderRadius: radii.pill,
+                  backgroundColor: colors.accentTint,
+                }}
+              >
+                <Text
+                  style={{
+                    ...typography.meta,
+                    fontFamily: fonts.bodyBold,
+                    color: colors.leafSoft,
+                  }}
+                >
+                  {item.pill}
+                </Text>
+              </View>
+            ) : null}
+            {item.folder ? (
+              <Pressable
+                testID={`folder-snooze-${item.folder}`}
+                accessibilityRole="button"
+                accessibilityLabel={`Snooze all in project ${folderName(item.folder)}`}
+                hitSlop={10}
+                onPress={() =>
+                  showSnoozeSheet({
+                    kind: 'project',
+                    folder: item.folder!,
+                    name: folderName(item.folder!),
+                  })
+                }
+                style={{ marginLeft: 'auto', paddingLeft: space.sm }}
+              >
+                <AlarmClock size={16} color={colors.ink3} />
+              </Pressable>
+            ) : null}
+            {section && item.count !== undefined && item.count !== null ? (
+              <Text
+                testID={`${section}-count`}
+                style={{ ...typography.meta, marginLeft: space.sm, color: colors.inkFaint }}
+              >
+                {item.count}
+              </Text>
+            ) : null}
+          </Pressable>
+        );
+      }
+      if (item.kind === 'search-empty') {
+        return (
+          <EmptyState
+            icon={MessageCircle}
+            title={EMPTY_STATES.chatSearch.title}
+            body={EMPTY_STATES.chatSearch.body}
+          />
+        );
+      }
+      if (item.kind === 'snoozed-section') {
+        return <SnoozedSection chatIds={item.chatIds} />;
+      }
+      if (item.kind === 'chats-empty') {
+        return (
+          <EmptyState
+            icon={MessageCircle}
+            title={EMPTY_STATES.chats.title}
+            body={EMPTY_STATES.chats.body}
+            action={{ label: 'New chat', onPress: () => router.push('/new-chat') }}
+          />
+        );
+      }
+      if (item.kind === 'attention-empty') {
+        return (
+          <EmptyState
+            icon={Inbox}
+            title={EMPTY_STATES.attentionEmpty.title}
+            body={EMPTY_STATES.attentionEmpty.body}
+          />
+        );
+      }
+      return <ManagerRow chatId={item.chatId} />;
+    },
+    [open, router],
+  );
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.paper }}>
       <ChatsHeader
@@ -1005,124 +1129,8 @@ export default function ChatsScreen(): React.ReactElement {
           }}
           onEndReachedThreshold={1}
           keyboardShouldPersistTaps="handled"
-          keyExtractor={(item) =>
-            typeof item === 'string'
-              ? `r-${item}`
-              : item.kind === 'header'
-                ? `h-${item.label}`
-                : item.kind === 'manager'
-                  ? `r-${item.chatId}`
-                  : item.kind
-          }
-          renderItem={({ item }) => {
-            // pinned / folder / hidden / archived rows are regular user chats — full
-            // ChatRowItem (⋯ row-actions menu + long-press context sheet).
-            if (typeof item === 'string') return <ChatRowItem chatId={item} />;
-            if (item.kind === 'header') {
-              const section = item.toggle;
-              return (
-                <Pressable
-                  onPress={section ? () => toggle(section) : undefined}
-                  disabled={!section}
-                  accessibilityRole={section ? 'button' : 'header'}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    paddingHorizontal: space.lg,
-                    paddingTop: space.lg,
-                    paddingBottom: space.sm,
-                  }}
-                >
-                  <Text
-                    numberOfLines={1}
-                    ellipsizeMode="head"
-                    style={{ ...typography.sectionHeader, color: colors.ink3, flexShrink: 1 }}
-                  >
-                    {section ? `${item.label} ${open[section] ? '▾' : '▸'}` : item.label}
-                  </Text>
-                  {item.pill ? (
-                    <View
-                      testID={`folder-back-${item.folder}`}
-                      style={{
-                        marginLeft: space.sm,
-                        paddingHorizontal: space.sm,
-                        borderRadius: radii.pill,
-                        backgroundColor: colors.accentTint,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          ...typography.meta,
-                          fontFamily: fonts.bodyBold,
-                          color: colors.leafSoft,
-                        }}
-                      >
-                        {item.pill}
-                      </Text>
-                    </View>
-                  ) : null}
-                  {item.folder ? (
-                    <Pressable
-                      testID={`folder-snooze-${item.folder}`}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Snooze all in project ${folderName(item.folder)}`}
-                      hitSlop={10}
-                      onPress={() =>
-                        showSnoozeSheet({
-                          kind: 'project',
-                          folder: item.folder!,
-                          name: folderName(item.folder!),
-                        })
-                      }
-                      style={{ marginLeft: 'auto', paddingLeft: space.sm }}
-                    >
-                      <AlarmClock size={16} color={colors.ink3} />
-                    </Pressable>
-                  ) : null}
-                  {section && item.count !== undefined && item.count !== null ? (
-                    <Text
-                      testID={`${section}-count`}
-                      style={{ ...typography.meta, marginLeft: space.sm, color: colors.inkFaint }}
-                    >
-                      {item.count}
-                    </Text>
-                  ) : null}
-                </Pressable>
-              );
-            }
-            if (item.kind === 'search-empty') {
-              return (
-                <EmptyState
-                  icon={MessageCircle}
-                  title={EMPTY_STATES.chatSearch.title}
-                  body={EMPTY_STATES.chatSearch.body}
-                />
-              );
-            }
-            if (item.kind === 'snoozed-section') {
-              return <SnoozedSection chatIds={item.chatIds} />;
-            }
-            if (item.kind === 'chats-empty') {
-              return (
-                <EmptyState
-                  icon={MessageCircle}
-                  title={EMPTY_STATES.chats.title}
-                  body={EMPTY_STATES.chats.body}
-                  action={{ label: 'New chat', onPress: () => router.push('/new-chat') }}
-                />
-              );
-            }
-            if (item.kind === 'attention-empty') {
-              return (
-                <EmptyState
-                  icon={Inbox}
-                  title={EMPTY_STATES.attentionEmpty.title}
-                  body={EMPTY_STATES.attentionEmpty.body}
-                />
-              );
-            }
-            return <ManagerRow chatId={item.chatId} />;
-          }}
+          keyExtractor={listItemKey}
+          renderItem={renderItem}
           ListEmptyComponent={
             <EmptyState
               icon={MessageCircle}
