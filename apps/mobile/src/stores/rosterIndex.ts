@@ -58,7 +58,7 @@ interface Facet {
   attention: boolean;
   /** Needs attention and drawn in Pinned or a folder: what the status-bar chip counts. */
   ready: boolean;
-  activity: number;
+  recency: number;
   name: string | null;
   title: string;
   hostId: string;
@@ -108,7 +108,7 @@ function facetOf(row: ChatRow, rows: Rows, now: number): Facet {
     pending: row.chatStatus === undefined,
     attention: needsAttention(row),
     ready: needsAttention(row) && (section === 'pinned' || section === 'folders'),
-    activity: -row.lastUserActivity,
+    recency: -row.lastUserActivity,
     name: row.name,
     title: deriveChatTitle(row),
     hostId: row.hostId,
@@ -163,7 +163,7 @@ function compare(aId: string, aKey: number, bId: string, bKey: number): number {
 }
 
 const byKey = (f: Facet): number => f.key;
-const byActivity = (f: Facet): number => f.activity;
+const byRecency = (f: Facet): number => f.recency;
 
 function positionIn(
   list: readonly string[],
@@ -194,7 +194,7 @@ function remove(id: string, f: Facet): void {
     const earlier = continuedBy.get(f.into);
     if (earlier?.delete(id) === true && earlier.size === 0) continuedBy.delete(f.into);
   }
-  if (f.ready) readyIds.splice(positionIn(readyIds, id, f.activity, byActivity), 1);
+  if (f.ready) readyIds.splice(positionIn(readyIds, id, f.recency, byRecency), 1);
   const hosts = hostsByTitle.get(f.title);
   if (hosts !== undefined) {
     const left = (hosts.get(f.hostId) ?? 0) - 1;
@@ -213,7 +213,7 @@ function add(id: string, f: Facet): void {
     const earlier = continuedBy.get(f.into) ?? new Set<string>();
     continuedBy.set(f.into, earlier.add(id));
   }
-  if (f.ready) readyIds.splice(positionIn(readyIds, id, f.activity, byActivity), 0, id);
+  if (f.ready) readyIds.splice(positionIn(readyIds, id, f.recency, byRecency), 0, id);
   const hosts = hostsByTitle.get(f.title) ?? new Map<string, number>();
   hosts.set(f.hostId, (hosts.get(f.hostId) ?? 0) + 1);
   hostsByTitle.set(f.title, hosts);
