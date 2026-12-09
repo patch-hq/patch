@@ -205,7 +205,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses < <(yes) >/dev/null
           # The NDK download occasionally arrives as a corrupt zip; retry it.
           for attempt in 1 2 3; do
-            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "ndk;27.1.12297006" "build-tools;37.0.0"; then
+            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "ndk;27.1.12297006" "build-tools;37.0.0"; then
               exit 0
             fi
             echo "sdkmanager attempt $attempt failed" >&2
@@ -312,7 +312,7 @@ jobs:
         run: |
           set -euo pipefail
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses < <(yes) >/dev/null
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
       # The Android lint step resolves dependencies (groovy, kotlin-reflect, ...) that a
       # build with only the Gradle files in the key never stores: a hit is never saved
       # again, so Maven Central's 429s hit that step on every run. The day in the key
