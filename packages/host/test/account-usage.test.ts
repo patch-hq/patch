@@ -176,6 +176,25 @@ describe('AccountUsageTracker', () => {
     await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(1));
   });
 
+  it('a probe triggered by a turn that throws is logged against the account, not swallowed', async () => {
+    const warn = vi.fn();
+    const tracker = new AccountUsageTracker({
+      accounts: () => accounts,
+      tokenFor: async (id) => accounts.find((a) => a.id === id)?.credential?.accessToken,
+      onChange: () => {},
+      onReading: () => {
+        throw new Error('onReading boom');
+      },
+      probe: async () => ok(),
+      now: () => 5,
+      logger: { info: () => {}, debug: () => {}, warn },
+    });
+    tracker.observeFromTurn('a', 'week', { status: 'allowed' });
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+    expect(warn.mock.calls[0]?.[0]).toMatchObject({ accountId: 'a', err: 'onReading boom' });
+    expect(warn.mock.calls[0]?.[1]).toBe('usage probe failed');
+  });
+
   it('stamps every reading with when it was taken, so a stale figure cannot pass for live', async () => {
     const { tracker } = make({ probe: async () => ok(), now: () => 1_234 });
     tracker.observeFromTurn('a', 'session', { status: 'allowed', utilization: 0.1 });
