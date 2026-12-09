@@ -40,8 +40,8 @@ interface Facet {
   records: ChatRow['snoozeRecords'];
   /** What the section counts depend on. */
   lifecycle: string;
-  /** The chat this one continues, whose own listing depends on this row. */
-  continues: string | undefined;
+  /** The chat that continues this one, whose answer decides whether this one is listed. */
+  into: string | undefined;
 }
 
 function sectionKey(section: Section, row: ChatRow): number {
@@ -89,7 +89,7 @@ function facetOf(row: ChatRow, rows: Rows, now: number): Facet {
     hostId: row.hostId,
     records: row.snoozeRecords,
     lifecycle: `${row.status}:${row.hidden ? 'h' : ''}`,
-    continues: row.continuedFrom,
+    into: row.continuedIn,
   };
 }
 
@@ -107,6 +107,7 @@ const sections: Record<'pinned' | 'snoozed' | 'hidden' | 'archived', string[]> =
 };
 const folders = new Map<string, string[]>();
 const readyIds: string[] = [];
+const continuedBy = new Map<string, Set<string>>();
 let manager: string | null = null;
 const attention = new Set<string>();
 const hostsByTitle = new Map<string, Map<string, number>>();
@@ -169,6 +170,10 @@ function remove(id: string, f: Facet): void {
     if (f.section === 'folders' && list.length === 0) folders.delete(f.folder);
   }
   attention.delete(id);
+  if (f.into !== undefined) {
+    const earlier = continuedBy.get(f.into);
+    if (earlier?.delete(id) === true && earlier.size === 0) continuedBy.delete(f.into);
+  }
   if (f.ready) readyIds.splice(positionIn(readyIds, id, f.activity, byActivity), 1);
   const hosts = hostsByTitle.get(f.title);
   if (hosts !== undefined) {
@@ -184,6 +189,10 @@ function add(id: string, f: Facet): void {
   const list = bucketOf(f);
   if (list !== null) list.splice(positionIn(list, id, f.key), 0, id);
   if (f.attention) attention.add(id);
+  if (f.into !== undefined) {
+    const earlier = continuedBy.get(f.into) ?? new Set<string>();
+    continuedBy.set(f.into, earlier.add(id));
+  }
   if (f.ready) readyIds.splice(positionIn(readyIds, id, f.activity, byActivity), 0, id);
   const hosts = hostsByTitle.get(f.title) ?? new Map<string, number>();
   hosts.set(f.hostId, (hosts.get(f.hostId) ?? 0) + 1);
@@ -238,12 +247,8 @@ export function patch(ids: Iterable<string>, rows: Rows): void {
   latest = rows;
   const now = Date.now();
   const touched = new Set(ids);
-  for (const id of [...touched]) {
-    const was = facets.get(id)?.continues;
-    const will = rows[id]?.continuedFrom;
-    if (was !== undefined) touched.add(was);
-    if (will !== undefined) touched.add(will);
-  }
+  for (const id of [...touched])
+    for (const earlier of continuedBy.get(id) ?? []) touched.add(earlier);
   const changed: Record<Channel, boolean> = {
     structure: false,
     lifecycle: false,
