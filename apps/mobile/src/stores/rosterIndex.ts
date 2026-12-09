@@ -16,7 +16,32 @@ import { deriveBadge, isHidden, isSnoozed, type ChatRow, type DisplayBadge } fro
 import { deriveChatTitle } from '../lib/labels';
 
 export type Section = 'manager' | 'pinned' | 'folders' | 'snoozed' | 'hidden' | 'archived';
-export type Channel = 'structure' | 'lifecycle' | 'recent' | 'ready';
+/**
+ * What a subscriber can wait on: `structure` (which chats are listed where, and in what order), `status` (badge
+ * and attention), `titles` (names and hosts), `lifecycle` (what the section counts depend on), `recent` (the
+ * chats the feed follows) and `ready` (what the status-bar chip says).
+ */
+export type Channel = 'structure' | 'status' | 'titles' | 'lifecycle' | 'recent' | 'ready';
+const CHANNELS: readonly Channel[] = [
+  'structure',
+  'status',
+  'titles',
+  'lifecycle',
+  'recent',
+  'ready',
+];
+
+function perChannel<T>(make: (channel: Channel) => T): Record<Channel, T> {
+  return Object.fromEntries(CHANNELS.map((c) => [c, make(c)])) as Record<Channel, T>;
+}
+
+/** The facet fields each channel's subscribers read; a change to any of them is that channel's change. */
+const FIELDS: Partial<Record<Channel, readonly (keyof Facet)[]>> = {
+  structure: ['section', 'folder', 'key', 'records'],
+  status: ['badge', 'pending', 'attention'],
+  titles: ['name', 'title', 'hostId'],
+  lifecycle: ['lifecycle'],
+};
 type Rows = Readonly<Record<string, ChatRow>>;
 
 /** How many of the most recently active chats the phone follows besides its offline copy. */
@@ -113,13 +138,8 @@ const attention = new Set<string>();
 const hostsByTitle = new Map<string, Map<string, number>>();
 let recent: { id: string; at: number }[] = [];
 let latest: Rows = {};
-const versions: Record<Channel, number> = { structure: 0, lifecycle: 0, recent: 0, ready: 0 };
-const listeners: Record<Channel, Set<() => void>> = {
-  structure: new Set(),
-  lifecycle: new Set(),
-  recent: new Set(),
-  ready: new Set(),
-};
+const versions = perChannel(() => 0);
+const listeners = perChannel(() => new Set<() => void>());
 
 function bucketOf(f: Facet): string[] | null {
   switch (f.section) {
@@ -249,12 +269,7 @@ export function patch(ids: Iterable<string>, rows: Rows): void {
   const touched = new Set(ids);
   for (const id of [...touched])
     for (const earlier of continuedBy.get(id) ?? []) touched.add(earlier);
-  const changed: Record<Channel, boolean> = {
-    structure: false,
-    lifecycle: false,
-    recent: false,
-    ready: false,
-  };
+  const changed = perChannel(() => false);
   for (const id of touched) {
     const row = rows[id];
     const prev = facets.get(id);
@@ -262,9 +277,8 @@ export function patch(ids: Iterable<string>, rows: Rows): void {
       if (prev === undefined) continue;
       remove(id, prev);
       facets.delete(id);
-      changed.structure = true;
+      changed.structure = changed.status = changed.titles = changed.lifecycle = true;
       changed.ready ||= prev.ready;
-      changed.lifecycle = true;
       changed.recent = noteUpdated(id, undefined, rows) || changed.recent;
       continue;
     }
@@ -274,13 +288,15 @@ export function patch(ids: Iterable<string>, rows: Rows): void {
     if (prev !== undefined) remove(id, prev);
     facets.set(id, next);
     add(id, next);
-    changed.structure = true;
+    for (const channel of CHANNELS) {
+      const fields = FIELDS[channel];
+      if (fields !== undefined && (prev === undefined || fields.some((k) => prev[k] !== next[k]))) {
+        changed[channel] = true;
+      }
+    }
     changed.ready ||= next.ready || prev?.ready === true;
-    changed.lifecycle ||= prev === undefined || prev.lifecycle !== next.lifecycle;
   }
-  if (changed.structure) {
-    armWake();
-  }
+  if (changed.structure) armWake();
   for (const channel of Object.keys(changed) as Channel[]) {
     if (!changed[channel]) continue;
     versions[channel]++;
@@ -293,12 +309,7 @@ export function subscribe(channel: Channel, fn: () => void): () => void {
   return () => void listeners[channel].delete(fn);
 }
 
-const subscribers: Record<Channel, (fn: () => void) => () => void> = {
-  structure: (fn) => subscribe('structure', fn),
-  lifecycle: (fn) => subscribe('lifecycle', fn),
-  recent: (fn) => subscribe('recent', fn),
-  ready: (fn) => subscribe('ready', fn),
-};
+const subscribers = perChannel((channel) => (fn: () => void) => subscribe(channel, fn));
 
 /** `select()` of the index, re-read whenever `channel` moves; the component renders again only when the answer differs. */
 export function useRoster<T>(select: () => T, channel: Channel = 'structure'): T {
@@ -306,8 +317,8 @@ export function useRoster<T>(select: () => T, channel: Channel = 'structure'): T
 }
 
 /** A marker that changes whenever `channel` does, for memoising what is built from the index. */
-export function useRosterVersion(channel: Channel = 'structure'): number {
-  return useRoster(() => versions[channel], channel);
+export function useRosterVersion(channel: Channel = 'structure', enabled = true): number {
+  return useRoster(() => (enabled ? versions[channel] : 0), channel);
 }
 
 /** Manager, Pinned, then each project folder A→Z: the lists the swipe order is made of. */
