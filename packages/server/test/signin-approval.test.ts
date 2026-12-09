@@ -6,10 +6,20 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import type { SignInContext } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { SignInRequestStore, SIGNIN_REQUEST_TTL_MS } from '../src/signin-requests.js';
+
+const CTX: SignInContext = {
+  requestedAt: 1000,
+  ip: '203.0.113.7',
+  clientType: 'surface-web',
+  knownDevice: null,
+  place: null,
+  placeNote: 'test',
+};
 
 describe('sign-in by approval', () => {
   let dir: string;
@@ -204,6 +214,7 @@ describe('sign-in by approval', () => {
       expect(right.statusCode).toBe(409);
     } finally {
       await app.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
@@ -211,21 +222,80 @@ describe('sign-in by approval', () => {
 describe('SignInRequestStore', () => {
   it('expires requests and caps how many wait', () => {
     const store = new SignInRequestStore();
-    const r = store.create('x', 'dev', 1000).request;
+    const r = store.create('x', 'dev', CTX, 1000).request;
     expect(store.stateFor(r.id, r.secret, 1000 + SIGNIN_REQUEST_TTL_MS)).toBe('expired');
     expect(store.approve(r.id, 1000 + SIGNIN_REQUEST_TTL_MS)).toBeUndefined();
     const later = 1000 + SIGNIN_REQUEST_TTL_MS + 5000;
-    for (let i = 0; i < 5; i++) store.create('y', `dev${i}`, later);
-    expect(() => store.create('z', 'devz', later)).toThrow(/too many/);
+    for (let i = 0; i < 5; i++) store.create('y', `dev${i}`, CTX, later);
+    expect(() => store.create('z', 'devz', CTX, later)).toThrow(/too many/);
   });
 
   it('a new request from a device cancels its earlier pending ones', () => {
     const store = new SignInRequestStore();
-    const a = store.create('x', 'dev', 1000).request;
-    const b = store.create('x', 'other', 1000).request;
-    const c = store.create('x', 'dev', 2000);
+    const a = store.create('x', 'dev', CTX, 1000).request;
+    const b = store.create('x', 'other', CTX, 1000).request;
+    const c = store.create('x', 'dev', CTX, 2000);
     expect(c.superseded).toEqual([a.id]);
     expect(store.stateFor(a.id, a.secret, 2000)).toBe('denied');
     expect(store.pending(2000).map((r) => r.id)).toEqual([b.id, c.request.id]);
+  });
+  it('pending lists what the server saw: place, address, known device', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-signin-ctx-'));
+    const user = generateUserKeypair(() => new Uint8Array(32).fill(41));
+    const registry = Registry.load(dir);
+    registry.bootstrapAccount({ keypair: user });
+    registry.upsertSurface({
+      surfaceId: 'srf-a',
+      surfaceKind: 'web',
+      label: 'mac',
+      issuedAt: 1,
+      deviceId: 'device-known',
+    });
+    const { app } = await buildAll({
+      logger: false,
+      registry,
+      hostLink: new InProcessHostLink(),
+      locateIp: async () => ({
+        place: {
+          city: 'Bristol',
+          region: 'England',
+          country: 'United Kingdom',
+          latitude: 51.45,
+          longitude: -2.58,
+          network: 'Example ISP',
+          timezone: 'Europe/London',
+        },
+      }),
+    });
+    const bearer = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf-a',
+      surfaceKind: 'web',
+      label: 'mac',
+    });
+    try {
+      await app.inject({
+        method: 'POST',
+        url: '/api/auth/signin/request',
+        payload: { clientType: 'surface-web', deviceId: 'device-known', label: 'Chrome on Mac' },
+        remoteAddress: '198.51.100.9',
+      });
+      const pending = await app.inject({
+        method: 'GET',
+        url: '/api/auth/signin/pending',
+        headers: { authorization: `Bearer ${bearer}` },
+      });
+      const [row] = (pending.json() as { requests: { context: SignInContext }[] }).requests;
+      expect(row?.context).toMatchObject({
+        ip: '198.51.100.9',
+        clientType: 'surface-web',
+        knownDevice: 'mac',
+        place: { city: 'Bristol', network: 'Example ISP' },
+        placeNote: null,
+      });
+    } finally {
+      await app.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

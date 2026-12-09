@@ -35,6 +35,8 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import { SignInRequestStore, TooManySignInRequestsError } from './signin-requests.js';
+import { lookupIp, type GeoResult } from './ip-geo.js';
+import { signInPlaceName, type SignInContext } from '@patch/wire';
 import { ShortCodeStore } from './short-codes.js';
 import { LOCAL_ADMIN_HEADER, localAdminTokenMatches, localSurfaceId } from './local-admin.js';
 import { DEFAULT_SETTINGS } from './settings.js';
@@ -425,7 +427,9 @@ export interface AuthRoutesDeps {
    * Wake the phone for a sign-in request, which a surface that is not open
    * cannot otherwise hear. Production wires the notification router.
    */
-  pushSignInRequest?: (req: { id: string; label: string }) => Promise<void>;
+  pushSignInRequest?: (req: { id: string; label: string; place: string | null }) => Promise<void>;
+  /** Where an address is (tests inject; production uses `ip-geo.ts`). */
+  locateIp?: (ip: string) => Promise<GeoResult>;
   /** Override clock — tests inject deterministic time. */
   nowMs?: () => number;
   /**
@@ -765,6 +769,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   // The new device asks, a signed-in one allows and shows a six-digit code, the
   // person types it in, and the new device collects its credential.
   const signInStore = new SignInRequestStore();
+  /** The name of the live surface this device already signed in as, if any. */
+  const knownDeviceName = (deviceId: string): string | null => {
+    const surfaceId = deps.registry.surfaceIdForDevice(deviceId);
+    return surfaceId === undefined ? null : (deps.registry.getSurface(surfaceId)?.label ?? null);
+  };
   const SIGNIN_LOG_FIELDS = (id: string): { request: string } => ({
     request: id.slice(0, 6) + '…',
   });
@@ -782,10 +791,24 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
       const label = parsed.data.label ?? parsed.data.clientType.replace('surface-', '');
+      const geo = await (deps.locateIp ?? lookupIp)(req.ip);
+      const context: SignInContext = {
+        requestedAt: now(),
+        ip: req.ip,
+        clientType: parsed.data.clientType,
+        knownDevice: knownDeviceName(parsed.data.deviceId),
+        place: geo.place,
+        placeNote: geo.place === null ? geo.note : null,
+      };
       let created;
       let superseded: string[];
       try {
-        ({ request: created, superseded } = signInStore.create(label, parsed.data.deviceId, now()));
+        ({ request: created, superseded } = signInStore.create(
+          label,
+          parsed.data.deviceId,
+          context,
+          now(),
+        ));
       } catch (e) {
         if (e instanceof TooManySignInRequestsError) {
           return reply.code(429).send({ error: e.message });
@@ -801,9 +824,15 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         expiresAt: created.expiresAt,
       });
       if (deps.pushSignInRequest) {
-        deps.pushSignInRequest({ id: created.id, label: created.label }).catch((err: unknown) => {
-          deps.logger.warn({ err: (err as Error).message }, 'sign-in request: push failed');
-        });
+        deps
+          .pushSignInRequest({
+            id: created.id,
+            label: created.label,
+            place: context.place === null ? null : signInPlaceName(context.place),
+          })
+          .catch((err: unknown) => {
+            deps.logger.warn({ err: (err as Error).message }, 'sign-in request: push failed');
+          });
       }
       return reply.code(200).send({
         id: created.id,
@@ -940,7 +969,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     return reply.code(200).send({
       requests: signInStore
         .pending(now())
-        .map((r) => ({ id: r.id, label: r.label, expiresAt: r.expiresAt })),
+        .map((r) => ({ id: r.id, label: r.label, expiresAt: r.expiresAt, context: r.context })),
     });
   });
 

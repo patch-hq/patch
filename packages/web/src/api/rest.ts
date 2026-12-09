@@ -33,7 +33,12 @@ export type LinkedChatDraft = import('@patch/wire').NewChatDraftBody & {
 };
 import type { Hook, HookCreateBody, HookPatchBody, HookCheckResponse } from '@patch/wire/hooks';
 import { browserDeviceId } from '../lib/deviceId.js';
-import { assertVersionReport, type RecentVoice, type TimerRequest } from '@patch/wire';
+import {
+  assertVersionReport,
+  type RecentVoice,
+  type SignInContext,
+  type TimerRequest,
+} from '@patch/wire';
 import { loadCredential } from '../lib/credential.js';
 import { hookImages } from '../lib/hookImages.js';
 import type { OutgoingFile } from '../lib/sendQueue.js';
@@ -1421,9 +1426,9 @@ export const api = {
       body: { secret, code },
     }),
   signInPending: () =>
-    request<{ requests: { id: string; label: string; expiresAt: number }[] }>(
-      '/api/auth/signin/pending',
-    ),
+    request<{
+      requests: { id: string; label: string; expiresAt: number; context: SignInContext }[];
+    }>('/api/auth/signin/pending'),
   signInApprove: (id: string) =>
     request<{ code: string; label: string }>(`/api/auth/signin/${encodeURIComponent(id)}/approve`, {
       method: 'POST',

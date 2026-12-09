@@ -10,6 +10,7 @@
 // In memory, like pairing nonces: a request lives five minutes.
 
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import type { SignInContext } from '@patch/wire';
 
 export const SIGNIN_REQUEST_TTL_MS = 5 * 60 * 1000;
 /** Wrong codes allowed before the request is burned. */
@@ -33,6 +34,8 @@ export interface SignInRequest {
   expiresAt: number;
   state: 'pending' | 'approved' | 'denied';
   attempts: number;
+  /** What the server saw of the asking device, shown to whoever approves. */
+  context: SignInContext;
 }
 
 export type RedeemResult =
@@ -59,6 +62,7 @@ export class SignInRequestStore {
   create(
     label: string,
     deviceId: string,
+    context: SignInContext,
     nowMs: number,
   ): { request: SignInRequest; superseded: string[] } {
     this.sweep(nowMs);
@@ -82,6 +86,7 @@ export class SignInRequestStore {
       expiresAt: nowMs + SIGNIN_REQUEST_TTL_MS,
       state: 'pending',
       attempts: 0,
+      context,
     };
     this.entries.set(req.id, req);
     return { request: req, superseded };
