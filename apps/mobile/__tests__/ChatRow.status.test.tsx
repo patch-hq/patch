@@ -10,6 +10,12 @@ import type { ChatRow as ChatRowT } from '../src/stores/types';
 import { useChatStore } from '../src/stores/chatStore';
 import { __resetRouterMock } from './stubs/expo-router';
 
+/** A row drawn by its id from the store, as the list draws it. */
+function show(row: ChatRowT): React.ReactElement {
+  useChatStore.setState({ chats: { ...useChatStore.getState().chats, [row.chatId]: row } });
+  return <ChatRowItem chatId={row.chatId} />;
+}
+
 vi.mock('../src/components/ChatLongPressSheet', () => ({
   showChatLongPressSheet: vi.fn(),
   showChatSnoozeSheet: vi.fn(),
@@ -64,14 +70,14 @@ describe('ChatRowItem — server status label', () => {
   ])('%s %s reads %s', (state, reason, text) => {
     const row = makeRow(state, reason);
     useChatStore.setState({ activeChatId: null, chats: { c1: row } });
-    const r = renderRN(<ChatRowItem row={row} />);
+    const r = renderRN(show(row));
     expect(textOf(findHost(r.root, byTestId('row-status-c1')))).toBe(text);
   });
 
   it('draws the away icon, not the unread dot, for an away chat with unread output', () => {
     const row = makeRow('host_offline');
     useChatStore.setState({ activeChatId: null, chats: { c1: row } });
-    const r = renderRN(<ChatRowItem row={row} />);
+    const r = renderRN(show(row));
     expect(queryHost(r.root, byTestId('badge-away'))).not.toBeNull();
     expect(queryHost(r.root, byTestId('badge-done'))).toBeNull();
   });
@@ -79,7 +85,7 @@ describe('ChatRowItem — server status label', () => {
   it('shows the usual preview for an idle chat', () => {
     const row = makeRow('idle');
     useChatStore.setState({ activeChatId: null, chats: { c1: row } });
-    const r = renderRN(<ChatRowItem row={row} />);
+    const r = renderRN(show(row));
     expect(queryHost(r.root, byTestId('row-status-c1'))).toBeNull();
   });
 });

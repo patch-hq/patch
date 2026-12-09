@@ -9,14 +9,12 @@ import React from 'react';
 import {
   CHAT_SEARCH_MIN_QUERY,
   parseSearchQuery,
-  SPECIAL_THREAD_IDS,
   type ChatSearchHit,
   type ChatSearchHostResult,
   type ChatSearchResponse,
-  type ChatSearchSection,
 } from '@patch/wire';
 import type { ChatRow } from '../stores/types';
-import { isHidden, isSnoozed } from '../stores/types';
+import { sectionOf } from '../stores/rosterIndex';
 import { api } from '../api/rest';
 
 /** How long typing has to pause before the query is sent. */
@@ -78,16 +76,6 @@ export function findRanges(text: string, query: string): [number, number][] {
   const out: [number, number][] = [];
   for (const m of text.matchAll(re)) out.push([m.index, m.index + m[0].length]);
   return out;
-}
-
-/** The section a row is drawn under in the normal list. */
-export function sectionOf(row: ChatRow, now: number = Date.now()): ChatSearchSection {
-  if (row.chatId === SPECIAL_THREAD_IDS.manager) return 'manager';
-  if (row.status === 'archived') return 'archived';
-  if (isHidden(row)) return 'hidden';
-  if (isSnoozed(row, now)) return 'snoozed';
-  if (row.pinned) return 'pinned';
-  return 'folders';
 }
 
 /**

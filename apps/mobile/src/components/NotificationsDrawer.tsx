@@ -9,7 +9,7 @@ import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { create } from 'zustand';
-import { useChatStore } from '../stores/chatStore';
+import { useRosterRows } from '../stores/chatStore';
 import { useNotificationsStore } from '../stores/notificationsStore';
 import { deriveChatTitle } from '../lib/labels';
 import { radii, space, typography, useTheme } from '../lib/theme';
@@ -48,7 +48,7 @@ function DrawerBody(): React.ReactElement {
   const router = useRouter();
   const close = (): void => useNotificationsDrawerStore.getState().setOpen(false);
   const { items, unread, error, markRead } = useNotificationsStore();
-  const chats = useChatStore((s) => s.chats);
+  const chats = useRosterRows();
   const now = Date.now();
 
   return (

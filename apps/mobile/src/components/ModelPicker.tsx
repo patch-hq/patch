@@ -87,7 +87,7 @@ export function ModelPicker({
         : (catalogueLabel ?? selected);
 
   // Read when the menu opens, so a chat changing elsewhere never reorders it.
-  const chats = useChatStore((st) => st.chats);
+  const chats = useChatStore.getState().chats;
   const recentModels = React.useMemo(
     () => (menuOpen && hostId ? recentModelPicks(chats, hostId, catalog.models) : []),
     // Deliberately not keyed on `chats`: the list stays frozen while open.

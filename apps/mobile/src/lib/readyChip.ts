@@ -12,11 +12,11 @@
 import { NativeModules, Platform } from 'react-native';
 import { errorCopy } from '@patch/wire';
 import { deriveChatTitle } from './labels';
-import { needsAttention, sortAttentionQueue } from './attentionQueue';
+import { sortAttentionQueue } from './attentionQueue';
 import { notificationsOff } from './notificationsMaster';
 import { refreshRoster } from './rosterRefresh';
-import { sectionOf } from './chatSearch';
 import { useChatStore } from '../stores/chatStore';
+import { roster, subscribe } from '../stores/rosterIndex';
 import { useUiStore } from '../stores/uiStore';
 import { deriveBadge } from '../stores/types';
 import type { ChatRow } from '../stores/types';
@@ -31,11 +31,13 @@ export interface ReadyChipContent {
 }
 
 /** Chats in the inbox the user has something to look at in. Archived, hidden, snoozed and the Manager are not. */
-export function readyChats(chats: Record<string, ChatRow>, now: number = Date.now()): ChatRow[] {
+export function readyChats(chats: Record<string, ChatRow>): ChatRow[] {
   return sortAttentionQueue(
-    Object.values(chats).filter((r) => {
-      const section = sectionOf(r, now);
-      return (section === 'folders' || section === 'pinned') && needsAttention(r);
+    [...roster.attention()].flatMap((id) => {
+      const section = roster.sectionOf(id);
+      return chats[id] !== undefined && (section === 'folders' || section === 'pinned')
+        ? [chats[id]!]
+        : [];
     }),
   );
 }
@@ -134,9 +136,7 @@ export function syncReadyChip(): Promise<void> {
 /** Keep the chip in step with the store while the app runs. Returns the unsubscribe. */
 export function startReadyChip(): () => void {
   void syncReadyChip();
-  return useChatStore.subscribe((s, prev) => {
-    if (s.chats !== prev.chats) void syncReadyChip();
-  });
+  return subscribe('structure', () => void syncReadyChip());
 }
 
 /** A chat push reached the put-away app: re-read the roster, then redraw. */

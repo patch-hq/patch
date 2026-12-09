@@ -1,0 +1,335 @@
+// What the Chats roster means across rows, kept in step with `chatStore.chats`
+// one changed row at a time. A commit hands `patch` the ids it touched; each is
+// re-faceted, and only a row whose facet moved changes the buckets, so a
+// streamed token (a `lastSeq` or preview bump) costs one comparison.
+//
+// This is the only place that decides which section a chat is in, what order a
+// section is in, which chats need attention, and which titles are shared by
+// several hosts. Consumers read it and subscribe to the channel they care about.
+
+import React from 'react';
+import { AppState } from 'react-native';
+import { needsAttention } from '../lib/attentionQueue';
+import { isContinued } from '../lib/chatThreads';
+import { SPECIAL_THREAD_IDS, type ChatSearchSection } from '@patch/wire';
+import { deriveBadge, isHidden, isSnoozed, type ChatRow, type DisplayBadge } from './types';
+import { deriveChatTitle } from '../lib/labels';
+
+export type Section = 'manager' | 'pinned' | 'folders' | 'snoozed' | 'hidden' | 'archived';
+export type Channel = 'structure' | 'lifecycle' | 'recent';
+type Rows = Readonly<Record<string, ChatRow>>;
+
+/** How many of the most recently active chats the phone follows besides its offline copy. */
+export const RECENT_CHATS = 30;
+
+/** Everything about a row that the list, the chip, the counts or the host label read. */
+interface Facet {
+  section: Section | null;
+  folder: string;
+  /** Ascending order within its bucket; the chat id breaks ties. */
+  key: number;
+  badge: DisplayBadge;
+  pending: boolean;
+  attention: boolean;
+  name: string | null;
+  title: string;
+  hostId: string;
+  records: ChatRow['snoozeRecords'];
+  /** What the section counts depend on. */
+  lifecycle: string;
+  /** The chat this one continues, whose own listing depends on this row. */
+  continues: string | undefined;
+}
+
+function sectionKey(section: Section, row: ChatRow): number {
+  switch (section) {
+    case 'pinned':
+      return -(row.pinnedAt ?? 0);
+    case 'folders':
+      return -row.lastUserActivity;
+    case 'snoozed':
+      return row.snoozedUntil ?? 0;
+    case 'hidden':
+    case 'archived':
+      return -row.lastUpdated;
+    case 'manager':
+      return 0;
+  }
+}
+
+/** The section a row is drawn under in the normal list. */
+export function sectionOf(row: ChatRow, now: number = Date.now()): ChatSearchSection {
+  if (row.chatId === SPECIAL_THREAD_IDS.manager) return 'manager';
+  if (row.status === 'archived') return 'archived';
+  if (isHidden(row)) return 'hidden';
+  if (isSnoozed(row, now)) return 'snoozed';
+  if (row.pinned) return 'pinned';
+  return 'folders';
+}
+
+function facetOf(row: ChatRow, rows: Rows, now: number): Facet {
+  // A row known only from a reconnecting host's re-announcement has no status yet.
+  const listed = row.awaitingState !== true && row.status !== 'deleted' && !isContinued(row, rows);
+  const section = listed ? sectionOf(row, now) : null;
+  const badge = deriveBadge(row);
+  return {
+    section,
+    folder: row.folder,
+    key: section === null ? 0 : sectionKey(section, row),
+    badge,
+    pending: row.chatStatus === undefined,
+    attention: needsAttention(row),
+    name: row.name,
+    title: deriveChatTitle(row),
+    hostId: row.hostId,
+    records: row.snoozeRecords,
+    lifecycle: `${row.status}:${row.hidden ? 'h' : ''}`,
+    continues: row.continuedFrom,
+  };
+}
+
+function sameFacet(a: Facet, b: Facet): boolean {
+  return (Object.keys(a) as (keyof Facet)[]).every((k) => a[k] === b[k]);
+}
+
+const facets = new Map<string, Facet>();
+const sections: Record<'pinned' | 'snoozed' | 'hidden' | 'archived', string[]> = {
+  pinned: [],
+  snoozed: [],
+  hidden: [],
+  archived: [],
+};
+const folders = new Map<string, string[]>();
+let manager: string | null = null;
+const attention = new Set<string>();
+const hostsByTitle = new Map<string, Map<string, number>>();
+let recent: { id: string; at: number }[] = [];
+let latest: Rows = {};
+const versions: Record<Channel, number> = { structure: 0, lifecycle: 0, recent: 0 };
+const listeners: Record<Channel, Set<() => void>> = {
+  structure: new Set(),
+  lifecycle: new Set(),
+  recent: new Set(),
+};
+
+function bucketOf(f: Facet): string[] | null {
+  switch (f.section) {
+    case 'pinned':
+    case 'snoozed':
+    case 'hidden':
+    case 'archived':
+      return sections[f.section];
+    case 'folders': {
+      let list = folders.get(f.folder);
+      if (list === undefined) folders.set(f.folder, (list = []));
+      return list;
+    }
+    default:
+      return null;
+  }
+}
+
+function compare(aId: string, aKey: number, bId: string, bKey: number): number {
+  return aKey - bKey || (aId < bId ? -1 : aId > bId ? 1 : 0);
+}
+
+function positionIn(list: string[], id: string, key: number): number {
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const other = list[mid]!;
+    if (compare(other, facets.get(other)!.key, id, key) < 0) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function remove(id: string, f: Facet): void {
+  if (f.section === 'manager') manager = null;
+  const list = bucketOf(f);
+  if (list !== null) {
+    list.splice(positionIn(list, id, f.key), 1);
+    if (f.section === 'folders' && list.length === 0) folders.delete(f.folder);
+  }
+  attention.delete(id);
+  const hosts = hostsByTitle.get(f.title);
+  if (hosts !== undefined) {
+    const left = (hosts.get(f.hostId) ?? 0) - 1;
+    if (left > 0) hosts.set(f.hostId, left);
+    else hosts.delete(f.hostId);
+    if (hosts.size === 0) hostsByTitle.delete(f.title);
+  }
+}
+
+function add(id: string, f: Facet): void {
+  if (f.section === 'manager') manager = id;
+  const list = bucketOf(f);
+  if (list !== null) list.splice(positionIn(list, id, f.key), 0, id);
+  if (f.attention) attention.add(id);
+  const hosts = hostsByTitle.get(f.title) ?? new Map<string, number>();
+  hosts.set(f.hostId, (hosts.get(f.hostId) ?? 0) + 1);
+  hostsByTitle.set(f.title, hosts);
+}
+
+function topRecent(rows: Rows): { id: string; at: number }[] {
+  return Object.values(rows)
+    .map((r) => ({ id: r.chatId, at: r.lastUpdated }))
+    .sort((x, y) => y.at - x.at)
+    .slice(0, RECENT_CHATS);
+}
+
+/** Track `id`'s `lastUpdated` (undefined: gone); true when the set of recent chats changed. */
+function noteUpdated(id: string, at: number | undefined, rows: Rows): boolean {
+  const i = recent.findIndex((r) => r.id === id);
+  // A chat leaving the set, or falling within it, may let a chat outside it in: look again.
+  if (i >= 0 && (at === undefined || at < recent[i]!.at)) {
+    recent = topRecent(rows);
+    return at === undefined || !recent.some((r) => r.id === id);
+  }
+  if (at === undefined) return false;
+  if (i < 0 && recent.length >= RECENT_CHATS && at <= recent[recent.length - 1]!.at) return false;
+  if (i >= 0) recent.splice(i, 1);
+  const to = recent.findIndex((r) => r.at < at);
+  recent.splice(to < 0 ? recent.length : to, 0, { id, at });
+  if (recent.length > RECENT_CHATS) recent.pop();
+  return i < 0;
+}
+
+let wake: ReturnType<typeof setTimeout> | null = null;
+
+/** Snoozed is derived from the clock (spec/04 § Snooze): one timer, for the earliest wake. */
+function armWake(): void {
+  if (wake !== null) clearTimeout(wake);
+  wake = null;
+  const first = sections.snoozed[0];
+  if (first === undefined) return;
+  const delay = facets.get(first)!.key - Date.now() + 1;
+  wake = setTimeout(wakeDue, Math.min(Math.max(delay, 0), 2 ** 31 - 1));
+}
+
+function wakeDue(): void {
+  const now = Date.now();
+  const due = sections.snoozed.filter((id) => facets.get(id)!.key <= now);
+  patch(due, latest);
+  armWake();
+}
+
+/** Re-facet `ids` against `rows` (the chat store's rows once they are committed). */
+export function patch(ids: Iterable<string>, rows: Rows): void {
+  latest = rows;
+  const now = Date.now();
+  const touched = new Set(ids);
+  for (const id of [...touched]) {
+    const was = facets.get(id)?.continues;
+    const will = rows[id]?.continuedFrom;
+    if (was !== undefined) touched.add(was);
+    if (will !== undefined) touched.add(will);
+  }
+  const changed: Record<Channel, boolean> = { structure: false, lifecycle: false, recent: false };
+  for (const id of touched) {
+    const row = rows[id];
+    const prev = facets.get(id);
+    if (row === undefined) {
+      if (prev === undefined) continue;
+      remove(id, prev);
+      facets.delete(id);
+      changed.structure = true;
+      changed.lifecycle = true;
+      changed.recent = noteUpdated(id, undefined, rows) || changed.recent;
+      continue;
+    }
+    changed.recent = noteUpdated(id, row.lastUpdated, rows) || changed.recent;
+    const next = facetOf(row, rows, now);
+    if (prev !== undefined && sameFacet(prev, next)) continue;
+    if (prev !== undefined) remove(id, prev);
+    facets.set(id, next);
+    add(id, next);
+    changed.structure = true;
+    changed.lifecycle ||= prev === undefined || prev.lifecycle !== next.lifecycle;
+  }
+  if (changed.structure) {
+    swipe = null;
+    armWake();
+  }
+  for (const channel of Object.keys(changed) as Channel[]) {
+    if (!changed[channel]) continue;
+    versions[channel]++;
+    for (const fn of [...listeners[channel]]) fn();
+  }
+}
+
+export function subscribe(channel: Channel, fn: () => void): () => void {
+  listeners[channel].add(fn);
+  return () => void listeners[channel].delete(fn);
+}
+
+/** `select()` of the index, re-read whenever `channel` moves; the component renders again only when the answer differs. */
+export function useRoster<T>(select: () => T, channel: Channel = 'structure'): T {
+  return React.useSyncExternalStore((fn) => subscribe(channel, fn), select);
+}
+
+/** A marker that changes whenever `channel` does, for memoising what is built from the index. */
+export function useRosterVersion(channel: Channel = 'structure'): number {
+  return useRoster(() => versions[channel], channel);
+}
+
+let swipe: { ids: string[]; at: Map<string, number> } | null = null;
+
+function swipeOrder(): { ids: string[]; at: Map<string, number> } {
+  if (swipe === null) {
+    const ids = [
+      ...(manager === null ? [] : [manager]),
+      ...sections.pinned,
+      ...roster.folders().flatMap(([, list]) => list),
+    ];
+    swipe = { ids, at: new Map(ids.map((id, i) => [id, i])) };
+  }
+  return swipe;
+}
+
+export const roster = {
+  manager: (): string | null => manager,
+  sectionOf: (id: string): Section | null => facets.get(id)?.section ?? null,
+  pinned: (): readonly string[] => sections.pinned,
+  snoozed: (): readonly string[] => sections.snoozed,
+  hidden: (): readonly string[] => sections.hidden,
+  archived: (): readonly string[] => sections.archived,
+  /** The project folders and their chats, A→Z by path. */
+  folders: (): [string, readonly string[]][] =>
+    [...folders.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  attention: (): ReadonlySet<string> => attention,
+  recent: (): string[] => recent.map((r) => r.id),
+  /** The chats the user can swipe between, in the Chats tab's top-to-bottom order. */
+  order: (): readonly string[] => swipeOrder().ids,
+  /** The chats either side of `id` in that order; null at an end or when `id` is outside it. */
+  neighbours: (id: string): { prev: string | null; next: string | null } => {
+    const { ids, at } = swipeOrder();
+    const i = at.get(id);
+    return i === undefined
+      ? { prev: null, next: null }
+      : { prev: ids[i - 1] ?? null, next: ids[i + 1] ?? null };
+  },
+  isAmbiguous: (title: string): boolean => (hostsByTitle.get(title)?.size ?? 0) > 1,
+};
+
+/** The ids whose row differs between two rosters: one reference comparison per chat. */
+function moved(next: Rows, prev: Rows): string[] {
+  const ids = Object.keys(next).filter((id) => next[id] !== prev[id]);
+  for (const id of Object.keys(prev)) if (next[id] === undefined) ids.push(id);
+  return ids;
+}
+
+/** Keep the index in step with `store`'s rows: every change to them is patched in before any other subscriber hears of it. */
+export function followRows(store: {
+  getState(): { chats: Rows };
+  subscribe(listener: (state: { chats: Rows }, prev: { chats: Rows }) => void): () => void;
+}): void {
+  patch(Object.keys(store.getState().chats), store.getState().chats);
+  store.subscribe((state, prev) => {
+    if (state.chats !== prev.chats) patch(moved(state.chats, prev.chats), state.chats);
+  });
+  AppState.addEventListener('change', (state) => {
+    if (state === 'active') wakeDue();
+  });
+}

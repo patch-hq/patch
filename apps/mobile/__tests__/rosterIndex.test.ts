@@ -1,0 +1,332 @@
+// The roster index keeps what the Chats tab derives across rows (section, order,
+// attention, shared titles, recent chats) in step with the chat store, patched
+// one changed row at a time.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { useChatStore } from '../src/stores/chatStore';
+import { needsAttention } from '../src/lib/attentionQueue';
+import { deriveChatTitle } from '../src/lib/labels';
+import { RECENT_CHATS, roster, sectionOf, subscribe } from '../src/stores/rosterIndex';
+import type { ChatRow } from '../src/stores/types';
+
+function row(chatId: string, over: Partial<ChatRow> = {}): ChatRow {
+  return {
+    chatId,
+    name: chatId,
+    hostId: 'h1',
+    folder: '/f',
+    permissionMode: 'auto',
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    lastUpdated: 0,
+    lastUserActivity: 0,
+    lastReadSeq: 5,
+    preview: null,
+    pendingPermissions: [],
+    lastSeq: 5,
+    pendingWake: null,
+    snoozedUntil: null,
+    hidden: false,
+    backgroundTasks: null,
+    model: null,
+    jobId: null,
+    statusSummary: null,
+    statusKind: null,
+    statusDeclared: null,
+    goal: null,
+    reminder: null,
+    todos: [],
+    disabled: false,
+    ...over,
+  } as ChatRow;
+}
+
+const seed = (rows: ChatRow[]): void =>
+  useChatStore.setState({ chats: Object.fromEntries(rows.map((r) => [r.chatId, r])) });
+
+const put = (r: ChatRow): void =>
+  useChatStore.setState({ chats: { ...useChatStore.getState().chats, [r.chatId]: r } });
+
+beforeEach(() => useChatStore.getState()._reset());
+afterEach(() => vi.useRealTimers());
+
+describe('sections and order', () => {
+  it('puts each chat in one section, ordered within it', () => {
+    seed([
+      row(SPECIAL_THREAD_IDS.manager),
+      row('p1', { pinned: true, pinnedAt: 10 }),
+      row('p2', { pinned: true, pinnedAt: 20 }),
+      row('a', { folder: '/b', lastUserActivity: 1 }),
+      row('b', { folder: '/b', lastUserActivity: 2 }),
+      row('c', { folder: '/a' }),
+      row('s', { snoozedUntil: Date.now() + 60_000 }),
+      row('h', { hidden: true }),
+      row('x', { status: 'archived', lastUpdated: 5 }),
+      row('gone', { status: 'deleted' }),
+    ]);
+    expect(roster.manager()).toBe(SPECIAL_THREAD_IDS.manager);
+    expect(roster.pinned()).toEqual(['p2', 'p1']);
+    expect(roster.folders()).toEqual([
+      ['/a', ['c']],
+      ['/b', ['b', 'a']],
+    ]);
+    expect(roster.snoozed()).toEqual(['s']);
+    expect(roster.hidden()).toEqual(['h']);
+    expect(roster.archived()).toEqual(['x']);
+    expect(roster.order()).toEqual([SPECIAL_THREAD_IDS.manager, 'p2', 'p1', 'c', 'b', 'a']);
+    expect(roster.neighbours('b')).toEqual({ prev: 'c', next: 'a' });
+    expect(roster.neighbours('s')).toEqual({ prev: null, next: null });
+  });
+
+  it('lists a linked thread once, as its newest chat', () => {
+    seed([row('a', { continuedIn: 'b' }), row('b', { continuedFrom: 'a' })]);
+    expect(roster.folders()).toEqual([['/f', ['b']]]);
+    useChatStore.getState().removeChat('b');
+    expect(roster.folders()).toEqual([['/f', ['a']]]);
+  });
+
+  it('does not list a chat known only from a host re-announcing it', () => {
+    seed([row('a', { awaitingState: true })]);
+    expect(roster.folders()).toEqual([]);
+  });
+});
+
+describe('streaming', () => {
+  it('tells nobody when only a seq, preview or update time moves', () => {
+    seed([row('a'), row('b')]);
+    const heard = vi.fn();
+    const off = [
+      subscribe('structure', heard),
+      subscribe('lifecycle', heard),
+      subscribe('recent', heard),
+    ];
+    put(row('a', { lastSeq: 6, lastReadSeq: 5 }));
+    heard.mockClear();
+    put(row('a', { lastSeq: 7, lastReadSeq: 5, preview: 'more', lastUpdated: 3 }));
+    put(row('a', { lastSeq: 8, lastReadSeq: 5, preview: 'more words', lastUpdated: 4 }));
+    expect(heard).not.toHaveBeenCalled();
+    off.forEach((f) => f());
+  });
+
+  it('a chat becoming unread, or leaving a section, is heard', () => {
+    seed([row('a')]);
+    const heard = vi.fn();
+    const off = subscribe('structure', heard);
+    put(row('a', { lastSeq: 6 }));
+    expect(roster.attention().has('a')).toBe(true);
+    put(row('a', { lastSeq: 6, pinned: true, pinnedAt: 1 }));
+    expect(roster.pinned()).toEqual(['a']);
+    expect(heard).toHaveBeenCalledTimes(2);
+    off();
+  });
+
+  it('lifecycle moves on status or hidden, not on a pin', () => {
+    seed([row('a')]);
+    const heard = vi.fn();
+    const off = subscribe('lifecycle', heard);
+    put(row('a', { pinned: true, pinnedAt: 1 }));
+    expect(heard).not.toHaveBeenCalled();
+    put(row('a', { pinned: true, pinnedAt: 1, hidden: true }));
+    expect(heard).toHaveBeenCalledTimes(1);
+    off();
+  });
+});
+
+describe('shared titles', () => {
+  it('names a title once two hosts hold it, through add, rename, host change and removal', () => {
+    seed([row('a', { name: 'Fix' })]);
+    expect(roster.isAmbiguous('Fix')).toBe(false);
+    put(row('b', { name: 'Fix', hostId: 'h2' }));
+    expect(roster.isAmbiguous('Fix')).toBe(true);
+    put(row('b', { name: 'Other', hostId: 'h2' }));
+    expect(roster.isAmbiguous('Fix')).toBe(false);
+    put(row('b', { name: 'Fix', hostId: 'h1' }));
+    expect(roster.isAmbiguous('Fix')).toBe(false);
+    put(row('b', { name: 'Fix', hostId: 'h2' }));
+    useChatStore.getState().removeChat('b');
+    expect(roster.isAmbiguous('Fix')).toBe(false);
+  });
+});
+
+describe('snooze is derived from the clock', () => {
+  it('returns a chat to its folder when its wake time passes, by one timer', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    seed([row('a', { snoozedUntil: 1_060_000 }), row('b', { snoozedUntil: 1_120_000 })]);
+    expect(roster.snoozed()).toEqual(['a', 'b']);
+    vi.advanceTimersByTime(60_001);
+    expect(roster.snoozed()).toEqual(['b']);
+    expect(roster.folders()).toEqual([['/f', ['a']]]);
+    vi.advanceTimersByTime(60_000);
+    expect(roster.snoozed()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('recent chats', () => {
+  it('holds the most recently updated, and refills when one goes', () => {
+    const rows = Array.from({ length: RECENT_CHATS + 5 }, (_, i) =>
+      row(`c${i}`, { lastUpdated: i }),
+    );
+    seed(rows);
+    expect(roster.recent()).toHaveLength(RECENT_CHATS);
+    expect(roster.recent()[0]).toBe(`c${RECENT_CHATS + 4}`);
+    put(row('c0', { lastUpdated: 1000 }));
+    expect(roster.recent()[0]).toBe('c0');
+    useChatStore.getState().removeChat('c0');
+    expect(roster.recent()).toHaveLength(RECENT_CHATS);
+    expect(roster.recent()).not.toContain('c0');
+  });
+});
+
+/** What the index must say, worked out the slow way from the rows alone. */
+function oracle(rows: ChatRow[]) {
+  const byId = Object.fromEntries(rows.map((r) => [r.chatId, r]));
+  const listed = rows.filter(
+    (r) =>
+      r.awaitingState !== true &&
+      r.status !== 'deleted' &&
+      !(
+        r.continuedIn !== undefined &&
+        byId[r.continuedIn] !== undefined &&
+        byId[r.continuedIn]!.status !== 'deleted' &&
+        byId[r.continuedIn]!.continuedFrom !== undefined
+      ),
+  );
+  const ids = (section: string, by: (r: ChatRow) => number): string[] =>
+    listed
+      .filter((r) => sectionOf(r) === section)
+      .sort((a, b) => by(a) - by(b) || (a.chatId < b.chatId ? -1 : 1))
+      .map((r) => r.chatId);
+  const folders = new Map<string, string[]>();
+  for (const id of ids('folders', (r) => -r.lastUserActivity)) {
+    const f = byId[id]!.folder;
+    folders.set(f, [...(folders.get(f) ?? []), id]);
+  }
+  const titleHosts = new Map<string, Set<string>>();
+  for (const r of rows) {
+    const t = deriveChatTitle(r);
+    titleHosts.set(t, (titleHosts.get(t) ?? new Set()).add(r.hostId));
+  }
+  return {
+    pinned: ids('pinned', (r) => -(r.pinnedAt ?? 0)),
+    snoozed: ids('snoozed', (r) => r.snoozedUntil ?? 0),
+    hidden: ids('hidden', (r) => -r.lastUpdated),
+    archived: ids('archived', (r) => -r.lastUpdated),
+    folders: [...folders].sort(([a], [b]) => (a < b ? -1 : 1)),
+    attention: rows
+      .filter(needsAttention)
+      .map((r) => r.chatId)
+      .sort(),
+    ambiguous: [...titleHosts]
+      .filter(([, h]) => h.size > 1)
+      .map(([t]) => t)
+      .sort(),
+    recent: [...rows]
+      .sort((a, b) => b.lastUpdated - a.lastUpdated)
+      .slice(0, RECENT_CHATS)
+      .map((r) => r.lastUpdated),
+  };
+}
+
+describe('the index agrees with working it out from scratch', () => {
+  it('after any run of random changes', () => {
+    let state = 12345;
+    const rand = (n: number): number => {
+      state = (state + 0x6d2b79f5) | 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * n);
+    };
+    const make = (id: string): ChatRow =>
+      row(id, {
+        name: ['A', 'B', 'C', null][rand(4)]!,
+        hostId: `h${rand(3)}`,
+        folder: `/f${rand(4)}`,
+        pinned: rand(4) === 0,
+        pinnedAt: rand(50),
+        lastUserActivity: rand(50),
+        lastUpdated: rand(1000),
+        lastSeq: 5 + rand(2),
+        status: (['active', 'active', 'active', 'archived', 'deleted'] as const)[rand(5)]!,
+        hidden: rand(6) === 0,
+        snoozedUntil: rand(5) === 0 ? Date.now() + 60_000 + rand(50) : null,
+        chatStatus: { state: (['idle', 'running', 'failed'] as const)[rand(3)]!, since: 0 },
+        ...(rand(8) === 0 ? { awaitingState: true } : {}),
+      });
+    let rows: Record<string, ChatRow> = {};
+    for (let step = 0; step < 400; step++) {
+      const id = `c${rand(60)}`;
+      rows = { ...rows };
+      if (rand(7) === 0) delete rows[id];
+      else rows[id] = make(id);
+      if (rand(5) === 0) {
+        const link = `c${rand(60)}`;
+        if (rows[link] !== undefined && link !== id && rows[id] !== undefined) {
+          rows[link] = { ...rows[link]!, continuedIn: id };
+          rows[id] = { ...rows[id]!, continuedFrom: link };
+        }
+      }
+      useChatStore.setState({ chats: rows });
+      const want = oracle(Object.values(rows));
+      expect(roster.pinned()).toEqual(want.pinned);
+      expect(roster.snoozed()).toEqual(want.snoozed);
+      expect(roster.hidden()).toEqual(want.hidden);
+      expect(roster.archived()).toEqual(want.archived);
+      expect(roster.folders()).toEqual(want.folders);
+      expect([...roster.attention()].sort()).toEqual(want.attention);
+      expect(roster.recent().map((c) => rows[c]!.lastUpdated)).toEqual(want.recent);
+      for (const title of ['A', 'B', 'C', 'New chat']) {
+        expect(roster.isAmbiguous(title)).toBe(want.ambiguous.includes(title));
+      }
+    }
+  });
+});
+
+describe('at scale', () => {
+  it('a streamed message on a 20,000-chat roster touches one row and moves no structure', () => {
+    const rows = Array.from({ length: 20_000 }, (_, i) =>
+      row(`c${i}`, { folder: `/f${i % 50}`, lastUserActivity: i, lastUpdated: i }),
+    );
+    seed(rows);
+    useChatStore.setState({ rosterGeneration: 1 });
+    const heard = vi.fn();
+    const off = [subscribe('structure', heard), subscribe('lifecycle', heard)];
+    const rowListener = vi.fn();
+    const rowsBefore = useChatStore.getState().chats;
+    const untouched = rowsBefore['c1']!;
+    const unsubRow = useChatStore.subscribe((s, prev) => {
+      if (s.chats['c1'] !== prev.chats['c1']) rowListener();
+    });
+    useChatStore.getState().applyEvent({
+      type: 'chat.message',
+      chatId: 'c0',
+      role: 'assistant',
+      content: 'hello',
+      seq: 6,
+    });
+    expect(useChatStore.getState().chats['c1']).toBe(untouched);
+    expect(useChatStore.getState().chats['c0']!.lastSeq).toBe(6);
+    expect(heard.mock.calls.length).toBeLessThanOrEqual(1);
+    expect(rowListener).not.toHaveBeenCalled();
+    off.forEach((f) => f());
+    unsubRow();
+  });
+});
+
+describe('commits keep what did not change', () => {
+  it('replaces no row, and not the roster, when nothing about a chat changed', () => {
+    seed([row('a'), row('b')]);
+    const before = useChatStore.getState().chats;
+    useChatStore.getState().setName('a', 'a');
+    useChatStore.getState().setDisabled('a', false);
+    expect(useChatStore.getState().chats).toBe(before);
+    useChatStore.getState().setName('a', 'renamed');
+    const after = useChatStore.getState().chats;
+    expect(after).not.toBe(before);
+    expect(after['b']).toBe(before['b']);
+  });
+});

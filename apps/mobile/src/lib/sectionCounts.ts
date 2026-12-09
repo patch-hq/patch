@@ -10,8 +10,7 @@
 
 import React from 'react';
 import { api } from '../api/rest';
-import { noteCrumb } from './stallWatchdog';
-import { useChatStore } from '../stores/chatStore';
+import { subscribe } from '../stores/rosterIndex';
 import { usePresenceStore } from '../stores/presenceStore';
 
 export interface SectionCounts {
@@ -51,21 +50,8 @@ export function useSectionCounts(): SectionCounts {
         });
     };
     load();
-    // Refetch only when a chat's lifecycle actually moved, not on every
-    // streamed token — the same reference-check-then-signature filter as web.
-    let lastChats = useChatStore.getState().chats;
-    let lastSignature = lifecycleSignature(lastChats);
-    const unsubscribe = useChatStore.subscribe((state) => {
-      if (state.chats === lastChats) return;
-      lastChats = state.chats;
-      const t0 = Date.now();
-      const next = lifecycleSignature(lastChats);
-      const took = Date.now() - t0;
-      if (took >= 20) noteCrumb(`section signature ${took}ms`);
-      if (next === lastSignature) return;
-      lastSignature = next;
-      load();
-    });
+    // Refetch only when a chat's lifecycle actually moved, not on every streamed token.
+    const unsubscribe = subscribe('lifecycle', load);
     // Counts missed or failed while the socket was down are asked for again the
     // moment it is back; nothing else would, until a chat changed state.
     let lastConnection = usePresenceStore.getState().connection;
@@ -82,12 +68,4 @@ export function useSectionCounts(): SectionCounts {
   }, []);
 
   return counts;
-}
-
-/** Which chats exist and each one's `status` and `hidden`, order-independent. */
-function lifecycleSignature(chats: Record<string, { status: string; hidden: boolean }>): string {
-  return Object.entries(chats)
-    .map(([id, c]) => `${id}:${c.status}:${c.hidden ? 'h' : ''}`)
-    .sort()
-    .join('|');
 }

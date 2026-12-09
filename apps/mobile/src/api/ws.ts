@@ -36,6 +36,7 @@ import {
 } from '@patch/wire';
 import { clearCredential, loadCredential, store as feedStore } from '../lib/credential';
 import { lastCommitTiming, useChatStore } from '../stores/chatStore';
+import { roster, subscribe } from '../stores/rosterIndex';
 import { noteCrumb } from '../lib/stallWatchdog';
 import {
   dropTranscript,
@@ -226,10 +227,15 @@ export class PatchWs {
     this.appStateSub = AppState.addEventListener('change', this.handleAppState);
     // Opening or leaving a chat, and the list changing, change what this
     // phone follows; the server hears about it with `feed.follow`.
-    this.storeUnsub = useChatStore.subscribe((now, prev) => {
-      if (now.activeChatId !== prev.activeChatId || now.chats !== prev.chats)
+    const unsubStore = useChatStore.subscribe((now, prev) => {
+      if (now.activeChatId !== prev.activeChatId || now.timelines !== prev.timelines)
         this.scheduleFollowSync();
     });
+    const unsubRecent = subscribe('recent', () => this.scheduleFollowSync());
+    this.storeUnsub = () => {
+      unsubStore();
+      unsubRecent();
+    };
   }
 
   close(): void {
@@ -309,13 +315,10 @@ export class PatchWs {
     const { chats, timelines, activeChatId } = useChatStore.getState();
     const ids = new Set<string>();
     if (activeChatId !== null) ids.add(activeChatId);
-    const recent = Object.values(chats)
-      .sort((a, b) => b.lastUpdated - a.lastUpdated)
-      .slice(0, FEED_RECENT_CHATS);
-    for (const row of recent) ids.add(row.chatId);
-    const held = heldChatIds();
-    for (const chatId of Object.keys(chats)) {
-      if (held.has(chatId) || (timelines[chatId]?.length ?? 0) > 0) ids.add(chatId);
+    for (const chatId of roster.recent()) ids.add(chatId);
+    for (const chatId of heldChatIds()) if (chats[chatId] !== undefined) ids.add(chatId);
+    for (const [chatId, timeline] of Object.entries(timelines)) {
+      if (timeline.length > 0 && chats[chatId] !== undefined) ids.add(chatId);
     }
     return ids;
   }
@@ -1279,8 +1282,6 @@ export function resetWs(): void {
   _singleton = null;
 }
 
-/** How many of the most recently active chats the phone follows besides its offline copy. */
-const FEED_RECENT_CHATS = 30;
 /** How long store changes are gathered before checking whether the followed set changed. */
 const FOLLOW_SYNC_MS = 300;
 const FEED_POS_KEY = 'patch.feedPos';

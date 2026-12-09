@@ -6,7 +6,6 @@
 // locally until it answers. Mirrors the web sidebar shape (spec/15 ## Chats tab).
 
 import React from 'react';
-import { withoutContinued } from '../../src/lib/chatThreads';
 import { FlatList, Pressable, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useFrozenWhenBlurred } from '../../src/lib/useFrozenWhenBlurred';
@@ -23,12 +22,13 @@ import {
   Search,
   X,
 } from 'lucide-react-native';
-import { SPECIAL_THREAD_IDS, folderBackPill } from '@patch/wire';
 import { showNotificationsDrawer } from '../../src/components/NotificationsDrawer';
 import { useNotificationsStore } from '../../src/stores/notificationsStore';
 import { showSnoozeSheet } from '../../src/components/SnoozeSheet';
+import { folderBackPill } from '@patch/wire';
 import type { ChatSearchHit, ChatSearchHostResult } from '@patch/wire';
-import { useChatStore } from '../../src/stores/chatStore';
+import { useChatRow, useChatStore, useRosterRows } from '../../src/stores/chatStore';
+import { roster, useRosterVersion } from '../../src/stores/rosterIndex';
 import { ChatRowItem, useSettledPreview } from '../../src/components/ChatRow';
 import { BatchView } from '../../src/components/BatchView';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
@@ -73,7 +73,7 @@ import { startVoiceNote, releaseVoiceNoteIfHeld } from '../../src/lib/voiceNote'
 import { startCall, startVoiceCall } from '../../src/lib/voiceCall';
 import type { ChatRow, DisplayBadge } from '../../src/stores/types';
 import { useChatBadge } from '../../src/lib/chatBadge';
-import { isHidden, isRunning, isSnoozed } from '../../src/stores/types';
+import { isRunning } from '../../src/stores/types';
 import { badgeColor } from '../../src/lib/badge';
 import { getSectionOpen, setSectionOpen } from '../../src/lib/sectionCollapse';
 import type { CollapsibleSection } from '../../src/lib/sectionCollapse';
@@ -86,8 +86,6 @@ import { hasDraftText, useNewChatDraftStore } from '../../src/stores/newChatDraf
 type ChatsTabSection = Extract<CollapsibleSection, 'hidden' | 'snoozed' | 'archived'>;
 import { useSectionCounts, type SectionCounts } from '../../src/lib/sectionCounts';
 import { useArchivedChats, useHiddenChats } from '../../src/lib/archivedChats';
-
-const MANAGER_ID = SPECIAL_THREAD_IDS.manager;
 
 // Manager card — the fixed slot at the top of the list, drawn as its own card
 // rather than a chat row (spec/15 ## Chats tab §1): an avatar, the name, the
@@ -111,7 +109,12 @@ const MANAGER_STATUS: Record<DisplayBadge, string> = {
   read: 'Idle',
 };
 
-function ManagerRow({ row }: { row: ChatRow }): React.ReactElement {
+function ManagerRow({ chatId }: { chatId: string }): React.ReactElement | null {
+  const row = useChatRow(chatId);
+  return row === undefined ? null : <ManagerCard row={row} />;
+}
+
+function ManagerCard({ row }: { row: ChatRow }): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
   const preview = useSettledPreview(row);
@@ -228,17 +231,17 @@ function ManagerRow({ row }: { row: ChatRow }): React.ReactElement {
 // makes that containment structural rather than a convention rows have to obey.
 // Each row is a plain ChatRowItem — it shows its wake time in the timestamp
 // slot, and Unsnooze is on its swipe tray and long-press sheet.
-function SnoozedSection({ rows }: { rows: ChatRow[] }): React.ReactElement {
+function SnoozedSection({ chatIds }: { chatIds: readonly string[] }): React.ReactElement {
   return (
     <View testID="snoozed-section">
-      {rows.length === 0 ? (
+      {chatIds.length === 0 ? (
         <EmptyState
           icon={AlarmClock}
           title={EMPTY_STATES.snoozed.title}
           body={EMPTY_STATES.snoozed.body}
         />
       ) : (
-        rows.map((row) => <ChatRowItem key={row.chatId} row={row} />)
+        chatIds.map((id) => <ChatRowItem key={id} chatId={id} />)
       )}
     </View>
   );
@@ -504,27 +507,14 @@ interface Section {
   toggle?: ChatsTabSection;
   /** A collapsible header's count; `null` draws none (not loaded yet). */
   count?: number | null;
-  row?: ChatRow;
-  rows?: ChatRow[];
+  chatId?: string;
+  chatIds?: readonly string[];
 }
 
 interface Open {
   hidden: boolean;
   snoozed: boolean;
   archived: boolean;
-}
-
-/** Folders by path. A bare `.sort()` would compare each `[path, rows]` pair as the string "path,[object Object]", letting the comma outrank a space. */
-/** The user's own last activity, newest first; chatId breaks ties so equal keys never fall back to arrival order. */
-function byRecentActivity(a: ChatRow, b: ChatRow): number {
-  return (
-    b.lastUserActivity - a.lastUserActivity ||
-    (a.chatId < b.chatId ? -1 : a.chatId > b.chatId ? 1 : 0)
-  );
-}
-
-function byFolderPath(a: [string, ChatRow[]], b: [string, ChatRow[]]): number {
-  return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
 }
 
 /**
@@ -568,53 +558,22 @@ function buildSections(
       : byQuery.filter((r) => matchesStateFilter(r, stateFilter));
   };
 
-  // A row known only from a reconnecting host's re-announcement has no status
-  // yet (`ChatRow.awaitingState`); listing it would flash archived chats in.
-  const all = withoutContinued(Object.values(chats).filter((c) => c.awaitingState !== true));
-  const manager = all.find((c) => c.chatId === MANAGER_ID);
-  // `errored` is a chat whose last turn failed, not one the user put away — it
-  // belongs in its folder like any other live chat, same as web's own active
-  // bucket (`chatGroups.ts`'s `status !== 'archived' && status !== 'deleted'`).
-  // Strict `=== 'active'` silently dropped it from the Chats tab entirely,
-  // which is how the Failed state filter (and Unread, which also counts an
-  // `errored` badge) found nothing to show for one.
-  const active = all.filter(
-    (c) => c.chatId !== MANAGER_ID && c.status !== 'archived' && c.status !== 'deleted',
-  );
-  const userArchived = all.filter((c) => c.chatId !== MANAGER_ID && c.status === 'archived');
-  // A hidden chat is drawn in Hidden and nowhere else (spec/04 § Hidden) —
-  // checked before snooze, as the server does, so a hidden chat that is also
-  // snoozed is drawn once, there.
-  // Thousands of chats can be hidden: only sort them when the section is open.
-  const hiddenRows = active.filter(isHidden);
-  const hidden = open.hidden
-    ? hiddenRows.sort((a, b) => b.lastUpdated - a.lastUpdated)
-    : hiddenRows;
-  const visible = active.filter((c) => !isHidden(c));
-  // Snoozed is DERIVED from the clock, never a stored flag (spec/04 § Snooze),
-  // so a wake time that passed while the phone was asleep returns the chat to
-  // its folder on this first paint — no event required.
-  const snoozed = visible
-    .filter((c) => isSnoozed(c))
-    .sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0));
-  const userActive = visible.filter((c) => !isSnoozed(c));
-
-  const pinned = userActive
-    .filter((c) => c.pinned)
-    .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || (a.chatId < b.chatId ? -1 : 1));
-
-  const folders = new Map<string, ChatRow[]>();
-  for (const c of userActive) {
-    if (c.pinned) continue;
-    const list = folders.get(c.folder) ?? [];
-    list.push(c);
-    folders.set(c.folder, list);
-  }
+  // Which section a chat is in and in what order is the roster index's (a
+  // hidden chat is drawn in Hidden and nowhere else, a snoozed one wherever
+  // the clock says); this only lays the sections out.
+  const rowsOf = (ids: readonly string[]): ChatRow[] => ids.map((id) => chats[id]!);
+  const managerId = roster.manager();
+  const manager = managerId === null ? undefined : chats[managerId];
+  const hidden = rowsOf(roster.hidden());
+  const snoozed = rowsOf(roster.snoozed());
+  const userArchived = rowsOf(roster.archived());
+  const pinned = rowsOf(roster.pinned());
+  const folders = new Map(roster.folders().map(([folder, ids]) => [folder, rowsOf(ids)]));
 
   const out: Section[] = [];
   // No section header over Manager: the row is itself named "Manager".
   if (managerOn && manager && match([manager]).length > 0)
-    out.push({ kind: 'manager', row: manager });
+    out.push({ kind: 'manager', chatId: manager.chatId });
 
   if (attentionMatches && !searching) {
     let anyRows = false;
@@ -622,23 +581,21 @@ function buildSections(
     if (pinnedAttention.length > 0) {
       anyRows = true;
       out.push({ kind: 'header', label: 'Pinned' });
-      for (const r of pinnedAttention) out.push({ kind: 'pinned-row', row: r });
+      for (const r of pinnedAttention) out.push({ kind: 'pinned-row', chatId: r.chatId });
     }
-    for (const [folder, rows] of [...folders.entries()].sort(byFolderPath)) {
+    for (const [folder, rows] of folders) {
       const shown = sortAttentionQueue(rows.filter(attentionMatches));
       if (shown.length === 0) continue;
       anyRows = true;
       out.push({ kind: 'header', label: folder || '(no folder)' });
-      for (const r of shown) out.push({ kind: 'folder-row', row: r });
+      for (const r of shown) out.push({ kind: 'folder-row', chatId: r.chatId });
     }
     if (!anyRows) out.push({ kind: 'attention-empty' });
     // Archived stays reachable under the Unread filter: it is an archive, not
     // part of the "what needs me" queue, but it is never hidden.
     out.push({ kind: 'header', label: 'Archived', toggle: 'archived', count: counts.archived });
     if (open.archived) {
-      for (const r of [...userArchived].sort((a, b) => b.lastUpdated - a.lastUpdated)) {
-        out.push({ kind: 'archived-row', row: r });
-      }
+      for (const r of userArchived) out.push({ kind: 'archived-row', chatId: r.chatId });
     }
     return out;
   }
@@ -646,20 +603,14 @@ function buildSections(
   const pinnedShown = matchPinnedOrFolder(pinned);
   if (pinnedShown.length > 0) {
     out.push({ kind: 'header', label: 'Pinned' });
-    for (const r of pinnedShown) out.push({ kind: 'pinned-row', row: r });
+    for (const r of pinnedShown) out.push({ kind: 'pinned-row', chatId: r.chatId });
   }
   let folderRows = 0;
-  const folderEntries: Array<[string, ChatRow[]]> = [...folders.entries()];
-  // Each folder's rows, in spec/14 § Sidebar ordering — sorted by the user's
-  // own last activity (when they last sent a message, or chat creation), never
-  // `lastUpdated`: an agent reply, a status change, a job tick or a finished
-  // turn must not move a row.
-  const folderShown: Array<[string, ChatRow[]]> = folderEntries
-    .sort(byFolderPath)
-    .map(([folder, rows]): [string, ChatRow[]] => [
-      folder,
-      matchPinnedOrFolder([...rows].sort(byRecentActivity)),
-    ])
+  // Each folder's rows are already in spec/14 § Sidebar ordering — the user's
+  // own last activity, never `lastUpdated`: an agent reply, a status change, a
+  // job tick or a finished turn must not move a row.
+  const folderShown = [...folders]
+    .map(([folder, rows]): [string, ChatRow[]] => [folder, matchPinnedOrFolder(rows)])
     .filter(([, shown]) => shown.length > 0);
   if (grouping === 'status') {
     // Desktop's "Group by status": the same rows, re-bucketed under a status
@@ -667,7 +618,7 @@ function buildSections(
     for (const g of groupByStatus(folderShown.flatMap(([, shown]) => shown))) {
       folderRows += g.rows.length;
       out.push({ kind: 'header', label: g.label });
-      for (const r of g.rows) out.push({ kind: 'folder-row', row: r });
+      for (const r of g.rows) out.push({ kind: 'folder-row', chatId: r.chatId });
     }
   } else {
     for (const [folder, shown] of folderShown) {
@@ -678,7 +629,7 @@ function buildSections(
         ...(folder ? { folder } : {}),
         pill: folderBackPill(shown),
       });
-      for (const r of shown) out.push({ kind: 'folder-row', row: r });
+      for (const r of shown) out.push({ kind: 'folder-row', chatId: r.chatId });
     }
   }
   // The section headers below always draw, so the list is never empty and the
@@ -698,23 +649,21 @@ function buildSections(
   ) {
     out.push({ kind: 'chats-empty' });
   }
-  const archivedChronological = [...userArchived].sort((a, b) => b.lastUpdated - a.lastUpdated);
-
   if (searching) {
     const hiddenShown = match(hidden);
     if (hiddenShown.length > 0) {
       out.push({ kind: 'header', label: 'Hidden' });
-      for (const r of hiddenShown) out.push({ kind: 'hidden-row', row: r });
+      for (const r of hiddenShown) out.push({ kind: 'hidden-row', chatId: r.chatId });
     }
     const snoozedShown = match(snoozed);
     if (snoozedShown.length > 0) {
       out.push({ kind: 'header', label: 'Snoozed' });
-      out.push({ kind: 'snoozed-section', rows: snoozedShown });
+      out.push({ kind: 'snoozed-section', chatIds: snoozedShown.map((c) => c.chatId) });
     }
-    const archivedShown = match(archivedChronological);
+    const archivedShown = match(userArchived);
     if (archivedShown.length > 0) {
       out.push({ kind: 'header', label: 'Archived' });
-      for (const r of archivedShown) out.push({ kind: 'archived-row', row: r });
+      for (const r of archivedShown) out.push({ kind: 'archived-row', chatId: r.chatId });
     }
     // A query that matches nothing gets a proper empty state, not a blank
     // list (spec/15 § Empty states — empty chat search).
@@ -727,17 +676,17 @@ function buildSections(
   // `chat.state` then keeps live.
   out.push({ kind: 'header', label: 'Hidden', toggle: 'hidden', count: counts.hidden });
   if (open.hidden) {
-    for (const r of hidden) out.push({ kind: 'hidden-row', row: r });
+    for (const r of hidden) out.push({ kind: 'hidden-row', chatId: r.chatId });
   }
   // Snoozed counts its own rows: the cold-start list includes every snoozed
   // chat (`snoozed=include`), so the local number is exactly what opens.
   out.push({ kind: 'header', label: 'Snoozed', toggle: 'snoozed', count: snoozed.length });
-  if (open.snoozed) out.push({ kind: 'snoozed-section', rows: snoozed });
+  if (open.snoozed) out.push({ kind: 'snoozed-section', chatIds: snoozed.map((c) => c.chatId) });
   // Archived: its count is the server's total (useSectionCounts), and opening
   // it fetches the list behind it (useArchivedChats).
   out.push({ kind: 'header', label: 'Archived', toggle: 'archived', count: counts.archived });
   if (open.archived) {
-    for (const r of archivedChronological) out.push({ kind: 'archived-row', row: r });
+    for (const r of userArchived) out.push({ kind: 'archived-row', chatId: r.chatId });
   }
   return out;
 }
@@ -791,7 +740,7 @@ function searchItemKey(item: SearchItem): string {
 function SearchResults({ query }: { query: string }): React.ReactElement {
   const colors = useTheme();
   const search = useChatSearch(query);
-  const chats = useChatStore((s) => s.chats);
+  const chats = useRosterRows();
   // A host is named as the app already names it (its self-reported hostName,
   // the Hosts section's label), then by what the server said, then its id.
   const presence = usePresenceStore((s) => s.hosts);
@@ -828,7 +777,7 @@ function SearchResults({ query }: { query: string }): React.ReactElement {
               return (
                 <View testID={item.local ? 'chat-search-local-hit' : 'chat-search-hit'}>
                   <ChatRowItem
-                    row={row}
+                    chatId={row.chatId}
                     to={searchHitRoute(item.hit)}
                     matchLine={<SearchMatchLine hit={item.hit} />}
                   />
@@ -902,7 +851,7 @@ export default function ChatsScreen(): React.ReactElement {
     });
     router.setParams({ view: undefined });
   }, [linkedView, router]);
-  const chats = useFrozenWhenBlurred(useChatStore((s) => s.chats));
+  const structure = useFrozenWhenBlurred(useRosterVersion());
   // Hidden, Snoozed and Archived are COLLAPSED by default (§§5–7) — they are
   // cold storage, and their header count says what is in them without opening.
   // Every toggle is remembered across launches.
@@ -946,13 +895,11 @@ export default function ChatsScreen(): React.ReactElement {
   const activeChatId = useChatStore((s) => s.activeChatId);
   const [heldChatId, setHeldChatId] = React.useState<string | null>(null);
   const prevAttentionIdsRef = React.useRef<Set<string>>(new Set());
+  const activeIsWorking = useChatStore((s) =>
+    isRunning(activeChatId === null ? undefined : s.chats[activeChatId]),
+  );
   React.useEffect(() => {
-    const currentIds = new Set(
-      Object.values(chats)
-        .filter(needsAttention)
-        .map((c) => c.chatId),
-    );
-    const activeIsWorking = activeChatId !== null && isRunning(chats[activeChatId]);
+    const currentIds = new Set(roster.attention());
     if (
       attentionOnly &&
       activeChatId !== null &&
@@ -965,7 +912,7 @@ export default function ChatsScreen(): React.ReactElement {
       setHeldChatId(null);
     }
     prevAttentionIdsRef.current = currentIds;
-  }, [chats, attentionOnly, activeChatId, heldChatId]);
+  }, [structure, attentionOnly, activeChatId, activeIsWorking, heldChatId]);
   const attentionMatches = React.useMemo(
     () =>
       attentionOnly ? (row: ChatRow) => needsAttention(row) || row.chatId === heldChatId : null,
@@ -976,8 +923,19 @@ export default function ChatsScreen(): React.ReactElement {
   const grouping = useUiStore((s) => s.grouping);
   const items = React.useMemo(
     () =>
-      buildSections(chats, open, counts, query, attentionMatches, stateFilter, grouping, managerOn),
-    [chats, open, counts, query, attentionMatches, stateFilter, grouping, managerOn],
+      buildSections(
+        useChatStore.getState().chats,
+        open,
+        counts,
+        query,
+        attentionMatches,
+        stateFilter,
+        grouping,
+        managerOn,
+      ),
+    // `structure` stands for the roster: it moves when a chat changes section,
+    // order, attention or title, not on every streamed token.
+    [structure, open, counts, query, attentionMatches, stateFilter, grouping, managerOn],
   );
 
   const toggle = (section: ChatsTabSection): void => {
@@ -1053,7 +1011,7 @@ export default function ChatsScreen(): React.ReactElement {
                   item.kind === 'chats-empty' ||
                   item.kind === 'attention-empty'
                 ? `${item.kind}-${idx}`
-                : `r-${item.row?.chatId}`
+                : `r-${item.chatId}`
           }
           renderItem={({ item }) => {
             if (item.kind === 'header') {
@@ -1138,7 +1096,7 @@ export default function ChatsScreen(): React.ReactElement {
               );
             }
             if (item.kind === 'snoozed-section') {
-              return <SnoozedSection rows={item.rows ?? []} />;
+              return <SnoozedSection chatIds={item.chatIds ?? []} />;
             }
             if (item.kind === 'chats-empty') {
               return (
@@ -1159,11 +1117,11 @@ export default function ChatsScreen(): React.ReactElement {
                 />
               );
             }
-            if (!item.row) return null;
-            if (item.kind === 'manager') return <ManagerRow row={item.row} />;
+            if (!item.chatId) return null;
+            if (item.kind === 'manager') return <ManagerRow chatId={item.chatId} />;
             // pinned / folder / hidden / archived rows are regular user chats — full
             // ChatRowItem (⋯ row-actions menu + long-press context sheet).
-            return <ChatRowItem row={item.row} />;
+            return <ChatRowItem chatId={item.chatId} />;
           }}
           ListEmptyComponent={
             <EmptyState
