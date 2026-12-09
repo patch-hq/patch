@@ -170,7 +170,7 @@ describe('mobile chatStore', () => {
     expect(tl?.length).toBe(1);
     expect(tl?.[0]?.seq).toBe(0);
     expect(tl?.[0]?.localId).toBeUndefined();
-    expect(tl?.[0]?.deliveryPending).toBe(false);
+    expect(tl?.[0]?.deliveryPending).toBeFalsy();
   });
 
   it('the user’s spoken words are one message that grows in place as the host rewrites it', () => {

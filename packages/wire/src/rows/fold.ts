@@ -1,12 +1,5 @@
 import { isHostAway } from '../chat-status-label.js';
-import {
-  isTransientChatError,
-  OUT_OF_BAND_SEQ,
-  type StoppedBy,
-  type TurnEndCause,
-  type WireEvent,
-} from '../events.js';
-import { turnEndLine } from '../turn-states.js';
+import { isTransientChatError, OUT_OF_BAND_SEQ, type WireEvent } from '../events.js';
 import { isTurnStart, type Entry } from './entry.js';
 import {
   get,
@@ -14,6 +7,7 @@ import {
   know,
   afterLast,
   mint,
+  noteTurnEnd,
   park,
   promote,
   remove,
@@ -28,10 +22,10 @@ type Of<T extends WireEvent['type']> = Extract<WireEvent, { type: T }>;
 const ASK_USER_QUESTION = 'AskUserQuestion';
 
 /** The host tags spoken turns `[voice • …]` and a hand-off's request `[voice hand-off • …]`. */
-const stripVoicePrefix = (s: string): string =>
-  s.replace(/^\[voice(?: hand-off)? • [^\]]+\]\s*/, '');
-const isSpokenInCall = (s: string): boolean => /^\[voice • [^\]]+\]/.test(s);
-const isVoiceHandoff = (s: string): boolean => /^\[voice hand-off • [^\]]+\]/.test(s);
+export const stripVoicePrefix = (s: string): string =>
+  s.replace(/^\[voice(?:\s+hand-off)?\s*[•·]\s*[^\]]+\]\s*/, '');
+const isSpokenInCall = (s: string): boolean => /^\[voice\s*[•·]\s*[^\]]+\]/.test(s);
+const isVoiceHandoff = (s: string): boolean => /^\[voice\s+hand-off\s*[•·]\s*[^\]]+\]/.test(s);
 
 /** Drop the keys whose value is undefined or false, so an entry states only what is so. */
 function stated<T extends object>(fields: T): Partial<T> {
@@ -51,24 +45,6 @@ const lastIndexWhere = (list: readonly Entry[], pred: (e: Entry) => boolean): nu
   for (let i = list.length - 1; i >= 0; i--) if (pred(list[i]!)) return i;
   return -1;
 };
-
-/** Note how a turn ended, once per `turnId`, anchored to the last settled entry. */
-function noteTurnEnd(
-  w: Work,
-  turnId: string,
-  end: { cause: TurnEndCause; stoppedBy?: StoppedBy },
-): void {
-  if (turnEndLine(end) === null || w.turnEnds.some((m) => m.turnId === turnId)) return;
-  w.turnEnds = [
-    ...w.turnEnds,
-    {
-      turnId,
-      cause: end.cause,
-      ...(end.stoppedBy !== undefined ? { stoppedBy: end.stoppedBy } : {}),
-      anchor: w.live[w.live.length - 1]?.key ?? null,
-    },
-  ];
-}
 
 // ----------------------------------------------------------------- messages
 
@@ -171,8 +147,10 @@ function foldRetryAttempt(w: Work, e: Of<'chat.message'>): boolean {
   );
   if (at < 0) return false;
   const anchor = w.live[at]!;
-  const prior = anchor.attempts ?? [{ seq: anchor.seq }];
-  if (prior.some((a) => a.seq === e.seq)) return true;
+  const held = anchor.attempts ?? [{ seq: anchor.seq }];
+  if (held.some((a) => a.seq === e.seq)) return true;
+  // The user's own Retry opened a placeholder attempt; this is its echo.
+  const prior = held[held.length - 1]!.pending ? held.slice(0, -1) : held;
   // A generic `sdk_error` is marked on the bubble; it belongs to the previous attempt.
   const settled = prior.map((a, i) =>
     i !== prior.length - 1 ||
@@ -182,7 +160,14 @@ function foldRetryAttempt(w: Work, e: Of<'chat.message'>): boolean {
       ? a
       : { ...a, error: anchor.turnErrorMessage, errorCode: 'sdk_error' },
   );
-  const { turnFailed: _f, turnErrorMessage: _m, turnFailedSeq: _s, ...rest } = anchor;
+  const {
+    turnFailed: _f,
+    turnErrorMessage: _m,
+    turnFailedSeq: _s,
+    deliveryPending: _p,
+    deliveryFailed: _d,
+    ...rest
+  } = anchor;
   const context = e.systemContext;
   const attempts = [...settled, { seq: e.seq }];
   replace(w, anchor, {
@@ -219,10 +204,17 @@ function findHeld(
   for (let i = w.live.length - 1; i >= 0 && w.live[i]!.rank >= e.seq; i--) {
     if (same(w.live[i]!)) return w.live[i];
   }
-  // The turn the sender queued, now written to the log.
-  return e.role === 'user' && e.localId !== undefined
+  if (e.role !== 'user') return undefined;
+  // A send is matched by its localId; an echo that names none (a voice note's) by what was said.
+  return e.localId !== undefined
     ? w.tail.find((x) => x.localId === e.localId)
-    : undefined;
+    : w.tail.find(
+        (x) =>
+          x.role === 'user' &&
+          x.upload === undefined &&
+          x.localId !== undefined &&
+          (x.transcribing === true || x.content === content),
+      );
 }
 
 function onMessage(w: Work, e: Of<'chat.message'>): void {
@@ -256,7 +248,17 @@ function onMessage(w: Work, e: Of<'chat.message'>): void {
     });
     return;
   }
-  const { localId, queued: _q, delivery: _d, queuedOwnTurn: _o, streaming: _s, ...rest } = held;
+  const {
+    localId,
+    queued: _q,
+    delivery: _d,
+    queuedOwnTurn: _o,
+    streaming: _s,
+    deliveryPending: _p,
+    deliveryFailed: _f,
+    transcribing: _t,
+    ...rest
+  } = held;
   const next: Entry = { ...rest, content, seq: e.seq, ...mid, ...fields };
   if (w.held.streaming === held.key) w.held.streaming = null;
   if (localId === undefined) return replace(w, held, next);
@@ -433,9 +435,15 @@ function onQueued(w: Work, e: Of<'chat.queued'>): void {
     ...(e.ownTurn ? { queuedOwnTurn: true } : {}),
     ...(e.delivery ? { delivery: e.delivery } : {}),
   };
-  if (held?.queued) {
-    // The host re-announcing an edit: the turn keeps its place in the queue.
-    replace(w, held, { ...held, content: e.message, ...flags });
+  if (held?.localId !== undefined) {
+    // The host re-announcing an edit keeps the turn's place in the queue; a first word is delivery.
+    replace(
+      w,
+      held,
+      held.queued
+        ? { ...held, content: e.message, ...flags }
+        : { ...held, queued: true, ...flags, deliveryPending: false, deliveryFailed: false },
+    );
   } else if (!held && !w.held.known.has(e.localId)) {
     // A settled turn's late announcement is ignored.
     know(w, e.localId);
@@ -556,6 +564,13 @@ function onPermissionResponse(w: Work, e: Of<'chat.permission_response'>): void 
           ...(e.answers !== undefined ? { permissionAnswers: e.answers } : {}),
         },
   );
+  // The calls the card covers are drawn or hidden by how it was answered.
+  if (held.tool !== ASK_USER_QUESTION) return;
+  for (let i = upperBound(w.live, held.rank); i < w.live.length; i++) {
+    const next = w.live[i]!;
+    if (next.kind === 'permission') break;
+    if (next.kind === 'tool_call' && next.tool === ASK_USER_QUESTION) w.dirty.push(next.rank);
+  }
 }
 
 function onPermissionExpiry(w: Work, e: Of<'chat.permission_expiry_update'>): void {

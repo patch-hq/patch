@@ -194,7 +194,7 @@ describe('a direct call on the phone', () => {
     expect(calls.speak).toEqual([first, 'The deploy is slow though.']);
     // The finished message replaced the streamed one in place.
     expect(useChatStore.getState().timelines['c1']).toEqual([
-      expect.objectContaining({ seq: 4, streaming: false }),
+      expect.objectContaining({ seq: 4, content: expect.stringContaining('deploy is slow') }),
     ]);
     await endDirectCall();
   });

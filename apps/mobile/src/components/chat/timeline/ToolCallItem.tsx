@@ -110,7 +110,7 @@ export function ToolCallItem({
       state={result?.toolIsError ? 'failed' : runningSince !== undefined ? 'working' : 'done'}
       summary={phrase}
       source={toolSource(entry.tool)}
-      time={boxTime(entry.startedAt ?? entry.at)}
+      time={boxTime(entry.startedAt)}
       onLongPress={() => showMessageActions(copyableText(entry) ?? '')}
       accessibilityLabel={`Tool call ${entry.tool ?? ''} — tap to expand`}
       right={

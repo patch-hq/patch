@@ -1,11 +1,22 @@
 import { turnEndLine } from '../turn-states.js';
-import type { WireEvent } from '../events.js';
+import type { StoppedBy, TurnEndCause, WireEvent } from '../events.js';
 import type { Entry } from './entry.js';
 import { blockBounds, layout, type LayoutEnv } from './layout.js';
 import { fold, markBranchable } from './fold.js';
 import { insertMarks, sameRow } from './marks.js';
 import type { ChatFacts, Row, RowKey, SnoozeRow, TurnEnd, TurnEndRow } from './types.js';
-import { emptyHeld, lowerBound, upperBound, type Held, type Work } from './work.js';
+import {
+  emptyHeld,
+  get,
+  lowerBound,
+  noteTurnEnd,
+  park,
+  remove,
+  replace,
+  upperBound,
+  type Held,
+  type Work,
+} from './work.js';
 
 const ASK_USER_QUESTION = 'AskUserQuestion';
 
@@ -52,13 +63,25 @@ export function emptyRows(): RowsState {
   };
 }
 
-function envOf(held: Held): LayoutEnv {
+export function envOf(held: Held): LayoutEnv {
   return {
     results: held.results,
     handoffs: held.handoffs,
     answers: held.answers,
-    covered: (call) =>
-      call.tool === ASK_USER_QUESTION && held.askCards.some((card) => card.rank < call.rank),
+    covered: (call) => {
+      if (call.tool !== ASK_USER_QUESTION) return false;
+      let card: Entry | undefined;
+      for (const c of held.askCards)
+        if (c.rank < call.rank && (!card || c.rank > card.rank)) card = c;
+      // An unanswered or refused card cannot say why: the result the call came back with can.
+      return (
+        card !== undefined &&
+        !(
+          held.results.has(call.callId!) &&
+          held.byKey.get(card.key)?.permissionResolved !== 'approve'
+        )
+      );
+    },
   };
 }
 
@@ -135,33 +158,16 @@ function marksOf(
     ),
     ...turnEnds.flatMap((m) => {
       const text = turnEndLine(m);
-      return text === null
-        ? []
-        : [
-            reuse<TurnEndRow>({
-              kind: 'turnEnd',
-              key: `turn-end-${m.turnId}`,
-              rank: -1,
-              turnId: m.turnId,
-              cause: m.cause,
-              ...(m.stoppedBy !== undefined ? { stoppedBy: m.stoppedBy } : {}),
-              text,
-            }),
-          ];
+      return text === null ? [] : [reuse<TurnEndRow>(turnEndRow(m, text))];
     }),
   ];
 }
 
 /**
- * Apply events to a chat's transcript. Pure: the same state, events and facts
- * always give the same rows, and nothing reads a clock. Append, prepend and
- * filling a gap all come through here, and only the rows they touch are redrawn.
+ * One batch against a state: `run` edits the working copy, then only the rows it
+ * touched are drawn again. Every operation below is a batch.
  */
-export function applyEvents(
-  state: RowsState,
-  events: readonly WireEvent[],
-  facts: ChatFacts,
-): Applied {
+function step(state: RowsState, facts: ChatFacts, run: (w: Work) => void): Applied {
   if (state.held.version !== state.version)
     throw new Error('RowsState was already applied: use the one it returned');
   const w: Work = {
@@ -178,14 +184,18 @@ export function applyEvents(
   };
   const tail = w.tail;
   const turnEnds = w.turnEnds;
-  for (const event of events) {
-    fold(w, event);
-    markBranchable(w, event);
-  }
+  const results = w.held.results.size;
+  run(w);
   const changed = new Set<RowKey>();
   const rows = redraw(w, changed);
   const marksStale = w.turnEnds !== turnEnds || facts.snoozeRecords !== state.facts.snoozeRecords;
-  if (rows === state.rows && w.tail === tail && !marksStale && w.facts === facts) {
+  if (
+    rows === state.rows &&
+    w.tail === tail &&
+    !marksStale &&
+    w.facts === facts &&
+    w.held.results.size === results
+  ) {
     return { state, changed: [], republished: [], problems: w.problems };
   }
   const version = state.version + 1;
@@ -209,27 +219,97 @@ export function applyEvents(
   };
 }
 
+/**
+ * Apply events to a chat's transcript. Pure: the same state, events and facts
+ * always give the same rows, and nothing reads a clock. Append, prepend and
+ * filling a gap all come through here, and only the rows they touch are redrawn.
+ */
+export function applyEvents(
+  state: RowsState,
+  events: readonly WireEvent[],
+  facts: ChatFacts,
+): Applied {
+  return step(state, facts, (w) => {
+    for (const event of events) {
+      fold(w, event);
+      markBranchable(w, event);
+    }
+  });
+}
+
+/** A turn this surface sent and the server has not yet written to the log, shown below it. */
+export function parkLocal(state: RowsState, entry: Entry): RowsState {
+  return step(state, state.facts, (w) => park(w, entry)).state;
+}
+
+/** Change, or with `null` remove, the entry named `key`, wherever it is held; a key that is gone is left alone. */
+export function editEntry(
+  state: RowsState,
+  key: string,
+  edit: (entry: Entry) => Entry | null,
+): RowsState {
+  return step(state, state.facts, (w) => {
+    const held = get(w, key);
+    if (!held) return;
+    const next = edit(held);
+    if (next === null) remove(w, held);
+    else replace(w, held, next);
+  }).state;
+}
+
+/** Turn ends a history page states, each drawn after the entry at its `seq`; ones already held are kept. */
+export function noteTurnEnds(
+  state: RowsState,
+  ends: readonly { turnId: string; cause: TurnEndCause; stoppedBy?: StoppedBy; seq: number }[],
+): RowsState {
+  return step(state, state.facts, (w) => {
+    for (const { seq, ...end } of ends) {
+      const at = w.live[lowerBound(w.live, seq)];
+      noteTurnEnd(w, end.turnId, end, at?.rank === seq ? at.key : null);
+    }
+  }).state;
+}
+
 const rowsCache = new WeakMap<RowsState, readonly Row[]>();
+
+function turnEndRow(m: Omit<TurnEnd, 'anchor'>, text: string): TurnEndRow {
+  return {
+    kind: 'turnEnd',
+    key: `turn-end-${m.turnId}`,
+    rank: -1,
+    turnId: m.turnId,
+    cause: m.cause,
+    ...(m.stoppedBy !== undefined ? { stoppedBy: m.stoppedBy } : {}),
+    text,
+  };
+}
 
 /**
  * The chronological rows with dividers and turn-end lines in place, then the
  * turns still waiting on the server. Rows that did not change keep their object.
+ * `lastEnd` is the end the chat's status states: one the log has not told of is
+ * drawn at the close of the transcript.
  */
-export function rowsOf(state: RowsState): readonly Row[] {
-  const cached = rowsCache.get(state);
-  if (cached) return cached;
-  const ends = state.marks.flatMap((m) => {
-    if (m.kind !== 'turnEnd') return [];
-    const anchor = state.turnEnds.find((t) => t.turnId === m.turnId)!.anchor;
-    return [{ row: m, after: anchor === null ? undefined : state.held.byKey.get(anchor)?.rank }];
-  });
-  const snoozes = state.marks.filter((m): m is SnoozeRow => m.kind === 'snooze');
-  const out = [
-    ...insertMarks(state.rows, snoozes, ends),
-    ...state.tail.map((e): Row => ({ kind: 'entry', key: e.key, rank: e.rank, entry: e })),
-  ];
-  rowsCache.set(state, out);
-  return out;
+export function rowsOf(state: RowsState, lastEnd?: Omit<TurnEnd, 'anchor'>): readonly Row[] {
+  let out = rowsCache.get(state);
+  if (!out) {
+    const ends = state.marks.flatMap((m) => {
+      if (m.kind !== 'turnEnd') return [];
+      const anchor = state.turnEnds.find((t) => t.turnId === m.turnId)!.anchor;
+      return [{ row: m, after: anchor === null ? undefined : state.held.byKey.get(anchor)?.rank }];
+    });
+    const snoozes = state.marks.filter((m): m is SnoozeRow => m.kind === 'snooze');
+    out = [
+      ...insertMarks(state.rows, snoozes, ends),
+      ...state.tail.map((e): Row => ({ kind: 'entry', key: e.key, rank: e.rank, entry: e })),
+    ];
+    rowsCache.set(state, out);
+  }
+  const text =
+    lastEnd && !state.turnEnds.some((t) => t.turnId === lastEnd.turnId)
+      ? turnEndLine(lastEnd)
+      : null;
+  return lastEnd && text !== null ? [...out, turnEndRow(lastEnd, text)] : out;
 }
 
 /**

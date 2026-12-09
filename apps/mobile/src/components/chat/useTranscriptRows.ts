@@ -1,23 +1,15 @@
 import React from 'react';
 import type { ChatRow } from '../../stores/types';
-import {
-  type ChatEventEntry,
-  type VoiceHandoffView,
-  isLocalIdSettled,
-  useChatStore,
-} from '../../stores/chatStore';
+import { type ChatEventEntry, isLocalIdSettled, useChatStore } from '../../stores/chatStore';
 import { NO_TIMELINE } from './shared';
 import { branchPointsOf } from '../../lib/branchPoints';
 import { deriveBadge } from '../../stores/types';
 import { editQueuedMessage, takeSentEdit } from '../../lib/queuedActions';
 import { queueRefusedCopy, errorCopy } from '@patch/wire';
 import { getComposerDraft, setComposerDraft } from '../../lib/composerDraft';
-import { rowsFromTimeline, type FlatTurnEnd, type Row } from '@patch/wire/rows';
-import type { PlacedEntry, TimelineRow } from '../../lib/transcriptRows';
-import { isQuestionRowCoveredByCard } from '../../lib/askUserQuestion';
+import { rowsOf, rowsStateOf } from '@patch/wire/rows';
+import type { TimelineRow } from '../../lib/transcriptRows';
 import { useUiStore } from '../../stores/uiStore';
-
-const EMPTY_HANDOFFS: Record<number, VoiceHandoffView> = {};
 
 /**
  * The rows the list draws (spec/15 § Chat detail): tool calls folded into one row, an AskUserQuestion
@@ -26,14 +18,13 @@ const EMPTY_HANDOFFS: Record<number, VoiceHandoffView> = {};
  */
 export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
   const timeline = useChatStore((s) => s.timelines[chatId]) ?? NO_TIMELINE;
+  const lastEnd = row?.chatStatus?.lastEnd;
+  // Every row the log and the sends waiting on it make; queued turns are drawn apart, below the indicator.
+  const built = React.useMemo(() => rowsOf(rowsStateOf(timeline), lastEnd), [timeline, lastEnd]);
   const queuedEntries = React.useMemo(() => timeline.filter((e) => e.queued === true), [timeline]);
   const liveTimeline = React.useMemo(
     () => (queuedEntries.length === 0 ? timeline : timeline.filter((e) => e.queued !== true)),
     [timeline, queuedEntries],
-  );
-  const visibleTimeline = React.useMemo(
-    () => liveTimeline.filter((e) => !isQuestionRowCoveredByCard(e, liveTimeline)),
-    [liveTimeline],
   );
   // The queued message whose editor is open and what is typed in it. Held here, not in the row, so an
   // edit that loses the race with the message starting can still be handed to the composer (§ Edit).
@@ -83,44 +74,18 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
     const held = getComposerDraft(chatId);
     setComposerDraft(chatId, held.length > 0 ? `${held}\n${text}` : text);
   }, [queueRefusal, chatId]);
-  // Where each stopped / interrupted turn ended, by `turnId` (the server's cause). A status that states an
-  // end the store has not seen (a reloaded chat) draws it at the end of the transcript.
-  const turnEnds = useChatStore((s) => s.turnEnds[chatId]);
-  const lastEnd = row?.chatStatus?.lastEnd;
-  const endMarks = React.useMemo((): FlatTurnEnd[] => {
-    const marks: FlatTurnEnd[] = [...(turnEnds ?? [])];
-    if (lastEnd && !marks.some((m) => m.turnId === lastEnd.turnId)) {
-      marks.push({
-        turnId: lastEnd.turnId,
-        cause: lastEnd.cause,
-        ...(lastEnd.stoppedBy !== undefined ? { stoppedBy: lastEnd.stoppedBy } : {}),
-        anchor: null,
-      });
-    }
-    return marks;
-  }, [turnEnds, lastEnd]);
-  const snoozeRecords = row?.snoozeRecords;
   const chatModelForRows = row?.model;
-  // spec/15 § Chat detail — hand-off rows: each hand-off's state, by its own message's seq.
-  const voiceHandoffs = useChatStore((s) => s.voiceHandoffs[chatId] ?? EMPTY_HANDOFFS);
-  // What was drawn last: a row that has not changed keeps its object, and a run that grew keeps its key.
-  const drawnRef = React.useRef<{ chatId: string; rows: TimelineRow[] }>({ chatId, rows: [] });
-  const rows = React.useMemo(() => {
+  const rows = React.useMemo((): TimelineRow[] => {
     // spec/04 § Forking — edit and side thread only where the fork would succeed.
-    const points = branchPointsOf(visibleTimeline, chatModelForRows);
-    const previous = drawnRef.current.chatId === chatId ? drawnRef.current.rows : [];
-    const built = rowsFromTimeline(visibleTimeline, previous as Row<PlacedEntry>[], {
-      handoffs: voiceHandoffs,
-      snoozeRecords,
-      turnEnds: endMarks,
-    }).map((r): TimelineRow => {
-      if (r.kind !== 'entry') return r;
-      const point = points.get(r.entry.seq);
-      return point ? { ...r, branchPoint: point } : r;
-    });
-    drawnRef.current = { chatId, rows: built };
-    return built;
-  }, [chatId, visibleTimeline, snoozeRecords, chatModelForRows, voiceHandoffs, endMarks]);
+    const points = branchPointsOf(liveTimeline, chatModelForRows);
+    return built
+      .filter((r) => !(r.kind === 'entry' && r.entry.queued === true))
+      .map((r) => {
+        if (r.kind !== 'entry') return r;
+        const point = points.get(r.entry.seq);
+        return point ? { ...r, branchPoint: point } : r;
+      }) as TimelineRow[];
+  }, [built, liveTimeline, chatModelForRows]);
   // FlatList `inverted` wants newest-first; `rows` stays chronological for everything else.
   const invertedRows = React.useMemo(() => [...rows].reverse(), [rows]);
   // The agent is composing a reply: show the typing indicator until the turn produces its first
@@ -143,7 +108,6 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
   return {
     timeline,
     queuedEntries,
-    visibleTimeline,
     invertedRows,
     working,
     queuedEdit,

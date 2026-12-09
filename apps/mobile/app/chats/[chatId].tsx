@@ -83,7 +83,7 @@ function ChatDetailBody(): React.ReactElement {
     targetSeq: parseSeqParam(params.seq),
     justCreated: params.justCreated === '1',
   });
-  const find = useChatFind(chatId, transcript.visibleTimeline, scroll.jumpToSeq);
+  const find = useChatFind(chatId, transcript.timeline, scroll.jumpToSeq);
 
   // The AI-generated name; until it lands, the folder basename, then "New chat" (spec/04 § Name).
   const title = row ? deriveChatTitle(row) : 'Chat';

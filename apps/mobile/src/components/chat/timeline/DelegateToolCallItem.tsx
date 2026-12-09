@@ -27,7 +27,7 @@ export function DelegateToolCallItem({
   const byCall = useAgentForCall(chatId, entry.callId ?? '');
   const ackId = resultAck?.id ?? (result ? undefined : byCall?.id);
   const live = useAgent(chatId, ackId ?? '');
-  const time = boxTime(entry.startedAt ?? entry.at);
+  const time = boxTime(entry.startedAt);
 
   if (ackId === undefined) {
     return (

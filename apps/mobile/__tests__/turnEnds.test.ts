@@ -3,10 +3,11 @@
 // the entry it ended on. The surface works out nothing from the status it sees.
 
 import { describe, it, expect, beforeEach } from 'vitest';
+import { rowsStateOf } from '@patch/wire/rows';
 import { useChatStore } from '../src/stores/chatStore';
 
 const tl = () => useChatStore.getState().timelines['c1'] ?? [];
-const ends = () => useChatStore.getState().turnEnds['c1'] ?? [];
+const ends = () => rowsStateOf(tl()).turnEnds;
 
 beforeEach(() => {
   useChatStore.getState()._reset();
@@ -25,7 +26,7 @@ describe('noteHistoryTurnEnds (a reloaded chat)', () => {
       { turnId: 't3', cause: 'completed', seq: 2 },
     ]);
     s.noteHistoryTurnEnds('c1', [{ turnId: 't1', cause: 'stopped', seq: 1 }]);
-    expect(ends()).toEqual([{ turnId: 't1', cause: 'stopped', anchor: { seq: 1 } }]);
+    expect(ends()).toEqual([{ turnId: 't1', cause: 'stopped', anchor: 'm1' }]);
   });
 });
 
@@ -44,9 +45,7 @@ describe('a stop by something other than the user', () => {
       cause: 'stopped',
       stoppedBy: 'other',
     });
-    expect(ends()).toEqual([
-      { turnId: 't2', cause: 'stopped', stoppedBy: 'user', anchor: { seq: 2 } },
-    ]);
+    expect(ends()).toEqual([{ turnId: 't2', cause: 'stopped', stoppedBy: 'user', anchor: 'm2' }]);
   });
 });
 
@@ -59,7 +58,7 @@ describe('chat.stopped', () => {
       turnId: 't1',
       cause: 'stopped',
     });
-    expect(ends()).toEqual([{ turnId: 't1', cause: 'stopped', anchor: { seq: 2 } }]);
+    expect(ends()).toEqual([{ turnId: 't1', cause: 'stopped', anchor: 'm2' }]);
     expect(tl().find((e) => e.role === 'assistant')?.streaming).toBe(false);
   });
 

@@ -42,7 +42,7 @@ export const ToolGroupItem = React.memo(function ToolGroupItem({
       state={state}
       summary={summary}
       source={sources}
-      time={boxTime(calls[0]?.startedAt ?? calls[0]?.at)}
+      time={boxTime(calls[0]?.startedAt)}
       {...(aiError !== undefined
         ? {
             right: (

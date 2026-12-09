@@ -1,7 +1,7 @@
 import React from 'react';
 import type { ChatEventEntry } from '../../../stores/chatStore';
 import { Pressable, Text, View } from 'react-native';
-import { ToolBox, boxTime } from '../../ToolBox';
+import { ToolBox } from '../../ToolBox';
 import { ToolCodeText } from './toolParts';
 import { apiUrl } from '../../../config';
 import { asBlobRef, formatBytes } from './helpers';
@@ -97,7 +97,6 @@ export function ToolResultItem({ entry }: { entry: ChatEventEntry }): React.Reac
       state={entry.toolIsError ? 'failed' : 'done'}
       summary={toolCallSummary(entry.tool, undefined, undefined, true)}
       source={toolSource(entry.tool)}
-      time={boxTime(entry.at)}
       onLongPress={() => showMessageActions(copyableText(entry) ?? '')}
     >
       <ToolCodeText value={entry.toolResult} />
