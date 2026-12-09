@@ -154,6 +154,19 @@ describe('the Snooze sheet', () => {
     expect(snoozeChatSpy).toHaveBeenCalledWith('a', 8_640_000_000_000_000, expect.any(String));
   });
 
+  it('snoozes Until complete at once, with no goal draft, on a chat with a turn running', () => {
+    seedThree();
+    useChatStore
+      .getState()
+      .hydrate([row('a', { name: 'Billing', chatStatus: { state: 'running', since: 0 } })]);
+    const r = renderRN(<SnoozeSheet />);
+    actSync(() => showSnoozeSheet({ kind: 'chat', chatId: 'a' }));
+    press(r, 'snooze-sheet-preset-until-complete');
+    press(r, 'snooze-sheet-confirm');
+    expect(useSnoozeGoalDraftStore.getState().chatId).toBeNull();
+    expect(snoozeChatSpy).toHaveBeenCalledWith('a', 8_640_000_000_000_000, expect.any(String));
+  });
+
   it("wakes at the account's snooze morning hour and labels the preset with it", () => {
     const data = seedSettings();
     useSettingsStore.setState({

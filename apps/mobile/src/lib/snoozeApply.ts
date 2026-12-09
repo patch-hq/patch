@@ -100,12 +100,12 @@ export function applySnoozeSet(opts: {
 }
 
 /**
- * "Until complete" for one chat. A chat with a goal snoozes on it, and so does one with agents
- * running, which wait for those; any other is offered a drafted goal first, because the goal is
- * what brings the chat back.
+ * "Until complete" for one chat. A chat with a goal snoozes on it, and so does one with a turn or
+ * agents running, which wait for those; any other is offered a drafted goal first, because the
+ * goal is what brings the chat back.
  */
 export function snoozeUntilComplete(row: ChatRow): void {
-  if (row.goal === null && !((row.runningAgents ?? 0) > 0)) {
+  if (row.goal === null && !isRunning(row) && !((row.runningAgents ?? 0) > 0)) {
     showSnoozeGoalDraft(row.chatId);
     return;
   }

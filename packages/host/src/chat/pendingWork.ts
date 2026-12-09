@@ -12,6 +12,14 @@ export class PendingWork {
     return this.host.delegates.running(chatId).length > 0;
   }
 
+  /** Something an until-complete snooze can wait on with no goal: a turn running, or an agent. */
+  hasRunningTurnOrDelegates(chatId: string): boolean {
+    return (
+      this.host.stateEvent.aggregateActivity(chatId) === 'running' ||
+      this.hasRunningDelegates(chatId)
+    );
+  }
+
   private hasGoal(chatId: string): boolean {
     return (this.host.chatState.get(chatId)?.goal ?? null) !== null;
   }

@@ -381,6 +381,32 @@ describe('Snooze until complete', () => {
     daemon.shutdown();
   });
 
+  it('snoozes on a running turn without drafting a goal, and wakes when it returns', async () => {
+    const { backend, release } = gated();
+    const { daemon, folder } = setup(backend, undefined, undefined, {
+      draftGoal: async () => {
+        throw new Error('must not draft');
+      },
+    });
+    const id = await daemon.spawner.spawn({ folder });
+    daemon.chatState.pushMessage(id, { role: 'user', content: 'go', seq: 1, ts: T0 });
+    const turn = daemon.pump.sendInput({
+      chatId: id,
+      message: 'go',
+      localId: 'L1',
+      origin: 'user',
+    });
+    await sleep(20);
+    await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
+    expect(daemon.chatState.get(id)?.goal).toBe(null);
+    expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
+    release();
+    await turn;
+    await sleep(80);
+    expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
+    daemon.shutdown();
+  });
+
   it('snoozes on running agents without drafting a goal, and wakes once they are done', async () => {
     const { backend, release } = gated();
     const { daemon, folder } = setup(backend, undefined, undefined, {
