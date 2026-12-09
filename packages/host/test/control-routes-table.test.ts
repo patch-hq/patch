@@ -300,11 +300,12 @@ describe('control route table', () => {
         const text = res.body
           .replaceAll(chatId, '<chat>')
           .replaceAll(folder, '<folder>')
+          // Before the digit-run rule: a UUID tail with 11+ digits would otherwise be eaten by it.
+          .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<uuid>')
           .replace(/\d{11,}/g, 'N')
           // A spoken time is worded against today ("…, 1118 days ago"), so the count moves daily.
           .replace(/\d+ days ago/g, 'N days ago')
-          .replace(/[0-9A-HJKMNP-TV-Z]{26}/g, '<id>')
-          .replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, '<uuid>');
+          .replace(/[0-9A-HJKMNP-TV-Z]{26}/g, '<id>');
         answers[`${i} ${method} ${url.replaceAll(chatId, '<chat>')}`] = {
           status: res.statusCode,
           body: text,
