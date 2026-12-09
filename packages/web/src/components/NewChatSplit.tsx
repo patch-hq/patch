@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { ChevronDown, ExternalLink } from 'lucide-react';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
-import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
+import { shortcutLabel, useActionGlyphs } from '../lib/shortcuts.js';
 
 export function NewChatSplit({
   onNewChat,
@@ -36,7 +36,7 @@ export function NewChatSplit({
         type="button"
         className="new-chat-fab"
         data-testid="new-chat-fab"
-        title={shortcutTitle('New chat', newChatGlyphs)}
+        title={shortcutLabel(newChatGlyphs)}
         onClick={onNewChat}
       >
         + New chat
