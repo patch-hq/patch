@@ -1245,7 +1245,7 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
 
   async close(reason: string): Promise<void> {
     if (this.closed) return;
-    this.call.close();
+    this.call.close(reason);
     this.log('closing', { reason });
     this.reply?.flush();
     this.lastReply?.flush();

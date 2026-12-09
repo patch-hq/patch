@@ -1215,7 +1215,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
     this.releaseHeldReply();
     this.reply?.flush();
     this.lastReply?.flush();
-    this.call.close();
+    this.call.close(reason);
     this.closed = true;
     this.keepalive.stop();
     const w = this.setupWaiter;

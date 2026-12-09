@@ -112,6 +112,8 @@ export interface Push {
   text: string;
   handoffSettled: boolean;
   queuedAt: number;
+  /** What reaches the user in plain words if the call ends before this is spoken. */
+  afterHangup?: string;
 }
 
 export class VoiceAgentCall {
@@ -307,10 +309,26 @@ export class VoiceAgentCall {
     this.flush();
   }
 
-  close(): void {
+  close(reason?: string): void {
     if (this.closed) return;
     this.closed = true;
     this.stopWatching?.();
+    // A provider session limit hands the queued answers to the next session; any other end is the call's.
+    if (reason !== 'provider_session_limit') {
+      for (const p of this.pushes) {
+        if (p.afterHangup === undefined) continue;
+        this.opts.link.afterHangup({
+          chatId: this.chat,
+          source: this.opts.source,
+          text: p.afterHangup,
+        });
+      }
+      this.pushes.splice(
+        0,
+        this.pushes.length,
+        ...this.pushes.filter((p) => p.afterHangup === undefined),
+      );
+    }
     if (this.pushes.length > 0 || this.open > 0) {
       this.opts.logger.warn(
         { sessionId: this.opts.sessionId, pushes: this.pushes.length, openHandoffs: this.open },
@@ -335,7 +353,12 @@ export class VoiceAgentCall {
       }
       return;
     }
-    this.pushes.push({ text, handoffSettled: opts.handoffSettled === true, queuedAt: Date.now() });
+    this.pushes.push({
+      text,
+      handoffSettled: opts.handoffSettled === true,
+      queuedAt: Date.now(),
+      ...(opts.afterHangup !== undefined ? { afterHangup: opts.afterHangup } : {}),
+    });
     this.flush();
   }
 
