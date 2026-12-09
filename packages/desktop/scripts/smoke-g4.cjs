@@ -24,7 +24,7 @@ const { spawnSync } = require('node:child_process');
 const { writeFileSync, mkdtempSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 
-const SERVER_URL = process.env.PATCH_SERVER_URL || 'http://localhost:5173/app/';
+const SERVER_URL = process.env.PATCH_DESKTOP_SERVER_URL || 'http://localhost:5173/app/';
 
 // Build a route URL under /app, preserving the ?credential= dev-bypass param.
 // The authed URL is `http://host/app/?credential=JWT`; appending `/menubar`

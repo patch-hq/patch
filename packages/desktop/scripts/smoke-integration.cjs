@@ -7,7 +7,7 @@
 // etc. and assert their genuine side effects on real BrowserWindow/Tray/IPC.
 //
 // Usage: electron scripts/smoke-integration.cjs
-//   PATCH_SERVER_URL overrides the SPA (default: deployed app + a dummy
+//   PATCH_DESKTOP_SERVER_URL overrides the SPA (default: deployed app + a dummy
 //   ?credential= so we can assert query-string preservation through routeUrl).
 //
 // Prints `INTEGRATION_RESULT <json>`; exit 0 = all checks passed.
@@ -15,8 +15,8 @@
 const assert = require('node:assert/strict');
 const { app, ipcMain, BrowserWindow } = require('electron');
 
-if (!process.env.PATCH_SERVER_URL) {
-  process.env.PATCH_SERVER_URL = 'https://patch.example.com/app/?credential=SMOKE';
+if (!process.env.PATCH_DESKTOP_SERVER_URL) {
+  process.env.PATCH_DESKTOP_SERVER_URL = 'https://patch.example.com/app/?credential=SMOKE';
 }
 
 app.disableHardwareAcceleration();

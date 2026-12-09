@@ -4,9 +4,9 @@
 #
 # Why this works without rebuilding the .app: the desktop shell is a thin
 # Electron wrapper that just loads a URL (packages/desktop/src/main.ts). It
-# already honours the PATCH_SERVER_URL env override AND preserves a `?credential=`
+# already honours the PATCH_DESKTOP_SERVER_URL env override AND preserves a `?credential=`
 # query on it (the dev-auth bypass, packages/web/src/lib/credential.ts). So we
-# launch the existing installed binary with PATCH_SERVER_URL pointed at the
+# launch the existing installed binary with PATCH_DESKTOP_SERVER_URL pointed at the
 # local vite dev server — no `pnpm dist`, no copy into /Applications. The .app
 # bundle never has to change for a UI edit; the UI it shows is whatever the
 # local server serves, hot-reloaded.
@@ -110,6 +110,6 @@ quit_app
 sleep 0.5
 
 # Launch the installed binary directly (Finder's `open` would NOT pass env).
-PATCH_SERVER_URL="$APP_URL" nohup "$APP_BIN" >/tmp/patch-desktop-app.log 2>&1 &
+PATCH_DESKTOP_SERVER_URL="$APP_URL" nohup "$APP_BIN" >/tmp/patch-desktop-app.log 2>&1 &
 echo "==> Patch desktop launched (pid $!). UI changes now hot-reload into the app."
 echo "    logs: /tmp/patch-desktop-app.log    stop: scripts/dev-desktop.sh --stop"

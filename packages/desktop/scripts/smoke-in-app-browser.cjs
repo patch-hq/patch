@@ -14,8 +14,8 @@
 const assert = require('node:assert/strict');
 const { app, ipcMain } = require('electron');
 
-if (!process.env.PATCH_SERVER_URL) {
-  process.env.PATCH_SERVER_URL = 'https://patch.example.com/app/?credential=SMOKE';
+if (!process.env.PATCH_DESKTOP_SERVER_URL) {
+  process.env.PATCH_DESKTOP_SERVER_URL = 'https://patch.example.com/app/?credential=SMOKE';
 }
 app.disableHardwareAcceleration();
 

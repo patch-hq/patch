@@ -9,11 +9,11 @@
 // point of registering globally). Because the main window is hidden when we
 // fire, a working result proves the binding is global, not window-scoped.
 //
-// Usage: electron scripts/smoke-hotkeys.cjs  (PATCH_SERVER_URL overrides the URL)
+// Usage: electron scripts/smoke-hotkeys.cjs  (PATCH_DESKTOP_SERVER_URL overrides the URL)
 
 const { app, BrowserWindow, globalShortcut } = require('electron');
 
-const SERVER_URL = process.env.PATCH_SERVER_URL || 'http://localhost:5173/app/';
+const SERVER_URL = process.env.PATCH_DESKTOP_SERVER_URL || 'http://localhost:5173/app/';
 const base = SERVER_URL.replace(/\/$/, '');
 const HOTKEY = process.env.PATCH_GLOBAL_HOTKEY || 'Control+Space';
 const CALL_HOTKEY = process.env.PATCH_GLOBAL_CALL_HOTKEY || 'Control+Shift+Space';

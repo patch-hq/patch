@@ -1,7 +1,7 @@
 // Electron main process — group 19 desktop shell.
 //
 // Surfaces:
-//   - Main BrowserWindow loads the deployed web SPA (PATCH_SERVER_URL) in
+//   - Main BrowserWindow loads the deployed web SPA (PATCH_DESKTOP_SERVER_URL) in
 //     production, the vite dev server in dev (default :5173).
 //   - System tray (macOS menu-bar). Click → BrowserWindow popover modeled on
 //     design/web-hi-fi-menubar.html (manager + recents). Right-click →
@@ -131,11 +131,11 @@ import {
 
 // NO server address is built into the app (spec/05 § Desktop first run). A
 // packaged app learns which server it uses from the first run and remembers it;
-// `pnpm dev` runs against the local vite SPA; PATCH_SERVER_URL overrides either
+// `pnpm dev` runs against the local vite SPA; PATCH_DESKTOP_SERVER_URL (not the host's PATCH_SERVER_URL, which the app may inherit) overrides either
 // way (a developer's escape hatch, never a default).
 const DEV_SERVER_URL = 'http://localhost:5173/app/';
 /** The SPA's base URL, once known. Set before any window is created. */
-let SERVER_URL = process.env['PATCH_SERVER_URL'] ?? (app.isPackaged ? '' : DEV_SERVER_URL);
+let SERVER_URL = process.env['PATCH_DESKTOP_SERVER_URL'] ?? (app.isPackaged ? '' : DEV_SERVER_URL);
 /** The first page the main window loads: SERVER_URL plus the credential in its fragment. */
 let initialUrl: string | null = null;
 /** What the first run started (the local server, a relay bridge), to stop at quit. */
@@ -2264,10 +2264,10 @@ function showSetupWindow(offerMove = false): {
  * Work out which server this app talks to (spec/05 § Desktop first run): the
  * remembered one, or the answer to the first-run question. Sets SERVER_URL and
  * the credential-carrying first page, or quits if the question is closed
- * unanswered. A developer run (`pnpm dev`, or PATCH_SERVER_URL) skips all of it.
+ * unanswered. A developer run (`pnpm dev`, or PATCH_DESKTOP_SERVER_URL) skips all of it.
  */
 async function resolveServer(): Promise<'ready' | 'stop'> {
-  if (process.env['PATCH_SERVER_URL'] || !app.isPackaged) return 'ready';
+  if (process.env['PATCH_DESKTOP_SERVER_URL'] || !app.isPackaged) return 'ready';
   const firstRun = loadFirstRun();
   const userData = app.getPath('userData');
   let setup: ReturnType<typeof showSetupWindow> | null = null;

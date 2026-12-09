@@ -28,7 +28,7 @@ test(
       : [entry, `--user-data-dir=${profile}`];
     const env = {
       ...process.env,
-      PATCH_SERVER_URL: `http://127.0.0.1:${server.address().port}/app/`,
+      PATCH_DESKTOP_SERVER_URL: `http://127.0.0.1:${server.address().port}/app/`,
     };
     delete env.ELECTRON_RUN_AS_NODE;
     let first, second;
