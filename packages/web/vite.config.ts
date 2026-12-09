@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { readBuildInfo, buildInfoDefines } from './build-info';
+import { workerFileNames } from './worker-policy';
 
 // Build provenance, from the monorepo's single source of truth
 // (scripts/version.mjs). Until this existed, a built bundle's only identity was
@@ -85,6 +86,7 @@ export default defineConfig({
       '/audio': { target: audioProxy, ws: true },
     },
   },
+  worker: { rollupOptions: { output: { entryFileNames: workerFileNames() } } },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
