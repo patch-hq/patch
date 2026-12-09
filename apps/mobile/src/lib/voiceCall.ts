@@ -40,7 +40,7 @@ import { callEnds } from './callEnds';
 import { rememberCallSession } from './callRecord';
 import { playCallSound, syncCallSoundLoop } from './callSounds';
 import { waitForCallRoute } from './callRoute';
-import { Audio } from 'expo-av';
+import { getRecordingPermissionsAsync } from 'expo-audio';
 import {
   AUDIO_NOTICE_CODES,
   decodeAudio,
@@ -395,7 +395,7 @@ async function openAttempt(
       throw new Error('mic permission denied');
     }
     if (!current()) return;
-    // No expo-av audio mode here: on Android it sets MODE_NORMAL and turns the
+    // No audio mode (setAudioModeAsync) here: on Android it sets MODE_NORMAL and turns the
     // speakerphone on, undoing the headset route the voice service sets, so the
     // reply played from the phone with earbuds in. The service owns the route.
 
@@ -643,7 +643,7 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
         if (frame.code === 'mic_silent') {
           // Say what to do about it, once the permission is checked.
           void describeMicSilent(frame.message, {
-            has: async () => (await Audio.getPermissionsAsync()).granted,
+            has: async () => (await getRecordingPermissionsAsync()).granted,
             ask: () => ensurePermission('microphone'),
           })
             .then((t) =>

@@ -284,9 +284,9 @@ describe('startDictation — live preview (best-effort, never affects the final 
   });
 
   it('mic permission denied surfaces onError and never starts capture', async () => {
-    const { Audio } = await import('expo-av');
+    const Audio = await import('expo-audio');
     micNeedsPrompt();
-    vi.spyOn(Audio, 'requestPermissionsAsync').mockResolvedValueOnce({ granted: false });
+    vi.spyOn(Audio, 'requestRecordingPermissionsAsync').mockResolvedValueOnce({ granted: false });
     const { startDictation } = await import('../src/lib/dictation');
     const onError = vi.fn();
     startDictation('c1', vi.fn(), onError);
@@ -382,11 +382,11 @@ describe('startDictation — finish() idempotency + cancel', () => {
 
 describe('startDictation — the audio plane is warmed AHEAD of the gesture', () => {
   it('after warmDictation, startMicCapture is called SYNCHRONOUSLY with no permission/audio-mode round trip in front of it', async () => {
-    const { Audio } = await import('expo-av');
+    const Audio = await import('expo-audio');
     const { warmDictation, startDictation } = await import('../src/lib/dictation');
     await warmDictation();
 
-    const requestSpy = vi.spyOn(Audio, 'requestPermissionsAsync');
+    const requestSpy = vi.spyOn(Audio, 'requestRecordingPermissionsAsync');
     const handle = startDictation('c1', vi.fn(), vi.fn());
 
     // No `await`, no `flush()` — the mic is started in the SAME tick as the
@@ -398,8 +398,8 @@ describe('startDictation — the audio plane is warmed AHEAD of the gesture', ()
   });
 
   it('warmDictation resolves the permission exactly once, however often it is called', async () => {
-    const { Audio } = await import('expo-av');
-    const modeSpy = vi.spyOn(Audio, 'getPermissionsAsync');
+    const Audio = await import('expo-audio');
+    const modeSpy = vi.spyOn(Audio, 'getRecordingPermissionsAsync');
     const { warmDictation } = await import('../src/lib/dictation');
     await Promise.all([warmDictation(), warmDictation()]);
     await warmDictation();
@@ -407,10 +407,10 @@ describe('startDictation — the audio plane is warmed AHEAD of the gesture', ()
   });
 
   it('warmDictation never shows a permission dialog — it reads the current grant and stays cold if it is not granted', async () => {
-    const { Audio } = await import('expo-av');
-    vi.spyOn(Audio, 'getPermissionsAsync').mockResolvedValueOnce({ granted: false });
+    const Audio = await import('expo-audio');
+    vi.spyOn(Audio, 'getRecordingPermissionsAsync').mockResolvedValueOnce({ granted: false });
     micNeedsPrompt();
-    const requestSpy = vi.spyOn(Audio, 'requestPermissionsAsync');
+    const requestSpy = vi.spyOn(Audio, 'requestRecordingPermissionsAsync');
     const { warmDictation, startDictation } = await import('../src/lib/dictation');
 
     await warmDictation();
@@ -427,13 +427,13 @@ describe('startDictation — the audio plane is warmed AHEAD of the gesture', ()
   });
 
   it('a gesture that ends while the permission dialog is still up never starts the mic', async () => {
-    const { Audio } = await import('expo-av');
+    const Audio = await import('expo-audio');
     let grant!: (v: { granted: boolean }) => void;
     micNeedsPrompt();
-    vi.spyOn(Audio, 'requestPermissionsAsync').mockReturnValueOnce(
+    vi.spyOn(Audio, 'requestRecordingPermissionsAsync').mockReturnValueOnce(
       new Promise((r) => {
         grant = r;
-      }) as ReturnType<typeof Audio.requestPermissionsAsync>,
+      }) as ReturnType<typeof Audio.requestRecordingPermissionsAsync>,
     );
     const { startDictation } = await import('../src/lib/dictation');
     const onError = vi.fn();

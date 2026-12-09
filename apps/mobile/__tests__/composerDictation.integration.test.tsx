@@ -285,10 +285,10 @@ describe('composer dictation (real session) — an empty result is never silent'
 
 describe('composer dictation (real session) — the press path does no permission work', () => {
   it('mounting warms the audio plane, so the gesture itself makes no permission/audio-mode round trip', async () => {
-    const { Audio } = await import('expo-av');
+    const Audio = await import('expo-audio');
     const r = await mountWarm();
     micNeedsPrompt();
-    const requestSpy = vi.spyOn(Audio, 'requestPermissionsAsync');
+    const requestSpy = vi.spyOn(Audio, 'requestRecordingPermissionsAsync');
 
     await actAsync(() => {
       mic(r)['onPressIn']!();
@@ -302,10 +302,10 @@ describe('composer dictation (real session) — the press path does no permissio
   });
 
   it('a denied permission still reaches the user (warming is not a bypass)', async () => {
-    const { Audio } = await import('expo-av');
-    vi.spyOn(Audio, 'getPermissionsAsync').mockResolvedValue({ granted: false });
+    const Audio = await import('expo-audio');
+    vi.spyOn(Audio, 'getRecordingPermissionsAsync').mockResolvedValue({ granted: false });
     micNeedsPrompt();
-    vi.spyOn(Audio, 'requestPermissionsAsync').mockResolvedValue({ granted: false });
+    vi.spyOn(Audio, 'requestRecordingPermissionsAsync').mockResolvedValue({ granted: false });
     const r = await mountWarm();
     await actAsync(() => {
       mic(r)['onPressIn']!();
