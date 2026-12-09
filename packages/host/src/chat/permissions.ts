@@ -32,7 +32,7 @@ import {
 const SETTLED_ECHO_CAP = 200;
 
 export type PermissionsHost = ChatPart<
-  'turnControl' | 'permissionMode' | 'turnOrigins' | 'lifecycle'
+  'turnControl' | 'permissionMode' | 'turnOrigins' | 'lifecycle' | 'snooze'
 >;
 
 export interface PermissionResult {
@@ -350,6 +350,11 @@ export class ChatPermissions {
       this.host.turnControl.isRunning(chatId) ? 'running' : 'idle',
     );
     this.host.emitState(chatId);
+    // A person approving (or refusing) a tool ends what woke a snoozed chat: it
+    // goes back to its snooze. A question card has its own way back.
+    if (ans.by === undefined && tool !== ASK_USER_QUESTION) {
+      this.host.snooze.resumeAfterAnswer(chatId);
+    }
   }
 
   /** Remember a settled answer so a redelivery of it is told the same outcome. */
