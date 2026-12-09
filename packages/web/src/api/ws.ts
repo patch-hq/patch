@@ -47,6 +47,8 @@ import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { takeSignInConfirm } from '../lib/signInConfirm.js';
 import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { lateAnswerMessage } from '../lib/lateAnswer.js';
+import { sendMessage } from '../lib/sendQueue.js';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
 import { callEnds } from '../lib/callEnds.js';
 import { showServerNotify } from '../lib/serverNotify.js';
@@ -1331,6 +1333,18 @@ export class PatchWs {
       // commit unresolved: a permission prompt stuck pending forever on a
       // question that was already answered. Land the queue first.
       this.flushStoreQueue();
+      // An answer sent after the question had expired: the card resolved
+      // optimistically, the host then denied it, so the agent never heard it.
+      // Deliver it as an ordinary message rather than dropping it.
+      if (decision === 'deny') {
+        const card = useChatStore
+          .getState()
+          .timelines[
+            event.chatId
+          ]?.find((e) => e.kind === 'permission' && e.requestId === event.requestId);
+        const late = card ? lateAnswerMessage(card) : null;
+        if (late !== null) sendMessage(event.chatId, late, []);
+      }
       useChatStore
         .getState()
         .resolvePermission(event.chatId, event.requestId, decision, event.answers);

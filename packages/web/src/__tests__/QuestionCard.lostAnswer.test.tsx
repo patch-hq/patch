@@ -52,7 +52,7 @@ describe('question card outcome', () => {
       />,
     );
     expect(screen.getByTestId('permission-outcome').textContent).toBe(
-      'Not received: the question had timed out',
+      'The question had timed out: your answer was sent as a message',
     );
   });
 });
