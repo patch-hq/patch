@@ -1,6 +1,7 @@
 import { modelHasCapability } from '@patch/wire';
 import type { VoiceHandoffView } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
+import type { ChatEventEntry } from '../stores/chatStore.js';
 import { resnoozeTarget } from '../lib/resnoozeAfterAnswer.js';
 import { SnoozeDivider } from '../components/SnoozeDivider.js';
 import type { PlanItem, TranscriptModel } from './derive/transcriptPlan.js';
@@ -28,7 +29,14 @@ export interface TranscriptView {
   handleAttemptAt: (seq: number, idx: number, lastSeq: number) => void;
 }
 
-/** The plan as elements. Keys: live rows by seq+index; queued rows by localId, so a shifting index never remounts an open editor. */
+/** A row's key is a durable fact of its entry, never its list position, so loading an older page or a shifting queue remounts nothing. */
+function rowKey(e: ChatEventEntry): string {
+  if (e.localId !== undefined) return `q-${e.localId}`;
+  if (e.callId) return `${e.kind}-${e.callId}`;
+  return `${e.kind}-${e.seq}`;
+}
+
+/** The plan as elements. */
 export function renderPlan(items: PlanItem[], v: TranscriptView): JSX.Element[] {
   const { chatId, row, model, actions: a, turns: t } = v;
   const out: JSX.Element[] = [];
@@ -49,7 +57,7 @@ export function renderPlan(items: PlanItem[], v: TranscriptView): JSX.Element[] 
       case 'sentTo':
         out.push(
           <SentToCard
-            key={`sent-${item.index}`}
+            key={`sent-${item.key}`}
             chatId={item.head.chatId}
             parentChatId={chatId}
             message={item.head.message}
@@ -61,7 +69,7 @@ export function renderPlan(items: PlanItem[], v: TranscriptView): JSX.Element[] 
       case 'tool':
         out.push(
           <ToolCall
-            key={`${item.entry.seq}-${item.index}`}
+            key={rowKey(item.entry)}
             entry={item.entry}
             result={item.result}
             chatId={chatId}
@@ -72,7 +80,7 @@ export function renderPlan(items: PlanItem[], v: TranscriptView): JSX.Element[] 
       case 'toolGroup':
         out.push(
           <ToolGroup
-            key={`g-${item.entries[0]?.seq}-${item.index}`}
+            key={`g-${item.entries[0] ? rowKey(item.entries[0]) : item.index}`}
             entries={item.entries}
             chatId={chatId}
           />,
@@ -84,11 +92,7 @@ export function renderPlan(items: PlanItem[], v: TranscriptView): JSX.Element[] 
         const queuePos = entry.queued ? i - model.queuedFrom + 1 : undefined;
         out.push(
           <TimelineEntry
-            key={
-              entry.queued && entry.localId !== undefined
-                ? `q-${entry.localId}`
-                : `${entry.seq}-${i}`
-            }
+            key={rowKey(entry)}
             entry={item.shown}
             chatId={chatId}
             isJobTrigger={entry.seq === model.firstUserSeq}

@@ -144,6 +144,7 @@ export type PlanItem =
   | { kind: 'snoozeDivider'; record: SnoozeRecord }
   | {
       kind: 'sentTo';
+      key: string;
       index: number;
       head: { chatId: string; message: string };
       targets: SendTarget[];
@@ -301,6 +302,7 @@ export function planRows(
       if (targets && head) {
         out.push({
           kind: 'sentTo',
+          key: entry.callId ?? String(entry.seq),
           index: i,
           head,
           targets,
