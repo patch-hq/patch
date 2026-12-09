@@ -7,7 +7,7 @@
 //
 // NO FALLBACK: a failed command is shown to the user as an error.
 
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { Linking, NativeModules, Platform } from 'react-native';
 import type { PhoneCommand } from '@patch/wire';

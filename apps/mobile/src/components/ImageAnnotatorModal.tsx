@@ -10,7 +10,7 @@
 import React from 'react';
 import { ActivityIndicator, Modal, Pressable, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import {
   annotatedName,
   buildAnnotatorHtml,

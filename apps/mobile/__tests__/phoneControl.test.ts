@@ -11,7 +11,7 @@ vi.mock('react-native', () => ({
   NativeModules: { PatchMediaKey: { send: (a: string) => send(a) } },
   Linking: { openURL: (u: string) => openURL(u) },
 }));
-vi.mock('expo-file-system', () => ({
+vi.mock('expo-file-system/legacy', () => ({
   cacheDirectory: 'file:///cache/',
   downloadAsync: (...a: unknown[]) => downloadAsync(...a),
   getContentUriAsync: async (u: string) => `content://${u}`,

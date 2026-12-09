@@ -47,7 +47,6 @@ vi.mock('../src/lib/hookCheck', async (orig) => ({
 }));
 
 vi.mock('expo-image-picker', () => ({
-  MediaTypeOptions: { Images: 'Images' },
   requestMediaLibraryPermissionsAsync: requestPermSpy,
   getMediaLibraryPermissionsAsync: getPermSpy,
   launchImageLibraryAsync: launchLibrarySpy,

@@ -145,7 +145,7 @@ import {
   permissionModeLabel,
 } from '../lib/permissionModes';
 import { receiveImagePaste } from '../lib/nativePaste';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { extractLongPaste, pastedTextName } from '../lib/longPaste';
 import {
   filterSkills,
@@ -1530,7 +1530,7 @@ export function Composer({
     try {
       if (!(await ensurePermission('photos'))) throw new Error('photo library permission denied');
       const res = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         quality: 1,
         // Multi-select (spec/15 § Composer): a phone pick is a whole trip
         // through the OS picker, so one trip must be able to bring back every
@@ -1561,7 +1561,7 @@ export function Composer({
     try {
       if (!(await ensurePermission('camera'))) throw new Error('camera permission denied');
       const res = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         quality: 1,
       });
       if (res.canceled) return;

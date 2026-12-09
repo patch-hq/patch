@@ -41,7 +41,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   __clearAllMmkv();
   saveCredential('a.b.c');
-  store().delete('patch.feedPos');
+  store().remove('patch.feedPos');
   __resetPendingForTests();
   resetChatWindows();
   useChatStore.getState()._reset();

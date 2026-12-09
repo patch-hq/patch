@@ -35,7 +35,7 @@ export function loadCachedChatList(): ChatListRow[] {
     if (!Array.isArray(parsed)) throw new Error('cached chat list is not an array');
     return parsed as ChatListRow[];
   } catch (e) {
-    store().delete(CHAT_LIST_KEY);
+    store().remove(CHAT_LIST_KEY);
     console.error('chat list cache:', (e as Error).message);
     return [];
   }

@@ -137,7 +137,7 @@ function migrateOldSingleDraft(): { cached: CachedShape; pending: string[] } | n
   }
   if (text === undefined) return null;
   try {
-    store().delete(OLD_SINGLE_DRAFT_KEY);
+    store().remove(OLD_SINGLE_DRAFT_KEY);
   } catch {
     // Best-effort cleanup only.
   }
@@ -467,8 +467,8 @@ export const useNewChatDraftStore = create<NewChatDraftState>((set, get) => ({
     pendingOp.clear();
     localEditAt.clear();
     try {
-      store().delete(CACHE_KEY);
-      store().delete(OLD_SINGLE_DRAFT_KEY);
+      store().remove(CACHE_KEY);
+      store().remove(OLD_SINGLE_DRAFT_KEY);
     } catch {
       // Nothing to clear if storage is unavailable.
     }

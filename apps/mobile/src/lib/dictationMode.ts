@@ -8,7 +8,7 @@
 //
 // Utterances are transcribed strictly in order. Every failure reaches `onError`.
 
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import {
   createUtteranceSegmenter,
   isPhantomTranscript,

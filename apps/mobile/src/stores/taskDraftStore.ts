@@ -57,7 +57,7 @@ export const useTaskDraftStore = create<TaskDraftStore>((set, get) => ({
   },
 
   _reset() {
-    store().delete(KEY);
+    store().remove(KEY);
     set({ drafts: {} });
   },
 }));

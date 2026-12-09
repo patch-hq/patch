@@ -2,7 +2,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { adviseNotes, checkHooks, HOOK_CHECK_TIMEOUT_MS } from '../src/lib/hookCheck';
 import * as credential from '../src/lib/credential';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { HOOK_IMAGES_MAX, HOOK_IMAGE_MAX_BASE64 } from '@patch/wire/hooks';
 import type { PendingAttachment } from '../src/stores/composerAttachmentStore';
 

@@ -21,7 +21,7 @@ export function setScreenToken(token: string): void {
 }
 
 export function clearScreenToken(): void {
-  store().delete(TOKEN_KEY);
+  store().remove(TOKEN_KEY);
 }
 
 /**

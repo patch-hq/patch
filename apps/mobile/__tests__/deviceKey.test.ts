@@ -13,7 +13,7 @@ function isValidEd25519PublicKey(s: string): boolean {
 }
 
 beforeEach(() => {
-  store().delete('patch.devicePrivateKey.v1');
+  store().remove('patch.devicePrivateKey.v1');
 });
 
 describe('deviceKey', () => {
@@ -48,7 +48,7 @@ describe('deviceKey', () => {
 
   it('generates a fresh key after the stored seed is cleared', () => {
     const a = getOrCreateDeviceKeypair();
-    store().delete('patch.devicePrivateKey.v1');
+    store().remove('patch.devicePrivateKey.v1');
     const b = getOrCreateDeviceKeypair();
     expect(b.publicKey).not.toBe(a.publicKey);
   });

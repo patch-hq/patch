@@ -41,7 +41,7 @@ export function setRoute(route: ServerRoute): void {
 }
 
 export function clearRoute(): void {
-  store().delete(ROUTE_KEY);
+  store().remove(ROUTE_KEY);
 }
 
 /** The origin requests are addressed to: the server itself, or the relay placeholder. */

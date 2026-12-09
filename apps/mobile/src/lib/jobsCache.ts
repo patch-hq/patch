@@ -13,7 +13,7 @@ export function loadCachedJobs(): unknown[] | undefined {
     if (!Array.isArray(parsed)) throw new Error('cached jobs list is not an array');
     return parsed;
   } catch (e) {
-    store().delete(JOBS_LIST_KEY);
+    store().remove(JOBS_LIST_KEY);
     console.error('jobs cache:', (e as Error).message);
     return undefined;
   }
