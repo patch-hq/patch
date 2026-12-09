@@ -363,14 +363,12 @@ describe('ChatRoute regression', () => {
       kind: 'message',
       role: 'user',
       content: 'from phone',
-      at: 0,
     };
     const reply: ChatEventEntry = {
       seq: 41,
       kind: 'message',
       role: 'assistant',
       content: 'done',
-      at: 0,
     };
 
     it('pins to the reply when follow was dropped before the phone message', async () => {
@@ -475,8 +473,8 @@ describe('ChatRoute regression', () => {
   // scrolled to.
   it('does not re-yank when a newer echo reconciles and an older pending one resurfaces', async () => {
     const base: ChatEventEntry[] = [
-      { seq: 0, kind: 'message', role: 'user', content: 'first', localId: 'L-a', at: 0 },
-      { seq: 1, kind: 'message', role: 'user', content: 'second', localId: 'L-b', at: 0 },
+      { seq: 0, kind: 'message', role: 'user', content: 'first', localId: 'L-a' },
+      { seq: 1, kind: 'message', role: 'user', content: 'second', localId: 'L-b' },
     ];
     seedChat('c-send-two', base);
     renderChat('c-send-two');
@@ -505,9 +503,7 @@ describe('ChatRoute regression', () => {
   });
 
   it('ignores a scroll event that echoes our own programmatic scroll (self-scroll guard)', async () => {
-    const base: ChatEventEntry[] = [
-      { seq: 0, kind: 'message', role: 'user', content: 'hi', at: 0 },
-    ];
+    const base: ChatEventEntry[] = [{ seq: 0, kind: 'message', role: 'user', content: 'hi' }];
     seedChat('c-self-scroll', base);
     renderChat('c-self-scroll');
     const stream = screen.getByTestId('chat-stream');
@@ -559,9 +555,7 @@ describe('ChatRoute regression', () => {
   // against the exact value we last set (value-based), which holds
   // regardless of how many frames the browser takes to dispatch the echo.
   it('does not disengage follow mode when our own scroll echo is dispatched several frames late', async () => {
-    const base: ChatEventEntry[] = [
-      { seq: 0, kind: 'message', role: 'user', content: 'hi', at: 0 },
-    ];
+    const base: ChatEventEntry[] = [{ seq: 0, kind: 'message', role: 'user', content: 'hi' }];
     seedChat('c-late-echo', base);
     renderChat('c-late-echo');
     const stream = screen.getByTestId('chat-stream');
@@ -621,7 +615,7 @@ describe('ChatRoute regression', () => {
   //    nothing can race.
   describe('cancelling follow mode the instant the user scrolls up (spec/14 § Main chat panel)', () => {
     function seedStreamingChat(chatId: string): HTMLElement {
-      seedChat(chatId, [{ seq: 0, kind: 'message', role: 'user', content: 'hi', at: 0 }]);
+      seedChat(chatId, [{ seq: 0, kind: 'message', role: 'user', content: 'hi' }]);
       renderChat(chatId);
       const stream = screen.getByTestId('chat-stream');
       Object.defineProperty(stream, 'scrollHeight', { configurable: true, value: 12000 });
@@ -783,7 +777,6 @@ describe('ChatRoute regression', () => {
           tool: 'mcp__patch__patch_send_to',
           callId: 'k1',
           toolArgs: { chatId: '01CHILDULID', message: 'Carry on' },
-          at: 0,
         },
         {
           seq: 2,
@@ -791,7 +784,6 @@ describe('ChatRoute regression', () => {
           callId: 'k1',
           tool: 'mcp__patch__patch_send_to',
           toolResult: { ok: true, queued: true },
-          at: 1,
         },
       ]);
       useChatStore.setState((st) => ({
@@ -825,7 +817,6 @@ describe('ChatRoute regression', () => {
           tool: 'mcp__patch__patch_send_to',
           callId: 'k1',
           toolArgs: { chatId: 'c-target', message: 'Please **rebase** onto main' },
-          at: 0,
         },
         {
           seq: 2,
@@ -833,7 +824,6 @@ describe('ChatRoute regression', () => {
           callId: 'k1',
           tool: 'mcp__patch__patch_send_to',
           toolResult: { ok: true, queued: true },
-          at: 1,
         },
       ]);
       nameChat('c-target', 'Release notes');
@@ -863,7 +853,6 @@ describe('ChatRoute regression', () => {
           tool: 'mcp__patch__patch_send_to',
           callId: 'k1',
           toolArgs: { chatId: 'c-arch', message: 'hello' },
-          at: 0,
         },
       ]);
       renderWithChatPage('c-agents');
@@ -882,7 +871,6 @@ describe('ChatRoute regression', () => {
           tool: 'mcp__patch__patch_send_to',
           callId: 'k1',
           toolArgs: { chatId: 'c-gone', message: 'hello' },
-          at: 0,
         },
         {
           seq: 2,
@@ -891,7 +879,6 @@ describe('ChatRoute regression', () => {
           tool: 'mcp__patch__patch_send_to',
           toolResult: 'chat not found',
           toolIsError: true,
-          at: 1,
         },
       ]);
       renderWithChatPage('c-agents');
@@ -907,7 +894,6 @@ describe('ChatRoute regression', () => {
           role: 'user',
           origin: 'machine',
           content: '[from Old name; chat c-sender] Rebased, tests green.',
-          at: 0,
         },
       ]);
       renderWithChatPage('c-agents');
@@ -933,21 +919,18 @@ describe('ChatRoute regression', () => {
           kind: 'message',
           role: 'system',
           content: '[call] [reply from Angle grinder; chat c-grinder] **Wear** goggles.',
-          at: 0,
         },
         {
           seq: 2,
           kind: 'message',
           role: 'system',
           content: '[call] [failed from Garden; chat c-garden] The turn failed.',
-          at: 1,
         },
         {
           seq: 3,
           kind: 'message',
           role: 'system',
           content: '[call] <- "Old line": Plain **bold**.',
-          at: 2,
         },
       ]);
       renderWithChatPage('c-agents');
@@ -971,7 +954,6 @@ describe('ChatRoute regression', () => {
           role: 'system',
           content: 'From Spike: The cache is the problem.',
           branchSendBack: { fromBranchId: 'b1', fromBranchName: 'Spike' },
-          at: 0,
         },
       ]);
       renderWithChatPage('c-agents');
@@ -994,7 +976,6 @@ describe('ChatRoute regression', () => {
           description: 'List the release files',
           timeout: 120000,
         },
-        at: 0,
       },
     ]);
     renderChat('c-tool');
@@ -1016,7 +997,7 @@ describe('ChatRoute regression', () => {
   // the derivation is shared, so the row can't drift back to name-only.
   it('an ungrouped tool call with no description names what it acted on (spec/14)', () => {
     seedChat('c-tool-target', [
-      { seq: 1, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: 'src/poll.ts' }, at: 0 },
+      { seq: 1, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: 'src/poll.ts' } },
     ]);
     renderChat('c-tool-target');
     expect(screen.getByTestId('tool-call').textContent).toContain('Read poll.ts');
@@ -1024,7 +1005,7 @@ describe('ChatRoute regression', () => {
 
   it('an ungrouped tool call with nothing nameable still reads as plain language (spec/14)', () => {
     seedChat('c-tool-bare', [
-      { seq: 1, kind: 'tool_call', tool: 'TodoWrite', toolArgs: { todos: [] }, at: 0 },
+      { seq: 1, kind: 'tool_call', tool: 'TodoWrite', toolArgs: { todos: [] } },
     ]);
     renderChat('c-tool-bare');
     expect(screen.getByTestId('tool-call').textContent).toContain('Updated the todo list');
@@ -1039,7 +1020,6 @@ describe('ChatRoute regression', () => {
         kind: 'tool_call',
         tool: 'Bash',
         toolArgs: { command: 'ls -la', timeout: 5000 },
-        at: 0,
       },
     ]);
     renderChat('c-tool-fields');
@@ -1065,7 +1045,6 @@ describe('ChatRoute regression', () => {
         kind: 'tool_call',
         tool: 'Fetch',
         toolArgs: { url: 'https://example.com', headers: { Authorization: 'Bearer x' } },
-        at: 0,
       },
     ]);
     renderChat('c-tool-nested');
@@ -1101,7 +1080,6 @@ describe('ChatRoute regression', () => {
             },
           ],
         },
-        at: 0,
       },
     ]);
     renderChat('c-tool-image-result');
@@ -1142,7 +1120,6 @@ describe('ChatRoute regression', () => {
             },
           ],
         },
-        at: 0,
       },
     ]);
     renderChat('c-tool-image-blob');
@@ -1177,7 +1154,6 @@ describe('ChatRoute regression', () => {
             },
           ],
         },
-        at: 0,
       },
     ]);
     renderChat('c-tool-image-download');
@@ -1202,7 +1178,6 @@ describe('ChatRoute regression', () => {
         kind: 'tool_result',
         tool: 'Bash',
         toolResult: { $blob: sha, bytes: 2_200_000, preview: 'the first part of it' },
-        at: 0,
       },
     ]);
     renderChat('c-tool-blob-body');
@@ -1231,7 +1206,6 @@ describe('ChatRoute regression', () => {
         kind: 'tool_result',
         tool: 'Bash',
         toolResult: { $blob: sha, bytes: 1024, preview: 'start' },
-        at: 0,
       },
     ]);
     renderChat('c-tool-blob-fail');
@@ -1258,7 +1232,6 @@ describe('ChatRoute regression', () => {
             source: { type: 'base64', media_type: 'image/jpeg', data: 'abc123' },
           },
         },
-        at: 0,
       },
     ]);
     renderChat('c-tool-image-call');
@@ -1283,7 +1256,6 @@ describe('ChatRoute regression', () => {
           old_string: 'const a = 1;\nconst b = 3;\n',
           new_string: 'const a = 2;\nconst b = 3;\n',
         },
-        at: 0,
       },
     ]);
     // Pin the chat to a folder so the absolute tool-call path resolves to a
@@ -1315,20 +1287,18 @@ describe('ChatRoute regression', () => {
     // string) — that file's baseline comes from git HEAD, which DOES fetch.
     vi.mocked(api.getFileContentAtHead).mockRejectedValueOnce(new Error('host unreachable'));
     seedChat('c-edit-fail', [
-      { seq: 0, kind: 'message', role: 'user', content: 'go', at: 0 },
+      { seq: 0, kind: 'message', role: 'user', content: 'go' },
       {
         seq: 1,
         kind: 'tool_call',
         tool: 'Write',
         toolArgs: { file_path: '/private/tmp/proj/src/newfile.ts', content: 'fresh content' },
-        at: 0,
       },
       {
         seq: 2,
         kind: 'tool_call',
         tool: 'Edit',
         toolArgs: { file_path: '/private/tmp/proj/src/a.ts', old_string: 'a', new_string: 'b' },
-        at: 0,
       },
     ]);
     useChatStore.setState((s) => ({
@@ -1361,7 +1331,6 @@ describe('ChatRoute regression', () => {
           old_string: 'hello world\n',
           new_string: 'hello patch\n',
         },
-        at: 0,
       },
     ]);
     renderChat('c-inline');
@@ -1395,8 +1364,8 @@ describe('ChatRoute regression', () => {
   // reading column.
   it('renders a two-sided transcript with NO USER/ASSISTANT caps labels', () => {
     seedChat('c-two-sided', [
-      { seq: 0, kind: 'message', role: 'user', content: 'hello there', at: 0 },
-      { seq: 1, kind: 'message', role: 'assistant', content: 'hi, how can I help?', at: 0 },
+      { seq: 0, kind: 'message', role: 'user', content: 'hello there' },
+      { seq: 1, kind: 'message', role: 'assistant', content: 'hi, how can I help?' },
     ]);
     const { container } = renderChat('c-two-sided');
 
@@ -1419,8 +1388,8 @@ describe('ChatRoute regression', () => {
   // render the raw token as visible text in the bubble.
   it('does not leak [[edit]] / [[permission]] control tokens into a user bubble (G2-d1)', () => {
     seedChat('c-tokens', [
-      { seq: 0, kind: 'message', role: 'user', content: 'please [[edit]] the file', at: 0 },
-      { seq: 1, kind: 'message', role: 'user', content: 'now [[permission]] please', at: 0 },
+      { seq: 0, kind: 'message', role: 'user', content: 'please [[edit]] the file' },
+      { seq: 1, kind: 'message', role: 'user', content: 'now [[permission]] please' },
     ]);
     renderChat('c-tokens');
     const bubbles = screen.getAllByTestId('msg-content');
@@ -1445,7 +1414,6 @@ describe('ChatRoute regression', () => {
         tool: 'Edit',
         requestId: 'req-diff',
         permissionDescription: 'edit src/layout.ts',
-        at: 0,
       },
     ]);
     // Mirror the ws.ts path that also populates the file tab's diff for the
@@ -1477,7 +1445,6 @@ describe('ChatRoute regression', () => {
         tool: 'Edit',
         requestId: 'req-1',
         permissionDescription: 'edit src/a.ts',
-        at: 0,
       },
     ]);
     const ws = { send() {}, requestHistory() {} } as unknown as Parameters<
@@ -1571,7 +1538,6 @@ describe('ChatRoute regression', () => {
           tool: 'Edit',
           requestId: 'req-only',
           permissionDescription: 'edit src/a.ts',
-          at: 0,
         },
       ],
       { permissionMode: 'default' },
@@ -1585,9 +1551,7 @@ describe('ChatRoute regression', () => {
   });
 
   it('omits "allow all <tool> during this session" under bypass, where a card is only a safety check', () => {
-    seedChat('c-perm-bypass', [
-      { seq: 1, kind: 'permission', tool: 'Bash', requestId: 'req-bp', at: 0 },
-    ]);
+    seedChat('c-perm-bypass', [{ seq: 1, kind: 'permission', tool: 'Bash', requestId: 'req-bp' }]);
     renderChat('c-perm-bypass');
     expect(screen.queryByTestId('permission-approve-session')).toBeNull();
     const labels = Array.from(screen.getByTestId('permission').querySelectorAll('button')).map(
@@ -1598,7 +1562,7 @@ describe('ChatRoute regression', () => {
 
   it('labels the computer-use ask Approve / Always allow / Deny', () => {
     seedChat('c-perm-cu', [
-      { seq: 1, kind: 'permission', tool: 'Computer use', requestId: 'req-cu', at: 0 },
+      { seq: 1, kind: 'permission', tool: 'Computer use', requestId: 'req-cu' },
     ]);
     renderChat('c-perm-cu');
     const labels = Array.from(screen.getByTestId('permission').querySelectorAll('button')).map(
@@ -1617,7 +1581,6 @@ describe('ChatRoute regression', () => {
           tool: 'Edit',
           requestId: 'req-sess',
           permissionDescription: 'edit src/a.ts',
-          at: 0,
         },
       ],
       { permissionMode: 'default' },
@@ -1639,8 +1602,8 @@ describe('ChatRoute regression', () => {
   it('offers "Approve all outstanding" on every card once two requests are outstanding, and sweeps both (spec/14)', () => {
     const send = vi.fn();
     seedChat('c-perm-two', [
-      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-a', at: 0 },
-      { seq: 2, kind: 'permission', tool: 'Bash', requestId: 'req-b', at: 0 },
+      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-a' },
+      { seq: 2, kind: 'permission', tool: 'Bash', requestId: 'req-b' },
     ]);
     renderChat('c-perm-two', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
@@ -1661,8 +1624,8 @@ describe('ChatRoute regression', () => {
 
   it('drops the sweep again once resolving leaves a single request outstanding (spec/14)', () => {
     seedChat('c-perm-two-then-one', [
-      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-c', at: 0 },
-      { seq: 2, kind: 'permission', tool: 'Bash', requestId: 'req-d', at: 0 },
+      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-c' },
+      { seq: 2, kind: 'permission', tool: 'Bash', requestId: 'req-d' },
     ]);
     renderChat('c-perm-two-then-one', {
       send: vi.fn(),
@@ -1683,7 +1646,6 @@ describe('ChatRoute regression', () => {
         tool: 'Edit',
         requestId: 'req-focus',
         permissionDescription: 'edit src/a.ts',
-        at: 0,
       },
     ]);
     const ws = { send() {}, requestHistory() {} } as unknown as Parameters<
@@ -1703,7 +1665,6 @@ describe('ChatRoute regression', () => {
         tool: 'Edit',
         requestId: 'req-key-a',
         permissionDescription: 'edit src/a.ts',
-        at: 0,
       },
     ]);
     const ws = { send() {}, requestHistory() {} } as unknown as Parameters<
@@ -1723,7 +1684,6 @@ describe('ChatRoute regression', () => {
         tool: 'Edit',
         requestId: 'req-key-d',
         permissionDescription: 'edit src/a.ts',
-        at: 0,
       },
     ]);
     const ws = { send() {}, requestHistory() {} } as unknown as Parameters<
@@ -1747,7 +1707,6 @@ describe('ChatRoute regression', () => {
           tool: 'Edit',
           requestId: 'req-key-2',
           permissionDescription: 'edit src/a.ts',
-          at: 0,
         },
       ],
       { permissionMode: 'default' },
@@ -1767,8 +1726,8 @@ describe('ChatRoute regression', () => {
   it('resolves every outstanding request via the 4 (approve-all) keyboard chord', () => {
     const send = vi.fn();
     seedChat('c-perm-key-4', [
-      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-k4a', at: 0 },
-      { seq: 2, kind: 'permission', tool: 'Bash', requestId: 'req-k4b', at: 0 },
+      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-k4a' },
+      { seq: 2, kind: 'permission', tool: 'Bash', requestId: 'req-k4b' },
     ]);
     renderChat('c-perm-key-4', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
@@ -1788,7 +1747,6 @@ describe('ChatRoute regression', () => {
         requestId: 'req-resolved',
         permissionDescription: 'edit src/a.ts',
         permissionResolved: 'approve',
-        at: 0,
       },
     ]);
     const ws = { send: vi.fn(), requestHistory: vi.fn() } as unknown as Parameters<
@@ -1805,7 +1763,7 @@ describe('ChatRoute regression', () => {
   it('resolves a permission via the single Approve button (not approve-all)', () => {
     const send = vi.fn();
     seedChat('c-perm-single-approve', [
-      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-sa', at: 0 },
+      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-sa' },
     ]);
     renderChat('c-perm-single-approve', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
@@ -1824,7 +1782,7 @@ describe('ChatRoute regression', () => {
   it('resolves a permission via the single Deny button', () => {
     const send = vi.fn();
     seedChat('c-perm-single-deny', [
-      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-sd', at: 0 },
+      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-sd' },
     ]);
     renderChat('c-perm-single-deny', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
@@ -1842,9 +1800,7 @@ describe('ChatRoute regression', () => {
 
   it('sends the typed reason with a deny', () => {
     const send = vi.fn();
-    seedChat('c-perm-reason', [
-      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-rs', at: 0 },
-    ]);
+    seedChat('c-perm-reason', [{ seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-rs' }]);
     renderChat('c-perm-reason', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
@@ -1867,11 +1823,9 @@ describe('ChatRoute regression', () => {
   });
 
   it('renders a permission card with no description (no trailing " — ..." suffix)', () => {
-    seedChat(
-      'c-perm-nodesc',
-      [{ seq: 1, kind: 'permission', tool: 'Bash', requestId: 'req-nd', at: 0 }],
-      { permissionMode: 'default' },
-    );
+    seedChat('c-perm-nodesc', [{ seq: 1, kind: 'permission', tool: 'Bash', requestId: 'req-nd' }], {
+      permissionMode: 'default',
+    });
     renderChat('c-perm-nodesc');
     expect(screen.getByTestId('permission').textContent).toBe(
       'BashApprove 1Yes, allow all Bash during this session 2Deny 3',
@@ -1879,9 +1833,7 @@ describe('ChatRoute regression', () => {
   });
 
   it('a permission approve with no connected ws surfaces "not connected" and stays unresolved', () => {
-    seedChat('c-perm-nows', [
-      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-nows', at: 0 },
-    ]);
+    seedChat('c-perm-nows', [{ seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-nows' }]);
     renderChat('c-perm-nows', null);
     clickApprove();
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBeNull();
@@ -1899,7 +1851,7 @@ describe('ChatRoute regression', () => {
       throw new Error('socket gone');
     });
     seedChat('c-perm-throws', [
-      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-throws', at: 0 },
+      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-throws' },
     ]);
     renderChat('c-perm-throws', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
@@ -1917,7 +1869,7 @@ describe('ChatRoute regression', () => {
   it('resolving a permission with no matching pending diff leaves it untouched (both no-diff and mismatched-request cases)', () => {
     // Case 1: no pending diff at all.
     seedChat('c-perm-nodiff', [
-      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-nodiff', at: 0 },
+      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-nodiff' },
     ]);
     renderChat('c-perm-nodiff', { send: vi.fn(), requestHistory: vi.fn() } as unknown as Parameters<
       typeof ChatRoute
@@ -1928,7 +1880,7 @@ describe('ChatRoute regression', () => {
 
   it('resolving a permission whose requestId does not match the pending diff leaves the diff untouched', () => {
     seedChat('c-perm-mismatch', [
-      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-mismatch', at: 0 },
+      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-mismatch' },
     ]);
     useUiStore.getState().setPendingDiff({
       requestId: 'some-other-request',
@@ -2019,7 +1971,7 @@ describe('ChatRoute regression', () => {
 
   it('Stop button sends chat.stop_request while the chat is running', () => {
     const send = vi.fn();
-    seedChat('c-stop', [{ seq: 1, kind: 'message', role: 'user', content: 'go', at: 0 }]);
+    seedChat('c-stop', [{ seq: 1, kind: 'message', role: 'user', content: 'go' }]);
     useChatStore.setState((s) => ({
       chats: {
         ...s.chats,
@@ -2038,8 +1990,8 @@ describe('ChatRoute regression', () => {
   it('the interrupted line has a Continue that sends chat.continue_request, only while Interrupted', () => {
     const send = vi.fn();
     seedChat('c-cut', [
-      { seq: 1, kind: 'message', role: 'user', content: 'go', at: 0 },
-      { seq: 2, kind: 'message', role: 'system', content: 'Turn interrupted by restart', at: 1 },
+      { seq: 1, kind: 'message', role: 'user', content: 'go' },
+      { seq: 2, kind: 'message', role: 'system', content: 'Turn interrupted by restart' },
     ]);
     const setStatus = (state: string): void =>
       useChatStore.setState((s) => ({
@@ -2067,7 +2019,7 @@ describe('ChatRoute regression', () => {
   });
 
   it('Stop with no connected ws surfaces "not connected"', () => {
-    seedChat('c-stop-nows', [{ seq: 1, kind: 'message', role: 'user', content: 'go', at: 0 }]);
+    seedChat('c-stop-nows', [{ seq: 1, kind: 'message', role: 'user', content: 'go' }]);
     useChatStore.setState((s) => ({
       chats: {
         ...s.chats,
@@ -2083,7 +2035,7 @@ describe('ChatRoute regression', () => {
     const send = vi.fn(() => {
       throw new Error('closed');
     });
-    seedChat('c-stop-throws', [{ seq: 1, kind: 'message', role: 'user', content: 'go', at: 0 }]);
+    seedChat('c-stop-throws', [{ seq: 1, kind: 'message', role: 'user', content: 'go' }]);
     useChatStore.setState((s) => ({
       chats: {
         ...s.chats,
@@ -2114,7 +2066,6 @@ describe('ChatRoute regression', () => {
         content: 'queued turn',
         queued: true,
         localId: 'Q1',
-        at: 0,
       },
     ]);
     renderChat('c-unqueue', { send, requestHistory() {} } as unknown as Parameters<
@@ -2135,7 +2086,7 @@ describe('ChatRoute regression', () => {
 
   it('a refused remove says why and keeps the message queued', () => {
     seedChat('c-unqueue-refused', [
-      { seq: 1, kind: 'message', role: 'user', content: 'x', queued: true, localId: 'Q9', at: 0 },
+      { seq: 1, kind: 'message', role: 'user', content: 'x', queued: true, localId: 'Q9' },
     ]);
     renderChat('c-unqueue-refused', null);
     act(() => {
@@ -2156,7 +2107,7 @@ describe('ChatRoute regression', () => {
   it('a refused edit says why and puts the edited text in the composer', () => {
     const send = vi.fn();
     seedChat('c-edit-refused', [
-      { seq: 1, kind: 'message', role: 'user', content: 'old', queued: true, localId: 'E9', at: 0 },
+      { seq: 1, kind: 'message', role: 'user', content: 'old', queued: true, localId: 'E9' },
     ]);
     renderChat('c-edit-refused', wsMock(send));
     fireEvent.click(screen.getByTestId('msg-content'));
@@ -2190,7 +2141,7 @@ describe('ChatRoute regression', () => {
       throw new Error('down');
     });
     seedChat('c-unqueue-throws', [
-      { seq: 1, kind: 'message', role: 'user', content: 'x', queued: true, localId: 'Q3', at: 0 },
+      { seq: 1, kind: 'message', role: 'user', content: 'x', queued: true, localId: 'Q3' },
     ]);
     renderChat('c-unqueue-throws', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
@@ -2207,7 +2158,7 @@ describe('ChatRoute regression', () => {
   it('promotes a queued turn via its ↑ affordance: fires chat.promote_request WITHOUT reordering the queued block', () => {
     const send = vi.fn();
     seedChat('c-promote', [
-      { seq: 1, kind: 'message', role: 'user', content: 'settled', at: 0 },
+      { seq: 1, kind: 'message', role: 'user', content: 'settled' },
       {
         seq: 2,
         kind: 'message',
@@ -2215,7 +2166,6 @@ describe('ChatRoute regression', () => {
         content: 'first',
         queued: true,
         localId: 'Q1',
-        at: 0,
       },
       {
         seq: 3,
@@ -2224,7 +2174,6 @@ describe('ChatRoute regression', () => {
         content: 'second',
         queued: true,
         localId: 'Q2',
-        at: 0,
       },
     ]);
     renderChat('c-promote', { send, requestHistory() {} } as unknown as Parameters<
@@ -2248,9 +2197,9 @@ describe('ChatRoute regression', () => {
   // fade (they would stay queued). Leaving clears it.
   it('hovering ↑ on the 2nd of three outlines the first two and fades the third', () => {
     seedChat('c-scope', [
-      { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'S1', at: 0 },
-      { seq: 2, kind: 'message', role: 'user', content: 'b', queued: true, localId: 'S2', at: 0 },
-      { seq: 3, kind: 'message', role: 'user', content: 'c', queued: true, localId: 'S3', at: 0 },
+      { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'S1' },
+      { seq: 2, kind: 'message', role: 'user', content: 'b', queued: true, localId: 'S2' },
+      { seq: 3, kind: 'message', role: 'user', content: 'c', queued: true, localId: 'S3' },
     ]);
     renderChat('c-scope');
     const scopes = (): (string | null)[] =>
@@ -2271,7 +2220,7 @@ describe('ChatRoute regression', () => {
 
   it('a queued message has ↑ ✎ × in that order, labelled, and no status text', () => {
     seedChat('c-controls', [
-      { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'K1', at: 0 },
+      { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'K1' },
     ]);
     renderChat('c-controls');
     const tools = screen.getByTestId('queued-tools');
@@ -2285,8 +2234,8 @@ describe('ChatRoute regression', () => {
 
   it('promote with no ws does not throw, and does not reorder the queue', () => {
     seedChat('c-promote-nows', [
-      { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'P1', at: 0 },
-      { seq: 2, kind: 'message', role: 'user', content: 'b', queued: true, localId: 'P2', at: 0 },
+      { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'P1' },
+      { seq: 2, kind: 'message', role: 'user', content: 'b', queued: true, localId: 'P2' },
     ]);
     renderChat('c-promote-nows', null);
     fireEvent.click(screen.getAllByTestId('queued-promote')[1]!);
@@ -2301,8 +2250,8 @@ describe('ChatRoute regression', () => {
       throw new Error('down');
     });
     seedChat('c-promote-throws', [
-      { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'R1', at: 0 },
-      { seq: 2, kind: 'message', role: 'user', content: 'b', queued: true, localId: 'R2', at: 0 },
+      { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'R1' },
+      { seq: 2, kind: 'message', role: 'user', content: 'b', queued: true, localId: 'R2' },
     ]);
     renderChat('c-promote-throws', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
@@ -2327,7 +2276,7 @@ describe('ChatRoute regression', () => {
 
     it('⌘↵ and Ctrl+↵ with text send the input and nothing else', async () => {
       const send = vi.fn();
-      seedChat('c-cmd-running', [{ seq: 1, kind: 'message', role: 'user', content: 'go', at: 0 }], {
+      seedChat('c-cmd-running', [{ seq: 1, kind: 'message', role: 'user', content: 'go' }], {
         chatStatus: { state: 'running', since: 0 },
       });
       renderChat('c-cmd-running', wsMock(send));
@@ -2354,7 +2303,7 @@ describe('ChatRoute regression', () => {
       seedChat(
         'c-double-enter',
         [
-          { seq: 1, kind: 'message', role: 'user', content: 'running', at: 0 },
+          { seq: 1, kind: 'message', role: 'user', content: 'running' },
           {
             seq: 2,
             kind: 'message',
@@ -2362,7 +2311,6 @@ describe('ChatRoute regression', () => {
             content: 'first',
             queued: true,
             localId: 'H1',
-            at: 0,
           },
         ],
         { chatStatus: { state: 'running', since: 0 } },
@@ -2382,7 +2330,7 @@ describe('ChatRoute regression', () => {
       seedChat(
         'c-up-still',
         [
-          { seq: 1, kind: 'message', role: 'user', content: 'running', at: 0 },
+          { seq: 1, kind: 'message', role: 'user', content: 'running' },
           {
             seq: 2,
             kind: 'message',
@@ -2390,7 +2338,6 @@ describe('ChatRoute regression', () => {
             content: 'first',
             queued: true,
             localId: 'U1',
-            at: 0,
           },
         ],
         { chatStatus: { state: 'running', since: 0 } },
@@ -2421,7 +2368,7 @@ describe('ChatRoute regression', () => {
 
   it('a queued message with no localId shows the Queued badge but no remove control', () => {
     seedChat('c-queued-nolocal', [
-      { seq: 1, kind: 'message', role: 'user', content: 'x', queued: true, at: 0 },
+      { seq: 1, kind: 'message', role: 'user', content: 'x', queued: true },
     ]);
     renderChat('c-queued-nolocal');
     expect(screen.getByTestId('queued-tools')).toBeInTheDocument();
@@ -2433,8 +2380,8 @@ describe('ChatRoute regression', () => {
   it('numbers the queued block and says when each goes in, from the server delivery', () => {
     const d = (when: 'tool' | 'turn') => ({ when, since: 0 });
     seedChat('c-queue-pos', [
-      { seq: 1, kind: 'message', role: 'user', content: 'settled', at: 0 },
-      { seq: 2, kind: 'message', role: 'assistant', content: 'reply', at: 0 },
+      { seq: 1, kind: 'message', role: 'user', content: 'settled' },
+      { seq: 2, kind: 'message', role: 'assistant', content: 'reply' },
       {
         seq: 3,
         kind: 'message',
@@ -2443,7 +2390,6 @@ describe('ChatRoute regression', () => {
         queued: true,
         delivery: d('tool'),
         localId: 'N1',
-        at: 0,
       },
       {
         seq: 4,
@@ -2453,7 +2399,6 @@ describe('ChatRoute regression', () => {
         queued: true,
         delivery: d('tool'),
         localId: 'N2',
-        at: 0,
       },
       {
         seq: 5,
@@ -2463,7 +2408,6 @@ describe('ChatRoute regression', () => {
         queued: true,
         delivery: d('turn'),
         localId: 'N3',
-        at: 0,
       },
     ]);
     renderChat('c-queue-pos');
@@ -2476,8 +2420,8 @@ describe('ChatRoute regression', () => {
 
   it('reads Queued from a server that states no delivery', () => {
     seedChat('c-queue-old', [
-      { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'O1', at: 0 },
-      { seq: 2, kind: 'message', role: 'user', content: 'b', queued: true, localId: 'O2', at: 0 },
+      { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'O1' },
+      { seq: 2, kind: 'message', role: 'user', content: 'b', queued: true, localId: 'O2' },
     ]);
     renderChat('c-queue-old');
     expect(
@@ -2495,7 +2439,6 @@ describe('ChatRoute regression', () => {
         queued: true,
         delivery: { when: 'held', reason: 'approval', since: 0 },
         localId: 'H1',
-        at: 0,
       },
       {
         seq: 2,
@@ -2505,7 +2448,6 @@ describe('ChatRoute regression', () => {
         queued: true,
         delivery: { when: 'stuck', since: Date.now() - 4 * 60_000 },
         localId: 'H2',
-        at: 0,
       },
     ]);
     renderChat('c-queue-held', wsMock(vi.fn()));
@@ -2522,7 +2464,7 @@ describe('ChatRoute regression', () => {
     seedChat(
       'c-queue-vs-offline',
       [
-        { seq: 1, kind: 'message', role: 'user', content: 'x', deliveryPending: true, at: 0 },
+        { seq: 1, kind: 'message', role: 'user', content: 'x', deliveryPending: true },
         {
           seq: 2,
           kind: 'message',
@@ -2531,7 +2473,6 @@ describe('ChatRoute regression', () => {
           queued: true,
           delivery: { when: 'held', reason: 'host_away', since: 0 },
           localId: 'V1',
-          at: 0,
         },
       ],
       {
@@ -2562,7 +2503,7 @@ describe('ChatRoute regression', () => {
       seedChat(
         'c-no-auto',
         [
-          { seq: 1, kind: 'message', role: 'user', content: 'long job', at: 0 },
+          { seq: 1, kind: 'message', role: 'user', content: 'long job' },
           {
             seq: 2,
             kind: 'message',
@@ -2570,7 +2511,6 @@ describe('ChatRoute regression', () => {
             content: 'next',
             queued: true,
             localId: 'A1',
-            at: 0,
           },
         ],
         { chatStatus: { state: 'running', since: 0 } },
@@ -2600,7 +2540,6 @@ describe('ChatRoute regression', () => {
         content: 'retry me',
         localId: 'L-retry',
         deliveryFailed: true,
-        at: 0,
       },
     ]);
     // Seed the tracker's own pending-entry bookkeeping so `retry()` finds it
@@ -2623,7 +2562,7 @@ describe('ChatRoute regression', () => {
 
   it('a delivery-failed message with no localId shows the failed state but no retry control', () => {
     seedChat('c-failed-nolocal', [
-      { seq: 1, kind: 'message', role: 'user', content: 'x', deliveryFailed: true, at: 0 },
+      { seq: 1, kind: 'message', role: 'user', content: 'x', deliveryFailed: true },
     ]);
     renderChat('c-failed-nolocal');
     expect(screen.getByTestId('delivery-failed')).toBeInTheDocument();
@@ -2641,7 +2580,6 @@ describe('ChatRoute regression', () => {
         turnFailed: true,
         turnErrorMessage: 'something broke',
         turnFailedSeq: 5,
-        at: 0,
       },
     ]);
     renderChat('c-turn-failed');
@@ -2665,7 +2603,6 @@ describe('ChatRoute regression', () => {
         turnErrorMessage:
           '400 context_length_exceeded: Your input exceeds the context window of this model.',
         turnFailedSeq: 5,
-        at: 0,
       },
     ]);
     renderChat('c-turn-ctx');
@@ -2691,7 +2628,6 @@ describe('ChatRoute regression', () => {
         turnFailed: true,
         turnErrorMessage: 'something broke',
         turnFailedSeq: 5,
-        at: 0,
       },
     ]);
     renderChat('c-turn-retry', { send, requestHistory() {} } as unknown as Parameters<
@@ -2730,7 +2666,6 @@ describe('ChatRoute regression', () => {
         turnFailed: true,
         turnErrorMessage: 'something broke',
         turnFailedSeq: 5,
-        at: 0,
       },
     ]);
     renderChat('c-turn-fail-continue', { send, requestHistory() {} } as unknown as Parameters<
@@ -2759,7 +2694,6 @@ describe('ChatRoute regression', () => {
         turnFailed: true,
         turnErrorMessage: '400 context_length_exceeded: Your input exceeds the context window.',
         turnFailedSeq: 5,
-        at: 0,
       },
     ]);
     renderChat('c-turn-fail-perm');
@@ -2772,7 +2706,7 @@ describe('ChatRoute regression', () => {
   it('a stopped end shows "Stopped" (muted, not the failed line) with Continue', () => {
     seedChat(
       'c-turn-stopped',
-      [{ seq: 1, kind: 'message', role: 'user', content: 'refactor the scheduler', at: 0 }],
+      [{ seq: 1, kind: 'message', role: 'user', content: 'refactor the scheduler' }],
       { chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't1', cause: 'stopped' } } },
     );
     renderChat('c-turn-stopped');
@@ -2784,7 +2718,7 @@ describe('ChatRoute regression', () => {
   });
 
   it("a stop by something other than the user draws no line and no Continue; an old host's stop with no stoppedBy reads as the user's", () => {
-    seedChat('c-stop-other', [{ seq: 1, kind: 'message', role: 'user', content: 'x', at: 0 }], {
+    seedChat('c-stop-other', [{ seq: 1, kind: 'message', role: 'user', content: 'x' }], {
       chatStatus: {
         state: 'idle',
         since: 0,
@@ -2795,7 +2729,7 @@ describe('ChatRoute regression', () => {
     expect(screen.queryByTestId('turn-stopped')).not.toBeInTheDocument();
     expect(screen.queryByTestId('turn-stopped-continue')).not.toBeInTheDocument();
     cleanup();
-    seedChat('c-stop-user', [{ seq: 1, kind: 'message', role: 'user', content: 'x', at: 0 }], {
+    seedChat('c-stop-user', [{ seq: 1, kind: 'message', role: 'user', content: 'x' }], {
       chatStatus: {
         state: 'idle',
         since: 0,
@@ -2809,7 +2743,7 @@ describe('ChatRoute regression', () => {
   it('an interrupted end draws no label at all', () => {
     seedChat(
       'c-turn-interrupted',
-      [{ seq: 1, kind: 'message', role: 'user', content: 'rename the config module', at: 0 }],
+      [{ seq: 1, kind: 'message', role: 'user', content: 'rename the config module' }],
       {
         chatStatus: { state: 'running', since: 0, lastEnd: { turnId: 't1', cause: 'interrupted' } },
       },
@@ -2823,7 +2757,7 @@ describe('ChatRoute regression', () => {
 
   it('a completed or failed end draws no line of its own', () => {
     for (const cause of ['completed', 'failed', 'cut-off'] as const) {
-      seedChat(`c-end-${cause}`, [{ seq: 1, kind: 'message', role: 'user', content: 'x', at: 0 }], {
+      seedChat(`c-end-${cause}`, [{ seq: 1, kind: 'message', role: 'user', content: 'x' }], {
         chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't1', cause } },
       });
     }
@@ -2836,16 +2770,16 @@ describe('ChatRoute regression', () => {
     seedChat(
       'c-stop-place',
       [
-        { seq: 1, kind: 'message', role: 'user', content: 'first', at: 0 },
-        { seq: 2, kind: 'message', role: 'assistant', content: 'partial reply', at: 1 },
-        { seq: 3, kind: 'message', role: 'user', content: 'second', at: 2 },
-        { seq: 4, kind: 'message', role: 'assistant', content: 'done', at: 3 },
+        { seq: 1, kind: 'message', role: 'user', content: 'first' },
+        { seq: 2, kind: 'message', role: 'assistant', content: 'partial reply' },
+        { seq: 3, kind: 'message', role: 'user', content: 'second' },
+        { seq: 4, kind: 'message', role: 'assistant', content: 'done' },
       ],
       { chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't2', cause: 'completed' } } },
     );
-    useChatStore.setState({
-      turnEnds: { 'c-stop-place': [{ turnId: 't1', cause: 'stopped', anchor: { seq: 2 } }] },
-    });
+    useChatStore
+      .getState()
+      .noteHistoryTurnEnds('c-stop-place', [{ turnId: 't1', cause: 'stopped', seq: 2 }]);
     renderChat('c-stop-place');
     const msgs = screen.getAllByTestId('msg');
     const line = screen.getByTestId('turn-stopped');
@@ -2867,7 +2801,6 @@ describe('ChatRoute regression', () => {
           role: 'user',
           content: 'refactor the scheduler',
           localId: 'L-stop-old',
-          at: 0,
         },
       ],
       { chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't1', cause: 'stopped' } } },
@@ -2893,7 +2826,7 @@ describe('ChatRoute regression', () => {
   it('shows "Sending…" for a delivery-pending message while the host is online', () => {
     usePresenceStore.getState().setHostOnline('d1', true);
     seedChat('c-pending-online', [
-      { seq: 1, kind: 'message', role: 'user', content: 'x', deliveryPending: true, at: 0 },
+      { seq: 1, kind: 'message', role: 'user', content: 'x', deliveryPending: true },
     ]);
     renderChat('c-pending-online');
     expect(screen.getByTestId('delivery-pending')).toHaveTextContent('Sending…');
@@ -2903,7 +2836,7 @@ describe('ChatRoute regression', () => {
   it('shows only "Waiting" for a delivery-pending message when the server says the host is away', () => {
     seedChat(
       'c-pending-offline',
-      [{ seq: 1, kind: 'message', role: 'user', content: 'x', deliveryPending: true, at: 0 }],
+      [{ seq: 1, kind: 'message', role: 'user', content: 'x', deliveryPending: true }],
       {
         chatStatus: {
           state: 'queued_offline',
@@ -2924,7 +2857,7 @@ describe('ChatRoute regression', () => {
     usePresenceStore.getState().setHostOnline('d2', true);
     usePresenceStore.getState().setHostOnline('d1', false);
     seedChat('c-pending-other-host-up', [
-      { seq: 1, kind: 'message', role: 'user', content: 'x', deliveryPending: true, at: 0 },
+      { seq: 1, kind: 'message', role: 'user', content: 'x', deliveryPending: true },
     ]);
     renderChat('c-pending-other-host-up');
     // Presence calls d1 offline, but the server's status for this chat says nothing is wrong.
@@ -2957,7 +2890,6 @@ describe('ChatRoute regression', () => {
         content: 'x',
         deliveryPending: true,
         queued: true,
-        at: 0,
       },
     ]);
     renderChat('c-pending-and-queued');
@@ -2969,8 +2901,8 @@ describe('ChatRoute regression', () => {
 
   it('a message that is ENTIRELY a control token, with no attachments and not streaming, renders nothing', () => {
     seedChat('c-empty-strip', [
-      { seq: 0, kind: 'message', role: 'user', content: '[[permission]]', at: 0 },
-      { seq: 1, kind: 'message', role: 'user', content: 'visible', at: 0 },
+      { seq: 0, kind: 'message', role: 'user', content: '[[permission]]' },
+      { seq: 1, kind: 'message', role: 'user', content: 'visible' },
     ]);
     renderChat('c-empty-strip');
     const msgs = screen.getAllByTestId('msg');
@@ -2980,7 +2912,7 @@ describe('ChatRoute regression', () => {
 
   it('a still-streaming message with entirely-control-token content is still rendered (with the caret)', () => {
     seedChat('c-streaming-empty', [
-      { seq: 0, kind: 'message', role: 'assistant', content: '[[edit]]', streaming: true, at: 0 },
+      { seq: 0, kind: 'message', role: 'assistant', content: '[[edit]]', streaming: true },
     ]);
     renderChat('c-streaming-empty');
     expect(screen.getByTestId('msg')).toBeInTheDocument();
@@ -2994,7 +2926,6 @@ describe('ChatRoute regression', () => {
         kind: 'message',
         role: 'user',
         streaming: true, // kept despite empty text — streaming entries always render
-        at: 0,
       },
     ]);
     renderChat('c-content-undefined');
@@ -3009,7 +2940,6 @@ describe('ChatRoute regression', () => {
         role: 'user',
         content: '',
         attachments: [{ id: 'att1', name: 'pic.png', mimeType: 'image/png', kind: 'image' }],
-        at: 0,
       },
     ]);
     renderChat('c-image-only');
@@ -3025,7 +2955,6 @@ describe('ChatRoute regression', () => {
         role: 'user',
         content: 'see attached',
         attachments: [{ id: 'att2', name: 'notes.txt', mimeType: 'text/plain', kind: 'file' }],
-        at: 0,
       },
     ]);
     renderChat('c-file-att');
@@ -3042,7 +2971,6 @@ describe('ChatRoute regression', () => {
         role: 'user',
         content: '',
         attachments: [{ id: 'att3', name: 'photo.png', mimeType: 'image/png', kind: 'image' }],
-        at: 0,
       },
     ]);
     renderChat('c-lightbox');
@@ -3069,7 +2997,6 @@ describe('ChatRoute regression', () => {
         role: 'user',
         content: '',
         attachments: [{ id: 'att9', name: 'photo.png', mimeType: 'image/png', kind: 'image' }],
-        at: 0,
       },
     ]);
     const png = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
@@ -3102,7 +3029,6 @@ describe('ChatRoute regression', () => {
         role: 'user',
         content: '',
         attachments: [{ id: 'att6', name: 'wide.png', mimeType: 'image/png', kind: 'image' }],
-        at: 0,
       },
     ]);
     renderChat('c-lightbox-portal');
@@ -3126,7 +3052,6 @@ describe('ChatRoute regression', () => {
         role: 'user',
         content: '',
         attachments: [{ id: 'att4', name: 'zoom.png', mimeType: 'image/png', kind: 'image' }],
-        at: 0,
       },
     ]);
     renderChat('c-lightbox-zoom');
@@ -3167,7 +3092,6 @@ describe('ChatRoute regression', () => {
         role: 'user',
         content: '',
         attachments: [{ id: 'att5', name: 'flat.png', mimeType: 'image/png', kind: 'image' }],
-        at: 0,
       },
     ]);
     renderChat('c-lightbox-nozoom');
@@ -3188,7 +3112,6 @@ describe('ChatRoute regression', () => {
         tool: 'Read',
         callId: 'call-1',
         toolArgs: { file_path: 'src/poll.ts' },
-        at: 0,
       },
       {
         seq: 2,
@@ -3196,7 +3119,6 @@ describe('ChatRoute regression', () => {
         tool: 'Read',
         callId: 'call-1',
         toolResult: { content: [{ type: 'text', text: 'export const poll = 1;' }] },
-        at: 1,
       },
     ]);
     renderChat('c-tool-paired');
@@ -3209,12 +3131,12 @@ describe('ChatRoute regression', () => {
     expect(screen.getByTestId('tool-call-result').textContent).toContain('export const poll = 1;');
   });
 
-  // Pairing is by callId, so a result that isn't this call's must not be
-  // swallowed into it — it still gets its own row.
-  it('does not fold a tool result belonging to a different call', () => {
+  // Pairing is by callId, so a result with no call to join must not be
+  // swallowed into the call beside it — it still gets its own row.
+  it('does not fold a tool result that has no call of its own', () => {
     seedChat('c-tool-unpaired', [
-      { seq: 1, kind: 'tool_call', tool: 'Read', callId: 'a', toolArgs: { file_path: 'x' }, at: 0 },
-      { seq: 2, kind: 'tool_result', tool: 'Bash', callId: 'b', toolResult: { code: 0 }, at: 1 },
+      { seq: 1, kind: 'tool_call', tool: 'Read', callId: 'a', toolArgs: { file_path: 'x' } },
+      { seq: 2, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0 } },
     ]);
     renderChat('c-tool-unpaired');
     expect(screen.getByTestId('tool-call')).toBeInTheDocument();
@@ -3224,7 +3146,7 @@ describe('ChatRoute regression', () => {
   // A running call has no result yet — it must still render on its own.
   it('renders a tool call with no result yet as a plain row', () => {
     seedChat('c-tool-pending', [
-      { seq: 1, kind: 'tool_call', tool: 'Read', callId: 'a', toolArgs: { file_path: 'x' }, at: 0 },
+      { seq: 1, kind: 'tool_call', tool: 'Read', callId: 'a', toolArgs: { file_path: 'x' } },
     ]);
     renderChat('c-tool-pending');
     expect(screen.getByTestId('tool-call').textContent).toContain('Read x');
@@ -3249,7 +3171,6 @@ describe('ChatRoute regression', () => {
             },
           ],
         },
-        at: 0,
       },
     ]);
     renderChat('c-tool-noindex');
@@ -3267,7 +3188,7 @@ describe('ChatRoute regression', () => {
   // Object keys are real field names and must keep their labels.
   it('still labels object fields with their keys', () => {
     seedChat('c-tool-objkeys', [
-      { seq: 1, kind: 'tool_result', tool: 'Bash', toolResult: { stdout: 'ok' }, at: 0 },
+      { seq: 1, kind: 'tool_result', tool: 'Bash', toolResult: { stdout: 'ok' } },
     ]);
     renderChat('c-tool-objkeys');
     fireEvent.click(screen.getByTestId('tool-result-summary'));
@@ -3288,7 +3209,6 @@ describe('ChatRoute regression', () => {
         tool: 'view_file',
         callId: 'v1',
         toolArgs: { file_path: 'plants.html' },
-        at: 0,
       },
       {
         seq: 2,
@@ -3308,7 +3228,6 @@ describe('ChatRoute regression', () => {
             },
           ],
         },
-        at: 1,
       },
     ]);
     renderChat('c-view-file');
@@ -3335,7 +3254,6 @@ describe('ChatRoute regression', () => {
         tool: 'view_file',
         callId: 'a1',
         toolArgs: { file_path: 'clip.mp3' },
-        at: 0,
       },
       {
         seq: 2,
@@ -3355,7 +3273,6 @@ describe('ChatRoute regression', () => {
             },
           ],
         },
-        at: 1,
       },
     ]);
     renderChat('c-view-audio');
@@ -3375,7 +3292,6 @@ describe('ChatRoute regression', () => {
         tool: 'view_file',
         callId: 'v1',
         toolArgs: { file_path: 'clip.mp4' },
-        at: 0,
       },
       {
         seq: 2,
@@ -3395,7 +3311,6 @@ describe('ChatRoute regression', () => {
             },
           ],
         },
-        at: 1,
       },
     ]);
     renderChat('c-view-video');
@@ -3459,7 +3374,6 @@ describe('ChatRoute regression', () => {
         tool: 'view_file',
         callId: 'v1',
         toolArgs: { file_path: 'minutes.docx' },
-        at: 0,
       },
       {
         seq: 2,
@@ -3479,7 +3393,6 @@ describe('ChatRoute regression', () => {
             }),
           },
         ],
-        at: 1,
       },
     ]);
   }
@@ -3611,7 +3524,6 @@ describe('ChatRoute regression', () => {
         tool: 'link_file',
         callId: 'l1',
         toolArgs: { file_path: '/home/u/Documents/plan.xlsx' },
-        at: 0,
       },
       {
         seq: 2,
@@ -3633,7 +3545,6 @@ describe('ChatRoute regression', () => {
             }),
           },
         ],
-        at: 1,
       },
     ]);
   }
@@ -3662,24 +3573,22 @@ describe('ChatRoute regression', () => {
 
   it('shows the link_file card when it follows other tool calls, not folded into their run', () => {
     seedChat('c-link-batch', [
-      { seq: 1, kind: 'tool_call', tool: 'Bash', callId: 'b1', toolArgs: { command: 'ls' }, at: 0 },
-      { seq: 2, kind: 'tool_result', tool: 'Bash', callId: 'b1', toolResult: 'a', at: 1 },
+      { seq: 1, kind: 'tool_call', tool: 'Bash', callId: 'b1', toolArgs: { command: 'ls' } },
+      { seq: 2, kind: 'tool_result', tool: 'Bash', callId: 'b1', toolResult: 'a' },
       {
         seq: 3,
         kind: 'tool_call',
         tool: 'Bash',
         callId: 'b2',
         toolArgs: { command: 'pwd' },
-        at: 2,
       },
-      { seq: 4, kind: 'tool_result', tool: 'Bash', callId: 'b2', toolResult: 'b', at: 3 },
+      { seq: 4, kind: 'tool_result', tool: 'Bash', callId: 'b2', toolResult: 'b' },
       {
         seq: 5,
         kind: 'tool_call',
         tool: 'mcp__patch__link_file',
         callId: 'l1',
         toolArgs: { file_path: '/home/u/plan.xlsx' },
-        at: 4,
       },
       {
         seq: 6,
@@ -3699,7 +3608,6 @@ describe('ChatRoute regression', () => {
             }),
           },
         ],
-        at: 5,
       },
     ]);
     renderChat('c-link-batch');
@@ -3786,7 +3694,6 @@ describe('ChatRoute regression', () => {
         tool: 'view_file',
         callId: 'v1',
         toolArgs: { file_path: 'invoice.pdf' },
-        at: 0,
       },
       {
         seq: 2,
@@ -3806,7 +3713,6 @@ describe('ChatRoute regression', () => {
             },
           ],
         },
-        at: 1,
       },
     ]);
     renderChat('c-view-file-pdf');
@@ -3832,7 +3738,6 @@ describe('ChatRoute regression', () => {
         tool: 'view_file',
         callId: 'v1',
         toolArgs: { file_path: 'shot.png' },
-        at: 0,
       },
       {
         seq: 2,
@@ -3852,7 +3757,6 @@ describe('ChatRoute regression', () => {
             },
           ],
         },
-        at: 1,
       },
     ]);
     renderChat('c-view-file-img');
@@ -3884,7 +3788,6 @@ describe('ChatRoute regression', () => {
         tool: 'view_file',
         callId: 'v1',
         toolArgs: { file_path: 'shot.png' },
-        at: 0,
       },
       {
         seq: 2,
@@ -3904,7 +3807,6 @@ describe('ChatRoute regression', () => {
             },
           ],
         },
-        at: 1,
       },
     ]);
     renderChat('c-view-file-copy');
@@ -3921,14 +3823,13 @@ describe('ChatRoute regression', () => {
   // expands it — which is the whole point of the tool, lost.
   it('keeps a view_file out of a collapsed tool run, next to other calls', () => {
     seedChat('c-view-grouped', [
-      { seq: 1, kind: 'tool_call', tool: 'Bash', callId: 'b1', toolArgs: { command: 'ls' }, at: 0 },
+      { seq: 1, kind: 'tool_call', tool: 'Bash', callId: 'b1', toolArgs: { command: 'ls' } },
       {
         seq: 2,
         kind: 'tool_result',
         tool: 'Bash',
         callId: 'b1',
         toolResult: { stdout: '' },
-        at: 1,
       },
       {
         seq: 3,
@@ -3936,7 +3837,6 @@ describe('ChatRoute regression', () => {
         tool: 'mcp__patch__view_file',
         callId: 'v1',
         toolArgs: { file_path: 'shot.png' },
-        at: 2,
       },
       {
         seq: 4,
@@ -3956,7 +3856,6 @@ describe('ChatRoute regression', () => {
             },
           ],
         },
-        at: 3,
       },
       {
         seq: 5,
@@ -3964,7 +3863,6 @@ describe('ChatRoute regression', () => {
         tool: 'Bash',
         callId: 'b2',
         toolArgs: { command: 'pwd' },
-        at: 4,
       },
       {
         seq: 6,
@@ -3972,7 +3870,6 @@ describe('ChatRoute regression', () => {
         tool: 'Bash',
         callId: 'b2',
         toolResult: { stdout: '/' },
-        at: 5,
       },
     ]);
     renderChat('c-view-grouped');
@@ -3999,14 +3896,13 @@ describe('ChatRoute regression', () => {
   // throughout, which is exactly why the regression stayed invisible.
   it('renders a view_file batched with other calls, results arriving after them all', () => {
     seedChat('c-view-batch', [
-      { seq: 1, kind: 'tool_call', tool: 'Bash', callId: 'b1', toolArgs: { command: 'ls' }, at: 0 },
+      { seq: 1, kind: 'tool_call', tool: 'Bash', callId: 'b1', toolArgs: { command: 'ls' } },
       {
         seq: 2,
         kind: 'tool_call',
         tool: 'mcp__patch__view_file',
         callId: 'v1',
         toolArgs: { file_path: 'projects/dog-safety/poisons-one-pager.html' },
-        at: 1,
       },
       {
         seq: 3,
@@ -4014,7 +3910,6 @@ describe('ChatRoute regression', () => {
         tool: 'Bash',
         callId: 'b2',
         toolArgs: { command: 'pwd' },
-        at: 2,
       },
       {
         seq: 4,
@@ -4022,7 +3917,6 @@ describe('ChatRoute regression', () => {
         tool: 'Bash',
         callId: 'b1',
         toolResult: { stdout: '' },
-        at: 3,
       },
       {
         seq: 5,
@@ -4042,7 +3936,6 @@ describe('ChatRoute regression', () => {
             }),
           },
         ],
-        at: 4,
       },
       {
         seq: 6,
@@ -4050,7 +3943,6 @@ describe('ChatRoute regression', () => {
         tool: 'Bash',
         callId: 'b2',
         toolResult: { stdout: '/' },
-        at: 5,
       },
     ]);
     renderChat('c-view-batch');
@@ -4077,7 +3969,6 @@ describe('ChatRoute regression', () => {
         tool: 'mcp__patch__view_file',
         callId: 'v1',
         toolArgs: { file_path: 'map-b.jpg' },
-        at: 0,
       },
       {
         seq: 2,
@@ -4097,7 +3988,6 @@ describe('ChatRoute regression', () => {
             }),
           },
         ],
-        at: 1,
       },
     ]);
     renderChat('c-view-bare');
@@ -4120,7 +4010,6 @@ describe('ChatRoute regression', () => {
         tool: 'view_file',
         callId: 'v1',
         toolArgs: { file_path: 'notes.txt' },
-        at: 0,
       },
       {
         seq: 2,
@@ -4128,7 +4017,6 @@ describe('ChatRoute regression', () => {
         tool: 'view_file',
         callId: 'v1',
         toolResult: { error: 'invalid_input', message: 'view_file shows images and .html' },
-        at: 1,
       },
     ]);
     renderChat('c-view-file-err');
@@ -4139,7 +4027,7 @@ describe('ChatRoute regression', () => {
 
   it('renders a tool_result entry collapsed with a JSON detail on expand', () => {
     seedChat('c-tool-result', [
-      { seq: 1, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0, stdout: 'ok' }, at: 0 },
+      { seq: 1, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0, stdout: 'ok' } },
     ]);
     renderChat('c-tool-result');
     const tr = screen.getByTestId('tool-result');
@@ -4157,7 +4045,6 @@ describe('ChatRoute regression', () => {
         kind: 'compaction',
         content: 'Context compressed · 168k → 42k',
         compaction: { trigger: 'auto', preTokens: 168165, postTokens: 42118, durationMs: 3200 },
-        at: 0,
       },
     ]);
     renderChat('c-compact');
@@ -4179,7 +4066,6 @@ describe('ChatRoute regression', () => {
         kind: 'compaction',
         content: 'Context compressed · 168k → 42k',
         compaction: { trigger: 'auto', preTokens: 168165, postTokens: 42118, durationMs: 3200 },
-        at: 0,
       },
     ]);
     renderChat('c-compact-open');
@@ -4200,7 +4086,6 @@ describe('ChatRoute regression', () => {
         kind: 'compaction',
         content: 'Context compressed · from 168k',
         compaction: { trigger: 'manual', preTokens: 168165 },
-        at: 0,
       },
     ]);
     renderChat('c-compact-partial');
@@ -4226,14 +4111,12 @@ describe('ChatRoute regression', () => {
             kind: 'message',
             role: 'user',
             content: '{"route":"36","etaMinutes":4}',
-            at: 0,
           },
           {
             seq: 1,
             kind: 'message',
             role: 'assistant',
             content: 'The 36 is 4 minutes out.',
-            at: 1,
           },
         ],
         { jobId: 'job_bus_watch' },
@@ -4257,7 +4140,6 @@ describe('ChatRoute regression', () => {
             kind: 'message',
             role: 'user',
             content: '{"route":"36","etaMinutes":4}',
-            at: 0,
           },
         ],
         { jobId: 'job_bus_watch' },
@@ -4274,9 +4156,9 @@ describe('ChatRoute regression', () => {
       seedChat(
         'c-job-trigger-followup',
         [
-          { seq: 0, kind: 'message', role: 'user', content: 'the trigger payload', at: 0 },
-          { seq: 1, kind: 'message', role: 'assistant', content: 'ack', at: 1 },
-          { seq: 2, kind: 'message', role: 'user', content: 'thanks, keep watching', at: 2 },
+          { seq: 0, kind: 'message', role: 'user', content: 'the trigger payload' },
+          { seq: 1, kind: 'message', role: 'assistant', content: 'ack' },
+          { seq: 2, kind: 'message', role: 'user', content: 'thanks, keep watching' },
         ],
         { jobId: 'job_bus_watch' },
       );
@@ -4295,15 +4177,14 @@ describe('ChatRoute regression', () => {
       seedChat(
         'c-job-trigger-later-fire',
         [
-          { seq: 0, kind: 'message', role: 'user', content: 'the trigger payload', at: 0 },
-          { seq: 1, kind: 'message', role: 'assistant', content: 'ack', at: 1 },
+          { seq: 0, kind: 'message', role: 'user', content: 'the trigger payload' },
+          { seq: 1, kind: 'message', role: 'assistant', content: 'ack' },
           {
             seq: 2,
             kind: 'message',
             role: 'user',
             content: '{"route":"36","etaMinutes":4}',
             jobTrigger: true,
-            at: 2,
           },
         ],
         { jobId: 'job_bus_watch' },
@@ -4315,14 +4196,13 @@ describe('ChatRoute regression', () => {
 
     it('flags a jobTrigger turn even in a chat with no jobId — a `message` action can fire into any chat', () => {
       seedChat('c-job-trigger-no-jobid', [
-        { seq: 0, kind: 'message', role: 'user', content: 'just a normal chat', at: 0 },
+        { seq: 0, kind: 'message', role: 'user', content: 'just a normal chat' },
         {
           seq: 1,
           kind: 'message',
           role: 'user',
           content: 'a job message-action fire',
           jobTrigger: true,
-          at: 1,
         },
       ]);
       renderChat('c-job-trigger-no-jobid');
@@ -4338,7 +4218,6 @@ describe('ChatRoute regression', () => {
           role: 'user',
           content: '[Pad] The user sent 2 changes on "Settings" (pad id: settings)\n\n1. Moved h1',
           jobTrigger: true,
-          at: 0,
         },
       ]);
       renderChat('c-pad-input');
@@ -4350,8 +4229,8 @@ describe('ChatRoute regression', () => {
 
     it('shows a host-started (machine origin) user turn as system input, not a user bubble', () => {
       seedChat('c-host-input', [
-        { seq: 0, kind: 'message', role: 'user', content: 'typed by Tom', at: 0 },
-        { seq: 1, kind: 'message', role: 'user', content: 'wake tick', origin: 'machine', at: 1 },
+        { seq: 0, kind: 'message', role: 'user', content: 'typed by Tom' },
+        { seq: 1, kind: 'message', role: 'user', content: 'wake tick', origin: 'machine' },
       ]);
       renderChat('c-host-input');
       expect(screen.getByTestId('job-trigger-summary').textContent).toContain('Automated message');
@@ -4361,7 +4240,7 @@ describe('ChatRoute regression', () => {
 
     it('does NOT flag the first user turn of a chat with no jobId', () => {
       seedChat('c-no-job', [
-        { seq: 0, kind: 'message', role: 'user', content: 'just a normal chat', at: 0 },
+        { seq: 0, kind: 'message', role: 'user', content: 'just a normal chat' },
       ]);
       renderChat('c-no-job');
       expect(screen.queryByTestId('job-trigger')).toBeNull();
@@ -4375,13 +4254,12 @@ describe('ChatRoute regression', () => {
   describe('hook trigger turn (spec/20-hooks.md § On the agent’s response)', () => {
     it('renders a block resubmit as a collapsed disclosure naming the hook, not a message bubble', () => {
       seedChat('c-hook-trigger', [
-        { seq: 0, kind: 'message', role: 'user', content: 'do the thing', at: 0 },
+        { seq: 0, kind: 'message', role: 'user', content: 'do the thing' },
         {
           seq: 1,
           kind: 'message',
           role: 'assistant',
           content: 'here is a secret: sk-abc123',
-          at: 1,
         },
         {
           seq: 2,
@@ -4389,7 +4267,6 @@ describe('ChatRoute regression', () => {
           role: 'user',
           content: '[hook: blocked]\n"no secrets": the reply contains a credential',
           hookTrigger: { hooks: [{ hookId: 'h1', hookName: 'no secrets' }] },
-          at: 2,
         },
       ]);
       renderChat('c-hook-trigger');
@@ -4408,7 +4285,6 @@ describe('ChatRoute regression', () => {
           role: 'user',
           content: '[hook: blocked]\n"no secrets": the reply contains a credential',
           hookTrigger: { hooks: [{ hookId: 'h1', hookName: 'no secrets' }] },
-          at: 0,
         },
       ]);
       renderChat('c-hook-trigger-open');
@@ -4432,7 +4308,6 @@ describe('ChatRoute regression', () => {
               { hookId: 'h2', hookName: 'tone check' },
             ],
           },
-          at: 0,
         },
       ]);
       renderChat('c-hook-trigger-multi');
@@ -4443,7 +4318,7 @@ describe('ChatRoute regression', () => {
 
     it('does NOT flag an ordinary turn that carries no hookTrigger', () => {
       seedChat('c-no-hook-trigger', [
-        { seq: 0, kind: 'message', role: 'user', content: 'just a normal message', at: 0 },
+        { seq: 0, kind: 'message', role: 'user', content: 'just a normal message' },
       ]);
       renderChat('c-no-hook-trigger');
       expect(screen.queryByTestId('hook-trigger')).toBeNull();
@@ -4463,7 +4338,6 @@ describe('ChatRoute regression', () => {
           role: 'user',
           content: '[goal: not met]\nGoal: ship it\n\nTests are still red',
           goalTrigger: { reason: 'Tests are still red' },
-          at: 0,
         },
       ]);
       renderChat('c-goal-not-met');
@@ -4485,7 +4359,6 @@ describe('ChatRoute regression', () => {
           role: 'user',
           content: `[goal: not met]\nGoal: ship it\n\n${reason}`,
           goalTrigger: { reason },
-          at: 0,
         },
       ]);
       renderChat('c-goal-long');
@@ -4502,7 +4375,6 @@ describe('ChatRoute regression', () => {
           role: 'user',
           content: '[goal: not met]\nGoal: ship it\n\nTests are still red',
           goalTrigger: { reason: 'Tests are still red' },
-          at: 0,
         },
       ]);
       renderChat('c-goal-not-met-open');
@@ -4520,7 +4392,6 @@ describe('ChatRoute regression', () => {
           kind: 'message',
           role: 'system',
           content: '[goal: met]\nAll tests pass and the release is tagged',
-          at: 0,
         },
       ]);
       renderChat('c-goal-met');
@@ -4538,14 +4409,12 @@ describe('ChatRoute regression', () => {
           kind: 'message',
           role: 'system',
           content: '[goal appeal: appealed]\nThe agent argues for "blocked": step 3 says confirm',
-          at: 0,
         },
         {
           seq: 1,
           kind: 'message',
           role: 'system',
           content: '[goal appeal: rejected]\nStep 3 is not in the history',
-          at: 1,
         },
       ]);
       renderChat('c-goal-appeal');
@@ -4608,10 +4477,10 @@ describe('ChatRoute regression', () => {
 
       it("holds the agent's answer: drawn inside the opened row, not again in the transcript", () => {
         seedChat('c-ho-done', [
-          { seq: 0, kind: 'message', role: 'user', content: 'what is on it', voice: true, at: 0 },
+          { seq: 0, kind: 'message', role: 'user', content: 'what is on it', voice: true },
           handoff,
-          { seq: 3, kind: 'message', role: 'user', content: 'and eggs', voice: true, at: 1 },
-          { seq: 4, kind: 'message', role: 'assistant', content: 'Added milk.', at: 2 },
+          { seq: 3, kind: 'message', role: 'user', content: 'and eggs', voice: true },
+          { seq: 4, kind: 'message', role: 'assistant', content: 'Added milk.' },
         ]);
         renderChat('c-ho-done');
         state('c-ho-done', 2, { state: 'waiting' });
@@ -4683,7 +4552,6 @@ describe('ChatRoute regression', () => {
           kind: 'message',
           role: 'system',
           content: '[goal: impossible]\nThe target repo no longer exists',
-          at: 0,
         },
       ]);
       renderChat('c-goal-impossible');
@@ -4692,7 +4560,7 @@ describe('ChatRoute regression', () => {
 
     it('does NOT flag an ordinary turn that carries no goalTrigger', () => {
       seedChat('c-no-goal-trigger', [
-        { seq: 0, kind: 'message', role: 'user', content: 'just a normal message', at: 0 },
+        { seq: 0, kind: 'message', role: 'user', content: 'just a normal message' },
       ]);
       renderChat('c-no-goal-trigger');
       expect(screen.queryByTestId('goal-trigger')).toBeNull();
@@ -4708,8 +4576,7 @@ describe('ChatRoute regression', () => {
           kind: 'message',
           role: 'system',
           content: 'Switched from Default to work — Default is out of credit',
-          accountSwitch: true,
-          at: 0,
+          accountSwitch: { from: 'Default', to: 'work' },
         },
       ]);
       renderChat('c-acct-switch');
@@ -4728,7 +4595,6 @@ describe('ChatRoute regression', () => {
           role: 'system',
           content: 'No response requested.',
           synthetic: true,
-          at: 0,
         },
       ]);
       renderChat('c-synthetic');
@@ -4746,7 +4612,6 @@ describe('ChatRoute regression', () => {
           role: 'system',
           content: 'Something else.',
           synthetic: true,
-          at: 0,
         },
       ]);
       renderChat('c-synthetic-other');
@@ -4756,7 +4621,7 @@ describe('ChatRoute regression', () => {
 
     it('does NOT treat an unflagged message with the same words as synthetic', () => {
       seedChat('c-synthetic-quoted', [
-        { seq: 0, kind: 'message', role: 'assistant', content: 'No response requested.', at: 0 },
+        { seq: 0, kind: 'message', role: 'assistant', content: 'No response requested.' },
       ]);
       renderChat('c-synthetic-quoted');
       expect(screen.queryByTestId('synthetic-notice')).toBeNull();
@@ -4765,7 +4630,7 @@ describe('ChatRoute regression', () => {
   });
 
   it('renders an unknown/system entry kind as a plain .system line', () => {
-    seedChat('c-system', [{ seq: 1, kind: 'system', content: 'connection restored', at: 0 }]);
+    seedChat('c-system', [{ seq: 1, kind: 'system', content: 'connection restored' }]);
     renderChat('c-system');
     expect(document.querySelector('.system')?.textContent).toBe('connection restored');
   });
@@ -4780,7 +4645,6 @@ describe('ChatRoute regression', () => {
         kind: 'message',
         role: 'system',
         content: 'Background command "Build web package to compile CSS" completed (exit code 0)',
-        at: 0,
       },
     ]);
     renderChat('c-bg-cmd');
@@ -4801,7 +4665,6 @@ describe('ChatRoute regression', () => {
         kind: 'message',
         role: 'system',
         content: 'Agent "Diagnose 25045 test failures" completed',
-        at: 0,
       },
     ]);
     renderChat('c-bg-agent');
@@ -4829,8 +4692,8 @@ describe('ChatRoute regression', () => {
 
     it('renders a raw notification as a collapsed badged line, not a user bubble', () => {
       seedChat('c-raw-notif', [
-        { seq: 1, kind: 'message', role: 'user', content: RAW_COMMAND_NOTIFICATION, at: 0 },
-        { seq: 2, kind: 'message', role: 'assistant', content: 'The build is done.', at: 1 },
+        { seq: 1, kind: 'message', role: 'user', content: RAW_COMMAND_NOTIFICATION },
+        { seq: 2, kind: 'message', role: 'assistant', content: 'The build is done.' },
       ]);
       renderChat('c-raw-notif');
       const row = screen.getByTestId('bg-task-notice');
@@ -4851,7 +4714,7 @@ describe('ChatRoute regression', () => {
 
     it('reveals the whole raw block on expand', () => {
       seedChat('c-raw-notif-open', [
-        { seq: 1, kind: 'message', role: 'user', content: RAW_COMMAND_NOTIFICATION, at: 0 },
+        { seq: 1, kind: 'message', role: 'user', content: RAW_COMMAND_NOTIFICATION },
       ]);
       renderChat('c-raw-notif-open');
       fireEvent.click(screen.getByTestId('bg-task-notice-summary'));
@@ -4869,7 +4732,6 @@ describe('ChatRoute regression', () => {
           kind: 'message',
           role: 'user',
           content: '<task-notification>\n<status>killed</status>\n</task-notification>',
-          at: 0,
         },
       ]);
       renderChat('c-raw-notif-bare');
@@ -4882,7 +4744,7 @@ describe('ChatRoute regression', () => {
       // must not read as the job's own trigger payload.
       seedChat(
         'c-raw-notif-first',
-        [{ seq: 0, kind: 'message', role: 'user', content: RAW_COMMAND_NOTIFICATION, at: 0 }],
+        [{ seq: 0, kind: 'message', role: 'user', content: RAW_COMMAND_NOTIFICATION }],
         { jobId: 'job_bus_watch' },
       );
       renderChat('c-raw-notif-first');
@@ -4897,7 +4759,6 @@ describe('ChatRoute regression', () => {
           kind: 'message',
           role: 'user',
           content: 'what does <task-notification> actually mean?',
-          at: 0,
         },
       ]);
       renderChat('c-raw-notif-mention');
@@ -4908,7 +4769,7 @@ describe('ChatRoute regression', () => {
 
   it('leaves an ordinary system message rendering as it did', () => {
     seedChat('c-plain-system', [
-      { seq: 1, kind: 'message', role: 'system', content: 'Session resumed', at: 0 },
+      { seq: 1, kind: 'message', role: 'system', content: 'Session resumed' },
     ]);
     renderChat('c-plain-system');
     expect(screen.queryByTestId('bg-task')).not.toBeInTheDocument();
@@ -4922,7 +4783,7 @@ describe('ChatRoute regression', () => {
   });
 
   it('shows the "thinking…" indicator whenever running, hiding it only while a message actively streams', async () => {
-    seedChat('c-thinking', [{ seq: 1, kind: 'message', role: 'user', content: 'go', at: 0 }]);
+    seedChat('c-thinking', [{ seq: 1, kind: 'message', role: 'user', content: 'go' }]);
     useChatStore.setState((s) => ({
       chats: {
         ...s.chats,
@@ -4980,7 +4841,7 @@ describe('ChatRoute regression', () => {
   // position on screen reads as "not yet sent".
   it('renders the queued block below the thinking indicator, not above it', () => {
     seedChat('c-queued-order', [
-      { seq: 1, kind: 'message', role: 'user', content: 'the running turn', at: 0 },
+      { seq: 1, kind: 'message', role: 'user', content: 'the running turn' },
       {
         seq: 2,
         kind: 'message',
@@ -4988,7 +4849,6 @@ describe('ChatRoute regression', () => {
         content: 'first queued turn',
         queued: true,
         localId: 'QO1',
-        at: 1,
       },
       {
         seq: 3,
@@ -4997,7 +4857,6 @@ describe('ChatRoute regression', () => {
         content: 'second queued turn',
         queued: true,
         localId: 'QO2',
-        at: 2,
       },
     ]);
     useChatStore.setState((s) => ({
@@ -5040,8 +4899,8 @@ describe('ChatRoute regression', () => {
   // dots reappear underneath an actively streaming reply.
   it('hides the indicator while the last LIVE message streams, even with a queued turn below it', () => {
     seedChat('c-queued-streaming', [
-      { seq: 1, kind: 'message', role: 'user', content: 'go', at: 0 },
-      { seq: 2, kind: 'message', role: 'assistant', content: 'let me', streaming: true, at: 1 },
+      { seq: 1, kind: 'message', role: 'user', content: 'go' },
+      { seq: 2, kind: 'message', role: 'assistant', content: 'let me', streaming: true },
       {
         seq: 3,
         kind: 'message',
@@ -5049,7 +4908,6 @@ describe('ChatRoute regression', () => {
         content: 'and also this',
         queued: true,
         localId: 'QS1',
-        at: 2,
       },
     ]);
     useChatStore.setState((s) => ({
@@ -5071,7 +4929,7 @@ describe('ChatRoute regression', () => {
   it('keeps a delivery-pending (sending) message above the thinking indicator', () => {
     usePresenceStore.getState().setHostOnline('d1', true);
     seedChat('c-pending-order', [
-      { seq: 1, kind: 'message', role: 'user', content: 'earlier turn', at: 0 },
+      { seq: 1, kind: 'message', role: 'user', content: 'earlier turn' },
       {
         seq: 2,
         kind: 'message',
@@ -5079,7 +4937,6 @@ describe('ChatRoute regression', () => {
         content: 'sending this one',
         deliveryPending: true,
         localId: 'DP1',
-        at: 1,
       },
     ]);
     useChatStore.setState((s) => ({
@@ -5101,7 +4958,7 @@ describe('ChatRoute regression', () => {
   });
 
   it('a tool_call with toolArgs entirely omitted does not crash (falls back to an empty args object)', () => {
-    seedChat('c-tool-noargs', [{ seq: 1, kind: 'tool_call', tool: 'Bash', at: 0 }]);
+    seedChat('c-tool-noargs', [{ seq: 1, kind: 'tool_call', tool: 'Bash' }]);
     renderChat('c-tool-noargs');
     const tc = screen.getByTestId('tool-call');
     expect(tc.getAttribute('data-edit')).toBeNull();
@@ -5116,7 +4973,6 @@ describe('ChatRoute regression', () => {
         kind: 'tool_call',
         tool: 'EditSomething',
         toolArgs: { note: 'no file path here' },
-        at: 0,
       },
     ]);
     renderChat('c-tool-notedit');
@@ -5133,7 +4989,6 @@ describe('ChatRoute regression', () => {
         kind: 'tool_call',
         tool: 'Write',
         toolArgs: { file_path: 'fresh.txt', new_string: 'brand new content\n' },
-        at: 0,
       },
     ]);
     renderChat('c-tool-newonly');
@@ -5150,7 +5005,6 @@ describe('ChatRoute regression', () => {
         kind: 'tool_call',
         tool: 'Edit',
         toolArgs: { file_path: 'gone.txt', old_string: 'deleted content\n' },
-        at: 0,
       },
     ]);
     renderChat('c-tool-oldonly');
@@ -5165,13 +5019,25 @@ describe('ChatRoute regression', () => {
 
   it('collapses a consecutive run of tool calls into one narrated row', () => {
     seedChat('c-tool-run', [
-      { seq: 1, kind: 'message', role: 'user', content: 'go', at: 0 },
-      { seq: 2, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: 'a.ts' }, at: 0 },
-      { seq: 3, kind: 'tool_result', tool: 'Read', toolResult: { ok: true }, at: 0 },
-      { seq: 4, kind: 'tool_call', tool: 'Grep', toolArgs: { pattern: 'foo' }, at: 0 },
-      { seq: 5, kind: 'tool_result', tool: 'Grep', toolResult: { hits: 2 }, at: 0 },
-      { seq: 6, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: 'b.ts' }, at: 0 },
-      { seq: 7, kind: 'tool_result', tool: 'Read', toolResult: { ok: true }, at: 0 },
+      { seq: 1, kind: 'message', role: 'user', content: 'go' },
+      {
+        seq: 2,
+        kind: 'tool_call',
+        callId: 'run0k2',
+        tool: 'Read',
+        toolArgs: { file_path: 'a.ts' },
+      },
+      { seq: 3, kind: 'tool_result', callId: 'run0k2', tool: 'Read', toolResult: { ok: true } },
+      { seq: 4, kind: 'tool_call', callId: 'run0k4', tool: 'Grep', toolArgs: { pattern: 'foo' } },
+      { seq: 5, kind: 'tool_result', callId: 'run0k4', tool: 'Grep', toolResult: { hits: 2 } },
+      {
+        seq: 6,
+        kind: 'tool_call',
+        callId: 'run0k6',
+        tool: 'Read',
+        toolArgs: { file_path: 'b.ts' },
+      },
+      { seq: 7, kind: 'tool_result', callId: 'run0k6', tool: 'Read', toolResult: { ok: true } },
     ]);
     renderChat('c-tool-run');
     const group = screen.getByTestId('tool-group');
@@ -5190,15 +5056,14 @@ describe('ChatRoute regression', () => {
 
   it('keeps a patch_agent start at the top level, outside the tool-run summary', () => {
     seedChat('c-tool-agent', [
-      { seq: 1, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: 'a.ts' }, at: 0 },
-      { seq: 2, kind: 'tool_result', tool: 'Read', toolResult: { ok: true }, at: 0 },
+      { seq: 1, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: 'a.ts' } },
+      { seq: 2, kind: 'tool_result', tool: 'Read', toolResult: { ok: true } },
       {
         seq: 3,
         kind: 'tool_call',
         tool: 'mcp__patch__patch_agent',
         toolArgs: { title: 'Spawned helper', prompt: 'go' },
         callId: 'g',
-        at: 0,
       },
       {
         seq: 4,
@@ -5206,10 +5071,9 @@ describe('ChatRoute regression', () => {
         tool: 'mcp__patch__patch_agent',
         toolResult: { id: 'x' },
         callId: 'g',
-        at: 0,
       },
-      { seq: 5, kind: 'tool_call', tool: 'Bash', toolArgs: { command: 'ls' }, at: 0 },
-      { seq: 6, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0 }, at: 0 },
+      { seq: 5, kind: 'tool_call', tool: 'Bash', toolArgs: { command: 'ls' } },
+      { seq: 6, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0 } },
     ]);
     renderChat('c-tool-agent');
     // The lone calls either side are single rows, not a run: nothing is folded,
@@ -5222,50 +5086,79 @@ describe('ChatRoute regression', () => {
 
   it('expands a tool-run group into the individual call and result rows', () => {
     seedChat('c-tool-run-open', [
-      { seq: 1, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: 'a.ts' }, at: 0 },
-      { seq: 2, kind: 'tool_result', tool: 'Read', toolResult: { stdout: 'contents' }, at: 0 },
-      { seq: 3, kind: 'tool_call', tool: 'Bash', toolArgs: { command: 'ls' }, at: 0 },
-      { seq: 4, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0 }, at: 0 },
+      {
+        seq: 1,
+        kind: 'tool_call',
+        callId: 'run1k1',
+        tool: 'Read',
+        toolArgs: { file_path: 'a.ts' },
+      },
+      {
+        seq: 2,
+        kind: 'tool_result',
+        callId: 'run1k1',
+        tool: 'Read',
+        toolResult: { stdout: 'contents' },
+      },
+      { seq: 3, kind: 'tool_call', callId: 'run1k3', tool: 'Bash', toolArgs: { command: 'ls' } },
+      { seq: 4, kind: 'tool_result', callId: 'run1k3', tool: 'Bash', toolResult: { code: 0 } },
     ]);
     renderChat('c-tool-run-open');
     fireEvent.click(screen.getByTestId('tool-group-summary'));
     expect(screen.getByTestId('tool-group').getAttribute('data-open')).toBe('true');
     expect(screen.getAllByTestId('tool-call')).toHaveLength(2);
-    expect(screen.getAllByTestId('tool-result')).toHaveLength(2);
-    // The rows still work as they do ungrouped: expand one to its JSON detail.
-    fireEvent.click(screen.getAllByTestId('tool-result-summary')[0] as HTMLElement);
-    expect(screen.getByTestId('tool-result-detail').textContent).toContain('contents');
+    // Each call carries its own result, as it does ungrouped: expand one to read it.
+    fireEvent.click(screen.getAllByTestId('tool-call-summary')[0] as HTMLElement);
+    expect(screen.getAllByTestId('tool-call-result')[0]?.textContent).toContain('contents');
   });
 
   it('leaves a run of a single tool call unwrapped — grouping it would save no rows', () => {
     seedChat('c-tool-single', [
-      { seq: 1, kind: 'tool_call', tool: 'Bash', toolArgs: { command: 'ls' }, at: 0 },
-      { seq: 2, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0 }, at: 0 },
+      { seq: 1, kind: 'tool_call', tool: 'Bash', callId: 'run2k1', toolArgs: { command: 'ls' } },
+      { seq: 2, kind: 'tool_result', tool: 'Bash', callId: 'run2k1', toolResult: { code: 0 } },
     ]);
     renderChat('c-tool-single');
     expect(screen.queryByTestId('tool-group')).not.toBeInTheDocument();
     expect(screen.getByTestId('tool-call')).toBeInTheDocument();
-    expect(screen.getByTestId('tool-result')).toBeInTheDocument();
+    expect(screen.queryByTestId('tool-result')).not.toBeInTheDocument();
   });
 
   it('splits a run around a file-edit call, which stays directly in the transcript with its diff', () => {
     seedChat('c-tool-run-edit', [
-      { seq: 1, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: 'a.ts' }, at: 0 },
-      { seq: 2, kind: 'tool_result', tool: 'Read', toolResult: { ok: true }, at: 0 },
-      { seq: 3, kind: 'tool_call', tool: 'Grep', toolArgs: { pattern: 'foo' }, at: 0 },
-      { seq: 4, kind: 'tool_result', tool: 'Grep', toolResult: { hits: 1 }, at: 0 },
+      {
+        seq: 1,
+        kind: 'tool_call',
+        callId: 'run3k1',
+        tool: 'Read',
+        toolArgs: { file_path: 'a.ts' },
+      },
+      { seq: 2, kind: 'tool_result', callId: 'run3k1', tool: 'Read', toolResult: { ok: true } },
+      { seq: 3, kind: 'tool_call', callId: 'run3k3', tool: 'Grep', toolArgs: { pattern: 'foo' } },
+      { seq: 4, kind: 'tool_result', callId: 'run3k3', tool: 'Grep', toolResult: { hits: 1 } },
       {
         seq: 5,
         kind: 'tool_call',
+        callId: 'run3k5',
         tool: 'Edit',
         toolArgs: { file_path: 'a.ts', old_string: 'const a = 1;\n', new_string: 'const a = 2;\n' },
-        at: 0,
       },
-      { seq: 6, kind: 'tool_result', tool: 'Edit', toolResult: { ok: true }, at: 0 },
-      { seq: 7, kind: 'tool_call', tool: 'Bash', toolArgs: { command: 'pnpm test' }, at: 0 },
-      { seq: 8, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0 }, at: 0 },
-      { seq: 9, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: 'b.ts' }, at: 0 },
-      { seq: 10, kind: 'tool_result', tool: 'Read', toolResult: { ok: true }, at: 0 },
+      { seq: 6, kind: 'tool_result', callId: 'run3k5', tool: 'Edit', toolResult: { ok: true } },
+      {
+        seq: 7,
+        kind: 'tool_call',
+        callId: 'run3k7',
+        tool: 'Bash',
+        toolArgs: { command: 'pnpm test' },
+      },
+      { seq: 8, kind: 'tool_result', callId: 'run3k7', tool: 'Bash', toolResult: { code: 0 } },
+      {
+        seq: 9,
+        kind: 'tool_call',
+        callId: 'run3k9',
+        tool: 'Read',
+        toolArgs: { file_path: 'b.ts' },
+      },
+      { seq: 10, kind: 'tool_result', callId: 'run3k9', tool: 'Read', toolResult: { ok: true } },
     ]);
     renderChat('c-tool-run-edit');
     // Two groups: the Read/Grep run before the edit, the Bash/Read run after it.
@@ -5281,15 +5174,21 @@ describe('ChatRoute regression', () => {
 
   it('splits a run around a Monitor call, which stays directly in the transcript', () => {
     seedChat('c-tool-run-monitor', [
-      { seq: 1, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: 'a.ts' }, at: 0 },
-      { seq: 2, kind: 'tool_result', tool: 'Read', toolResult: { ok: true }, at: 0 },
-      { seq: 3, kind: 'tool_call', tool: 'Grep', toolArgs: { pattern: 'foo' }, at: 0 },
+      {
+        seq: 1,
+        kind: 'tool_call',
+        callId: 'run4k1',
+        tool: 'Read',
+        toolArgs: { file_path: 'a.ts' },
+      },
+      { seq: 2, kind: 'tool_result', callId: 'run4k1', tool: 'Read', toolResult: { ok: true } },
+      { seq: 3, kind: 'tool_call', callId: 'run4k3', tool: 'Grep', toolArgs: { pattern: 'foo' } },
       {
         seq: 4,
         kind: 'tool_call',
+        callId: 'run4k4',
         tool: 'Monitor',
         toolArgs: { description: 'errors in deploy.log', command: 'tail -f deploy.log' },
-        at: 0,
       },
     ]);
     renderChat('c-tool-run-monitor');
@@ -5310,19 +5209,17 @@ describe('ChatRoute regression', () => {
         tool: 'Bash',
         toolArgs: { command: 'pnpm i' },
         callId: 'k1',
-        at: 0,
       },
-      { seq: 2, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0 }, callId: 'k1', at: 0 },
+      { seq: 2, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0 }, callId: 'k1' },
       {
         seq: 3,
         kind: 'tool_call',
         tool: 'Bash',
         toolArgs: { command: 'pnpm dev' },
         callId: 'k2',
-        at: 0,
       },
-      { seq: 4, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0 }, callId: 'k2', at: 0 },
-      { seq: 5, kind: 'message', role: 'assistant', content: 'Running.', at: 0 },
+      { seq: 4, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0 }, callId: 'k2' },
+      { seq: 5, kind: 'message', role: 'assistant', content: 'Running.' },
     ];
     const summarise = (chatId: string, callIds: string[], extra: object) =>
       act(() => {
@@ -5398,7 +5295,6 @@ describe('ChatRoute regression', () => {
           tool: 'Read',
           toolArgs: { file_path: '/a/01M4N7ZF-image.png' },
           callId: 'p1',
-          at: 0,
         },
       ]);
       renderChat('c-ai-lone');
@@ -5423,10 +5319,9 @@ describe('ChatRoute regression', () => {
         kind: 'message',
         role: 'assistant',
         content: 'Researching how to set up shaver…',
-        at: 0,
       },
-      { seq: 2, kind: 'tool_call', tool: 'WebSearch', toolArgs: { query: 'shaver' }, at: 0 },
-      { seq: 3, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: '/a/poll.ts' }, at: 0 },
+      { seq: 2, kind: 'tool_call', tool: 'WebSearch', toolArgs: { query: 'shaver' } },
+      { seq: 3, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: '/a/poll.ts' } },
     ]);
     renderChat('c-narration');
     const text = screen.getByTestId('tool-group-summary').textContent ?? '';
@@ -5437,11 +5332,11 @@ describe('ChatRoute regression', () => {
 
   it('narrates the batch by kind of work, in the order each kind first happened', () => {
     seedChat('c-tool-run-many', [
-      { seq: 1, kind: 'tool_call', tool: 'Read', at: 0 },
-      { seq: 2, kind: 'tool_call', tool: 'Grep', at: 0 },
-      { seq: 3, kind: 'tool_call', tool: 'Bash', at: 0 },
-      { seq: 4, kind: 'tool_call', tool: 'Glob', at: 0 },
-      { seq: 5, kind: 'tool_call', tool: 'WebFetch', at: 0 },
+      { seq: 1, kind: 'tool_call', tool: 'Read' },
+      { seq: 2, kind: 'tool_call', tool: 'Grep' },
+      { seq: 3, kind: 'tool_call', tool: 'Bash' },
+      { seq: 4, kind: 'tool_call', tool: 'Glob' },
+      { seq: 5, kind: 'tool_call', tool: 'WebFetch' },
     ]);
     renderChat('c-tool-run-many');
     const text = screen.getByTestId('tool-group-summary').textContent ?? '';
@@ -5450,10 +5345,28 @@ describe('ChatRoute regression', () => {
 
   it("keeps a grouped call's target out of the collapsed row, visible only once expanded", () => {
     seedChat('c-tool-run-targets', [
-      { seq: 1, kind: 'tool_call', tool: 'Grep', toolArgs: { pattern: 'timeout' }, at: 0 },
-      { seq: 2, kind: 'tool_result', tool: 'Grep', toolResult: { files: ['src/poll.ts'] }, at: 0 },
-      { seq: 3, kind: 'tool_call', tool: 'Bash', toolArgs: { command: 'pnpm test' }, at: 0 },
-      { seq: 4, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0 }, at: 0 },
+      {
+        seq: 1,
+        kind: 'tool_call',
+        callId: 'run5k1',
+        tool: 'Grep',
+        toolArgs: { pattern: 'timeout' },
+      },
+      {
+        seq: 2,
+        kind: 'tool_result',
+        callId: 'run5k1',
+        tool: 'Grep',
+        toolResult: { files: ['src/poll.ts'] },
+      },
+      {
+        seq: 3,
+        kind: 'tool_call',
+        callId: 'run5k3',
+        tool: 'Bash',
+        toolArgs: { command: 'pnpm test' },
+      },
+      { seq: 4, kind: 'tool_result', callId: 'run5k3', tool: 'Bash', toolResult: { code: 0 } },
     ]);
     renderChat('c-tool-run-targets');
     const collapsedText = screen.getByTestId('tool-group-summary').textContent ?? '';
@@ -5468,10 +5381,10 @@ describe('ChatRoute regression', () => {
   it('keeps a long Bash command out of the collapsed row entirely, not merely truncated', () => {
     const longCommand = `echo ${'x'.repeat(80)}`;
     seedChat('c-tool-run-long-cmd', [
-      { seq: 1, kind: 'tool_call', tool: 'Bash', toolArgs: { command: longCommand }, at: 0 },
-      { seq: 2, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0 }, at: 0 },
-      { seq: 3, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: 'a.ts' }, at: 0 },
-      { seq: 4, kind: 'tool_result', tool: 'Read', toolResult: { ok: true }, at: 0 },
+      { seq: 1, kind: 'tool_call', callId: 'k1', tool: 'Bash', toolArgs: { command: longCommand } },
+      { seq: 2, kind: 'tool_result', callId: 'k1', tool: 'Bash', toolResult: { code: 0 } },
+      { seq: 3, kind: 'tool_call', callId: 'k3', tool: 'Read', toolArgs: { file_path: 'a.ts' } },
+      { seq: 4, kind: 'tool_result', callId: 'k3', tool: 'Read', toolResult: { ok: true } },
     ]);
     renderChat('c-tool-run-long-cmd');
     const text = screen.getByTestId('tool-group-summary').textContent ?? '';
@@ -5657,9 +5570,7 @@ describe('ChatRoute regression', () => {
     const SHORT_TEXT = 'a short message';
 
     it('renders a long user message collapsed by default, with a toggle', () => {
-      seedChat('c-long-user', [
-        { seq: 0, kind: 'message', role: 'user', content: LONG_TEXT, at: 0 },
-      ]);
+      seedChat('c-long-user', [{ seq: 0, kind: 'message', role: 'user', content: LONG_TEXT }]);
       renderChat('c-long-user');
       const msg = screen.getByTestId('msg');
       expect(msg.classList.contains('collapsible')).toBe(true);
@@ -5670,9 +5581,7 @@ describe('ChatRoute regression', () => {
     });
 
     it('expands on toggle click and collapses again on a second click', () => {
-      seedChat('c-long-user-2', [
-        { seq: 0, kind: 'message', role: 'user', content: LONG_TEXT, at: 0 },
-      ]);
+      seedChat('c-long-user-2', [{ seq: 0, kind: 'message', role: 'user', content: LONG_TEXT }]);
       renderChat('c-long-user-2');
       const toggle = screen.getByTestId('msg-collapse-toggle');
       expect(toggle.getAttribute('aria-expanded')).toBe('false');
@@ -5688,9 +5597,7 @@ describe('ChatRoute regression', () => {
     });
 
     it('does not collapse a short user message — no toggle rendered', () => {
-      seedChat('c-short-user', [
-        { seq: 0, kind: 'message', role: 'user', content: SHORT_TEXT, at: 0 },
-      ]);
+      seedChat('c-short-user', [{ seq: 0, kind: 'message', role: 'user', content: SHORT_TEXT }]);
       renderChat('c-short-user');
       expect(screen.getByTestId('msg').classList.contains('collapsible')).toBe(false);
       expect(screen.queryByTestId('msg-collapse-toggle')).toBeNull();
@@ -5699,7 +5606,7 @@ describe('ChatRoute regression', () => {
 
     it('does not collapse a long ASSISTANT message — assistant prose is never clamped', () => {
       seedChat('c-long-assistant', [
-        { seq: 0, kind: 'message', role: 'assistant', content: LONG_TEXT, at: 0 },
+        { seq: 0, kind: 'message', role: 'assistant', content: LONG_TEXT },
       ]);
       renderChat('c-long-assistant');
       expect(screen.getByTestId('msg').classList.contains('collapsible')).toBe(false);
@@ -5708,7 +5615,7 @@ describe('ChatRoute regression', () => {
 
     it('does not collapse a long user message that is still streaming', () => {
       seedChat('c-long-streaming', [
-        { seq: 0, kind: 'message', role: 'user', content: LONG_TEXT, streaming: true, at: 0 },
+        { seq: 0, kind: 'message', role: 'user', content: LONG_TEXT, streaming: true },
       ]);
       renderChat('c-long-streaming');
       expect(screen.getByTestId('msg').classList.contains('collapsible')).toBe(false);
@@ -5831,9 +5738,8 @@ describe('ChatRoute — notes to the agent (spec/04)', () => {
         kind: 'note',
         noteLabel: 'Goal set',
         content: 'Keep working until it ships.',
-        at: 0,
       },
-      { seq: 1, kind: 'message', role: 'user', content: 'carry on', at: 0 },
+      { seq: 1, kind: 'message', role: 'user', content: 'carry on' },
     ]);
     renderChat('c-note');
 
@@ -5848,7 +5754,7 @@ describe('ChatRoute — notes to the agent (spec/04)', () => {
 
   it('expands on click to the exact text the model was sent', () => {
     seedChat('c-note-2', [
-      { seq: 0, kind: 'note', noteLabel: 'Hook advice', content: 'a little terse', at: 0 },
+      { seq: 0, kind: 'note', noteLabel: 'Hook advice', content: 'a little terse' },
     ]);
     renderChat('c-note-2');
 
@@ -5876,7 +5782,6 @@ describe('ChatRoute — legacy system-reminder disclosure', () => {
         kind: 'message',
         role: 'user',
         content: 'carry on',
-        at: 0,
         systemContext: [
           {
             source: 'patch',
@@ -5904,7 +5809,6 @@ describe('ChatRoute — legacy system-reminder disclosure', () => {
         kind: 'message',
         role: 'user',
         content: 'go',
-        at: 0,
         systemContext: [
           {
             source: 'patch',
@@ -5930,7 +5834,6 @@ describe('ChatRoute — legacy system-reminder disclosure', () => {
         kind: 'message',
         role: 'user',
         content: 'go',
-        at: 0,
         systemContext: [
           { source: 'patch', label: 'Broadcast digest', text: 'bus leaves in 5' },
           { source: 'patch', label: 'Todo list updated', text: 'the user edited the list' },
@@ -5944,7 +5847,7 @@ describe('ChatRoute — legacy system-reminder disclosure', () => {
   });
 
   it('shows no disclosure at all on an ordinary turn', () => {
-    seedChat('c-sysctx-4', [{ seq: 0, kind: 'message', role: 'user', content: 'hello', at: 0 }]);
+    seedChat('c-sysctx-4', [{ seq: 0, kind: 'message', role: 'user', content: 'hello' }]);
     renderChat('c-sysctx-4');
 
     expect(screen.queryByTestId('system-context')).toBeNull();
@@ -5960,13 +5863,13 @@ describe('ChatRoute — provider-level context panel (spec/02)', () => {
   });
 
   it('shows no panel at all on a chat that has received none', () => {
-    seedChat('c-pctx-1', [{ seq: 0, kind: 'message', role: 'user', content: 'hello', at: 0 }]);
+    seedChat('c-pctx-1', [{ seq: 0, kind: 'message', role: 'user', content: 'hello' }]);
     renderChat('c-pctx-1');
     expect(screen.queryByTestId('provider-context-panel')).toBeNull();
   });
 
   it('renders a collapsed row per providerType, not per occurrence', () => {
-    seedChat('c-pctx-2', [{ seq: 0, kind: 'message', role: 'user', content: 'go', at: 0 }]);
+    seedChat('c-pctx-2', [{ seq: 0, kind: 'message', role: 'user', content: 'go' }]);
     useChatStore.getState().applyEvent({
       type: 'chat.provider_context',
       chatId: 'c-pctx-2',
@@ -6005,7 +5908,7 @@ describe('ChatRoute — provider-level context panel (spec/02)', () => {
   });
 
   it('expands on click to show the latest text, not a stale earlier one', () => {
-    seedChat('c-pctx-3', [{ seq: 0, kind: 'message', role: 'user', content: 'go', at: 0 }]);
+    seedChat('c-pctx-3', [{ seq: 0, kind: 'message', role: 'user', content: 'go' }]);
     useChatStore.getState().applyEvent({
       type: 'chat.provider_context',
       chatId: 'c-pctx-3',
@@ -6033,7 +5936,7 @@ describe('ChatRoute — provider-level context panel (spec/02)', () => {
         preferences: { ...DEFAULT_PREFERENCES, providerContextVerbosity: 'off' },
         loaded: true,
       });
-      seedChat('c-pctx-off', [{ seq: 0, kind: 'message', role: 'user', content: 'go', at: 0 }]);
+      seedChat('c-pctx-off', [{ seq: 0, kind: 'message', role: 'user', content: 'go' }]);
       useChatStore.getState().applyEvent({
         type: 'chat.provider_context',
         chatId: 'c-pctx-off',
@@ -6051,7 +5954,7 @@ describe('ChatRoute — provider-level context panel (spec/02)', () => {
         preferences: { ...DEFAULT_PREFERENCES, providerContextVerbosity: 'full' },
         loaded: true,
       });
-      seedChat('c-pctx-full', [{ seq: 0, kind: 'message', role: 'user', content: 'go', at: 0 }]);
+      seedChat('c-pctx-full', [{ seq: 0, kind: 'message', role: 'user', content: 'go' }]);
       useChatStore.getState().applyEvent({
         type: 'chat.provider_context',
         chatId: 'c-pctx-full',
@@ -6070,9 +5973,7 @@ describe('ChatRoute — provider-level context panel (spec/02)', () => {
         preferences: { ...DEFAULT_PREFERENCES, providerContextVerbosity: 'full' },
         loaded: true,
       });
-      seedChat('c-pctx-full-toggle', [
-        { seq: 0, kind: 'message', role: 'user', content: 'go', at: 0 },
-      ]);
+      seedChat('c-pctx-full-toggle', [{ seq: 0, kind: 'message', role: 'user', content: 'go' }]);
       useChatStore.getState().applyEvent({
         type: 'chat.provider_context',
         chatId: 'c-pctx-full-toggle',
@@ -6100,7 +6001,7 @@ describe('ChatRoute — read watermark follows real visibility, not just mount',
   });
 
   it('re-marks read once the tab becomes visible again, without remounting', () => {
-    seedChat('c-vis', [{ seq: 0, kind: 'message', role: 'user', content: 'go', at: 0 }]);
+    seedChat('c-vis', [{ seq: 0, kind: 'message', role: 'user', content: 'go' }]);
     renderChat('c-vis');
     // Mount-time markRead already caught it up.
     expect(useChatStore.getState().chats['c-vis']!.lastReadSeq).toBe(0);
@@ -6136,7 +6037,6 @@ describe('ChatRoute — the recovery line', () => {
         role: 'system',
         content: '',
         recovery: { kind: 'retrying', reason: 'error', attempt: 1, of: 3 },
-        at: 0,
       },
       {
         seq: 2,
@@ -6144,7 +6044,6 @@ describe('ChatRoute — the recovery line', () => {
         role: 'system',
         content: '',
         recovery: { kind: 'interrupted' },
-        at: 0,
       },
     ]);
     renderChat('c-recovery');
@@ -6158,7 +6057,7 @@ describe('ChatRoute — the recovery line', () => {
 describe('ChatRoute — the host was offline line', () => {
   it('renders the record line centred as host and clock span, not as body text', () => {
     seedChat('c-host-line', [
-      { seq: 1, kind: 'message', role: 'system', content: 'Mac was offline 16:41 to 17:02', at: 0 },
+      { seq: 1, kind: 'message', role: 'system', content: 'Mac was offline 16:41 to 17:02' },
     ]);
     renderChat('c-host-line');
     const line = screen.getByTestId('host-line');
@@ -6168,11 +6067,11 @@ describe('ChatRoute — the host was offline line', () => {
 
   it('draws back-to-back lines as one outage, but keeps those with a message between', () => {
     seedChat('c-host-run', [
-      { seq: 1, kind: 'message', role: 'system', content: 'Mac was offline 17:36 to 17:37', at: 0 },
-      { seq: 2, kind: 'message', role: 'system', content: 'Mac was offline 17:38 to 18:24', at: 0 },
-      { seq: 3, kind: 'message', role: 'system', content: 'Mac was offline 18:25 to 19:16', at: 0 },
-      { seq: 4, kind: 'message', role: 'user', content: 'hello', at: 0 },
-      { seq: 5, kind: 'message', role: 'system', content: 'Mac was offline 20:00 to 20:05', at: 0 },
+      { seq: 1, kind: 'message', role: 'system', content: 'Mac was offline 17:36 to 17:37' },
+      { seq: 2, kind: 'message', role: 'system', content: 'Mac was offline 17:38 to 18:24' },
+      { seq: 3, kind: 'message', role: 'system', content: 'Mac was offline 18:25 to 19:16' },
+      { seq: 4, kind: 'message', role: 'user', content: 'hello' },
+      { seq: 5, kind: 'message', role: 'system', content: 'Mac was offline 20:00 to 20:05' },
     ]);
     renderChat('c-host-run');
     const lines = screen.getAllByTestId('host-line');

@@ -15,36 +15,6 @@ import {
   type ToolBlobRef,
 } from './blobs.js';
 
-/** The tool_result at `i + 1` belonging to the tool_call at `i`. */
-/** This call's own result, wherever it landed. */
-export function resultIndexFor(
-  timeline: ChatEventEntry[],
-  call: ChatEventEntry,
-  i: number,
-  to: number,
-): number {
-  if (!call.callId) return -1;
-  for (let j = i + 1; j < to; j++) {
-    const next = timeline[j];
-    if (next?.kind === 'tool_result' && next.callId === call.callId) return j;
-  }
-
-  return -1;
-}
-
-export function pairedResult(
-  timeline: ChatEventEntry[],
-  i: number,
-  to: number,
-): ChatEventEntry | undefined {
-  const call = timeline[i];
-  const next = timeline[i + 1];
-  if (!call || !next || i + 1 >= to) return undefined;
-  if (next.kind !== 'tool_result') return undefined;
-  if (!call.callId || call.callId !== next.callId) return undefined;
-  return next;
-}
-
 // Generic key/value formatting for a tool call's args or a tool result's payload.
 export function ToolFields({ value }: { value: unknown }): JSX.Element {
   const chatId = useContext(BlobChatIdContext);

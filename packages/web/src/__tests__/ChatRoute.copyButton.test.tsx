@@ -68,8 +68,8 @@ afterEach(() => {
 });
 
 const TURNS: ChatEventEntry[] = [
-  { seq: 1, kind: 'message', role: 'user', content: 'ask **one**', at: 0 },
-  { seq: 2, kind: 'message', role: 'assistant', content: 'answer\n\n- a\n- b', at: 0 },
+  { seq: 1, kind: 'message', role: 'user', content: 'ask **one**' },
+  { seq: 2, kind: 'message', role: 'assistant', content: 'answer\n\n- a\n- b' },
 ];
 
 describe('message copy button', () => {
@@ -80,9 +80,7 @@ describe('message copy button', () => {
   });
 
   it('sits in the hover strip beside the message time, not in a gutter', () => {
-    seedChat([
-      { seq: 2, kind: 'message', role: 'assistant', content: 'answer', at: 0, messageAt: 1 },
-    ]);
+    seedChat([{ seq: 2, kind: 'message', role: 'assistant', content: 'answer', messageAt: 1 }]);
     renderChat();
     const strip = screen.getByTestId('msg-meta');
     expect(strip).toContainElement(screen.getByTestId('msg-copy-trigger'));
@@ -122,14 +120,13 @@ describe('meta strip host and model', () => {
   it("names the chat's host and model on the agent's lines, not on a line the voice spoke", () => {
     useChatStore.getState()._reset();
     seedChat([
-      { seq: 1, kind: 'message', role: 'assistant', content: 'typed', at: 0, messageAt: 1 },
+      { seq: 1, kind: 'message', role: 'assistant', content: 'typed', messageAt: 1 },
       {
         seq: 2,
         kind: 'message',
         role: 'assistant',
         content: 'spoken',
         voice: true,
-        at: 0,
         messageAt: 2,
       },
     ]);
@@ -151,9 +148,8 @@ describe('a voice tool call', () => {
         tool: 'mcp__voice__send_to_chat',
         toolArgs: { chat: 'x', message: 'hi' },
         callId: 'voice-tool-1',
-        at: 0,
       },
-      { seq: 2, kind: 'tool_result', callId: 'voice-tool-1', toolResult: 'sent', at: 0 },
+      { seq: 2, kind: 'tool_result', callId: 'voice-tool-1', toolResult: 'sent' },
     ]);
     renderChat();
     expect(screen.getAllByTestId('tool-call')).toHaveLength(1);

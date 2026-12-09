@@ -1393,7 +1393,7 @@ for (const id of ['chat_bgtask', 'chat_agents', 'chat_monitoring']) {
 // § Breathing room → List markers). Seeded on BOTH chat_bus (existing
 // composer/transcript spec) and chat_md.
 const markdownReply: ChatEventEntry[] = [
-  { seq: 1, kind: 'message', role: 'user', content: 'whats in season in july', at: 1 },
+  { seq: 1, kind: 'message', role: 'user', content: 'whats in season in july' },
   {
     seq: 2,
     kind: 'message',
@@ -1421,7 +1421,6 @@ const markdownReply: ChatEventEntry[] = [
       'return pods.length;',
       '```',
     ].join('\n'),
-    at: 2,
   },
 ];
 // A reply whose substance is a WIDE table — ten narrow columns, the shape an
@@ -1431,7 +1430,7 @@ const markdownReply: ChatEventEntry[] = [
 // must stay at its own natural width rather than being stretched), so one
 // fixture covers all three behaviours.
 const wideTableReply: ChatEventEntry[] = [
-  { seq: 1, kind: 'message', role: 'user', content: 'compare the darjeeling sellers', at: 1 },
+  { seq: 1, kind: 'message', role: 'user', content: 'compare the darjeeling sellers' },
   {
     seq: 2,
     kind: 'message',
@@ -1456,13 +1455,12 @@ const wideTableReply: ChatEventEntry[] = [
       '| FTGFOP | whole |',
       '| BOP | broken |',
     ].join('\n'),
-    at: 2,
   },
 ];
 // A 4-column table with long cells and an unbreakable URL, the phone-width shape
 // from the Delivery Monitor Setup chat (spec/14 § Wide tables).
 const longCellTableReply: ChatEventEntry[] = [
-  { seq: 1, kind: 'message', role: 'user', content: 'set up the delivery monitor', at: 1 },
+  { seq: 1, kind: 'message', role: 'user', content: 'set up the delivery monitor' },
   {
     seq: 2,
     kind: 'message',
@@ -1473,7 +1471,6 @@ const longCellTableReply: ChatEventEntry[] = [
       '| Poll the carrier | Checks every tracking number against the carrier page and records each status change | Server cron, every fifteen minutes | https://tracking.example.com/parcels/status/abcdef0123456789abcdef0123456789 |',
       '| Notify | Sends a push to the phone when the status changes to out for delivery | FCM from the server | https://notifications.example.com/v1/projects/delivery-monitor/messages:send |',
     ].join('\n'),
-    at: 2,
   },
 ];
 // A `Monitor` call on the bus-watch chat, predating `Monitor`/`TaskStop` being
@@ -1492,7 +1489,6 @@ const monitorEntries: ChatEventEntry[] = [
       persistent: true,
     },
     callId: 'call-monitor-1',
-    at: 3,
   },
   {
     seq: 4,
@@ -1501,7 +1497,6 @@ const monitorEntries: ChatEventEntry[] = [
     toolResult:
       'Monitor started (task task_bus36, persistent — runs until TaskStop or session end).',
     callId: 'call-monitor-1',
-    at: 4,
   },
 ];
 // A context compression part-way through the chat (spec/14 § Context
@@ -1511,38 +1506,35 @@ const compactionEntry: ChatEventEntry = {
   kind: 'compaction',
   content: 'Context compressed · 168k → 42k',
   compaction: { trigger: 'auto', preTokens: 168165, postTokens: 42118, durationMs: 3210 },
-  at: 3,
 };
 // A permission-mode change made part-way through the conversation (spec/02 §
 // Permission mode) — the quiet rule the transcript draws where it happened,
 // with turns either side of it.
 const permissionModeEntries: ChatEventEntry[] = [
-  { seq: 1, kind: 'message', role: 'user', content: 'find me a replacement lid', at: 1 },
-  { seq: 2, kind: 'message', role: 'assistant', content: 'No UK spares exist for it.', at: 2 },
+  { seq: 1, kind: 'message', role: 'user', content: 'find me a replacement lid' },
+  { seq: 2, kind: 'message', role: 'assistant', content: 'No UK spares exist for it.' },
   {
     seq: 3,
     kind: 'permission_mode',
     content: 'Permission mode \u2192 acceptEdits',
     permissionMode: 'acceptEdits',
-    at: 3,
   },
-  { seq: 4, kind: 'message', role: 'user', content: 'try the repair caf\u00e9s then', at: 4 },
+  { seq: 4, kind: 'message', role: 'user', content: 'try the repair caf\u00e9s then' },
 ];
 // The plan-mode exception (spec/02 \u00a7 Permission mode): Claude Code itself
 // landed the chat on `plan` rather than the mode the turn was given, so the
 // same quiet rule is drawn \u2014 with a note that it was Claude Code's doing, not
 // the mode control.
 const permissionModeAutomaticEntries: ChatEventEntry[] = [
-  { seq: 1, kind: 'message', role: 'user', content: 'run the whole refactor overnight', at: 1 },
+  { seq: 1, kind: 'message', role: 'user', content: 'run the whole refactor overnight' },
   {
     seq: 2,
     kind: 'permission_mode',
     content: 'Permission mode \u2192 plan (set by Claude Code)',
     permissionMode: 'plan',
     permissionModeChangeAutomatic: true,
-    at: 2,
   },
-  { seq: 3, kind: 'message', role: 'assistant', content: 'Starting in plan mode.', at: 3 },
+  { seq: 3, kind: 'message', role: 'assistant', content: 'Starting in plan mode.' },
 ];
 // A turn that fired six tools around one file edit: the run before the edit and
 // the run after it each collapse to a single row, while the edit keeps its own
@@ -1555,7 +1547,6 @@ const toolRhythmEntries: ChatEventEntry[] = [
     kind: 'message',
     role: 'user',
     content: 'tidy the poller',
-    at: 1,
     messageAt: 1760000000000 + 1000,
   },
   {
@@ -1563,7 +1554,6 @@ const toolRhythmEntries: ChatEventEntry[] = [
     kind: 'message',
     role: 'assistant',
     content: 'Looking at the poller first.',
-    at: 2,
     messageAt: 1760000000000 + 2000,
   },
   {
@@ -1572,24 +1562,21 @@ const toolRhythmEntries: ChatEventEntry[] = [
     tool: 'Grep',
     toolArgs: { pattern: 'timeout' },
     callId: 'r1',
-    at: 3,
   },
-  { seq: 4, kind: 'tool_result', tool: 'Grep', toolResult: { files: 2 }, callId: 'r1', at: 4 },
+  { seq: 4, kind: 'tool_result', tool: 'Grep', toolResult: { files: 2 }, callId: 'r1' },
   {
     seq: 5,
     kind: 'tool_call',
     tool: 'Read',
     toolArgs: { file_path: 'src/poll.ts' },
     callId: 'r2',
-    at: 5,
   },
-  { seq: 6, kind: 'tool_result', tool: 'Read', toolResult: { lines: 120 }, callId: 'r2', at: 6 },
+  { seq: 6, kind: 'tool_result', tool: 'Read', toolResult: { lines: 120 }, callId: 'r2' },
   {
     seq: 7,
     kind: 'message',
     role: 'assistant',
     content: 'Now running the tests.',
-    at: 7,
     messageAt: 1760000000000 + 7000,
   },
   {
@@ -1598,24 +1585,21 @@ const toolRhythmEntries: ChatEventEntry[] = [
     tool: 'Bash',
     toolArgs: { command: 'pnpm test', description: 'Run the suite' },
     callId: 'r3',
-    at: 8,
   },
-  { seq: 9, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0 }, callId: 'r3', at: 9 },
+  { seq: 9, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0 }, callId: 'r3' },
   {
     seq: 10,
     kind: 'tool_call',
     tool: 'Bash',
     toolArgs: { command: 'pnpm lint', description: 'Lint' },
     callId: 'r4',
-    at: 10,
   },
-  { seq: 11, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0 }, callId: 'r4', at: 11 },
+  { seq: 11, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0 }, callId: 'r4' },
   {
     seq: 12,
     kind: 'message',
     role: 'assistant',
     content: 'Building it.',
-    at: 12,
     messageAt: 1760000000000 + 12000,
   },
   {
@@ -1624,22 +1608,20 @@ const toolRhythmEntries: ChatEventEntry[] = [
     tool: 'Bash',
     toolArgs: { command: 'pnpm build' },
     callId: 'r5',
-    at: 13,
   },
 ];
 
 // A two-command run with call ids, so a test can attach a tool-run summary to it.
 const planEntries: ChatEventEntry[] = [
-  { seq: 0, kind: 'message', role: 'user', content: 'fix the host', at: 0 },
+  { seq: 0, kind: 'message', role: 'user', content: 'fix the host' },
   {
     seq: 1,
     kind: 'tool_call',
     tool: 'Bash',
     toolArgs: { command: 'ls' },
     callId: 'plan-b1',
-    at: 1,
   },
-  { seq: 2, kind: 'tool_result', toolResult: 'a', callId: 'plan-b1', at: 2 },
+  { seq: 2, kind: 'tool_result', toolResult: 'a', callId: 'plan-b1' },
   {
     seq: 3,
     kind: 'tool_call',
@@ -1652,26 +1634,25 @@ const planEntries: ChatEventEntry[] = [
       ],
     },
     callId: 'plan-t1',
-    at: 3,
   },
-  { seq: 4, kind: 'tool_result', toolResult: 'ok', callId: 'plan-t1', at: 4 },
+  { seq: 4, kind: 'tool_result', toolResult: 'ok', callId: 'plan-t1' },
 ];
 const toolRunFailedEntries: ChatEventEntry[] = [
-  { seq: 1, kind: 'message', role: 'user', content: 'run the checks', at: 1 },
-  { seq: 2, kind: 'tool_call', tool: 'Bash', callId: 'f1', toolArgs: { command: 'ls' }, at: 2 },
-  { seq: 3, kind: 'tool_result', tool: 'Bash', callId: 'f1', toolResult: { stdout: '' }, at: 3 },
-  { seq: 4, kind: 'tool_call', tool: 'Bash', callId: 'f2', toolArgs: { command: 'pwd' }, at: 4 },
-  { seq: 5, kind: 'tool_result', tool: 'Bash', callId: 'f2', toolResult: { stdout: '' }, at: 5 },
+  { seq: 1, kind: 'message', role: 'user', content: 'run the checks' },
+  { seq: 2, kind: 'tool_call', tool: 'Bash', callId: 'f1', toolArgs: { command: 'ls' } },
+  { seq: 3, kind: 'tool_result', tool: 'Bash', callId: 'f1', toolResult: { stdout: '' } },
+  { seq: 4, kind: 'tool_call', tool: 'Bash', callId: 'f2', toolArgs: { command: 'pwd' } },
+  { seq: 5, kind: 'tool_result', tool: 'Bash', callId: 'f2', toolResult: { stdout: '' } },
 ];
 
 const toolRunEntries: ChatEventEntry[] = [
-  { seq: 1, kind: 'message', role: 'user', content: 'bump the timeout', at: 1 },
-  { seq: 2, kind: 'tool_call', tool: 'Grep', toolArgs: { pattern: 'timeout' }, at: 2 },
-  { seq: 3, kind: 'tool_result', tool: 'Grep', toolResult: { files: ['src/poll.ts'] }, at: 3 },
-  { seq: 4, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: 'src/poll.ts' }, at: 4 },
-  { seq: 5, kind: 'tool_result', tool: 'Read', toolResult: { lines: 120 }, at: 5 },
-  { seq: 6, kind: 'tool_call', tool: 'Glob', toolArgs: { pattern: 'src/**/*.ts' }, at: 6 },
-  { seq: 7, kind: 'tool_result', tool: 'Glob', toolResult: { matches: 12 }, at: 7 },
+  { seq: 1, kind: 'message', role: 'user', content: 'bump the timeout' },
+  { seq: 2, kind: 'tool_call', tool: 'Grep', toolArgs: { pattern: 'timeout' } },
+  { seq: 3, kind: 'tool_result', tool: 'Grep', toolResult: { files: ['src/poll.ts'] } },
+  { seq: 4, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: 'src/poll.ts' } },
+  { seq: 5, kind: 'tool_result', tool: 'Read', toolResult: { lines: 120 } },
+  { seq: 6, kind: 'tool_call', tool: 'Glob', toolArgs: { pattern: 'src/**/*.ts' } },
+  { seq: 7, kind: 'tool_result', tool: 'Glob', toolResult: { matches: 12 } },
   {
     seq: 8,
     kind: 'tool_call',
@@ -1681,21 +1662,20 @@ const toolRunEntries: ChatEventEntry[] = [
       old_string: 'const timeout = 5_000;\n',
       new_string: 'const timeout = 30_000;\n',
     },
-    at: 8,
   },
-  { seq: 9, kind: 'tool_result', tool: 'Edit', toolResult: { ok: true }, at: 9 },
-  { seq: 10, kind: 'tool_call', tool: 'Bash', toolArgs: { command: 'pnpm test' }, at: 10 },
-  { seq: 11, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0 }, at: 11 },
-  { seq: 12, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: 'src/poll.ts' }, at: 12 },
-  { seq: 13, kind: 'tool_result', tool: 'Read', toolResult: { lines: 120 }, at: 13 },
-  { seq: 14, kind: 'message', role: 'assistant', content: 'Done — 5s to 30s.', at: 14 },
+  { seq: 9, kind: 'tool_result', tool: 'Edit', toolResult: { ok: true } },
+  { seq: 10, kind: 'tool_call', tool: 'Bash', toolArgs: { command: 'pnpm test' } },
+  { seq: 11, kind: 'tool_result', tool: 'Bash', toolResult: { code: 0 } },
+  { seq: 12, kind: 'tool_call', tool: 'Read', toolArgs: { file_path: 'src/poll.ts' } },
+  { seq: 13, kind: 'tool_result', tool: 'Read', toolResult: { lines: 120 } },
+  { seq: 14, kind: 'message', role: 'assistant', content: 'Done — 5s to 30s.' },
 ];
 // Three calls that each sit ALONE between turns, so none of them folds into a
 // run: one carrying its own description, one named only by the file it read,
 // and one with nothing nameable at all (spec/14 § Main chat panel — Tool
 // calls).
 const singleToolEntries: ChatEventEntry[] = [
-  { seq: 0, kind: 'message', role: 'user', content: 'did the deploy go through?', at: 0 },
+  { seq: 0, kind: 'message', role: 'user', content: 'did the deploy go through?' },
   {
     seq: 1,
     kind: 'tool_call',
@@ -1706,7 +1686,6 @@ const singleToolEntries: ChatEventEntry[] = [
       timeout: 120000,
     },
     callId: 'call-single-bash',
-    at: 1,
   },
   {
     seq: 2,
@@ -1714,17 +1693,15 @@ const singleToolEntries: ChatEventEntry[] = [
     tool: 'Bash',
     toolResult: { code: 0 },
     callId: 'call-single-bash',
-    at: 2,
   },
-  { seq: 3, kind: 'message', role: 'assistant', content: 'Clean — no errors.', at: 3 },
-  { seq: 4, kind: 'message', role: 'user', content: 'what does the poller do?', at: 4 },
+  { seq: 3, kind: 'message', role: 'assistant', content: 'Clean — no errors.' },
+  { seq: 4, kind: 'message', role: 'user', content: 'what does the poller do?' },
   {
     seq: 5,
     kind: 'tool_call',
     tool: 'Read',
     toolArgs: { file_path: 'src/poll.ts' },
     callId: 'call-single-read',
-    at: 5,
   },
   {
     seq: 6,
@@ -1732,10 +1709,9 @@ const singleToolEntries: ChatEventEntry[] = [
     tool: 'Read',
     toolResult: { lines: 120 },
     callId: 'call-single-read',
-    at: 6,
   },
-  { seq: 7, kind: 'message', role: 'assistant', content: 'It polls every 30s.', at: 7 },
-  { seq: 8, kind: 'message', role: 'user', content: 'fetch the changelog', at: 8 },
+  { seq: 7, kind: 'message', role: 'assistant', content: 'It polls every 30s.' },
+  { seq: 8, kind: 'message', role: 'user', content: 'fetch the changelog' },
   // Not TodoWrite: that now renders as a checklist card, not a tool row.
   {
     seq: 9,
@@ -1743,13 +1719,12 @@ const singleToolEntries: ChatEventEntry[] = [
     tool: 'ToolSearch',
     toolArgs: { query: 'select:WebFetch', max_results: 1 },
     callId: 'call-single-toolsearch',
-    at: 9,
   },
 ];
 // Two unresolved `AskUserQuestion` questions in one request, so the e2e can
 // exercise BOTH a complete card (⌘↵ sends) and an incomplete one (⌘↵ must not).
 const questionEntries: ChatEventEntry[] = [
-  { seq: 0, kind: 'message', role: 'user', content: 'sort out the dates', at: 0 },
+  { seq: 0, kind: 'message', role: 'user', content: 'sort out the dates' },
   {
     seq: 1,
     kind: 'permission',
@@ -1778,7 +1753,6 @@ const questionEntries: ChatEventEntry[] = [
         },
       ],
     },
-    at: 1,
   },
 ];
 // The countdown ring's fixture. Deadlines are relative to LOAD, not absolute:
@@ -1792,7 +1766,7 @@ const questionEntries: ChatEventEntry[] = [
 const LONG_WINDOW_MS = 60_000;
 const SHORT_WINDOW_MS = 3_000;
 const questionTimerEntries: ChatEventEntry[] = [
-  { seq: 0, kind: 'message', role: 'user', content: 'pick a date library', at: 0 },
+  { seq: 0, kind: 'message', role: 'user', content: 'pick a date library' },
   {
     seq: 1,
     kind: 'permission',
@@ -1813,7 +1787,6 @@ const questionTimerEntries: ChatEventEntry[] = [
         },
       ],
     },
-    at: 1,
   },
   {
     seq: 2,
@@ -1835,14 +1808,13 @@ const questionTimerEntries: ChatEventEntry[] = [
         },
       ],
     },
-    at: 2,
   },
 ];
 // A resolved `AskUserQuestion` for each shape `permissionAnswers` can take —
 // single-select, multi-select, and free-text `Other` — powering
 // `question-card-answered.spec.ts`.
 const questionAnsweredEntries: ChatEventEntry[] = [
-  { seq: 0, kind: 'message', role: 'user', content: 'pick a date library', at: 0 },
+  { seq: 0, kind: 'message', role: 'user', content: 'pick a date library' },
   {
     seq: 1,
     kind: 'permission',
@@ -1864,7 +1836,6 @@ const questionAnsweredEntries: ChatEventEntry[] = [
         },
       ],
     },
-    at: 1,
   },
   {
     seq: 2,
@@ -1888,7 +1859,6 @@ const questionAnsweredEntries: ChatEventEntry[] = [
         },
       ],
     },
-    at: 2,
   },
   {
     seq: 3,
@@ -1911,7 +1881,6 @@ const questionAnsweredEntries: ChatEventEntry[] = [
         },
       ],
     },
-    at: 3,
   },
 ];
 // The question card in all three of its states beside the approval card it must
@@ -1920,7 +1889,7 @@ const questionAnsweredEntries: ChatEventEntry[] = [
 // are on one chat so `question-card-style.spec.ts` measures them against each
 // other in a single load, in both themes.
 const questionStyleEntries: ChatEventEntry[] = [
-  { seq: 0, kind: 'message', role: 'user', content: 'pick a date library', at: 0 },
+  { seq: 0, kind: 'message', role: 'user', content: 'pick a date library' },
   {
     seq: 1,
     kind: 'permission',
@@ -1952,7 +1921,6 @@ const questionStyleEntries: ChatEventEntry[] = [
         },
       ],
     },
-    at: 1,
   },
   {
     seq: 2,
@@ -1974,7 +1942,6 @@ const questionStyleEntries: ChatEventEntry[] = [
         },
       ],
     },
-    at: 2,
   },
   {
     // `questions` missing entirely — the shape `parseAskUserQuestion` refuses,
@@ -1985,7 +1952,6 @@ const questionStyleEntries: ChatEventEntry[] = [
     requestId: 'req-style-broken',
     callId: 'call-style-broken',
     toolArgs: { prompt: 'not the documented shape' },
-    at: 3,
   },
   {
     seq: 4,
@@ -1994,7 +1960,6 @@ const questionStyleEntries: ChatEventEntry[] = [
     requestId: 'req-style-approval',
     callId: 'call-style-approval',
     permissionDescription: 'rm -rf node_modules',
-    at: 4,
   },
   {
     seq: 5,
@@ -2004,19 +1969,17 @@ const questionStyleEntries: ChatEventEntry[] = [
     callId: 'call-style-approval-done',
     permissionDescription: 'packages/web/src/index.css',
     permissionResolved: 'approve',
-    at: 5,
   },
 ];
 // A budgeted provider switch (spec/04 § Handoff budget): the divider the host
 // words, the error after a second overflow, and the row left by a linked chat.
 const handoffEntries: ChatEventEntry[] = [
-  { seq: 1, kind: 'message', role: 'user', content: 'carry on with the refactor', at: 1 },
+  { seq: 1, kind: 'message', role: 'user', content: 'carry on with the refactor' },
   {
     seq: 2,
     kind: 'handoff',
     content:
       'Handed off to openai/gpt-6-astra \u2014 carried 120 of 4,100 entries; older history readable on demand \u00b7 ~38,000 of 190,000 tokens',
-    at: 2,
   },
   {
     seq: 3,
@@ -2024,14 +1987,12 @@ const handoffEntries: ChatEventEntry[] = [
     errorCode: 'handoff_overflow',
     content:
       'The target model rejected the handoff as too large, even after re-planning it smaller.',
-    at: 3,
   },
   {
     seq: 4,
     kind: 'handoff_link',
     content: 'Continued in a linked fresh chat',
     linkedChatId: 'chat_md',
-    at: 4,
   },
 ];
 const T0 = Date.now() - 5 * 60_000;
@@ -2042,7 +2003,6 @@ const boxesEntries: ChatEventEntry[] = [
     role: 'user',
     voice: true,
     content: 'Make the living room lights a bit less bright',
-    at: T0,
   },
   {
     seq: 2,
@@ -2051,7 +2011,6 @@ const boxesEntries: ChatEventEntry[] = [
     toolArgs: { entity: 'light.living_room', brightness_pct: 60 },
     callId: 'a1',
     startedAt: T0 + 5_000,
-    at: T0 + 5_000,
   },
   {
     seq: 3,
@@ -2059,16 +2018,14 @@ const boxesEntries: ChatEventEntry[] = [
     tool: 'mcp__home_assistant__light_turn_on',
     callId: 'a1',
     toolResult: { ok: true },
-    at: T0 + 6_000,
   },
-  { seq: 4, kind: 'message', role: 'assistant', voice: true, content: 'Done.', at: T0 + 7_000 },
+  { seq: 4, kind: 'message', role: 'assistant', voice: true, content: 'Done.' },
   {
     seq: 5,
     kind: 'message',
     role: 'user',
     voice: true,
     content: 'How are my chats getting on?',
-    at: T0 + 60_000,
   },
   {
     seq: 6,
@@ -2076,7 +2033,6 @@ const boxesEntries: ChatEventEntry[] = [
     role: 'user',
     voiceHandoff: true,
     content: '[voice hand-off \u2022 web] How are my chats getting on?',
-    at: T0 + 61_000,
   },
   {
     seq: 8,
@@ -2084,7 +2040,6 @@ const boxesEntries: ChatEventEntry[] = [
     role: 'user',
     voice: true,
     content: 'Oh, and add salt to the grocery list',
-    at: T0 + 70_000,
   },
   {
     seq: 9,
@@ -2093,7 +2048,6 @@ const boxesEntries: ChatEventEntry[] = [
     toolArgs: { content: 'Salt', project: 'Groceries' },
     callId: 'a2',
     startedAt: T0 + 72_000,
-    at: T0 + 72_000,
   },
   {
     seq: 10,
@@ -2101,16 +2055,14 @@ const boxesEntries: ChatEventEntry[] = [
     tool: 'mcp__todoist__add_task',
     callId: 'a2',
     toolResult: { ok: true },
-    at: T0 + 73_000,
   },
-  { seq: 11, kind: 'message', role: 'assistant', voice: true, content: 'Added.', at: T0 + 74_000 },
+  { seq: 11, kind: 'message', role: 'assistant', voice: true, content: 'Added.' },
   {
     seq: 12,
     kind: 'message',
     role: 'user',
     voice: true,
     content: 'Ask the portfolio chat to rebuild the deploy pipeline',
-    at: T0 + 200_000,
   },
   {
     seq: 13,
@@ -2119,27 +2071,9 @@ const boxesEntries: ChatEventEntry[] = [
     toolArgs: { project: 'Groceries' },
     callId: 'w1',
     startedAt: Date.now() - 160_000,
-    at: T0 + 201_000,
   },
 ];
 useChatStore.setState((s) => ({
-  voiceHandoffs: {
-    ...s.voiceHandoffs,
-    chat_boxes: {
-      6: {
-        handoffId: 'h1',
-        rowSeq: 6,
-        request: 'How are my chats getting on?',
-        sentAt: T0 + 61_000,
-        endedAt: T0 + 61_000 + 68_000,
-        state: 'answered',
-        answer:
-          '14 chats. Two need you: Redesign Ripen (the phone is not plugged in) and Make Patch public. The rest are finished.',
-        answerSeqs: [],
-        seq: 7,
-      },
-    },
-  },
   running: {
     ...s.running,
     chat_delegate: {
@@ -2382,7 +2316,6 @@ useChatStore.setState((s) => ({
         kind: 'message',
         role: i % 2 === 0 ? 'user' : 'assistant',
         content: `history line ${i} — lorem ipsum dolor sit amet consectetur adipiscing.`,
-        at: i,
       }),
     ),
     // A transcript far longer than the tail window the web panel paints on open.
@@ -2393,7 +2326,6 @@ useChatStore.setState((s) => ({
         kind: 'message',
         role: i % 2 === 0 ? 'user' : 'assistant',
         content: `history line ${i} — lorem ipsum dolor sit amet consectetur adipiscing.`,
-        at: i,
         // Spread over weeks so the scroll rail has dates to mark.
         messageAt: Date.UTC(2026, 9, 1) + i * 3 * 3_600_000,
       }),
@@ -2942,6 +2874,22 @@ useChatStore.setState((s) => ({
     ],
   },
 }));
+useChatStore.getState().applyEvents([
+  {
+    type: 'chat.voice_handoff',
+    chatId: 'chat_boxes',
+    handoffId: 'h1',
+    rowSeq: 6,
+    request: 'How are my chats getting on?',
+    sentAt: T0 + 61_000,
+    endedAt: T0 + 61_000 + 68_000,
+    state: 'answered',
+    answer:
+      '14 chats. Two need you: Redesign Ripen (the phone is not plugged in) and Make Patch public. The rest are finished.',
+    answerSeqs: [],
+    seq: 7,
+  },
+]);
 // The REAL transcript cache, so a spec can seed what a past session saved.
 (window as unknown as { __transcriptCache?: typeof transcriptCache }).__transcriptCache =
   transcriptCache;

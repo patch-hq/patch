@@ -55,7 +55,6 @@ function entry(questions: unknown[], resolved?: 'approve' | 'deny'): ChatEventEn
     tool: 'AskUserQuestion',
     requestId: 'req-kbd',
     toolArgs: { questions },
-    at: 0,
     ...(resolved ? { permissionResolved: resolved } : {}),
   };
 }

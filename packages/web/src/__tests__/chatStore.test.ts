@@ -1,7 +1,17 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { rowsOf, rowsStateOf } from '@patch/wire/rows';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { deriveBadge } from '../stores/types.js';
+
+const endsOf = (chatId: string) =>
+  rowsOf(rowsStateOf(useChatStore.getState().timelines[chatId] ?? []))
+    .flatMap((r) => (r.kind === 'turnEnd' ? [r] : []))
+    .map(({ turnId, cause, stoppedBy }) => ({
+      turnId,
+      cause,
+      ...(stoppedBy !== undefined ? { stoppedBy } : {}),
+    }));
 
 describe('uiStore column-width persistence', () => {
   it('setSidebarWidth clamps and persists to localStorage', () => {
@@ -48,7 +58,7 @@ describe('chatStore reducer', () => {
     expect(tl[0]?.role).toBe('user');
     expect(tl[0]?.content).toBe('hello world');
     expect(tl[0]?.localId).toBe('lid-1');
-    // Assistant reply streams back live — appended, optimistic user turn stays.
+    // Assistant reply streams back live. A send the host has not echoed waits at the tail, below the log.
     s.applyEvent({
       type: 'chat.message',
       chatId: 'c1',
@@ -57,7 +67,7 @@ describe('chatStore reducer', () => {
       seq: 1,
     });
     tl = useChatStore.getState().timelines['c1'] ?? [];
-    expect(tl.map((e) => e.role)).toEqual(['user', 'assistant']);
+    expect(tl.map((e) => e.role)).toEqual(['assistant', 'user']);
     // On reconnect, history read re-delivers the PERSISTED user turn. It must
     // reconcile onto the optimistic entry (promote seq, drop localId) — NOT dup.
     s.applyEvent({
@@ -196,13 +206,9 @@ describe('chatStore reducer', () => {
     state(4, 'answered');
     // A replay of an older state does not undo the newer one.
     state(3, 'waiting');
-    const held = useChatStore.getState();
-    expect(held.voiceHandoffs['c1']?.[1]).toMatchObject({
-      state: 'answered',
-      answerSeqs: [2],
-      seq: 4,
-    });
-    const tl = held.timelines['c1'] ?? [];
+    const tl = useChatStore.getState().timelines['c1'] ?? [];
+    const handoff = rowsOf(rowsStateOf(tl)).find((r) => r.kind === 'entry' && r.entry.seq === 1);
+    expect(handoff).toMatchObject({ handoff: { state: 'answered', answerSeqs: [2], seq: 4 } });
     expect(tl.find((e) => e.seq === 1)).toMatchObject({ voiceHandoff: true });
     expect(tl.find((e) => e.seq === 2)?.voice).toBeUndefined();
     // Not a timeline entry of its own.
@@ -301,7 +307,7 @@ describe('chatStore reducer', () => {
     tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl).toHaveLength(1); // not duplicated
     expect(tl[0]?.content).toBe('The cat sat.');
-    expect(tl[0]?.streaming).toBe(false); // caret cleared
+    expect(tl[0]?.streaming).toBeFalsy(); // caret cleared
     expect(tl[0]?.seq).toBe(0);
   });
 
@@ -348,7 +354,7 @@ describe('chatStore reducer', () => {
     const tl2 = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl2.filter((e) => e.role === 'assistant')).toHaveLength(2);
     expect(tl2.find((e) => e.content === 'OLD ANSWER')).toBeDefined();
-    expect(tl2.find((e) => e.content === 'New answer.')?.streaming).toBe(false);
+    expect(tl2.find((e) => e.content === 'New answer.')?.streaming).toBeFalsy();
   });
 
   it('sidebar preview never ends on half of an emoji when the first message is cut at 140', () => {
@@ -2233,7 +2239,7 @@ describe('chatStore message queueing (spec/04)', () => {
     // Now it runs → flag cleared, entry kept.
     s.applyEvent({ type: 'chat.dequeued', chatId: 'c1', localId: 'lid-2', reason: 'running' });
     tl = useChatStore.getState().timelines['c1'] ?? [];
-    expect(tl.find((e) => e.localId === 'lid-2')?.queued).toBe(false);
+    expect(tl.find((e) => e.localId === 'lid-2')?.queued).toBeFalsy();
     expect(tl.filter((e) => e.kind === 'message')).toHaveLength(1);
   });
 
@@ -2335,7 +2341,7 @@ describe('chatStore message queueing (spec/04)', () => {
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl.filter((e) => e.kind === 'message')).toHaveLength(1);
-    expect(tl[0]?.queued).toBe(false);
+    expect(tl[0]?.queued).toBeFalsy();
   });
 
   it('a chat.queued that arrives AFTER the persisted echo does not add a second QUEUED bubble', () => {
@@ -2381,7 +2387,7 @@ describe('chatStore message queueing (spec/04)', () => {
       permissionMode: 'default',
       lastUpdated: Date.now() + 1000,
     } as never);
-    expect(useChatStore.getState().timelines['c1']?.[0]?.queued).toBe(false);
+    expect(useChatStore.getState().timelines['c1']?.[0]?.queued).toBeFalsy();
   });
 
   it('a message delivered mid-turn lands where the agent saw it and records the step', () => {
@@ -2424,7 +2430,7 @@ describe('chatStore message queueing (spec/04)', () => {
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     const m = tl.find((e) => e.kind === 'message' && e.content === 'change course');
-    expect(m?.queued).toBe(false);
+    expect(m?.queued).toBeFalsy();
     expect(m?.midTurn).toBe(true);
     expect(m?.midTurnStep).toBe(2);
     expect(tl.filter((e) => e.kind === 'message' && e.role === 'user')).toHaveLength(2);
@@ -2608,15 +2614,16 @@ describe('chatStore — noteHistoryTurnEnds (a reloaded chat)', () => {
   it('draws every earlier user stop at its own entry, once, and skips turns with no line', () => {
     useChatStore.getState()._reset?.();
     const s = useChatStore.getState();
+    for (const seq of [1, 2]) {
+      s.applyEvent({ type: 'chat.message', chatId: 'hc1', role: 'user', content: 'q', seq });
+    }
     s.noteHistoryTurnEnds('hc1', [
       { turnId: 't1', cause: 'stopped', seq: 1 },
       { turnId: 't2', cause: 'interrupted', seq: 2 },
       { turnId: 't3', cause: 'completed', seq: 2 },
     ]);
     s.noteHistoryTurnEnds('hc1', [{ turnId: 't1', cause: 'stopped', seq: 1 }]);
-    expect(useChatStore.getState().turnEnds['hc1']).toEqual([
-      { turnId: 't1', cause: 'stopped', anchor: { seq: 1 } },
-    ]);
+    expect(endsOf('hc1')).toEqual([{ turnId: 't1', cause: 'stopped' }]);
   });
 });
 
@@ -2624,6 +2631,9 @@ describe('chatStore — a stop by something other than the user', () => {
   it('is noted for neither a reloaded page nor a live chat.stopped, and a user stop keeps its stoppedBy', () => {
     useChatStore.getState()._reset?.();
     const s = useChatStore.getState();
+    for (const seq of [1, 2]) {
+      s.applyEvent({ type: 'chat.message', chatId: 'oc1', role: 'user', content: 'q', seq });
+    }
     s.noteHistoryTurnEnds('oc1', [
       { turnId: 't1', cause: 'stopped', stoppedBy: 'other', seq: 1 },
       { turnId: 't2', cause: 'stopped', stoppedBy: 'user', seq: 2 },
@@ -2636,9 +2646,7 @@ describe('chatStore — a stop by something other than the user', () => {
       cause: 'stopped',
       stoppedBy: 'other',
     });
-    expect(useChatStore.getState().turnEnds['oc1']).toEqual([
-      { turnId: 't2', cause: 'stopped', stoppedBy: 'user', anchor: { seq: 2 } },
-    ]);
+    expect(endsOf('oc1')).toEqual([{ turnId: 't2', cause: 'stopped', stoppedBy: 'user' }]);
   });
 });
 
@@ -2654,7 +2662,7 @@ describe('chatStore — chat.stopped (a stopped or interrupted turn)', () => {
     s.applyEvent({ type: 'chat.message', chatId, role: 'user', content: 'refactor it', seq: 1 });
     s.applyEvent({ type: 'chat.message_delta', chatId, messageSeq: 2, delta: 'Reading the' });
   }
-  const ends = (chatId: string) => useChatStore.getState().turnEnds[chatId] ?? [];
+  const ends = endsOf;
 
   it('notes a stop by its turn and settles the half-streamed reply', () => {
     seedRunningTurn('c1');
@@ -2665,11 +2673,11 @@ describe('chatStore — chat.stopped (a stopped or interrupted turn)', () => {
       turnId: 't1',
       cause: 'stopped',
     });
-    expect(ends('c1')).toEqual([{ turnId: 't1', cause: 'stopped', anchor: { seq: 2 } }]);
+    expect(ends('c1')).toEqual([{ turnId: 't1', cause: 'stopped' }]);
     const reply = (useChatStore.getState().timelines['c1'] ?? []).find(
       (e) => e.role === 'assistant',
     );
-    expect(reply?.streaming).toBe(false);
+    expect(reply?.streaming).toBeFalsy();
     expect(reply?.content).toBe('Reading the');
   });
 
@@ -2762,7 +2770,11 @@ describe('chatStore — chat.stopped (a stopped or interrupted turn)', () => {
       turnId: 't1',
       cause: 'stopped',
     });
-    expect(ends('c1')[0]?.anchor).toEqual({ seq: 2 });
+    const kinds = rowsOf(rowsStateOf(useChatStore.getState().timelines['c1'] ?? [])).map((r) =>
+      r.kind === 'entry' && r.entry.queued ? 'queued' : r.kind,
+    );
+    expect(kinds.indexOf('turnEnd')).toBeGreaterThan(-1);
+    expect(kinds.indexOf('turnEnd')).toBeLessThan(kinds.indexOf('queued'));
   });
 
   // User: "stop should stop the ai response. not cancel any pending messages.
@@ -2794,7 +2806,7 @@ describe('chatStore — chat.stopped (a stopped or interrupted turn)', () => {
     expect(tl.filter((e) => e.queued).map((e) => e.localId)).toEqual(['lid-1', 'lid-2']);
     s.applyEvent({ type: 'chat.dequeued', chatId: 'c1', localId: 'lid-1', reason: 'running' });
     const after = useChatStore.getState().timelines['c1'] ?? [];
-    expect(after.find((e) => e.localId === 'lid-1')?.queued).toBe(false);
+    expect(after.find((e) => e.localId === 'lid-1')?.queued).toBeFalsy();
     expect(after.find((e) => e.localId === 'lid-2')?.queued).toBe(true);
   });
 
@@ -3114,20 +3126,24 @@ describe('chat.error reducer (spec/12 § Guaranteed input delivery)', () => {
   it('sdk_error with no causeSeq (older host) falls back to the newest un-failed user message', () => {
     const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    s.addLocalMessage('c1', 'first', 'lid-1');
+    const echo = (content: string, localId: string, seq: number): void => {
+      s.addLocalMessage('c1', content, localId);
+      s.applyEvent({ type: 'chat.message', chatId: 'c1', role: 'user', content, seq, localId });
+    };
+    echo('first', 'lid-1', 1);
     s.applyEvent({
       type: 'chat.message',
       chatId: 'c1',
       role: 'assistant',
       content: 'reply one',
-      seq: 1,
+      seq: 2,
     });
-    s.addLocalMessage('c1', 'second', 'lid-2');
+    echo('second', 'lid-2', 3);
     s.applyEvent({
       type: 'chat.error',
       chatId: 'c1',
       error: { code: 'sdk_error', message: 'boom again' },
-      seq: 2,
+      seq: 4,
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     const second = tl.find((e) => e.content === 'second');
@@ -3184,9 +3200,8 @@ describe('chat.error reducer (spec/12 § Guaranteed input delivery)', () => {
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl).toHaveLength(2);
-    expect(tl[0]?.turnFailed).toBeUndefined();
-    expect(tl[1]?.kind).toBe('error');
-    expect(tl[1]?.errorCode).toBe('daemon_unavailable');
+    expect(tl.find((e) => e.kind === 'message')?.turnFailed).toBeUndefined();
+    expect(tl.find((e) => e.kind === 'error')?.errorCode).toBe('daemon_unavailable');
   });
 
   it('sdk_error with no matching message and no fallback target falls through to a standalone row (no silent drop)', () => {

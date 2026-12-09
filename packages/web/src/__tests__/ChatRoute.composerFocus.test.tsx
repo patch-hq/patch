@@ -140,7 +140,6 @@ describe('ChatRoute — composer focus on chat open', () => {
       kind: 'permission',
       tool: 'Write',
       requestId: 'req-1',
-      at: 0,
     };
     seed(['c-perm'], { 'c-perm': [permission] });
     renderAt('c-perm');

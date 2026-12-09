@@ -13,7 +13,6 @@ function artifactEntry(over: Partial<ChatEventEntry> = {}): ChatEventEntry {
   return {
     seq: 1,
     kind: 'artifact',
-    at: 0,
     artifactId: 'a1',
     artifactTitle: 'Bristol bus times',
     artifactUrl: '/api/chats/c1/artifact/a1',
@@ -23,7 +22,7 @@ function artifactEntry(over: Partial<ChatEventEntry> = {}): ChatEventEntry {
 }
 
 function messageEntry(over: Partial<ChatEventEntry> = {}): ChatEventEntry {
-  return { seq: 1, kind: 'message', at: 0, content: 'hi', ...over };
+  return { seq: 1, kind: 'message', content: 'hi', ...over };
 }
 
 describe('deriveArtifacts', () => {
@@ -57,7 +56,7 @@ describe('deriveArtifacts', () => {
     const rows = deriveArtifacts([
       messageEntry({ seq: 1 }),
       artifactEntry({ seq: 2 }),
-      { seq: 3, kind: 'tool_call', at: 0, tool: 'Read' },
+      { seq: 3, kind: 'tool_call', tool: 'Read' },
     ]);
     expect(rows).toHaveLength(1);
   });

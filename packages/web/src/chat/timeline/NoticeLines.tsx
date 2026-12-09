@@ -205,7 +205,7 @@ export function SentToCard({
   parentChatId: string;
   message: string;
   failed?: boolean;
-  extraTargets?: { chatId: string; failed: boolean }[];
+  extraTargets?: readonly { chatId: string; failed: boolean }[];
 }): JSX.Element {
   const name = useChatName(chatId, undefined, parentChatId);
   return (

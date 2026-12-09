@@ -1,20 +1,20 @@
 // Pins the pure helpers the chat-screen refactor moves between files. Only the
 // two import lines change when they move.
 import { describe, it, expect } from 'vitest';
-import { answerSeqsOf } from '../chat/timeline/TimelineEntry.js';
 import {
   formatMessageTime,
   midTurnPositionLabel,
   retriedLabel,
 } from '../chat/timeline/messageParts.js';
 import { turnStartOf } from '@patch/wire';
-import { accountSwitchLine, type ChatEventEntry } from '../stores/chatStore.js';
+import { accountSwitchLine } from '../lib/usage.js';
+import type { ChatEventEntry } from '../stores/chatStore.js';
 
 const NOW = new Date(2026, 11, 6, 15, 30).getTime();
 const at = (d: number, h: number, m: number): number => new Date(2026, 11, d, h, m).getTime();
 
 const msg = (p: Partial<ChatEventEntry> & { seq: number }): ChatEventEntry =>
-  ({ kind: 'message', role: 'user', content: 'x', at: p.seq, ...p }) as ChatEventEntry;
+  ({ kind: 'message', role: 'user', content: 'x', ...p }) as ChatEventEntry;
 
 describe('chat screen helpers', () => {
   it.each([
@@ -40,27 +40,18 @@ describe('chat screen helpers', () => {
     expect(formatMessageTime(at(5, 9, 5), NOW)).toBe('5 Dec 09:05');
   });
 
-  it("answerSeqsOf: the union of every hand-off's answer seqs", () => {
-    expect(answerSeqsOf({})).toEqual(new Set());
-    const view = (answerSeqs?: number[]) =>
-      ({ ...(answerSeqs ? { answerSeqs } : {}) }) as Parameters<typeof answerSeqsOf>[0][number];
-    expect(answerSeqsOf({ 1: view([4, 5]), 2: view(), 3: view([5, 9]) })).toEqual(
-      new Set([4, 5, 9]),
-    );
-  });
-
   describe('turnStartOf', () => {
     it.each([
       ['no timeline', undefined, undefined],
       ['empty timeline', [], undefined],
       ['only assistant messages', [msg({ seq: 1, role: 'assistant' })], undefined],
-      ['latest user message', [msg({ seq: 1, at: 10 }), msg({ seq: 3, at: 30 })], 30],
+      ['latest user message', [msg({ seq: 1, messageAt: 10 }), msg({ seq: 3, messageAt: 30 })], 30],
       [
         'skips a queued user message',
-        [msg({ seq: 1, at: 10 }), msg({ seq: 2, at: 20, queued: true })],
+        [msg({ seq: 1, messageAt: 10 }), msg({ seq: 2, messageAt: 20, queued: true })],
         10,
       ],
-      ['prefers messageAt over at', [msg({ seq: 1, at: 10, messageAt: 5 })], 5],
+      ['reads messageAt', [msg({ seq: 1, messageAt: 5 })], 5],
     ] as const)('%s', (_name, timeline, expected) => {
       expect(turnStartOf(timeline as ChatEventEntry[] | undefined)).toBe(expected);
     });

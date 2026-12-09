@@ -113,7 +113,6 @@ function questionEntry(requestId: string, args: unknown): ChatEventEntry {
     tool: 'AskUserQuestion',
     requestId,
     toolArgs: args,
-    at: 0,
   };
 }
 
@@ -873,7 +872,6 @@ describe('AskUserQuestion and approve-all', () => {
         tool: 'Bash',
         requestId: 'req-bash',
         permissionDescription: 'run ls',
-        at: 0,
       },
       {
         seq: 3,
@@ -881,7 +879,6 @@ describe('AskUserQuestion and approve-all', () => {
         tool: 'Edit',
         requestId: 'req-edit',
         permissionDescription: 'edit src/a.ts',
-        at: 0,
       },
     ]);
     renderChat('c-q-all', send);
@@ -902,7 +899,7 @@ describe('AskUserQuestion and approve-all', () => {
     // still "one outstanding": offering a sweep here is the confusion.
     seedChat('c-q-one', [
       questionEntry('req-q-one', libraryArgs),
-      { seq: 2, kind: 'permission', tool: 'Bash', requestId: 'req-lone', at: 0 },
+      { seq: 2, kind: 'permission', tool: 'Bash', requestId: 'req-lone' },
     ]);
     renderChat('c-q-one', vi.fn());
 
@@ -924,14 +921,13 @@ describe('AskUserQuestion tool rows', () => {
     // User: "askuserquestion shows as tool used and also the actual panel".
     seedChat('c-q-rows', [
       { ...questionEntry('req-rows', libraryArgs), permissionResolved: 'approve' },
-      { seq: 2, kind: 'tool_call', tool: 'AskUserQuestion', callId: 'x1', at: 0 },
+      { seq: 2, kind: 'tool_call', tool: 'AskUserQuestion', callId: 'x1' },
       {
         seq: 3,
         kind: 'tool_result',
         tool: 'AskUserQuestion',
         callId: 'x1',
         toolResult: 'User has answered your questions: date-fns',
-        at: 0,
       },
     ]);
     renderChat('c-q-rows', vi.fn());
@@ -944,15 +940,14 @@ describe('AskUserQuestion tool rows', () => {
   it('still shows a neighbouring tool run', () => {
     seedChat('c-q-rows-2', [
       { ...questionEntry('req-rows-2', libraryArgs), permissionResolved: 'approve' },
-      { seq: 2, kind: 'tool_call', tool: 'AskUserQuestion', callId: 'x1', at: 0 },
-      { seq: 3, kind: 'tool_result', tool: 'AskUserQuestion', callId: 'x1', at: 0 },
+      { seq: 2, kind: 'tool_call', tool: 'AskUserQuestion', callId: 'x1' },
+      { seq: 3, kind: 'tool_result', tool: 'AskUserQuestion', callId: 'x1' },
       {
         seq: 4,
         kind: 'tool_call',
         tool: 'Read',
         toolArgs: { file_path: '/a.ts' },
         callId: 'r1',
-        at: 0,
       },
     ]);
     renderChat('c-q-rows-2', vi.fn());

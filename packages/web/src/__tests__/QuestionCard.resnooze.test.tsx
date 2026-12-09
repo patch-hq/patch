@@ -27,7 +27,6 @@ const entry: ChatEventEntry = {
       },
     ],
   },
-  at: 0,
 };
 
 afterEach(cleanup);

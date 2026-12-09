@@ -23,7 +23,6 @@ const err = (seq: number, content: string): ChatEventEntry => ({
   kind: 'error',
   errorCode: 'sdk_error',
   content,
-  at: 0,
 });
 
 function renderWith(timeline: ChatEventEntry[]) {

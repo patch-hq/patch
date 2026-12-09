@@ -1,5 +1,6 @@
 import type { WireEvent } from '@patch/wire';
-import { createDraft, lastIndexWhere, ownTimeline } from './draft.js';
+import { applyEvents, entriesOf, factsOf, rowsStateOf } from '@patch/wire/rows';
+import { createDraft } from './draft.js';
 import type { Draft, DraftState, Handlers } from './draft.js';
 import { shouldIgnore } from './guard.js';
 import { messageHandlers } from './reduceMessage.js';
@@ -13,33 +14,35 @@ const HANDLERS: Record<string, Handle | undefined> = {
   ...sideHandlers,
 } as Handlers as Record<string, Handle>;
 
-/** The entry carries a provider id, so an edit or side thread can fork at it (spec/04 § Forking). */
-function markBranchable(d: Draft, event: WireEvent): void {
-  const { branchable, seq, chatId } = event as {
-    branchable?: unknown;
-    seq?: unknown;
-    chatId?: unknown;
-  };
-  if (branchable !== true || typeof seq !== 'number' || typeof chatId !== 'string') return;
-  const at = lastIndexWhere(d.timelines[chatId] ?? [], (e) => e.seq === seq);
-  if (at >= 0 && !d.timelines[chatId]![at]!.branchable) {
-    ownTimeline(d, chatId)[at] = { ...d.timelines[chatId]![at]!, branchable: true };
-  }
-}
-
-/** Apply events in order to a working copy of `state`; null when no event was handled, so nothing should commit. */
-export function reduceEvents(
-  state: DraftState,
-  events: readonly WireEvent[],
-  now: number = Date.now(),
-): Draft | null {
-  const d = createDraft(state, now);
+/**
+ * Apply events in order to a working copy of `state`: each handler updates the
+ * chat row, then the events of each chat build its transcript in one pass.
+ * Null when nothing was handled, so nothing should commit.
+ */
+export function reduceEvents(state: DraftState, events: readonly WireEvent[]): Draft | null {
+  const d = createDraft(state);
+  const transcripts = new Map<string, WireEvent[]>();
   let handled = false;
   for (const event of events) {
+    if (shouldIgnore(d, event)) continue;
+    if ('chatId' in event && typeof event.chatId === 'string') {
+      const held = transcripts.get(event.chatId);
+      if (held) held.push(event);
+      else transcripts.set(event.chatId, [event]);
+    }
     const handle = HANDLERS[event.type];
-    if (!handle || shouldIgnore(d, event)) continue;
-    handle(d, event);
-    markBranchable(d, event);
+    if (handle) {
+      handle(d, event);
+      handled = true;
+    }
+  }
+  for (const [chatId, chatEvents] of transcripts) {
+    const before = rowsStateOf(state.timelines[chatId] ?? []);
+    const facts = factsOf(before, state.chats[chatId], d.branchGraphs[chatId]?.activeBranchId);
+    const applied = applyEvents(before, chatEvents, facts);
+    d.republished.push(...applied.republished);
+    if (applied.state === before) continue;
+    d.timelines[chatId] = entriesOf(applied.state);
     handled = true;
   }
   return handled ? d : null;

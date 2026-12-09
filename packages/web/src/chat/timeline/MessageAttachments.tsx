@@ -99,17 +99,16 @@ export function MessageAttachments({
   );
 }
 
-/** The MCP App cards (SEP-1865) for the calls in a run of entries: one per MCP tool call that has its result. */
-export function mcpAppCards(entries: ChatEventEntry[], chatId: string): JSX.Element[] {
+/** The MCP App cards (SEP-1865) for a run of calls: one per MCP tool call that has its result. */
+export function mcpAppCards(
+  runs: readonly { call: ChatEventEntry; result?: ChatEventEntry | undefined }[],
+  chatId: string,
+): JSX.Element[] {
   const out: JSX.Element[] = [];
-  entries.forEach((e, i) => {
-    if (e.kind !== 'tool_call' || isVoiceTool(e.tool) || parseMcpToolName(e.tool) === null) return;
-    const paired = e.callId
-      ? entries.find((r) => r.kind === 'tool_result' && r.callId === e.callId)
-      : undefined;
-    if (!paired) return;
-    out.push(<McpAppCard key={`app-${e.seq}-${i}`} chatId={chatId} call={e} result={paired} />);
-  });
+  for (const { call, result } of runs) {
+    if (!result || isVoiceTool(call.tool) || parseMcpToolName(call.tool) === null) continue;
+    out.push(<McpAppCard key={`app-${call.key}`} chatId={chatId} call={call} result={result} />);
+  }
   return out;
 }
 

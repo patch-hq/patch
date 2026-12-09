@@ -1,4 +1,6 @@
+import { applyEvents, editEntry, editTimeline } from '@patch/wire/rows';
 import { saveResolution } from '../../lib/transcriptCache.js';
+import type { WireEvent } from '@patch/wire';
 import type { ChatRow, PendingPermission } from '../types.js';
 import type { ChatEventEntry } from './types.js';
 
@@ -33,18 +35,18 @@ export function permissionActions(
   set: (partial: Partial<Slice>) => void,
   get: () => Slice,
 ): PermissionActions {
-  const mapPermission = (
-    chatId: string,
-    requestId: string,
-    fn: (e: ChatEventEntry) => ChatEventEntry,
-  ): Partial<Slice> => {
+  /** The card's transcript after the host-side events that would have changed it. */
+  const applyToCard = (chatId: string, event: WireEvent): Partial<Slice> => {
     const { timelines } = get();
-    const list = timelines[chatId];
-    if (!list) return {};
-    const next = list.map((e) =>
-      e.kind === 'permission' && e.requestId === requestId ? fn(e) : e,
-    );
-    return { timelines: { ...timelines, [chatId]: next } };
+    const held = timelines[chatId];
+    return held
+      ? {
+          timelines: {
+            ...timelines,
+            [chatId]: editTimeline(held, (r) => applyEvents(r, [event], r.facts).state),
+          },
+        }
+      : {};
   };
 
   return {
@@ -61,15 +63,14 @@ export function permissionActions(
             pendingPermissions: row.pendingPermissions.filter((p) => p.requestId !== requestId),
           },
         },
-        ...mapPermission(chatId, requestId, (e) =>
-          e.permissionResolved === 'approve' && decision === 'deny'
-            ? { ...e, permissionCancelled: true }
-            : {
-                ...e,
-                permissionResolved: decision,
-                ...(answers !== undefined ? { permissionAnswers: answers } : {}),
-              },
-        ),
+        ...applyToCard(chatId, {
+          type: 'chat.permission_response',
+          chatId,
+          requestId,
+          approve: decision === 'approve',
+          decision,
+          answers,
+        }),
       });
     },
 
@@ -86,11 +87,14 @@ export function permissionActions(
     },
 
     updatePermissionExpiry(chatId, requestId, expiry) {
-      set(
-        mapPermission(chatId, requestId, (e) =>
+      const held = get().timelines[chatId];
+      if (!held) return;
+      const next = editTimeline(held, (rows) =>
+        editEntry(rows, `p${requestId}`, (e) =>
           e.permissionResolved ? e : { ...e, permissionExpiry: expiry },
         ),
       );
+      if (next !== held) set({ timelines: { ...get().timelines, [chatId]: next } });
     },
 
     clearPendingPermissions(chatId) {

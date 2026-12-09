@@ -1,5 +1,6 @@
 import type { AttachmentRef } from '@patch/wire';
-import { headCodePoints } from '@patch/wire';
+import { headCodePoints, OUT_OF_BAND_SEQ } from '@patch/wire';
+import { editEntry, editTimeline, parkLocal, type Entry, type RowsState } from '@patch/wire/rows';
 import type { ChatRow } from '../types.js';
 import { emptyRow } from './rows.js';
 import type { ChatEventEntry, LocalAttachment } from './types.js';
@@ -39,28 +40,33 @@ export interface OptimisticActions {
   cancelRetryAttempt(chatId: string, retryOfSeq: number): void;
 }
 
+/** The user turn a retry of `retryOfSeq` folds into: its own seq, or one of its earlier attempts. */
+function retryAnchor(state: RowsState, retryOfSeq: number): Entry | undefined {
+  return state.live.find(
+    (e) =>
+      e.kind === 'message' &&
+      e.role === 'user' &&
+      (e.seq === retryOfSeq || (e.attempts?.some((a) => a.seq === retryOfSeq) ?? false)),
+  );
+}
+
 export function optimisticActions(
   set: (partial: Partial<Slice>) => void,
   get: () => Slice,
 ): OptimisticActions {
-  const setTimeline = (chatId: string, list: ChatEventEntry[]) =>
-    set({ timelines: { ...get().timelines, [chatId]: list } });
+  /** Change the transcript of a chat that has one; a chat with none is left alone. */
+  const edit = (chatId: string, change: (state: RowsState) => RowsState) => {
+    const held = get().timelines[chatId];
+    const next = held && editTimeline(held, change);
+    if (next && next !== held) set({ timelines: { ...get().timelines, [chatId]: next } });
+  };
 
   /** Replace (or, with `null`, remove) the outgoing turn `localId`; no-op when it is gone. */
   const patchEntry = (
     chatId: string,
     localId: string,
     fn: (e: ChatEventEntry) => ChatEventEntry | null,
-  ) => {
-    const cur = get().timelines[chatId];
-    const idx = cur ? cur.findIndex((e) => e.localId === localId && e.kind === 'message') : -1;
-    if (!cur || idx < 0) return;
-    const next = fn(cur[idx]!);
-    setTimeline(
-      chatId,
-      next ? cur.map((e, i) => (i === idx ? next : e)) : cur.filter((_, i) => i !== idx),
-    );
-  };
+  ) => edit(chatId, (rows) => editEntry(rows, localId, (e) => fn(e) as Entry | null));
 
   const setDelivery = (chatId: string, localId: string, pending: boolean, failed: boolean) =>
     patchEntry(chatId, localId, (e) => ({
@@ -70,25 +76,30 @@ export function optimisticActions(
     }));
 
   /**
-   * Append an optimistic user turn. A new chat has no row yet (`chat.spawned`
-   * lands a beat later), so one is seeded to let the route render at once.
+   * Add an optimistic user turn below the log. A new chat has no row yet
+   * (`chat.spawned` lands a beat later), so one is seeded to let the route render at once.
    */
   const push = (
     chatId: string,
-    entry: Omit<ChatEventEntry, 'seq' | 'at' | 'kind' | 'role'>,
+    entry: Omit<ChatEventEntry, 'key' | 'seq' | 'kind' | 'role'> & { localId: string },
     folder: string | undefined,
     previewOf?: string,
   ) => {
     const state = get();
-    // Local timestamp seq sorts after every real stream seq until the echo reconciles it.
-    const now = Date.now();
-    const list = [
-      ...(state.timelines[chatId] ?? []),
-      { ...entry, seq: now, kind: 'message', role: 'user', at: now } as ChatEventEntry,
-    ];
+    const sent: Entry = {
+      ...entry,
+      key: entry.localId,
+      seq: OUT_OF_BAND_SEQ,
+      rank: OUT_OF_BAND_SEQ,
+      kind: 'message',
+      role: 'user',
+    };
     const row = state.chats[chatId] ?? emptyRow(chatId, folder ?? '');
     set({
-      timelines: { ...state.timelines, [chatId]: list },
+      timelines: {
+        ...state.timelines,
+        [chatId]: editTimeline(state.timelines[chatId] ?? [], (rows) => parkLocal(rows, sent)),
+      },
       chats: {
         ...state.chats,
         // The durable preview is seeded once; a later send must not overwrite it.
@@ -98,20 +109,6 @@ export function optimisticActions(
             : { ...row, preview: row.preview ?? headCodePoints(previewOf, 140) },
       },
     });
-  };
-
-  /** The user turn a retry of `retryOfSeq` folds into: its own seq, or one of its earlier attempts. */
-  const retryAnchor = (chatId: string, retryOfSeq: number) => {
-    const list = get().timelines[chatId];
-    const idx = list
-      ? list.findIndex(
-          (e) =>
-            e.kind === 'message' &&
-            e.role === 'user' &&
-            (e.seq === retryOfSeq || (e.attempts?.some((a) => a.seq === retryOfSeq) ?? false)),
-        )
-      : -1;
-    return list && idx >= 0 ? { list, idx, anchor: list[idx]! } : null;
   };
 
   return {
@@ -177,28 +174,27 @@ export function optimisticActions(
     retryDelivery: (chatId, localId) => setDelivery(chatId, localId, true, false),
 
     beginRetryAttempt(chatId, retryOfSeq) {
-      const found = retryAnchor(chatId, retryOfSeq);
-      if (!found) return;
-      const prior = found.anchor.attempts ?? [{ seq: found.anchor.seq }];
-      if (prior[prior.length - 1]!.pending) return;
-      const next = [...found.list];
-      next[found.idx] = {
-        ...found.anchor,
-        attempts: [...prior, { seq: Number.MAX_SAFE_INTEGER, pending: true }],
-      };
-      setTimeline(chatId, next);
+      edit(chatId, (rows) => {
+        const anchor = retryAnchor(rows, retryOfSeq);
+        const prior = anchor?.attempts ?? [{ seq: anchor?.seq ?? retryOfSeq }];
+        if (!anchor || prior[prior.length - 1]!.pending) return rows;
+        return editEntry(rows, anchor.key, (e) => ({
+          ...e,
+          attempts: [...prior, { seq: Number.MAX_SAFE_INTEGER, pending: true }],
+        }));
+      });
     },
 
     cancelRetryAttempt(chatId, retryOfSeq) {
-      const found = retryAnchor(chatId, retryOfSeq);
-      const attempts = found?.anchor.attempts;
-      if (!found || !attempts || !attempts[attempts.length - 1]!.pending) return;
-      const kept = attempts.slice(0, -1);
-      const { attempts: _drop, ...rest } = found.anchor;
-      const next = [...found.list];
-      next[found.idx] =
-        kept.length > 1 ? { ...found.anchor, attempts: kept } : (rest as ChatEventEntry);
-      setTimeline(chatId, next);
+      edit(chatId, (rows) => {
+        const anchor = retryAnchor(rows, retryOfSeq);
+        const attempts = anchor?.attempts;
+        if (!anchor || !attempts || !attempts[attempts.length - 1]!.pending) return rows;
+        const kept = attempts.slice(0, -1);
+        return editEntry(rows, anchor.key, ({ attempts: _drop, ...rest }) =>
+          kept.length > 1 ? { ...rest, attempts: kept } : rest,
+        );
+      });
     },
   };
 }

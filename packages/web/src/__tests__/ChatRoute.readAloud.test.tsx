@@ -80,8 +80,8 @@ afterEach(() => {
 });
 
 const TURNS: ChatEventEntry[] = [
-  { seq: 1, kind: 'message', role: 'user', content: 'ask', at: 0 },
-  { seq: 2, kind: 'message', role: 'assistant', content: 'answer **bold**', at: 0 },
+  { seq: 1, kind: 'message', role: 'user', content: 'ask' },
+  { seq: 2, kind: 'message', role: 'assistant', content: 'answer **bold**' },
 ];
 
 describe('read aloud', () => {

@@ -1,11 +1,12 @@
 import { isTurnStart, type Entry } from './entry.js';
 import { layout } from './layout.js';
 import { emptyRows, envOf, type RowsState } from './state.js';
+import type { ChatFacts } from './types.js';
 
 const ASK_USER_QUESTION = 'AskUserQuestion';
 
 /** An entry as a surface holds it in a flat timeline: a fixture or a cache may not have given it a place yet. */
-export type FlatEntry = Omit<Entry, 'key' | 'rank' | 'attempt'> & { key?: string };
+export type FlatEntry = Omit<Entry, 'key' | 'rank' | 'attempt'> & { key?: string; rank?: number };
 
 /** A flat entry once it has the place the rows give it. */
 export type Placed<E extends FlatEntry> = E & Pick<Entry, 'key' | 'rank' | 'attempt'>;
@@ -37,6 +38,7 @@ export function entriesOf(state: RowsState): Entry[] {
 /** What identifies an entry for as long as it exists: the sender's localId, else the log's own number. */
 function keyOf(e: FlatEntry): string {
   if (e.key !== undefined) return e.key;
+  if (e.localId !== undefined) return e.localId;
   switch (e.kind) {
     case 'tool_call':
       return `t${e.callId}`;
@@ -64,7 +66,10 @@ function adopt(timeline: readonly FlatEntry[]): RowsState {
     taken.add(key);
     return { ...e, key, rank: e.seq };
   });
-  const live = placed.filter((e) => e.kind !== 'tool_result' && e.localId === undefined);
+  // A result with no callId has no call to join: it stands as its own row.
+  const live = placed.filter(
+    (e) => (e.kind !== 'tool_result' || e.callId === undefined) && e.localId === undefined,
+  );
   live.sort((a, b) => a.rank - b.rank);
   let turn: Entry | undefined;
   for (const [i, e] of live.entries()) {
@@ -97,5 +102,32 @@ function adopt(timeline: readonly FlatEntry[]): RowsState {
 /** The state behind a flat timeline: the one `entriesOf` made it from, else one built from the entries. */
 export function rowsStateOf(timeline: readonly FlatEntry[]): RowsState {
   const owner = owners.get(timeline);
-  return owner && owner.held.version === owner.version ? owner : adopt(timeline);
+  if (owner && owner.held.version === owner.version) return owner;
+  const adopted = adopt(timeline);
+  owners.set(timeline, adopted);
+  return adopted;
+}
+
+/** A flat timeline once `edit` has changed the state behind it. */
+export function editTimeline(
+  timeline: readonly FlatEntry[],
+  edit: (state: RowsState) => RowsState,
+): Entry[] {
+  return entriesOf(edit(rowsStateOf(timeline)));
+}
+
+/** What a chat's row says that its log does not, handed to the rows with every batch. */
+export function factsOf(
+  before: RowsState,
+  row: Pick<ChatFacts, 'lastUpdated' | 'chatStatus' | 'snoozeRecords' | 'turnRetrying'> | undefined,
+  activeBranchId: string | undefined,
+): ChatFacts {
+  return {
+    ...before.facts,
+    lastUpdated: row?.lastUpdated ?? 0,
+    chatStatus: row?.chatStatus,
+    snoozeRecords: row?.snoozeRecords,
+    turnRetrying: row?.turnRetrying ?? before.facts.turnRetrying,
+    activeBranchId,
+  };
 }

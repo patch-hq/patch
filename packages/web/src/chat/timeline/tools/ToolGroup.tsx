@@ -2,7 +2,12 @@ import { memo } from 'react';
 import { labelForRun, toolSource, turnStartOf } from '@patch/wire';
 import { useChatStore } from '../../../stores/chatStore.js';
 import type { ChatEventEntry } from '../../../stores/chatStore.js';
-import { toolCallSummary, toolRunNarrative } from '@patch/wire/rows';
+import {
+  toolCallSummary,
+  toolRunNarrative,
+  type Entry,
+  type ToolCall as Call,
+} from '@patch/wire/rows';
 import {
   ToolDisclosure,
   boxTime,
@@ -13,12 +18,11 @@ import {
 import { chatNameOf, isQuestionTool } from '../timelineShared.js';
 import { ToolCall } from './ToolCall.js';
 import { rendererFor } from './toolRenderers.js';
-import { ToolResult, pairedResult } from './toolResult.js';
 
 // A run of tool calls and results is one line: the host's AI summary once the run closes, otherwise a count by kind.
 export const ToolGroup = memo(
-  function ToolGroup({ entries, chatId }: { entries: ChatEventEntry[]; chatId: string }) {
-    const calls = entries.filter((e) => e.kind === 'tool_call');
+  function ToolGroup({ runs, chatId }: { runs: readonly Call<Entry>[]; chatId: string }) {
+    const calls = runs.map((r) => r.call);
     // A run that grew out of a call the user already opened starts open.
     const open = calls.some((c) => c.callId !== undefined && toolRowOpen.get(c.callId) === true);
     const ai = useChatStore((s) => {
@@ -42,13 +46,13 @@ export const ToolGroup = memo(
         c.callId !== undefined &&
         !isQuestionTool(c.tool) &&
         openCallIds?.includes(c.callId) &&
-        !entries.some((e) => e.kind === 'tool_result' && e.callId === c.callId),
+        !runs.some((r) => r.call === c && r.result),
     );
     // The AI label is a guess written a few calls back and stays vague while a run grows ("Investigating…").
     const liveCall =
       matched?.live === true || runningCall !== undefined ? calls[calls.length - 1] : undefined;
     const sources = [...new Set(calls.map((c) => toolSource(c.tool)))].join(', ');
-    const failedCall = entries.some((e) => e.kind === 'tool_result' && e.toolIsError === true);
+    const failedCall = runs.some((r) => r.result?.toolIsError === true);
     const state: ToolBoxState =
       runningCall !== undefined || matched?.live === true
         ? 'working'
@@ -64,7 +68,7 @@ export const ToolGroup = memo(
         state={state}
         // While the run is live the newest call's own line rides under the label so the row moves.
         source={liveCall ? toolCallSummary(liveCall.tool, liveCall.toolArgs, chatNameOf) : sources}
-        time={boxTime(calls[0]?.startedAt ?? calls[0]?.at)}
+        time={boxTime(calls[0]?.startedAt)}
         {...(runningCall ? { runningSince: { at: runningCall.startedAt, turn: turnSince } } : {})}
         {...(rendererFor(runningCall?.tool)?.cancellable && runningCall?.callId
           ? { onCancel: () => requestToolCancel(chatId, runningCall.callId!) }
@@ -76,24 +80,14 @@ export const ToolGroup = memo(
         }}
         detail={
           <div className="tool-group-detail">
-            {entries.map((e, i) => {
-              // Same call+result folding as the ungrouped path: a result that belongs to the call above it renders inside that call's row.
-              if (e.kind === 'tool_call') {
-                const paired = pairedResult(entries, i, entries.length);
-                return (
-                  <ToolCall
-                    key={`${e.seq}-${i}`}
-                    entry={e}
-                    {...(paired ? { result: paired } : {})}
-                    chatId={chatId}
-                  />
-                );
-              }
-              const prev = entries[i - 1];
-              if (prev?.kind === 'tool_call' && prev.callId && prev.callId === e.callId)
-                return null;
-              return <ToolResult key={`${e.seq}-${i}`} entry={e} />;
-            })}
+            {runs.map((r) => (
+              <ToolCall
+                key={r.call.key}
+                entry={r.call}
+                {...(r.result ? { result: r.result } : {})}
+                chatId={chatId}
+              />
+            ))}
           </div>
         }
       />
@@ -101,6 +95,6 @@ export const ToolGroup = memo(
   },
   (a, b) =>
     a.chatId === b.chatId &&
-    a.entries.length === b.entries.length &&
-    a.entries.every((e, i) => e === b.entries[i]),
+    a.runs.length === b.runs.length &&
+    a.runs.every((r, i) => r.call === b.runs[i]!.call && r.result === b.runs[i]!.result),
 );

@@ -123,8 +123,7 @@ describe('ChatRoute — jump to a message (?seq=)', () => {
   it('mounts and rings a target that is loaded but outside the rendered tail', () => {
     seed(Array.from({ length: 200 }, (_, i) => msg(i)));
     renderAt('/chats/c1?seq=5');
-    // Mounted on demand; the ring lands on the retry that follows the next timeline change.
-    expect(document.querySelector('.msg-jump-target')).toBeNull();
+    // Mounted on demand, then ringed.
     act(() => {
       useChatStore.setState((st) => ({
         timelines: { ...st.timelines, c1: [...st.timelines['c1']!, msg(200)] },

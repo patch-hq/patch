@@ -33,7 +33,6 @@ function renderCard() {
     tool: 'AskUserQuestion',
     requestId: 'req-chord',
     toolArgs: { questions },
-    at: 0,
   };
   return render(<QuestionCard entry={entry} onAnswer={vi.fn()} onCancel={vi.fn()} />);
 }

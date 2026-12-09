@@ -162,7 +162,7 @@ describe('chatStore — the failure is temporary once the turn goes round again'
     });
     expect(userBubbles()[0]?.turnFailed).toBe(true);
     resend(7, 2);
-    expect(userBubbles()[0]?.turnFailed).toBe(false);
+    expect(userBubbles()[0]?.turnFailed).toBeFalsy();
     // …and the failure is not lost: it belongs to the attempt it ended.
     expect(userBubbles()[0]?.attempts?.[0]).toEqual({
       error: 'stream disconnected',
@@ -336,7 +336,7 @@ describe('chatStore — a failed mark does not outlive the turn running again', 
     fail(3, 2);
     expect(userBubbles()[0]?.turnFailed).toBe(true);
     stateAt('running', 11);
-    expect(userBubbles()[0]?.turnFailed).toBe(false);
+    expect(userBubbles()[0]?.turnFailed).toBeFalsy();
     // The error stays visible as its own row after an automatic continue.
     const rows = useChatStore.getState().timelines['c1'] ?? [];
     expect(rows.some((e) => e.kind === 'error' && e.errorCode === 'sdk_error')).toBe(true);

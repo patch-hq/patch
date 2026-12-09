@@ -29,7 +29,6 @@ function entry(over: Partial<ChatEventEntry> = {}): ChatEventEntry {
         },
       ],
     },
-    at: 0,
     permissionResolved: 'approve',
     permissionAnswers: { [QUESTION]: 'a long typed answer' },
     ...over,

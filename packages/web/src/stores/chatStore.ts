@@ -2,6 +2,7 @@
 // Seeded by `GET /api/chats` (`hydrate`) and kept current by WS events (`applyEvents`).
 
 import { create } from 'zustand';
+import { rowsStateOf } from '@patch/wire/rows';
 import type { ChatBranch, ReminderEvery, WireEvent } from '@patch/wire';
 import {
   deriveBadge,
@@ -26,7 +27,6 @@ import {
   type QueueRefusal,
 } from './chat/draft.js';
 import { reduceEvents } from './chat/reduce.js';
-import { accountSwitchLine } from './chat/reduceMessage.js';
 import {
   emptyRow,
   isSettled,
@@ -34,23 +34,10 @@ import {
   reuseUnchangedRows,
   type RowInput,
 } from './chat/rows.js';
-import type {
-  ChatEventEntry,
-  RunningChat,
-  ToolRunSummary,
-  TurnEndMark,
-  VoiceHandoffView,
-} from './chat/types.js';
+import type { ChatEventEntry, RunningChat, ToolRunSummary } from './chat/types.js';
 
-export type {
-  ChatEventEntry,
-  LocalAttachment,
-  RunningChat,
-  ToolRunSummary,
-  TurnAttempt,
-  TurnEndMark,
-  VoiceHandoffView,
-} from './chat/types.js';
+export type { ChatEventEntry, LocalAttachment, RunningChat, ToolRunSummary } from './chat/types.js';
+export type { TurnAttempt, VoiceHandoffView } from '@patch/wire/rows';
 
 interface ChatState extends OptimisticActions, PermissionActions, HistoryState {
   chats: Record<string, ChatRow>;
@@ -67,14 +54,10 @@ interface ChatState extends OptimisticActions, PermissionActions, HistoryState {
   ledger: Ledger;
   /** Per-chat event timeline for the main panel. */
   timelines: Record<string, ChatEventEntry[]>;
-  /** Where each stopped or interrupted turn ended, by chat then `turnId`; the cause is the server's. */
-  turnEnds: Record<string, TurnEndMark[]>;
   /** The latest queue control the server refused; `nonce` makes a repeat a new event. */
   queueRefusal: QueueRefusal | null;
   /** AI summaries of closed tool runs, keyed by the run's first call id. */
   toolRunSummaries: Record<string, Record<string, ToolRunSummary>>;
-  /** Voice hand-off state, keyed by the hand-off's message seq under its chat. */
-  voiceHandoffs: Record<string, Record<number, VoiceHandoffView>>;
   /** What is running in each chat, as the host last published it (`chat.running`). */
   running: Record<string, RunningChat>;
   /** Every folder with a non-deleted chat, archived included (`GET /api/chats/folders`). */
@@ -116,10 +99,10 @@ interface ChatState extends OptimisticActions, PermissionActions, HistoryState {
 
 /** True once a turn's persisted echo has landed (the optimistic entry then loses its `localId`). */
 export function isLocalIdSettled(chatId: string, localId: string): boolean {
-  return useChatStore.getState().ledger.settled.has(`${chatId}::${localId}`);
+  const timeline = useChatStore.getState().timelines[chatId];
+  const sent = timeline && rowsStateOf(timeline).held.byKey.get(localId);
+  return sent !== undefined && sent.localId === undefined;
 }
-
-export { accountSwitchLine };
 
 export const useChatStore = create<ChatState>((set, get) => ({
   ...optimisticActions(set, get),
@@ -134,10 +117,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   sideThreadPermissions: {},
   activeChatId: null,
   timelines: {},
-  turnEnds: {},
   queueRefusal: null,
   toolRunSummaries: {},
-  voiceHandoffs: {},
   running: {},
   folderRoster: [],
   sectionCounts: null,
@@ -227,12 +208,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({
       chats: reuseUnchangedRows(state.chats, d.chats),
       timelines: d.timelines,
-      turnEnds: d.turnEnds,
       queueRefusal: d.queueRefusal,
       branchGraphs: d.branchGraphs,
       sideThreadPermissions: d.sideThreadPermissions,
       toolRunSummaries: d.toolRunSummaries,
-      voiceHandoffs: d.voiceHandoffs,
       running: d.running,
       ledger: d.ledger,
     });
@@ -340,7 +319,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   retractChat(chatId) {
-    const draft = createDraft(get(), 0);
+    const draft = createDraft(get());
     ledgerAdd(draft, 'retracted', chatId);
     set({ ledger: draft.ledger });
     get().removeChat(chatId);
@@ -357,10 +336,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       sideThreadPermissions: {},
       activeChatId: null,
       timelines: {},
-      turnEnds: {},
       queueRefusal: null,
       toolRunSummaries: {},
-      voiceHandoffs: {},
       running: {},
       folderRoster: [],
       sectionCounts: null,

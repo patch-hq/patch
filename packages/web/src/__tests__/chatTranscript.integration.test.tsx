@@ -115,6 +115,24 @@ function sentInputs(fake: FakeWs): Array<{ chatId: string; message: string; loca
   }>;
 }
 
+/** The host persisting the turn a person just sent: the echo that gives it its place in the log. */
+function echoTurn(fake: FakeWs, chatId: string, text: string, seq: number): void {
+  const localId = useChatStore
+    .getState()
+    .timelines[chatId]?.find((e) => e.role === 'user' && e.content === text && e.localId)?.localId;
+  if (localId === undefined) throw new Error(`no unechoed send of "${text}" in ${chatId}`);
+  act(() => {
+    fake.receive({
+      type: 'chat.message',
+      chatId,
+      seq,
+      role: 'user',
+      content: text,
+      localId,
+    } as WireEvent);
+  });
+}
+
 function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
   return {
     pendingWake: null,
@@ -292,20 +310,20 @@ describe('integration: typed message full loop', () => {
     fireEvent.change(input, { target: { value: 'hello host' } });
     fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
 
-    // The user's own message renders immediately (optimistic echo) — the host
-    // never live-echoes user input.
+    // The user's own message renders immediately, before the host has persisted it.
     await waitFor(() => expect(bubbleTexts()).toContain('hello host'));
     // And it went out on the wire as a chat.input.
     expect(sentInputs(fake).some((e) => e.message === 'hello host')).toBe(true);
 
-    // The host streams back only the assistant reply.
+    // The host persists the turn, then streams back the assistant reply.
     const localId = sentInputs(fake).find((e) => e.message === 'hello host')!.localId;
+    echoTurn(fake, 'c1', 'hello host', 0);
     act(() => {
       fake.receive({ type: 'chat.input_ack', chatId: 'c1', localId } as WireEvent);
       fake.receive({
         type: 'chat.message',
         chatId: 'c1',
-        seq: 0,
+        seq: 1,
         role: 'assistant',
         content: 'hi, how can I help?',
       } as WireEvent);
@@ -357,12 +375,13 @@ describe('integration: voice-note full loop (the bug)', () => {
     // (the utterance was committed to the host; delivery is confirmed).
     expect(screen.queryByTestId('delivery-pending')).not.toBeInTheDocument();
 
-    // The host's reply to the voice turn streams back and renders after it.
+    // The host persists the turn, and its reply streams back after it.
+    echoTurn(fake, 'c1', 'remind me to buy milk', 0);
     act(() => {
       fake.receive({
         type: 'chat.message',
         chatId: 'c1',
-        seq: 0,
+        seq: 1,
         role: 'assistant',
         content: 'Added a reminder to buy milk.',
       } as WireEvent);
@@ -445,11 +464,12 @@ describe('integration: multi-turn ordering', () => {
     fireEvent.change(input, { target: { value: 'first question' } });
     fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
     await waitFor(() => expect(bubbleTexts()).toContain('first question'));
+    echoTurn(fake, 'c1', 'first question', 0);
     act(() => {
       fake.receive({
         type: 'chat.message',
         chatId: 'c1',
-        seq: 0,
+        seq: 1,
         role: 'assistant',
         content: 'first answer',
       } as WireEvent);
@@ -459,11 +479,12 @@ describe('integration: multi-turn ordering', () => {
     fireEvent.change(input, { target: { value: 'second question' } });
     fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
     await waitFor(() => expect(bubbleTexts()).toContain('second question'));
+    echoTurn(fake, 'c1', 'second question', 2);
     act(() => {
       fake.receive({
         type: 'chat.message',
         chatId: 'c1',
-        seq: 1,
+        seq: 3,
         role: 'assistant',
         content: 'second answer',
       } as WireEvent);
@@ -568,6 +589,7 @@ describe('integration: send-while-running queues then drains', () => {
     fireEvent.change(input, { target: { value: 'turn one' } });
     fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
     await waitFor(() => expect(bubbleTexts()).toContain('turn one'));
+    echoTurn(fake, 'c1', 'turn one', 0);
     act(() => {
       fake.receive({
         type: 'chat.state',
@@ -600,7 +622,7 @@ describe('integration: send-while-running queues then drains', () => {
       fake.receive({
         type: 'chat.message',
         chatId: 'c1',
-        seq: 0,
+        seq: 1,
         role: 'assistant',
         content: 'answer one',
       } as WireEvent);
@@ -610,10 +632,13 @@ describe('integration: send-while-running queues then drains', () => {
         localId: turnTwoId,
         reason: 'running',
       } as WireEvent);
+    });
+    echoTurn(fake, 'c1', 'turn two', 2);
+    act(() => {
       fake.receive({
         type: 'chat.message',
         chatId: 'c1',
-        seq: 1,
+        seq: 3,
         role: 'assistant',
         content: 'answer two',
       } as WireEvent);
@@ -804,6 +829,14 @@ describe('integration: daemon-offline send renders queued then delivers', () => 
         type: 'chat.message',
         chatId: 'c1',
         seq: 0,
+        role: 'user',
+        content: 'send me later',
+        localId,
+      } as WireEvent);
+      fake.receive({
+        type: 'chat.message',
+        chatId: 'c1',
+        seq: 1,
         role: 'assistant',
         content: 'got it, will do',
       } as WireEvent);

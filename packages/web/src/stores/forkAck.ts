@@ -1,3 +1,4 @@
+import { entriesOf, rowsStateOf } from '@patch/wire/rows';
 import { useChatStore } from './chatStore.js';
 
 const FORK_ACK_TIMEOUT_MS = 15_000;
@@ -18,7 +19,9 @@ export function awaitForkAck(
   // Captured now: the socket coalesces events, so the new track's echo can land
   // in the same commit as the acknowledgement and must not be filtered out by seq.
   const leaving = new Set(
-    (useChatStore.getState().timelines[chatId] ?? []).filter((e) => e.seq >= fromSeq),
+    entriesOf(rowsStateOf(useChatStore.getState().timelines[chatId] ?? []))
+      .filter((e) => e.seq >= fromSeq)
+      .map((e) => e.key),
   );
   return new Promise((resolve, reject) => {
     const unsubscribe = useChatStore.subscribe((s) => {
@@ -31,7 +34,9 @@ export function awaitForkAck(
       useChatStore.setState((st) => ({
         timelines: {
           ...st.timelines,
-          [chatId]: (st.timelines[chatId] ?? []).filter((e) => !leaving.has(e)),
+          [chatId]: entriesOf(rowsStateOf(st.timelines[chatId] ?? [])).filter(
+            (e) => !leaving.has(e.key),
+          ),
         },
       }));
       resolve();

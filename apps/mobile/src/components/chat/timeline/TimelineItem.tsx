@@ -1,4 +1,5 @@
 import React from 'react';
+import { accountSwitchLine } from '../../../lib/usage';
 import { AgentMessageCard } from '../../AgentMessageCard';
 import { AgentReturnItem, CallReplyCard, FromChatCard } from './AgentCards';
 import { ArtifactCard } from './ArtifactCard';
@@ -177,7 +178,7 @@ export const TimelineItem = React.memo(function TimelineItem({
           alignSelf: 'center',
         }}
       >
-        {entry.content ?? ''}
+        {accountSwitchLine(entry.accountSwitch)}
       </Text>
     );
   }

@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  deriveTranscript,
-  newPlanState,
-  planRows,
-  type PlanItem,
-} from '../chat/derive/transcriptPlan.js';
+import { entriesOf, rowsOf, rowsStateOf } from '@patch/wire/rows';
+import { deriveTranscript, rowsFrom } from '../chat/derive/transcriptModel.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
 
@@ -16,13 +12,9 @@ const row = (state: string, extra: Record<string, unknown> = {}) =>
   ({ chatId: 'c', chatStatus: { state, since: 0 }, ...extra }) as unknown as ChatRow;
 
 const model = (tl: ChatEventEntry[], r: ChatRow = row('idle')) =>
-  deriveTranscript(tl, r, undefined, new Map(), null);
-const plan = (tl: ChatEventEntry[], r: ChatRow = row('idle')): PlanItem[] => {
-  const m = model(tl, r);
-  return planRows(m, newPlanState(), 0, tl.length, new Set());
-};
-const entries = (items: PlanItem[]) =>
-  items.flatMap((i) => (i.kind === 'entry' ? [i.entry.seq] : []));
+  deriveTranscript(tl, r, rowsOf(rowsStateOf(tl)), new Map(), null);
+const seqs = (rows: ReturnType<typeof model>['live']) =>
+  rows.flatMap((r) => (r.kind === 'entry' ? [r.entry.seq] : []));
 
 describe('deriveTranscript', () => {
   it('splits queued turns off the tail', () => {
@@ -31,7 +23,9 @@ describe('deriveTranscript', () => {
       msg(1, 'assistant'),
       msg(2, 'user', { queued: true, localId: 'q' }),
     ];
-    expect(model(tl).queuedFrom).toBe(2);
+    const m = model(tl);
+    expect(seqs(m.live)).toEqual([0, 1]);
+    expect(m.queued).toHaveLength(1);
   });
 
   it('shows thinking while running unless the last settled reply is streaming', () => {
@@ -59,38 +53,22 @@ describe('deriveTranscript', () => {
   it('hides the trailing errors while the limit card is up, but not older ones', () => {
     const tl = [error(0), msg(1, 'user'), error(2), error(3, 'other')];
     const limited = row('idle', { chatStatus: { state: 'idle', since: 0, limit: {} } });
-    expect(model(tl, limited).limitTailStart).toBe(2);
-    expect(model(tl).limitTailStart).toBe(4);
+    expect(model(tl, limited).limitTail.size).toBe(2);
+    expect(model(tl).limitTail.size).toBe(0);
   });
 });
 
-describe('planRows', () => {
-  it('draws a repeated error straight after itself once', () => {
-    expect(entries(plan([error(0), error(1), error(2, 'different')]))).toEqual([0, 2]);
-  });
-
-  it('plain messages come out as entry rows in order', () => {
-    expect(entries(plan([msg(0, 'user'), msg(1, 'assistant')]))).toEqual([0, 1]);
-  });
-
-  it('skips the voice hand-off answer rows', () => {
-    const tl = [msg(0, 'user'), msg(1, 'assistant')];
-    const items = planRows(model(tl), newPlanState(), 0, 2, new Set([1]));
-    expect(entries(items)).toEqual([0]);
-  });
-
-  it('marks a snooze divider once across two passes', () => {
-    const r = row('idle', { snoozeRecords: [{ startSeq: 0, startedAt: 1, endedAt: null }] });
+describe('rowsFrom', () => {
+  it('drops the rows before the window and keeps the queue', () => {
     const tl = [
       msg(0, 'user'),
       msg(1, 'assistant'),
-      msg(2, 'user', { queued: true, localId: 'q' }),
+      msg(2, 'user'),
+      msg(3, 'user', { queued: true, localId: 'q' }),
     ];
-    const m = model(tl, r);
-    const st = newPlanState();
-    const live = planRows(m, st, 0, 2, new Set());
-    const queued = planRows(m, st, 2, 3, new Set());
-    const dividers = [...live, ...queued].filter((i) => i.kind === 'snoozeDivider');
-    expect(dividers).toHaveLength(1);
+    const rows = rowsOf(rowsStateOf(tl));
+    const placed = entriesOf(rowsStateOf(tl));
+    expect(seqs(rowsFrom(rows, placed, 0))).toEqual([0, 1, 2, 3]);
+    expect(seqs(rowsFrom(rows, placed, 2))).toEqual([2, 3]);
   });
 });
