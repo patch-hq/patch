@@ -18,7 +18,6 @@ const base = (over: Partial<ChatEventEntry> = {}): ChatEventEntry => ({
       },
     ],
   },
-  at: 0,
   permissionResolved: 'approve',
   permissionAnswers: { [Q]: 'typed text' },
   ...over,
