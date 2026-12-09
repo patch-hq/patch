@@ -1,15 +1,9 @@
-// spec/14 ## Main chat panel — a tool call's one-line summary says what the
-// call is DOING, not just which tool ran. ONE derivation feeds both surfaces of
-// that rule: an ungrouped tool-call row's own summary and a collapsed run's
-// per-call labels. They used to disagree (the run named its target, the single
-// row was name-only), which is exactly the split this module exists to prevent.
-//
-// `apps/mobile/src/lib/toolSummary.ts` is a deliberate mirror of this file —
-// the two surfaces share no code of their own (same arrangement as
-// `deliveryTracker.ts`), only primitives out of `@patch/wire` like
-// `folderName` — so a rule changed here has to be changed there too.
+// A tool call's one-line summary says what the call is DOING, not just which
+// tool ran (spec/14 ## Main chat panel). One derivation feeds an ungrouped
+// tool-call row's own summary and a collapsed run's per-call labels, on every
+// surface.
 
-import { folderName } from '@patch/wire';
+import { folderName } from '../index.js';
 
 /** Longest description we'll put on a row before eliding — the row is one line. */
 const MAX_DESCRIPTION = 60;

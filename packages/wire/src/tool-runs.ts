@@ -8,43 +8,39 @@
 import { parseAskHuman } from './action-text.js';
 import { sendToCall } from './chat-send.js';
 
+const isPatchTool = (tool: string | undefined, name: string): boolean =>
+  tool === name || tool === `mcp__patch__${name}`;
+
+/**
+ * Is this call's own row the thing shown? A `view_file` or `link_file` is the
+ * file card, a notification is a message to the user, an action request is a
+ * card the user acts on, a background agent starting is an event the user
+ * watches for, a message to another chat is half of a conversation, and the
+ * agent's plan is a checklist. Each takes its own result and never folds into
+ * a run, where its content would sit behind a click.
+ */
+export function toolOwnsRow(tool: string | undefined, args: unknown): boolean {
+  return (
+    isPatchTool(tool, 'view_file') ||
+    isPatchTool(tool, 'link_file') ||
+    isPatchTool(tool, 'patch_notify') ||
+    (isPatchTool(tool, 'patch_ask_human') && parseAskHuman(args) !== null) ||
+    isPatchTool(tool, 'patch_agent') ||
+    isPatchTool(tool, 'patch_delegate') ||
+    sendToCall(tool, args) !== null ||
+    (tool === 'TodoWrite' && todoCardItems(args) !== null)
+  );
+}
+
 /**
  * Can this tool call fold into a run? A file edit keeps its own row for its
- * inline diff, a `Monitor` for the watcher it armed, and a `view_file` or `link_file`
- * because its row IS the file — folded away, the picture only mounts on expand.
+ * inline diff and a `Monitor` for the watcher it armed, alongside every call
+ * that `toolOwnsRow`. A `TodoWrite` whose list does not parse stays out too,
+ * so it reads as a plain row rather than a run.
  */
 export function isGroupableToolCall(tool: string | undefined, args: unknown): boolean {
   if (tool === undefined) return true;
-  if (tool === 'Monitor') return false;
-  if (tool === 'view_file' || tool === 'mcp__patch__view_file') return false;
-  // A `link_file` is the same: its row is the file card, so it must not fold
-  // into a run beside neighbouring calls.
-  if (tool === 'link_file' || tool === 'mcp__patch__link_file') return false;
-  // A notification is a message to the user: it stays in the transcript.
-  if (tool === 'patch_notify' || tool === 'mcp__patch__patch_notify') return false;
-  // An action request is drawn as a card the user acts on; folded into a run
-  // its links and codes would sit behind a click.
-  if (
-    (tool === 'patch_ask_human' || tool === 'mcp__patch__patch_ask_human') &&
-    parseAskHuman(args) !== null
-  ) {
-    return false;
-  }
-  // A background agent starting is an event the user watches for: it stays in
-  // the transcript, with its status pill, not behind a run's summary.
-  if (
-    tool === 'patch_agent' ||
-    tool === 'mcp__patch__patch_agent' ||
-    tool === 'patch_delegate' ||
-    tool === 'mcp__patch__patch_delegate'
-  ) {
-    return false;
-  }
-  // A message to another chat is drawn as a "Sent to" card: it is half of a
-  // conversation the user follows, not plumbing to fold away.
-  if (sendToCall(tool, args) !== null) return false;
-  // The agent's plan is a checklist card in the transcript, not a command.
-  if (tool === 'TodoWrite') return false;
+  if (tool === 'Monitor' || tool === 'TodoWrite' || toolOwnsRow(tool, args)) return false;
   return !isEditToolCall(tool, args);
 }
 

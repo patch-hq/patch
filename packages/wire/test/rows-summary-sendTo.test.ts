@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toolCallSummary } from '../lib/toolSummary.js';
+import { toolCallSummary } from '../src/rows/summary.js';
 
 describe('patch_send_to summary', () => {
   it('names the target chat', () => {

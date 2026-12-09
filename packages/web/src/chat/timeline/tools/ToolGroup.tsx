@@ -2,7 +2,7 @@ import { memo } from 'react';
 import { labelForRun, toolSource, turnStartOf } from '@patch/wire';
 import { useChatStore } from '../../../stores/chatStore.js';
 import type { ChatEventEntry } from '../../../stores/chatStore.js';
-import { toolCallSummary, toolRunNarrative } from '../../../lib/toolSummary.js';
+import { toolCallSummary, toolRunNarrative } from '@patch/wire/rows';
 import {
   ToolDisclosure,
   boxTime,

@@ -6,7 +6,8 @@ import { ToolCallItem } from './ToolCallItem';
 import { ToolResultItem } from './ToolResultBody';
 import { View } from 'react-native';
 import { labelForRun, toolSource } from '@patch/wire';
-import { pairedResult, toolRunNarrative } from '../../../lib/toolSummary';
+import { toolRunNarrative } from '@patch/wire/rows';
+import { pairedResult } from '../../../lib/toolSummary';
 import { useTheme } from '../../../lib/theme';
 
 // spec/15 § Chat detail — a run of more than one tool call is ONE row narrating the batch; a tap

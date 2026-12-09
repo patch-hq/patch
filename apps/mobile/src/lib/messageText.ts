@@ -5,7 +5,7 @@
 // so each row kind's text is unit-tested without rendering.
 
 import type { ChatEventEntry } from '../stores/chatStore';
-import { toolCallSummary } from './toolSummary';
+import { toolCallSummary } from '@patch/wire/rows';
 
 /** A structured value as readable text: strings verbatim, the rest as JSON. */
 function asText(value: unknown): string {

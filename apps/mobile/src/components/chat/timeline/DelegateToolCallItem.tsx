@@ -6,7 +6,7 @@ import { DelegateTranscript } from '../../DelegateTranscript';
 import { ToolBox, boxTime } from '../../ToolBox';
 import { ToolCodeText } from './toolParts';
 import { delegateAckPayload } from './helpers';
-import { toolCallSummary } from '../../../lib/toolSummary';
+import { toolCallSummary } from '@patch/wire/rows';
 
 /**
  * spec/15 § Chat detail — Delegate tool row: a live status pill on a collapsible row that expands the

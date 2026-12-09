@@ -29,16 +29,12 @@ export interface ToolCardProps {
 interface ToolRenderer {
   /** The call's whole row. Null when the call is not in this tool's shape: it then renders as an ordinary row. */
   card?: (p: ToolCardProps) => JSX.Element | null;
-  /** The call's own row is what is shown, so its result is never drawn as a second row. */
-  ownsRow?: (entry: ChatEventEntry) => boolean;
   summary?: (args: Record<string, unknown>, settled: boolean) => string;
   /** A running call can be cancelled from its row. */
   cancellable?: boolean;
   /** "Always allow" is stored for the host rather than the session. */
   allowStoredForHost?: boolean;
 }
-
-const always = (): boolean => true;
 
 function NotifyCard({ entry, args }: ToolCardProps): JSX.Element {
   const message = typeof args['message'] === 'string' ? args['message'] : '';
@@ -171,7 +167,6 @@ function SkillCard({ chatId, args, summary, time }: ToolCardProps): JSX.Element 
 }
 
 const delegate: ToolRenderer = {
-  ownsRow: always,
   card: ({ entry, chatId, args, result, summary, time }) => (
     <DelegateToolCall
       chatId={chatId}
@@ -189,28 +184,24 @@ const job: ToolRenderer = { card: (p) => <JobCard {...p} /> };
 /** How each tool draws its call, keyed by tool label (the bare name or its `mcp__patch__` id). */
 const RENDERERS: Record<string, ToolRenderer> = {
   view_file: {
-    ownsRow: always,
     card: ({ result, chatId }) => {
       const view = result && viewFilePayload(result.toolResult);
       return view ? <ViewFileCard view={view} chatId={chatId} /> : null;
     },
   },
   link_file: {
-    ownsRow: always,
     card: ({ result, chatId }) => {
       const link = result && linkFilePayload(result.toolResult);
       return link ? <LinkFileCard link={link} chatId={chatId} /> : null;
     },
   },
   TodoWrite: {
-    ownsRow: (e) => todoCardItems(e.toolArgs) !== null,
     card: ({ entry }) => {
       const items = todoCardItems(entry.toolArgs);
       return items ? <TodoCard items={items} /> : null;
     },
   },
   patch_ask_human: {
-    ownsRow: (e) => parseAskHuman(e.toolArgs) !== null,
     card: ({ entry, chatId }) => {
       const ask = parseAskHuman(entry.toolArgs);
       return ask ? (
@@ -219,7 +210,6 @@ const RENDERERS: Record<string, ToolRenderer> = {
     },
   },
   patch_send_to: {
-    ownsRow: (e) => sendToCall(e.tool, e.toolArgs) !== null,
     card: ({ entry, result, chatId }) => {
       const send = sendToCall(entry.tool, entry.toolArgs);
       return send ? (
@@ -232,7 +222,7 @@ const RENDERERS: Record<string, ToolRenderer> = {
       ) : null;
     },
   },
-  patch_notify: { ownsRow: always, card: (p) => <NotifyCard {...p} /> },
+  patch_notify: { card: (p) => <NotifyCard {...p} /> },
   patch_agent: delegate,
   patch_delegate: delegate,
   ...Object.fromEntries(Object.keys(JOB_CALL_VERBS).map((tool) => [tool, job])),
@@ -248,9 +238,4 @@ const RENDERERS: Record<string, ToolRenderer> = {
 
 export function rendererFor(tool: string | undefined): ToolRenderer | undefined {
   return tool ? RENDERERS[toolLabel(tool)] : undefined;
-}
-
-/** A call whose own row is the thing shown (a `view_file`, a notification, a plan card). */
-export function toolOwnsRow(entry: ChatEventEntry): boolean {
-  return entry.kind === 'tool_call' && rendererFor(entry.tool)?.ownsRow?.(entry) === true;
 }

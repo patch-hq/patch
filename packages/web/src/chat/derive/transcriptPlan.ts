@@ -1,6 +1,7 @@
 import {
   isInterruption,
   sendToCall,
+  toolOwnsRow,
   turnEndLine,
   turnEndOffersContinue,
   type SnoozeRecord,
@@ -15,7 +16,6 @@ import type { ChatEventEntry, TurnEndMark } from '../../stores/chatStore.js';
 import { isRunning, type ChatRow } from '../../stores/types.js';
 import { hostOfflineRun } from '../timeline/TimelineEntry.js';
 import { isGroupableToolEntry } from '../timeline/tools/toolKinds.js';
-import { toolOwnsRow } from '../timeline/tools/toolRenderers.js';
 import { pairedResult, resultIndexFor } from '../timeline/tools/toolResult.js';
 
 /**
@@ -211,7 +211,13 @@ export function planRows(
   const usedByViewFile = new Set<number>();
   for (let k = from; k < to; k++) {
     const call = timeline[k];
-    if (!call || paging.hidden.has(k) || !toolOwnsRow(call)) continue;
+    if (
+      !call ||
+      paging.hidden.has(k) ||
+      call.kind !== 'tool_call' ||
+      !toolOwnsRow(call.tool, call.toolArgs)
+    )
+      continue;
     const j = resultIndexFor(timeline, call, k, to);
     const found = j === -1 ? undefined : timeline[j];
     if (!found) continue;

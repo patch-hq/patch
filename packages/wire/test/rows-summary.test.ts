@@ -4,8 +4,8 @@
 // collapsed run's summary, so it is tested once, here.
 
 import { describe, it, expect } from 'vitest';
-import { toolSource } from '@patch/wire';
-import { failureText, toolCallSummary, toolRunNarrative } from '../lib/toolSummary';
+import { toolSource } from '../src/index.js';
+import { failureText, toolCallSummary, toolRunNarrative } from '../src/rows/summary.js';
 
 // Todoist 9 Oct 2026: tool rows show "Bash" + the description in code font; the
 // user wants a plain list of "Doing x". No tool id may lead the row.
