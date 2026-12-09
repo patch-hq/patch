@@ -22,7 +22,7 @@ import { isRunning } from '../../../stores/types';
 import { labelForRun, parseAskHuman, sendToCall, todoCardItems, toolSource } from '@patch/wire';
 import { linkFilePayload, viewFilePayload } from './helpers';
 import { showMessageActions } from '../../MessageActions';
-import { toolCallSummary } from '../../../lib/toolSummary';
+import { toolCallSummary } from '@patch/wire/rows';
 import { toolLabel } from '../../../lib/toolsCatalog';
 import { turnStartOf } from '@patch/wire';
 

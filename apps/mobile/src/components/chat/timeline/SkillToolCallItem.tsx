@@ -7,7 +7,7 @@ import { api } from '../../../api/rest';
 import { editRoute } from '../../../lib/hostFiles';
 import { resolveSkillEditTarget } from '../../../lib/jobEditor';
 import { space, typography, useTheme } from '../../../lib/theme';
-import { toolCallSummary } from '../../../lib/toolSummary';
+import { toolCallSummary } from '@patch/wire/rows';
 import { useRouter } from 'expo-router';
 
 /**

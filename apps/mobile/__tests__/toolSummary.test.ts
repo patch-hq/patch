@@ -5,13 +5,7 @@
 // on both.
 
 import { describe, it, expect } from 'vitest';
-import { toolSource } from '@patch/wire';
-import {
-  toolCallSummary,
-  toolRunNarrative,
-  groupToolRuns,
-  pairedResult,
-} from '../src/lib/toolSummary';
+import { groupToolRuns, pairedResult } from '../src/lib/toolSummary';
 import type { ChatEventEntry } from '../src/stores/chatStore';
 
 const call = (seq: number, tool: string, toolArgs?: unknown, callId?: string): ChatEventEntry =>
@@ -20,151 +14,6 @@ const result = (seq: number, tool: string, callId?: string): ChatEventEntry =>
   ({ seq, kind: 'tool_result', tool, toolResult: { ok: true }, callId, at: seq }) as ChatEventEntry;
 const message = (seq: number): ChatEventEntry =>
   ({ seq, kind: 'message', role: 'assistant', content: 'hi', at: seq }) as ChatEventEntry;
-
-// Todoist 9 Oct 2026: tool rows show "Bash" + the description in code font; the
-// user wants a plain list of "Doing x". No tool id may lead the row.
-describe('toolCallSummary — plain language, no tool id', () => {
-  it('never starts a row with the tool id', () => {
-    const calls: [string, Record<string, unknown>][] = [
-      ['Bash', { command: 'ls', description: 'List the files' }],
-      ['Bash', { command: 'ls' }],
-      ['Read', { file_path: 'a.ts' }],
-      ['Grep', { pattern: 'x' }],
-      ['Glob', { pattern: '*.ts' }],
-      ['WebFetch', { url: 'https://e.com' }],
-      ['WebSearch', { query: 'q' }],
-      ['Task', { subagent_type: 'Explore' }],
-      ['Skill', { skill: 'plant' }],
-      ['TodoWrite', {}],
-      ['mcp__playwright__browser_click', {}],
-    ];
-    for (const [tool, args] of calls) {
-      const text = toolCallSummary(tool, args);
-      expect(text.startsWith(`${tool} `), text).toBe(false);
-      expect(text).toMatch(/^[A-Z]/);
-    }
-    expect(toolCallSummary('Bash', { description: 'list the files' })).toBe('List the files');
-    expect(toolCallSummary('mcp__playwright__browser_click', {})).toBe('Using browser click');
-  });
-});
-
-describe('toolCallSummary', () => {
-  it("prefers the call's own description over the raw argument", () => {
-    expect(toolCallSummary('Bash', { command: 'pnpm test', description: 'Run the suite' })).toBe(
-      'Run the suite',
-    );
-  });
-
-  it('falls back to what the call acted on', () => {
-    expect(toolCallSummary('Read', { file_path: 'src/poll.ts' })).toBe('Reading poll.ts');
-    expect(toolCallSummary('Grep', { pattern: 'timeout' })).toBe('Searching for "timeout"');
-    expect(toolCallSummary('Bash', { command: 'pnpm test' })).toBe('Running "pnpm test"');
-    expect(toolCallSummary('Task', { subagent_type: 'Explore' })).toBe('Running the Explore agent');
-  });
-
-  it('still says what it is doing when there is nothing to name', () => {
-    expect(toolCallSummary('TodoWrite', { todos: [] })).toBe('Updating the todo list');
-    expect(toolCallSummary('Bash', undefined)).toBe('Running a command');
-    expect(toolCallSummary(undefined, {})).toBe('Using a tool');
-  });
-
-  it('ignores a blank or non-string description, and keeps the row to one line', () => {
-    expect(toolCallSummary('Bash', { command: 'pnpm test', description: '  ' })).toBe(
-      'Running "pnpm test"',
-    );
-    expect(toolCallSummary('Bash', { description: 'a'.repeat(90) })).toMatch(/…$/);
-  });
-});
-
-// The bug this rule exists for (Todoist "can't see filename", 28 Aug 2026 — the
-// report came from THIS screen): the row is a `<Text numberOfLines={1}>` at
-// 12px mono, so it truncates at the TAIL, and every path from one chat's folder
-// shares the same ~40-char absolute prefix. Rendering the whole path spent the
-// row on the part that is identical on every row and cut off the filename — the
-// only part that differs. Worse in a collapsed run, which joins three summaries
-// onto that one line. So a path-valued target is its FILENAME; the full path is
-// still one tap away in the expanded args. Mirrors the web test of the same name.
-describe('toolCallSummary — path targets read as the filename (spec/15 § Chat detail)', () => {
-  const LONG = '/home/claude-dev/projects/portfolio/docs/google-cloud.md';
-  const VERB: Record<string, string> = {
-    Read: 'Reading',
-    Write: 'Writing',
-    Edit: 'Editing',
-    MultiEdit: 'Editing',
-  };
-
-  it('shows the filename, not the long absolute path, for every path-valued tool', () => {
-    for (const tool of ['Read', 'Write', 'Edit', 'MultiEdit']) {
-      expect(toolCallSummary(tool, { file_path: LONG })).toBe(`${VERB[tool]} google-cloud.md`);
-    }
-    expect(toolCallSummary('NotebookEdit', { notebook_path: LONG })).toBe(
-      'Editing google-cloud.md',
-    );
-  });
-
-  it('keeps the filename visible on a deep path (the original bug)', () => {
-    const summary = toolCallSummary('Write', { file_path: LONG });
-    expect(summary).toContain('google-cloud.md');
-    expect(summary).not.toContain('/home/claude-dev');
-    expect(summary.length).toBeLessThan(30);
-  });
-
-  it('two files in one folder no longer read as the same truncated row', () => {
-    const a = toolCallSummary('Edit', { file_path: LONG });
-    const b = toolCallSummary('Edit', {
-      file_path: '/home/claude-dev/projects/portfolio/docs/real-container-testing.md',
-    });
-    expect(a).not.toBe(b);
-  });
-
-  // A collapsed run is the tightest case: three summaries on one line. With
-  // filenames the whole run still fits and says what it did.
-  it('a folded run of three file calls fits on one line', () => {
-    const labels = [
-      toolCallSummary('Read', { file_path: LONG }),
-      toolCallSummary('Edit', { file_path: '/home/claude-dev/projects/portfolio/CONTEXT.md' }),
-      toolCallSummary('Write', { file_path: '/home/claude-dev/projects/portfolio/deploy.md' }),
-    ];
-    expect(labels.join(', ')).toBe(
-      'Reading google-cloud.md, Editing CONTEXT.md, Writing deploy.md',
-    );
-  });
-
-  it('leaves a bare filename alone — there is no directory to drop', () => {
-    expect(toolCallSummary('Read', { file_path: 'poll.ts' })).toBe('Reading poll.ts');
-    expect(toolCallSummary('NotebookEdit', { notebook_path: 'run.ipynb' })).toBe(
-      'Editing run.ipynb',
-    );
-  });
-
-  it('handles a path with no filename rather than going blank', () => {
-    expect(toolCallSummary('Read', { file_path: '/' })).toBe('Reading /');
-    expect(toolCallSummary('Read', { file_path: '/home/claude-dev/projects/' })).toBe(
-      'Reading projects',
-    );
-  });
-
-  it("NotebookEdit still falls back to file_path when there's no notebook_path", () => {
-    expect(toolCallSummary('NotebookEdit', { file_path: '/home/tom/nb/run.ipynb' })).toBe(
-      'Editing run.ipynb',
-    );
-    expect(
-      toolCallSummary('NotebookEdit', {
-        notebook_path: '   ',
-        file_path: '/home/tom/nb/run.ipynb',
-      }),
-    ).toBe('Editing run.ipynb');
-  });
-
-  it('leaves non-path targets untouched — a Glob pattern is not a path', () => {
-    expect(toolCallSummary('Glob', { pattern: 'src/**/*.ts' })).toBe(
-      'Finding files matching src/**/*.ts',
-    );
-    expect(toolCallSummary('WebFetch', { url: 'https://example.com/a/b.html' })).toBe(
-      'Fetching https://example.com/a/b.html',
-    );
-  });
-});
 
 describe('groupToolRuns', () => {
   it('folds a consecutive run of more than one call into a single row', () => {
@@ -254,6 +103,11 @@ describe('groupToolRuns', () => {
 // its own result into one row (via screenshot: "tool call appears
 // twice", the same report that fixed web). Matched on callId, same as web's
 // `pairedResult`.
+// The bug this exists for: a lone tool call rendered as TWO rows — the call,
+// then a separate "↳ <tool> done" row — where web already folds a call and
+// its own result into one row (via screenshot: "tool call appears
+// twice", the same report that fixed web). Matched on callId, same as web's
+// `pairedResult`.
 describe('groupToolRuns — a lone call folds its own result into one row', () => {
   it('folds a call and its matching-callId result into a single entry row', () => {
     const rows = groupToolRuns([
@@ -312,23 +166,6 @@ describe('pairedResult', () => {
 });
 
 // Mirror of web's toolRunNarrative tests — the two files must agree.
-describe('toolRunNarrative', () => {
-  it('says what the batch did, by kind of work in first-seen order', () => {
-    expect(
-      toolRunNarrative([{ tool: 'Bash' }, { tool: 'Read' }, { tool: 'Bash' }, { tool: 'Glob' }]),
-    ).toBe('Ran 2 commands, read 1 file, searched for 1 pattern');
-  });
-
-  it('reads an MCP tool as its server', () => {
-    expect(
-      toolRunNarrative([
-        { tool: 'mcp__playwright__browser_navigate' },
-        { tool: 'mcp__playwright__browser_snapshot' },
-      ]),
-    ).toBe('Called playwright 2 times');
-  });
-});
-
 describe('groupToolRuns — view_file takes its own result', () => {
   it('folds a view_file call and its result into one entry row', () => {
     const rows = groupToolRuns([
@@ -356,28 +193,6 @@ describe('groupToolRuns — link_file keeps its own row among other calls', () =
     ) as { result?: unknown } | undefined;
     expect(link).toBeDefined();
     expect(link?.result).toBeDefined();
-  });
-});
-
-describe('toolCallSummary — description that does not start on its first line', () => {
-  it('summarises the first non-empty line when the description opens with a newline', () => {
-    expect(toolCallSummary('Bash', { description: '\nRun the tests' })).toBe('Run the tests');
-  });
-
-  it('cuts a long description on a code point, never through half of an emoji', () => {
-    const out = toolCallSummary('Bash', { description: `${'A'.repeat(58)}😀${'b'.repeat(10)}` });
-    expect(out).toBe(`${'A'.repeat(58)}😀…`);
-  });
-});
-
-describe('toolCallSummary — background agents name themselves', () => {
-  it('shows the agent title, not the tool id', () => {
-    expect(
-      toolCallSummary('mcp__patch__patch_agent', {
-        title: 'Build A: server record complete',
-        prompt: 'x',
-      }),
-    ).toBe('Build A: server record complete');
   });
 });
 
@@ -444,15 +259,3 @@ describe('agent message rows', () => {
 
 // Tool-box redesign: a settled call says what happened, a running one what is
 // happening (mirrors web's tense test).
-describe('toolCallSummary — tense', () => {
-  it('reads past tense once the call has returned', () => {
-    const args = { file_path: '/a/b/poll.ts' };
-    expect(toolCallSummary('Read', args)).toBe('Reading poll.ts');
-    expect(toolCallSummary('Read', args, undefined, true)).toBe('Read poll.ts');
-    expect(toolCallSummary('Edit', args, undefined, true)).toBe('Edited poll.ts');
-    expect(toolCallSummary('mcp__todoist__add_task', {}, undefined, true)).toBe('Used add task');
-  });
-  it("shows a voice call's own tools under Voice", () => {
-    expect(toolSource('mcp__voice__find_chats')).toBe('Voice');
-  });
-});

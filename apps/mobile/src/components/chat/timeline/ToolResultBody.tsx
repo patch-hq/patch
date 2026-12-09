@@ -8,7 +8,7 @@ import { asBlobRef, formatBytes } from './helpers';
 import { copyableText } from '../../../lib/messageText';
 import { showMessageActions } from '../../MessageActions';
 import { space, typography, useTheme } from '../../../lib/theme';
-import { toolCallSummary } from '../../../lib/toolSummary';
+import { toolCallSummary } from '@patch/wire/rows';
 import { toolSource } from '@patch/wire';
 
 /**
