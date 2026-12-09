@@ -1,0 +1,191 @@
+import { hostOfflineSpan } from '../chat-status-label.js';
+import { sendToCall } from '../chat-send.js';
+import { isGroupableToolCall, toolOwnsRow } from '../tool-runs.js';
+import type { Entry } from './entry.js';
+import type { EntryRow, Row, RowKey, ToolCall, VoiceHandoffView } from './types.js';
+
+/** What a row's layout reads besides the entries themselves. */
+export interface LayoutEnv {
+  results: ReadonlyMap<string, Entry>;
+  handoffs: ReadonlyMap<number, VoiceHandoffView>;
+  /** Seqs of the agent's messages drawn inside a hand-off's row, not again below. */
+  answers: ReadonlySet<number>;
+  /** A call whose question is already shown by its card has no row of its own. */
+  covered(call: Entry): boolean;
+}
+
+/**
+ * Entries that lay out together: the neighbours a row can fold into. A call
+ * joins the calls beside it, an error the errors beside it, and an "offline"
+ * line the lines for the same host. Everything else stands alone. A re-sent
+ * turn's attempts never share a block, so a run never spans two of them.
+ */
+function blockOf(e: Entry): string | null {
+  if (e.kind === 'tool_call') return 'tools';
+  if (e.kind === 'error') return 'errors';
+  const offline = e.kind === 'message' && e.role === 'system' ? hostOfflineSpan(e, String) : null;
+  return offline ? `offline:${offline.hostName}` : null;
+}
+
+export function sameBlock(a: Entry, b: Entry): boolean {
+  const block = blockOf(a);
+  return block !== null && block === blockOf(b) && a.attempt === b.attempt;
+}
+
+/** The entries `[from, to]` widened to whole blocks, and to the blocks beside them. */
+export function blockBounds(
+  live: readonly Entry[],
+  from: number,
+  to: number,
+): { from: number; to: number } {
+  let a = Math.max(0, from - 1);
+  let b = Math.min(live.length - 1, to + 1);
+  while (a > 0 && sameBlock(live[a - 1]!, live[a]!)) a--;
+  while (b < live.length - 1 && sameBlock(live[b]!, live[b + 1]!)) b++;
+  return { from: a, to: b };
+}
+
+const withAttempt = (e: Entry): { attempt?: number } =>
+  e.attempt === undefined ? {} : { attempt: e.attempt };
+
+/** The key of the earliest row already drawn within `[rank, lastRank]`: a row that grows keeps its key. */
+function inherited(previous: readonly Row[], rank: number, lastRank: number): RowKey | undefined {
+  return previous.find((r) => r.rank >= rank && r.rank <= lastRank)?.key;
+}
+
+function entryRow(e: Entry, env: LayoutEnv): EntryRow {
+  const handoff = e.voiceHandoff ? env.handoffs.get(e.seq) : undefined;
+  return {
+    kind: 'entry',
+    key: e.key,
+    rank: e.rank,
+    entry: e,
+    ...withAttempt(e),
+    ...(handoff ? { handoff } : {}),
+  };
+}
+
+function sendTarget(c: ToolCall): { chatId: string; message: string } | null {
+  return c.result ? sendToCall(c.call.tool, c.call.toolArgs) : null;
+}
+
+function callsRows(calls: readonly ToolCall[], env: LayoutEnv, previous: readonly Row[]): Row[] {
+  const rows: Row[] = [];
+  const lone = (c: ToolCall): Row => ({
+    kind: 'tool',
+    key: c.call.key,
+    rank: c.call.rank,
+    call: c.call,
+    ...(c.result ? { result: c.result } : {}),
+    ...withAttempt(c.call),
+  });
+  for (let i = 0; i < calls.length; i++) {
+    const head = calls[i]!;
+    if (env.covered(head.call)) continue;
+    const { tool, toolArgs } = head.call;
+    if (toolOwnsRow(tool, toolArgs)) {
+      const send = sendTarget(head);
+      const targets: { chatId: string; failed: boolean }[] = [];
+      let j = i + 1;
+      // The same message sent to several chats is one card naming them all.
+      while (send && j < calls.length && sendTarget(calls[j]!)?.message === send.message) {
+        const next = sendTarget(calls[j]!)!;
+        if (next.chatId !== send.chatId && !targets.some((t) => t.chatId === next.chatId)) {
+          targets.push({ chatId: next.chatId, failed: calls[j]!.result?.toolIsError === true });
+        }
+        j++;
+      }
+      rows.push(
+        targets.length === 0
+          ? lone(head)
+          : {
+              kind: 'sentTo',
+              key: inherited(previous, head.call.rank, calls[j - 1]!.call.rank) ?? head.call.key,
+              rank: head.call.rank,
+              call: head.call,
+              ...(head.result ? { result: head.result } : {}),
+              targets,
+              ...withAttempt(head.call),
+            },
+      );
+      i = j - 1;
+      continue;
+    }
+    let end = i + 1;
+    while (
+      end < calls.length &&
+      (env.covered(calls[end]!.call) ||
+        isGroupableToolCall(calls[end]!.call.tool, calls[end]!.call.toolArgs))
+    ) {
+      end++;
+    }
+    const run = calls.slice(i, end).filter((c) => !env.covered(c.call));
+    if (run.length < 2 || !isGroupableToolCall(tool, toolArgs)) {
+      rows.push(lone(head));
+      continue;
+    }
+    const last = run[run.length - 1]!.call;
+    rows.push({
+      kind: 'toolRun',
+      key: inherited(previous, head.call.rank, last.rank) ?? head.call.key,
+      rank: head.call.rank,
+      calls: run,
+      ...withAttempt(head.call),
+    });
+    i = end - 1;
+  }
+  return rows;
+}
+
+/**
+ * The rows for `live[from, to)`, which must be whole blocks. `previous` is what
+ * was drawn for those entries before: a row that has grown or changed kind
+ * inherits the key of the earliest row it absorbed.
+ */
+export function layout(
+  live: readonly Entry[],
+  from: number,
+  to: number,
+  env: LayoutEnv,
+  previous: readonly Row[],
+): Row[] {
+  const rows: Row[] = [];
+  for (let i = from; i < to; ) {
+    const e = live[i]!;
+    const block = blockOf(e);
+    let end = i + 1;
+    while (block !== null && end < to && sameBlock(live[end - 1]!, live[end]!)) end++;
+    const members = live.slice(i, end);
+    if (e.kind === 'tool_call') {
+      rows.push(
+        ...callsRows(
+          members.map((call) => ({
+            call,
+            ...(env.results.has(call.callId!) ? { result: env.results.get(call.callId!)! } : {}),
+          })),
+          env,
+          previous,
+        ),
+      );
+    } else if (e.kind === 'error') {
+      members.forEach((m, k) => {
+        const prev = members[k - 1];
+        if (!prev || prev.content !== m.content || prev.errorCode !== m.errorCode) {
+          rows.push(entryRow(m, env));
+        }
+      });
+    } else if (block !== null && members.length > 1) {
+      const last = members[members.length - 1]!;
+      rows.push({
+        ...entryRow(last, env),
+        key: inherited(previous, e.rank, last.rank) ?? e.key,
+        rank: e.rank,
+        span: { first: e, last },
+      });
+    } else if (!(e.role === 'assistant' && env.answers.has(e.seq))) {
+      rows.push(entryRow(e, env));
+    }
+    i = end;
+  }
+  return rows;
+}
