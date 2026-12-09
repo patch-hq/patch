@@ -14,7 +14,7 @@ import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { ArrowLeft, Monitor, Plus, Smartphone } from 'lucide-react-native';
 import { api, type PadLibrary } from '../../src/api/rest';
 import { apiUrl } from '../../src/config';
-import { useChatStore } from '../../src/stores/chatStore';
+import { useRosterRows } from '../../src/stores/chatStore';
 import { useGoBack } from '../../src/lib/goBack';
 import { OptionPicker } from '../../src/components/OptionPicker';
 import {
@@ -34,7 +34,7 @@ export default function NewPadScreen(): React.ReactElement {
   const goBack = useGoBack('/pads' as Href);
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ chatId?: string; app?: string }>();
-  const chats = useChatStore((s) => s.chats);
+  const chats = useRosterRows();
   const [library, setLibrary] = React.useState<PadLibrary | null>(null);
   const [name, setName] = React.useState('');
   const [basedOn, setBasedOn] = React.useState(params.app ?? '');

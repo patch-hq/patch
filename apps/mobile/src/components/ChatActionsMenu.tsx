@@ -39,7 +39,6 @@ import {
   Volume2,
 } from 'lucide-react-native';
 import { SPECIAL_THREAD_IDS, isReservedSpecialThread, errorCopy } from '@patch/wire';
-import { useShallow } from 'zustand/react/shallow';
 import { AnchoredMenu, type AnchoredMenuEntry } from './AnchoredMenu';
 import {
   showChatSnoozeSheet,
@@ -52,12 +51,12 @@ import { docsRoute } from '../lib/docEditor';
 import { clearContext, toggleDisabled } from '../lib/chatMeta';
 import { startCall, startVoiceCall } from '../lib/voiceCall';
 import { startVideoCall } from '../lib/callVideo';
-import { swipeNeighbours } from '../lib/chatSwipeOrder';
 import { toggleReach } from '../lib/reach';
 import { useExperimental, useSettingsStore } from '../stores/settingsStore';
 import { useReadAloud } from '../lib/readAloud';
 import { api } from '../api/rest';
 import { useChatStore } from '../stores/chatStore';
+import { roster, useRoster } from '../stores/rosterIndex';
 import { useUiStore } from '../stores/uiStore';
 import { isHidden, isSnoozed, type ChatRow } from '../stores/types';
 import { space, useTheme } from '../lib/theme';
@@ -85,9 +84,10 @@ export function ChatActionsMenu({
   const experimental = useExperimental('experimentalCalls');
   const autoNotify = useSettingsStore((s) => s.data?.preferences.reach === 'auto-notify');
   const isManager = chatId === SPECIAL_THREAD_IDS.manager;
-  // Selected as the two ids, not the whole map, so a streamed event that only moves a preview does not
-  // re-render the screen. Null at an end, or when this chat is outside the live list.
-  const neighbours = useChatStore(useShallow((s) => swipeNeighbours(s.chats, chatId)));
+  // Null at an end, or when this chat is outside the live list.
+  const prev = useRoster(() => roster.neighbours(chatId).prev);
+  const next = useRoster(() => roster.neighbours(chatId).next);
+  const neighbours = { prev, next };
 
   const kebab = chatKebabItems(chatId, {
     pinned: row?.pinned ?? false,

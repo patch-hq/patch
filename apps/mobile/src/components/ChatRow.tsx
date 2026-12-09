@@ -39,7 +39,7 @@ import { useAmbiguousHostLabel } from '../lib/hostLabel';
 import { formatWakeTime, formatWakeTimeCompact } from '../lib/snooze';
 import { chatStatusLabel, rowBack } from '@patch/wire';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
-import { useChatStore } from '../stores/chatStore';
+import { useChatRow, useChatStore } from '../stores/chatStore';
 import {
   unsnoozeChat,
   showChatLongPressSheet,
@@ -115,7 +115,16 @@ function TrayButton({
   );
 }
 
-export function ChatRowItem({ row, to, matchLine, onOpened }: Props): React.ReactElement {
+/** A chat's row in the Chats tab, reading its own row so only a change to this chat redraws it. */
+export const ChatRowItem = React.memo(function ChatRowItem({
+  chatId,
+  ...rest
+}: Omit<Props, 'row'> & { chatId: string }): React.ReactElement | null {
+  const row = useChatRow(chatId);
+  return row === undefined ? null : <ChatRowView row={row} {...rest} />;
+});
+
+function ChatRowView({ row, to, matchLine, onOpened }: Props): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
   const badge = useChatBadge(row);

@@ -27,7 +27,7 @@ import { ChevronDown, ChevronLeft, Trash2 } from 'lucide-react-native';
 import { JobWithCounts } from '@patch/wire/jobs';
 import type { JobAction, JobTrigger, WebhookScheme } from '@patch/wire/jobs';
 import { api } from '../../src/api/rest';
-import { useChatStore } from '../../src/stores/chatStore';
+import { useRosterRows } from '../../src/stores/chatStore';
 import { useFolderStore } from '../../src/stores/folderStore';
 import { useUiStore } from '../../src/stores/uiStore';
 import { buildRecentFolders } from '../../src/lib/folderPicker';
@@ -222,7 +222,7 @@ export default function JobEditor(): React.ReactElement {
     Array<{ id: string; label: string }>
   >([]);
 
-  const chats = useChatStore((s) => s.chats);
+  const chats = useRosterRows();
   const chatList = React.useMemo(() => Object.values(chats), [chats]);
   // The host the job's chat runs on, and whose folder registry the picker
   // shows (spec/08 § Action — the action is dispatched to the host it names).

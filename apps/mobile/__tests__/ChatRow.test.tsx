@@ -37,6 +37,12 @@ import {
 import { fonts, lightColors, typography } from '../src/lib/theme';
 import { formatWakeTimeCompact } from '../src/lib/snooze';
 
+/** A row drawn by its id from the store, as the list draws it. */
+function show(row: ChatRowT): React.ReactElement {
+  useChatStore.setState({ chats: { ...useChatStore.getState().chats, [row.chatId]: row } });
+  return <ChatRowItem chatId={row.chatId} />;
+}
+
 // The title/preview Text nodes are picked out by their distinctive style
 // rather than array index, because the StatusBadge itself renders an extra
 // Text glyph ('✓') for a 'read' row — indexing would silently pick the wrong
@@ -87,14 +93,14 @@ describe('ChatRowItem — waiting for sign-in', () => {
   const waiting = { state: 'waiting_for_sign_in', since: 1 };
 
   it('the badge of a waiting chat is a Sign in action that goes to Settings, not the chat', () => {
-    const r = renderRN(<ChatRowItem row={makeRow({ chatStatus: waiting })} />);
+    const r = renderRN(show(makeRow({ chatStatus: waiting })));
     findHost(r.root, (i) => i.props.testID === 'row-signin-chat-1').props.onPress();
     expect(routerMock.push).toHaveBeenCalledWith('/(tabs)/settings');
     expect(routerMock.push).not.toHaveBeenCalledWith('/chats/chat-1');
   });
 
   it('a chat that is not waiting has no Sign in action', () => {
-    const r = renderRN(<ChatRowItem row={makeRow()} />);
+    const r = renderRN(show(makeRow()));
     expect(queryHost(r.root, (i) => i.props.testID === 'row-signin-chat-1')).toBeNull();
   });
 });
@@ -102,7 +108,7 @@ describe('ChatRowItem — waiting for sign-in', () => {
 describe('ChatRowItem — navigation', () => {
   it('tapping the row body pushes to the chat detail route', () => {
     const row = makeRow();
-    const r = renderRN(<ChatRowItem row={row} />);
+    const r = renderRN(show(row));
     findHost(
       r.root,
       (i) =>
@@ -114,7 +120,7 @@ describe('ChatRowItem — navigation', () => {
 
   it('long-pressing the row body opens the row-actions sheet', () => {
     const row = makeRow();
-    const r = renderRN(<ChatRowItem row={row} />);
+    const r = renderRN(show(row));
     findHost(r.root, (i) =>
       i.props.accessibilityLabel?.startsWith('Open chat'),
     ).props.onLongPress();
@@ -123,7 +129,7 @@ describe('ChatRowItem — navigation', () => {
 
   it('tapping the ⋯ kebab ALSO opens the same row-actions sheet', () => {
     const row = makeRow();
-    const r = renderRN(<ChatRowItem row={row} />);
+    const r = renderRN(show(row));
     findHost(
       r.root,
       (i) => i.props.accessibilityLabel === 'Chat actions for Weekend plan',
@@ -132,7 +138,7 @@ describe('ChatRowItem — navigation', () => {
   });
 
   it('the ⋯ kebab dims to opacity 0.5 while pressed, and back to 1 on release', () => {
-    const r = renderRN(<ChatRowItem row={makeRow()} />);
+    const r = renderRN(show(makeRow()));
     const kebab = (): ReturnType<typeof findHost> =>
       findHost(r.root, (i) => i.props.accessibilityLabel === 'Chat actions for Weekend plan');
     expect(kebab().props.style.opacity).toBe(1);
@@ -147,7 +153,7 @@ describe('ChatRowItem — active-row highlight', () => {
   it('is NOT highlighted when a different chat is active', () => {
     useChatStore.setState({ activeChatId: 'some-other-chat' });
     const row = makeRow();
-    const r = renderRN(<ChatRowItem row={row} />);
+    const r = renderRN(show(row));
     // The row's own styled surface is the Animated.View the swipe gesture
     // moves — trays behind it are separate sibling Views, not this node.
     const outer = findHost(r.root, byTestId('chat-row-surface'));
@@ -157,13 +163,13 @@ describe('ChatRowItem — active-row highlight', () => {
 
   it('IS highlighted (accentTint bg, accentSoft border) when this row is the active chat', () => {
     useChatStore.setState({ activeChatId: null });
-    const inactive = renderRN(<ChatRowItem row={makeRow()} />);
+    const inactive = renderRN(show(makeRow()));
     const inactiveStyle = findHost(inactive.root, byTestId('chat-row-surface')).props.style;
     expect(inactiveStyle.backgroundColor).toBe(lightColors.paperRaised);
     expect(inactiveStyle.borderColor).toBe(lightColors.lineSoft);
 
     useChatStore.setState({ activeChatId: 'chat-1' });
-    const active = renderRN(<ChatRowItem row={makeRow()} />);
+    const active = renderRN(show(makeRow()));
     const activeStyle = findHost(active.root, byTestId('chat-row-surface')).props.style;
     expect(activeStyle.backgroundColor).toBe(lightColors.accentTint);
     expect(activeStyle.borderColor).toBe(lightColors.accentSoft);
@@ -174,13 +180,13 @@ describe('ChatRowItem — pinned + folder conditionals', () => {
   it('renders a Pin icon when pinned, and none when not', () => {
     // Scoped to the row surface: the swipe trays behind it also carry a Pin
     // icon (the Pin/Unpin tray button), which would otherwise double-count.
-    const pinned = renderRN(<ChatRowItem row={makeRow({ pinned: true })} />);
+    const pinned = renderRN(show(makeRow({ pinned: true })));
     const pinnedSurface = findHost(pinned.root, byTestId('chat-row-surface'));
     expect(
       findHost(pinnedSurface, (i) => i.type === 'Icon' && i.props.name === 'Pin'),
     ).toBeDefined();
 
-    const unpinned = renderRN(<ChatRowItem row={makeRow({ pinned: false })} />);
+    const unpinned = renderRN(show(makeRow({ pinned: false })));
     const unpinnedSurface = findHost(unpinned.root, byTestId('chat-row-surface'));
     expect(
       unpinnedSurface.findAll(
@@ -191,7 +197,7 @@ describe('ChatRowItem — pinned + folder conditionals', () => {
 
   it('renders the preview in the body face at the meta size, folder or not — never mono', () => {
     for (const folder of ['/x/y', '']) {
-      const r = renderRN(<ChatRowItem row={makeRow({ folder })} />);
+      const r = renderRN(show(makeRow({ folder })));
       const preview = findHost(r.root, byPreview);
       expect(preview.props.style.fontSize).toBe(typography.meta.fontSize);
       expect(preview.props.style.fontFamily).toBe(fonts.body);
@@ -207,7 +213,7 @@ describe('ChatRowItem — badge-derived title colour', () => {
       lastSeq: 1,
       lastReadSeq: 2,
     }); // read
-    const r = renderRN(<ChatRowItem row={readRow} />);
+    const r = renderRN(show(readRow));
     const title = findHost(r.root, byTitle);
     expect(title.props.style.color).toBe(lightColors.ink3);
   });
@@ -219,7 +225,7 @@ describe('ChatRowItem — badge-derived title colour', () => {
       lastSeq: 2,
       lastReadSeq: 1,
     }); // done
-    const r = renderRN(<ChatRowItem row={doneRow} />);
+    const r = renderRN(show(doneRow));
     const title = findHost(r.root, byTitle);
     expect(title.props.style.color).toBe(lightColors.ink);
   });
@@ -289,24 +295,24 @@ describe('ChatRowItem — swipe-to-reveal tray (spec/15 § Row tools)', () => {
   }
 
   it('starts closed (translateX 0)', () => {
-    const r = renderRN(<ChatRowItem row={makeRow()} />);
+    const r = renderRN(show(makeRow()));
     expect(translateXOf(r)).toBe(0);
   });
 
   it('does not claim the gesture for a mostly-vertical drag (leaves scrolling to the FlatList)', () => {
-    const r = renderRN(<ChatRowItem row={makeRow()} />);
+    const r = renderRN(show(makeRow()));
     const claims = surfaceOf(r).props.onMoveShouldSetPanResponder({}, { dx: 5, dy: 40 }) as boolean;
     expect(claims).toBe(false);
   });
 
   it('claims the gesture for a clearly horizontal drag past the deadzone', () => {
-    const r = renderRN(<ChatRowItem row={makeRow()} />);
+    const r = renderRN(show(makeRow()));
     const claims = surfaceOf(r).props.onMoveShouldSetPanResponder({}, { dx: 30, dy: 2 }) as boolean;
     expect(claims).toBe(true);
   });
 
   it('dragging right past the open threshold and releasing snaps open (reveals the left tray)', () => {
-    const r = renderRN(<ChatRowItem row={makeRow()} />);
+    const r = renderRN(show(makeRow()));
     actSync(() => {
       surfaceOf(r).props.onPanResponderGrant();
       surfaceOf(r).props.onPanResponderMove({}, { dx: 120, dy: 0 });
@@ -316,7 +322,7 @@ describe('ChatRowItem — swipe-to-reveal tray (spec/15 § Row tools)', () => {
   });
 
   it('dragging right but releasing under the threshold springs back closed', () => {
-    const r = renderRN(<ChatRowItem row={makeRow()} />);
+    const r = renderRN(show(makeRow()));
     actSync(() => {
       surfaceOf(r).props.onPanResponderGrant();
       surfaceOf(r).props.onPanResponderMove({}, { dx: 30, dy: 0 });
@@ -326,7 +332,7 @@ describe('ChatRowItem — swipe-to-reveal tray (spec/15 § Row tools)', () => {
   });
 
   it('dragging left past the threshold snaps open the other way (reveals the right tray)', () => {
-    const r = renderRN(<ChatRowItem row={makeRow()} />);
+    const r = renderRN(show(makeRow()));
     actSync(() => {
       surfaceOf(r).props.onPanResponderGrant();
       surfaceOf(r).props.onPanResponderMove({}, { dx: -120, dy: 0 });
@@ -343,14 +349,14 @@ describe('ChatRowItem — swipe-to-reveal tray (spec/15 § Row tools)', () => {
   }
 
   it('the revealed tray Archive button calls the SAME toggleArchive the row-actions sheet uses, then closes', () => {
-    const r = renderRN(<ChatRowItem row={makeRow({ status: 'active' })} />);
+    const r = renderRN(show(makeRow({ status: 'active' })));
     findHost(leftTrayOf(r), (i) => i.props.accessibilityLabel === 'Archive chat').props.onPress();
     expect(toggleArchive).toHaveBeenCalledWith(makeRow({ status: 'active' }));
     expect(translateXOf(r)).toBe(0);
   });
 
   it('shows "Unarchive chat" on an already-archived row', () => {
-    const r = renderRN(<ChatRowItem row={makeRow({ status: 'archived' })} />);
+    const r = renderRN(show(makeRow({ status: 'archived' })));
     expect(() =>
       findHost(leftTrayOf(r), (i) => i.props.accessibilityLabel === 'Unarchive chat'),
     ).not.toThrow();
@@ -359,25 +365,25 @@ describe('ChatRowItem — swipe-to-reveal tray (spec/15 § Row tools)', () => {
   // The icon itself flips too — an open box for the way back, not the closed
   // Archive glyph used to put a chat away.
   it('renders the open-box PackageOpen icon (not Archive) on an already-archived row', () => {
-    const r = renderRN(<ChatRowItem row={makeRow({ status: 'archived' })} />);
+    const r = renderRN(show(makeRow({ status: 'archived' })));
     expect(() => findHost(leftTrayOf(r), (i) => i.props.name === 'PackageOpen')).not.toThrow();
   });
 
   it('the tray Pin button calls the SAME togglePin the row-actions sheet uses', () => {
-    const r = renderRN(<ChatRowItem row={makeRow({ pinned: false })} />);
+    const r = renderRN(show(makeRow({ pinned: false })));
     findHost(leftTrayOf(r), (i) => i.props.accessibilityLabel === 'Pin chat').props.onPress();
     expect(togglePin).toHaveBeenCalledWith(makeRow({ pinned: false }));
   });
 
   it('the tray Snooze button opens the snooze preset sheet when not snoozed', () => {
-    const r = renderRN(<ChatRowItem row={makeRow({ snoozedUntil: null })} />);
+    const r = renderRN(show(makeRow({ snoozedUntil: null })));
     findHost(leftTrayOf(r), (i) => i.props.accessibilityLabel === 'Snooze chat').props.onPress();
     expect(showChatSnoozeSheet).toHaveBeenCalledWith(makeRow({ snoozedUntil: null }));
   });
 
   it('the tray Snooze button unsnoozes directly (via unsnoozeChat) when already snoozed', () => {
     const row = makeRow({ snoozedUntil: Date.now() + 60_000 });
-    const r = renderRN(<ChatRowItem row={row} />);
+    const r = renderRN(show(row));
     findHost(leftTrayOf(r), (i) => i.props.accessibilityLabel === 'Unsnooze chat').props.onPress();
     expect(unsnoozeChat).toHaveBeenCalledWith(row.chatId);
   });
@@ -385,7 +391,7 @@ describe('ChatRowItem — swipe-to-reveal tray (spec/15 § Row tools)', () => {
 
 describe('ChatRowItem — tray order', () => {
   it("reads Pin, Snooze, Archive — the long-press sheet's first three, in order", () => {
-    const r = renderRN(<ChatRowItem row={makeRow()} />);
+    const r = renderRN(show(makeRow()));
     const labels = findAllHost(
       findHost(r.root, byTestId('swipe-tray-left')),
       (i) =>
@@ -397,9 +403,7 @@ describe('ChatRowItem — tray order', () => {
 
 describe('ChatRowItem — snoozed wake time', () => {
   it("shows 'when done' in the slot for an until-complete snooze", () => {
-    const r = renderRN(
-      <ChatRowItem row={makeRow({ chatId: 'c8', snoozedUntil: SNOOZE_UNTIL_COMPLETE })} />,
-    );
+    const r = renderRN(show(makeRow({ chatId: 'c8', snoozedUntil: SNOOZE_UNTIL_COMPLETE })));
     const slot = findHost(r.root, byTestId('wake-time-c8'));
     expect(slot.props.accessibilityLabel).toBe('Snoozed until when done');
     const text = findHost(slot, (i) => i.type === 'Text');
@@ -408,7 +412,7 @@ describe('ChatRowItem — snoozed wake time', () => {
 
   it('shows the wake time compactly in the right-hand slot, with no extra line', () => {
     const at = Date.now() + 60 * 60_000;
-    const r = renderRN(<ChatRowItem row={makeRow({ chatId: 'c9', snoozedUntil: at })} />);
+    const r = renderRN(show(makeRow({ chatId: 'c9', snoozedUntil: at })));
     const slot = findHost(r.root, byTestId('wake-time-c9'));
     expect(slot.props.accessibilityLabel).toMatch(/^Snoozed until /);
     const text = findHost(slot, (i) => i.type === 'Text');
@@ -418,11 +422,9 @@ describe('ChatRowItem — snoozed wake time', () => {
   });
 
   it('draws no wake time on a row that is not snoozed, or whose snooze has lapsed', () => {
-    const r1 = renderRN(<ChatRowItem row={makeRow({ chatId: 'c1', snoozedUntil: null })} />);
+    const r1 = renderRN(show(makeRow({ chatId: 'c1', snoozedUntil: null })));
     expect(queryHost(r1.root, byTestId('wake-time-c1'))).toBeNull();
-    const r2 = renderRN(
-      <ChatRowItem row={makeRow({ chatId: 'c2', snoozedUntil: Date.now() - 1000 })} />,
-    );
+    const r2 = renderRN(show(makeRow({ chatId: 'c2', snoozedUntil: Date.now() - 1000 })));
     expect(queryHost(r2.root, byTestId('wake-time-c2'))).toBeNull();
   });
 });

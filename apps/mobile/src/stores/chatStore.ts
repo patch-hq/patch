@@ -46,6 +46,7 @@ import { pruneTranscripts, saveResolution } from '../lib/transcriptCache';
 import { CHAT_WINDOW_SLACK, chatWindowOf, resetChatWindows } from '../lib/chatWindow';
 import { loadCachedChatList, saveCachedChatList, scheduleChatListSave } from '../lib/chatListCache';
 import { loadVisited, saveVisited } from '../lib/visitedChats';
+import { followRows, useRosterVersion } from './rosterIndex';
 
 /** A closed tool run's AI summary (spec/14 § Tool runs), or why there is none. */
 export interface ToolRunSummary {
@@ -542,6 +543,43 @@ function editChat(chatId: string, edit: (state: RowsState) => RowsState): void {
   }
 }
 
+function sameRow(a: ChatRow | undefined, b: ChatRow): boolean {
+  if (a === undefined) return false;
+  const keys = Object.keys(b) as (keyof ChatRow)[];
+  return keys.length === Object.keys(a).length && keys.every((k) => a[k] === b[k]);
+}
+
+/**
+ * Lay `changes` over the roster (`null` removes a chat) together with `extra`.
+ * A row equal to the one it replaces keeps that object, and `chats` itself is
+ * replaced only when a row really changed, so subscribers that did not care see
+ * nothing move.
+ */
+function commitRows(changes: Record<string, ChatRow | null>, extra: Partial<ChatState> = {}): void {
+  const before = useChatStore.getState().chats;
+  const moved = Object.keys(changes).filter((id) => {
+    const next = changes[id]!;
+    return next === null ? before[id] !== undefined : !sameRow(before[id], next);
+  });
+  let chats = before;
+  if (moved.length > 0) {
+    chats = { ...before };
+    for (const id of moved) {
+      const next = changes[id]!;
+      if (next === null) delete chats[id];
+      else chats[id] = next;
+    }
+  }
+  if (chats === before && Object.keys(extra).length === 0) return;
+  useChatStore.setState(chats === before ? extra : { ...extra, chats });
+}
+
+/** Replace one chat's row with `change(row)`; nothing for a chat the store does not hold. */
+function updateRow(chatId: string, change: (row: ChatRow) => ChatRow): void {
+  const row = useChatStore.getState().chats[chatId];
+  if (row) commitRows({ [chatId]: change(row) });
+}
+
 export const useChatStore = create<ChatState>((set, get) => ({
   // Painted from the on-device cache SYNCHRONOUSLY, at store construction —
   // before the first render, let alone the first network call (spec/15 §
@@ -573,19 +611,18 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
     if (activeChatId !== null) keep.add(activeChatId);
     pruneTranscripts(keep);
-    set({
-      chats: rowsToRecord(rows, get().chats),
-      rosterGeneration: get().rosterGeneration + 1,
-    });
+    const next = rowsToRecord(rows, get().chats);
+    const gone = Object.keys(get().chats).filter((id) => next[id] === undefined);
+    commitRows(
+      { ...next, ...Object.fromEntries(gone.map((id) => [id, null])) },
+      { rosterGeneration: get().rosterGeneration + 1 },
+    );
   },
 
   mergeRows(rows) {
     if (rows.length === 0) return;
-    const chats = { ...get().chats };
-    for (const r of rows) {
-      chats[r.chatId] = mergeListRow(chats[r.chatId], r);
-    }
-    set({ chats });
+    const held = get().chats;
+    commitRows(Object.fromEntries(rows.map((r) => [r.chatId, mergeListRow(held[r.chatId], r)])));
   },
 
   applyEvent(event) {
@@ -596,7 +633,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (events.length === 0) return NO_CUTS;
     const foldStart = Date.now();
     const state = get();
-    const chats = { ...state.chats };
+    // The rows this batch wrote; read them through `rowOf`.
+    const chats: Record<string, ChatRow> = {};
+    const rowOf = (chatId: string): ChatRow | undefined => chats[chatId] ?? state.chats[chatId];
     const timelines = { ...state.timelines };
     const providerContext = { ...state.providerContext };
     const toolRunSummaries = { ...state.toolRunSummaries };
@@ -615,7 +654,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const transcripts = new Map<string, WireEvent[]>();
 
     function ensureRow(chatId: string, folder?: string): ChatRow {
-      const existing = chats[chatId];
+      const existing = rowOf(chatId);
       if (existing) return existing;
       const created = emptyRow(chatId, folder ?? '');
       chats[chatId] = created;
@@ -641,7 +680,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         'chatId' in event &&
         typeof event.chatId === 'string' &&
         !rosteredChatIds.has(event.chatId) &&
-        chats[event.chatId] === undefined
+        rowOf(event.chatId) === undefined
       ) {
         continue;
       }
@@ -655,7 +694,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           rosteredChatIds.add(event.chatId);
           // Possibly an archived or hidden chat a reconnecting host is
           // re-announcing: not listed until its `chat.state` says (as web).
-          const unseen = chats[event.chatId] === undefined;
+          const unseen = rowOf(event.chatId) === undefined;
           const row = ensureRow(event.chatId, event.folder);
           // Keep the host: a chat row with no hostId cannot answer "is this
           // host's Claude connected?" or "whose disk is this folder on?".
@@ -962,7 +1001,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             sideThreadPermissions[key] = left;
             changed = true;
           }
-          const row = chats[chatId];
+          const row = rowOf(chatId);
           // A response for a chat this surface has never loaded has nothing to
           // resolve — seeding a row from it would invent a chat out of an answer.
           if (!row) continue;
@@ -1022,8 +1061,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // The chat on screen is read: anything landing while it is open has been seen.
     // Only while the app is foregrounded — a backgrounded phone has not seen it.
     const activeId = state.activeChatId;
-    if (activeId && chats[activeId] && AppState.currentState === 'active') {
-      const arow = chats[activeId]!;
+    const arow = activeId ? rowOf(activeId) : undefined;
+    if (activeId && arow && AppState.currentState === 'active') {
       if (arow.lastReadSeq < arow.lastSeq) {
         chats[activeId] = { ...arow, lastReadSeq: arow.lastSeq };
         visited[activeId] = arow.lastSeq;
@@ -1031,8 +1070,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
     }
     const setStart = Date.now();
-    set({
-      chats,
+    commitRows(chats, {
       timelines,
       queueRefusal,
       providerContext,
@@ -1054,8 +1092,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const state = get();
     const row = state.chats[chatId];
     if (!row) return;
-    const chats = { ...state.chats, [chatId]: rowWithPermissionResolved(row, requestId) };
-    set({ chats });
+    commitRows({ [chatId]: rowWithPermissionResolved(row, requestId) });
     editChat(
       chatId,
       (rows) =>
@@ -1130,7 +1167,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
     }
     if (lastSeq === row.lastSeq && preview === row.preview) return;
-    set({ chats: { ...get().chats, [chatId]: { ...row, lastSeq, preview } } });
+    commitRows({ [chatId]: { ...row, lastSeq, preview } });
   },
 
   markRead(chatId) {
@@ -1142,103 +1179,61 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (nextRead === row.lastReadSeq) return;
     visited[chatId] = nextRead;
     saveVisited(visited);
-    set({
-      chats: { ...get().chats, [chatId]: { ...row, lastReadSeq: nextRead } },
-    });
+    commitRows({ [chatId]: { ...row, lastReadSeq: nextRead } });
   },
 
   setArchived(chatId, archived) {
-    const row = get().chats[chatId];
-    if (!row) return;
-    set({
-      chats: {
-        ...get().chats,
-        [chatId]: { ...row, status: archived ? 'archived' : 'active' },
-      },
-    });
+    updateRow(chatId, (row) => ({ ...row, status: archived ? 'archived' : 'active' }));
   },
 
   setPinned(chatId, pinned, pinnedAt) {
-    const row = get().chats[chatId];
-    if (!row) return;
-    set({
-      chats: {
-        ...get().chats,
-        [chatId]: { ...row, pinned, pinnedAt: pinned ? (pinnedAt ?? Date.now()) : null },
-      },
-    });
+    updateRow(chatId, (row) => ({
+      ...row,
+      pinned,
+      pinnedAt: pinned ? (pinnedAt ?? Date.now()) : null,
+    }));
   },
 
   setSnoozed(chatId, snoozedUntil) {
-    const row = get().chats[chatId];
-    if (!row) return;
-    set({
-      chats: {
-        ...get().chats,
-        // Moves past the roster the phone holds, so a stale one cannot undo it; the
-        // host's own bump is at least this high, so its confirming frame still lands.
-        [chatId]: { ...row, snoozedUntil, lastUpdated: row.lastUpdated + 1 },
-      },
-    });
+    // Moves past the roster the phone holds, so a stale one cannot undo it; the
+    // host's own bump is at least this high, so its confirming frame still lands.
+    updateRow(chatId, (row) => ({ ...row, snoozedUntil, lastUpdated: row.lastUpdated + 1 }));
     saveCachedChatList(Object.values(get().chats).map(toListRow));
   },
 
   setName(chatId, name) {
-    const row = get().chats[chatId];
-    if (!row) return;
-    set({ chats: { ...get().chats, [chatId]: { ...row, name } } });
+    updateRow(chatId, (row) => ({ ...row, name }));
   },
 
   setHidden(chatId, hidden) {
-    const row = get().chats[chatId];
-    if (!row) return;
-    set({
-      chats: {
-        ...get().chats,
-        [chatId]: { ...row, hidden, lastUpdated: row.lastUpdated + 1 },
-      },
-    });
+    updateRow(chatId, (row) => ({ ...row, hidden, lastUpdated: row.lastUpdated + 1 }));
     saveCachedChatList(Object.values(get().chats).map(toListRow));
   },
 
   setGoal(chatId, goal, plan = {}) {
-    const row = get().chats[chatId];
-    if (!row) return;
-    set({
-      chats: {
-        ...get().chats,
-        [chatId]: {
-          ...row,
-          goal,
-          goalQueue: goal === null ? [] : (plan.then ?? []),
-          goalReminderEvery: goal === null ? null : (plan.remindEvery ?? null),
-          goalCheckInEvery: goal === null ? null : (plan.checkInEvery ?? null),
-        },
-      },
-    });
+    updateRow(chatId, (row) => ({
+      ...row,
+      goal,
+      goalQueue: goal === null ? [] : (plan.then ?? []),
+      goalReminderEvery: goal === null ? null : (plan.remindEvery ?? null),
+      goalCheckInEvery: goal === null ? null : (plan.checkInEvery ?? null),
+    }));
   },
 
   setReminder(chatId, reminder, every = null) {
-    const row = get().chats[chatId];
-    if (!row) return;
-    set({
-      chats: {
-        ...get().chats,
-        [chatId]: { ...row, reminder, reminderEvery: reminder === null ? null : every },
-      },
-    });
+    updateRow(chatId, (row) => ({
+      ...row,
+      reminder,
+      reminderEvery: reminder === null ? null : every,
+    }));
   },
 
   setTodos(chatId, todos) {
-    const row = get().chats[chatId];
-    if (!row) return;
-    set({ chats: { ...get().chats, [chatId]: { ...row, todos } } });
+    updateRow(chatId, (row) => ({ ...row, todos }));
   },
 
   setDisabled(chatId, disabled) {
-    const row = get().chats[chatId];
-    if (!row) return;
-    set({ chats: { ...get().chats, [chatId]: { ...row, disabled } } });
+    updateRow(chatId, (row) => ({ ...row, disabled }));
   },
 
   ensureChat(chatId, folder) {
@@ -1247,7 +1242,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // leave it exactly as it is. Overwriting would throw away the host's
     // resolved activity/permissionMode and re-seed a stale folder.
     if (state.chats[chatId]) return;
-    set({ chats: { ...state.chats, [chatId]: emptyRow(chatId, folder) } });
+    commitRows({ [chatId]: emptyRow(chatId, folder) });
   },
 
   removeChat(chatId) {
@@ -1269,7 +1264,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           visitedAt: visited[chatId],
         }
       : null;
-    const chats = { ...get().chats };
     const timelines = { ...get().timelines };
     const providerContext = { ...get().providerContext };
     const toolRunSummaries = { ...get().toolRunSummaries };
@@ -1278,7 +1272,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const sideThreadPermissions = { ...get().sideThreadPermissions };
     delete visited[chatId];
     saveVisited(visited);
-    delete chats[chatId];
     delete timelines[chatId];
     delete providerContext[chatId];
     delete toolRunSummaries[chatId];
@@ -1289,9 +1282,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
     // Drop it from the cache too, or a chat deleted on this device is painted
     // back on the next launch and only disappears once the roster fetch lands.
-    saveCachedChatList(Object.values(chats).map(toListRow));
     const next: Partial<ChatState> = {
-      chats,
       timelines,
       providerContext,
       toolRunSummaries,
@@ -1300,7 +1291,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       sideThreadPermissions,
     };
     if (get().activeChatId === chatId) next.activeChatId = null;
-    set(next as ChatState);
+    commitRows({ [chatId]: null }, next);
+    saveCachedChatList(Object.values(get().chats).map(toListRow));
     return snapshot;
   },
 
@@ -1313,10 +1305,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       visited[chatId] = snap.visitedAt;
       saveVisited(visited);
     }
-    const chats = put(s.chats, snap.row);
-    saveCachedChatList(Object.values(chats).map(toListRow));
-    set({
-      chats,
+    commitRows(snap.row === undefined ? {} : { [chatId]: snap.row }, {
       timelines: put(s.timelines, snap.timeline),
       providerContext: put(s.providerContext, snap.providerContext),
       toolRunSummaries: put(s.toolRunSummaries, snap.toolRunSummaries),
@@ -1324,6 +1313,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       branchGraphs: put(s.branchGraphs, snap.branchGraph),
       sideThreadPermissions: { ...s.sideThreadPermissions, ...snap.sideThreadPermissions },
     });
+    saveCachedChatList(Object.values(get().chats).map(toListRow));
   },
 
   appendLocalUserMessage(chatId, content, localId, attachments, opts) {
@@ -1453,6 +1443,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
     });
   },
 }));
+
+followRows(useChatStore);
+
+/** One chat's row; the caller renders again only when that row changes. */
+export function useChatRow(chatId: string): ChatRow | undefined {
+  return useChatStore((s) => s.chats[chatId]);
+}
+
+/** The chat rows as they stand, re-rendering the caller whenever the roster's structure moves (not on every streamed token). */
+export function useRosterRows(): Record<string, ChatRow> {
+  useRosterVersion();
+  return useChatStore.getState().chats;
+}
 
 export type { ChatRow, DisplayBadge };
 export { deriveBadge };

@@ -10,6 +10,12 @@ import type { ChatRow as ChatRowT } from '../src/stores/types';
 import { useChatStore } from '../src/stores/chatStore';
 import { __resetRouterMock } from './stubs/expo-router';
 
+/** A row drawn by its id from the store, as the list draws it. */
+function show(row: ChatRowT): React.ReactElement {
+  useChatStore.setState({ chats: { ...useChatStore.getState().chats, [row.chatId]: row } });
+  return <ChatRowItem chatId={row.chatId} />;
+}
+
 vi.mock('../src/components/ChatLongPressSheet', () => ({
   showChatLongPressSheet: vi.fn(),
   showChatSnoozeSheet: vi.fn(),
@@ -55,14 +61,14 @@ describe('ChatRowItem — host label', () => {
     const a = makeRow('c1', 'd1');
     const b = makeRow('c2', 'd2');
     seed(a, b);
-    const r = renderRN(<ChatRowItem row={a} />);
+    const r = renderRN(show(a));
     expect(textOf(findHost(r.root, byTestId('row-host-c1')))).toBe('Hetzner');
   });
 
   it('shows no host for a unique title or a same-host duplicate', () => {
     const a = makeRow('c1', 'd1');
     seed(a, makeRow('c2', 'd1'), makeRow('c3', 'd2', 'Other'));
-    const r = renderRN(<ChatRowItem row={a} />);
+    const r = renderRN(show(a));
     expect(queryHost(r.root, byTestId('row-host-c1'))).toBeNull();
   });
 });

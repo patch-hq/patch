@@ -11,18 +11,16 @@ const native = vi.hoisted(() => ({
 vi.mock('react-native', () => ({
   NativeModules: { PatchReadyChip: native },
   Platform: { OS: 'android', Version: 36 },
+  AppState: { currentState: 'active', addEventListener: () => ({ remove: () => undefined }) },
 }));
 vi.mock('../src/lib/notificationsMaster', () => ({ notificationsOff: () => false }));
 vi.mock('../src/lib/rosterRefresh', () => ({ refreshRoster: vi.fn(async () => undefined) }));
-const chatState = vi.hoisted(() => ({ chats: {} as Record<string, unknown> }));
-vi.mock('../src/stores/chatStore', () => ({
-  useChatStore: { getState: () => chatState, subscribe: () => () => undefined },
-}));
 const pushError = vi.hoisted(() => vi.fn());
 vi.mock('../src/stores/uiStore', () => ({ useUiStore: { getState: () => ({ pushError }) } }));
 
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { _resetReadyChip, readyChats, readyChipContent, syncReadyChip } from '../src/lib/readyChip';
+import { useChatStore } from '../src/stores/chatStore';
 import type { ChatRow } from '../src/stores/types';
 
 function row(overrides: Partial<ChatRow> & { chatId: string }): ChatRow {
@@ -70,6 +68,7 @@ describe('readyChats', () => {
       row({ chatId: 'read' }),
       row({ chatId: 'running', lastSeq: 9, chatStatus: { state: 'running', since: 0 } }),
     );
+    useChatStore.setState({ chats });
     expect(
       readyChats(chats)
         .map((r) => r.chatId)
@@ -78,14 +77,14 @@ describe('readyChats', () => {
   });
 
   it('leaves out archived, snoozed and the Manager', () => {
-    const now = 1000;
     const chats = byId(
       row({ chatId: 'archived', lastSeq: 9, status: 'archived' }),
-      row({ chatId: 'snoozed', lastSeq: 9, snoozedUntil: now + 60_000 }),
+      row({ chatId: 'snoozed', lastSeq: 9, snoozedUntil: Date.now() + 60_000 }),
       row({ chatId: SPECIAL_THREAD_IDS.manager, lastSeq: 9 }),
       row({ chatId: 'pinned', lastSeq: 9, pinned: true }),
     );
-    expect(readyChats(chats, now).map((r) => r.chatId)).toEqual(['pinned']);
+    useChatStore.setState({ chats });
+    expect(readyChats(chats).map((r) => r.chatId)).toEqual(['pinned']);
   });
 });
 
@@ -134,22 +133,26 @@ describe('syncReadyChip', () => {
   });
 
   it('shows, skips an unchanged redraw, then clears when the last one is read', async () => {
-    chatState.chats = byId(row({ chatId: 'a', name: 'Alpha', lastSeq: 9 }));
+    useChatStore.setState({ chats: byId(row({ chatId: 'a', name: 'Alpha', lastSeq: 9 })) });
     await syncReadyChip();
     await syncReadyChip();
     expect(native.show).toHaveBeenCalledTimes(1);
     expect(native.show).toHaveBeenCalledWith('1 ready', 'Alpha', 'Ready', 'patch://chats/a');
 
-    chatState.chats = byId(row({ chatId: 'a', name: 'Alpha', lastSeq: 9, lastReadSeq: 9 }));
+    useChatStore.setState({
+      chats: byId(row({ chatId: 'a', name: 'Alpha', lastSeq: 9, lastReadSeq: 9 })),
+    });
     await syncReadyChip();
     expect(native.clear).toHaveBeenCalledTimes(1);
   });
 
   it('says so once when Android will not show the chip', async () => {
     native.show.mockResolvedValue({ promoted: false });
-    chatState.chats = byId(row({ chatId: 'a', lastSeq: 9 }));
+    useChatStore.setState({ chats: byId(row({ chatId: 'a', lastSeq: 9 })) });
     await syncReadyChip();
-    chatState.chats = byId(row({ chatId: 'a', lastSeq: 9 }), row({ chatId: 'b', lastSeq: 9 }));
+    useChatStore.setState({
+      chats: byId(row({ chatId: 'a', lastSeq: 9 }), row({ chatId: 'b', lastSeq: 9 })),
+    });
     await syncReadyChip();
     expect(pushError).toHaveBeenCalledTimes(1);
     native.show.mockResolvedValue({ promoted: true });
@@ -157,7 +160,7 @@ describe('syncReadyChip', () => {
 
   it('shows a native failure and retries on the next change', async () => {
     native.show.mockRejectedValueOnce(new Error('boom'));
-    chatState.chats = byId(row({ chatId: 'a', lastSeq: 9 }));
+    useChatStore.setState({ chats: byId(row({ chatId: 'a', lastSeq: 9 })) });
     await syncReadyChip();
     expect(pushError).toHaveBeenCalledWith(expect.objectContaining({ text: 'Ready chip failed' }), {
       detail: 'boom',

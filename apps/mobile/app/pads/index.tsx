@@ -6,7 +6,7 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { ArrowLeft, Layers, Plus } from 'lucide-react-native';
 import { api, type PadView } from '../../src/api/rest';
-import { useChatStore } from '../../src/stores/chatStore';
+import { useRosterRows } from '../../src/stores/chatStore';
 import { useGoBack } from '../../src/lib/goBack';
 import { groupPads, padBadge, padRoute } from '../../src/lib/pads';
 import { newPadHref } from '../../src/lib/newPad';
@@ -21,7 +21,7 @@ export default function PadsScreen(): React.ReactElement {
   const router = useRouter();
   const goBack = useGoBack('/(tabs)/jobs');
   const insets = useSafeAreaInsets();
-  const chats = useChatStore((s) => s.chats);
+  const chats = useRosterRows();
   const [pads, setPads] = React.useState<PadView[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState('');

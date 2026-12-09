@@ -9,7 +9,7 @@ import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Layers, X } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import { useChatStore } from '../stores/chatStore';
+import { useRosterRows } from '../stores/chatStore';
 import { useBatchStore } from '../stores/batchStore';
 import type { BatchCheckInChoice } from '../api/rest';
 import { ChatStatusBadge } from './ChatStatusBadge';
@@ -33,7 +33,7 @@ function formatTime(ms: number): string {
 export function BatchView(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
-  const chats = useChatStore((s) => s.chats);
+  const chats = useRosterRows();
   const batch = useBatchStore((s) => s.batch);
   const removeMember = useBatchStore((s) => s.removeMember);
   const checkInNow = useBatchStore((s) => s.checkInNow);

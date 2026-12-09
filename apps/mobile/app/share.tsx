@@ -17,7 +17,7 @@ import React from 'react';
 import { FlatList, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { ChevronLeft, FileText, MessageCirclePlus, Search } from 'lucide-react-native';
-import { useChatStore } from '../src/stores/chatStore';
+import { useRosterRows } from '../src/stores/chatStore';
 import { useShareStore } from '../src/stores/shareStore';
 import {
   handShareToComposer,
@@ -34,7 +34,7 @@ export default function Share(): React.ReactElement | null {
   const router = useRouter();
   const colors = useTheme();
   const pending = useShareStore((s) => s.pending);
-  const chats = useChatStore((s) => s.chats);
+  const chats = useRosterRows();
   const [query, setQuery] = React.useState('');
   const destinations = React.useMemo(
     () => filterChats(shareableChats(chats), query),

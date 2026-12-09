@@ -97,7 +97,7 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const close = useSnoozeSheetStore((s) => s.close);
-  const chats = useChatStore((s) => s.chats);
+  const chats = useChatStore.getState().chats;
   const prefs = useSettingsStore((s) => s.data?.preferences);
   // Until the account's settings have answered, the shipped defaults stand in.
   React.useEffect(() => {

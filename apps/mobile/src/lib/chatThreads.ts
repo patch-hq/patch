@@ -5,18 +5,13 @@
 // its own row.
 
 interface Linked {
-  chatId: string;
   status: string;
   continuedFrom?: string;
   continuedIn?: string;
 }
 
-/** The rows a thread lists: every row except one a known, live chat continues. */
-export function withoutContinued<T extends Linked>(rows: readonly T[]): T[] {
-  const continuations = new Set(
-    rows
-      .filter((c) => c.status !== 'deleted' && c.continuedFrom !== undefined)
-      .map((c) => c.chatId),
-  );
-  return rows.filter((c) => c.continuedIn === undefined || !continuations.has(c.continuedIn));
+/** True when a known, live chat continues `row`, so the thread lists that one instead. */
+export function isContinued(row: Linked, rows: Readonly<Record<string, Linked>>): boolean {
+  const next = row.continuedIn === undefined ? undefined : rows[row.continuedIn];
+  return next !== undefined && next.status !== 'deleted' && next.continuedFrom !== undefined;
 }

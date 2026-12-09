@@ -7,7 +7,7 @@ import { Alert, Pressable, Switch, Text, View } from 'react-native';
 import type { Hook, HookKind } from '@patch/wire/hooks';
 import { isJunkFolder, isReservedSpecialThread, errorCopy } from '@patch/wire';
 import { api } from '../../api/rest';
-import { useChatStore } from '../../stores/chatStore';
+import { useRosterRows } from '../../stores/chatStore';
 import { usePresenceStore } from '../../stores/presenceStore';
 import { useUiStore } from '../../stores/uiStore';
 import {
@@ -184,7 +184,7 @@ function HookEditor({
   onDelete?: () => void;
 }): React.ReactElement {
   const hosts = usePresenceStore((s) => s.hosts);
-  const chats = useChatStore((s) => s.chats);
+  const chats = useRosterRows();
   const [folders, setFolders] = React.useState<string[]>([]);
   const [folderError, setFolderError] = React.useState<string | null>(null);
   React.useEffect(() => {

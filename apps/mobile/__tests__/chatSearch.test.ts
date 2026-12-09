@@ -16,11 +16,11 @@ import {
   searchHitRoute,
   searchableQuery,
   sectionLabel,
-  sectionOf,
   type ChatSearchFn,
   type ChatSearchState,
 } from '../src/lib/chatSearch';
 import { useChatStore } from '../src/stores/chatStore';
+import { sectionOf } from '../src/stores/rosterIndex';
 import type { ChatRow } from '../src/stores/types';
 
 function hit(overrides: Partial<ChatSearchHit> & { chatId: string }): ChatSearchHit {

@@ -2,33 +2,29 @@
 // once, as its newest chat.
 
 import { describe, it, expect } from 'vitest';
-import { withoutContinued } from '../src/lib/chatThreads';
+import { isContinued } from '../src/lib/chatThreads';
 
-const ids = (rows: { chatId: string }[]): string[] => rows.map((r) => r.chatId);
-
-describe('withoutContinued', () => {
-  it('keeps only the newest chat of a thread', () => {
+describe('isContinued', () => {
+  it('is true for every chat of a thread but the newest', () => {
+    const rows = {
+      a: { status: 'active', continuedIn: 'b' },
+      b: { status: 'active', continuedFrom: 'a', continuedIn: 'c' },
+      c: { status: 'archived', continuedFrom: 'b' },
+      x: { status: 'active' },
+    };
     expect(
-      ids(
-        withoutContinued([
-          { chatId: 'a', status: 'active', continuedIn: 'b' },
-          { chatId: 'b', status: 'active', continuedFrom: 'a', continuedIn: 'c' },
-          { chatId: 'c', status: 'archived', continuedFrom: 'b' },
-          { chatId: 'x', status: 'active' },
-        ]),
-      ),
+      Object.entries(rows)
+        .filter(([, r]) => !isContinued(r, rows))
+        .map(([id]) => id),
     ).toEqual(['c', 'x']);
   });
 
-  it('keeps an earlier chat whose continuation is deleted or not known here', () => {
-    expect(
-      ids(
-        withoutContinued([
-          { chatId: 'a', status: 'active', continuedIn: 'b' },
-          { chatId: 'b', status: 'deleted', continuedFrom: 'a' },
-          { chatId: 'c', status: 'active', continuedIn: 'gone' },
-        ]),
-      ),
-    ).toEqual(['a', 'b', 'c']);
+  it('is false for an earlier chat whose continuation is deleted or not known here', () => {
+    const rows = {
+      a: { status: 'active', continuedIn: 'b' },
+      b: { status: 'deleted', continuedFrom: 'a' },
+      c: { status: 'active', continuedIn: 'gone' },
+    };
+    expect(Object.values(rows).some((r) => isContinued(r, rows))).toBe(false);
   });
 });

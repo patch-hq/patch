@@ -5,7 +5,7 @@
 
 import { router, type Href } from 'expo-router';
 import { useChatStore } from '../stores/chatStore';
-import { swipeOrder } from './chatSwipeOrder';
+import { roster } from '../stores/rosterIndex';
 import { goHome } from './goBack';
 
 /** The router surface this needs — satisfied by expo-router's `router`. */
@@ -23,9 +23,9 @@ export function navigateAfterSnooze(
   snoozedIds: readonly string[],
   nav: SnoozeNavRouter = router,
 ): void {
-  const { activeChatId, chats } = useChatStore.getState();
+  const { activeChatId } = useChatStore.getState();
   if (activeChatId === null || !snoozedIds.includes(activeChatId)) return;
-  const order = swipeOrder(chats);
+  const order = roster.order();
   const i = order.indexOf(activeChatId);
   // A project snooze takes its neighbours with it: the nearest chat after the
   // open one that is staying, else the nearest before it.
