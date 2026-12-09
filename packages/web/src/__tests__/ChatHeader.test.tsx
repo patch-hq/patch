@@ -130,6 +130,13 @@ describe('ChatHeader', () => {
     expect(screen.getByTestId('hamburger-tools')).toBeInTheDocument();
   });
 
+  it('puts the shortcut in the Zen and Editor tooltips', () => {
+    usePreferencesStore.setState({ preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON } });
+    render(<ChatHeader row={row()} />);
+    expect(screen.getByTestId('action-zen').getAttribute('title')).toMatch(/^Zen mode \(.+\)$/);
+    expect(screen.getByTestId('action-editor').getAttribute('title')).toMatch(/^Editor \(.+\)$/);
+  });
+
   it('has no workers pill beside the title', () => {
     act(() => {
       useChatStore.getState().applyEvent({
