@@ -37,7 +37,7 @@ export function ToolCallItem({
   /** This call's own tool_result, folded into the same row (spec/15). */
   result?: ChatEventEntry;
   /** The same message also went to these chats (a grouped "Sent to" card). */
-  sendTargets?: { chatId: string; failed: boolean }[];
+  sendTargets?: readonly { chatId: string; failed: boolean }[];
 }): React.ReactElement {
   // Cards for delegate / view_file / link_file / TodoWrite / ask_human / send_to / Skill calls. An invalid
   // ack or args fall through to the ordinary row. Each branch is stable per entry, so the hooks below

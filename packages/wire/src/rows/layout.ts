@@ -6,7 +6,7 @@ import type { EntryRow, Row, RowKey, ToolCall, VoiceHandoffView } from './types.
 
 /** What a row's layout reads besides the entries themselves. */
 export interface LayoutEnv<E extends Entry = Entry> {
-  results: ReadonlyMap<string, Entry>;
+  results: ReadonlyMap<string, E>;
   handoffs: ReadonlyMap<number, VoiceHandoffView>;
   /** Seqs of the agent's messages drawn inside a hand-off's row, not again below. */
   answers: ReadonlySet<number>;

@@ -1,26 +1,25 @@
 import React from 'react';
-import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
+import { useChatStore } from '../../../stores/chatStore';
 import { CircleAlert } from 'lucide-react-native';
 import { ToolBox, type ToolBoxState, boxTime } from '../../ToolBox';
 import { ToolCallItem } from './ToolCallItem';
-import { ToolResultItem } from './ToolResultBody';
 import { View } from 'react-native';
 import { labelForRun, toolSource } from '@patch/wire';
-import { toolRunNarrative } from '@patch/wire/rows';
-import { pairedResult } from '../../../lib/toolSummary';
+import { toolRunNarrative, type ToolCall } from '@patch/wire/rows';
+import type { PlacedEntry } from '../../../lib/transcriptRows';
 import { useTheme } from '../../../lib/theme';
 
 // spec/15 § Chat detail — a run of more than one tool call is ONE row narrating the batch; a tap
-// mounts the rows it stands in for. Memoised: `entries` is a stable slice, so reference equality is the test.
+// mounts the rows it stands in for. Memoised: `calls` is the row's own array, so reference equality is the test.
 export const ToolGroupItem = React.memo(function ToolGroupItem({
-  entries,
+  calls: runCalls,
   chatId,
 }: {
-  entries: ChatEventEntry[];
+  calls: readonly ToolCall<PlacedEntry>[];
   chatId: string;
 }): React.ReactElement {
   const colors = useTheme();
-  const calls = entries.filter((e) => e.kind === 'tool_call');
+  const calls = runCalls.map((c) => c.call);
   // The host's AI label for this run once it has closed (spec/14 § Tool
   // runs); until then, or when it failed, the count of the work by kind.
   const ai = useChatStore((s) => {
@@ -34,7 +33,7 @@ export const ToolGroupItem = React.memo(function ToolGroupItem({
   const aiError = matched?.error;
   const summary = matched?.summary ?? toolRunNarrative(calls);
   const sources = [...new Set(calls.map((c) => toolSource(c.tool)))].join(', ');
-  const failedCall = entries.some((e) => e.kind === 'tool_result' && e.toolIsError === true);
+  const failedCall = runCalls.some((c) => c.result?.toolIsError === true);
   const state: ToolBoxState =
     matched?.live === true ? 'working' : aiError !== undefined || failedCall ? 'failed' : 'done';
   return (
@@ -57,16 +56,9 @@ export const ToolGroupItem = React.memo(function ToolGroupItem({
           }
         : {})}
     >
-      {entries.map((e, i) => {
-        // A result that belongs to the call right above it renders inside that call's row.
-        if (e.kind === 'tool_call') {
-          const result = pairedResult(entries, i);
-          return <ToolCallItem key={`${e.seq}-${i}`} chatId={chatId} entry={e} result={result} />;
-        }
-        const prev = entries[i - 1];
-        if (prev?.kind === 'tool_call' && prev.callId && prev.callId === e.callId) return null;
-        return <ToolResultItem key={`${e.seq}-${i}`} entry={e} />;
-      })}
+      {runCalls.map(({ call, result }) => (
+        <ToolCallItem key={call.key} chatId={chatId} entry={call} result={result} />
+      ))}
     </ToolBox>
   );
 });

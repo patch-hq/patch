@@ -4,7 +4,6 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useChatStore } from '../src/stores/chatStore';
-import { groupToolRuns, insertTurnEnds } from '../src/lib/toolSummary';
 
 const tl = () => useChatStore.getState().timelines['c1'] ?? [];
 const ends = () => useChatStore.getState().turnEnds['c1'] ?? [];
@@ -101,34 +100,6 @@ describe('chat.stopped', () => {
       cause: 'failed',
     });
     expect(ends()).toEqual([]);
-  });
-});
-
-describe('insertTurnEnds', () => {
-  const rows = () => groupToolRuns(tl());
-
-  it('puts the line after the entry the turn ended on', () => {
-    useChatStore
-      .getState()
-      .applyEvent({ type: 'chat.message', chatId: 'c1', seq: 3, role: 'user', content: 'next' });
-    const placed = insertTurnEnds(rows(), [{ turnId: 't1', cause: 'stopped', anchor: { seq: 2 } }]);
-    expect(
-      placed.map((r) =>
-        r.kind === 'turnEnd' ? r.text : r.kind === 'entry' ? r.entry.seq : r.kind,
-      ),
-    ).toEqual([1, 2, 'Stopped', 3]);
-  });
-
-  it('draws nothing for an interruption', () => {
-    expect(insertTurnEnds(rows(), [{ turnId: 't2', cause: 'interrupted', anchor: null }])).toEqual(
-      rows(),
-    );
-  });
-
-  it('adds nothing for a cause with no line of its own', () => {
-    expect(insertTurnEnds(rows(), [{ turnId: 't3', cause: 'cut-off', anchor: null }])).toEqual(
-      rows(),
-    );
   });
 });
 

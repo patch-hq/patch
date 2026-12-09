@@ -7,13 +7,13 @@ import {
   useChatStore,
 } from '../../stores/chatStore';
 import { NO_TIMELINE } from './shared';
-import { answerSeqsOf } from '../../lib/voiceHandoff';
 import { branchPointsOf } from '../../lib/branchPoints';
 import { deriveBadge } from '../../stores/types';
 import { editQueuedMessage, takeSentEdit } from '../../lib/queuedActions';
 import { queueRefusedCopy, errorCopy } from '@patch/wire';
 import { getComposerDraft, setComposerDraft } from '../../lib/composerDraft';
-import { groupToolRuns, insertSnoozeDividers, insertTurnEnds } from '../../lib/toolSummary';
+import { rowsFromTimeline, type FlatTurnEnd, type Row } from '@patch/wire/rows';
+import type { PlacedEntry, TimelineRow } from '../../lib/transcriptRows';
 import { isQuestionRowCoveredByCard } from '../../lib/askUserQuestion';
 import { useUiStore } from '../../stores/uiStore';
 
@@ -87,8 +87,8 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
   // end the store has not seen (a reloaded chat) draws it at the end of the transcript.
   const turnEnds = useChatStore((s) => s.turnEnds[chatId]);
   const lastEnd = row?.chatStatus?.lastEnd;
-  const endMarks = React.useMemo(() => {
-    const marks = [...(turnEnds ?? [])];
+  const endMarks = React.useMemo((): FlatTurnEnd[] => {
+    const marks: FlatTurnEnd[] = [...(turnEnds ?? [])];
     if (lastEnd && !marks.some((m) => m.turnId === lastEnd.turnId)) {
       marks.push({
         turnId: lastEnd.turnId,
@@ -103,27 +103,24 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
   const chatModelForRows = row?.model;
   // spec/15 § Chat detail — hand-off rows: each hand-off's state, by its own message's seq.
   const voiceHandoffs = useChatStore((s) => s.voiceHandoffs[chatId] ?? EMPTY_HANDOFFS);
+  // What was drawn last: a row that has not changed keeps its object, and a run that grew keeps its key.
+  const drawnRef = React.useRef<{ chatId: string; rows: TimelineRow[] }>({ chatId, rows: [] });
   const rows = React.useMemo(() => {
     // spec/04 § Forking — edit and side thread only where the fork would succeed.
     const points = branchPointsOf(visibleTimeline, chatModelForRows);
-    // The chat's agent's answers are drawn inside their hand-off's row, not again below.
-    const answers = answerSeqsOf(voiceHandoffs);
-    const drawn = visibleTimeline.filter(
-      (e) => !(e.kind === 'message' && e.role === 'assistant' && answers.has(e.seq)),
-    );
-    return insertTurnEnds(insertSnoozeDividers(groupToolRuns(drawn), snoozeRecords), endMarks).map(
-      (r) => {
-        if (r.kind !== 'entry') return r;
-        const point = points.get(r.entry.seq);
-        const handoff = r.entry.voiceHandoff ? voiceHandoffs[r.entry.seq] : undefined;
-        return {
-          ...r,
-          ...(point ? { branchPoint: point } : {}),
-          ...(handoff ? { handoff } : {}),
-        };
-      },
-    );
-  }, [visibleTimeline, snoozeRecords, chatModelForRows, voiceHandoffs, endMarks]);
+    const previous = drawnRef.current.chatId === chatId ? drawnRef.current.rows : [];
+    const built = rowsFromTimeline(visibleTimeline, previous as Row<PlacedEntry>[], {
+      handoffs: voiceHandoffs,
+      snoozeRecords,
+      turnEnds: endMarks,
+    }).map((r): TimelineRow => {
+      if (r.kind !== 'entry') return r;
+      const point = points.get(r.entry.seq);
+      return point ? { ...r, branchPoint: point } : r;
+    });
+    drawnRef.current = { chatId, rows: built };
+    return built;
+  }, [chatId, visibleTimeline, snoozeRecords, chatModelForRows, voiceHandoffs, endMarks]);
   // FlatList `inverted` wants newest-first; `rows` stays chronological for everything else.
   const invertedRows = React.useMemo(() => [...rows].reverse(), [rows]);
   // The agent is composing a reply: show the typing indicator until the turn produces its first

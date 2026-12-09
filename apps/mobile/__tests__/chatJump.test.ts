@@ -5,10 +5,13 @@
 
 import { describe, it, expect } from 'vitest';
 import { parseSeqParam, rowIndexForSeq } from '../src/lib/chatJump';
-import type { TimelineRow } from '../src/lib/toolSummary';
+import type { PlacedEntry, TimelineRow } from '../src/lib/transcriptRows';
 import type { ChatEventEntry } from '../src/stores/chatStore';
 
-const entry = (seq: number, extra: Partial<ChatEventEntry> = {}): ChatEventEntry => ({
+const entry = (seq: number, extra: Partial<ChatEventEntry> = {}): PlacedEntry => ({
+  key: `m${seq}`,
+  rank: seq,
+  at: seq,
   seq,
   kind: 'message',
   role: 'assistant',
@@ -32,13 +35,19 @@ describe('parseSeqParam', () => {
 
 describe('rowIndexForSeq', () => {
   const rows: TimelineRow[] = [
-    { kind: 'entry', key: 'e5', entry: entry(5) },
+    { kind: 'entry', key: 'e5', rank: 5, entry: entry(5) },
     {
-      kind: 'group',
+      kind: 'toolRun',
       key: 'g',
-      entries: [entry(3, { kind: 'tool_call' }), entry(4, { kind: 'tool_result' })],
+      rank: 3,
+      calls: [{ call: entry(3, { kind: 'tool_call' }), result: entry(4, { kind: 'tool_result' }) }],
     },
-    { kind: 'entry', key: 'e2', entry: entry(2, { attempts: [{ seq: 1 }, { seq: 2 }] }) },
+    {
+      kind: 'entry',
+      key: 'e2',
+      rank: 2,
+      entry: entry(2, { attempts: [{ seq: 1 }, { seq: 2 }] }),
+    },
   ];
 
   it('finds a plain row, a row inside a tool run, and a re-run turn by any attempt', () => {

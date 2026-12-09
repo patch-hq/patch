@@ -90,7 +90,7 @@ export interface ChatEventEntry {
   /** A recovery line the host wrote (wire `ChatMessageEvent.recovery`). */
   recovery?: RecoveryLine;
   /** A `system` line marking a turn that moved to another account — a status note, not a message. */
-  accountSwitch?: boolean;
+  accountSwitch?: { from: string; to: string; until?: number };
   tool?: string;
   toolArgs?: unknown;
   toolResult?: unknown;
@@ -154,6 +154,8 @@ export interface ChatEventEntry {
    * echo so the delivery state machine (below) can key its flags to it.
    */
   localId?: string;
+  /** What names this entry's row for as long as it exists: set to the `localId` on a turn this surface or a queue announced, and kept when it is committed. */
+  key?: string;
   /**
    * `chat.error.error.code` on an `error` entry — the machine-readable half of a
    * failed turn (`sdk_error`, `claude_oauth_missing`, `daemon_unavailable`…).
@@ -1489,7 +1491,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             ...(voice ? { voice: true } : {}),
             ...(voice && event.unspoken ? { unspoken: event.unspoken } : {}),
             ...(handoff ? { voiceHandoff: true } : {}),
-            ...(event.accountSwitch ? { accountSwitch: true } : {}),
+            ...(event.accountSwitch ? { accountSwitch: event.accountSwitch } : {}),
             ...(event.branchSendBack ? { branchSendBack: event.branchSendBack } : {}),
             ...(event.origin === 'machine' ? { origin: 'machine' as const } : {}),
             ...(event.jobTrigger ? { jobTrigger: true } : {}),
@@ -1542,6 +1544,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               role: 'user',
               content: event.message,
               localId: event.localId,
+              key: event.localId,
               queued: true,
               ...(event.ownTurn ? { queuedOwnTurn: true } : {}),
               ...(event.delivery ? { delivery: event.delivery } : {}),
@@ -2287,6 +2290,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       role: 'user',
       content,
       localId,
+      key: localId,
       deliveryPending: local.length === 0,
       ...(attachments && attachments.length > 0 ? { attachments } : {}),
       ...(local.length > 0

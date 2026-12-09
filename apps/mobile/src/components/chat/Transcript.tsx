@@ -9,7 +9,7 @@ import { HandoffSignInCard } from './timeline/HandoffSignInCard';
 import { FlatList, Pressable, Text, View } from 'react-native';
 import { SnoozeDivider } from '../SnoozeDivider';
 import { TimelineItem } from './timeline/TimelineItem';
-import type { TimelineRow } from '../../lib/toolSummary';
+import type { TimelineRow } from '../../lib/transcriptRows';
 import { ToolGroupItem } from './timeline/ToolGroupItem';
 import { TranscriptScroll } from './useTranscriptScroll';
 import { WorkingIndicator } from './timeline/WorkingIndicator';
@@ -108,16 +108,21 @@ export function Transcript({
         );
       }
       const cell =
-        item.kind === 'group' ? (
-          <ToolGroupItem entries={item.entries} chatId={chatId} />
-        ) : (
+        item.kind === 'toolRun' ? (
+          <ToolGroupItem calls={item.calls} chatId={chatId} />
+        ) : item.kind === 'entry' ? (
           <TimelineItem
             entry={item.entry}
             chatId={chatId}
-            result={item.result}
-            {...(item.sendTargets ? { sendTargets: item.sendTargets } : {})}
             {...(item.handoff ? { handoff: item.handoff } : {})}
             {...(item.branchPoint ? { branchPoint: item.branchPoint } : {})}
+          />
+        ) : (
+          <TimelineItem
+            entry={item.call}
+            chatId={chatId}
+            result={item.result}
+            {...(item.kind === 'sentTo' ? { sendTargets: item.targets } : {})}
           />
         );
       if (item.key !== highlightKey) return cell;

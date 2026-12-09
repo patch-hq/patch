@@ -37,10 +37,3 @@ export function handoffStateLabel(h: VoiceHandoffView | undefined, now: number):
       return 'failed';
   }
 }
-
-/** The seqs of every agent message drawn inside a hand-off's row. */
-export function answerSeqsOf(handoffs: Record<number, VoiceHandoffView>): Set<number> {
-  const seqs = new Set<number>();
-  for (const h of Object.values(handoffs)) for (const seq of h.answerSeqs ?? []) seqs.add(seq);
-  return seqs;
-}

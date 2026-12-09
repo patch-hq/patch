@@ -14,7 +14,7 @@ import {
   JUMP_WAIT_MS,
   rowIndexForSeq,
 } from '../../lib/chatJump';
-import { type TimelineRow, rowFirstSeq } from '../../lib/toolSummary';
+import { type TimelineRow, rowFirstSeq } from '../../lib/transcriptRows';
 import { answerInputFocusedRef } from './shared';
 import { isDictatedSend } from '../../lib/dictatedSends';
 import { useViewPositionStore } from '../../stores/viewPositionStore';

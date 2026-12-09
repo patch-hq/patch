@@ -38,7 +38,7 @@ export function SentToCard({
   chatId: string;
   message: string;
   failed: boolean;
-  extraTargets?: { chatId: string; failed: boolean }[];
+  extraTargets?: readonly { chatId: string; failed: boolean }[];
 }): React.ReactElement {
   const name = useChatName(chatId);
   return (
