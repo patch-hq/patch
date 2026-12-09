@@ -86,7 +86,9 @@ describe('SignInApprovalSheet', () => {
     vi.mocked(api.signInPending).mockRejectedValue(new Error('HTTP 502'));
     const r = renderRN(<SignInApprovalSheet />);
     await actAsync(async () => {});
-    expect(String(logged.mock.calls[0]?.join(' '))).toMatch(/sign-in requests.*HTTP 502/);
+    expect(logged.mock.calls.map((call) => call.join(' ')).join('\n')).toMatch(
+      /sign-in requests.*HTTP 502/,
+    );
     expect(r.toJSON()).toBeNull();
     logged.mockRestore();
   });

@@ -33,6 +33,7 @@ export default defineConfig({
   test: {
     include: ['__tests__/**/*.test.ts', '__tests__/**/*.test.tsx'],
     environment: 'node',
+    setupFiles: ['__tests__/testUtils/reactActEnvironment.ts'],
     pool: 'forks',
     coverage: {
       provider: 'v8',

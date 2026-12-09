@@ -64,21 +64,59 @@ export async function flush(): Promise<void> {
 
 type Predicate = (i: ReactTestInstance) => boolean;
 
+const actWrapped = new WeakMap<object, unknown>();
+
+/**
+ * Make a host instance's function props (`onPress`, `onChangeText`...) run inside `act`, as a real
+ * event does: React 19 no longer flushes an update that is set outside `act` synchronously.
+ * Instances are cached per fiber, so the same one is patched once and keeps its identity.
+ */
+function withActHandlers(instance: ReactTestInstance): ReactTestInstance {
+  if (actWrapped.has(instance)) return instance;
+  actWrapped.set(instance, true);
+  const original = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(instance), 'props')!;
+  const wrappers = new WeakMap<object, unknown>();
+  const wrap = (fn: (...args: unknown[]) => unknown): unknown => {
+    if (!wrappers.has(fn)) {
+      wrappers.set(fn, (...args: unknown[]): unknown => {
+        let result: unknown;
+        act(() => {
+          result = fn(...args);
+        });
+        return result;
+      });
+    }
+    return wrappers.get(fn);
+  };
+  Object.defineProperty(instance, 'props', {
+    get() {
+      const props = original.get!.call(instance) as ReactTestInstance['props'];
+      return Object.fromEntries(
+        Object.entries(props).map(([key, value]) => [
+          key,
+          typeof value === 'function' ? wrap(value as (...args: unknown[]) => unknown) : value,
+        ]),
+      );
+    },
+  });
+  return instance;
+}
+
 export function findHost(root: ReactTestInstance, predicate: Predicate): ReactTestInstance {
   const matches = root.findAll((i) => typeof i.type === 'string' && predicate(i));
   if (matches.length !== 1) {
     throw new Error(`findHost: expected exactly 1 match, found ${matches.length}`);
   }
-  return matches[0]!;
+  return withActHandlers(matches[0]!);
 }
 
 export function queryHost(root: ReactTestInstance, predicate: Predicate): ReactTestInstance | null {
-  const matches = root.findAll((i) => typeof i.type === 'string' && predicate(i));
-  return matches[0] ?? null;
+  const match = root.findAll((i) => typeof i.type === 'string' && predicate(i))[0];
+  return match ? withActHandlers(match) : null;
 }
 
 export function findAllHost(root: ReactTestInstance, predicate: Predicate): ReactTestInstance[] {
-  return root.findAll((i) => typeof i.type === 'string' && predicate(i));
+  return root.findAll((i) => typeof i.type === 'string' && predicate(i)).map(withActHandlers);
 }
 
 export const byLabel =
