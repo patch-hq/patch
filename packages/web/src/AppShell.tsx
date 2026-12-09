@@ -96,6 +96,7 @@ function experimentalOn(key: ExperimentalFeatureKey): boolean {
 }
 import { focusedChatId, resolvePane, useLayoutStore } from './stores/layoutStore.js';
 import { useVoiceStore } from './stores/voiceStore.js';
+import { activePadMic } from './lib/padMic.js';
 import { composerHotkeyDown, composerHotkeyUp } from './lib/composerMic.js';
 import { api } from './api/rest.js';
 import { useDiscardUnsentNewChats } from './lib/unsentNewChat.js';
@@ -117,6 +118,9 @@ import { startComponentTaskSync } from './lib/componentTasks.js';
 import { startBackendTaskSync } from './lib/backendTasks.js';
 import { useNotificationLevelSync } from './lib/useNotificationLevelSync.js';
 import { loadChatList, saveChatList } from './lib/chatListCache.js';
+// The last dictate-chord press went to a Pad, so its release is not a voice note's.
+let padChordDown = false;
+
 export function AppShell(): JSX.Element {
   // Batch mode (patch/todo.md § Features to add): watch the batch and notify
   // when all member chats are ready for review, or on the reminder interval.
@@ -566,12 +570,35 @@ export function AppShell(): JSX.Element {
         // note (mode 1, PTT gesture: release sends) to the open chat — or, on a
         // page with no chat (settings, jobs, …), to Manager, so the chord works
         // from anywhere in the app.
+        // In a Pad the words go straight into the Pad's own note box.
+        const pad = activePadMic();
+        if (pad) {
+          padChordDown = true;
+          void pad
+            .toggle()
+            .then((r) => {
+              if (r === 'started') useUiStore.getState().pushNotice('Dictation started');
+              if (r === 'no-box')
+                useUiStore.getState().pushError('Open a note box in the Pad to dictate');
+            })
+            .catch((err: unknown) =>
+              useUiStore
+                .getState()
+                .pushError('Pad dictation failed', undefined, (err as Error).message),
+            );
+          return;
+        }
+        useUiStore.getState().pushNotice('Dictation started');
         if (composerHotkeyDown(activeChatId ?? 'new', at)) return;
         const target =
           activeChatId ?? useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager]?.chatId;
         if (target) void startVoiceNote(target, 'ptt');
       },
       onVoiceHoldEnd: (heldMs, at) => {
+        if (padChordDown) {
+          padChordDown = false;
+          return;
+        }
         if (composerHotkeyUp(at)) return;
         // A real press-and-hold commits on release; a chord tap opens a sustained
         // session instead (spec/07 ## Voice-input modes — mode 1).

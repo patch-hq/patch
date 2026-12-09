@@ -30,6 +30,7 @@ import { InlineEditText } from './InlineEditText.js';
 import { PadBadge } from './PadsPage.js';
 import { usePadsStore } from '../stores/padsStore.js';
 import { errorCopy } from '@patch/wire';
+import { registerPadMic } from '../lib/padMic.js';
 
 export function PadPane({ padId }: { padId: string }): JSX.Element {
   const qc = useQueryClient();
@@ -129,6 +130,35 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
       setPadFrameInView(padId, true);
     };
   }, [padId, hasFrame]);
+
+  // The dictate chord (AppShell) asks the frame to toggle the mic on its open
+  // note box; the frame answers whether there was one.
+  useEffect(() => {
+    return registerPadMic(padId, {
+      hasFocus: () => document.activeElement === frameRef.current,
+      toggle: () =>
+        new Promise((resolve, reject) => {
+          const win = frameRef.current?.contentWindow;
+          if (!win) {
+            reject(new Error('Pad is not loaded'));
+            return;
+          }
+          const timer = window.setTimeout(() => {
+            window.removeEventListener('message', onReply);
+            reject(new Error('Pad did not answer the dictate shortcut'));
+          }, 2000);
+          function onReply(e: MessageEvent): void {
+            const d = e.data as { type?: string; result?: 'started' | 'stopped' | 'no-box' };
+            if (e.source !== win || d?.type !== 'pad:dictate-chord-result' || !d.result) return;
+            window.clearTimeout(timer);
+            window.removeEventListener('message', onReply);
+            resolve(d.result);
+          }
+          window.addEventListener('message', onReply);
+          win.postMessage({ type: 'pad:dictate-chord' }, '*');
+        }),
+    });
+  }, [padId]);
 
   const [sharing, setSharing] = useState(false);
   const share = useMutation({
