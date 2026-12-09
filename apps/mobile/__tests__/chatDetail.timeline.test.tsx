@@ -720,6 +720,27 @@ describe('inline attachments (spec/15 § Composer)', () => {
 });
 
 describe('tool call / tool result', () => {
+  it('a call with no result reads as in progress while the chat waits on the user, not done', () => {
+    useChatStore.getState().applyEvent({
+      type: 'chat.state',
+      permissionMode: 'default',
+      chatId: 'c1',
+      chatStatus: { state: 'waiting_for_user', since: 0 },
+      lastUpdated: 1,
+    });
+    useChatStore.getState().applyEvent({
+      type: 'chat.tool_call',
+      chatId: 'c1',
+      seq: 1,
+      tool: 'Bash',
+      args: { command: 'ls' },
+      callId: 'call1',
+    });
+    const r = renderRN(<ChatDetailScreen />);
+    const icon = findHost(r.root, byTestId('tool-icon'));
+    expect(icon?.props['accessibilityLabel']).toBe('working');
+  });
+
   it('a tool_call renders collapsed with a one-line summary and expands on tap', () => {
     useChatStore.getState().applyEvent({
       type: 'chat.tool_call',
