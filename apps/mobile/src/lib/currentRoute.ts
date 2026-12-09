@@ -28,7 +28,9 @@ type RouteRef = ReturnType<typeof useNavigationContainerRef>;
 
 function read(ref: RouteRef): CurrentRoute {
   if (!ref.isReady()) return NOT_READY;
-  const route = ref.getCurrentRoute();
+  // The ref is typed against the generated typed-routes list, which has no route
+  // shape to offer here; all that is read is the name and params.
+  const route = ref.getCurrentRoute() as { name: string; params?: object } | undefined;
   if (!route) return { ready: true, pathname: '', id: undefined };
   const params = route.params as Record<string, unknown> | undefined;
   const id = params?.id;
@@ -53,12 +55,8 @@ export function useCurrentRoute(): CurrentRoute {
       );
     };
     update();
-    const offState = ref.addListener('state', update);
-    const offReady = ref.addListener('ready', update);
-    return () => {
-      offState();
-      offReady();
-    };
+    // The container emits `state` as it mounts, which is also when it turns ready.
+    return ref.addListener('state', update);
   }, [ref]);
   return current;
 }

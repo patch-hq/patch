@@ -24,6 +24,7 @@ import {
   textOf,
   flush,
   actAsync,
+  actSync,
 } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
@@ -58,6 +59,9 @@ vi.mock('../src/api/rest', () => ({
     models: vi.fn(),
     listSecrets: vi.fn(),
     surfacePairStart: vi.fn(),
+    managerHome: vi.fn(() => Promise.resolve({ hostId: null })),
+    managerFinished: vi.fn(() => Promise.resolve({ waiting: 0, sending: 0, lastSent: null })),
+    getChatSession: vi.fn(() => Promise.resolve({ session: null })),
   },
   ApiError: class ApiError extends Error {},
 }));
@@ -255,7 +259,8 @@ describe('Settings tab — the list', () => {
         await vi.advanceTimersByTimeAsync(15_000);
       });
       expect(api.settings).toHaveBeenCalledTimes(2);
-      r.unmount();
+      // React 19 only runs an unmount's cleanups inside act.
+      actSync(() => r.unmount());
       await actAsync(async () => {
         await vi.advanceTimersByTimeAsync(15_000);
       });

@@ -382,12 +382,7 @@ export default function RootLayout(): React.ReactElement | null {
         >
           {/* System bars adapt to the scheme: light glyphs on the dark paper,
             dark glyphs on the light paper (spec/15 § Dark mode). */}
-          {/* Background matches the theme dynamically (spec/15 § Dark mode —
-            "status bar adapts with the scheme"). app.config.ts's
-            `androidStatusBar` only covers the native splash window before
-            this component mounts; without this prop that native color (a
-            fixed light-mode value) would stay wrong for the rest of a
-            dark-mode session instead of just the first frame. */}
+          {/* Edge-to-edge: the strip paints the status-bar area, the style picks the glyphs. */}
           <StatusBarStrip scheme={scheme} />
           {/* Pinned above every screen while a call runs (spec/15 § Voice states). */}
           {/* A screen is a display, not a phone (spec/16 § Screens): it draws the
@@ -446,8 +441,8 @@ export default function RootLayout(): React.ReactElement | null {
 /**
  * The strip behind the status bar: `paper`, or white while a screen whose own top
  * bar is white is focused (lib/statusBarTone.ts), so the two read as one block.
- * Drawn over the root wrapper's top inset; the StatusBar's own colour follows for
- * the case where Android does not draw the app under the bar.
+ * Drawn over the root wrapper's top inset: the app is edge-to-edge, so this is
+ * the only status-bar colour there is; <StatusBar> only chooses the glyph tone.
  */
 function StatusBarStrip({ scheme }: { scheme: string | null | undefined }): React.ReactElement {
   const colors = useTheme();
@@ -468,7 +463,7 @@ function StatusBarStrip({ scheme }: { scheme: string | null | undefined }): Reac
           backgroundColor: color,
         }}
       />
-      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} backgroundColor={color} />
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
     </>
   );
 }

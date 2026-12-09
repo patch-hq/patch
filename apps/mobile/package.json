@@ -80,5 +80,14 @@
     "typescript": "~6.0.3",
     "vitest": "^2.1.9",
     "ws": "^8.20.0"
+  },
+  "expo": {
+    "autolinking": {
+      "exclude": [
+        "react-native-gesture-handler",
+        "react-native-reanimated",
+        "react-native-worklets"
+      ]
+    }
   }
 }

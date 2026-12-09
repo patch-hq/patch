@@ -2,7 +2,8 @@ import React from 'react';
 import { Animated, Dimensions, Modal, PanResponder, Pressable, View } from 'react-native';
 import { Copy, X } from 'lucide-react-native';
 import { copyImageToClipboard } from '../../MessageActions';
-import { fixed } from '../../../lib/theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { fixed, space } from '../../../lib/theme';
 import { useLocalUri } from '../../../lib/servedFile';
 
 // spec/15 § Composer — a full-screen pinch-zoom viewer inside the app, never a browser tab. One PanResponder
@@ -17,6 +18,7 @@ export function ZoomableImageViewer({
   onClose: () => void;
 }): React.ReactElement {
   const { width, height } = Dimensions.get('window');
+  const insets = useSafeAreaInsets();
   const { uri: shown } = useLocalUri(url);
   const scale = React.useRef(new Animated.Value(1)).current;
   const translateX = React.useRef(new Animated.Value(0)).current;
@@ -116,7 +118,7 @@ export function ZoomableImageViewer({
           hitSlop={12}
           style={{
             position: 'absolute',
-            top: 48,
+            top: insets.top + space.md,
             right: 20,
             width: 44,
             height: 44,
@@ -135,7 +137,7 @@ export function ZoomableImageViewer({
           hitSlop={12}
           style={{
             position: 'absolute',
-            top: 48,
+            top: insets.top + space.md,
             right: 76,
             width: 44,
             height: 44,

@@ -77,18 +77,14 @@ export default function TabLayout(): React.ReactElement {
           name="chats"
           options={{
             title: 'Chats',
-            tabBarIcon: ({ color, size }: { color: string; size: number }) => (
-              <MessageCircle size={size} color={color} />
-            ),
+            tabBarIcon: ({ color, size }) => <MessageCircle size={size} color={color} />,
           }}
         />
         <Tabs.Screen
           name="jobs"
           options={{
             title: 'Jobs',
-            tabBarIcon: ({ color, size }: { color: string; size: number }) => (
-              <Clock size={size} color={color} />
-            ),
+            tabBarIcon: ({ color, size }) => <Clock size={size} color={color} />,
           }}
         />
         <Tabs.Screen
@@ -113,18 +109,14 @@ export default function TabLayout(): React.ReactElement {
           name="files"
           options={{
             title: 'Files',
-            tabBarIcon: ({ color, size }: { color: string; size: number }) => (
-              <Folder size={size} color={color} />
-            ),
+            tabBarIcon: ({ color, size }) => <Folder size={size} color={color} />,
           }}
         />
         <Tabs.Screen
           name="settings"
           options={{
             title: 'Settings',
-            tabBarIcon: ({ color, size }: { color: string; size: number }) => (
-              <SettingsIcon size={size} color={color} />
-            ),
+            tabBarIcon: ({ color, size }) => <SettingsIcon size={size} color={color} />,
           }}
         />
       </Tabs>

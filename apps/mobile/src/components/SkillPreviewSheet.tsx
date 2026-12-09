@@ -11,6 +11,7 @@
 import React from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { radii, space, typography, fonts, useTheme } from '../lib/theme';
 import { editRoute } from '../lib/hostFiles';
 import { resolveSkillEditTarget } from '../lib/jobEditor';
@@ -36,6 +37,7 @@ export function SkillPreviewSheet({
   onClose,
 }: SkillPreviewSheetProps): React.ReactElement {
   const colors = useTheme();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   if (!skill) {
     return <Modal visible={false} transparent animationType="fade" />;
@@ -63,7 +65,7 @@ export function SkillPreviewSheet({
               borderTopLeftRadius: radii.lg,
               borderTopRightRadius: radii.lg,
             }}
-            contentContainerStyle={{ padding: space.lg }}
+            contentContainerStyle={{ padding: space.lg, paddingBottom: space.lg + insets.bottom }}
           >
             <Text style={{ ...typography.title, fontSize: 16, color: colors.ink }}>
               /{skill.name}

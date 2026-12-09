@@ -11,14 +11,27 @@
 // exactly the one leaf node a real RN inspection tool would show.
 
 import React from 'react';
+import { afterEach } from 'vitest';
 import TestRenderer, { act } from 'react-test-renderer';
 import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
+
+// A tree a test leaves mounted keeps its store subscriptions and effects live
+// into the next test and answers its store updates, so every tree made here is
+// unmounted after the test, as testing-library does.
+const mounted = new Set<ReactTestRenderer>();
+afterEach(() => {
+  act(() => {
+    for (const r of mounted) r.unmount();
+  });
+  mounted.clear();
+});
 
 export function renderRN(element: React.ReactElement): ReactTestRenderer {
   let renderer!: ReactTestRenderer;
   act(() => {
     renderer = TestRenderer.create(element);
   });
+  mounted.add(renderer);
   return renderer;
 }
 
@@ -36,6 +49,7 @@ export function renderRNWithNodeMock(
   act(() => {
     renderer = TestRenderer.create(element, { createNodeMock });
   });
+  mounted.add(renderer);
   return renderer;
 }
 
