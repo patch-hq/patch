@@ -313,12 +313,19 @@ jobs:
           set -euo pipefail
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses < <(yes) >/dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      # The Android lint step resolves dependencies (groovy, kotlin-reflect, ...) that a
+      # build with only the Gradle files in the key never stores: a hit is never saved
+      # again, so Maven Central's 429s hit that step on every run. The day in the key
+      # saves a fresh copy once a day, and the rest of that day hit a cache that has them.
+      - name: Cache day
+        id: day
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-tv-${{ runner.os }}-${{ hashFiles('apps/tv/**/*.gradle.kts', 'apps/tv/gradle/wrapper/gradle-wrapper.properties') }}
+          key: gradle-tv-${{ runner.os }}-${{ hashFiles('apps/tv/**/*.gradle.kts', 'apps/tv/gradle/wrapper/gradle-wrapper.properties') }}-${{ steps.day.outputs.day }}
           restore-keys: gradle-tv-${{ runner.os }}-
       - name: Release signing key
         env:
