@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyEvents, cutToWindow, emptyRows, rowsOf } from '../../src/rows/index.js';
+import { applyEvents, cutToWindow, emptyRows, pageAttempts, rowsOf } from '../../src/rows/index.js';
 import {
   answered,
   call,
@@ -277,10 +277,18 @@ describe('re-sent turns', () => {
     const rows = rowsOf(state);
     expect(rows).toMatchObject([
       { entry: { attempts: [{ seq: 1 }, { seq: 3 }], pageable: true } },
-      { key: 'm2' },
+      { key: 'm2', attempt: 0 },
       { key: 'm4', attempt: 1 },
     ]);
-    expect(rows[1]).not.toHaveProperty('attempt');
+  });
+
+  it('shows the newest attempt unless the pager is parked on another', () => {
+    const rows = rowsOf(build(resent).state);
+    expect(pageAttempts(rows, new Map()).map((r) => r.key)).toEqual(['m1', 'm4']);
+    expect(pageAttempts(rows, new Map([[1, 0]])).map((r) => r.key)).toEqual(['m1', 'm2']);
+    expect(pageAttempts(rows, new Map([[1, 9]])).map((r) => r.key)).toEqual(['m1', 'm4']);
+    const plain = rowsOf(build([user(1), reply(2)]).state);
+    expect(pageAttempts(plain, new Map())).toBe(plain);
   });
 });
 
