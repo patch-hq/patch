@@ -2,15 +2,17 @@
 // its sign-in ("Approve a Patch sign-in from Chrome on a Mac?").
 
 export function deviceLabel(ua: string = navigator.userAgent): string {
-  const browser = /Edg\//.test(ua)
-    ? 'Edge'
-    : /Firefox\//.test(ua)
-      ? 'Firefox'
-      : /Chrome\//.test(ua)
-        ? 'Chrome'
-        : /Safari\//.test(ua)
-          ? 'Safari'
-          : 'Browser';
+  const browser = /HeadlessChrome/.test(ua)
+    ? 'Headless Chrome'
+    : /Edg\//.test(ua)
+      ? 'Edge'
+      : /Firefox\//.test(ua)
+        ? 'Firefox'
+        : /Chrome\//.test(ua)
+          ? 'Chrome'
+          : /Safari\//.test(ua)
+            ? 'Safari'
+            : 'Browser';
   const os = /Android/.test(ua)
     ? 'Android'
     : /iPhone|iPad/.test(ua)
