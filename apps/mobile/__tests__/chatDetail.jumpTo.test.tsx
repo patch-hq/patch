@@ -26,7 +26,7 @@ import { useChatStore } from '../src/stores/chatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __flatListCalls, __resetFlatListCalls } from './stubs/react-native';
 import { __setLocalSearchParams } from './stubs/expo-router';
-import { JUMP_HIGHLIGHT_MS, JUMP_MAX_RETRIES, JUMP_WAIT_MS } from '../src/lib/chatJump';
+import { JUMP_HIGHLIGHT_MS, JUMP_WAIT_MS } from '../src/lib/chatJump';
 
 vi.mock('../src/api/rest', () => ({
   api: {
@@ -251,44 +251,63 @@ describe('jump to a search hit', () => {
   });
 });
 
-describe('scrollToIndex on a row not measured yet', () => {
-  it('scrolls to the estimated offset, then asks for the index again — a bounded number of times', async () => {
-    seedChat('jump-fail');
-    message('jump-fail', 1);
-    __setLocalSearchParams({ chatId: 'jump-fail' });
+describe('a jump to a row the list has not laid out', () => {
+  // The list only guesses where a row it has not laid out is, so a jump is made once more when the row has been.
+  async function jumpedTo(chatId: string) {
+    seedChat(chatId);
+    for (let s = 1; s <= 5; s++) message(chatId, s);
+    __setLocalSearchParams({ chatId, seq: '2' });
     const r = render(<ChatDetailScreen />);
     await flushMicro();
     const list = findHost(r.root, (i) => i.type === 'FlatList');
-    __resetFlatListCalls();
-
+    return { list, row: { key: 'm2' } };
+  }
+  function layOut(list: ReturnType<typeof findHost>, row: { key: string }, height: number): void {
+    const cell = render(
+      React.createElement(list.props.CellRendererComponent, { item: row, style: {} }, null),
+    );
     actSync(() =>
-      list.props.onScrollToIndexFailed({
-        index: 7,
-        averageItemLength: 100,
-        highestMeasuredFrameIndex: 2,
+      findHost(cell.root, (i) => i.type === 'View').props.onLayout({
+        nativeEvent: { layout: { height } },
       }),
     );
-    expect(__flatListCalls).toEqual([
-      { method: 'scrollToOffset', args: [{ offset: 700, animated: false }] },
-    ]);
-    await actAsync(async () => {
-      vi.advanceTimersByTime(50);
-    });
-    expect(jumps()).toEqual([{ index: 7, viewPosition: 0.5, animated: false }]);
+  }
 
-    // Keep failing: the retries stop at the bound.
-    for (let i = 0; i < JUMP_MAX_RETRIES + 3; i++) {
-      actSync(() =>
-        list.props.onScrollToIndexFailed({
-          index: 7,
-          averageItemLength: 100,
-          highestMeasuredFrameIndex: 2,
-        }),
-      );
-      await actAsync(async () => {
-        vi.advanceTimersByTime(50);
-      });
-    }
-    expect(jumps()).toHaveLength(JUMP_MAX_RETRIES);
+  it('asks again once that row has been laid out, and then stops asking', async () => {
+    const { list, row } = await jumpedTo('jump-unseen');
+    expect(jumps()).toHaveLength(1);
+    layOut(list, row, 300);
+    expect(jumps()).toHaveLength(2);
+    expect(jumps()[1]).toEqual(jumps()[0]);
+    layOut(list, row, 340);
+    expect(jumps()).toHaveLength(2);
+  });
+
+  it('does not ask again for a row the list had already laid out', async () => {
+    seedChat('jump-seen');
+    for (let s = 1; s <= 5; s++) message('jump-seen', s);
+    __setLocalSearchParams({ chatId: 'jump-seen', seq: '2' });
+    const r = render(<ChatDetailScreen />);
+    const list = findHost(r.root, (i) => i.type === 'FlatList');
+    const row = { key: 'm2' };
+    layOut(list, row, 300);
+    await flushMicro();
+    expect(jumps()).toHaveLength(1);
+    layOut(list, row, 340);
+    expect(jumps()).toHaveLength(1);
+  });
+
+  it('is dropped when the reader takes hold of the list', async () => {
+    const { list, row } = await jumpedTo('jump-grabbed');
+    actSync(() => list.props.onScrollBeginDrag({ nativeEvent: { contentOffset: { y: 800 } } }));
+    layOut(list, row, 300);
+    expect(jumps()).toHaveLength(1);
+  });
+
+  it('is not repeated by content arriving behind it', async () => {
+    await jumpedTo('jump-content');
+    actSync(() => message('jump-content', 6));
+    await flushMicro();
+    expect(jumps()).toHaveLength(1);
   });
 });

@@ -12,14 +12,6 @@ import type { ChatEventEntry } from '../stores/chatStore';
 export const JUMP_WAIT_MS = 5000;
 /** How long the row jumped to stays tinted. */
 export const JUMP_HIGHLIGHT_MS = 2000;
-/**
- * After `scrollToIndex` fails on a row not measured yet, how long to let the
- * list render around the estimated offset before asking again — and how many
- * times. Variable-height rows make the first ask fail routinely.
- */
-export const JUMP_RETRY_DELAY_MS = 50;
-export const JUMP_MAX_RETRIES = 10;
-
 /** The `seq` route param as a message seq, or null when absent/not one. */
 export function parseSeqParam(raw: string | string[] | undefined): number | null {
   const v = Array.isArray(raw) ? raw[0] : raw;

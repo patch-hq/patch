@@ -1380,3 +1380,27 @@ describe('floating "scroll to bottom" button — mirrors follow mode', () => {
     expect(queryHost(r.root, byTestId('scroll-to-beginning'))).not.toBeNull();
   });
 });
+
+describe('reading history', () => {
+  it('keeps the row the reader is on while they are away from the newest message, and not at it', async () => {
+    seedChatWithMessages('scroll-keep-reading');
+    __setLocalSearchParams({ chatId: 'scroll-keep-reading' });
+    const r = render(<ChatDetailScreen />);
+    await flush();
+    expect(flatListNode(r.root).props.maintainVisibleContentPosition).toBeUndefined();
+    userScrollTo(flatListNode(r.root), 600);
+    expect(flatListNode(r.root).props.maintainVisibleContentPosition).toEqual({
+      minIndexForVisible: 0,
+    });
+    userScrollTo(flatListNode(r.root), 0);
+    expect(flatListNode(r.root).props.maintainVisibleContentPosition).toBeUndefined();
+  });
+
+  it('asks for older history while the end of what is held is still screens away', async () => {
+    seedChatWithMessages('scroll-prefetch');
+    __setLocalSearchParams({ chatId: 'scroll-prefetch' });
+    const r = render(<ChatDetailScreen />);
+    await flush();
+    expect(flatListNode(r.root).props.onEndReachedThreshold).toBeGreaterThanOrEqual(2);
+  });
+});
