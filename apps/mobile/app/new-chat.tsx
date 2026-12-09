@@ -68,7 +68,7 @@ export default function NewChat(): React.ReactElement {
   // Frozen at open: the recents and model picks below read this snapshot, so a
   // chat changing elsewhere (a job, a hidden thread, a reply landing in an
   // existing chat) never reorders or swaps what the user is looking at.
-  const [chats] = React.useState(() => useChatStore.getState().chats);
+  const [chats] = React.useState(() => ({ ...useChatStore.getState().chats }));
   const [last] = React.useState(loadLastNewChat);
   const hosts = usePresenceStore((s) => s.hosts);
   const hostIds = React.useMemo(() => Object.keys(hosts), [hosts]);

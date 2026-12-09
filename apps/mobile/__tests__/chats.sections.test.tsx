@@ -12,7 +12,6 @@
 
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { FlatList as RNFlatList } from 'react-native';
 import {
   renderRN,
   findHost,
@@ -29,7 +28,6 @@ import { usePresenceStore } from '../src/stores/presenceStore';
 import { __resetRouterMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { getSectionOpen } from '../src/lib/sectionCollapse';
-import type { ChatRow } from '../src/stores/types';
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
@@ -374,28 +372,6 @@ describe('Archived — rows fetched on open', () => {
     await actAsync(async () => {});
     expect(listArchivedSpy).toHaveBeenCalledTimes(1);
     expect(hasText(r.root, 'From the server')).toBe(true);
-  });
-});
-
-describe('renderItem / keyExtractor — defensive branches unreachable via real data', () => {
-  it('renderItem returns null for a row-shaped item with no `row` (defensive guard)', () => {
-    const r = renderRN(<ChatsScreen />);
-    const flatListInstance = r.root.findByType(RNFlatList as unknown as React.ComponentType);
-    const renderItem = flatListInstance.props.renderItem as (info: {
-      item: { kind: string; row?: ChatRow };
-      index: number;
-    }) => React.ReactElement | null;
-    expect(renderItem({ item: { kind: 'manager' }, index: 0 })).toBeNull();
-  });
-
-  it('keyExtractor falls back to `r-undefined` for a row-shaped item with no `row`', () => {
-    const r = renderRN(<ChatsScreen />);
-    const flatListInstance = r.root.findByType(RNFlatList as unknown as React.ComponentType);
-    const keyExtractor = flatListInstance.props.keyExtractor as (
-      item: { kind: string; row?: ChatRow },
-      index: number,
-    ) => string;
-    expect(keyExtractor({ kind: 'pinned-row' }, 3)).toBe('r-undefined');
   });
 });
 

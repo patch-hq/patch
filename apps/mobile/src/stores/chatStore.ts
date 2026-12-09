@@ -2,6 +2,7 @@
 // timeline). Ported with React Native idioms (no document/visibility).
 
 import { AppState } from 'react-native';
+import React from 'react';
 import { create } from 'zustand';
 import type {
   AttachmentRef,
@@ -46,7 +47,7 @@ import { pruneTranscripts, saveResolution } from '../lib/transcriptCache';
 import { CHAT_WINDOW_SLACK, chatWindowOf, resetChatWindows } from '../lib/chatWindow';
 import { loadCachedChatList, saveCachedChatList, scheduleChatListSave } from '../lib/chatListCache';
 import { loadVisited, saveVisited } from '../lib/visitedChats';
-import { followRows, touching, useRosterVersion } from './rosterIndex';
+import { followRows, patch, useRosterVersion } from './rosterIndex';
 
 /** A closed tool run's AI summary (spec/14 § Tool runs), or why there is none. */
 export interface ToolRunSummary {
@@ -543,6 +544,18 @@ function editChat(chatId: string, edit: (state: RowsState) => RowsState): void {
   }
 }
 
+/** A record that is copied the first time it is written, so a commit that never writes it hands back the map it was given. */
+class Cow<T> {
+  private copy: Record<string, T> | null = null;
+  constructor(private readonly held: Readonly<Record<string, T>>) {}
+  get value(): Record<string, T> {
+    return this.copy ?? (this.held as Record<string, T>);
+  }
+  set(key: string, entry: T): void {
+    (this.copy ??= { ...this.held })[key] = entry;
+  }
+}
+
 function sameRow(a: ChatRow | undefined, b: ChatRow): boolean {
   if (a === undefined) return false;
   const keys = Object.keys(b) as (keyof ChatRow)[];
@@ -551,28 +564,26 @@ function sameRow(a: ChatRow | undefined, b: ChatRow): boolean {
 
 /**
  * Lay `changes` over the roster (`null` removes a chat) together with `extra`.
- * A row equal to the one it replaces keeps that object, and `chats` itself is
- * replaced only when a row really changed, so subscribers that did not care see
- * nothing move.
+ * The roster is the one object every commit writes to in place, so a commit costs
+ * the rows it names, not the account: a row equal to the one it replaces is left
+ * alone, the index is patched for the rest, and the store's subscribers hear of it
+ * once. Whoever reads `chats` reads it live; whoever needs to know that rows moved
+ * listens to the index or selects the row.
  */
 function commitRows(changes: Record<string, ChatRow | null>, extra: Partial<ChatState> = {}): void {
-  const before = useChatStore.getState().chats;
+  const chats = useChatStore.getState().chats;
   const moved = Object.keys(changes).filter((id) => {
     const next = changes[id]!;
-    return next === null ? before[id] !== undefined : !sameRow(before[id], next);
+    return next === null ? chats[id] !== undefined : !sameRow(chats[id], next);
   });
-  let chats = before;
-  if (moved.length > 0) {
-    chats = { ...before };
-    for (const id of moved) {
-      const next = changes[id]!;
-      if (next === null) delete chats[id];
-      else chats[id] = next;
-    }
+  if (moved.length === 0 && Object.keys(extra).length === 0) return;
+  for (const id of moved) {
+    const next = changes[id]!;
+    if (next === null) delete chats[id];
+    else chats[id] = next;
   }
-  if (chats === before && Object.keys(extra).length === 0) return;
-  if (chats !== before) touching(moved);
-  useChatStore.setState(chats === before ? extra : { ...extra, chats });
+  patch(moved, chats);
+  useChatStore.setState({ ...extra, chats });
 }
 
 /** Replace one chat's row with `change(row)`; nothing for a chat the store does not hold. */
@@ -637,12 +648,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // The rows this batch wrote; read them through `rowOf`.
     const chats: Record<string, ChatRow> = {};
     const rowOf = (chatId: string): ChatRow | undefined => chats[chatId] ?? state.chats[chatId];
-    const timelines = { ...state.timelines };
-    const providerContext = { ...state.providerContext };
-    const toolRunSummaries = { ...state.toolRunSummaries };
-    const running = { ...state.running };
-    const branchGraphs = { ...state.branchGraphs };
-    const sideThreadPermissions = { ...state.sideThreadPermissions };
+    const timelines = new Cow(state.timelines);
+    const providerContext = new Cow(state.providerContext);
+    const toolRunSummaries = new Cow(state.toolRunSummaries);
+    const running = new Cow(state.running);
+    const branchGraphs = new Cow(state.branchGraphs);
+    const sideThreadPermissions = new Cow(state.sideThreadPermissions);
     let queueRefusal = state.queueRefusal;
     // Whether anything in this batch actually changed the store. A batch of
     // purely unhandled event types must not commit — an unconditional `set()`
@@ -900,10 +911,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
           // re-delivering an applied event must not count it twice).
           const row = ensureRow(event.chatId);
           chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
-          const held = providerContext[event.chatId] ?? {};
+          const held = providerContext.value[event.chatId] ?? {};
           const prior = held[event.providerType];
           if (prior && event.seq <= prior.lastSeq) break;
-          providerContext[event.chatId] = {
+          providerContext.set(event.chatId, {
             ...held,
             [event.providerType]: {
               label: event.label,
@@ -912,17 +923,17 @@ export const useChatStore = create<ChatState>((set, get) => ({
               firstSeq: prior?.firstSeq ?? event.seq,
               lastSeq: event.seq,
             },
-          };
+          });
           break;
         }
         case 'chat.branches': {
           // spec/04 § Branching — the chat's track graph. Not a transcript
           // event (no seq, not persisted) — see web's chatStore.ts case of the
           // same name.
-          branchGraphs[event.chatId] = {
+          branchGraphs.set(event.chatId, {
             activeBranchId: event.activeBranchId,
             branches: event.branches,
-          };
+          });
           break;
         }
         case 'chat.permission_request': {
@@ -931,12 +942,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
           // active branch's track, so this does NOT go into the chat's own
           // pendingPermissions/timeline; it goes to the side-thread screen's
           // own map instead, keyed per branch (mirrors web's chatStore.ts).
-          const activeBranchId = branchGraphs[event.chatId]?.activeBranchId;
+          const activeBranchId = branchGraphs.value[event.chatId]?.activeBranchId;
           if (event.branchId !== undefined && event.branchId !== activeBranchId) {
             const key = `${event.chatId}::${event.branchId}`;
-            const existing = sideThreadPermissions[key] ?? [];
+            const existing = sideThreadPermissions.value[key] ?? [];
             if (existing.some((p) => p.requestId === event.requestId)) break;
-            sideThreadPermissions[key] = [
+            sideThreadPermissions.set(key, [
               ...existing,
               {
                 requestId: event.requestId,
@@ -944,7 +955,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
                 description: event.request.description,
                 args: event.request.args,
               },
-            ];
+            ]);
             break;
           }
           const row = ensureRow(event.chatId);
@@ -958,8 +969,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
           // duplicate timeline card is the visible bug, and a duplicate
           // `pendingPermissions` entry inflates the awaiting-permission state.
           const alreadyHeld =
-            (timelines[event.chatId] !== undefined &&
-              rowsStateOf(timelines[event.chatId]!).held.byKey.has(`p${event.requestId}`)) ||
+            (timelines.value[event.chatId] !== undefined &&
+              rowsStateOf(timelines.value[event.chatId]!).held.byKey.has(`p${event.requestId}`)) ||
             row.pendingPermissions.some((p) => p.requestId === event.requestId);
           if (alreadyHeld) {
             chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
@@ -994,12 +1005,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
           const chatId = event.chatId;
           // A side thread's own question is held per branch, not on the row:
           // answered elsewhere, it has to leave there as well.
-          for (const key of Object.keys(sideThreadPermissions)) {
+          for (const [key, held] of Object.entries(sideThreadPermissions.value)) {
             if (!key.startsWith(`${chatId}::`)) continue;
-            const held = sideThreadPermissions[key]!;
             const left = held.filter((p) => p.requestId !== event.requestId);
             if (left.length === held.length) continue;
-            sideThreadPermissions[key] = left;
+            sideThreadPermissions.set(key, left);
             changed = true;
           }
           const row = rowOf(chatId);
@@ -1012,19 +1022,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
         case 'chat.tool_run_summary': {
           const first = event.callIds[0];
           if (first === undefined) continue;
-          toolRunSummaries[event.chatId] = {
-            ...toolRunSummaries[event.chatId],
+          toolRunSummaries.set(event.chatId, {
+            ...toolRunSummaries.value[event.chatId],
             [first]: {
               callIds: event.callIds,
               summary: event.summary,
               ...(event.error !== undefined ? { error: event.error } : {}),
               ...(event.live === true ? { live: true } : {}),
             },
-          };
+          });
           break;
         }
         case 'chat.running': {
-          running[event.chatId] = { items: event.items, problems: event.problems ?? [] };
+          running.set(event.chatId, { items: event.items, problems: event.problems ?? [] });
           break;
         }
         default:
@@ -1038,12 +1048,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const cuts = new Map<string, number>();
     const republished: string[] = [];
     for (const [chatId, chatEvents] of transcripts) {
-      const before = rowsStateOf(timelines[chatId] ?? []);
+      const before = rowsStateOf(timelines.value[chatId] ?? []);
       const row = state.chats[chatId];
       const applied = applyEvents(
         before,
         chatEvents,
-        factsOf(before, row, branchGraphs[chatId]?.activeBranchId),
+        factsOf(before, row, branchGraphs.value[chatId]?.activeBranchId),
       );
       republished.push(...applied.republished);
       if (applied.state === before) continue;
@@ -1056,7 +1066,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           ? cutToWindow(applied.state, window)
           : null;
       if (cut) cuts.set(chatId, cut.droppedBelow);
-      timelines[chatId] = entriesOf(cut?.state ?? applied.state);
+      timelines.set(chatId, entriesOf(cut?.state ?? applied.state));
     }
     if (!changed) return NO_CUTS;
     // The chat on screen is read: anything landing while it is open has been seen.
@@ -1072,13 +1082,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
     const setStart = Date.now();
     commitRows(chats, {
-      timelines,
+      timelines: timelines.value,
       queueRefusal,
-      providerContext,
-      toolRunSummaries,
-      running,
-      branchGraphs,
-      sideThreadPermissions,
+      providerContext: providerContext.value,
+      toolRunSummaries: toolRunSummaries.value,
+      running: running.value,
+      branchGraphs: branchGraphs.value,
+      sideThreadPermissions: sideThreadPermissions.value,
     });
     for (const url of republished) refreshArtifactViewer(apiUrl(url));
     lastCommitTiming = { foldMs: setStart - foldStart, setMs: Date.now() - setStart };
@@ -1452,10 +1462,10 @@ export function useChatRow(chatId: string): ChatRow | undefined {
   return useChatStore((s) => s.chats[chatId]);
 }
 
-/** The chat rows as they stand, re-rendering the caller whenever the roster's structure moves (not on every streamed token). */
+/** A copy of the chat rows, taken again whenever the roster's structure moves (not on every streamed token). */
 export function useRosterRows(): Record<string, ChatRow> {
-  useRosterVersion();
-  return useChatStore.getState().chats;
+  const version = useRosterVersion();
+  return React.useMemo(() => ({ ...useChatStore.getState().chats }), [version]);
 }
 
 export type { ChatRow, DisplayBadge };
