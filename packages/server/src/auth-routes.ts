@@ -793,7 +793,16 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         throw e;
       }
       for (const id of superseded) deps.broadcast?.({ type: 'signin.resolved', id });
-      deps.logger.info(SIGNIN_LOG_FIELDS(created.id), 'sign-in requested');
+      // Behind cloudflared + Caddy req.ip is ::1; the real client is in Cf-Connecting-Ip.
+      const cfIp = req.headers['cf-connecting-ip'];
+      deps.logger.info(
+        {
+          ...SIGNIN_LOG_FIELDS(created.id),
+          label: created.label,
+          clientIp: (Array.isArray(cfIp) ? cfIp[0] : cfIp) ?? req.ip,
+        },
+        'sign-in requested',
+      );
       deps.broadcast?.({
         type: 'signin.requested',
         id: created.id,

@@ -1,6 +1,6 @@
 // PairingScreen — shown when no credential is stored. The web surface signs in
-// by APPROVAL from a device that is already signed in: on mount it asks
-// (`POST /api/auth/signin/request`), every signed-in surface pops up an Allow /
+// by APPROVAL from a device that is already signed in: when the person clicks
+// "Ask my other devices" it asks (`POST /api/auth/signin/request`), every signed-in surface pops up an Allow /
 // Deny prompt, and Allow shows a six-digit code that is typed here and
 // redeemed for a credential — like signing in to an Apple device.
 //
@@ -36,19 +36,23 @@ export function PairingScreen({
   const [jwt, setJwt] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [asked, setAsked] = useState<
+    | { phase: 'idle' }
     | { phase: 'asking' }
     | { phase: 'waiting'; id: string; secret: string }
     | { phase: 'ended'; reason: string }
     | { phase: 'unavailable'; reason: string }
-  >({ phase: 'asking' });
+  >({ phase: 'idle' });
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
   const [redeeming, setRedeeming] = useState(false);
-  const [attempt, setAttempt] = useState(0);
+  const [attempt, setAttempt] = useState(0); // 0 = not yet asked; the person's click makes it 1
   const started = useRef(-1);
 
-  // Ask once per attempt. (The guard keeps a double-mounted effect from filing two.)
+  // Ask once per attempt, never on load: every signed-in device gets a prompt, so
+  // a bot or stray tab must not be able to trigger one. (The guard keeps a
+  // double-mounted effect from filing two.)
   useEffect(() => {
+    if (attempt === 0) return;
     if (started.current === attempt) return;
     started.current = attempt;
     setAsked({ phase: 'asking' });
@@ -137,6 +141,11 @@ export function PairingScreen({
           This surface was signed out. The server no longer accepts its credential, so sign in again
           below.
         </p>
+      ) : null}
+      {asked.phase === 'idle' ? (
+        <button type="button" data-testid="signin-ask" onClick={() => setAttempt(1)}>
+          Ask my other devices
+        </button>
       ) : null}
       {asked.phase === 'asking' ? (
         <p data-testid="signin-asking">Asking your other devices…</p>
