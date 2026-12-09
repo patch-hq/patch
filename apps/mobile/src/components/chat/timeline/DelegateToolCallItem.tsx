@@ -1,7 +1,7 @@
 import React from 'react';
 import type { ChatEventEntry } from '../../../stores/chatStore';
-import { isLiveStatus, useAgent, useAgentForCall } from '../../../stores/running';
-import { DELEGATE_STATUS_LABEL } from '../../../lib/delegateStatus';
+import { STATUS_LABEL, isLive } from '@patch/wire';
+import { useAgent, useAgentForCall } from '../../../stores/running';
 import { DelegateTranscript } from '../../DelegateTranscript';
 import { ToolBox, boxTime } from '../../ToolBox';
 import { ToolCodeText } from './toolParts';
@@ -44,11 +44,11 @@ export function DelegateToolCallItem({
   }
 
   const status = live?.status ?? 'running';
-  const working = isLiveStatus(status);
+  const working = live === undefined || isLive(live);
   // With the call's result in, the card records the spawn only: a later run of
   // the same child must not re-colour it (the Agents bar carries live state).
   const spawned = resultAck !== null;
-  const stateLabel = spawned ? 'Started' : DELEGATE_STATUS_LABEL[status];
+  const stateLabel = spawned ? 'Started' : STATUS_LABEL[status];
   return (
     <ToolBox
       testID="delegate-tool-call"

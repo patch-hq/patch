@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { labelForRun, toolSource } from '@patch/wire';
+import { labelForRun, toolSource, turnStartOf } from '@patch/wire';
 import { useChatStore } from '../../../stores/chatStore.js';
 import type { ChatEventEntry } from '../../../stores/chatStore.js';
 import { toolCallSummary, toolRunNarrative } from '../../../lib/toolSummary.js';
@@ -10,7 +10,7 @@ import {
   toolRowOpen,
   type ToolBoxState,
 } from '../../../components/ToolDisclosure.js';
-import { chatNameOf, isQuestionTool, turnStartOf } from '../timelineShared.js';
+import { chatNameOf, isQuestionTool } from '../timelineShared.js';
 import { ToolCall } from './ToolCall.js';
 import { rendererFor } from './toolRenderers.js';
 import { ToolResult, pairedResult } from './toolResult.js';

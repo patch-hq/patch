@@ -24,7 +24,7 @@ import { linkFilePayload, viewFilePayload } from './helpers';
 import { showMessageActions } from '../../MessageActions';
 import { toolCallSummary } from '../../../lib/toolSummary';
 import { toolLabel } from '../../../lib/toolsCatalog';
-import { turnStartOf } from '../../../lib/backgroundTasks';
+import { turnStartOf } from '@patch/wire';
 
 export function ToolCallItem({
   chatId,

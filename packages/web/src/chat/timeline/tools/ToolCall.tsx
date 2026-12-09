@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { labelForRun, toolSource } from '@patch/wire';
+import { labelForRun, toolSource, turnStartOf } from '@patch/wire';
 import { useChatStore } from '../../../stores/chatStore.js';
 import type { ChatEventEntry } from '../../../stores/chatStore.js';
 import { failureText, toolCallSummary } from '../../../lib/toolSummary.js';
@@ -10,7 +10,7 @@ import {
   requestToolCancel,
   type ToolBoxState,
 } from '../../../components/ToolDisclosure.js';
-import { chatNameOf, isQuestionTool, matchesPermission, turnStartOf } from '../timelineShared.js';
+import { chatNameOf, isQuestionTool, matchesPermission } from '../timelineShared.js';
 import { EditToolCall } from './EditToolCall.js';
 import { isEditToolCall, isFileWriteTool } from './toolKinds.js';
 import { rendererFor } from './toolRenderers.js';

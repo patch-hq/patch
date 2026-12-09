@@ -1,9 +1,7 @@
 import { type JSX, type KeyboardEvent, type MouseEvent } from 'react';
 import { LoaderCircle, X } from 'lucide-react';
-import type { RunningItem } from '@patch/wire';
-import { formatElapsed } from '../../lib/elapsed.js';
+import { KIND_WORD, activeNote, formatRunElapsed, isLive, type RunningItem } from '@patch/wire';
 import { formatClock } from '../../lib/formatDateTime.js';
-import { KIND_WORD, isLive, shortSpan } from '../../lib/running.js';
 import { StatusRow } from '../StatusRow.js';
 
 export interface RunningRowProps {
@@ -59,8 +57,7 @@ function agentNote(item: Extract<RunningItem, { kind: 'agent' }>, now: number): 
   if (item.status === 'awaiting-permission') return 'awaiting permission';
   if (item.outOfCredit) return 'out of credit';
   if (item.lastActivityAt === undefined) return null;
-  const quiet = now - item.lastActivityAt;
-  return quiet < 5_000 ? 'active now' : `active ${shortSpan(quiet)} ago`;
+  return activeNote(now - item.lastActivityAt);
 }
 
 function Meta({
@@ -71,7 +68,7 @@ function Meta({
   if (!isLive(item)) {
     return <>{`${item.status} ${formatClock(item.endedAt!)}`}</>;
   }
-  const elapsed = formatElapsed(item.startedAt, now);
+  const elapsed = formatRunElapsed(item.startedAt, now);
   if (item.kind === 'agent') {
     const note = agentNote(item, now);
     return <>{note === null ? elapsed : `${note} · ${elapsed}`}</>;

@@ -228,6 +228,7 @@ export * from './compatContract.js';
 export * from './host-health.js';
 export * from './host-update-stuck.js';
 export * from './chat-status-label.js';
+export * from './running.js';
 export * from './notification-display.js';
 export * from './recovery-line.js';
 export * from './turn-states.js';
