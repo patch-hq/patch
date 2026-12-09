@@ -214,12 +214,13 @@ const CALL_KT = [
   'PcmPlayer.kt',
   'PatchCallSoundsModule.kt',
   'TelecomCall.kt',
+  'CallNotificationText.kt',
+  'PlaybackLeadIn.kt',
 ].map(
   (file) => [file, fs.readFileSync(path.join(__dirname, 'native', file), 'utf8')],
 );
-const CALL_FRAMES_TEST_KT = fs.readFileSync(
-  path.join(__dirname, 'native-test', 'CallFramesTest.kt'),
-  'utf8',
+const CALL_TESTS_KT = ['CallFramesTest.kt', 'CallNotificationTextTest.kt', 'PlaybackLeadInTest.kt'].map(
+  (file) => [file, fs.readFileSync(path.join(__dirname, 'native-test', file), 'utf8')],
 );
 const VOICE_TTS_KT = fs.readFileSync(
   path.join(__dirname, 'native', 'PatchVoiceTtsModule.kt'),
@@ -250,7 +251,7 @@ const withNativeFiles = (config) =>
       const testDir = path.join(root, 'app/src/test/java', PKG_PATH);
       fs.mkdirSync(testDir, { recursive: true });
       fs.writeFileSync(path.join(testDir, 'SmartTurnFeaturesTest.kt'), SMART_TURN_TEST_KT);
-      fs.writeFileSync(path.join(testDir, 'CallFramesTest.kt'), CALL_FRAMES_TEST_KT);
+      for (const [file, src] of CALL_TESTS_KT) fs.writeFileSync(path.join(testDir, file), src);
       return cfg;
     },
   ]);

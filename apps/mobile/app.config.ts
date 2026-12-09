@@ -269,6 +269,7 @@ const config: ExpoConfig = {
       {
         android: {
           kotlinVersion: '1.9.24',
+          compileSdkVersion: 36,
         },
       },
     ],
@@ -283,9 +284,7 @@ const config: ExpoConfig = {
       {
         color: '#3a5e2c',
         // The urgent rung's sound (spec/09 § Reaching the user), played by the
-        // `patch_urgent_alert` channel. This is a bare workflow, so the file is
-        // ALSO committed at android/app/src/main/res/raw/ — without a prebuild
-        // this list alone puts nothing in the APK.
+        // `patch_urgent_alert` channel. The prebuild copies it into res/raw/.
         sounds: ['./assets/sounds/patch_urgent.wav'],
       },
     ],
@@ -296,6 +295,10 @@ const config: ExpoConfig = {
     './plugins/withReadyChip',
     './plugins/withCallWidget',
     './plugins/withPhoneControl',
+    './plugins/withSchemeChrome',
+    './plugins/withReleaseSigning',
+    './plugins/withGradleToolchain',
+    './plugins/withLauncherIcons',
     [
       'expo-splash-screen',
       {

@@ -23,22 +23,22 @@ class MainApplication : Application(), ReactApplication {
         object : DefaultReactNativeHost(this) {
           override fun getPackages(): List<ReactPackage> {
             val packages = PackageList(this).packages
+            // Hand-rolled foreground-audio-service module (not autolinked) —
+            // keeps the voice session alive while backgrounded (spec/15).
+            packages.add(PatchVoiceAudioServicePackage())
+            // Android share-sheet bridge (not autolinked) — see
+            // plugins/withShareIntent.js.
+            packages.add(PatchSharePackage())
+            // Image paste into the composer (not autolinked) — see
+            // plugins/withImagePaste.js.
+            packages.add(PatchPastePackage())
+            // Native crash capture (not autolinked) — see plugins/withCrashCapture.js.
+            packages.add(PatchCrashPackage())
             // Status-bar ready chip (not autolinked) — see plugins/withReadyChip.js.
             packages.add(PatchReadyChipPackage())
             // Media key presses for phone control (not autolinked) — see
             // plugins/withPhoneControl.js.
             packages.add(PatchMediaKeyPackage())
-            // Native crash capture (not autolinked) — see plugins/withCrashCapture.js.
-            packages.add(PatchCrashPackage())
-            // Image paste into the composer (not autolinked) — see
-            // plugins/withImagePaste.js.
-            packages.add(PatchPastePackage())
-            // Android share-sheet bridge (not autolinked) — see
-            // plugins/withShareIntent.js.
-            packages.add(PatchSharePackage())
-            // Hand-rolled foreground-audio-service module (not autolinked) —
-            // keeps the voice session alive while backgrounded (spec/15).
-            packages.add(PatchVoiceAudioServicePackage())
             // Packages that cannot be autolinked yet can be added manually here, for example:
             // packages.add(new MyReactNativePackage());
             return packages
