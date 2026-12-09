@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { useTranscriptScroll } from './useTranscriptScroll.js';
 

@@ -2,6 +2,7 @@
 // (Todoist, Patch Updates: "patch mini sidebar … just shows status dots … so
 // you can go up and down without having the whole thing open").
 
+import type { JSX } from 'react';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';

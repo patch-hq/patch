@@ -1,6 +1,7 @@
 // "Send answer and snooze" is a snooze like any other: the open chat leaves the
 // list, so you move on to the next chat (spec/04 § Snooze, same path as the sheet).
 
+import type { JSX } from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';

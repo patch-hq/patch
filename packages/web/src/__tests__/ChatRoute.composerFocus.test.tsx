@@ -9,6 +9,7 @@
 // plus the guard that stops it stealing the cursor from a card that has
 // already taken it for its own keys.
 
+import type { JSX } from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, act, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate } from 'react-router-dom';

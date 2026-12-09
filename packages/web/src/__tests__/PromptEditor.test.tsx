@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { useState } from 'react';
+import { useState, type JSX } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { PromptEditor, findMatches } from '../components/PromptEditor.js';
 

@@ -3,6 +3,8 @@
 // carries the accent fill; an offline one is visible but not selectable. No
 // tooltips — the chip reads the host's name and nothing hides behind it.
 //
+import type { JSX } from 'react';
+
 export interface HostPickerOption {
   hostId: string;
   label: string;

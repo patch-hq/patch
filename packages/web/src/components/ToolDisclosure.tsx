@@ -1,7 +1,7 @@
 // The one tool-call box and the pieces it is made of (spec/14 ## Main chat
 // panel — Tool calls). Used by every tool call, run and hand-off row.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { Check, CircleAlert } from 'lucide-react';
 import { getActiveWs } from '../api/ws.js';
 import { formatStopwatch } from '../lib/elapsed.js';

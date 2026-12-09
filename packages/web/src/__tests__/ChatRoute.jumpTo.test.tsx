@@ -3,6 +3,7 @@
 // jsdom has no layout, so the scroll GEOMETRY is e2e's
 // (e2e/chat-search.spec.ts); this pins the wiring.
 
+import type { JSX } from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, act, cleanup } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
