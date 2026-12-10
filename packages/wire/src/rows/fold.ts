@@ -274,12 +274,13 @@ function onDelta(w: Work, e: Of<'chat.message_delta'>): void {
   }
   // A delta that trails its own final message (reordered or replayed frames) is
   // for a reply already finished: opening a new in-flight entry drew it twice.
-  if (
-    lastIndexWhere(
-      w.live,
-      (x) => x.kind === 'message' && x.role === 'assistant' && x.seq === e.messageSeq,
-    ) >= 0
-  )
+  // A later user turn means the seq belongs to a new reply (replayed history seqs
+  // can collide with a live turn's), so that delta is genuine.
+  const done = lastIndexWhere(
+    w.live,
+    (x) => x.kind === 'message' && x.role === 'assistant' && x.seq === e.messageSeq,
+  );
+  if (done >= 0 && !w.live.slice(done + 1).some((x) => x.kind === 'message' && x.role === 'user'))
     return;
   const entry: Entry = {
     key: mint(w, `m${e.messageSeq}`),
