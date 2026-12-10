@@ -9,6 +9,7 @@ import { existsSync, readFileSync, createReadStream, statSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { createServer } from './http/create-server.js';
 import { buildCoreArea } from './areas/core.js';
+import { buildSettingsArea, SETTINGS_SURFACE } from './areas/settings.js';
 import staticPlugin from '@fastify/static';
 import helmetPlugin from '@fastify/helmet';
 import { APP_CSP } from '@patch/wire/app-csp';
@@ -48,7 +49,6 @@ import { createBrowserUseReader, HostOfflineError } from './browser-use.js';
 import { ToolLog } from './tool-log.js';
 import { createUsageReader, isUsagePeriod } from './usage-report.js';
 import { accountZone, DEFAULT_SETTINGS } from './settings.js';
-import { SharedSettingsService } from './shared-settings.js';
 import { registerSettingsRoutes } from './settings-routes.js';
 import { ComposerDraftStore } from './composer-drafts.js';
 import { ViewPositionStore } from './view-position.js';
@@ -130,7 +130,6 @@ import { registerWebhookRoutes } from './jobs/webhooks.js';
 import { registerTodoistRoutes } from './jobs/todoist.js';
 import { registerJobRoutes } from './jobs/routes.js';
 import { attachJobsRpcBridge } from './jobs/rpc-bridge.js';
-import { attachAccountsRpcBridge } from './accounts-rpc-bridge.js';
 import { attachApiRpcBridge } from './api-rpc-bridge.js';
 import { attachEventsRpcBridge } from './events-rpc-bridge.js';
 import type { Job, JobsInterface } from './jobs/types.js';
@@ -166,9 +165,6 @@ import { authed } from './http/authed.js';
 
 /** How long a socket has to answer the going-away notice before a stop cuts it. */
 export const WS_CLOSE_GRACE_MS = 2_000;
-
-/** The surface id settings frames to hosts are sent under. */
-const SETTINGS_SURFACE = 'shared-settings';
 
 export interface BuildOptions {
   logger?: boolean | object;
@@ -343,6 +339,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hostInbox,
     hostLink,
   } = core;
+  const settings = buildSettingsArea(app, opts, core);
+  const updateControl = opts.updateControl ?? new UpdateControl({ dataDir: null });
+  updateControl.setAutoUpdate(() => settings.current().autoUpdateHosts);
   let wsHubRef: WsHub | undefined;
   const queueTracker = new QueueTracker(chatRegistry);
   hostLink.onEvent((event) => queueTracker.observe(event));
@@ -515,10 +514,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       const state = chatRegistry.rehome(chatId, hostId, row.folder);
       if (state) wsHub.broadcastChatState(state);
     },
-    currentFolder: () => (accountSettings?.current() ?? DEFAULT_SETTINGS).managerFolder,
+    currentFolder: () => settings.current().managerFolder,
     resetFolder: () => {
-      if (!accountSettings) throw new Error('account settings are not configured');
-      accountSettings.update({ managerFolder: '' });
+      settings.update({ managerFolder: '' });
     },
   });
   const specialThreadHost = (): string | null => registry.managerHostId();
@@ -668,52 +666,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   });
   hostLink.onEvent((event) => acpLogins.observe(event));
 
-  // ---- shared settings (spec/01 § Settings) + finished chats ----
-  // Same dataDir resolution as the jobs subsystem: absent one (a test that
-  // injects a bare registry with no disk), there is nowhere to persist
-  // settings, so there is no store and the defaults stand.
-  const accountSettings = accountDir
-    ? new SharedSettingsService({
-        dataDir: accountDir,
-        sendToHost: (hostId, event) => hostLink.sendTo(hostId, SETTINGS_SURFACE, event),
-        onlineHostIds: () => hostLink.onlineHostIds(),
-        broadcast: (event) => void connections.sendToAll(event),
-        hostName: (hostId) => registry.hostLabel(hostId),
-        ...(opts.validateClaudeToken ? { validateClaude: opts.validateClaudeToken } : {}),
-        ...(opts.validateOpenAIKey ? { validateOpenAIKey: opts.validateOpenAIKey } : {}),
-        ...(opts.keyCheckFetch ? { keyCheckFetch: opts.keyCheckFetch } : {}),
-        logger: log.child({ component: 'shared-settings' }),
-      })
-    : undefined;
-  if (accountSettings)
-    presence.readSendToPhoneAfterFrom(() => accountSettings.current().sendToPhoneAfter);
-  // The one switch over server, hosts and app updates (update-control.ts).
-  const updateControl = opts.updateControl ?? new UpdateControl({ dataDir: null });
-  updateControl.setAutoUpdate(
-    () => (accountSettings?.current() ?? DEFAULT_SETTINGS).autoUpdateHosts,
-  );
-  // A chat stopped on a limit or a sign-in takes its status from the state of
-  // the account it ran on (spec/12 § Limits and sign-in).
-  chatRegistry.setAccounts({
-    state: (accountId) => accountSettings?.accountState(accountId),
-  });
-  if (accountSettings) {
-    accountSettings.onAccountStates(() => chatRegistry.accountStatesChanged());
-    accountSettings.startCredentialRefresh();
-    app.addHook('onClose', async () => accountSettings.close());
-    hostLink.onEvent((event: WireEvent) => accountSettings.handleHostEvent(event));
-    hostLink.onHostStatus((hostId, status) => {
-      if (status === 'online') accountSettings.hostOnline(hostId);
-      else accountSettings.hostOffline(hostId);
-    });
-    // A host already attached before this subscription (an in-process link in
-    // tests) is greeted too.
-    for (const hostId of hostLink.onlineHostIds()) accountSettings.hostOnline(hostId);
-  }
-
   const managerFinished = new ManagerFinishedCollector({
     chats: chatRegistry,
-    settings: () => accountSettings?.current() ?? DEFAULT_SETTINGS,
+    settings: () => settings.current(),
     managerHostId: () => {
       const id = specialThreadHost();
       return id && hostLink.onlineHostIds().includes(id) ? id : undefined;
@@ -755,7 +710,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
 
   const threadRotator = new ThreadRotator({
     chats: chatRegistry,
-    settings: () => accountSettings?.current() ?? DEFAULT_SETTINGS,
+    settings: () => settings.current(),
     rotate: (chatId) => hostLink.send('thread-rotation', { type: 'chat.rotate_request', chatId }),
     logger: log.child({ component: 'thread-rotation' }),
   });
@@ -781,7 +736,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // has held, so a phone that is put away is already there when it is opened.
   const stopHandoverPush = startHandoverPush({
     viewPosition,
-    enabled: () => (accountSettings?.current() ?? DEFAULT_SETTINGS).syncPosition,
+    enabled: () => settings.current().syncPosition,
     phones: () => {
       const account = registry.getAccount();
       return account ? registry.listPushTokenRecords(account.accountId) : [];
@@ -808,8 +763,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     logger: log.child({ component: 'notification-router' }),
     registry,
     presence,
-    deviceLevel: (surfaceId) =>
-      (accountSettings?.current() ?? DEFAULT_SETTINGS).deviceNotifications[surfaceId],
+    deviceLevel: (surfaceId) => settings.current().deviceNotifications[surfaceId],
     connections,
     dataDir: notificationsDataDir,
     pushBackend,
@@ -853,10 +807,10 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     ...(opts.callTimeoutMs !== undefined ? { timeoutMs: opts.callTimeoutMs } : {}),
     ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
     idGenerator,
-    reach: () => (accountSettings?.current() ?? DEFAULT_SETTINGS).reach,
+    reach: () => settings.current().reach,
     agentCalls: () => {
-      const settings = accountSettings?.current() ?? DEFAULT_SETTINGS;
-      return { canCall: settings.agentsCanCall, autoAnswer: settings.agentCallAutoAnswer };
+      const { agentsCanCall, agentCallAutoAnswer } = settings.current();
+      return { canCall: agentsCanCall, autoAnswer: agentCallAutoAnswer };
     },
     speakTarget: () => {
       const account = registry?.getAccount();
@@ -895,7 +849,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       onHostSleep: (hostId, asleep) => hostHealth.noteAsleep(hostId, asleep),
       logger: log.child({ component: 'ws-hub' }),
       onChatLinkLost: (chatId) => chatCompletionNotifier.hostLinkLost(chatId),
-      ...(accountSettings ? { sharedSettings: () => accountSettings.changedEvent() } : {}),
+      sharedSettings: () => settings.changedEvent(),
       timersSnapshot: () => ({ type: 'timers.changed', timers: timers.list() }),
       cardsSnapshot: () => ({ type: 'cards.changed', cards: screens.allCards() }),
       registry,
@@ -921,8 +875,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       getAppVersion: () => readServedBundleVersion?.() ?? appBundleVersion,
       serverVersion: VERSION,
       autoUpdateHosts: () => updateControl.mayUpdate(),
-      autoContinueInterrupted: () =>
-        (accountSettings?.current() ?? DEFAULT_SETTINGS).autoContinueInterrupted,
+      autoContinueInterrupted: () => settings.current().autoContinueInterrupted,
       // Read per connect, not cached: a deploy publishes the host and restarts
       // this server in one run, but a hand-published host must count too. A
       // missing or unreadable manifest is null — "nothing published", which the
@@ -998,7 +951,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   };
   const timers = new TimerService({
     logger: log.child({ component: 'timers' }),
-    timeZone: () => accountZone(accountSettings?.current() ?? DEFAULT_SETTINGS),
+    timeZone: () => accountZone(settings.current()),
     ...(timersDataDir ? { file: join(timersDataDir, 'timers.json') } : {}),
     ...(opts.nowMs ? { now: opts.nowMs } : {}),
     onChanged: (all) => {
@@ -1012,7 +965,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // Screens (spec/16 § Screens): the server holds what each screen shows.
   const screens = new ScreenService({
     logger: log.child({ component: 'screens' }),
-    timeZone: () => accountZone(accountSettings?.current() ?? DEFAULT_SETTINGS),
+    timeZone: () => accountZone(settings.current()),
     ...(timersDataDir ? { file: join(timersDataDir, 'screens.json') } : {}),
     screens: () =>
       registry
@@ -1040,8 +993,8 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       .map((s) => ({ id: s.surfaceId, label: s.label }));
   const tv = new TvService({
     logger: log.child({ component: 'tv' }),
-    timeZone: () => accountZone(accountSettings?.current() ?? DEFAULT_SETTINGS),
-    quietHoursEnd: () => (accountSettings?.current() ?? DEFAULT_SETTINGS).quietHoursEnd,
+    timeZone: () => accountZone(settings.current()),
+    quietHoursEnd: () => settings.current().quietHoursEnd,
     ...(timersDataDir ? { file: join(timersDataDir, 'tv.json') } : {}),
     tvs,
     isOnline: (id) => deviceControl?.list().some((d) => d.deviceId === id) ?? false,
@@ -1161,7 +1114,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
           void callOrchestrator.startCall(speak).catch((err: unknown) => {
             log.warn({ err: (err as Error).message }, 'voice result: speaking it failed');
           }),
-        reach: () => (accountSettings?.current() ?? DEFAULT_SETTINGS).reach,
+        reach: () => settings.current().reach,
       });
       return;
     }
@@ -2171,12 +2124,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     broadcastChatState: (event) => wsHub.broadcastChatState(event),
     // The account's default model, applied to any spawn that names none. Read
     // per request so a change in Settings reaches the next spawn.
-    ...(accountSettings
-      ? {
-          defaultModel: (): string =>
-            accountSettings.current().defaultModel ?? DEFAULT_SETTINGS.defaultModel,
-        }
-      : {}),
+    defaultModel: (): string => settings.current().defaultModel ?? DEFAULT_SETTINGS.defaultModel,
     ...(opts.spawnErrorWaitMs !== undefined ? { spawnErrorWaitMs: opts.spawnErrorWaitMs } : {}),
   });
 
@@ -2259,17 +2207,16 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   });
 
   // ---- provider keys REST, shared across every host (spec/02 § Provider keys) ----
-  if (accountSettings)
-    registerSettingsRoutes(app, {
-      registry,
-      shared: accountSettings,
-      acpLogins,
-      ...(opts.exchangeClaudeCode ? { exchangeClaudeCode: opts.exchangeClaudeCode } : {}),
-      ...(opts.listenForClaudeSignIn ? { listenForClaudeSignIn: opts.listenForClaudeSignIn } : {}),
-      ...(opts.chatgptDevice ? { chatgptDevice: opts.chatgptDevice } : {}),
-      ...(opts.mcpOAuth ? { mcpOAuth: opts.mcpOAuth } : {}),
-      ...(opts.nowMs ? { now: opts.nowMs } : {}),
-    });
+  registerSettingsRoutes(app, {
+    registry,
+    shared: settings,
+    acpLogins,
+    ...(opts.exchangeClaudeCode ? { exchangeClaudeCode: opts.exchangeClaudeCode } : {}),
+    ...(opts.listenForClaudeSignIn ? { listenForClaudeSignIn: opts.listenForClaudeSignIn } : {}),
+    ...(opts.chatgptDevice ? { chatgptDevice: opts.chatgptDevice } : {}),
+    ...(opts.mcpOAuth ? { mcpOAuth: opts.mcpOAuth } : {}),
+    ...(opts.nowMs ? { now: opts.nowMs } : {}),
+  });
 
   // ---- link preview REST route (spec/14 § Message links) ----
   registerLinkPreviewRoutes(app, {
@@ -2283,7 +2230,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     registry,
     hostLink,
     idGenerator,
-    settings: () => accountSettings?.current() ?? DEFAULT_SETTINGS,
+    settings: () => settings.current(),
   });
 
   // ---- client crash reports (phone error boundary / native crash) ----
@@ -2311,11 +2258,8 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   registerWebBotAuthRoutes(app, {
     hostLink,
     registry,
-    settings: () => accountSettings?.current() ?? DEFAULT_SETTINGS,
-    keyB64: () => {
-      if (!accountSettings) throw new Error('Web Bot Auth identity store is unavailable');
-      return accountSettings.webBotAuthKey();
-    },
+    settings: () => settings.current(),
+    keyB64: () => settings.webBotAuthKey(),
   });
   registerSecretsRoutes(app, {
     logger: log.child({ component: 'secrets-routes' }),
@@ -2504,7 +2448,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       releaseProblem: () => releaseCheckProblem(),
     },
     hostLink,
-    ...(accountSettings ? { accountSettings } : {}),
+    accountSettings: settings,
     // A changed default model reaches every host that is up; one that is down
     // is corrected by the `host.host` reconcile when it comes back.
     terminateSurface: (surfaceId: string) => connections.terminateSurface(surfaceId),
@@ -2600,7 +2544,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     // A fire waiting on a host that is down or asleep is announced once it is
     // 10 minutes late, naming the host and how long it has been due.
     onLate: lateFireHandler(notificationLog),
-    timeZone: () => accountZone(accountSettings?.current() ?? DEFAULT_SETTINGS),
+    timeZone: () => accountZone(settings.current()),
     // `ensure` (upsert) actions key on whether their persistent chat already
     // exists in the registry mirror to decide spawn-vs-message.
     chatExists: (chatId) => chatRegistry.get(chatId) !== undefined,
@@ -2625,15 +2569,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     // per fire, not captured once, so a change in Settings reaches the next
     // fire rather than waiting for a server restart. Only the settings store's
     // absence (a test with no dataDir) leaves it unset.
-    ...(accountSettings
-      ? {
-          defaultModel: (): string =>
-            accountSettings.current().jobDefaultModel ?? DEFAULT_SETTINGS.jobDefaultModel,
-          // The autonomy prompt every fire carries unless its job overrides it
-          // (spec/08 § Autonomy prompt). Per fire, for the same reason.
-          autonomyPrompt: (): string => accountSettings.current().jobAutonomyPrompt,
-        }
-      : {}),
+    defaultModel: (): string =>
+      settings.current().jobDefaultModel ?? DEFAULT_SETTINGS.jobDefaultModel,
+    autonomyPrompt: (): string => settings.current().jobAutonomyPrompt,
     // Retires a one-off job once one of its fires settles ok (spec/08
     // § One-off jobs). The dispatcher is where the host's own outcome lands,
     // and the store is the only writer of `expiredAt`.
@@ -2712,15 +2650,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     logs: jobLogs,
     logger: log.child({ component: 'jobs-rpc-bridge' }),
   });
-
-  // A host's own CLI and agents list/reorder the shared accounts over the link.
-  const detachAccountsBridge = accountSettings
-    ? attachAccountsRpcBridge({
-        link: hostLink,
-        shared: accountSettings,
-        logger: log.child({ component: 'accounts-rpc-bridge' }),
-      })
-    : undefined;
 
   // A host's own CLI manages patch through the link, with no paired credential.
   const detachApiBridge = attachApiRpcBridge({
@@ -2816,7 +2745,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     recurrenceScheduler.stop();
     jobDispatcher.close();
     detachJobsBridge();
-    detachAccountsBridge?.();
     detachApiBridge();
     detachEventsBridge();
     if (jobs instanceof JobStore) await jobs.close();
