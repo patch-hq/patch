@@ -233,7 +233,11 @@ export default function NewChat(): React.ReactElement {
   // ── Create on first send ──────────────────────────────────────────────────
   // Once created, the send goes into the chat at once (its uploads follow it
   // there), so there is never a created chat left to retry into or discard.
+  // One chat per draft: a call pressed after a send (or a second call press)
+  // continues the chat this draft already made instead of creating another.
+  const createdChatId = React.useRef<string | null>(null);
   const createChat = async (): Promise<string | null> => {
+    if (createdChatId.current !== null) return createdChatId.current;
     const pushError = useUiStore.getState().pushError;
     if (hostId === null) {
       pushError(errorCopy.title('chooseHost'));
@@ -261,6 +265,7 @@ export default function NewChat(): React.ReactElement {
       if (effort !== null) {
         getWs().send({ type: 'chat.effort_request', chatId: res.chatId, effort });
       }
+      createdChatId.current = res.chatId;
       return res.chatId;
     } catch (e) {
       // The host's `chat.error` for a refused spawn may already have seeded

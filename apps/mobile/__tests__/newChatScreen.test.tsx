@@ -1169,6 +1169,15 @@ describe('NewChat — header call buttons', () => {
     expect(startVoiceCall).toHaveBeenCalledWith('chat_new', 'hands-free');
   });
 
+  it('a second call press continues the chat the first made instead of creating another', async () => {
+    __setLocalSearchParams({ hostId: HOST, folder: '/p/one' });
+    const r = await renderReady();
+    await press(r, 'new-chat-call');
+    await press(r, 'new-chat-hands-free');
+    expect(api.createChat).toHaveBeenCalledTimes(1);
+    expect(startVoiceCall).toHaveBeenCalledWith('chat_new', 'hands-free');
+  });
+
   it('with no folder chosen it says so and starts nothing', async () => {
     const r = await renderReady();
     await press(r, 'new-chat-call');

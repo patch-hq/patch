@@ -242,3 +242,51 @@ describe('retryTurn', () => {
     expect(useUiStore.getState().errors.length).toBe(1);
   });
 });
+
+describe('outbox (a restart loses no turn)', () => {
+  it('a turn waiting on an upload is restored and sent after a restart, text behind it too', async () => {
+    const { _clearOutbox } = await import('../src/lib/outbox');
+    _clearOutbox();
+    let finish!: (v: unknown) => void;
+    uploadAttachmentSpy.mockReturnValue(new Promise((r) => (finish = r)));
+    sendMessage('c1', 'with file', [file('a.pdf')]);
+    sendMessage('c1', 'text behind it', []);
+    expect(submitSpy).not.toHaveBeenCalled();
+
+    // The process dies: the in-memory queue is gone, the outbox is not.
+    _resetSendQueue();
+    useChatStore.getState()._reset();
+    uploadAttachmentSpy.mockReset();
+    uploadAttachmentSpy.mockResolvedValue({
+      ref: { id: 'r1', name: 'a.pdf', mimeType: 'application/pdf', kind: 'file' },
+    });
+    const { restoreOutbox } = await import('../src/lib/sendQueue');
+    restoreOutbox();
+    await flush();
+
+    expect(submitSpy.mock.calls.map((c) => c[1])).toEqual(['with file', 'text behind it']);
+    void finish;
+  });
+
+  it('a turn the host acknowledged is not restored', async () => {
+    const { _clearOutbox, storedTurns } = await import('../src/lib/outbox');
+    _clearOutbox();
+    submitSpy.mockRestore();
+    const localId = sendMessage('c1', 'hello', []);
+    expect(storedTurns()).toHaveLength(1);
+    deliveryTracker.observe({ type: 'chat.input_ack', chatId: 'c1', localId } as never);
+    expect(storedTurns()).toHaveLength(0);
+    deliveryTracker.reset();
+  });
+
+  it('discarding a failed upload forgets it', async () => {
+    const { _clearOutbox, storedTurns } = await import('../src/lib/outbox');
+    _clearOutbox();
+    uploadAttachmentSpy.mockRejectedValue(new Error('boom'));
+    const localId = sendMessage('c1', 'x', [file('a.pdf')]);
+    await flush();
+    expect(storedTurns()).toHaveLength(1);
+    discardUpload('c1', localId);
+    expect(storedTurns()).toHaveLength(0);
+  });
+});
