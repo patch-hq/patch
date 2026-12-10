@@ -1272,7 +1272,11 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     requestId: 'qp1',
     items: [{ type: 'chat.input', chatId: 'c1', message: 'while you work', localId: 'L1' }],
   },
-  'chat.queue_held': { type: 'chat.queue_held', chatId: 'c1', held: true },
+  'chat.queue_held': {
+    type: 'chat.queue_held',
+    chats: [{ chatId: 'c1', held: true }],
+    complete: true,
+  },
   'chat.turn_started': {
     type: 'chat.turn_started',
     chatId: 'c1',

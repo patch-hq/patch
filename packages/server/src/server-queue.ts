@@ -109,6 +109,8 @@ export class ServerQueue {
    * drops the press, and the messages simply wait their turn).
    */
   private readonly sendNow = new Map<string, number>();
+  /** Chats whose host was last told its queue holds work for them (memory only: a host is told afresh on attach). */
+  private readonly told = new Set<string>();
   private readonly path: string | null;
 
   private sweep: ReturnType<typeof setInterval> | null = null;
@@ -156,6 +158,43 @@ export class ServerQueue {
     return (this.queues.get(chatId)?.length ?? 0) > 0 || this.requests.has(chatId);
   }
 
+  /** The work owed changed: the registry works the status out again, and the host hears when what it holds changed. */
+  private owedChanged(chatId: string): void {
+    this.deps.onOwedChange?.(chatId);
+    this.tellHost(chatId, false);
+  }
+
+  /** Tell the chat's host whether this queue holds work for it, when that moved (or always, as the answer to a message it sent back). */
+  private tellHost(chatId: string, always: boolean): void {
+    const hostId = this.deps.chats.get(chatId)?.hostId;
+    if (hostId === undefined) return;
+    const held = this.owes(chatId);
+    if (this.told.has(chatId) === held && !always) return;
+    if (held) this.told.add(chatId);
+    else this.told.delete(chatId);
+    try {
+      this.deps.sendTo(hostId, '_server', { type: 'chat.queue_held', chats: [{ chatId, held }] });
+    } catch (err) {
+      this.deps.logger.error({ chatId, err }, 'server-queue: could not tell the host what is held');
+    }
+  }
+
+  /** A host attached: it is told every chat of its own this queue holds work for, and drops any hold it kept from before. */
+  hostAttached(hostId: string): void {
+    const held = [...new Set([...this.queues.keys(), ...this.requests.keys()])].filter(
+      (chatId) => this.deps.chats.get(chatId)?.hostId === hostId,
+    );
+    for (const chatId of [...this.told]) {
+      if (this.deps.chats.get(chatId)?.hostId === hostId) this.told.delete(chatId);
+    }
+    for (const chatId of held) this.told.add(chatId);
+    this.deps.sendTo(hostId, '_server', {
+      type: 'chat.queue_held',
+      chats: held.map((chatId) => ({ chatId, held: true })),
+      complete: true,
+    });
+  }
+
   /**
    * A surface sent a message. Returns true when the server took it (and
    * acknowledged it); false when it goes to the host on another road (an
@@ -196,12 +235,12 @@ export class ServerQueue {
     this.save();
     // A message handed over is watched too: one the host never acknowledges is sent again.
     this.watchStalls();
-    if (item.sent) this.deps.onOwedChange?.(event.chatId);
+    if (item.sent) this.owedChanged(event.chatId);
     else {
       // Waiting here: the server acknowledges it. One sent on is acknowledged by the host.
       this.ack(surfaceId, event);
       this.refresh(event.chatId, item);
-      this.deps.onOwedChange?.(event.chatId);
+      this.owedChanged(event.chatId);
     }
     return true;
   }
@@ -215,7 +254,7 @@ export class ServerQueue {
       this.requests.set(event.chatId, held);
       this.save();
       this.watchStalls();
-      this.deps.onOwedChange?.(event.chatId);
+      this.owedChanged(event.chatId);
     }
     return true;
   }
@@ -240,6 +279,7 @@ export class ServerQueue {
     }
     if (event.type === 'host.queue_input') {
       this.requeue(event.event);
+      this.tellHost(event.event.chatId, true);
       return event;
     }
     // The host has the message (or refused it): it is no longer in flight.
@@ -270,7 +310,7 @@ export class ServerQueue {
     if (items.length === 0) this.queues.delete(chatId);
     this.noteDelivered(chatId, [localId]);
     this.save();
-    this.deps.onOwedChange?.(chatId);
+    this.owedChanged(chatId);
     const host = this.deps.chats.get(chatId)?.hostId;
     if (host !== undefined) this.hostFactsChanged(chatId, host);
   }
@@ -335,7 +375,7 @@ export class ServerQueue {
     this.requests.delete(chatId);
     this.save();
     for (const r of held) this.deps.sendTo(hostId, r.surfaceId, r.event);
-    this.deps.onOwedChange?.(chatId);
+    this.owedChanged(chatId);
   }
 
   /** A host's memory went critical or recovered: what waits for it goes when it can take it. */
@@ -577,7 +617,7 @@ export class ServerQueue {
     if (late.length === 0) {
       if (lateRequests.length > 0) {
         this.save();
-        this.deps.onOwedChange?.(chatId);
+        this.owedChanged(chatId);
       }
       return;
     }
@@ -594,7 +634,7 @@ export class ServerQueue {
       });
       this.deps.expired?.(chatId, item.event, item.queuedAt);
     }
-    this.deps.onOwedChange?.(chatId);
+    this.owedChanged(chatId);
   }
 
   /** A host left the account: nothing waiting for it will be delivered. */
@@ -602,7 +642,7 @@ export class ServerQueue {
     for (const chatId of [...this.requests.keys()]) {
       if (this.deps.chats.get(chatId)?.hostId !== hostId) continue;
       this.requests.delete(chatId);
-      this.deps.onOwedChange?.(chatId);
+      this.owedChanged(chatId);
     }
     for (const [chatId, items] of [...this.queues]) {
       if (this.deps.chats.get(chatId)?.hostId !== hostId) continue;
@@ -615,7 +655,7 @@ export class ServerQueue {
           reason: 'cancelled',
         });
       }
-      this.deps.onOwedChange?.(chatId);
+      this.owedChanged(chatId);
     }
     this.save();
   }
@@ -638,7 +678,7 @@ export class ServerQueue {
     if (kept.length === 0) this.queues.delete(chatId);
     else this.queues.set(chatId, kept);
     this.save();
-    if (kept.length === 0) this.deps.onOwedChange?.(chatId);
+    if (kept.length === 0) this.owedChanged(chatId);
   }
 
   private isMachine(item: QueueItem): boolean {
@@ -687,7 +727,7 @@ export class ServerQueue {
     if (items.length === 0) this.queues.delete(chatId);
     this.save();
     this.deps.inject({ type: 'chat.dequeued', chatId, localId, reason: 'cancelled' });
-    if (items.length === 0) this.deps.onOwedChange?.(chatId);
+    if (items.length === 0) this.owedChanged(chatId);
     else this.refresh(chatId);
     return true;
   }
@@ -810,7 +850,7 @@ export class ServerQueue {
         reason: 'cancelled',
       });
     }
-    this.deps.onOwedChange?.(chatId);
+    this.owedChanged(chatId);
   }
 
   private ack(surfaceId: string, event: ChatInputEvent): void {

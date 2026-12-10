@@ -47,12 +47,16 @@ describe('ServerQueue', () => {
   let chats: ChatRegistry;
   let injected: WireEvent[];
   let sent: Array<{ hostId: string; surfaceId: string; event: WireEvent }>;
+  let held: WireEvent[];
   let online: boolean;
 
   const make = (extra: Partial<ServerQueueDeps> = {}): ServerQueue => {
     const queue = new ServerQueue({
       chats,
-      sendTo: (hostId, surfaceId, event) => sent.push({ hostId, surfaceId, event }),
+      sendTo: (hostId, surfaceId, event) => {
+        if (event.type === 'chat.queue_held') held.push(event);
+        else sent.push({ hostId, surfaceId, event });
+      },
       isOnline: () => online,
       inject: (e) => injected.push(e),
       onOwedChange: (chatId) => chats.recompute(chatId),
@@ -83,6 +87,7 @@ describe('ServerQueue', () => {
     hostFacts = createHostFacts('d1');
     injected = [];
     sent = [];
+    held = [];
     online = true;
     chats.observe(spawned());
   });
@@ -751,6 +756,7 @@ describe('ServerQueue', () => {
       const q = make({ now: () => clock, stuckMs: 500, stallSweepMs: 5 });
       // The host cannot be reached at hand-over: the message stays waiting.
       (q as unknown as { deps: ServerQueueDeps }).deps.sendTo = (h, s, e) => {
+        if (e.type === 'chat.queue_held') return;
         if (failing) throw new Error('socket closed');
         sent.push({ hostId: h, surfaceId: s, event: e });
       };

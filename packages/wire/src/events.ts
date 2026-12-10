@@ -8782,18 +8782,20 @@ export const PatchQueuePullResponseEvent = z
 export type PatchQueuePullResponseEvent = z.infer<typeof PatchQueuePullResponseEvent>;
 
 /**
- * Server → host: whether the server's queue holds work for this chat (a message
- * waiting, or one in flight to the host). Sent when that changes, in reply to
- * each `host.queue_input`, and for every chat that still owes work when a host
- * attaches. Not an inbox event: it states the present, so a later frame
- * replaces an earlier one. A snooze until done waits while it is `held`. A host
- * older than this event drops it as an unknown type.
+ * Server → host: whether the server's queue holds work for the chats named (a
+ * message waiting, or one in flight to the host). Sent when that changes and in
+ * reply to each `host.queue_input`. With `complete`, `chats` is every chat the
+ * server holds work for and any other chat of the host is held for nothing:
+ * sent on attach, so a hold the server no longer has does not survive it. Not an
+ * inbox event: it states the present, so a later frame replaces an earlier one.
+ * A snooze until done waits while a chat is held. A host older than this event
+ * drops it as an unknown type.
  */
 export const ChatQueueHeldEvent = z
   .object({
     type: z.literal('chat.queue_held'),
-    chatId: z.string().min(1),
-    held: z.boolean(),
+    chats: z.array(z.object({ chatId: z.string().min(1), held: z.boolean() }).strict()),
+    complete: z.boolean().optional(),
   })
   .strict();
 export type ChatQueueHeldEvent = z.infer<typeof ChatQueueHeldEvent>;

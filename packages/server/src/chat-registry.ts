@@ -162,6 +162,12 @@ export interface ChatSummary {
   snoozedUntil: number | null;
   /** What each snooze was and what happened in it (spec/04 § Snooze), oldest first. */
   snoozeRecords: SnoozeRecord[];
+  /**
+   * The snoozed chat needs the user, so it is listed and notified as active until
+   * that is dealt with (spec/04 § Snooze). The host derives it; absent from rows
+   * stored before the field, and read as not shown.
+   */
+  snoozeShown?: boolean;
   /** ms epoch the current run began, or `null` when not running. */
   runningSince: number | null;
   /**
@@ -760,6 +766,7 @@ export class ChatRegistry {
         snoozedUntil:
           event.snoozedUntil !== undefined ? event.snoozedUntil : (existing?.snoozedUntil ?? null),
         snoozeRecords: event.snoozeRecords ?? existing?.snoozeRecords ?? [],
+        snoozeShown: event.snoozeShown ?? existing?.snoozeShown ?? false,
         runningSince:
           event.runningSince !== undefined ? event.runningSince : (existing?.runningSince ?? null),
         hidden: event.hidden ?? existing?.hidden ?? false,
@@ -1070,6 +1077,7 @@ export class ChatRegistry {
       pinnedAt: next.pinnedAt,
       snoozedUntil: next.snoozedUntil,
       snoozeRecords: next.snoozeRecords,
+      ...(next.snoozeShown !== undefined ? { snoozeShown: next.snoozeShown } : {}),
       runningSince: next.runningSince,
       hidden: next.hidden,
       ...(next.chatStatus ? { chatStatus: next.chatStatus } : {}),
@@ -1208,11 +1216,6 @@ export class ChatRegistry {
     } = {},
   ): ChatSummary[] {
     const all = Array.from(this.chats.values());
-    const now = this.now();
-    // spec/04 § Snooze: derived from the clock on every call, so a snooze that
-    // lapsed while nothing was listening still shows up as active.
-    const isSnoozed = (c: ChatSummary): boolean =>
-      c.snoozedUntil !== null && c.snoozedUntil > now && c.status === 'active';
     const filtered = all.filter((c) => {
       // Special threads (Manager) are pinned UI surfaces,
       // not inbox chats — the sidebar's Channels section always shows them. They
@@ -1239,9 +1242,9 @@ export class ChatRegistry {
       if (opts.hiddenOnly) return hidden;
       if (hidden && !opts.includeHidden) return false;
       // Snoozed chats live only in the Snoozed view until their wake time.
-      if (opts.snoozedOnly) return isSnoozed(c);
+      if (opts.snoozedOnly) return this.isSnoozed(c);
       if (opts.archivedOnly) return c.status === 'archived';
-      if (!opts.includeSnoozed && isSnoozed(c)) return false;
+      if (!opts.includeSnoozed && this.isSnoozed(c)) return false;
       if (opts.includeArchived) return true;
       return c.status !== 'archived';
     });
@@ -1249,9 +1252,24 @@ export class ChatRegistry {
     return filtered;
   }
 
-  /** True when `chat` is snoozed right now (spec/04 § Snooze). */
+  /**
+   * True when `chat` is snoozed right now and out of sight (spec/04 § Snooze): derived from the
+   * clock on every call, so a snooze that lapsed while nothing was listening is already over,
+   * and a snoozed chat that needs the user counts as active.
+   */
   isSnoozed(chat: ChatSummary): boolean {
-    return chat.snoozedUntil !== null && chat.snoozedUntil > this.now() && chat.status === 'active';
+    return (
+      chat.snoozedUntil !== null &&
+      chat.snoozedUntil > this.now() &&
+      chat.status === 'active' &&
+      chat.snoozeShown !== true
+    );
+  }
+
+  /** `isSnoozed` for a chat named by id; a chat the server does not know is not snoozed. */
+  isChatSnoozed(chatId: string): boolean {
+    const chat = this.chats.get(chatId);
+    return chat !== undefined && this.isSnoozed(chat);
   }
 
   /**

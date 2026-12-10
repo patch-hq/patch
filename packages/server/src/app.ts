@@ -705,6 +705,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   hostLink.setInputRouter?.((surfaceId, event) => serverQueue.enqueue(surfaceId, event));
   hostLink.onHostStatus((hostId, status) => {
     if (status === 'online') {
+      serverQueue.hostAttached(hostId);
       // The server decides which host runs the Manager; each host is told as it attaches.
       const manager = registry.managerHostId();
       if (manager !== null) {
@@ -1108,10 +1109,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     wsHub: undefined as unknown as WsHub, // backfilled below
     dataDir: notificationsDataDir,
     pushBackend,
-    isChatSnoozed: (chatId) => {
-      const until = chatRegistry.get(chatId)?.snoozedUntil ?? null;
-      return until !== null && until > (opts.nowMs ? opts.nowMs() : Date.now());
-    },
+    isChatSnoozed: (chatId) => chatRegistry.isChatSnoozed(chatId),
     ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
   });
 
@@ -1154,10 +1152,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     logger: log.child({ component: 'call-orchestrator' }),
     wsHub: undefined as unknown as WsHub, // backfilled below
     router: notificationRouter,
-    isChatSnoozed: (chatId) => {
-      const until = chatRegistry.get(chatId)?.snoozedUntil ?? null;
-      return until !== null && until > (opts.nowMs ? opts.nowMs() : Date.now());
-    },
+    isChatSnoozed: (chatId) => chatRegistry.isChatSnoozed(chatId),
     ...(opts.callTimeoutMs !== undefined ? { timeoutMs: opts.callTimeoutMs } : {}),
     ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
     idGenerator,
@@ -1431,8 +1426,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     // Except what the agent chose to alert the user about (patch_notify,
     // patch_ask_human): they are not watching a snoozed chat, so that is the
     // only way they hear from it.
-    const until = chatRegistry.get(event.chatId)?.snoozedUntil ?? null;
-    if (!agentSent && until !== null && until > (opts.nowMs ? opts.nowMs() : Date.now())) return;
+    if (!agentSent && chatRegistry.isChatSnoozed(event.chatId)) return;
     // Agent-sent only: a call ring is not a message (spec/09 § bell).
     if (event.kind !== 'call') {
       notificationLog.add({
