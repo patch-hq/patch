@@ -5,10 +5,10 @@
 
 import type { JSX } from 'react';
 import { Navigate } from 'react-router-dom';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, inSnoozedSection } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { isHidden, isSnoozed } from '../stores/types.js';
+import { isHidden } from '../stores/types.js';
 
 export function IndexRedirect(): JSX.Element {
   const chats = useChatStore((s) => s.chats);
@@ -25,7 +25,7 @@ export function IndexRedirect(): JSX.Element {
     last.status !== 'archived' &&
     last.status !== 'deleted' &&
     !isHidden(last) &&
-    !isSnoozed(last, Date.now())
+    !inSnoozedSection(last)
   ) {
     return <Navigate to={`/chats/${last.chatId}`} replace />;
   }

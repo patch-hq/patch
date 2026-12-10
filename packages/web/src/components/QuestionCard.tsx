@@ -31,7 +31,7 @@ import {
 } from '../lib/askUserQuestion.js';
 import { sendChordSpoken } from '../lib/sendChord.js';
 import { shortcutLabel } from '../lib/shortcuts.js';
-import { isSubmitChord, isSubmitSnoozeChord } from '../lib/submitChord.js';
+import { isSubmitChord } from '../lib/submitChord.js';
 import { useQuestionDraftStore } from '../stores/questionDraftStore.js';
 import { count } from '@patch/wire';
 
@@ -208,15 +208,12 @@ export function QuestionCard({
   onAnswer,
   onCancel,
   onActivity,
-  onAnswerAndSnooze,
 }: {
   entry: ChatEventEntry;
   onAnswer(requestId: string, answers: Record<string, string>): void;
   onCancel(requestId: string): void;
   /** The user is picking/typing — keeps the host's question window open. */
   onActivity?(): void;
-  /** Present only when the chat woke from a snooze to ask this: answer, then snooze again. */
-  onAnswerAndSnooze?: ((requestId: string, answers: Record<string, string>) => void) | undefined;
 }): JSX.Element {
   const questions = useMemo(() => parseAskUserQuestion(entry.toolArgs), [entry.toolArgs]);
   if (questions === null) {
@@ -245,7 +242,6 @@ export function QuestionCard({
       onAnswer={onAnswer}
       onCancel={onCancel}
       onActivity={onActivity}
-      onAnswerAndSnooze={onAnswerAndSnooze}
     />
   );
 }
@@ -255,13 +251,10 @@ function Footer({
   entry,
   onCancel,
   submit,
-  submitAndSnooze,
 }: {
   entry: ChatEventEntry;
   onCancel(requestId: string): void;
   submit?: { disabled: boolean; onClick(): void };
-  /** Offered only when the chat woke from a snooze to ask this (see `resnoozeTarget`). */
-  submitAndSnooze?: { disabled: boolean; onClick(): void };
 }): JSX.Element | null {
   const resolved = entry.permissionResolved;
   if (resolved) {
@@ -312,20 +305,6 @@ function Footer({
           Send answer
           <span className="btn-chord" data-testid="question-submit-chord" aria-hidden="true">
             {shortcutLabel('⌘↵')}
-          </span>
-        </button>
-      ) : null}
-      {submit && submitAndSnooze ? (
-        <button
-          type="button"
-          className="question-submit-snooze"
-          data-testid="question-submit-snooze"
-          disabled={submitAndSnooze.disabled}
-          onClick={submitAndSnooze.onClick}
-        >
-          Send answer and snooze
-          <span className="btn-chord" data-testid="question-submit-snooze-chord" aria-hidden="true">
-            {shortcutLabel('⌘⇧↵')}
           </span>
         </button>
       ) : null}
@@ -398,14 +377,12 @@ function QuestionForm({
   onAnswer,
   onCancel,
   onActivity,
-  onAnswerAndSnooze,
 }: {
   entry: ChatEventEntry;
   questions: AskQuestion[];
   onAnswer(requestId: string, answers: Record<string, string>): void;
   onCancel(requestId: string): void;
   onActivity: (() => void) | undefined;
-  onAnswerAndSnooze: ((requestId: string, answers: Record<string, string>) => void) | undefined;
 }): JSX.Element {
   const resolved = entry.permissionResolved;
   const requestId = entry.requestId;
@@ -579,7 +556,7 @@ function QuestionForm({
     setOtherOn((prev) => ({ ...prev, [question]: prev[question] !== true }));
   }
 
-  function submit(send: typeof onAnswer = onAnswer): void {
+  function submit(): void {
     if (!requestId || !complete) return;
     const answers: Record<string, string> = {};
     for (const q of questions) answers[q.question] = answerFor(q.question);
@@ -587,7 +564,7 @@ function QuestionForm({
     // the send is the moment the draft is spent, and a surface that never sees
     // its own resolution echo must not keep it.
     useQuestionDraftStore.getState().clear(requestId);
-    send(requestId, answers);
+    onAnswer(requestId, answers);
   }
 
   return (
@@ -707,13 +684,6 @@ function QuestionForm({
                   // only `⌘↵` / `Ctrl↵` sends. A long answer is the normal case
                   // in this box, so the cheap key is the newline. IME
                   // composition is never hijacked.
-                  if (onAnswerAndSnooze && isSubmitSnoozeChord(e)) {
-                    // ⌘⇧↵ = Send answer and snooze, offered only when the
-                    // button is (the chat woke from a snooze to ask this).
-                    e.preventDefault();
-                    submit(onAnswerAndSnooze);
-                    return;
-                  }
                   if (!isSubmitChord(e)) return; // newline
                   // `⌘↵` is the send key, so it never leaves a stray newline
                   // behind either — prevented whether or not it can send.
@@ -742,14 +712,6 @@ function QuestionForm({
         entry={entry}
         onCancel={onCancel}
         submit={{ disabled: !complete, onClick: () => submit() }}
-        {...(onAnswerAndSnooze
-          ? {
-              submitAndSnooze: {
-                disabled: !complete,
-                onClick: () => submit(onAnswerAndSnooze),
-              },
-            }
-          : {})}
       />
     </div>
   );

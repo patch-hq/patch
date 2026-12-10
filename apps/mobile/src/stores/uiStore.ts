@@ -116,8 +116,8 @@ interface UiState {
   pushOk(msg: string, detail?: string): void;
   /** A missing-setup notice with its one-step fix. */
   pushInvitation(msg: string, action?: { label: string; run: () => void }, detail?: string): void;
-  /** The toast after a snooze: a title, an optional second line, and Undo. */
-  pushSnoozeToast(title: string, subline: string | null, undo: () => void): void;
+  /** The toast after a snooze: a title and Undo. */
+  pushSnoozeToast(title: string, undo: () => void): void;
   dismissError(id: number): void;
   setDiagnosticsOpen(v: boolean): void;
   closeDiagnosticsBlocking(): void;
@@ -214,7 +214,7 @@ export const useUiStore = create<UiState>((set, get) => ({
       ],
     });
   },
-  pushSnoozeToast(title, subline, undo) {
+  pushSnoozeToast(title, undo) {
     set({
       errors: [
         ...get().errors,
@@ -223,7 +223,6 @@ export const useUiStore = create<UiState>((set, get) => ({
           message: title,
           at: Date.now(),
           level: 'info',
-          ...(subline ? { detail: subline } : {}),
           action: { label: 'Undo', run: undo },
         },
       ],

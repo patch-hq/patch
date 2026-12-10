@@ -24,6 +24,7 @@ import {
 import { showNotificationsDrawer } from '../../src/components/NotificationsDrawer';
 import { useNotificationsStore } from '../../src/stores/notificationsStore';
 import { showSnoozeSheet } from '../../src/components/SnoozeSheet';
+import { ProjectSnoozedRow } from '../../src/components/ProjectSnoozedRow';
 import type { ChatSearchHit, ChatSearchHostResult } from '@patch/wire';
 import { useChatRow, useChatStore, useRosterRows } from '../../src/stores/chatStore';
 import { roster, useRosterVersion } from '../../src/stores/rosterIndex';
@@ -486,8 +487,6 @@ type Marker =
       label: string;
       /** A project's header: the folder path, so its clock can snooze the project. */
       folder?: string;
-      /** A project's "back · snoozed 12h" pill (spec/04 § Snooze → Back). */
-      pill?: string | null;
       /** The collapsible section this header opens and closes; absent = a plain label. */
       toggle?: ChatsTabSection;
       /** A collapsible header's count; `null` draws none (not loaded yet). */
@@ -495,6 +494,7 @@ type Marker =
     }
   | { kind: 'manager'; chatId: string }
   | { kind: 'snoozed-section'; chatIds: readonly string[] }
+  | { kind: 'project-snoozed'; folder: string; count: string; back: string }
   | { kind: 'attention-empty' }
   | { kind: 'chats-empty' }
   | { kind: 'search-empty' };
@@ -614,15 +614,26 @@ function buildSections(
       rows(idsOf(g.rows));
     }
   } else {
-    for (const [folder, shown] of folderShown) {
+    // A project whose chats are all snoozed has no rows of its own, but still shows its row.
+    const snoozedOnly =
+      searching || stateFilter !== 'all'
+        ? []
+        : roster
+            .snoozedFolders()
+            .filter((f) => !folderShown.some(([folder]) => folder === f))
+            .map((f): [string, readonly string[]] => [f, []]);
+    for (const [folder, shown] of [...folderShown, ...snoozedOnly].sort(([a], [b]) =>
+      a < b ? -1 : a > b ? 1 : 0,
+    )) {
       folderRows += shown.length;
       out.push({
         kind: 'header',
         label: folder || '(no folder)',
         ...(folder ? { folder } : {}),
-        pill: roster.backPill(folder),
       });
       rows(shown);
+      const line = searching || stateFilter !== 'all' ? null : roster.projectSnooze(folder);
+      if (line) out.push({ kind: 'project-snoozed', folder, ...line });
     }
   }
   // The section headers below always draw, so the list is never empty and the
@@ -687,7 +698,9 @@ function listItemKey(item: ListItem): string {
       ? `h-${item.label}`
       : item.kind === 'manager'
         ? `r-${item.chatId}`
-        : item.kind;
+        : item.kind === 'project-snoozed'
+          ? `ps-${item.folder}`
+          : item.kind;
 }
 
 /** One row of the search results list (spec/03 § Chat search). */
@@ -954,21 +967,23 @@ export default function ChatsScreen(): React.ReactElement {
   // so open it and scroll straight to its header instead of making the user
   // hunt for the collapsed row at the bottom.
   const listRef = React.useRef<FlatList<ListItem>>(null);
-  const [jumpToArchived, setJumpToArchived] = React.useState(false);
-  const showArchived = (): void => {
-    setSectionOpen('archived', true);
-    setOpen((o) => ({ ...o, archived: true }));
-    setJumpToArchived(true);
+  const [jumpTo, setJumpTo] = React.useState<ChatsTabSection | null>(null);
+  const showSection = (section: ChatsTabSection): void => {
+    setSectionOpen(section, true);
+    setOpen((o) => ({ ...o, [section]: true }));
+    setJumpTo(section);
   };
+  const showArchived = (): void => showSection('archived');
+  const showSnoozed = (): void => showSection('snoozed');
   React.useEffect(() => {
-    if (!jumpToArchived || batchMode || serverQuery !== null) return;
+    if (jumpTo === null || batchMode || serverQuery !== null) return;
     const index = items.findIndex(
-      (i) => typeof i !== 'string' && i.kind === 'header' && i.toggle === 'archived',
+      (i) => typeof i !== 'string' && i.kind === 'header' && i.toggle === jumpTo,
     );
     if (index < 0) return;
-    setJumpToArchived(false);
+    setJumpTo(null);
     listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0 });
-  }, [jumpToArchived, items, batchMode, serverQuery]);
+  }, [jumpTo, items, batchMode, serverQuery]);
 
   const closeSearch = (): void => {
     setQuery('');
@@ -1003,27 +1018,6 @@ export default function ChatsScreen(): React.ReactElement {
             >
               {section ? `${item.label} ${open[section] ? '▾' : '▸'}` : item.label}
             </Text>
-            {item.pill ? (
-              <View
-                testID={`folder-back-${item.folder}`}
-                style={{
-                  marginLeft: space.sm,
-                  paddingHorizontal: space.sm,
-                  borderRadius: radii.pill,
-                  backgroundColor: colors.accentTint,
-                }}
-              >
-                <Text
-                  style={{
-                    ...typography.meta,
-                    fontFamily: fonts.bodyBold,
-                    color: colors.leafSoft,
-                  }}
-                >
-                  {item.pill}
-                </Text>
-              </View>
-            ) : null}
             {item.folder ? (
               <Pressable
                 testID={`folder-snooze-${item.folder}`}
@@ -1064,6 +1058,16 @@ export default function ChatsScreen(): React.ReactElement {
       }
       if (item.kind === 'snoozed-section') {
         return <SnoozedSection chatIds={item.chatIds} />;
+      }
+      if (item.kind === 'project-snoozed') {
+        return (
+          <ProjectSnoozedRow
+            folder={item.folder}
+            count={item.count}
+            back={item.back}
+            onPress={showSnoozed}
+          />
+        );
       }
       if (item.kind === 'chats-empty') {
         return (

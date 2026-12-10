@@ -17585,13 +17585,10 @@ select.permission-mode.is-pending {
 }
 .snooze-sheet {
   position: relative;
-  width: min(540px, calc(100vw - 24px));
+  width: min(400px, calc(100vw - 24px));
   max-height: calc(100vh - 24px);
   overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 22px 24px 18px;
+  padding: 20px 8px 10px;
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -17600,23 +17597,30 @@ select.permission-mode.is-pending {
 }
 .snooze-sheet h2 {
   margin: 0;
-  font-size: 22px;
+  font-size: 24px;
+  line-height: 1.2;
 }
 .snooze-sheet-head {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 8px;
+  padding: 0 16px 12px;
 }
 .snooze-sheet-titles {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 2px;
   min-width: 0;
 }
+.snooze-sheet-titles > span {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
 .snooze-cog {
   display: inline-flex;
-  padding: 6px;
+  padding: 4px;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -17626,157 +17630,90 @@ select.permission-mode.is-pending {
 .snooze-cog:hover {
   color: var(--ink);
 }
-.snooze-sheet-titles > span {
-  color: var(--ink-3);
-  font-size: var(--text-min);
-}
-.snooze-presets {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+.snooze-back {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
+  margin-bottom: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font: inherit;
+  font-size: var(--text-min);
+  cursor: pointer;
 }
-.snooze-preset {
+.snooze-back:hover {
+  color: var(--ink);
+}
+.snooze-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
-  border: 1px solid var(--line);
+  width: 100%;
+  min-height: 46px;
+  padding: 0 16px;
+  border: 0;
   border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
+  background: none;
   color: var(--ink);
   font: inherit;
-  cursor: pointer;
+  font-size: 15px;
   text-align: left;
+  cursor: pointer;
 }
-.snooze-preset:hover:not(:disabled) {
+.snooze-row:hover,
+.snooze-row:focus-visible {
   background: var(--accent-tint);
 }
-.snooze-preset:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.snooze-preset.on {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--bg-elevated);
-}
-.snooze-preset-at {
-  font-size: var(--text-min);
+.snooze-row-at {
   color: var(--ink-3);
+  font-size: var(--text-min);
   font-variant-numeric: tabular-nums;
 }
-.snooze-preset.on .snooze-preset-at {
-  color: var(--bg-elevated);
-  opacity: 0.75;
-}
-.snooze-slider {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  color: var(--ink-3);
-  font-size: var(--text-min);
-}
-.snooze-slider input {
-  flex: 1;
-  min-width: 0;
-  accent-color: var(--ink-3);
-}
-.snooze-slider input.on {
-  accent-color: var(--ink);
-}
-.snooze-slider-value {
-  min-width: 64px;
-  text-align: right;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-.snooze-run {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px 12px;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  background: var(--bg-soft);
-}
-.snooze-run-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-bottom: 4px;
-  font-size: var(--text-min);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--ink-3);
-}
-.snooze-run-head > span {
-  margin-left: auto;
-}
-.snooze-run-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 0;
-}
-.snooze-run-item .badge {
-  flex: none;
-}
-.snooze-run-item > div {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.snooze-run-item b {
-  font-weight: 500;
-}
-.snooze-run-item > div > span {
-  font-size: var(--text-min);
-  color: var(--ink-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.snooze-run-time {
-  flex: none;
-  font-size: var(--text-min);
-  color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
-}
-.snooze-run-others {
-  padding-top: 4px;
-  font-size: var(--text-min);
-  color: var(--ink-3);
+.snooze-sep {
+  height: 1px;
+  margin: 6px 16px;
+  background: var(--line-soft);
 }
 .snooze-rule {
+  padding: 10px 16px 6px;
   font-size: var(--text-min);
   color: var(--ink-3);
 }
-.snooze-actions {
+.snooze-step {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 16px 8px;
 }
-.snooze-actions-gap {
-  flex: 1;
-}
-.snooze-ghost {
-  padding: 0 14px;
-  min-height: 40px;
-  border: 0;
-  background: transparent;
-  color: var(--ink-3);
+.snooze-goal {
+  width: 100%;
+  min-height: 96px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+  color: var(--ink);
   font: inherit;
-  cursor: pointer;
+  font-size: 15px;
+  line-height: 1.5;
+  resize: none;
+}
+.snooze-goal:focus {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: -1px;
+}
+.snooze-foot {
+  display: flex;
+  justify-content: flex-end;
 }
 .snooze-primary {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-height: 40px;
-  padding: 0 16px;
+  padding: 0 18px;
   border: 0;
   border-radius: var(--radius);
   background: var(--ink);
@@ -17790,15 +17727,16 @@ select.permission-mode.is-pending {
   cursor: default;
 }
 
-/* Snoozed chats folded into their project (spec/04 § Snooze) */
-.snooze-away {
-  display: flex;
+/* A project's snoozed chats as one row under it (spec/04 § Snooze) */
+.sb-snoozed-row {
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
   align-items: center;
-  gap: 10px;
+  gap: 0 8px;
   width: calc(100% - var(--sb-inset) - var(--sb-inset-right));
-  margin: 2px var(--sb-inset-right) 6px var(--sb-inset);
-  padding: 8px 12px;
-  border: 1px dashed var(--line);
+  margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 8px 14px;
+  border: 0;
   border-radius: var(--radius);
   background: transparent;
   color: var(--ink-3);
@@ -17807,12 +17745,13 @@ select.permission-mode.is-pending {
   text-align: left;
   cursor: pointer;
 }
-.snooze-away-count {
-  color: var(--ink);
-  font-weight: 500;
+.sb-snoozed-row:hover {
+  background: var(--accent-tint);
 }
-.snooze-away-back {
-  margin-left: auto;
+.sb-snoozed-row svg {
+  justify-self: center;
+}
+.sb-snoozed-row-back {
   font-size: var(--text-min);
   font-variant-numeric: tabular-nums;
 }
@@ -17836,27 +17775,11 @@ select.permission-mode.is-pending {
 }
 
 /* Back from a snooze (spec/04 § Snooze → Back) */
-.snooze-back-pill {
-  flex: none;
-  margin-left: 8px;
-  padding: 1px 9px;
-  border-radius: var(--radius-pill);
-  background: var(--accent-tint);
-  color: var(--accent-strong);
-  font-size: var(--text-min);
-  font-weight: 600;
-  text-transform: none;
-  letter-spacing: 0;
-  white-space: nowrap;
-}
-.folder-head:has(.snooze-back-pill) .folder-head-toggle {
-  flex: none;
-}
-.sb-row.snooze-back-row {
-  box-shadow: inset 3px 0 0 var(--accent-tint);
-}
 .snooze-back-line {
   grid-column: 2 / -1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: var(--text-min);
   white-space: nowrap;
   color: var(--ink-3);

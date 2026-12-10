@@ -13,11 +13,11 @@ import { needsAttention } from '../lib/attentionQueue';
 import { isContinued } from '../lib/chatThreads';
 import {
   SPECIAL_THREAD_IDS,
-  backRecord,
-  folderBackPill,
+  inSnoozedSection,
+  projectSnoozeLine,
   type ChatSearchSection,
 } from '@patch/wire';
-import { deriveBadge, isHidden, isSnoozed, type ChatRow, type DisplayBadge } from './types';
+import { deriveBadge, isHidden, type ChatRow, type DisplayBadge } from './types';
 import { deriveChatTitle } from '../lib/labels';
 
 export type Section = 'manager' | 'pinned' | 'folders' | 'snoozed' | 'hidden' | 'archived';
@@ -42,7 +42,7 @@ function perChannel<T>(make: (channel: Channel) => T): Record<Channel, T> {
 
 /** The facet fields each channel's subscribers read; a change to any of them is that channel's change. */
 const FIELDS: Partial<Record<Channel, readonly (keyof Facet)[]>> = {
-  structure: ['section', 'folder', 'key', 'records'],
+  structure: ['section', 'folder', 'key'],
   status: ['badge', 'pending', 'attention'],
   titles: ['name', 'title', 'hostId'],
   lifecycle: ['lifecycle'],
@@ -67,7 +67,6 @@ interface Facet {
   name: string | null;
   title: string;
   hostId: string;
-  records: ChatRow['snoozeRecords'];
   /** What the section counts depend on. */
   lifecycle: string;
   /** The chat that continues this one, whose answer decides whether this one is listed. */
@@ -95,7 +94,7 @@ export function sectionOf(row: ChatRow, now: number = Date.now()): ChatSearchSec
   if (row.chatId === SPECIAL_THREAD_IDS.manager) return 'manager';
   if (row.status === 'archived') return 'archived';
   if (isHidden(row)) return 'hidden';
-  if (isSnoozed(row, now)) return 'snoozed';
+  if (inSnoozedSection(row, now)) return 'snoozed';
   if (row.pinned) return 'pinned';
   return 'folders';
 }
@@ -117,7 +116,6 @@ function facetOf(row: ChatRow, rows: Rows, now: number): Facet {
     name: row.name,
     title: deriveChatTitle(row),
     hostId: row.hostId,
-    records: row.snoozeRecords,
     lifecycle: `${row.status}:${row.hidden ? 'h' : ''}`,
     into: row.continuedIn,
   };
@@ -138,8 +136,8 @@ const sections: Record<'pinned' | 'snoozed' | 'hidden' | 'archived', string[]> =
 const folders = new Map<string, string[]>();
 const readyIds: string[] = [];
 const continuedBy = new Map<string, Set<string>>();
-/** Per folder, the listed chats showing Back for a finished snooze. */
-const backs = new Map<string, Set<string>>();
+/** Per folder, its chats in the Snoozed section. */
+const snoozedBy = new Map<string, Set<string>>();
 let manager: string | null = null;
 const attention = new Set<string>();
 const hostsByTitle = new Map<string, Map<string, number>>();
@@ -198,8 +196,6 @@ function leave(map: Map<string, Set<string>>, key: string, id: string): void {
   if (ids?.delete(id) === true && ids.size === 0) map.delete(key);
 }
 
-const showsBack = (f: Facet): boolean => f.section === 'folders' && backRecord(f.records) !== null;
-
 function remove(id: string, f: Facet): void {
   if (f.section === 'manager') manager = null;
   const list = bucketOf(f);
@@ -209,7 +205,7 @@ function remove(id: string, f: Facet): void {
   }
   attention.delete(id);
   if (f.into !== undefined) leave(continuedBy, f.into, id);
-  if (showsBack(f)) leave(backs, f.folder, id);
+  if (f.section === 'snoozed') leave(snoozedBy, f.folder, id);
   if (f.ready) readyIds.splice(positionIn(readyIds, id, f.recency, byRecency), 1);
   const hosts = hostsByTitle.get(f.title);
   if (hosts !== undefined) {
@@ -226,7 +222,7 @@ function add(id: string, f: Facet): void {
   if (list !== null) list.splice(positionIn(list, id, f.key), 0, id);
   if (f.attention) attention.add(id);
   if (f.into !== undefined) join(continuedBy, f.into, id);
-  if (showsBack(f)) join(backs, f.folder, id);
+  if (f.section === 'snoozed') join(snoozedBy, f.folder, id);
   if (f.ready) readyIds.splice(positionIn(readyIds, id, f.recency, byRecency), 0, id);
   const hosts = hostsByTitle.get(f.title) ?? new Map<string, number>();
   hosts.set(f.hostId, (hosts.get(f.hostId) ?? 0) + 1);
@@ -387,9 +383,11 @@ export const roster = {
       i < list.length - 1 ? list[i + 1] : lists.slice(at + 1).find((l) => l.length > 0)?.[0];
     return { prev: before ?? null, next: after ?? null };
   },
-  /** The folder header's "back · snoozed 12h", or null when no chat listed in it is back. */
-  backPill: (folder: string): string | null =>
-    folderBackPill([...(backs.get(folder) ?? [])].map((id) => latest[id]!)),
+  /** The project folders with chats in Snoozed, A→Z. */
+  snoozedFolders: (): string[] => [...snoozedBy.keys()].sort(),
+  /** A project's "2 snoozed / back Thu 11:00" row, or null when none of its chats is snoozed. */
+  projectSnooze: (folder: string): { count: string; back: string } | null =>
+    projectSnoozeLine([...(snoozedBy.get(folder) ?? [])].map((id) => latest[id]!)),
   isAmbiguous: (title: string): boolean => (hostsByTitle.get(title)?.size ?? 0) > 1,
 };
 

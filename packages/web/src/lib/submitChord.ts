@@ -48,14 +48,3 @@ export function isPlainEnter(e: SubmitChordEvent): boolean {
   if (e.key !== 'Enter') return false;
   return !(e.isComposing === true || e.nativeEvent?.isComposing === true);
 }
-
-/**
- * Is this keydown the answer-and-snooze chord (`⌘⇧↵` / `Ctrl⇧↵`)? The commit
- * chord with `⇧` added, so it never collides with `isSubmitChord`.
- */
-export function isSubmitSnoozeChord(e: SubmitChordEvent): boolean {
-  if (e.key !== 'Enter') return false;
-  if (e.isComposing === true || e.nativeEvent?.isComposing === true) return false;
-  if (!e.shiftKey || e.altKey) return false;
-  return e.metaKey || e.ctrlKey;
-}

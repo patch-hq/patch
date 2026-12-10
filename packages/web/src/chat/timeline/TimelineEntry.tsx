@@ -68,7 +68,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   onPermission,
   onApproveAll,
   onQuestionAnswer,
-  onQuestionAnswerAndSnooze,
   onQuestionCancel,
   onQuestionActivity,
   onUnqueue,
@@ -115,8 +114,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   onApproveAll(): void;
   /** The user's `AskUserQuestion` selections. */
   onQuestionAnswer(requestId: string, answers: Record<string, string>): void;
-  /** Only when the chat woke from a snooze to ask: answer, then snooze it again. */
-  onQuestionAnswerAndSnooze?(requestId: string, answers: Record<string, string>): void;
   onQuestionCancel(requestId: string): void;
   onQuestionActivity(): void;
   onUnqueue?(localId: string): void;
@@ -339,7 +336,6 @@ export const TimelineEntry = memo(function TimelineEntry({
         <QuestionCard
           entry={entry}
           onAnswer={onQuestionAnswer}
-          onAnswerAndSnooze={onQuestionAnswerAndSnooze}
           onCancel={onQuestionCancel}
           onActivity={onQuestionActivity}
         />

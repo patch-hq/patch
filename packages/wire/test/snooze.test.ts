@@ -8,8 +8,6 @@ import {
   SNOOZE_UNTIL_COMPLETE,
   formatWakeAt,
   snoozeDividerText,
-  SNOOZE_SLIDER_HOURS,
-  snoozeSliderLabel,
   type SnoozeRecord,
 } from '../src/index.js';
 
@@ -96,7 +94,6 @@ describe('formatSnoozeDuration', () => {
 describe('until complete', () => {
   it('reads as "done" and the open divider says until complete', () => {
     expect(formatWakeAt(SNOOZE_UNTIL_COMPLETE)).toBe('done');
-    expect(formatWakeAt(SNOOZE_UNTIL_COMPLETE, Date.now(), true)).toBe('goal met');
     const open = rec({ until: SNOOZE_UNTIL_COMPLETE, endedAt: null, startedAt: 1_700_000_000_000 });
     expect(snoozeDividerText(open)).toMatch(/^Snoozed \d\d:\d\d – until complete$/);
   });
@@ -109,24 +106,5 @@ describe('until complete', () => {
       outcome: { kind: 'errored', at: t + 1_000 },
     });
     expect(snoozeDividerText(r)).toBe('Turn failed at 12:24 and was retried');
-  });
-});
-
-describe('snooze slider stops', () => {
-  it('are ascending and labelled in hours, days and weeks', () => {
-    expect([...SNOOZE_SLIDER_HOURS]).toEqual([...SNOOZE_SLIDER_HOURS].sort((a, b) => a - b));
-    expect(SNOOZE_SLIDER_HOURS.map(snoozeSliderLabel)).toEqual([
-      '1 hour',
-      '2 hours',
-      '3 hours',
-      '4 hours',
-      '6 hours',
-      '8 hours',
-      '12 hours',
-      '1 day',
-      '2 days',
-      '3 days',
-      '1 week',
-    ]);
   });
 });

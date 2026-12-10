@@ -127,6 +127,8 @@ export interface ChatSummaryRow {
   runningSince?: number | null;
   /** ms epoch snoozed until, or null. */
   snoozedUntil?: number | null;
+  /** A snoozed chat that needs the user; shown in the active list. */
+  snoozeShown?: boolean;
 }
 
 /** The host a request needed is offline — a state to show calmly, not a failure to report. */

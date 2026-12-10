@@ -2,7 +2,7 @@
 // § Chat panel header → Snooze).
 //
 // A clock that opens the Snooze sheet (`SnoozeSheet`), where the wake time is
-// chosen and the chat's background work is shown. On a chat that is already
+// chosen. On a chat that is already
 // snoozed it is a direct Unsnooze, with no sheet. The unsnooze is optimistic
 // and reverts on failure with a toast (NO FALLBACK).
 
@@ -14,11 +14,8 @@ import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
 import { isSnoozed } from '../stores/types.js';
 import type { ChatRow } from '../stores/types.js';
-import { formatWakeTime } from '../lib/snoozePresets.js';
-import { snoozeUntilComplete } from '../lib/snoozeApply.js';
-import { errorCopy } from '@patch/wire';
-
-export { formatWakeTime };
+import { snoozeUntilDone } from '../lib/snoozeApply.js';
+import { errorCopy, formatWakeAt } from '@patch/wire';
 
 // With `label`, the trigger is a whole-row menu item (icon + text, the same
 // `.head-menu-item` its siblings in the ⋯ / hamburger menus use) so the word
@@ -37,10 +34,6 @@ export function SnoozeMenu({
   const openSnoozeSheet = useUiStore((s) => s.openSnoozeSheet);
   const navigate = useNavigate();
   const snoozed = isSnoozed(row);
-  function snoozeUntilCompleteNow(): void {
-    snoozeUntilComplete(row, navigate);
-  }
-
   async function unsnooze(): Promise<void> {
     const previous = row.snoozedUntil;
     patchRow(row.chatId, { snoozedUntil: null });
@@ -60,11 +53,7 @@ export function SnoozeMenu({
         role={label ? 'menuitem' : undefined}
         data-testid="action-snooze"
         aria-label={snoozed ? 'Unsnooze' : 'Snooze chat'}
-        title={
-          snoozed
-            ? `Snoozed until ${formatWakeTime(row.snoozedUntil!, row.goal !== null)}`
-            : 'Snooze'
-        }
+        title={snoozed ? `Snoozed until ${formatWakeAt(row.snoozedUntil!)}` : 'Snooze'}
         onClick={() =>
           snoozed ? void unsnooze() : openSnoozeSheet({ kind: 'chat', chatId: row.chatId })
         }
@@ -77,11 +66,11 @@ export function SnoozeMenu({
           type="button"
           className="head-menu-item"
           role="menuitem"
-          data-testid="action-snooze-until-complete"
-          onClick={snoozeUntilCompleteNow}
+          data-testid="action-snooze-until-done"
+          onClick={() => snoozeUntilDone(row, navigate)}
         >
           <CircleCheck size={iconSize} aria-hidden />
-          Snooze until complete
+          Snooze until done
         </button>
       ) : null}
     </span>
