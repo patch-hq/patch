@@ -61,6 +61,7 @@ import { ComposerDraftStore } from './composer-drafts.js';
 import { ViewPositionStore } from './view-position.js';
 import { SpeechEngineStore } from './speech-engines.js';
 import { NewChatDraftStore } from './new-chat-drafts.js';
+import { TaskStore } from './tasks.js';
 import { DraftAttachmentStore } from './draft-attachments.js';
 import { ManagerFinishedCollector } from './manager-finished.js';
 import { ChatLogStore } from './chat-log-store.js';
@@ -238,6 +239,8 @@ export interface BuildOptions {
   viewPosition?: ViewPositionStore;
   /** Inject a new-chat-draft store (tests); otherwise constructed from dataDir. */
   newChatDrafts?: NewChatDraftStore;
+  /** Inject a task store (tests); otherwise constructed from dataDir. */
+  tasks?: TaskStore;
   /** Inject draft-attachment stores (tests); otherwise constructed from dataDir. */
   composerAttachments?: DraftAttachmentStore;
   newChatAttachments?: DraftAttachmentStore;
@@ -279,6 +282,7 @@ export interface BuiltApp {
   composerDrafts: ComposerDraftStore;
   viewPosition: ViewPositionStore;
   newChatDrafts: NewChatDraftStore;
+  tasks: TaskStore;
   composerAttachments: DraftAttachmentStore;
   newChatAttachments: DraftAttachmentStore;
   folderRegistry: FolderRegistry;
@@ -909,6 +913,14 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
     });
 
+  const tasks =
+    opts.tasks ??
+    new TaskStore({
+      ...(jobChatLinksDataDir ? { dataDir: jobChatLinksDataDir } : {}),
+      logger: log.child({ component: 'tasks' }),
+      ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
+    });
+
   const newChatDrafts =
     opts.newChatDrafts ??
     new NewChatDraftStore({
@@ -1216,6 +1228,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     viewPosition,
     speechEngines,
     newChatDrafts,
+    tasks,
     composerAttachments,
     newChatAttachments,
     idGenerator,
@@ -3318,6 +3331,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     composerDrafts,
     viewPosition,
     newChatDrafts,
+    tasks,
     composerAttachments,
     newChatAttachments,
     folderRegistry,
