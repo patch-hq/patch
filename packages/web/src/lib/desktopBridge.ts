@@ -192,9 +192,9 @@ export interface PatchDesktopBridge {
     status(): Promise<{ installed: boolean; hostId: string | null }>;
     /** Kill the host process on this computer and start a fresh one. */
     restart(): Promise<void>;
-    /** Whether the host on this computer answers its control socket. */
-    responding(): Promise<boolean>;
-    onRespondingChange(cb: (responding: boolean) => void): () => void;
+    /** Whether the host on this computer answers its control socket. Absent on shells that predate it. */
+    responding?(): Promise<boolean>;
+    onRespondingChange?(cb: (responding: boolean) => void): () => void;
     /** The name the person gave this computer, not its network hostname. */
     defaultName(): Promise<string>;
     install(
