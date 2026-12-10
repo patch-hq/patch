@@ -50,7 +50,11 @@ describe('OfflineBanner', () => {
   });
 
   it('renders reconnecting banner when not connected', () => {
-    usePresenceStore.setState({ connection: 'reconnecting', everConnected: true });
+    usePresenceStore.setState({
+      connection: 'reconnecting',
+      everConnected: true,
+      failedAttempts: 1,
+    });
     render(<OfflineBanner />);
     expect(screen.getByTestId('offline-banner')).toBeTruthy();
     expect(screen.getByText('Reconnecting…')).toBeTruthy();
