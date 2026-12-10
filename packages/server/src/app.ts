@@ -9,6 +9,10 @@ import type { FastifyInstance } from 'fastify';
 import { createServer } from './http/create-server.js';
 import { buildCoreArea } from './areas/core.js';
 import { buildSettingsArea, SETTINGS_SURFACE } from './areas/settings.js';
+import { buildDevicesArea } from './areas/devices.js';
+import { buildDraftsArea } from './areas/drafts.js';
+import { buildJobsArea, openJobStore } from './areas/jobs.js';
+import { buildNotificationsArea } from './areas/notifications.js';
 import { buildWebArea } from './areas/web.js';
 
 export { SCREEN_PAGE_CSP } from './areas/web.js';
@@ -317,6 +321,24 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hostLink,
   } = core;
   const settings = buildSettingsArea(app, opts, core);
+  const {
+    composerDrafts,
+    viewPosition,
+    newChatDrafts,
+    composerAttachments,
+    newChatAttachments,
+    attachmentsDir,
+  } = buildDraftsArea(app, opts, core, settings);
+  const devices = buildDevicesArea(app, opts, core, settings);
+  const jobs = openJobStore(app, opts, core);
+  const notifications = buildNotificationsArea(app, opts, core, settings, devices, jobs);
+  const {
+    router: notificationRouter,
+    callOrchestrator,
+    chatCompletionNotifier,
+    batchStore,
+    batchNotifier,
+  } = notifications;
   const updateControl = opts.updateControl ?? new UpdateControl({ dataDir: null });
   updateControl.setAutoUpdate(() => settings.current().autoUpdateHosts);
   let wsHubRef: WsHub | undefined;
@@ -570,70 +592,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   });
   app.addHook('onClose', async () => usageReader.close());
 
-  // Server-owned composer drafts (spec/14 § Composer, spec/15 § Composer).
-  // Same dataDir resolution as the jobs subsystem: absent one (a bare-registry
-  // test), the store still works, in memory only, for the life of the process.
-  const composerDrafts =
-    opts.composerDrafts ??
-    new ComposerDraftStore({
-      ...(accountDir ? { dataDir: accountDir } : {}),
-      logger: log.child({ component: 'composer-drafts' }),
-      ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
-    });
-
-  // Each device's last speech-engine report, for direct calls (spec/05).
-  const speechEngines = new SpeechEngineStore({
-    ...(accountDir ? { dataDir: accountDir } : {}),
-    logger: log.child({ component: 'speech-engines' }),
-    ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
-  });
-
-  // Where the user was last looking, for handover between surfaces (spec/05).
-  const viewPosition =
-    opts.viewPosition ??
-    new ViewPositionStore({
-      ...(accountDir ? { dataDir: accountDir } : {}),
-      logger: log.child({ component: 'view-position' }),
-      ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
-    });
-
-  const newChatDrafts =
-    opts.newChatDrafts ??
-    new NewChatDraftStore({
-      ...(accountDir ? { dataDir: accountDir } : {}),
-      logger: log.child({ component: 'new-chat-drafts' }),
-      ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
-    });
-
-  // The files attached to unsent drafts (spec/14 & spec/15 § Composer →
-  // Attachments): server-owned like the draft text, but a separate axis with
-  // its own stores. Serving copies live under `<dataDir>/attachments`
-  // (override with PATCH_ATTACHMENTS_DIR); a new-chat draft has no chat to
-  // scope under yet, so its files wait under a separate root until `promote`
-  // moves them into the real chat's directory. Hoisted here so the chat
-  // routes and the WS hub can free still-draft attachments when a chat is
-  // deleted or a draft is discarded.
-  const composerAttachments =
-    opts.composerAttachments ??
-    new DraftAttachmentStore({
-      fileName: 'composer-draft-attachments.json',
-      ...(accountDir ? { dataDir: accountDir } : {}),
-      logger: log.child({ component: 'composer-draft-attachments' }),
-      ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
-    });
-  const newChatAttachments =
-    opts.newChatAttachments ??
-    new DraftAttachmentStore({
-      fileName: 'new-chat-draft-attachments.json',
-      ...(accountDir ? { dataDir: accountDir } : {}),
-      logger: log.child({ component: 'new-chat-draft-attachments' }),
-      ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
-    });
-  const attachmentsDir = process.env['PATCH_ATTACHMENTS_DIR'] ?? join(accountDir, 'attachments');
-  const newChatDraftAttachmentsDir =
-    process.env['PATCH_NEW_CHAT_DRAFT_ATTACHMENTS_DIR'] ??
-    join(accountDir, 'new-chat-draft-attachments');
-
   // ---- an ACP agent's own sign-in on one host (spec/10 § Signing in) ----
   const acpLogins = new AcpLogins({
     sendToHost: (hostId, event) => hostLink.sendTo(hostId, SETTINGS_SURFACE, event),
@@ -707,99 +665,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // Push backend: prefer injected (tests). Production always builds an
   // ExpoPushBackend — nothing to configure, nothing that can be missing, so a
   // server with no push set up (there is no such thing any more) still starts.
-  const pushBackend = core.push;
-
-  // Handover (spec/05): a real move wakes the phones with a silent push once it
-  // has held, so a phone that is put away is already there when it is opened.
-  const stopHandoverPush = startHandoverPush({
-    viewPosition,
-    enabled: () => settings.current().syncPosition,
-    phones: () => {
-      const account = registry.getAccount();
-      return account ? registry.listPushTokenRecords(account.accountId) : [];
-    },
-    sendData: opts.sendPushData ?? ((tokens, data) => sendExpoData(tokens, data)),
-    logger: log.child({ component: 'view-position' }),
-  });
-  app.addHook('onClose', async () => stopHandoverPush());
-
-  // DEV/TEST seam: the /internal/diag/* routes. HARD-GATED off in production.
-  const devDiagEnabled =
-    process.env.NODE_ENV !== 'production' && process.env['PATCH_DEV_DIAG'] === '1';
-  if (devDiagEnabled)
-    log.warn({}, 'PATCH_DEV_DIAG=1 — dev diagnostic routes enabled (DEV/TEST ONLY)');
-
-  const notificationsDataDir = accountDir;
-  // Voice devices (spec/16): the control route is mounted further down, but
-  // announcements and audio relay need it from here. Text for a device
-  // announcement waits here, by session, until the device joins its session.
-  let deviceControl: DeviceControlHandle | undefined;
-  const pendingDeviceSpeech = new Map<string, string>();
-  const notificationRouter = new NotificationRouter({
-    announce: (a) => deviceControl?.announce(a) ?? 0,
-    logger: log.child({ component: 'notification-router' }),
-    registry,
-    presence,
-    deviceLevel: (surfaceId) => settings.current().deviceNotifications[surfaceId],
-    connections,
-    dataDir: notificationsDataDir,
-    pushBackend,
-    isChatSnoozed: (chatId) => {
-      const until = chatRegistry.get(chatId)?.snoozedUntil ?? null;
-      return until !== null && until > (opts.nowMs ? opts.nowMs() : Date.now());
-    },
-    ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
-  });
-
-  // spec/14 § Batch mode — one account-wide batch, persisted at
-  // `<dataDir>/batch.json`. Built here (after the chat registry + notification
-  // router, before the chat-completion notifier below, which reads its
-  // suppression gate) rather than down with the jobs subsystem: unlike jobs it
-  // needs no deployment credential gate, and the completion notifier needs it
-  // now, not backfilled.
-  const batchDataDir = accountDir;
-  const batchStore = new BatchStore({
-    ...(batchDataDir ? { dataDir: batchDataDir } : {}),
-    logger: log.child({ component: 'batch-store' }),
-    ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
-  });
-  const batchNotifier = new BatchNotifier({
-    store: batchStore,
-    chats: chatRegistry,
-    router: notificationRouter,
-    logger: log.child({ component: 'batch-notifier' }),
-    ...(opts.nowMs ? { now: opts.nowMs } : {}),
-  });
-  hostLink.onEvent((event) => batchNotifier.observe(event));
-  batchNotifier.start();
-
-  const callOrchestrator = new CallOrchestrator({
-    logger: log.child({ component: 'call-orchestrator' }),
-    connections,
-    router: notificationRouter,
-    isChatSnoozed: (chatId) => {
-      const until = chatRegistry.get(chatId)?.snoozedUntil ?? null;
-      return until !== null && until > (opts.nowMs ? opts.nowMs() : Date.now());
-    },
-    ...(opts.callTimeoutMs !== undefined ? { timeoutMs: opts.callTimeoutMs } : {}),
-    ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
-    idGenerator,
-    reach: () => settings.current().reach,
-    agentCalls: () => {
-      const { agentsCanCall, agentCallAutoAnswer } = settings.current();
-      return { canCall: agentsCanCall, autoAnswer: agentCallAutoAnswer };
-    },
-    speakTarget: () => {
-      const account = registry?.getAccount();
-      if (!account) return null;
-      return presence.speakTarget(account.accountId, opts.nowMs ? opts.nowMs() : Date.now());
-    },
-    userAtComputer: () => {
-      const account = registry?.getAccount();
-      if (!account) return false;
-      return presence.isComputerActive(account.accountId, opts.nowMs ? opts.nowMs() : Date.now());
-    },
-  });
 
   const web = await buildWebArea(app, opts);
   // When this process came up. Compared against the SPA's deployedAt to expose a
@@ -816,8 +681,8 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       logger: log.child({ component: 'ws-hub' }),
       onChatLinkLost: (chatId) => chatCompletionNotifier.hostLinkLost(chatId),
       sharedSettings: () => settings.changedEvent(),
-      timersSnapshot: () => ({ type: 'timers.changed', timers: timers.list() }),
-      cardsSnapshot: () => ({ type: 'cards.changed', cards: screens.allCards() }),
+      timersSnapshot: () => ({ type: 'timers.changed', timers: devices.timers.list() }),
+      cardsSnapshot: () => ({ type: 'cards.changed', cards: devices.screens.allCards() }),
       registry,
       presence,
       hostLink,
@@ -833,7 +698,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       ingest: hostIngest,
       composerDrafts,
       viewPosition,
-      speechEngines,
+      speechEngines: devices.speechEngines,
       newChatDrafts,
       composerAttachments,
       newChatAttachments,
@@ -892,97 +757,11 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // it names, answer `patch.list_chats.request` from the account-wide chat
   // mirror and `patch.activity.request` by reading every host's chat logs
   // (only the server sees every host's chats).
-  // Voice timers and alarms (spec/16 § Timers and alarms): the server holds the
-  // state so a timer outlives the voice session that set it. Devices are told
-  // over their control socket, apps and displays over the surface socket.
-  const timersDataDir = accountDir;
-  const ringPhones = async (t: Timer): Promise<void> => {
-    const account = registry.getAccount();
-    if (!account) return;
-    const tokens = [
-      ...new Set(registry.listPushTokenRecords(account.accountId).map((r) => r.token)),
-    ];
-    if (tokens.length === 0) return;
-    try {
-      await pushBackend.send(tokens, {
-        title: t.kind === 'alarm' ? 'Alarm' : 'Timer',
-        body: t.label !== '' ? `${t.label} is done` : 'Time is up',
-        data: { kind: 'timer', timerId: t.id },
-        urgent: true,
-        urgentSound: true,
-      });
-    } catch (err) {
-      log.error({ err, timerId: t.id }, 'timers: could not push the ring to the phones');
-    }
-  };
-  const timers = new TimerService({
-    logger: log.child({ component: 'timers' }),
-    timeZone: () => accountZone(settings.current()),
-    ...(timersDataDir ? { file: join(timersDataDir, 'timers.json') } : {}),
-    ...(opts.nowMs ? { now: opts.nowMs } : {}),
-    onChanged: (all) => {
-      deviceControl?.syncTimers(all);
-      void connections.sendToAll({ type: 'timers.changed', timers: all });
-    },
-    // A phone that is put away holds no live connection: wake it (spec/16).
-    onRing: (t) => void ringPhones(t),
-  });
-  registerTimerRoutes(app, { registry, timers });
-  // Screens (spec/16 § Screens): the server holds what each screen shows.
-  const screens = new ScreenService({
-    logger: log.child({ component: 'screens' }),
-    timeZone: () => accountZone(settings.current()),
-    ...(timersDataDir ? { file: join(timersDataDir, 'screens.json') } : {}),
-    screens: () =>
-      registry
-        .listSurfaces()
-        .filter(
-          (s) =>
-            (s.surfaceKind === 'screen' || s.surfaceKind === 'tv') &&
-            !registry.isRevoked(s.surfaceId),
-        )
-        .map((s) => ({ id: s.surfaceId, label: s.label })),
-    isOnline: (id) => deviceControl?.list().some((d) => d.deviceId === id) ?? false,
-    onChanged: (id) => deviceControl?.syncScreen(id),
-    onCardsChanged: () => {
-      deviceControl?.syncScreens();
-      void connections.sendToAll({ type: 'cards.changed', cards: screens.allCards() });
-    },
-    ...(opts.nowMs ? { now: opts.nowMs } : {}),
-  });
-  registerCardRoutes(app, { registry, screens });
-  // The TV (spec/16 § TV): bedtime, PIN, and the commands sent to it.
-  const tvs = (): { id: string; label: string }[] =>
-    registry
-      .listSurfaces()
-      .filter((s) => s.surfaceKind === 'tv' && !registry.isRevoked(s.surfaceId))
-      .map((s) => ({ id: s.surfaceId, label: s.label }));
-  const tv = new TvService({
-    logger: log.child({ component: 'tv' }),
-    timeZone: () => accountZone(settings.current()),
-    quietHoursEnd: () => settings.current().quietHoursEnd,
-    ...(timersDataDir ? { file: join(timersDataDir, 'tv.json') } : {}),
-    tvs,
-    isOnline: (id) => deviceControl?.list().some((d) => d.deviceId === id) ?? false,
-    send: (id, frame) => deviceControl?.sendTo(id, frame) ?? false,
-    screens,
-    ...(opts.nowMs ? { now: opts.nowMs } : {}),
-  });
-  registerTvRoutes(app, {
-    registry,
-    tv,
-    tvs,
-    isOnline: (id) => deviceControl?.list().some((d) => d.deviceId === id) ?? false,
-  });
-  app.addHook('onClose', async () => {
-    timers.close();
-    screens.close();
-  });
   registerCrossHostBridge({
     logger: log.child({ component: 'cross-host' }),
-    timers,
-    screens,
-    tv,
+    timers: devices.timers,
+    screens: devices.screens,
+    tv: devices.tv,
     hostLink,
     chatRegistry,
     registry,
@@ -990,130 +769,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     chatLogStore,
   });
 
-  // spec/09 § Chat completion. Subscribed after the chat registry (line ~317),
-  // so the mirror it reads the chat's name and status summary from has already
-  // applied the very `chat.state` being handled.
-  // Backfilled below: the
-  // jobs store is built much later in this function, while this notifier must
-  // subscribe to the host link HERE, after the chat registry. Read through a
-  // holder rather than captured, so the notifier always consults the live store.
-  let jobsForCompletionGate: JobsInterface | undefined;
-  const chatCompletionNotifier = new ChatCompletionNotifier({
-    chats: chatRegistry,
-    router: notificationRouter,
-    logger: log.child({ component: 'chat-complete' }),
-    // spec/08 § Action — a job's `notifyOnComplete: false` silences the
-    // doorbell for the chats that job creates. Both halves are server-only
-    // state: the chatId → jobId link the dispatcher records, and the stored
-    // job. `jobChatLinks` is the same persisted map the sidebar's Automations
-    // group reads, so a chat spawned before the last restart is still linked.
-    jobs: {
-      jobIdForChat: (chatId: string): string | null => jobChatLinks?.get(chatId) ?? null,
-      job: (jobId: string): Job | null => jobsForCompletionGate?.get(jobId) ?? null,
-    },
-    // spec/09 § Chat completion — a running batch's member is silent (spec/14
-    // § Batch mode); the batch's own check-in notification stands in.
-    batch: {
-      isSuppressedMember: (chatId: string): boolean => batchStore.isSuppressedMember(chatId),
-    },
-  });
-  hostLink.onEvent((event) => chatCompletionNotifier.observe(event));
-
-  // spec/09 § Waiting on you. The other half of the same doorbell: a turn that
-  // stops on a permission decision or a question never reaches `idle`, so the
-  // completion notifier above never sees it. Same subscription point, same
-  // reason — the chat index is already up to date when this runs.
-  const awaitingPermissionNotifier = new AwaitingPermissionNotifier({
-    chats: chatRegistry,
-    router: notificationRouter,
-    logger: log.child({ component: 'awaiting-permission' }),
-  });
-  hostLink.onEvent((event) => awaitingPermissionNotifier.observe(event));
-
-  // Wire the host-link → notification + reply routing.
-  // A notification an agent or the host raised: logged on the bell, then routed.
-  const routeNotify = (event: NotifyEvent, agentSent: boolean): void => {
-    // Snoozed chats are silent everywhere, the bell included (spec/09 §
-    // Snoozed chats); the router drops the delivery, this drops the log line.
-    // Except what the agent chose to alert the user about (patch_notify,
-    // patch_ask_human): they are not watching a snoozed chat, so that is the
-    // only way they hear from it.
-    const until = chatRegistry.get(event.chatId)?.snoozedUntil ?? null;
-    if (!agentSent && until !== null && until > (opts.nowMs ? opts.nowMs() : Date.now())) return;
-    // Agent-sent only: a call ring is not a message (spec/09 § bell).
-    if (event.kind !== 'call') {
-      notificationLog.add({
-        chatId: event.chatId,
-        message: event.message,
-        importance: event.priority ?? 'normal',
-        ...(event.deepLink ? { deepLink: event.deepLink } : {}),
-      });
-    }
-    void notificationRouter.route(event, { agentSent }).catch((err: unknown) => {
-      log.warn({ err: (err as Error).message }, 'notify route failed');
-    });
-  };
-  // spec/09 § A host's update is stuck: told once, in the bell and as a notification.
-  const hostUpdateStuck = new HostUpdateStuckNotifier({
-    log: notificationLog,
-    notify: (event) =>
-      void notificationRouter.route(event).catch((err: unknown) => {
-        log.warn({ err: (err as Error).message }, 'host update notify route failed');
-      }),
-    hostName: (hostId) => registry.hostName(hostId),
-  });
-  hostLink.onEvent((event) => hostUpdateStuck.observe(event));
-  hostLink.onEvent((event) => {
-    if (event.type === 'notify') {
-      const agentSent =
-        event.kind === undefined || event.kind === 'message' || event.kind === 'ask';
-      routeNotify(event, agentSent);
-      return;
-    }
-    // spec/07 § Answers after hang-up — an answer a call was owed lands once it
-    // has ended; it reaches the user by the same rules as any other interrupt.
-    if (event.type === 'voice.result') {
-      deliverVoiceResult(event, {
-        // A call's answer is not something an agent chose to alert about: a snoozed chat stays silent.
-        notify: (notify) => routeNotify(notify, false),
-        speak: (speak) =>
-          void callOrchestrator.startCall(speak).catch((err: unknown) => {
-            log.warn({ err: (err as Error).message }, 'voice result: speaking it failed');
-          }),
-        reach: () => settings.current().reach,
-      });
-      return;
-    }
-    if (event.type === 'phone.control') {
-      // Experimental: relay to every connected phone. No confirmation comes
-      // back, so a phone that is not connected is said so in the bell rather
-      // than dropped.
-      const reached = connections.sendToKind('mobile', event);
-      if (reached === 0) {
-        log.warn(
-          { chatId: event.chatId, kind: event.command.kind },
-          'phone.control: no phone connected',
-        );
-        notificationLog.add({
-          chatId: event.chatId,
-          message: `Could not reach your phone (${event.command.kind}): the app is not connected.`,
-          importance: 'normal',
-        });
-      }
-      return;
-    }
-    if (event.type === 'patch.call') {
-      void callOrchestrator.startCall(event).catch((err: unknown) => {
-        log.warn({ err: (err as Error).message }, 'patch.call start failed');
-      });
-      return;
-    }
-  });
-
   // Tear everything down on Fastify close so port-0 tests don't leak handles.
   app.addHook('onClose', async () => {
     wsHub.shutdown(opts.restartTarget?.() ?? null);
-    await hostLink.close();
   });
 
   // ---- core endpoints ----
@@ -2056,20 +1714,12 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // dials out; it is never the target of an inbound connection). Every
   // session now routes through here, resolved by whichever host the token
   // mint recorded it for.
-  const audioSessionRouter = new AudioSessionRouter();
-  app.addHook('onClose', async () => {
-    audioSessionRouter.clear();
-  });
   const audioCalls = registerAudioRelayRoute(app, {
     logger: log.child({ component: 'audio-relay' }),
-    router: audioSessionRouter,
+    router: devices.audioSessions,
     hostLink,
     audioRelayHostFor: (hostId) => wsHub.audioRelayHost(hostId),
-    takeSpeech: (sessionId) => {
-      const text = pendingDeviceSpeech.get(sessionId);
-      pendingDeviceSpeech.delete(sessionId);
-      return text;
-    },
+    takeSpeech: devices.takeSpeech,
   });
 
   // ---- chat REST routes ----
@@ -2095,7 +1745,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   });
 
   // ---- batch REST routes (spec/14 § Batch mode) ----
-  registerBatchRoutes(app, { registry, store: batchStore, notifier: batchNotifier });
 
   // ---- folder registry REST route (spec/04 § Folders) ----
   registerFolderRoutes(app, {
@@ -2235,39 +1884,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     idGenerator,
   });
 
-  registerNotificationLogRoutes(app, { registry, log: notificationLog });
-
-  // ---- group 11 notification REST + webhook routes ----
-  registerNotificationRoutes(app, {
-    logger: log.child({ component: 'notification-routes' }),
-    registry,
-    hostLink,
-    presence,
-    connections,
-    ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
-    idGenerator,
-  });
-
-  // ---- DEV/TEST diagnostic seams for TD1 (special threads) ----
-  // HARD-GATED: only mounted off-production AND when a dev seam was enabled
-  // (PATCH_DEV_DIAG=1). Each route also requires the internalToken header.
-  // Never reachable in a production deployment.
-  if (
-    process.env.NODE_ENV !== 'production' &&
-    devDiagEnabled &&
-    opts.internalToken &&
-    opts.internalToken.length >= 16
-  ) {
-    registerDevDiagRoutes(app, {
-      logger: log.child({ component: 'dev-diag' }),
-      hostLink,
-      internalToken: opts.internalToken,
-      idGenerator,
-      callOrchestrator,
-      connections,
-    });
-  }
-
   // ---- voice session token mint (group 13) ----
   // The internalToken is used as the HMAC secret; surfaces present the
   // returned token to the host's audio WSS where the same secret verifies.
@@ -2278,25 +1894,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       chatRegistry,
       internalToken: opts.internalToken,
       isHostOnline: (hostId) => hostLink.isOnline(hostId),
-      recordSessionHost: (sessionId, hostId) => audioSessionRouter.record(sessionId, hostId),
-      ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
-    });
-    // Voice devices connect here, not to a host (spec/16 § Connection model).
-    deviceControl = registerDeviceControlRoute(app, {
-      logger: log.child({ component: 'device-control' }),
-      timers,
-      screens,
-      tv,
-      queueSpeech: (sessionId, text) => {
-        pendingDeviceSpeech.set(sessionId, text);
-        // A device that never joins must not leave its text behind.
-        setTimeout(() => pendingDeviceSpeech.delete(sessionId), 5 * 60_000).unref();
-      },
-      registry,
-      chatRegistry,
-      internalToken: opts.internalToken,
-      isHostOnline: (hostId) => hostLink.isOnline(hostId),
-      recordSessionHost: (sessionId, hostId) => audioSessionRouter.record(sessionId, hostId),
+      recordSessionHost: (sessionId, hostId) => devices.audioSessions.record(sessionId, hostId),
       ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
     });
   }
@@ -2317,23 +1915,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     ...(opts.directSpeechTimeoutMs !== undefined
       ? { directSpeechTimeoutMs: opts.directSpeechTimeoutMs }
       : {}),
-  });
-
-  // ---- composer attachments (spec/14 & spec/15 § Composer) ----
-  // Upload (multipart) → server stores a serving-copy + round-trips the bytes to
-  // the host for Claude to read by path; GET serves the stored copy back for
-  // inline rendering. Attachments live under `<dataDir>/attachments` (override
-  // with PATCH_ATTACHMENTS_DIR), mirroring the jobs/registry dataDir ownership.
-  registerAttachmentRoutes(app, {
-    logger: log.child({ component: 'attachments' }),
-    registry,
-    chatRegistry,
-    hostLink,
-    idGenerator,
-    attachmentsDir,
-    newChatDraftAttachmentsDir,
-    composerAttachments,
-    newChatAttachments,
   });
 
   // ---- artifacts (spec/14 § Artifacts) ----
@@ -2369,8 +1950,8 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     logger: log.child({ component: 'auth-routes' }),
     ...(opts.locateIp ? { locateIp: opts.locateIp } : {}),
     registry,
-    isDeviceOnline: (id) => deviceControl?.list().some((d) => d.deviceId === id) ?? false,
-    deviceFirmware: (id) => deviceControl?.list().find((d) => d.deviceId === id)?.fwVersion,
+    isDeviceOnline: (id) => devices.control.list().some((d) => d.deviceId === id),
+    deviceFirmware: (id) => devices.control.list().find((d) => d.deviceId === id)?.fwVersion,
     checkManagerFolder: (path) =>
       managerFolderProblem(
         {
@@ -2383,7 +1964,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       ),
     ...(opts.dataDir ? { localAdminToken: ensureLocalAdminToken(serverDir) } : {}),
     presence,
-    speechEngines,
+    speechEngines: devices.speechEngines,
     ...(opts.internalToken ? { internalToken: opts.internalToken } : {}),
     ...(opts.relay ? { relay: opts.relay } : {}),
     ...(opts.relay
@@ -2449,174 +2030,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     }),
   );
 
-  // ---- jobs system (group 9 task B) ----
-  // Jobs DATA lives on the server (persisted at <dataDir>/jobs/*.json).
-  // The cross-chat tools on the host (`patch_job_*`) hop through the
-  // host-link to this same JobsInterface — see packages/server/README.md.
-  let jobs: JobsInterface;
-  let cronScheduler: CronScheduler;
-  let recurrenceScheduler: RecurrenceScheduler;
-  let jobDispatcher: JobDispatcher;
-  // Jobs always use the same dataDir as the registry; if the caller
-  // injects a registry directly (tests), we read it back from there.
-  const jobsDataDir = accountDir;
-  if (!jobsDataDir) {
-    throw new Error('build(): dataDir required for jobs (NO FALLBACKS)');
-  }
-  if (opts.jobsStore) {
-    jobs = opts.jobsStore;
-  } else {
-    // Default: watch the jobs dir in production (when caller passes
-    // dataDir explicitly). Tests pass a registry directly and don't need
-    // the chokidar watcher; they'd accumulate fs handles otherwise.
-    const watchDefault = opts.dataDir !== undefined;
-    jobs = new JobStore({
-      dataDir: jobsDataDir,
-      logger: log.child({ component: 'job-store' }),
-      watch: opts.jobsWatch ?? watchDefault,
-    });
-  }
-  // The completion notifier's job gate (wired above, before the host-link
-  // subscription order mattered) reads the store through here.
-  jobsForCompletionGate = jobs;
-
-  const jobAlerts = new JobAlerts(
-    jobsDataDir,
-    (jobId) => jobs.get(jobId)?.name ?? null,
-    log.child({ component: 'job-alerts' }),
-  );
-  const jobLogs = new JobLogs(jobsDataDir, {
-    onRun: (entry) => {
-      if (jobAlerts.onRun(entry)) {
-        // The sidebar banner is also a bell entry, linking the job and the run.
-        const status = entry.status === 'gate-error' ? 'gate-error' : 'dispatch-error';
-        const name = jobs.get(entry.jobId)?.name ?? entry.jobId;
-        notificationLog.add({
-          message: `${name}: ${describeFailure(status, entry.error ?? '').reason}`,
-          importance: 'normal',
-          jobId: entry.jobId,
-          runTs: entry.ts,
-        });
-      }
-    },
-  });
-  jobDispatcher = new JobDispatcher({
-    dataDir: jobsDataDir,
-    hostLink,
-    logger: log.child({ component: 'job-dispatcher' }),
-    // The dispatcher writes every fire's run entry, from the outcome the host
-    // reports back (spec/08 ## Execution model step 6).
-    logs: jobLogs,
-    // A fire waiting on a host that is down or asleep is announced once it is
-    // 10 minutes late, naming the host and how long it has been due.
-    onLate: lateFireHandler(notificationLog),
-    timeZone: () => accountZone(settings.current()),
-    // `ensure` (upsert) actions key on whether their persistent chat already
-    // exists in the registry mirror to decide spawn-vs-message.
-    chatExists: (chatId) => chatRegistry.get(chatId) !== undefined,
-    // A `message` action's host is the host its target chat lives on — that is
-    // the host whose reachability decides send-vs-buffer.
-    chatHost: (chatId) => chatRegistry.get(chatId)?.hostId ?? null,
-    chatModel: (chatId) => chatRegistry.get(chatId)?.model ?? null,
-    // After a restart the mirror is empty until each host re-announces its
-    // chats, so an `ensure` miss before that is "unknown", not "missing".
-    hostReported: (hostId) => chatRegistry.hasSynced(hostId),
-    // Script and gate fires carry their trigger event to hosts that take it.
-    hostTakesPayload: (hostId) => wsHub.takesScriptPayload(hostId),
-    // The concurrency gate holds a slot until its chat stops working, and
-    // reconciles slots that outlived a restart against this same mirror
-    // (spec/08 ## Concurrency).
-    chatPhase: (chatId) => turnPhase(chatRegistry.get(chatId)?.chatStatus) ?? null,
-    // Records the chatId→jobId link at the exact moment a `spawn` action
-    // allocates a fresh chatId, so the sidebar's Automations group
-    // (spec/14 § Sidebar) can tag it before the host even confirms.
-    chatLinks: jobChatLinks,
-    // The account's job default model (`jobDefaultModel`), used unless the job names its own. Read
-    // per fire, not captured once, so a change in Settings reaches the next
-    // fire rather than waiting for a server restart. Only the settings store's
-    // absence (a test with no dataDir) leaves it unset.
-    defaultModel: (): string =>
-      settings.current().jobDefaultModel ?? DEFAULT_SETTINGS.jobDefaultModel,
-    autonomyPrompt: (): string => settings.current().jobAutonomyPrompt,
-    // Retires a one-off job once one of its fires settles ok (spec/08
-    // § One-off jobs). The dispatcher is where the host's own outcome lands,
-    // and the store is the only writer of `expiredAt`.
-    jobs,
-  });
-  cronScheduler = new CronScheduler({
-    jobs,
-    dispatcher: jobDispatcher,
-    logs: jobLogs,
-    logger: log.child({ component: 'cron-scheduler' }),
-  });
-  cronScheduler.start();
-  // spec/08 § Wake host — jobs with `wakeHost` get their macOS host woken
-  // ahead of each fire; a host that cannot is reported, not assumed.
-  const hostWaker = new HostWaker({
-    jobs,
-    hostLink,
-    logger: log.child({ component: 'host-waker' }),
-    nextRun: (jobId) => cronScheduler.nextRun(jobId),
-    hostFor: (job) =>
-      job.action.type === 'message'
-        ? (chatRegistry.get(job.action.chatId)?.hostId ?? null)
-        : job.action.hostId,
-    onFailure: ({ job, hostId, error }) => {
-      void notificationRouter
-        .route({
-          type: 'notify',
-          chatId: `job_${job.id}`,
-          message: `${job.name}: host ${hostId ?? 'unknown'} could not schedule its wake — ${error}`,
-          priority: 'normal',
-        })
-        .catch((err: unknown) => {
-          log.warn({ err: (err as Error).message }, 'wake-failure notify failed');
-        });
-    },
-  });
-  hostWaker.start();
-  // spec/08 § Chat watches — a watch goes with its chat and at its expiry.
-  const chatWatchReaper = new ChatWatchReaper({
-    jobs,
-    chatStatus: (chatId) => chatRegistry.get(chatId)?.status,
-    logger: log.child({ component: 'chat-watch-reaper' }),
-  });
-  chatWatchReaper.start();
-  recurrenceScheduler = new RecurrenceScheduler({
-    jobs,
-    dispatcher: jobDispatcher,
-    logs: jobLogs,
-    logger: log.child({ component: 'recurrence-scheduler' }),
-  });
-  recurrenceScheduler.start();
-
-  // ---- DEV/TEST diagnostic seam for TD2 (triggers & jobs) ----
-  // HARD-GATED: only mounted off-production AND when PATCH_JOBS_DIAG=1, with a
-  // valid internalToken. Lets the TD2 e2e fire a cron job's action synchronously
-  // (no minute-long wall-clock wait) through the real scheduler path. Webhooks
-  // and offline buffering have their own real seams; this is the only one cron
-  // needs. Never reachable in a production deployment.
-  if (
-    process.env.NODE_ENV !== 'production' &&
-    process.env['PATCH_JOBS_DIAG'] === '1' &&
-    opts.internalToken &&
-    opts.internalToken.length >= 16
-  ) {
-    registerJobsDiagRoutes(app, {
-      logger: log.child({ component: 'jobs-diag' }),
-      cronScheduler,
-      internalToken: opts.internalToken,
-    });
-  }
-
-  // Bridge the host's RemoteJobsStore RPC over the host-link.
-  const detachJobsBridge = attachJobsRpcBridge({
-    link: hostLink,
-    jobs,
-    logs: jobLogs,
-    logger: log.child({ component: 'jobs-rpc-bridge' }),
-  });
-
   // A host's own CLI manages patch through the link, with no paired credential.
   const detachApiBridge = attachApiRpcBridge({
     link: hostLink,
@@ -2632,93 +2045,15 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     logger: log.child({ component: 'events-rpc-bridge' }),
   });
 
-  registerJobRoutes(app, {
-    logger: log.child({ component: 'jobs-routes' }),
-    registry,
-    jobs,
-    chatRegistry,
-    jobLogs,
-    jobAlerts,
-    jobCounts: (jobId) => jobDispatcher.counts(jobId),
-    nextFires: (job) => {
-      const t = job.trigger;
-      if (t.type === 'cron') {
-        const next = cronScheduler.nextRun(job.id);
-        if (!next) return [null, null];
-        const after = new Cron(t.expression, {
-          timezone: t.timezone ?? 'UTC',
-          domAndDow: true,
-        }).nextRuns(1, next)[0];
-        return [next, after ?? null];
-      }
-      if (t.type === 'recurrence') {
-        const next = nextOccurrence(t.rrule, t.timezone, new Date());
-        return [next, next ? nextOccurrence(t.rrule, t.timezone, next) : null];
-      }
-      return [null, null];
-    },
-    dispatcher: jobDispatcher,
-    hostLink,
-    idGenerator,
-    ...(opts.recurrenceTranslateTimeoutMs !== undefined
-      ? { recurrenceTranslateTimeoutMs: opts.recurrenceTranslateTimeoutMs }
-      : {}),
-  });
-  registerWebhookRoutes(app, {
-    jobs,
-    dispatcher: jobDispatcher,
-    logs: jobLogs,
-    logger: log.child({ component: 'webhooks' }),
-  });
-  registerTodoistRoutes(app, {
-    jobs,
-    dispatcher: jobDispatcher,
-    logs: jobLogs,
-    logger: log.child({ component: 'todoist' }),
-  });
-
-  // ---- message hooks (spec/20-hooks.md) ----
-  // Same dataDir split as jobs: data lives on the server, `/data/hooks/*.json`.
-  let hooks: HooksInterface;
-  if (opts.hooksStore) {
-    hooks = opts.hooksStore;
-  } else {
-    hooks = new HookStore({
-      dataDir: jobsDataDir,
-      logger: log.child({ component: 'hook-store' }),
-      watch: opts.hooksWatch ?? opts.dataDir !== undefined,
-    });
-  }
-  const hookRunner = new HookRunner({
-    hooks,
-    hostLink,
-    logger: log.child({ component: 'hook-runner' }),
-    idGenerator,
-  });
-  registerHookRoutes(app, {
-    logger: log.child({ component: 'hooks-routes' }),
-    registry,
-    hooks,
-    chatRegistry,
-    runner: hookRunner,
-  });
-
-  // Tear down on close.
+  const { jobDispatcher, cronScheduler, recurrenceScheduler, hooks, hookRunner } = buildJobsArea(
+    app,
+    opts,
+    core,
+    { jobs, settings, notifications, hub: wsHub },
+  );
   app.addHook('onClose', async () => {
-    hostWaker.stop();
-    chatWatchReaper.stop();
-    cronScheduler.stop();
-    recurrenceScheduler.stop();
-    jobDispatcher.close();
-    detachJobsBridge();
     detachApiBridge();
     detachEventsBridge();
-    if (jobs instanceof JobStore) await jobs.close();
-    if (hooks instanceof HookStore) await hooks.close();
-  });
-
-  app.addHook('onClose', async () => {
-    callOrchestrator.shutdown();
   });
 
   return {
@@ -2750,7 +2085,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     chatLogStore,
     hostInbox,
     issueFiler,
-    checkVoiceFirmware: async () => (await deviceControl?.checkFirmware()) ?? 0,
+    checkVoiceFirmware: () => devices.control.checkFirmware(),
     audioCalls,
   };
 }

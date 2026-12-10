@@ -1,0 +1,236 @@
+import type { FastifyInstance } from 'fastify';
+import type { NotifyEvent } from '@patch/wire';
+import type { BuildOptions } from '../app.js';
+import { BatchStore } from '../batch/store.js';
+import { registerBatchRoutes } from '../batch/routes.js';
+import { registerDevDiagRoutes } from '../dev-diag.js';
+import { HostUpdateStuckNotifier } from '../host-update-stuck.js';
+import type { JobsInterface } from '../jobs/types.js';
+import { AwaitingPermissionNotifier } from '../notifications/awaiting-permission.js';
+import { BatchNotifier } from '../notifications/batch.js';
+import { CallOrchestrator } from '../notifications/call-orchestrator.js';
+import { ChatCompletionNotifier } from '../notifications/chat-complete.js';
+import { registerNotificationLogRoutes } from '../notifications/log-routes.js';
+import { NotificationRouter } from '../notifications/router.js';
+import { registerNotificationRoutes } from '../notifications/routes.js';
+import { deliverVoiceResult } from '../notifications/voice-result.js';
+import type { SharedSettingsService } from '../shared-settings.js';
+import type { CoreArea } from './core.js';
+import type { DevicesArea } from './devices.js';
+
+export interface NotificationsArea {
+  router: NotificationRouter;
+  callOrchestrator: CallOrchestrator;
+  chatCompletionNotifier: ChatCompletionNotifier;
+  batchStore: BatchStore;
+  batchNotifier: BatchNotifier;
+}
+
+/**
+ * How the user is told something: what an agent or host raises is logged on the
+ * bell and routed to the surfaces and phones that should hear it, calls ring,
+ * and a chat that finishes, waits on them or belongs to a batch says so once.
+ */
+export function buildNotificationsArea(
+  app: FastifyInstance,
+  opts: BuildOptions,
+  core: CoreArea,
+  settings: SharedSettingsService,
+  devices: DevicesArea,
+  jobs: JobsInterface,
+): NotificationsArea {
+  const {
+    log,
+    registry,
+    accountDir,
+    now,
+    idGenerator,
+    presence,
+    connections,
+    push,
+    notificationLog,
+    jobChatLinks,
+    chatRegistry,
+    hostLink,
+  } = core;
+
+  const isChatSnoozed = (chatId: string): boolean => {
+    const until = chatRegistry.get(chatId)?.snoozedUntil ?? null;
+    return until !== null && until > now();
+  };
+  const router = new NotificationRouter({
+    announce: (a) => devices.control.announce(a),
+    logger: log.child({ component: 'notification-router' }),
+    registry,
+    presence,
+    deviceLevel: (surfaceId) => settings.current().deviceNotifications[surfaceId],
+    connections,
+    dataDir: accountDir,
+    pushBackend: push,
+    isChatSnoozed,
+    nowMs: now,
+  });
+
+  const batchStore = new BatchStore({
+    dataDir: accountDir,
+    logger: log.child({ component: 'batch-store' }),
+    nowMs: now,
+  });
+  const batchNotifier = new BatchNotifier({
+    store: batchStore,
+    chats: chatRegistry,
+    router,
+    logger: log.child({ component: 'batch-notifier' }),
+    now,
+  });
+  hostLink.onEvent((event) => batchNotifier.observe(event));
+  batchNotifier.start();
+  registerBatchRoutes(app, { registry, store: batchStore, notifier: batchNotifier });
+
+  const callOrchestrator = new CallOrchestrator({
+    logger: log.child({ component: 'call-orchestrator' }),
+    connections,
+    router,
+    isChatSnoozed,
+    ...(opts.callTimeoutMs !== undefined ? { timeoutMs: opts.callTimeoutMs } : {}),
+    nowMs: now,
+    idGenerator,
+    reach: () => settings.current().reach,
+    agentCalls: () => {
+      const { agentsCanCall, agentCallAutoAnswer } = settings.current();
+      return { canCall: agentsCanCall, autoAnswer: agentCallAutoAnswer };
+    },
+    speakTarget: () => {
+      const account = registry.getAccount();
+      return account ? presence.speakTarget(account.accountId, now()) : null;
+    },
+    userAtComputer: () => {
+      const account = registry.getAccount();
+      return account ? presence.isComputerActive(account.accountId, now()) : false;
+    },
+  });
+  app.addHook('onClose', async () => callOrchestrator.shutdown());
+
+  // Subscribed after the chat registry, so the chat it reads has already
+  // applied the very `chat.state` being handled.
+  const chatCompletionNotifier = new ChatCompletionNotifier({
+    chats: chatRegistry,
+    router,
+    logger: log.child({ component: 'chat-complete' }),
+    // A job's `notifyOnComplete: false` silences the chats that job creates.
+    jobs: {
+      jobIdForChat: (chatId) => jobChatLinks.get(chatId) ?? null,
+      job: (jobId) => jobs.get(jobId) ?? null,
+    },
+    // A running batch's member is silent; the batch's own check-in stands in.
+    batch: { isSuppressedMember: (chatId) => batchStore.isSuppressedMember(chatId) },
+  });
+  hostLink.onEvent((event) => chatCompletionNotifier.observe(event));
+
+  // A turn that stops on a permission decision or a question never reaches
+  // `idle`, so the completion notifier never sees it.
+  const awaitingPermissionNotifier = new AwaitingPermissionNotifier({
+    chats: chatRegistry,
+    router,
+    logger: log.child({ component: 'awaiting-permission' }),
+  });
+  hostLink.onEvent((event) => awaitingPermissionNotifier.observe(event));
+
+  // What an agent or host raised: logged on the bell, then routed.
+  const routeNotify = (event: NotifyEvent, agentSent: boolean): void => {
+    // Snoozed chats are silent everywhere, the bell included, except for what
+    // the agent chose to alert about: the user is not watching that chat, so
+    // that is the only way they hear from it.
+    if (!agentSent && isChatSnoozed(event.chatId)) return;
+    // A call ring is not a message.
+    if (event.kind !== 'call') {
+      notificationLog.add({
+        chatId: event.chatId,
+        message: event.message,
+        importance: event.priority ?? 'normal',
+        ...(event.deepLink ? { deepLink: event.deepLink } : {}),
+      });
+    }
+    void router.route(event, { agentSent }).catch((err: unknown) => {
+      log.warn({ err: (err as Error).message }, 'notify route failed');
+    });
+  };
+  const hostUpdateStuck = new HostUpdateStuckNotifier({
+    log: notificationLog,
+    notify: (event) =>
+      void router.route(event).catch((err: unknown) => {
+        log.warn({ err: (err as Error).message }, 'host update notify route failed');
+      }),
+    hostName: (hostId) => registry.hostName(hostId),
+  });
+  hostLink.onEvent((event) => hostUpdateStuck.observe(event));
+  hostLink.onEvent((event) => {
+    if (event.type === 'notify') {
+      routeNotify(
+        event,
+        event.kind === undefined || event.kind === 'message' || event.kind === 'ask',
+      );
+      return;
+    }
+    // An answer a call was owed lands once it has ended, by the same rules as any other interrupt.
+    if (event.type === 'voice.result') {
+      deliverVoiceResult(event, {
+        // A call's answer is not something an agent chose to alert about: a snoozed chat stays silent.
+        notify: (notify) => routeNotify(notify, false),
+        speak: (speak) =>
+          void callOrchestrator.startCall(speak).catch((err: unknown) => {
+            log.warn({ err: (err as Error).message }, 'voice result: speaking it failed');
+          }),
+        reach: () => settings.current().reach,
+      });
+      return;
+    }
+    if (event.type === 'phone.control') {
+      // No confirmation comes back, so a phone that is not connected is said in the bell.
+      if (connections.sendToKind('mobile', event) === 0) {
+        log.warn(
+          { chatId: event.chatId, kind: event.command.kind },
+          'phone.control: no phone connected',
+        );
+        notificationLog.add({
+          chatId: event.chatId,
+          message: `Could not reach your phone (${event.command.kind}): the app is not connected.`,
+          importance: 'normal',
+        });
+      }
+      return;
+    }
+    if (event.type === 'patch.call') {
+      void callOrchestrator.startCall(event).catch((err: unknown) => {
+        log.warn({ err: (err as Error).message }, 'patch.call start failed');
+      });
+    }
+  });
+
+  registerNotificationLogRoutes(app, { registry, log: notificationLog });
+  registerNotificationRoutes(app, {
+    logger: log.child({ component: 'notification-routes' }),
+    registry,
+    hostLink,
+    presence,
+    connections,
+    nowMs: now,
+    idGenerator,
+  });
+
+  // Hard-gated off in production; each route also needs the internal token.
+  const devDiag = process.env.NODE_ENV !== 'production' && process.env['PATCH_DEV_DIAG'] === '1';
+  if (devDiag) log.warn({}, 'PATCH_DEV_DIAG=1 — dev diagnostic routes enabled (DEV/TEST ONLY)');
+  if (devDiag && opts.internalToken && opts.internalToken.length >= 16) {
+    registerDevDiagRoutes(app, {
+      logger: log.child({ component: 'dev-diag' }),
+      hostLink,
+      internalToken: opts.internalToken,
+      idGenerator,
+      callOrchestrator,
+      connections,
+    });
+  }
+
+  return { router, callOrchestrator, chatCompletionNotifier, batchStore, batchNotifier };
+}
