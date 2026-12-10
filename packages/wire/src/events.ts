@@ -12170,6 +12170,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   HostManagerHandoverEvent,
   PatchQueuePullRequestEvent,
   PatchQueuePullResponseEvent,
+  ChatQueueHeldEvent,
   PatchSkillsRequestEvent,
   PatchSkillsResponseEvent,
   PatchModelsRequestEvent,
