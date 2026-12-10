@@ -4416,7 +4416,7 @@ const shellParam =
 // Without a fake audio socket (`ws=fake`) there is no host to open a line on: a call this page holds has one that is simply up.
 if (params.get('ws') !== 'fake') {
   __setAudioOpenerForTests(async (opts) => {
-    opts.callbacks.onState('listening', 'harness-session');
+    opts.callbacks.onState?.('listening', 'harness-session');
     return {
       sessionId: 'harness-session',
       chatId: opts.chatId,
