@@ -30,11 +30,12 @@ import {
 let _registered = false;
 let _declined = false;
 /**
- * The native device token the server's current registration was minted from. Owned
- * by `registerToken` alone: expo-notifications emits a token event whenever a native
- * token is merely read, so the listener may only act on one that differs from this.
+ * The native device token this install last minted its Expo token from, whether or
+ * not the server took it. Owned by `mintAndRegister` alone: expo-notifications emits a
+ * token event whenever a native token is merely read, so the listener may only act on
+ * one that differs from this. Retrying a failed registration is `initPush`'s job.
  */
-let _registeredNative: string | null = null;
+let _mintedNative: string | null = null;
 /** Every listener `initPush` added, so a retry or a re-pair can take them off again. */
 let _subs: { remove(): void }[] = [];
 
@@ -52,7 +53,7 @@ export function resetPush(): void {
   dropSubscriptions();
   _registered = false;
   _declined = false;
-  _registeredNative = null;
+  _mintedNative = null;
 }
 
 /** The EAS project id `eas init` writes to `app.config.ts`'s `extra.eas.projectId` — required to mint an Expo push token. */
@@ -90,6 +91,7 @@ async function mintAndRegister(fresh = false): Promise<void> {
   // the build only so the one-time FCM V1 credentials uploaded to the EAS
   // project can actually deliver to this app.
   const native = await Notifications.getDevicePushTokenAsync();
+  _mintedNative = String(native.data);
   const tok = await Notifications.getExpoPushTokenAsync({
     projectId: easProjectId(),
     devicePushToken: native,
@@ -98,7 +100,6 @@ async function mintAndRegister(fresh = false): Promise<void> {
     throw new Error('initPush: empty Expo push token');
   }
   await api.pushRegister(tok.data, fresh);
-  _registeredNative = String(native.data);
 }
 
 /**
@@ -277,8 +278,8 @@ async function register(): Promise<void> {
       // Off on this device: the token stays unregistered.
       if (notificationsOff()) return;
       // Reading the native token emits this event too, including from registerToken
-      // itself; only a token other than the one registered is a rotation.
-      if (String(native.data) === _registeredNative) return;
+      // itself; only a token other than the one minted from is a rotation.
+      if (String(native.data) === _mintedNative) return;
       // Runs from a native callback with nobody awaiting it: a failure has to be
       // shown here or it is an unhandled rejection with the old token still registered.
       registerToken().catch((e: Error) => {
