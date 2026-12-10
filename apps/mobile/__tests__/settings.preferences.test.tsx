@@ -1484,10 +1484,50 @@ describe('Voice page: frame', () => {
       findHost(r.root, byTestId('direct-vad-min-speech-400')).props.onPress();
     });
     expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallMinSpeechMs: 400 });
+  });
+
+  it('the interrupt speech is written when picked', async () => {
+    seedSettings({
+      devices: [
+        {
+          surfaceId: 'phone-1',
+          surfaceKind: 'mobile',
+          label: 'Pixel',
+          issuedAt: 1,
+          status: 'online',
+          lastHeartbeat: 1,
+          lastSeenAt: Date.now(),
+          isCurrent: true,
+          speechEngines: { stt: [], tts: [] },
+        },
+      ] as never,
+      preferences: { ...settingsFixture().preferences, callMode: 'direct' },
+    });
+    const r = renderRN(<VoicePage />);
     await actAsync(async () => {
       findHost(r.root, byTestId('direct-interrupt-600')).props.onPress();
     });
     expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallInterruptMinSpeechMs: 600 });
+  });
+
+  it('the wait before replying is written when picked', async () => {
+    seedSettings({
+      devices: [
+        {
+          surfaceId: 'phone-1',
+          surfaceKind: 'mobile',
+          label: 'Pixel',
+          issuedAt: 1,
+          status: 'online',
+          lastHeartbeat: 1,
+          lastSeenAt: Date.now(),
+          isCurrent: true,
+          speechEngines: { stt: [], tts: [] },
+        },
+      ] as never,
+      preferences: { ...settingsFixture().preferences, callMode: 'direct' },
+    });
+    const r = renderRN(<VoicePage />);
     await actAsync(async () => {
       findHost(r.root, byTestId('direct-turn-end-5000')).props.onPress();
     });
