@@ -164,10 +164,10 @@ export class ServerQueue {
     this.tellHost(chatId, false);
   }
 
-  /** Tell the chat's host whether this queue holds work for it, when that moved (or always, as the answer to a message it sent back). */
+  /** Tell the chat's host whether this queue holds work for it, when that moved (or always, as the answer to a message it sent back). An offline host is told on attach. */
   private tellHost(chatId: string, always: boolean): void {
     const hostId = this.deps.chats.get(chatId)?.hostId;
-    if (hostId === undefined) return;
+    if (hostId === undefined || !this.deps.isOnline(hostId)) return;
     const held = this.owes(chatId);
     if (this.told.has(chatId) === held && !always) return;
     if (held) this.told.add(chatId);

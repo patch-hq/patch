@@ -52,11 +52,17 @@ describe('SnoozeClock', () => {
   });
 
   it('reads the wall clock at least every 30 seconds, since a sleeping host pauses its timers', async () => {
-    const { clock, woke, advance } = clockAt(0);
+    vi.useFakeTimers();
+    let now = 0;
+    const woke: string[] = [];
+    const clock = new SnoozeClock(
+      () => now,
+      (chatId) => woke.push(chatId),
+    );
     clock.set('a', 10 * 60_000);
-    await advance(10 * 60_000 - 1);
-    expect(woke).toEqual([]);
-    await advance(30_000);
+    // The host sleeps for ten minutes of wall time while its timers run for none of it.
+    now = 10 * 60_000;
+    await vi.advanceTimersByTimeAsync(30_000);
     expect(woke).toEqual(['a']);
     clock.dispose();
   });

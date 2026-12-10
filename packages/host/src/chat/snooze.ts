@@ -94,8 +94,8 @@ export class ChatSnooze {
     const state = this.host.chatState.get(chatId);
     if (state?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE || this.host.pending.holds(chatId)) return;
     const members = this.members(state);
-    if ([...members].some((id) => this.host.pending.holds(id))) return;
-    for (const id of members) this.end(id, 'done');
+    for (const id of members) if (this.host.pending.holds(id)) return;
+    for (const id of [...members]) this.end(id, 'done');
   }
 
   end(chatId: string, cause: SnoozeEnd): void {

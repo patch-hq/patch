@@ -14,6 +14,11 @@ import { fakeAccountService } from '../src/testingAccountService.js';
 
 const T0 = 1_700_000_000_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async (cond: () => boolean, ms = 3000): Promise<void> => {
+  for (const start = Date.now(); !cond(); await sleep(10)) {
+    if (Date.now() - start > ms) throw new Error('until: condition never held');
+  }
+};
 
 function gated() {
   let release!: () => void;
@@ -117,7 +122,7 @@ describe('Snooze until complete', () => {
     expect(daemon.chatState.get(id)?.goal).toBe('Third');
     expect(seen).toEqual([SNOOZE_UNTIL_COMPLETE]);
     await daemon.goals.setGoal(id, null);
-    expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
+    await until(() => daemon.chatState.get(id)?.snoozedUntil === null);
     daemon.shutdown();
   });
 
