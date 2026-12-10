@@ -21,7 +21,6 @@ import { Plus } from 'lucide-react';
 import type { Job, JobAction, JobLatestRun } from '@patch/wire/jobs';
 import { compactModelLabel, errorCopy } from '@patch/wire';
 import { api } from '../api/rest.js';
-import { JobDefaults } from './JobDefaults.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { Toggle } from '../components/Toggle.js';
@@ -252,14 +251,10 @@ export function JobsRoute(): JSX.Element {
           </>
         ) : null}
       </header>
-      {isLoading || jobs.length > 0 ? <JobDefaults /> : null}
       {isLoading ? (
         <p>Loading…</p>
       ) : jobs.length === 0 ? (
-        <>
-          <JobsEmpty />
-          <JobDefaults />
-        </>
+        <JobsEmpty />
       ) : matches.length === 0 ? (
         <p className="jobs-no-matches" data-testid="jobs-no-matches">
           {noMatchesMessage(query.trim(), filter)}

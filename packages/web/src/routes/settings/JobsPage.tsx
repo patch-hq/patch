@@ -1,24 +1,22 @@
-// Job defaults, on the Jobs page (spec/14 § Jobs view, spec/08 § Autonomy
-// prompt): the default model and the one autonomy prompt every job's first
-// user-turn is prefaced with, unless that job overrides it in its own editor.
-// Account-wide: the dispatcher that reads them runs on the server.
+// Settings → Jobs (spec/08 § Autonomy prompt): the default model and the one
+// autonomy prompt every job's first user-turn is prefaced with. Account-wide:
+// the dispatcher that reads them runs on the server.
 
 import type { JSX } from 'react';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from '@patch/wire/jobs';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { Group, Row } from './settings/ui.js';
-import { LayerEditor } from './settings/AgentPage.js';
-import { patchShared } from './settings/sharedWrite.js';
-import { useModelOptions } from './settings/modelOptions.js';
-import { useUiStore } from '../stores/uiStore.js';
 import { errorCopy } from '@patch/wire';
+import { usePreferencesStore } from '../../stores/preferencesStore.js';
+import { useUiStore } from '../../stores/uiStore.js';
+import { Group, Row, SettingsPage } from './ui.js';
+import { LayerEditor } from './AgentPage.js';
+import { patchShared } from './sharedWrite.js';
+import { useModelOptions } from './modelOptions.js';
 
-export function JobDefaults(): JSX.Element {
+export function JobsPage(): JSX.Element {
   const prompt = usePreferencesStore((s) => s.preferences.jobAutonomyPrompt);
   return (
-    <details className="job-defaults" data-testid="job-defaults">
-      <summary>Defaults for all jobs</summary>
-      <Group testid="job-defaults-group">
+    <SettingsPage title="Jobs" intro="Defaults every job starts from." testid="settings-jobs-page">
+      <Group label="Defaults for all jobs" testid="job-defaults-group">
         <JobDefaultModelRow />
         <AgentDefaultModelRow />
         <LayerEditor
@@ -36,7 +34,7 @@ export function JobDefaults(): JSX.Element {
           }
         />
       </Group>
-    </details>
+    </SettingsPage>
   );
 }
 

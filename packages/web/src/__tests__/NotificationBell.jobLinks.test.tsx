@@ -35,8 +35,8 @@ describe('NotificationBell job-failure entries', () => {
       </MemoryRouter>,
     );
     fireEvent.click(screen.getByTestId('notif-bell'));
-    expect(screen.getByTestId('notif-run-n1').getAttribute('href')).toBe('/jobs/j_1?run=1234');
-    expect(screen.getByTestId('notif-job-n1').getAttribute('href')).toBe('/jobs/j_1');
+    expect(screen.getByTestId('notif-run-n1').getAttribute('href')).toBe('/jobs/j_1/runs?run=1234');
+    expect(screen.getByTestId('notif-job-n1').getAttribute('href')).toBe('/jobs/j_1/runs');
   });
 
   it('late-fire entry (no runTs) has no Run link and opens the job without ?run=', () => {
@@ -63,8 +63,8 @@ describe('NotificationBell job-failure entries', () => {
     useLayoutStore.getState()._reset();
     fireEvent.click(screen.getByTestId('notif-bell'));
     expect(screen.queryByTestId('notif-run-n2')).toBeNull();
-    expect(screen.getByTestId('notif-job-n2').getAttribute('href')).toBe('/jobs/j_2');
+    expect(screen.getByTestId('notif-job-n2').getAttribute('href')).toBe('/jobs/j_2/runs');
     fireEvent.click(screen.getByTestId('notif-item-n2'));
-    expect(shownPath()).toBe('/jobs/j_2');
+    expect(shownPath()).toBe('/jobs/j_2/runs');
   });
 });
