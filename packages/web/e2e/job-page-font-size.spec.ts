@@ -72,7 +72,7 @@ test('jobs list text is at least 15px', async ({ page }) => {
   await stub(page);
   await page.goto('/app/dev-harness.html?route=/jobs');
   await expect(page.getByTestId('jobs-route')).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('.job-row').first()).toBeVisible();
+  await expect(page.locator('.jr').first()).toBeVisible();
   // Poll: the stylesheet can land a beat after the rows render on a loaded runner.
-  await expect.poll(() => smallText(page, '.jobs-route', JOB_PAGE_MIN_PX)).toEqual([]);
+  await expect.poll(() => smallText(page, '.jl-page', JOB_PAGE_MIN_PX)).toEqual([]);
 });

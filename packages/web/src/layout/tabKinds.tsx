@@ -241,7 +241,7 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     icon: FolderTree,
     ...simple('jobs', '/jobs'),
     Content: content(
-      () => import('../routes/JobsRoute.js').then((m) => m.JobsRoute),
+      () => import('../routes/jobs/list/JobsList.js').then((m) => m.JobsList),
       (Jobs) => <Jobs />,
     ),
   },

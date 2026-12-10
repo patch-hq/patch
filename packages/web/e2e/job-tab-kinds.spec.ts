@@ -8,7 +8,24 @@ for (const [path, testid] of [
 ] as const) {
   test(`${path} opens its tab`, async ({ page }) => {
     await page.route('**/api/jobs**', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: '{"jobs":[]}' }),
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          jobs: [
+            {
+              id: 'j1',
+              name: 'Job',
+              enabled: true,
+              trigger: { type: 'cron', expression: '0 9 * * *' },
+              filter: null,
+              action: { type: 'spawn', hostId: 'h', folder: '/', prompt: 'x' },
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        }),
+      }),
     );
     await page.goto(`/app/dev-harness.html?route=${encodeURIComponent(path)}`);
     await expect(page.getByTestId(testid)).toBeVisible();

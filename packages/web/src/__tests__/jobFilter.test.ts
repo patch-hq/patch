@@ -126,7 +126,7 @@ describe('isJobFilterActive', () => {
 describe('filter options', () => {
   it('offers every status and every trigger type, each leading with its "any" row', () => {
     expect(JOB_STATUS_FILTERS.map((o) => o.value)).toEqual(['all', 'enabled', 'disabled']);
-    expect(JOB_STATUS_FILTERS[0]?.label).toBe('Any status');
+    expect(JOB_STATUS_FILTERS[0]?.label).toBe('All');
     expect(JOB_TRIGGER_FILTERS.map((o) => o.value)).toEqual([
       'all',
       'cron',
@@ -134,6 +134,6 @@ describe('filter options', () => {
       'follows',
       'webhook',
     ]);
-    expect(JOB_TRIGGER_FILTERS[0]?.label).toBe('Any trigger');
+    expect(JOB_TRIGGER_FILTERS[0]?.label).toBe('All');
   });
 });

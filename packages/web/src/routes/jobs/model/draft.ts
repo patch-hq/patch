@@ -6,6 +6,7 @@
 
 import type { Job, JobAction, JobGate, JobTrigger, Queueing, RunWindow } from '@patch/wire/jobs';
 import { parseDateRangeFromFilter } from '../../../lib/jobDateRangeFilter.js';
+import type { FollowCondition } from './sequences.js';
 
 export interface JobDates {
   /** ISO 8601, or null for no lower bound. */
@@ -96,6 +97,20 @@ export function duplicateDraft(job: Job): JobDraft {
       ...(wakeHost !== undefined ? { wakeHost } : {}),
     },
   };
+}
+
+/** A new job that runs after `parent`, on the same host and folder, with no instructions yet. */
+export function followsDraft(parent: Job, on: FollowCondition = 'success'): JobDraft {
+  const { action } = parent;
+  const place =
+    action.type === 'message'
+      ? { hostId: '', folder: '' }
+      : { hostId: action.hostId, folder: action.folder };
+  return newDraft({
+    group: parent.group ?? '',
+    trigger: { type: 'follows', jobId: parent.id, on },
+    action: { type: 'spawn', ...place, prompt: '' },
+  });
 }
 
 export function deepEqual(a: unknown, b: unknown): boolean {

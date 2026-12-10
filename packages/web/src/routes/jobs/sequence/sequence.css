@@ -1,0 +1,104 @@
+.seq-page {
+  flex: 1;
+  overflow-y: auto;
+  box-sizing: border-box;
+  max-width: 720px;
+  padding: 20px 28px 40px;
+  background: var(--bg-elevated);
+}
+.seq-title {
+  margin: 0 0 18px;
+  font-family: 'Fraunces Variable', Georgia, serif;
+  font-size: 24px;
+  font-weight: 500;
+}
+.seq-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.seq-item {
+  margin-left: calc(var(--indent, 0) * 24px);
+}
+.seq-cond {
+  margin: 6px 0 6px 46px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 15px;
+  color: var(--ink-3);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.seq-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+}
+.seq-n {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  font-size: 15px;
+  color: var(--ink-3);
+  background: var(--bg-soft);
+  border-radius: 50%;
+}
+.seq-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  color: var(--ink);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.seq-when {
+  color: var(--ink-3);
+}
+.seq-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--ink-3);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.seq-btn:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--line-soft);
+}
+.seq-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.seq-add {
+  padding: 8px 14px;
+  font: inherit;
+  font-size: 15px;
+  color: var(--ink);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.seq-bar {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+@media (max-width: 640px) {
+  .seq-page {
+    padding-inline: 14px;
+  }
+}
