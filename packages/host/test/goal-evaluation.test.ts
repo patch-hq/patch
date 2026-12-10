@@ -901,21 +901,18 @@ describe('goal judge — background work and snooze', () => {
     daemon.shutdown();
   });
 
-  it('a progress note does not touch a snoozed chat', async () => {
+  it('an off-track check-in on a snoozed chat shows it like any report and leaves the snooze', async () => {
     const evaluateGoal: EvaluateGoal = async () => ({ verdict: 'met', reason: 'done' });
     const { daemon, folder } = setup(evaluateGoal);
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Do the thing');
     await daemon.snooze.set(chatId, Date.now() + 3_600_000);
-    const before = daemon.chatState.get(chatId)!.lastUpdated;
-    await daemon.lifecycle.declareStatus(chatId, 'report', 'Goal check-in: off track', {
-      keepSnoozed: true,
-    });
+    await daemon.lifecycle.declareStatus(chatId, 'report', 'Goal check-in: off track');
     const after = daemon.chatState.get(chatId)!;
     expect(after.snoozedUntil).not.toBeNull();
     expect(after.declaredStatus?.text).toContain('off track');
-    expect(before).toBeLessThanOrEqual(after.lastUpdated);
+    expect(daemon.stateEvent.build(chatId)?.snoozeShown).toBe(true);
     daemon.shutdown();
   });
 });
