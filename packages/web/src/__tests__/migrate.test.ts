@@ -119,6 +119,7 @@ describe('several groups with stashed per-chat layouts', () => {
     expect(refsOf(out)).toContainEqual({ kind: 'job', jobId: 'new' });
     expect(refsOf(out)).toContainEqual({ kind: 'hostFiles' });
     expect(refsOf(out)).toContainEqual({ kind: 'newPad', chatId: 'c3' });
+    expect(refsOf(out)).toContainEqual({ kind: 'settings' });
   });
 
   it('sizes the groups by their v2 sizes', () => {

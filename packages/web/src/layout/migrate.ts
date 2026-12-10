@@ -38,8 +38,10 @@ function toRef(descriptor: unknown, path: string): Ref {
     (v2 === 'page' ? PAGES_V2[name] : TAB_KINDS_V2.includes(v2) ? v2 : undefined) ?? '',
   );
   if (kind === null) return corrupt(path, descriptor, `unknown tab kind "${name}"`);
+  // A v2 page tab's `page` names the page; it is not the v3 settings tab's own `page` field.
+  const data = v2 === 'page' ? { ...d, page: undefined } : d;
   const fields = Object.fromEntries(
-    fieldNames(kind).flatMap((f) => (d[f] === undefined ? [] : [[f, d[f]]])),
+    fieldNames(kind).flatMap((f) => (data[f] === undefined ? [] : [[f, data[f]]])),
   );
   const ref = { kind, ...fields };
   return isRef(ref) ? ref : corrupt(path, descriptor, `not a valid ${kind} tab`);
