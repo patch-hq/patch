@@ -59,7 +59,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { OptionPicker } from '../OptionPicker';
 import { ThinkingModelPicker } from './ThinkingModelPicker';
-import { DirectCallRows, DirectCallSpeechRows } from './DirectCallsSection';
+import { DirectCallRows, DirectCallSpeechRows, SpeechDetectionRows } from './DirectCallsSection';
 import { SettingsSection } from '../SettingsSection';
 import { sendToHost } from './hostSend';
 import { TextPromptLink } from './PromptRows';
@@ -863,6 +863,17 @@ function UsdField({
         onCommit(next);
       }}
     />
+  );
+}
+
+/** What counts as speech, shared by direct calls, hands-free and dictation (spec/07 § Direct calls). */
+export function SpeechDetectionSection(): React.ReactElement {
+  return (
+    <SettingsSection title="Speech detection" testID="settings-speech-detection">
+      <WithSettings testID="speech-detection">
+        {(data) => <SpeechDetectionRows preferences={data.preferences} />}
+      </WithSettings>
+    </SettingsSection>
   );
 }
 

@@ -348,44 +348,15 @@ function VadThresholdSlider({
 }
 
 /**
- * How a direct call tells speech from noise (spec/07 § Direct calls): Silero VAD's
- * speech probability threshold, and the least speech that counts. Absent is
- * Silero's own default.
+ * How a direct call hands over to the agent (spec/07 § Direct calls): how much
+ * speech over a reply interrupts it, and how long a quiet ends the turn.
  */
 export function DirectCallSpeechRows(): JSX.Element {
   const prefs = usePreferencesStore((s) => s.preferences);
   const loaded = usePreferencesStore((s) => s.loaded);
-  const { threshold, minSpeechMs, interruptMinSpeechMs, turnEndQuietMs } =
-    directCallVadSettings(prefs);
-  const turnComplete = directCallTurnComplete(prefs);
-  const noSpeech = sttNoSpeechThreshold(prefs);
+  const { interruptMinSpeechMs, turnEndQuietMs } = directCallVadSettings(prefs);
   return (
     <>
-      <Row
-        title="Speech sensitivity threshold"
-        sub="Higher ignores more background noise but may miss quiet speech."
-        testid="direct-vad-threshold-row"
-        className="stack set-row-choices"
-      >
-        <VadThresholdSlider value={threshold} disabled={!loaded} />
-      </Row>
-      <Row
-        title="Shortest speech that counts"
-        testid="direct-vad-min-speech-row"
-        className="stack set-row-choices"
-      >
-        <Pills
-          label="Shortest speech"
-          options={MIN_SPEECH_MS_CHOICES}
-          labels={Object.fromEntries(MIN_SPEECH_MS_CHOICES.map((c) => [c, `${c} ms`]))}
-          value={String(minSpeechMs) as (typeof MIN_SPEECH_MS_CHOICES)[number]}
-          disabled={!loaded}
-          testid="direct-vad-min-speech"
-          onChange={(next) =>
-            void patchShared('shortest speech', { directCallMinSpeechMs: Number(next) })
-          }
-        />
-      </Row>
       <Row
         title="Speech needed to interrupt"
         sub="How long you must speak over the agent to stop it."
@@ -421,6 +392,48 @@ export function DirectCallSpeechRows(): JSX.Element {
           testid="direct-turn-end"
           onChange={(next) =>
             void patchShared('wait before replying', { directCallTurnEndQuietMs: Number(next) })
+          }
+        />
+      </Row>
+    </>
+  );
+}
+
+/**
+ * What counts as speech, for every way the microphone is listened to (spec/07 §
+ * Direct calls, hands-free, dictation): Silero VAD's threshold, the least speech
+ * that counts, Smart Turn's finished threshold, and the no-speech confidence.
+ */
+export function SpeechDetectionRows(): JSX.Element {
+  const prefs = usePreferencesStore((s) => s.preferences);
+  const loaded = usePreferencesStore((s) => s.loaded);
+  const { threshold, minSpeechMs } = directCallVadSettings(prefs);
+  const turnComplete = directCallTurnComplete(prefs);
+  const noSpeech = sttNoSpeechThreshold(prefs);
+  return (
+    <>
+      <Row
+        title="Speech sensitivity threshold"
+        sub="Higher ignores more background noise but may miss quiet speech."
+        testid="direct-vad-threshold-row"
+        className="stack set-row-choices"
+      >
+        <VadThresholdSlider value={threshold} disabled={!loaded} />
+      </Row>
+      <Row
+        title="Shortest speech that counts"
+        testid="direct-vad-min-speech-row"
+        className="stack set-row-choices"
+      >
+        <Pills
+          label="Shortest speech"
+          options={MIN_SPEECH_MS_CHOICES}
+          labels={Object.fromEntries(MIN_SPEECH_MS_CHOICES.map((c) => [c, `${c} ms`]))}
+          value={String(minSpeechMs) as (typeof MIN_SPEECH_MS_CHOICES)[number]}
+          disabled={!loaded}
+          testid="direct-vad-min-speech"
+          onChange={(next) =>
+            void patchShared('shortest speech', { directCallMinSpeechMs: Number(next) })
           }
         />
       </Row>

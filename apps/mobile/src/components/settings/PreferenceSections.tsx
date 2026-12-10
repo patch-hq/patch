@@ -56,6 +56,7 @@ import { SpokenSpeechRows } from './SpokenSpeech';
 import {
   AgentsCallingRows,
   CallSection,
+  SpeechDetectionSection,
   CostSection,
   InstructionsRows,
   VideoSection,
@@ -506,6 +507,7 @@ export function VoicePage(): React.ReactElement {
   return (
     <SettingsPage title="Voice calls" testID="settings-page-voice">
       <CallSection />
+      <SpeechDetectionSection />
       <VideoSection />
       <CostSection />
       {open.has('devices') ? (
