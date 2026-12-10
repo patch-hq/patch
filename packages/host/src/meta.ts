@@ -6,18 +6,9 @@
 // Mirrors the server's registry.ts fsync discipline. Read-modify-write callers
 // go through `update` to keep updates serialised per chatId.
 
-import {
-  closeSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, statSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { writeFileAtomicSync } from './atomicWrite.js';
 import { z } from 'zod';
 import {
   ChatContextUsage,
@@ -617,31 +608,11 @@ export function createMetaStore(patchHome: string): MetaStore {
     return join(root, chatId, 'seq');
   }
 
-  /**
-   * Crash-durable atomic write: write to a temp file, fsync the file
-   * descriptor so the bytes hit stable storage, close, then rename over the
-   * target. The rename is atomic and only becomes visible after the fsync, so
-   * a crash never leaves a half-written or unflushed target. Mirrors
-   * packages/server/src/registry.ts. NO FALLBACK — any fs error propagates.
-   */
-  function atomicWrite(p: string, data: string): void {
-    mkdirSync(dirname(p), { recursive: true });
-    const tmp = `${p}.tmp.${process.pid}.${Date.now()}`;
-    writeFileSync(tmp, data, { encoding: 'utf8', mode: 0o600 });
-    const fd = openSync(tmp, 'r');
-    try {
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    renameSync(tmp, p);
-  }
-
   function writeSeq(chatId: string, nextSeq: number): void {
     if (!Number.isInteger(nextSeq) || nextSeq < 0) {
       throw new Error(`writeSeq: invalid nextSeq ${nextSeq} for ${chatId}`);
     }
-    atomicWrite(seqPathFor(chatId), String(nextSeq));
+    writeFileAtomicSync(seqPathFor(chatId), String(nextSeq), 0o600);
   }
 
   function readSeq(chatId: string): number | undefined {
@@ -778,6 +749,23 @@ export function createMetaStore(patchHome: string): MetaStore {
    */
   const parsedCache = new Map<string, { key: string; meta: ChatMeta }>();
 
+  /**
+   * Files earlier builds left in a chat's directory that nothing reads: temp
+   * files from a write that never finished, and the sequence index. Removed the
+   * first time this process reads the chat, once, never on a timer.
+   */
+  const LEFTOVER = /^(meta\.json\.tmp\..*|seqindex\.jsonl)$/;
+  const tidied = new Set<string>();
+
+  function tidyChatDir(chatId: string): void {
+    if (tidied.has(chatId)) return;
+    tidied.add(chatId);
+    const dir = join(root, chatId);
+    for (const name of readdirSync(dir)) {
+      if (LEFTOVER.test(name)) rmSync(join(dir, name), { force: true });
+    }
+  }
+
   function read(chatId: string): ChatMeta | undefined {
     const p = pathFor(chatId);
     let key: string;
@@ -792,6 +780,7 @@ export function createMetaStore(patchHome: string): MetaStore {
       }
       throw err;
     }
+    tidyChatDir(chatId);
     const hit = parsedCache.get(chatId);
     if (hit && hit.key === key) return structuredClone(hit.meta);
     let raw: string;
@@ -813,7 +802,7 @@ export function createMetaStore(patchHome: string): MetaStore {
   }
 
   function write(meta: ChatMeta): void {
-    atomicWrite(pathFor(meta.chatId), JSON.stringify(forDisk(meta), null, 2));
+    writeFileAtomicSync(pathFor(meta.chatId), JSON.stringify(forDisk(meta), null, 2), 0o600);
     writeObserver?.(meta);
   }
 
