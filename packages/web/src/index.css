@@ -20237,13 +20237,6 @@ a.drop-target,
 .set-optional > summary::-webkit-details-marker {
   display: none;
 }
-/* A list or transcript drawn from the device's copy while the server's newer
-   entries are on their way (spec/05 § Loading). Quiet: text only. */
-.catching-up {
-  padding: 8px 14px;
-  font-size: 14px;
-  color: var(--ink-3);
-}
 
 /* Getting started: the sidebar card and the panel it opens. */
 .gs-card {

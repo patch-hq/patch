@@ -13,6 +13,7 @@ describe('OfflineBanner', () => {
     usePresenceStore.setState({
       connection: 'offline',
       everConnected: true,
+      failedAttempts: 1,
       lastClose: null,
       restarting: null,
     });
@@ -32,14 +33,22 @@ describe('OfflineBanner', () => {
   });
 
   it.each(['connecting', 'reconnecting', 'offline'] as const)(
-    'renders nothing while the first connection is still being made (%s)',
+    'renders nothing until an attempt has failed (%s)',
     (state) => {
-      usePresenceStore.setState({ everConnected: false });
+      usePresenceStore.setState({ failedAttempts: 0 });
       usePresenceStore.getState().setConnection(state);
       const { container } = render(<OfflineBanner />);
       expect(container).toBeEmptyDOMElement();
     },
   );
+
+  it('renders the banner with Diagnose once the first connection has failed', () => {
+    usePresenceStore.setState({ everConnected: false, failedAttempts: 1 });
+    usePresenceStore.getState().setConnection('reconnecting');
+    render(<OfflineBanner />);
+    expect(screen.getByTestId('offline-banner')).toHaveTextContent('Reconnecting…');
+    expect(screen.getByTestId('offline-diagnose')).toBeInTheDocument();
+  });
 
   it('renders the banner when reconnecting', () => {
     usePresenceStore.getState().setConnection('reconnecting');
