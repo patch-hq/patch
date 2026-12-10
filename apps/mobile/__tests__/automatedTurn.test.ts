@@ -11,15 +11,12 @@ describe('automatedTurnSummary', () => {
       automatedTurnSummary(entry({ origin: 'machine', content: '[watch] "build" exited 0' })),
     ).toBe('Watch update — "build" exited 0');
   });
-  it('names the blocking hook and the unmet goal', () => {
+  it('names the blocking hook', () => {
     expect(
       automatedTurnSummary(
         entry({ hookTrigger: { hooks: [{ hookId: 'h', hookName: 'lint' }] }, content: 'x' }),
       ),
     ).toBe('Hook blocked — lint');
-    expect(automatedTurnSummary(entry({ goalTrigger: { reason: 'tests fail' } }))).toBe(
-      'Goal not met — tests fail',
-    );
   });
   it('labels a job fire', () => {
     expect(automatedTurnSummary(entry({ jobTrigger: true, content: 'run report' }))).toBe(

@@ -7,10 +7,20 @@ import { useUiStore } from '../src/stores/uiStore';
 import { toChatListRow } from '../src/lib/chatListRow';
 import { writeGoal, writeReminder, writeTodos } from '../src/lib/chatMeta';
 import { api } from '../src/api/rest';
+import { goalSetFixture, goalView } from './testUtils/goalSet';
 
 vi.mock('../src/api/rest', () => ({
   api: { setGoal: vi.fn(), setReminder: vi.fn(), setTodos: vi.fn() },
 }));
+
+const ORIGINAL = goalSetFixture();
+const NEWER = goalSetFixture({ goals: [goalView({ id: 'g2', text: 'Newer' })] });
+const INPUT = {
+  goals: [{ id: 'g', kind: 'prose' as const, text: 'x', items: [] }],
+  strictness: 'review' as const,
+  checkInEvery: null,
+  remindEvery: null,
+};
 
 const chat = () => useChatStore.getState().chats['c1']!;
 
@@ -42,24 +52,29 @@ beforeEach(() => {
       lastUpdated: 1,
       pendingWake: null,
       snoozedUntil: null,
-      goal: 'original',
+      goalSet: ORIGINAL,
       reminder: 'original',
     }),
   ]);
 });
 
 describe('chatMeta optimistic writes', () => {
-  it('a goal write refused late does not put back the value a newer accepted write replaced', async () => {
+  it('a clear refused late does not put back the goals a newer set replaced', async () => {
     const first = deferred<unknown>();
     vi.mocked(api.setGoal).mockReturnValueOnce(first.promise as never);
-    vi.mocked(api.setGoal).mockResolvedValueOnce(undefined as never);
 
-    const a = writeGoal('c1', 'a');
-    await writeGoal('c1', 'b');
+    const a = writeGoal('c1', null);
+    useChatStore.getState().setGoalSet('c1', NEWER);
     first.reject(new Error('timeout'));
     await a;
 
-    expect(chat().goal).toBe('b');
+    expect(chat().goalSet).toEqual(NEWER);
+  });
+
+  it('a set shows only once the host has said so', async () => {
+    vi.mocked(api.setGoal).mockResolvedValueOnce(undefined as never);
+    await expect(writeGoal('c1', INPUT)).resolves.toBe(true);
+    expect(chat().goalSet).toEqual(ORIGINAL);
   });
 
   it('a reminder write refused late does not put back the value a newer accepted write replaced', async () => {
@@ -92,8 +107,8 @@ describe('chatMeta optimistic writes', () => {
 
   it('a refused write with nothing newer still reverts and says so', async () => {
     vi.mocked(api.setGoal).mockRejectedValueOnce(new Error('no'));
-    await writeGoal('c1', 'x');
-    expect(chat().goal).toBe('original');
+    await expect(writeGoal('c1', null)).resolves.toBe(false);
+    expect(chat().goalSet).toEqual(ORIGINAL);
     expect(useUiStore.getState().errors.length).toBe(1);
   });
 });

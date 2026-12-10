@@ -37,10 +37,6 @@ export function automatedTurnSummary(entry: ChatEventEntry): string {
     const names = entry.hookTrigger.hooks.map((h) => h.hookName).join(', ');
     return names.length > 0 ? `Hook blocked — ${names}` : 'Hook blocked';
   }
-  if (entry.goalTrigger) {
-    const reason = entry.goalTrigger.reason;
-    return reason.length > 0 ? `Goal not met — ${reason}` : 'Goal not met';
-  }
   return systemMessageSummary(entry.content ?? '', entry.origin === 'machine' ? 'machine' : 'job');
 }
 
@@ -56,7 +52,7 @@ export function AutomatedTurnItem({ entry }: { entry: ChatEventEntry }): React.R
   );
 }
 
-function QuietRow({
+export function QuietRow({
   testID,
   summary,
   content,

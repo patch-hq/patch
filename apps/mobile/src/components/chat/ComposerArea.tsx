@@ -1,5 +1,6 @@
 import React from 'react';
 import { Composer } from '../Composer';
+import { NeedsYouCard } from './NeedsYouCard';
 
 export function ComposerArea({
   chatId,
@@ -8,5 +9,10 @@ export function ComposerArea({
   chatId: string;
   folder: string | undefined;
 }): React.ReactElement {
-  return <Composer key={chatId} chatId={chatId} folder={folder} />;
+  return (
+    <>
+      <NeedsYouCard chatId={chatId} />
+      <Composer key={chatId} chatId={chatId} folder={folder} />
+    </>
+  );
 }

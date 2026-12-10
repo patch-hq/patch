@@ -29,6 +29,7 @@ import { __pressBack } from './stubs/react-native';
 import { openSheet } from './testUtils/status';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
 import { toastText } from './helpers/errorTitle';
+import { goalSetFixture } from './testUtils/goalSet';
 
 const apiMocks = vi.hoisted(() => ({
   getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
@@ -848,14 +849,14 @@ describe('chat-detail — kebab menu', () => {
         pinned: false,
         pinnedAt: null,
         lastUpdated: 1,
-        goal: 'Ship the bars',
+        goalSet: goalSetFixture(),
         todos: [{ text: 'Port TaskBar', status: 'in_progress' }],
       },
     ]);
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     openSheet(r);
-    expect(hasText(findHost(r.root, byTestId('status-goal')), 'Ship the bars')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-goal')), 'Ship it')).toBe(true);
     expect(hasText(findHost(r.root, byTestId('status-tasks')), 'Port TaskBar')).toBe(true);
     expect(findHost(r.root, byTestId('status-archived'))).toBeTruthy();
   });

@@ -10,6 +10,9 @@ import { deliveryTracker } from '../src/lib/deliveryTracker';
 import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { api } from '../src/api/rest';
+import { byTestId, textOf } from './testUtils/render';
+import { seedSettings } from './testUtils/settingsFixtures';
+import { GoalEditorSheet } from '../src/components/goal/GoalEditorSheet';
 
 vi.mock('../src/lib/hookCheck', async (orig) => ({
   ...(await orig<typeof import('../src/lib/hookCheck')>()),
@@ -52,6 +55,7 @@ beforeEach(() => {
     },
   ]);
   useUiStore.setState({ errors: [] });
+  seedSettings();
   submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
   vi.mocked(api.setGoal).mockClear();
   vi.mocked(api.setLoop).mockClear();
@@ -77,13 +81,52 @@ describe('Composer slash commands', () => {
     expect(findHost(r.root, byType('TextInput')).props['value']).toBe('');
   });
 
-  it('/goal <text> sets the goal and sends the text as the turn', async () => {
-    await send('/goal tidy the notes');
-    expect(api.setGoal).toHaveBeenCalledWith('c1', 'tidy the notes');
-    expect(useChatStore.getState().chats['c1']!.goal).toBe('tidy the notes');
+  it('/goal <text> opens the editor on the text; Confirm sets the goal and sends the text as the turn', async () => {
+    const r = renderRN(
+      <>
+        <Composer chatId="c1" folder="work" />
+        <GoalEditorSheet />
+      </>,
+    );
+    findHost(r.root, byType('TextInput')).props['onChangeText']('/goal tidy the notes');
+    findHost(r.root, byLabel('Send message')).props['onPress']();
+    await flushMicrotasks();
+    expect(api.setGoal).not.toHaveBeenCalled();
+    expect(submitSpy).not.toHaveBeenCalled();
+    expect(findHost(r.root, byTestId('goal-text')).props['value']).toBe('tidy the notes');
+    expect(textOf(findHost(r.root, byTestId('goal-confirm')))).toBe('Confirm');
+    findHost(r.root, byTestId('goal-confirm')).props['onPress']();
+    await flushMicrotasks();
+    expect(api.setGoal).toHaveBeenCalledWith(
+      'c1',
+      expect.objectContaining({
+        goals: [expect.objectContaining({ kind: 'prose', text: 'tidy the notes' })],
+      }),
+    );
     expect(submitSpy).toHaveBeenCalledTimes(1);
     const msg = (useChatStore.getState().timelines['c1'] ?? []).find((e) => e.kind === 'message');
     expect(msg?.content).toBe('tidy the notes');
+  });
+
+  it('bare /goal clears the goal and sends nothing', async () => {
+    await send('/goal');
+    expect(api.setGoal).toHaveBeenCalledWith('c1', null);
+    expect(submitSpy).not.toHaveBeenCalled();
+  });
+
+  it('with a declared question outstanding the placeholder invites an answer', () => {
+    useChatStore.getState().hydrate([
+      {
+        ...useChatStore.getState().chats['c1']!,
+        chatStatus: { state: 'waiting_for_user', since: 0 },
+        statusKind: 'question',
+        statusDeclared: true,
+      } as never,
+    ]);
+    const r = renderRN(<Composer chatId="c1" folder="work" />);
+    expect(findHost(r.root, byType('TextInput')).props['placeholder']).toBe(
+      'Answer, or say what to change',
+    );
   });
 
   it('/loop arms a loop and sends nothing', async () => {

@@ -134,6 +134,9 @@ import { ZoomableImageViewer } from './chat/timeline/ZoomableImageViewer';
 import { Waveform } from './CallStrip';
 import { useNow } from './CallParts';
 import { formatElapsed } from '../lib/callStatus';
+import { isAskOutstanding } from '../lib/askDone';
+import { writeGoal } from '../lib/chatMeta';
+import { showGoalEditor } from './goal/GoalEditorSheet';
 import { apiUrl } from '../config';
 import { ModelPicker } from './ModelPicker';
 import { AccountMenu } from './AccountMenu';
@@ -1872,10 +1875,15 @@ export function Composer({
     const command = runSlashCommand(text, {
       chatId,
       hostId: row?.hostId ?? null,
-      goal: row?.goal ?? null,
       reminder: row?.reminder ?? null,
       reminderEvery: row?.reminderEvery ?? null,
-      setGoal: (g) => useChatStore.getState().setGoal(chatId, g),
+      clearGoal: () => void writeGoal(chatId, null),
+      editGoal: (goal) =>
+        showGoalEditor({
+          chatId,
+          text: goal,
+          onConfirmed: () => sendCheckedText(goal, [], goal),
+        }),
       setReminder: (r, every) => useChatStore.getState().setReminder(chatId, r, every),
       clearTimeline: () => useChatStore.getState().clearTimeline(chatId),
       chooseModel,
@@ -1884,11 +1892,6 @@ export function Composer({
     });
     if (command.handled) {
       updateDraft('');
-      return;
-    }
-    if (command.text !== text) {
-      // `/goal <text>` sets the goal and sends the text as the turn.
-      sendCheckedText(command.text, pending, draftAtSend);
       return;
     }
     sendCheckedText(text, pending, draftAtSend);
@@ -2416,7 +2419,13 @@ export function Composer({
           // writing on top"). Nothing about an empty input needs naming while
           // the user is talking into it.
           placeholder={
-            livePreviewOn ? undefined : linkDown ? (linkReason ?? 'Disconnected…') : 'Message'
+            livePreviewOn
+              ? undefined
+              : linkDown
+                ? (linkReason ?? 'Disconnected…')
+                : isAskOutstanding(row)
+                  ? 'Answer, or say what to change'
+                  : 'Message'
           }
           placeholderTextColor={colors.ink3}
           style={{

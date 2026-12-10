@@ -25,33 +25,41 @@ import { useTaskDraftStore } from '../../../stores/taskDraftStore';
 import { useUiStore } from '../../../stores/uiStore';
 import { isHidden, isSnoozed, type ChatRow } from '../../../stores/types';
 import { deriveArtifacts, mergeArtifacts, type ArtifactRow } from '../../../lib/artifacts';
-import { cancelWake, planOf, todoSummary, writeGoal, writeReminder } from '../../../lib/chatMeta';
+import { cancelWake, todoSummary, writeGoal, writeReminder } from '../../../lib/chatMeta';
 import { providerContextVerbosity } from '../../../lib/preferences';
 import { openArtifactTarget } from '../../../lib/pads';
-import { creditPause, creditPauseText, goalPausedByStop } from '@patch/wire';
+import {
+  GOAL_PHASE_LABEL,
+  creditPause,
+  creditPauseText,
+  goalPosition,
+  goalTitle,
+  shortSpan,
+} from '@patch/wire';
 import { formatWakeCountdown } from '../../../lib/snooze';
 import { openArtifactViewer } from '../../ArtifactViewer';
 import { showHiddenChat, toggleArchive, unsnoozeChat } from '../../ChatLongPressSheet';
 import { ContextDisclosure } from '../../ContextDisclosure';
 import { ArtifactsDetail } from './details/ArtifactsDetail';
-import { GoalDetail } from './details/GoalDetail';
+import { GoalRow } from '../../goal/GoalRow';
 import { TasksDetail } from './details/TasksDetail';
 import { TextDetail } from './details/TextDetail';
 import { WakeDetail } from './details/WakeDetail';
 import type { StatusItem } from './types';
 
 export function useGoalItem(row: ChatRow | undefined): StatusItem | null {
-  const goal = row?.goal;
-  if (!row || goal == null || goal.trim() === '') return null;
-  const follow = planOf(row).then.length;
+  const set = row?.goalSet;
+  if (!row || !set) return null;
+  const shown = set.goals[Math.min(set.current, set.goals.length - 1)]!;
   return {
     id: 'goal',
     tier: 'about',
     icon: Target,
-    summary: follow > 0 ? `${goal} · ${follow} to follow` : goal,
-    // Held because the person stopped the chat; the sheet says so.
-    ...(goalPausedByStop(row.chatStatus) ? { warn: true } : {}),
-    detail: React.createElement(GoalDetail, { row, goal }),
+    summary: goalTitle(shown),
+    kind: [GOAL_PHASE_LABEL[set.phase], goalPosition(set)].filter((x) => x !== null).join(' · '),
+    clock: (now) => shortSpan((set.endedAt ?? now) - set.startedAt),
+    ...(set.phase === 'needs_you' || set.phase === 'paused' ? { warn: true } : {}),
+    detail: React.createElement(GoalRow, { chatId: row.chatId, set }),
     actions: [
       {
         id: 'clear',

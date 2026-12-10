@@ -62,6 +62,7 @@ import { isHidden, isSnoozed, type ChatRow } from '../stores/types';
 import { space, useTheme } from '../lib/theme';
 import { WakeSheet } from './WakeSheet';
 import { markLeavingForArchive } from '../lib/leaveArchived';
+import { confirmArchive } from '../lib/confirmArchive';
 
 /** The route of a chat's full-screen Tools page. */
 export function chatToolsRoute(chatId: string): `/chats/${string}/tools` {
@@ -248,9 +249,11 @@ export function ChatActionsMenu({
         // Archiving takes the chat off the active list, so go back to it, as
         // Delete does; unarchiving keeps the user in the chat just restored.
         if (!row) return;
-        if (id === 'Archive chat') markLeavingForArchive(chatId);
-        toggleArchive(row);
-        if (id === 'Archive chat') router.back();
+        confirmArchive(row, () => {
+          if (id === 'Archive chat') markLeavingForArchive(chatId);
+          toggleArchive(row);
+          if (id === 'Archive chat') router.back();
+        });
         return;
       case 'Show chat':
         // Showing moves the chat into the active list; the user stays in it.

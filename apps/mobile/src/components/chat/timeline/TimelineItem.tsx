@@ -20,6 +20,7 @@ import { PermissionItem } from './PermissionCards';
 import { Text, View } from 'react-native';
 import { ToolCallItem } from './ToolCallItem';
 import { ToolResultItem } from './ToolResultBody';
+import { GoalEventLine, GoalTurnLine } from './GoalEventLine';
 import { VoiceHandoffRow } from '../../VoiceHandoffRow';
 import {
   hasTaskNotification,
@@ -80,8 +81,11 @@ export const TimelineItem = React.memo(function TimelineItem({
     // Another chat's `patch_send_to` landing here: "From <chat>", opening it.
     const send = parseChatSend(entry.content ?? '');
     if (send) return <FromChatCard send={send} />;
-    // A turn Patch started itself (watch update, wake, todo, job, hook, goal) is system furniture, not the user's words.
-    if (entry.origin === 'machine' || entry.jobTrigger || entry.hookTrigger || entry.goalTrigger)
+    // The turn that starts a goal is its row; a nudge or a question turn says nothing the `checked` row has not.
+    if (entry.goalTrigger)
+      return entry.goalTrigger.kind === 'started' ? <GoalTurnLine entry={entry} /> : null;
+    // A turn Patch started itself (watch update, wake, todo, job, hook) is system furniture, not the user's words.
+    if (entry.origin === 'machine' || entry.jobTrigger || entry.hookTrigger)
       return <AutomatedTurnItem entry={entry} />;
   }
   // spec/15 § Chat detail — hand-off rows: what the call's voice agent asked the
@@ -142,6 +146,8 @@ export const TimelineItem = React.memo(function TimelineItem({
       </Text>
     );
   }
+  if (entry.kind === 'goal_event' && entry.goalEvent)
+    return <GoalEventLine event={entry.goalEvent} />;
   if (entry.kind === 'note') {
     return (
       <View testID="note-entry" style={{ marginBottom: space.sm }}>

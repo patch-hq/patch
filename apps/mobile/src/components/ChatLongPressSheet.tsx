@@ -43,7 +43,8 @@ import { useUiStore } from '../stores/uiStore';
 import { startVoiceNote } from '../lib/voiceNote';
 import { showSnoozeSheet } from './SnoozeSheet';
 import { api } from '../api/rest';
-import { planOf, writeGoal } from '../lib/chatMeta';
+import { confirmArchive } from '../lib/confirmArchive';
+import { showGoalEditor } from './goal/GoalEditorSheet';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
 
 interface SheetState {
@@ -53,7 +54,7 @@ interface SheetState {
    * expanding beneath them — a phone sheet that grew to eleven rows would push
    * its own bottom off the screen.
    */
-  page: 'actions' | 'rename' | 'goal';
+  page: 'actions' | 'rename';
   show(row: ChatRowT, page?: SheetState['page']): void;
   close(): void;
   setPage(page: SheetState['page']): void;
@@ -96,45 +97,6 @@ export function renameChatRow(chatId: string, raw: string): void {
     useChatStore.getState().setName(chatId, previous);
     useUiStore.getState().pushError(errorCopy.failed('rename'), { detail: e.message });
   });
-}
-
-/** Optimistic goal set/clear (the same mechanism as `/goal`), with an honest revert. Empty clears. */
-export function setChatGoal(chatId: string, raw: string): void {
-  const current = useChatStore.getState().chats[chatId];
-  const previous = current?.goal ?? null;
-  const next = raw.trim() === '' ? null : raw.trim();
-  if (next === previous) return;
-  // Rewording a goal keeps the goals queued after it and its cadences.
-  const kept = current ? planOf(current) : null;
-  const hasPlan =
-    kept !== null &&
-    (kept.then.length > 0 || kept.remindEvery !== null || kept.checkInEvery !== null);
-  void writeGoal(chatId, next, next !== null && hasPlan ? kept : {});
-}
-
-function GoalPage({ row, onDone }: { row: ChatRowT; onDone: () => void }): React.ReactElement {
-  const colors = useTheme();
-  const [value, setValue] = React.useState(row.goal ?? '');
-  const commit = (): void => {
-    onDone();
-    setChatGoal(row.chatId, value);
-  };
-  return (
-    <View style={{ paddingHorizontal: space.lg }}>
-      <TextInput
-        testID="goal-input"
-        accessibilityLabel="Goal"
-        value={value}
-        onChangeText={setValue}
-        onSubmitEditing={commit}
-        autoFocus
-        selectTextOnFocus
-        returnKeyType="done"
-        style={{ ...typography.body, color: colors.ink, paddingVertical: space.sm }}
-      />
-      <Item icon={<Target size={18} color={colors.ink2} />} label="Save goal" onPress={commit} />
-    </View>
-  );
 }
 
 function RenamePage({ row, onDone }: { row: ChatRowT; onDone: () => void }): React.ReactElement {
@@ -318,8 +280,6 @@ export function ChatLongPressSheet(): React.ReactElement {
           </View>
           {page === 'rename' ? (
             <RenamePage row={row} onDone={close} />
-          ) : page === 'goal' ? (
-            <GoalPage row={row} onDone={close} />
           ) : (
             <>
               {isHidden(row) && (
@@ -342,8 +302,11 @@ export function ChatLongPressSheet(): React.ReactElement {
               {!isReservedSpecialThread(row.chatId) && (
                 <Item
                   icon={<Target size={18} color={colors.ink2} />}
-                  label={row.goal ? 'Edit goal' : 'Set goal'}
-                  onPress={() => setPage('goal')}
+                  label={row.goalSet ? 'Edit goal' : 'Set goal'}
+                  onPress={() => {
+                    close();
+                    showGoalEditor({ chatId: row.chatId });
+                  }}
                 />
               )}
               <Item
@@ -399,7 +362,7 @@ export function ChatLongPressSheet(): React.ReactElement {
                 label={row.status === 'archived' ? 'Unarchive chat' : 'Archive chat'}
                 onPress={() => {
                   close();
-                  toggleArchive(row);
+                  confirmArchive(row, () => toggleArchive(row));
                 }}
               />
               <Item
