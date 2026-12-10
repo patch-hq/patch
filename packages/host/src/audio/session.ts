@@ -449,6 +449,9 @@ export class VoiceSession implements VoiceSessionLike {
       );
     }
     if (result.event === 'utterance_start') {
+      // Before anything is awaited: an end that lands while a barge-in is still cutting the
+      // reply must find that Silero heard this speech.
+      this.heardSpeech = true;
       if (this.state === 'speaking') {
         // Barge-in: kill TTS, drop buffered audio, go to listening.
         this.bargedIn = true;
@@ -473,7 +476,6 @@ export class VoiceSession implements VoiceSessionLike {
         this.notePhraseOpen = true;
       }
       this.utteranceLen = 0;
-      this.heardSpeech = true;
       this.resetPartials();
       this.openLiveStream();
     }
