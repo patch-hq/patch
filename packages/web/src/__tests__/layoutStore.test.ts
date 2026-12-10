@@ -10,6 +10,8 @@ import {
   type SplitPane,
   setTabDirty,
   focusedChatId,
+  isTabDescriptor,
+  tabKey,
 } from '../stores/layoutStore.js';
 
 const store = (): ReturnType<typeof useLayoutStore.getState> => useLayoutStore.getState();
@@ -833,5 +835,29 @@ describe('dragging tabs and chats between groups (spec/14 § Groups, § Panes an
     store().focusGroup(c);
     store().showChat('c1');
     expect(store().focusedGroupId).toBe(a);
+  });
+});
+
+describe('job tab kinds', () => {
+  const kinds = [
+    { kind: 'page', page: 'job', jobId: 'j1' },
+    { kind: 'page', page: 'job-runs', jobId: 'j1' },
+    { kind: 'page', page: 'job-prompt', jobId: 'j1' },
+    { kind: 'page', page: 'sequence', headId: 'j1' },
+  ] as const;
+
+  it('are distinct tabs for the same job and are valid when persisted', () => {
+    expect(new Set(kinds.map(tabKey)).size).toBe(4);
+    for (const d of kinds) expect(isTabDescriptor(d)).toBe(true);
+    expect(isTabDescriptor({ kind: 'page', page: 'sequence', jobId: 'j1' })).toBe(false);
+    expect(isTabDescriptor({ kind: 'page', page: 'job-runs' })).toBe(false);
+  });
+
+  it('opening the same one twice focuses it instead of duplicating it', () => {
+    store()._reset();
+    store().openTab(kinds[1], { placement: 'tab' });
+    store().openTab(kinds[1], { placement: 'tab' });
+    store().openTab(kinds[2], { placement: 'tab' });
+    expect(rootLeaf().tabs.map((t) => t.id)).toEqual(['page:job-runs:j1', 'page:job-prompt:j1']);
   });
 });

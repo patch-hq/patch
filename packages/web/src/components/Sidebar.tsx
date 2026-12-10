@@ -1302,7 +1302,7 @@ function BottomNav(): JSX.Element {
         : path.startsWith(prefix);
   const filesActive = paneShown && focusedPage === 'host-files';
   const onPads = section(['pads', 'pad', 'new-pad'], '/pads');
-  const onJobs = section(['jobs', 'job'], '/jobs');
+  const onJobs = section(['jobs', 'job', 'job-runs', 'job-prompt', 'sequence'], '/jobs');
   const onSettings = section(['settings'], '/settings');
   const onTriage = section(['triage'], '/triage');
   const onInbox = section(['inbox'], '/inbox');

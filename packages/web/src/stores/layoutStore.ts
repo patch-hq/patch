@@ -19,6 +19,9 @@ import { create } from 'zustand';
 export type PageKind =
   | 'jobs'
   | 'job'
+  | 'job-runs'
+  | 'job-prompt'
+  | 'sequence'
   | 'settings'
   | 'files'
   | 'host-files'
@@ -37,6 +40,12 @@ export type TabDescriptor =
   | { kind: 'file'; chatId: string; path: string }
   | { kind: 'page'; page: 'jobs' }
   | { kind: 'page'; page: 'job'; jobId: string }
+  /** A job's runs — one tab per job. */
+  | { kind: 'page'; page: 'job-runs'; jobId: string }
+  /** A job's prompt, full height; edits the editor tab's draft. */
+  | { kind: 'page'; page: 'job-prompt'; jobId: string }
+  /** A chain of `follows` jobs, keyed by its first job. */
+  | { kind: 'page'; page: 'sequence'; headId: string }
   | { kind: 'page'; page: 'settings' }
   | { kind: 'page'; page: 'files'; chatId: string }
   /** A host's filesystem by absolute path, no chat (spec/14 § File browser). Singleton. */
@@ -172,15 +181,22 @@ export function tabKey(descriptor: TabDescriptor): string {
     case 'file':
       return `file:${descriptor.chatId}:${descriptor.path}`;
     case 'page':
-      return descriptor.page === 'job'
-        ? `page:job:${descriptor.jobId}`
-        : descriptor.page === 'files'
-          ? `page:files:${descriptor.chatId}`
-          : descriptor.page === 'pad'
-            ? `page:pad:${descriptor.padId}`
-            : descriptor.page === 'artifact'
-              ? `page:artifact:${descriptor.chatId}:${descriptor.artifactId}`
-              : `page:${descriptor.page}`;
+      switch (descriptor.page) {
+        case 'job':
+        case 'job-runs':
+        case 'job-prompt':
+          return `page:${descriptor.page}:${descriptor.jobId}`;
+        case 'sequence':
+          return `page:sequence:${descriptor.headId}`;
+        case 'files':
+          return `page:files:${descriptor.chatId}`;
+        case 'pad':
+          return `page:pad:${descriptor.padId}`;
+        case 'artifact':
+          return `page:artifact:${descriptor.chatId}:${descriptor.artifactId}`;
+        default:
+          return `page:${descriptor.page}`;
+      }
   }
 }
 
@@ -456,7 +472,11 @@ export function isTabDescriptor(v: unknown): v is TabDescriptor {
         case 'host-files':
           return true;
         case 'job':
+        case 'job-runs':
+        case 'job-prompt':
           return typeof d['jobId'] === 'string';
+        case 'sequence':
+          return typeof d['headId'] === 'string';
         case 'pad':
           return typeof d['padId'] === 'string';
         case 'new-pad':

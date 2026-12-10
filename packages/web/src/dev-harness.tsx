@@ -4794,6 +4794,9 @@ function Harness(): JSX.Element {
           <Route path="/settings/*" element={<SettingsPaneRoute ws={harnessWs} />} />
           <Route path="/jobs/new" element={<JobPaneRoute ws={harnessWs} />} />
           <Route path="/jobs/:id" element={<JobPaneRoute ws={harnessWs} />} />
+          <Route path="/jobs/:id/runs" element={<JobPaneRoute ws={harnessWs} />} />
+          <Route path="/jobs/:id/prompt" element={<JobPaneRoute ws={harnessWs} />} />
+          <Route path="/jobs/sequence/:head" element={<JobPaneRoute ws={harnessWs} />} />
           <Route path="/triage" element={<TriagePaneRoute ws={harnessWs} />} />
           <Route path="/inbox" element={<InboxPaneRoute ws={harnessWs} />} />
           <Route path="/jobs" element={<JobsPaneRoute ws={harnessWs} />} />

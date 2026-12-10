@@ -26,12 +26,14 @@ describe('position <-> path', () => {
     expect(positionFromPath('/chats/new', null)).toBeNull();
     expect(positionFromPath('/jobs', null)).toEqual({ page: 'jobs' });
     expect(positionFromPath('/jobs/j1', null)).toEqual({ page: 'job', id: 'j1' });
+    expect(positionFromPath('/jobs/j1/runs', null)).toEqual({ page: 'job', id: 'j1' });
+    expect(positionFromPath('/jobs/sequence/j1', null)).toEqual({ page: 'jobs' });
     expect(positionFromPath('/pads/p1', null)).toEqual({ page: 'pad', id: 'p1' });
     expect(positionFromPath('/settings/hosts', null)).toEqual({ page: 'settings' });
     expect(positionFromPath('/lifecycle/x', null)).toBeNull();
     expect(pathFromPosition({ page: 'chat', id: 'c1', seq: 12 })).toBe('/chats/c1?seq=12');
     expect(pathFromPosition({ page: 'chat', id: 'c1' })).toBe('/chats/c1');
-    expect(pathFromPosition({ page: 'job', id: 'j1' })).toBe('/jobs/j1');
+    expect(pathFromPosition({ page: 'job', id: 'j1' })).toBe('/jobs/j1/runs');
     expect(pathFromPosition({ page: 'settings' })).toBe('/settings');
   });
 });

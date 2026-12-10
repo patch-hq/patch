@@ -84,8 +84,11 @@ import {
 } from '../stores/preferencesStore.js';
 import { FilesPage } from './FilesPage.js';
 import { HostFilesPage } from './HostFilesPage.js';
-import { JobsRoute } from '../routes/JobsRoute.js';
-import { JobEditorRoute } from '../routes/JobEditorRoute.js';
+import { JobsListTab } from '../routes/jobs/list/JobsListTab.js';
+import { JobEditorTab } from '../routes/jobs/editor/JobEditorTab.js';
+import { JobRunsTab } from '../routes/jobs/runs/JobRunsTab.js';
+import { JobPromptTab } from '../routes/jobs/prompt/JobPromptTab.js';
+import { JobSequenceTab } from '../routes/jobs/sequence/JobSequenceTab.js';
 import { SettingsRoute } from '../routes/SettingsRoute.js';
 import { TerminalPanel } from './TerminalPanel.js';
 import { BrowserView } from './BrowserView.js';
@@ -174,6 +177,12 @@ function tabTitle(
           if (d.jobId === 'new') return 'New job';
           return jobs?.jobs.find((j) => j.id === d.jobId)?.name ?? 'Job';
         }
+        case 'job-runs':
+          return jobs?.jobs.find((j) => j.id === d.jobId)?.name ?? 'Job';
+        case 'job-prompt':
+          return `Prompt — ${jobs?.jobs.find((j) => j.id === d.jobId)?.name ?? 'Job'}`;
+        case 'sequence':
+          return `Sequence — ${jobs?.jobs.find((j) => j.id === d.headId)?.name ?? 'Job'}`;
         case 'settings':
           return 'Settings';
         case 'files':
@@ -223,6 +232,9 @@ function tabIcon(d: TabDescriptor): JSX.Element | null {
       switch (d.page) {
         case 'jobs':
         case 'job':
+        case 'job-runs':
+        case 'job-prompt':
+        case 'sequence':
           return <FolderTree size={16} aria-hidden />;
         case 'settings':
           return <SettingsIcon size={16} aria-hidden />;
@@ -785,9 +797,15 @@ function TabContent({
     case 'page':
       switch (d.page) {
         case 'jobs':
-          return <JobsRoute />;
+          return <JobsListTab />;
         case 'job':
-          return <JobEditorRoute jobId={d.jobId} />;
+          return <JobEditorTab jobId={d.jobId} />;
+        case 'job-runs':
+          return <JobRunsTab jobId={d.jobId} />;
+        case 'job-prompt':
+          return <JobPromptTab jobId={d.jobId} />;
+        case 'sequence':
+          return <JobSequenceTab headId={d.headId} />;
         case 'settings':
           return <SettingsRoute />;
         case 'files':
@@ -994,7 +1012,9 @@ function PaneTab({ tab, active, dragOver, ...on }: PaneTabProps): JSX.Element {
   const closeTabGlyphs = useActionGlyphs('closeTab');
   const chatId = tabChatId(tab.descriptor);
   const row = useChatStore((s) => (chatId ? s.chats[chatId] : undefined));
-  const isJob = tab.descriptor.kind === 'page' && tab.descriptor.page === 'job';
+  const isJob =
+    tab.descriptor.kind === 'page' &&
+    ['job', 'job-runs', 'job-prompt', 'sequence'].includes(tab.descriptor.page);
   const { data: jobs } = useQuery({
     queryKey: ['jobs'],
     queryFn: () => api.listJobs() as Promise<{ jobs: { id: string; name: string }[] }>,

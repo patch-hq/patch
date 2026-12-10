@@ -170,31 +170,13 @@ test.describe('jobs sort and filter', () => {
   });
 
   test('sort and filter survive navigating away and back', async ({ page }) => {
-    await page.route('**/api/folders', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ hosts: [] }),
-      }),
-    );
-    // The editor reads the SINGLE-job route, which answers with a bare job.
-    // Registered last so it wins over the broad list handler.
-    await page.route('**/api/jobs/alpha', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(JOBS[0]),
-      }),
-    );
     await page.getByTestId('jobs-sort').selectOption('name');
     await page.getByTestId('jobs-filter-status').selectOption('enabled');
-    // Into the editor for a job, then back out of it by the nav history control.
+    // Into a job's runs tab, then back to the list from the sidebar.
     await page.getByTestId('job-alpha').locator('a.job-link').click();
     await expect(page.getByTestId('jobs-route')).toHaveCount(0);
-    // Wait for the editor to finish loading the job before leaving it: it
-    // re-renders as the fetch lands, detaching the control mid-click.
-    await expect(page.getByTestId('job-name')).toHaveValue('alpha watcher');
-    await page.getByTestId('nav-back').click();
+    await expect(page.getByTestId('job-runs-tab')).toBeAttached();
+    await page.getByTestId('nav-jobs').click();
     await expect(page.getByTestId('jobs-sort')).toHaveValue('name');
     await expect(page.getByTestId('jobs-filter-status')).toHaveValue('enabled');
     expect(await rowOrder(page)).toEqual(['alpha', 'mike']);

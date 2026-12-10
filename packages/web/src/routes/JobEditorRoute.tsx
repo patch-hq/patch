@@ -38,7 +38,7 @@ import { usePresenceStore, defaultHostId } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { jobChatId } from '../lib/jobDescribe.js';
-import { openChatBesideJob, openChatInNewTab } from '../lib/openBeside.js';
+import { openChatBeside, openChatInNewTab } from '../lib/openBeside.js';
 import {
   parseDateRangeFromFilter,
   buildFilterFromDateRange,
@@ -3158,7 +3158,7 @@ function RunChatLink({ jobId, chatId }: { jobId: string; chatId: string }): JSX.
       onClick={(e) => {
         if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
-        openChatBesideJob(jobId, chatId);
+        openChatBeside({ kind: 'page', page: 'job', jobId }, chatId);
       }}
       onAuxClick={(e) => {
         if (e.button !== 1) return;
@@ -3185,7 +3185,7 @@ function runListKeyDown(e: ReactKeyboardEvent<HTMLElement>, jobId: string): void
   if (!next) return;
   e.preventDefault();
   next.focus();
-  openChatBesideJob(jobId, next.dataset['chatId'] ?? '');
+  openChatBeside({ kind: 'page', page: 'job', jobId }, next.dataset['chatId'] ?? '');
 }
 
 /** The instant a date input stands for: the loaded one, if the input still shows it untouched. */

@@ -794,6 +794,9 @@ export function AppShell(): JSX.Element {
             <Route path="/jobs" element={<JobsPaneRoute ws={wsRef.current} />} />
             <Route path="/jobs/new" element={<JobPaneRoute ws={wsRef.current} />} />
             <Route path="/jobs/:id" element={<JobPaneRoute ws={wsRef.current} />} />
+            <Route path="/jobs/:id/runs" element={<JobPaneRoute ws={wsRef.current} />} />
+            <Route path="/jobs/:id/prompt" element={<JobPaneRoute ws={wsRef.current} />} />
+            <Route path="/jobs/sequence/:head" element={<JobPaneRoute ws={wsRef.current} />} />
             <Route path="/lifecycle/:kind" element={<LifecycleRoute />} />
             <Route path="/settings/*" element={<SettingsPaneRoute ws={wsRef.current} />} />
             <Route path="*" element={<PageNotFound />} />

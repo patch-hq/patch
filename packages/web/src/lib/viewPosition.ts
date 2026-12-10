@@ -2,6 +2,7 @@
 // web app's URLs and the surface-neutral page/position the wire carries.
 
 import type { ViewPage } from '@patch/wire';
+import { parseJobsPath } from '../routes/jobs/routes.js';
 
 export interface ViewPositionTarget {
   page: ViewPage;
@@ -24,9 +25,9 @@ export function positionFromPath(
     };
   }
   if (head === 'jobs') {
-    return second === undefined || second === 'new'
-      ? { page: 'jobs' }
-      : { page: 'job', id: decodeURIComponent(second) };
+    const t = parseJobsPath(pathname);
+    if (t === null || t.tab === 'list' || t.tab === 'sequence') return { page: 'jobs' };
+    return t.jobId === 'new' ? { page: 'jobs' } : { page: 'job', id: t.jobId };
   }
   if (head === 'pads') {
     return second === undefined || second === 'new'
@@ -46,7 +47,7 @@ export function pathFromPosition(pos: ViewPositionTarget): string {
     case 'jobs':
       return '/jobs';
     case 'job':
-      return `/jobs/${id}`;
+      return `/jobs/${id}/runs`;
     case 'pads':
       return '/pads';
     case 'pad':

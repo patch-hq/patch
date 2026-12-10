@@ -1,6 +1,7 @@
 // The notifications bell (spec/09 § bell): what agents sent, newest first,
 // unread ones distinct, click to read and open the source chat.
 
+import { jobsPath } from '../routes/jobs/routes.js';
 import { ErrorDetail } from './ErrorDetail.js';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
@@ -172,8 +173,8 @@ export function NotificationBell(): JSX.Element {
                           if (n.jobId !== undefined) {
                             navigate(
                               n.runTs !== undefined
-                                ? `/jobs/${n.jobId}?run=${n.runTs}`
-                                : `/jobs/${n.jobId}`,
+                                ? jobsPath({ tab: 'runs', jobId: n.jobId }, n.runTs)
+                                : jobsPath({ tab: 'editor', jobId: n.jobId }),
                             );
                           } else if (n.hostId !== undefined) {
                             navigate(hostSettingsPath(n.hostId));
@@ -190,7 +191,7 @@ export function NotificationBell(): JSX.Element {
                         <span className="notif-links">
                           {n.runTs !== undefined ? (
                             <Link
-                              to={`/jobs/${n.jobId}?run=${n.runTs}`}
+                              to={jobsPath({ tab: 'runs', jobId: n.jobId }, n.runTs)}
                               data-testid={`notif-run-${n.id}`}
                               onClick={() => {
                                 void markRead({ ids: [n.id] });
@@ -201,7 +202,7 @@ export function NotificationBell(): JSX.Element {
                             </Link>
                           ) : null}
                           <Link
-                            to={`/jobs/${n.jobId}`}
+                            to={jobsPath({ tab: 'editor', jobId: n.jobId })}
                             data-testid={`notif-job-${n.id}`}
                             onClick={() => {
                               void markRead({ ids: [n.id] });

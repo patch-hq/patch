@@ -1,21 +1,21 @@
-// JobPaneRoute — bridges the URL to the pane/tab layout (spec/14 § Panes and
-// tabs). Mounted at `/jobs/new` and `/jobs/:id`, same shape as `ChatPaneRoute`.
-// `jobId === 'new'` is the same "not yet saved" sentinel `JobEditorRoute`'s
-// `isNew` check already used under the old `/jobs/new` route.
+// JobPaneRoute — bridges any job URL to the pane/tab layout (spec/14 § Panes
+// and tabs): the editor, runs, prompt and sequence tabs. `jobs/routes.ts` is
+// the one place that knows which URL is which tab.
 
 import { useEffect } from 'react';
 import type { JSX } from 'react';
-import { useParams } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { PaneArea } from '../components/PaneArea.js';
 import { useRouteOpenTab } from '../lib/navigationOpen.js';
+import { jobsDescriptor, parseJobsPath } from './jobs/routes.js';
 import type { PatchWs } from '../api/ws.js';
 
 export function JobPaneRoute({ ws }: { ws: PatchWs | null }): JSX.Element {
-  const { id } = useParams<{ id?: string }>();
-  const jobId = id ?? 'new';
+  const { pathname } = useLocation();
   const openTab = useRouteOpenTab();
   useEffect(() => {
-    openTab({ kind: 'page', page: 'job', jobId });
-  }, [jobId, openTab]);
+    const target = parseJobsPath(pathname);
+    if (target) openTab(jobsDescriptor(target));
+  }, [pathname, openTab]);
   return <PaneArea ws={ws} />;
 }

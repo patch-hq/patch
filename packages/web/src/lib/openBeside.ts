@@ -34,9 +34,13 @@ function holdsTab(node: PaneNode, key: string): LeafPane | null {
   return null;
 }
 
+/** Open a chat beside a job's runs tab. */
 export function openChatBesideJob(jobId: string, chatId: string): void {
+  openChatBeside({ kind: 'page', page: 'job-runs', jobId }, chatId);
+}
+
+export function openChatBeside(jobTab: TabDescriptor, chatId: string): void {
   const store = useLayoutStore.getState();
-  const jobTab: TabDescriptor = { kind: 'page', page: 'job', jobId };
   const chatTab: TabDescriptor = { kind: 'chat', chatId };
   const jobFound = store.findTab(jobTab);
   if (!jobFound) {

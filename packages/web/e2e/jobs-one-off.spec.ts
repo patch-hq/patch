@@ -215,8 +215,7 @@ test.describe('job editor — end condition chips', () => {
         body: JSON.stringify(PENDING_ONE_OFF),
       }),
     );
-    await page.goto(JOBS_ROUTE);
-    await page.getByTestId('job-parcel').locator('a.job-link').click();
+    await page.goto(`${JOBS_ROUTE}/parcel`);
     await expect(page.getByTestId('job-editor-oneoff')).toHaveText('One-off');
     await expect(page.getByTestId('job-editor-expired')).toHaveCount(0);
   });
@@ -231,9 +230,7 @@ test.describe('job editor — end condition chips', () => {
         body: JSON.stringify(EXPIRED_A),
       }),
     );
-    await page.goto(JOBS_ROUTE);
-    await page.getByTestId('jobs-expired-toggle').click();
-    await page.getByTestId('job-spent').locator('a.job-link').click();
+    await page.goto(`${JOBS_ROUTE}/spent`);
     await expect(page.getByTestId('job-editor-expired')).toHaveText('Expired');
     await expect(page.getByTestId('job-editor-oneoff')).toHaveText('One-off');
   });
@@ -248,8 +245,7 @@ test.describe('job editor — end condition chips', () => {
         body: JSON.stringify(RECURRING),
       }),
     );
-    await page.goto(JOBS_ROUTE);
-    await page.getByTestId('job-bus').locator('a.job-link').click();
+    await page.goto(`${JOBS_ROUTE}/bus`);
     await expect(page.getByTestId('job-editor')).toBeVisible();
     await expect(page.getByTestId('job-editor-oneoff')).toHaveCount(0);
     await expect(page.getByTestId('job-editor-expired')).toHaveCount(0);

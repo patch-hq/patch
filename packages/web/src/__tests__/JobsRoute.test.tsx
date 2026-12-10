@@ -77,7 +77,7 @@ function renderJobs() {
     <QueryClientProvider client={qc}>
       <MemoryRouter>
         <Routes>
-          <Route path="/jobs/:id" element={<div data-testid="job-page" />} />
+          <Route path="/jobs/:id/runs" element={<div data-testid="job-page" />} />
           <Route path="*" element={<JobsRoute />} />
         </Routes>
       </MemoryRouter>
