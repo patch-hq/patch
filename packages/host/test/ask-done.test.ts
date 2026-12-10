@@ -1,5 +1,5 @@
 // Done on a patch_ask_human (spec/04 § Current status): the ask clears, the
-// agent is told (user path), and the snooze the ask woke the chat from resumes.
+// agent is told (user path), and the chat the ask showed drops back into its snooze.
 
 import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
@@ -53,21 +53,22 @@ async function snoozedThenAsked(task: string) {
 }
 
 describe('resolveAsk', () => {
-  it('the ask wakes the snooze; the agent clearing it puts the snooze back', async () => {
+  it('the ask shows the snoozed chat without ending the snooze; the agent clearing it drops it back', async () => {
     const { daemon, chatId, release } = await snoozedThenAsked('plug the drive in');
     const st = daemon.chatState.get(chatId)!;
-    expect(st.snoozedUntil).toBe(null);
-    expect(st.snoozeRecords.at(-1)?.outcome.kind).toBe('waiting');
+    expect(st.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
+    expect(daemon.stateEvent.build(chatId)?.snoozeShown).toBe(true);
 
     await daemon.lifecycle.resolveAsk(chatId, 'agent');
     expect(st.declaredStatus).toBe(null);
     expect(st.statusKind).toBe(null);
     expect(st.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
+    expect(daemon.stateEvent.build(chatId)?.snoozeShown).toBe(false);
     release();
     daemon.shutdown();
   });
 
-  it('the user pressing Done clears the ask, sends an explicit "user says they have done this" message and restores the snooze', async () => {
+  it('the user pressing Done clears the ask, sends an explicit "user says they have done this" message and the chat drops back into its snooze', async () => {
     const { daemon, chatId, release } = await snoozedThenAsked('plug the drive in');
     const send = vi.spyOn(daemon.pump, 'sendInput');
     await daemon.lifecycle.resolveAsk(chatId, 'user');
