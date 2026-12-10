@@ -134,6 +134,7 @@ describe('Direct calls', () => {
       'Speech needed to interrupt',
       'Wait before replying',
       'Finished-speaking threshold',
+      'No-speech confidence',
       'How the agent answers on a call',
       'Pause when quiet for',
     ]);
