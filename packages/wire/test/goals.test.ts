@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  goalSetOpen,
   GoalSetInput,
   GoalSetView,
   decode,
@@ -165,5 +166,15 @@ describe('goals on the wire', () => {
 
   it('speaks protocol 6 and nothing older', () => {
     expect([MIN_HOST_PROTOCOL, MIN_SERVER_PROTOCOL, MIN_SURFACE_PROTOCOL]).toEqual([6, 6, 6]);
+  });
+});
+
+describe('goalSetOpen', () => {
+  it('is open until met or impossible', () => {
+    expect(goalSetOpen(null)).toBe(false);
+    expect(goalSetOpen({ phase: 'working' })).toBe(true);
+    expect(goalSetOpen({ phase: 'needs_you' })).toBe(true);
+    expect(goalSetOpen({ phase: 'met' })).toBe(false);
+    expect(goalSetOpen({ phase: 'impossible' })).toBe(false);
   });
 });

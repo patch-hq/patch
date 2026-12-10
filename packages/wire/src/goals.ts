@@ -182,3 +182,8 @@ export function goalPosition(set: Pick<GoalSetView, 'goals' | 'current'>): strin
   if (set.goals.length < 2) return null;
   return `${Math.min(set.current + 1, set.goals.length)} of ${set.goals.length}`;
 }
+
+/** A set still being worked on: not yet met or ruled impossible. */
+export function goalSetOpen(set: Pick<GoalSetView, 'phase'> | null | undefined): boolean {
+  return set != null && set.phase !== 'met' && set.phase !== 'impossible';
+}
