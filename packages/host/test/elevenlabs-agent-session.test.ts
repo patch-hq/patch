@@ -559,6 +559,26 @@ describe('ElevenLabsAgentSession — conversation', () => {
     expect(session.getState()).toBe('transcribing'); // the user is speaking over it
   });
 
+  test('hands-free: the gate interrupting a reply stops the surface and drops the rest of that reply', async () => {
+    const { deps, events, last } = makeDeps();
+    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const ws = await open(session, last);
+    ws.serverSend(transcript('hello'));
+    ws.serverSend(audioChunk(480));
+    expect(session.getState()).toBe('speaking');
+    session.interruptReply();
+    expect(events.some((e) => e.type === 'audio.barge_in')).toBe(true);
+    expect(events).toContainEqual({ type: 'audio.tts_end', sessionId: 'sess-1', bargedIn: true });
+    expect(session.getState()).toBe('listening');
+    const chunks = events.filter((e) => e.type === 'audio.tts_chunk').length;
+    ws.serverSend(audioChunk(480));
+    expect(events.filter((e) => e.type === 'audio.tts_chunk')).toHaveLength(chunks);
+    // The next turn handed to it is answered again.
+    await session.injectTranscript('patch carry on');
+    ws.serverSend(audioChunk(480));
+    expect(events.filter((e) => e.type === 'audio.tts_chunk')).toHaveLength(chunks + 1);
+  });
+
   test("an interruption puts ElevenLabs' own account of what was heard in the chat, marked as cut", async () => {
     const { deps, timeline, last } = makeDeps();
     const session = new ElevenLabsAgentSession(makeInit(), deps);

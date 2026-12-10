@@ -829,6 +829,15 @@ export const AudioSessionStartEvent = z
      */
     followUpSeconds: HandsFreeFollowUpSeconds.optional(),
     /**
+     * Smart Turn's probability at or above which a `hands-free` utterance is
+     * finished (the account's `directCallTurnComplete`, spec/07 § Session modes).
+     * Omitted is Smart Turn's own default, 0.5.
+     */
+    turnComplete: z.number().min(0).max(1).optional(),
+    /** The account's `directCallVadThreshold` and `directCallMinSpeechMs`, for the same utterance cutting; omitted is Silero's default. */
+    vadThreshold: z.number().min(0).max(1).optional(),
+    minSpeechMs: z.number().int().positive().optional(),
+    /**
      * Move a call here: the host closes every other `call` session on the same
      * chat (reason `transferred`) before this one opens, so the call is on one
      * device at a time (`07-voice-app.md` § A call can move between devices).
@@ -1063,6 +1072,21 @@ export const AudioBargeInEvent = z
   })
   .strict();
 export type AudioBargeInEvent = z.infer<typeof AudioBargeInEvent>;
+
+/**
+ * Host -> surface: the hands-free follow-up window (spec/07 § Session modes).
+ * `seconds` above 0: Patch has finished speaking and an utterance in the next
+ * `seconds` is addressed without the address word, so the surface shows the
+ * window with a countdown it runs on its own clock. 0: the window has closed.
+ */
+export const AudioFollowUpEvent = z
+  .object({
+    type: z.literal('audio.follow_up'),
+    sessionId: z.string().min(1),
+    seconds: z.number().int().nonnegative(),
+  })
+  .strict();
+export type AudioFollowUpEvent = z.infer<typeof AudioFollowUpEvent>;
 
 /**
  * Host -> surface: the voice agent moved the call to another chat with its
@@ -1694,6 +1718,7 @@ export const AudioEvent = z.discriminatedUnion('type', [
   AudioTtsEndEvent,
   AudioStateEvent,
   AudioBargeInEvent,
+  AudioFollowUpEvent,
   AudioErrorEvent,
   AudioHeartbeatEvent,
   AudioCallLogEvent,
@@ -1727,6 +1752,7 @@ export const AUDIO_EVENT_SCHEMAS = {
   'audio.tts_end': AudioTtsEndEvent,
   'audio.state': AudioStateEvent,
   'audio.barge_in': AudioBargeInEvent,
+  'audio.follow_up': AudioFollowUpEvent,
   'audio.error': AudioErrorEvent,
   'audio.heartbeat': AudioHeartbeatEvent,
   'audio.call_log': AudioCallLogEvent,

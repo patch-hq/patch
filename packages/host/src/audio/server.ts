@@ -72,6 +72,7 @@ import type { TtsBackend, TtsSpeaker } from './tts.js';
 import type { TurnDetector } from './smartTurn.js';
 import { GeminiLiveSession } from './gemini-live.js';
 import { HandsFreeGate } from './hands-free-gate.js';
+import { FollowUpWindow } from './follow-up.js';
 import { CascadeSession, optionalTurnDetector } from './cascade.js';
 import { chatModel } from './cascade-model.js';
 import { claudeSubscriptionModel, type ClaudeSubscriptionModelOptions } from './cascade-claude.js';
@@ -591,7 +592,12 @@ interface ActiveSession {
    * Built when the session first needs it; `null` once building it failed (the
    * failure was reported, and the mic still never reaches the engine).
    */
-  handsFree?: { make: () => HandsFreeGate | null; gate?: HandsFreeGate | null };
+  handsFree?: {
+    make: () => HandsFreeGate | null;
+    gate?: HandsFreeGate | null;
+    /** The follow-up window, kept from the session's state on every mic frame (spec/07 § Session modes). */
+    followUp: FollowUpWindow;
+  };
 }
 
 /**
@@ -686,6 +692,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     active.heartbeat?.stop();
     active.costGuard?.stop();
     active.audioSink?.stop();
+    active.handsFree?.followUp.close();
     void active.handsFree?.gate?.close().catch(() => undefined);
     if (surfaceIndex.get(active.surfaceId) === active.id) surfaceIndex.delete(active.surfaceId);
     announceCall(active, false);
@@ -1001,6 +1008,9 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         // spec/07 § Session modes — in hands-free a provider engine hears nothing
         // until an utterance has been judged addressed (the shared gate).
         const hf = live?.handsFree;
+        if (live !== undefined && hf !== undefined) {
+          hf.followUp.setSpeaking(live.session.getState() === 'speaking');
+        }
         if (live !== undefined && hf !== undefined && modeRequiresAddress(live.session.getMode())) {
           if (hf.gate === undefined) hf.gate = hf.make();
           hf.gate?.feed(pcm).catch((err: Error) => {
@@ -1185,6 +1195,9 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           ...(start.followUpSeconds !== undefined
             ? { followUpSeconds: start.followUpSeconds }
             : {}),
+          ...(start.turnComplete !== undefined ? { turnComplete: start.turnComplete } : {}),
+          ...(start.vadThreshold !== undefined ? { vadThreshold: start.vadThreshold } : {}),
+          ...(start.minSpeechMs !== undefined ? { minSpeechMs: start.minSpeechMs } : {}),
           ...(start.callReason !== undefined ? { callReason: start.callReason } : {}),
         };
         // Which surface this session belongs to, then the backend it runs on
@@ -1695,18 +1708,41 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         // an utterance the VAD cuts is transcribed here, and only an addressed one is
         // handed to the engine (as the words it was a turn of); the rest is reported
         // as heard-but-not-sent and goes no further.
+        const followUpWindow = new FollowUpWindow({
+          ms: (sessionInit.followUpSeconds ?? 0) * 1000,
+          send: (seconds) =>
+            sendAudioFn({ type: 'audio.follow_up', sessionId: start.sessionId, seconds }),
+        });
         const makeHandsFreeGate = (): HandsFreeGate | null => {
           const vad = buildVad();
           if (vad === null) return null;
           const timeline = opts.makeTimeline!(sessionInit);
           const live = (): ActiveSession | undefined => sessions.get(start.sessionId);
+          const load = opts.loadTurnDetector;
           try {
+            if (load === undefined) {
+              throw new Error('this host has no Smart Turn to end an utterance with');
+            }
             return new HandsFreeGate({
               vad,
               transcriber: resolveStt(),
+              turnDetector: load,
+              turnComplete: () => sessionInit.turnComplete,
+              vadThreshold: () => sessionInit.vadThreshold,
+              minSpeechMs: () => sessionInit.minSpeechMs,
               addressWord: () => sessionInit.addressWord,
-              followUpMs: () => (sessionInit.followUpSeconds ?? 0) * 1000,
+              followUp: followUpWindow,
               isSpeaking: () => live()?.session.getState() === 'speaking',
+              interrupt: () => live()?.session.interruptReply(),
+              hearing: (on) => {
+                // Back to listening only when the engine is itself listening: its own state wins otherwise.
+                if (!on && live()?.session.getState() !== 'listening') return;
+                sendAudioFn({
+                  type: 'audio.state',
+                  sessionId: start.sessionId,
+                  state: on ? 'transcribing' : 'listening',
+                });
+              },
               addressed: (text) => {
                 const entry = live();
                 if (entry === undefined) return;
@@ -1858,7 +1894,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             ? { call: { init: sessionInit, startedAt: Date.now(), mic: new MicLevelWatch() } }
             : {}),
           ...(isAppCall && hosted && backend !== 'cascade' && !isDirectSession(session)
-            ? { handsFree: { make: makeHandsFreeGate } }
+            ? { handsFree: { make: makeHandsFreeGate, followUp: followUpWindow } }
             : {}),
           surfaceId: start.surfaceId,
           accountId: start.accountId,

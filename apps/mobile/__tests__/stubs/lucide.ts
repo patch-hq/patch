@@ -72,6 +72,7 @@ export const Search = icon('Search');
 export const Settings = icon('Settings');
 export const Smartphone = icon('Smartphone');
 export const SwitchCamera = icon('SwitchCamera');
+export const Timer = icon('Timer');
 export const Trash2 = icon('Trash2');
 export const Video = icon('Video');
 export const VideoOff = icon('VideoOff');

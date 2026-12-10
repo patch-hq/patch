@@ -668,21 +668,8 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
         this.speechStartMs = ev.audio_start_ms ?? 0;
         this.awaitingUserWords = true;
         if (this.state === 'speaking' || this.lastReply?.playing() === true) {
-          // Barge-in — the server has already cancelled its reply
-          // (interrupt_response); stop what the surface is still playing, and
-          // cut the reply, in OpenAI's record and the chat's, to what was heard.
-          this.cutReply();
-          this.deps.sendAudio({
-            type: 'audio.barge_in',
-            sessionId: this.init.sessionId,
-            at: Date.now(),
-          });
-          this.deps.sendAudio({
-            type: 'audio.tts_end',
-            sessionId: this.init.sessionId,
-            bargedIn: true,
-          });
-          this.setState('listening');
+          // Barge-in — the server has already cancelled its reply (interrupt_response).
+          this.bargeIn();
         }
         return;
       case 'conversation.item.input_audio_transcription.delta': {
@@ -876,6 +863,36 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
     this.lastReplyItemId = this.replyItemId;
     this.reply = undefined;
     this.replyItemId = undefined;
+  }
+
+  /**
+   * The user spoke over the reply: stop what the surface is still playing, and cut
+   * the reply, in OpenAI's record and the chat's, to what was heard.
+   */
+  private bargeIn(): void {
+    this.cutReply();
+    this.deps.sendAudio({
+      type: 'audio.barge_in',
+      sessionId: this.init.sessionId,
+      at: Date.now(),
+    });
+    this.deps.sendAudio({
+      type: 'audio.tts_end',
+      sessionId: this.init.sessionId,
+      bargedIn: true,
+    });
+    this.setState('listening');
+  }
+
+  /**
+   * Hands-free: the shared gate heard the user speak over the reply (OpenAI hears no
+   * mic there, so its own barge-in never fires). Cancel the response it is still
+   * making, then cut as a barge-in does.
+   */
+  interruptReply(): void {
+    if (this.state !== 'speaking' && this.lastReply?.playing() !== true) return;
+    if (this.responseInFlight) this.sendJson({ type: 'response.cancel' });
+    this.bargeIn();
   }
 
   /**

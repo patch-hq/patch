@@ -20,6 +20,7 @@ import {
   PhoneOff,
   Play,
   SwitchCamera,
+  Timer,
   Video,
   VideoOff,
   Volume2,
@@ -34,7 +35,7 @@ import {
   setCallMuted,
   toggleCallSpeaker,
 } from '../lib/voiceCall';
-import { callModeLabel, formatElapsed, handsFreeHint } from '../lib/callStatus';
+import { callModeLabel, callPhaseLabel, formatElapsed, handsFreeHint } from '../lib/callStatus';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../lib/theme';
 import { ConnectingLabel, useNow } from './CallParts';
 import { callElapsedMs, formatCallCost, formatUsd } from '@patch/wire/audio';
@@ -109,6 +110,7 @@ export function CallStrip(): React.ReactElement | null {
   const phase = useVoiceStore((s) => s.callPhase);
   const mode = useVoiceStore((s) => s.callMode);
   const unaddressed = useVoiceStore((s) => s.callUnaddressed);
+  const followUpUntil = useVoiceStore((s) => s.callFollowUpUntil);
   const error = useVoiceStore((s) => s.callError);
   const connectedAt = useVoiceStore((s) => s.callConnectedAt);
   const reconnectingSince = useVoiceStore((s) => s.callReconnectingSince);
@@ -129,6 +131,11 @@ export function CallStrip(): React.ReactElement | null {
   const failed = error !== null;
   const reconnecting = reconnectingSince !== null && !failed;
   const hint = handsFreeHint(mode, addressWord);
+  // The follow-up window (spec/07 § Session modes): reply without the address word, counted down.
+  const followUpLeft =
+    mode === 'hands-free' && followUpUntil !== null
+      ? Math.max(0, Math.ceil((followUpUntil - now) / 1000))
+      : 0;
   const head = failed ? (connecting ? 'Could not connect' : 'Call problem') : callModeLabel(mode);
   const headLabel =
     direct && !failed ? 'On call · direct' : mode === 'call' && !failed ? 'On call' : head;
@@ -227,9 +234,31 @@ export function CallStrip(): React.ReactElement | null {
             </Text>
           ) : failed ? (
             <View style={{ flex: 1 }} />
+          ) : mode === 'hands-free' && phase === 'transcribing' ? (
+            <Text testID="call-hearing" style={{ flex: 1, color: fixed.stripAccent, fontSize: 15 }}>
+              {callPhaseLabel('transcribing')}
+            </Text>
           ) : (
             <Waveform active={!muted} color={fixed.stripAccent} />
           )}
+          {followUpLeft > 0 && !paused && !failed && phase !== 'speaking' ? (
+            <View
+              testID="call-follow-up"
+              accessibilityLabel={`Reply without saying ${addressWord ?? 'the address word'}: ${followUpLeft} seconds left`}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+            >
+              <Timer size={15} color={fixed.stripAccent} />
+              <Text
+                style={{
+                  color: fixed.stripAccent,
+                  fontSize: 14,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {followUpLeft}s
+              </Text>
+            </View>
+          ) : null}
         </Pressable>
         {failed ? (
           <Pressable

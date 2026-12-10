@@ -9,6 +9,7 @@
 // actually answered, a session carries no address word rather than a guess the
 // host would enforce, and the call bar names no engine rather than a guess.
 
+import { handsFreeSpeechSettings } from '@patch/wire/smart-turn';
 import type { CallMode, VoiceAgentSetting, VoiceConfig } from '@patch/wire/audio';
 import { api, type AccountPreferences } from '../api/rest';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -43,6 +44,20 @@ export function addressWordOrNull(): string | null {
  */
 export function handsFreeFollowUpSeconds(): number {
   return useSettingsStore.getState().data?.preferences.handsFreeFollowUpSeconds ?? 0;
+}
+
+/**
+ * The account's direct-call speech settings, which a hands-free session carries so
+ * the host ends utterances the way a direct call does (spec/07 § Session modes).
+ * Nothing until the preferences have loaded, like the address word.
+ */
+export function handsFreeSpeech(): {
+  turnComplete?: number;
+  vadThreshold?: number;
+  minSpeechMs?: number;
+} {
+  const prefs = useSettingsStore.getState().data?.preferences;
+  return prefs ? handsFreeSpeechSettings(prefs) : {};
 }
 
 /**

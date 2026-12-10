@@ -58,6 +58,7 @@ const FIXTURES: { [K in AudioEventType]: Extract<AudioEvent, { type: K }> } = {
   'audio.tts_end': { type: 'audio.tts_end', sessionId: 'sess1', bargedIn: false },
   'audio.state': { type: 'audio.state', sessionId: 'sess1', state: 'listening' },
   'audio.barge_in': { type: 'audio.barge_in', sessionId: 'sess1', at: 12345 },
+  'audio.follow_up': { type: 'audio.follow_up', sessionId: 'sess1', seconds: 30 },
   'audio.error': {
     type: 'audio.error',
     code: 'concurrency_cap',

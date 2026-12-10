@@ -767,6 +767,24 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     }
   }
 
+  /**
+   * Hands-free: the shared gate heard the user speak over the reply (ElevenLabs hears
+   * no mic there). The Agents socket has no message that cancels a reply in progress,
+   * so playback is cut as an interruption cuts it and what the agent still says of
+   * that reply is dropped until the next turn is handed to it.
+   */
+  interruptReply(): void {
+    if (this.state !== 'speaking' && this.lastReply?.playing() !== true) return;
+    this.deps.sendAudio({
+      type: 'audio.barge_in',
+      sessionId: this.init.sessionId,
+      at: Date.now(),
+    });
+    this.endAudio(true);
+    this.suppressReply = true;
+    this.setState('listening');
+  }
+
   private onInterruption(): void {
     // Barge-in: the agent has stopped; stop what the surface is still playing.
     this.suppressReply = false;
@@ -860,6 +878,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
 
   async injectTranscript(text: string): Promise<void> {
     if (this.closed || !this.setupDone) return;
+    this.suppressReply = false;
     this.sendJson({ type: 'user_message', text });
   }
 

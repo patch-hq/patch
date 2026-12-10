@@ -3371,9 +3371,9 @@ export const SharedSettings = z
     /**
      * Hands-free follow-up window (spec/07 § Session modes): seconds after Patch
      * stops speaking in which an utterance counts as addressed without the
-     * address word. 0 is off.
+     * address word. 0 is off; the default is 30.
      */
-    handsFreeFollowUpSeconds: HandsFreeFollowUpSeconds.default(0),
+    handsFreeFollowUpSeconds: HandsFreeFollowUpSeconds.default(30),
   })
   .strict();
 export type SharedSettings = z.infer<typeof SharedSettings>;
@@ -3566,7 +3566,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   agentsCanCall: true,
   agentCallAutoAnswer: false,
   pauseWhenQuietMinutes: 0,
-  handsFreeFollowUpSeconds: 0,
+  handsFreeFollowUpSeconds: 30,
 };
 
 /**

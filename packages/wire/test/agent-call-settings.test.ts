@@ -2,6 +2,7 @@
 // § Pause): new shared settings an older server's snapshot does not carry.
 
 import { describe, expect, it } from 'vitest';
+import { handsFreeSpeechSettings } from '../src/smart-turn.js';
 import { AudioSessionStartEvent, HANDS_FREE_FOLLOW_UP_CHOICES } from '../src/audio.js';
 import {
   ChatCallRequestEvent,
@@ -49,12 +50,12 @@ describe('agent call settings', () => {
 
 describe('hands-free follow-up window', () => {
   it('is off by default', () => {
-    expect(DEFAULT_SHARED_SETTINGS.handsFreeFollowUpSeconds).toBe(0);
+    expect(DEFAULT_SHARED_SETTINGS.handsFreeFollowUpSeconds).toBe(30);
   });
 
   it('a snapshot from a server older than it still reads, as off', () => {
     const { handsFreeFollowUpSeconds: _f, ...older } = DEFAULT_SHARED_SETTINGS;
-    expect(SharedSettings.parse(older).handsFreeFollowUpSeconds).toBe(0);
+    expect(SharedSettings.parse(older).handsFreeFollowUpSeconds).toBe(30);
   });
 
   it('a write round-trips each offered choice and refuses any other', () => {
@@ -84,6 +85,35 @@ describe('hands-free follow-up window', () => {
       30,
     );
     expect(AudioSessionStartEvent.safeParse({ ...start, followUpSeconds: 5 }).success).toBe(false);
+  });
+
+  it('carries the direct-call speech settings a hands-free gate uses', () => {
+    const start = {
+      type: 'audio.session_start' as const,
+      sessionId: 's1',
+      accountId: 'a1',
+      surfaceId: 'x1',
+      surfaceKind: 'web' as const,
+      chatId: 'c1',
+      role: 'voice-call' as const,
+      token: 't',
+      mode: 'hands-free' as const,
+    };
+    expect(handsFreeSpeechSettings({})).toEqual({
+      turnComplete: 0.5,
+      vadThreshold: 0.5,
+      minSpeechMs: 250,
+    });
+    const settings = handsFreeSpeechSettings({
+      directCallTurnComplete: 0.7,
+      directCallVadThreshold: 0.6,
+      directCallMinSpeechMs: 400,
+    });
+    expect(AudioSessionStartEvent.parse({ ...start, ...settings })).toMatchObject({
+      turnComplete: 0.7,
+      vadThreshold: 0.6,
+      minSpeechMs: 400,
+    });
   });
 });
 

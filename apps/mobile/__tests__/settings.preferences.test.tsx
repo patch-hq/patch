@@ -631,22 +631,22 @@ describe('Voice calls: agents calling you and calls', () => {
 });
 
 describe('Hands-free follow-up', () => {
-  it('is off by default and writes the chosen seconds, next to the address word', async () => {
+  it('is 30 seconds by default and writes the chosen seconds, next to the address word', async () => {
     seedSettings();
     const r = renderRN(<ManagerPage />);
     expect(
-      findHost(r.root, byTestId('hands-free-follow-up-0')).props.accessibilityState.selected,
+      findHost(r.root, byTestId('hands-free-follow-up-30')).props.accessibilityState.selected,
     ).toBe(true);
     await actAsync(async () => {
-      findHost(r.root, byTestId('hands-free-follow-up-30')).props.onPress();
+      findHost(r.root, byTestId('hands-free-follow-up-60')).props.onPress();
       await flush();
     });
-    expect(api.setPreferences).toHaveBeenLastCalledWith({ handsFreeFollowUpSeconds: 30 });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ handsFreeFollowUpSeconds: 60 });
   });
 
-  it('what a call asks for follows a Settings edit, and is off before they load', async () => {
+  it('what a call asks for follows a Settings edit', async () => {
     seedSettings();
-    expect(handsFreeFollowUpSeconds()).toBe(0);
+    expect(handsFreeFollowUpSeconds()).toBe(30);
     await useSettingsStore.getState().updatePreferences({ handsFreeFollowUpSeconds: 10 });
     expect(handsFreeFollowUpSeconds()).toBe(10);
   });

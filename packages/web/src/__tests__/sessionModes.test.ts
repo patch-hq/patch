@@ -89,16 +89,43 @@ describe('call modes', () => {
     expect(modeSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('carries the follow-up window only when it is on', async () => {
+  it('carries the follow-up window, 30 s by default, and only when it is on', async () => {
     await startVoiceCall('c1', 'hands-free');
-    expect(lastOpts?.followUpSeconds).toBeUndefined();
+    expect(lastOpts?.followUpSeconds).toBe(30);
     endVoiceCall();
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, handsFreeFollowUpSeconds: 30 },
+      preferences: { ...DEFAULT_PREFERENCES, handsFreeFollowUpSeconds: 0 },
       loaded: true,
     });
     await startVoiceCall('c1', 'hands-free');
-    expect(lastOpts?.followUpSeconds).toBe(30);
+    expect(lastOpts?.followUpSeconds).toBeUndefined();
+  });
+
+  it('carries the account’s direct-call speech settings so the host ends utterances as a direct call does', async () => {
+    await startVoiceCall('c1', 'hands-free');
+    expect(lastOpts?.speech).toEqual({ turnComplete: 0.5, vadThreshold: 0.5, minSpeechMs: 250 });
+    endVoiceCall();
+    usePreferencesStore.setState({
+      preferences: {
+        ...DEFAULT_PREFERENCES,
+        directCallTurnComplete: 0.7,
+        directCallVadThreshold: 0.6,
+        directCallMinSpeechMs: 400,
+      },
+      loaded: true,
+    });
+    await startVoiceCall('c1', 'hands-free');
+    expect(lastOpts?.speech).toEqual({ turnComplete: 0.7, vadThreshold: 0.6, minSpeechMs: 400 });
+  });
+
+  it('the host opening the follow-up window is kept as when it closes, and closing it clears it', async () => {
+    await startVoiceCall('c1', 'hands-free');
+    const t = Date.now();
+    lastCallbacks?.onFollowUp?.(30);
+    const until = useVoiceStore.getState().call?.followUpUntil ?? 0;
+    expect(until).toBeGreaterThanOrEqual(t + 30_000);
+    lastCallbacks?.onFollowUp?.(0);
+    expect(useVoiceStore.getState().call?.followUpUntil).toBeNull();
   });
 
   it('a call this surface runs with the provider itself cannot be gated in place: hands-free reopens it relayed on the same chat', async () => {

@@ -56,6 +56,7 @@ function call(extra: Partial<ReturnType<typeof useVoiceStore.getState>> = {}): v
     callPhase: 'listening',
     callMode: 'call',
     callUnaddressed: null,
+    callFollowUpUntil: null,
     callConnectedAt: T0,
     callReconnectingSince: null,
     callAddressWord: 'patch',
@@ -134,9 +135,36 @@ describe('CallStrip', () => {
     call({ callMode: 'hands-free' });
     const r = renderRN(<CallStrip />);
     expect(textOf(findHost(r.root, byTestId('call-phase')))).toBe('Hands-free');
-    expect(textOf(findHost(r.root, byTestId('call-hint')))).toBe(
-      'Start with “patch” — or reply within 30s of it speaking',
-    );
+    expect(textOf(findHost(r.root, byTestId('call-hint')))).toBe('Start with “patch”');
+  });
+
+  it('hands-free says Hearing you while the host’s VAD hears speech, in place of the waveform', () => {
+    call({ callMode: 'hands-free', callPhase: 'transcribing' });
+    const r = renderRN(<CallStrip />);
+    expect(textOf(findHost(r.root, byTestId('call-hearing')))).toBe('Hearing you');
+    expect(queryHost(r.root, byTestId('call-wave'))).toBeNull();
+  });
+
+  it('shows the follow-up window with the seconds left, counting down', () => {
+    call({ callMode: 'hands-free', callFollowUpUntil: T0 + 24_000 });
+    const r = renderRN(<CallStrip />);
+    expect(textOf(findHost(r.root, byTestId('call-follow-up')))).toBe('24s');
+    actSync(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(textOf(findHost(r.root, byTestId('call-follow-up')))).toBe('19s');
+    actSync(() => {
+      vi.advanceTimersByTime(20_000);
+    });
+    expect(queryHost(r.root, byTestId('call-follow-up'))).toBeNull();
+  });
+
+  it('shows no follow-up countdown in a call, or while Patch is speaking', () => {
+    call({ callMode: 'call', callFollowUpUntil: T0 + 24_000 });
+    const r = renderRN(<CallStrip />);
+    expect(queryHost(r.root, byTestId('call-follow-up'))).toBeNull();
+    actSync(() => useVoiceStore.setState({ callMode: 'hands-free', callPhase: 'speaking' }));
+    expect(queryHost(r.root, byTestId('call-follow-up'))).toBeNull();
   });
 
   it('carries no Call/Hands-free switch', () => {

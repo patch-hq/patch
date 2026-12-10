@@ -306,6 +306,10 @@ export class DeepgramDictationSession implements VoiceSessionLike {
   async injectTranscript(): Promise<void> {
     throw new Error('a Deepgram dictation has no transcript seam');
   }
+  interruptReply(): void {
+    throw new Error('a dictation session has no reply to interrupt');
+  }
+
   async speak(): Promise<void> {
     throw new Error('a dictation session does not speak');
   }
