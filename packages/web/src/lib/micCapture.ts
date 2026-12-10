@@ -78,6 +78,21 @@ interface Session {
   stream: MediaStream | null;
   reader: ReadableStreamDefaultReader<AudioData> | null;
   ready: Promise<void>;
+  /** `performance.now()` marks along the open, so a slow start says where the time went. */
+  timing: OpenTiming;
+}
+
+interface OpenTiming {
+  start: number;
+  mediaGranted?: number;
+  readerReady?: number;
+  firstFrame?: number;
+}
+
+function describeTiming(t: OpenTiming): string {
+  const ms = (at: number | undefined): string =>
+    at === undefined ? 'n/a' : `${Math.round(at - t.start)}ms`;
+  return `getUserMedia ${ms(t.mediaGranted)}, reader ${ms(t.readerReady)}, first frame ${ms(t.firstFrame)}`;
 }
 
 export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
@@ -134,6 +149,7 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
 
   async function pump(s: Session, reader: ReadableStreamDefaultReader<AudioData>): Promise<void> {
     let rate = 0;
+    let firstFrame = true;
     let down: (input: Float32Array) => Int16Array = () => new Int16Array(0);
     for (;;) {
       const { value, done } = await reader.read();
@@ -141,6 +157,11 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
       if (s.dead) {
         value.close();
         return;
+      }
+      if (firstFrame) {
+        firstFrame = false;
+        s.timing.firstFrame = performance.now();
+        console.info(`[patch-voice] mic open: ${describeTiming(s.timing)}`);
       }
       const input = new Float32Array(value.numberOfFrames);
       value.copyTo(input, { planeIndex: 0, format: 'f32-planar' });
@@ -180,6 +201,7 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
       stream: null,
       reader: null,
       ready: Promise.resolve(),
+      timing: { start: performance.now() },
       stopListening: () => devices?.removeEventListener('devicechange', onDeviceChange),
     };
     devices?.addEventListener('devicechange', onDeviceChange);
@@ -194,6 +216,7 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
         );
       }
       const stream = await getMedia(constraints(call));
+      s.timing.mediaGranted = performance.now();
       if (s.dead) {
         for (const t of stream.getTracks()) t.stop();
         return;
@@ -203,6 +226,7 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
       if (!track) throw new Error('Microphone stream has no audio track');
       track.addEventListener('ended', () => reopen(s));
       s.reader = new Processor({ track, maxBufferSize: MIC_BUFFER_FRAMES }).readable.getReader();
+      s.timing.readerReady = performance.now();
       void pump(s, s.reader).catch((e: unknown) => fail(s, e as Error));
     })().catch((e: unknown) => {
       stopSession(s);

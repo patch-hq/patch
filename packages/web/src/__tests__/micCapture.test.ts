@@ -75,6 +75,18 @@ describe('micCapture', () => {
     expect(b).toEqual([3]);
   });
 
+  it('logs where the time went on the first frame of an open', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const { mic, opened } = harness();
+    await mic.subscribe({ onFrame: () => {} });
+    opened[0]!.push([0.1]);
+    await vi.waitFor(() => expect(info).toHaveBeenCalledTimes(1));
+    expect(info.mock.calls[0]![0]).toMatch(
+      /^\[patch-voice\] mic open: getUserMedia \d+ms, reader \d+ms, first frame \d+ms$/,
+    );
+    info.mockRestore();
+  });
+
   it('buffers seconds of frames, so a busy page does not drop audio', async () => {
     FakeProcessor.bufferSizes = [];
     const { mic } = harness();
