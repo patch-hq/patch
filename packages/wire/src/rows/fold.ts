@@ -272,6 +272,15 @@ function onDelta(w: Work, e: Of<'chat.message_delta'>): void {
     replace(w, held, { ...held, content: (held.content ?? '') + e.delta, seq: e.messageSeq });
     return;
   }
+  // A delta that trails its own final message (reordered or replayed frames) is
+  // for a reply already finished: opening a new in-flight entry drew it twice.
+  if (
+    lastIndexWhere(
+      w.live,
+      (x) => x.kind === 'message' && x.role === 'assistant' && x.seq === e.messageSeq,
+    ) >= 0
+  )
+    return;
   const entry: Entry = {
     key: mint(w, `m${e.messageSeq}`),
     seq: e.messageSeq,
