@@ -229,6 +229,8 @@ function makeFetch(chats: ChatRow[] = []): ReturnType<typeof vi.fn> {
     }
     if (u.endsWith('/artifacts')) return json({ artifacts: [] });
     if (u === '/api/notifications') return json({ items: [], unread: 0 });
+    // No batch running — a running batch owns the sidebar, so the catch-all `{}` must not stand in for one.
+    if (u === '/api/batch') return json({ batch: null, carryover: [] });
     if (u.includes('/archive')) return json({ ok: true });
     // One chat by id (spec/01 § HTTP API) — the chat panel asks for this when
     // the route names a chat the roster didn't carry. These fixtures serve only
