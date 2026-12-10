@@ -85,7 +85,7 @@ export const CALL_SOUNDS: Record<CallSoundName, CallSoundSpec> = {
   'passed-to-agent': {
     loop: false,
     draw: (c, t) => {
-      note(c, t, 196, 0.6, { gain: 0.04, attack: 0.15 });
+      note(c, t, 196, 0.6, { gain: 0.12, attack: 0.15 });
       return 0.65;
     },
   },

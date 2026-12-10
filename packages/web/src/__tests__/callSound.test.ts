@@ -138,6 +138,36 @@ describe('call sounds', () => {
     expect(CALL_SOUNDS['agent-working'].loop).toBe(true);
   });
 
+  it('passed-to-agent is one G3 swell at a clearly audible gain, the working pulse stays much softer', () => {
+    const peaks: Record<string, number[]> = {};
+    const draw = (name: 'passed-to-agent' | 'agent-working'): number[] => {
+      const peak: number[] = [];
+      const ctx = {
+        destination: {},
+        createOscillator: () => ({
+          type: 'sine',
+          frequency: { setValueAtTime: () => undefined },
+          connect: (n: unknown) => n,
+          start: () => undefined,
+          stop: () => undefined,
+        }),
+        createGain: () => ({
+          gain: {
+            setValueAtTime: () => undefined,
+            exponentialRampToValueAtTime: (v: number) => peak.push(v),
+          },
+          connect: (n: unknown) => n,
+        }),
+      };
+      CALL_SOUNDS[name].draw(ctx as unknown as BaseAudioContext, 0);
+      return (peaks[name] = peak);
+    };
+    const passed = Math.max(...draw('passed-to-agent'));
+    const working = Math.max(...draw('agent-working'));
+    expect(passed).toBeCloseTo(0.12, 5);
+    expect(working).toBeLessThan(0.03);
+  });
+
   it('every sound fits inside the length it reports, so a loop never cuts a note', () => {
     const a = fakeAudio();
     for (const name of CALL_SOUND_NAMES) {
