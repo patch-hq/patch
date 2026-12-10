@@ -1,0 +1,129 @@
+{
+ "screens": [
+  {
+   "id": "d-direct",
+   "name": "Desktop \u00b7 Calls \u00b7 chat\u2019s agent (direct)",
+   "path": "d-direct.html"
+  },
+  {
+   "id": "p-direct",
+   "name": "Phone \u00b7 Calls \u00b7 chat\u2019s agent (direct)",
+   "path": "p-direct.html"
+  },
+  {
+   "id": "d-proxy",
+   "name": "Desktop \u00b7 Calls \u00b7 voice agent (proxy)",
+   "path": "d-proxy.html"
+  },
+  {
+   "id": "p-proxy",
+   "name": "Phone \u00b7 Calls \u00b7 voice agent (proxy)",
+   "path": "p-proxy.html"
+  },
+  {
+   "id": "d-local",
+   "name": "Desktop \u00b7 Calls \u00b7 voice agent \u2192 Local",
+   "path": "d-local.html"
+  },
+  {
+   "id": "p-local",
+   "name": "Phone \u00b7 Calls \u00b7 voice agent \u2192 Local",
+   "path": "p-local.html"
+  },
+  {
+   "id": "d-devices",
+   "name": "Desktop \u00b7 Voice devices and Who is speaking",
+   "path": "d-devices.html"
+  },
+  {
+   "id": "p-devices",
+   "name": "Phone \u00b7 Voice devices and Who is speaking",
+   "path": "p-devices.html"
+  },
+  {
+   "id": "d-speakers-gemini",
+   "name": "Desktop \u00b7 Who is speaking \u00b7 agent does not identify",
+   "path": "d-speakers-gemini.html"
+  },
+  {
+   "id": "p-speakers-gemini",
+   "name": "Phone \u00b7 Who is speaking \u00b7 agent does not identify",
+   "path": "p-speakers-gemini.html"
+  },
+  {
+   "id": "d-dictation",
+   "name": "Desktop \u00b7 Dictation",
+   "path": "d-dictation.html"
+  },
+  {
+   "id": "p-dictation",
+   "name": "Phone \u00b7 Dictation",
+   "path": "p-dictation.html"
+  },
+  {
+   "id": "d-dictation-others",
+   "name": "Desktop \u00b7 Dictation \u00b7 other devices",
+   "path": "d-dictation-others.html"
+  },
+  {
+   "id": "p-dictation-others",
+   "name": "Phone \u00b7 Dictation \u00b7 other devices",
+   "path": "p-dictation-others.html"
+  },
+  {
+   "id": "d-add-name",
+   "name": "Desktop \u00b7 Add device \u00b7 name",
+   "path": "d-add-name.html"
+  },
+  {
+   "id": "p-add-name",
+   "name": "Phone \u00b7 Add device \u00b7 name",
+   "path": "p-add-name.html"
+  },
+  {
+   "id": "d-add-connect",
+   "name": "Desktop \u00b7 Add device \u00b7 connect",
+   "path": "d-add-connect.html"
+  },
+  {
+   "id": "p-add-connect",
+   "name": "Phone \u00b7 Add device \u00b7 connect",
+   "path": "p-add-connect.html"
+  },
+  {
+   "id": "d-add-online",
+   "name": "Desktop \u00b7 Add device \u00b7 online",
+   "path": "d-add-online.html"
+  },
+  {
+   "id": "p-add-online",
+   "name": "Phone \u00b7 Add device \u00b7 online",
+   "path": "p-add-online.html"
+  },
+  {
+   "id": "now-web-voice",
+   "name": "Now \u00b7 Voice calls (web)",
+   "path": "now-web-voice.html"
+  },
+  {
+   "id": "now-phone-voice",
+   "name": "Now \u00b7 Voice calls (phone)",
+   "path": "now-phone-voice.html"
+  },
+  {
+   "id": "now-web-dictation",
+   "name": "Now \u00b7 Dictation (web)",
+   "path": "now-web-dictation.html"
+  },
+  {
+   "id": "now-phone-dictation",
+   "name": "Now \u00b7 Dictation (phone)",
+   "path": "now-phone-dictation.html"
+  },
+  {
+   "id": "now-web-add-result",
+   "name": "Now \u00b7 Add device result (web)",
+   "path": "now-web-add-result.html"
+  }
+ ]
+}

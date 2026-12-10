@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Timer going off</title><link rel="stylesheet" href="screen.css">
+<style>
+body{background:var(--orange);color:#fff}
+.clock{color:rgba(255,255,255,.85)}.clock small{color:rgba(255,255,255,.7)}
+.done{text-align:center}
+.done .label{font-family:var(--serif);font-size:clamp(28px,5vw,56px)}
+.done .big{font-weight:300;font-size:clamp(70px,16vw,180px);line-height:1;margin:10px 0 6px;font-variant-numeric:tabular-nums}
+.done .sub{opacity:.8;font-size:17px}
+.done .actions{justify-content:center;margin-top:28px}
+.done .btn{height:60px;padding:0 30px;font-size:18px;border-radius:30px;border:0}
+.done .btn.primary{background:#fff;color:var(--orange)}
+.done .btn.ghost{background:rgba(255,255,255,.18);color:#fff}
+.pulse{position:fixed;inset:0;border:14px solid rgba(255,255,255,.35);animation:p 1.2s ease-in-out infinite;pointer-events:none}
+@keyframes p{50%{border-color:rgba(255,255,255,.05)}}
+.bubble.timer{background:rgba(255,255,255,.18)}
+</style></head>
+<body><div class="pulse"></div>
+<div class="top">
+  <div class="clock">14:38<small>Kitchen</small></div>
+  <div class="bubble timer" style="background:var(--purple)"><span>Oven</span><span class="t">15:10</span><button class="x">×</button></div>
+</div>
+<div class="stage">
+  <div class="done">
+    <div class="label">Pasta is done</div>
+    <div class="big">0:00</div>
+    <div class="sub">Ringing here and on the office speaker · say “stop” or “snooze”</div>
+    <div class="actions"><button class="btn primary">Stop</button><button class="btn ghost">Snooze 2 min</button></div>
+  </div>
+</div>
+</body></html>
