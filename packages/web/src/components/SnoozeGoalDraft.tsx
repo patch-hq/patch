@@ -3,7 +3,6 @@
 // offered here to accept or edit. Nothing is set until the user chooses "Set goal and snooze".
 
 import { useEffect, useState, type JSX } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { errorCopy } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -23,7 +22,6 @@ export function SnoozeGoalDraft(): JSX.Element | null {
 function DraftBody({ chatId }: { chatId: string }): JSX.Element | null {
   const close = useUiStore((s) => s.closeGoalDraftSnooze);
   const pushError = useUiStore((s) => s.pushError);
-  const navigate = useNavigate();
   const [draft, setDraft] = useState<string | null>(null);
 
   useEffect(() => {
@@ -60,7 +58,6 @@ function DraftBody({ chatId }: { chatId: string }): JSX.Element | null {
           until: SNOOZE_UNTIL_COMPLETE,
           name: stripMarkdown(deriveChatTitle(row.name ?? null)),
           isProject: false,
-          navigate,
         }),
       )
       .catch((err: Error) => {

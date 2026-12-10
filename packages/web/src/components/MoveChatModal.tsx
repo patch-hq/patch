@@ -10,12 +10,12 @@
 
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { defaultMoveFolder } from '@patch/wire';
-import { useNavigate } from 'react-router-dom';
 import { api } from '../api/rest.js';
 import { adoptLinkedDraft, linkedChatError } from '../lib/linkedChat.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import type { ChatRow } from '../stores/types.js';
 import { ModalOverlay } from './ModalOverlay.js';
+import { openPath } from '../lib/open.js';
 
 function hostName(h: { hostId: string; host: { hostName: string } | null }): string {
   return h.host?.hostName ?? h.hostId;
@@ -47,7 +47,6 @@ export function MoveChatModal({
     return hostId === row.hostId ? all.filter((x) => x !== row.folder) : all;
   }, [hosts, hostId, row.hostId, row.folder]);
   const current = hosts[row.hostId];
-  const navigate = useNavigate();
   const [folder, setFolder] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
@@ -86,7 +85,7 @@ export function MoveChatModal({
     try {
       const { draft } = await api.moveChat(row.chatId, hostId, folder.trim());
       onClose();
-      navigate(adoptLinkedDraft(draft));
+      openPath(adoptLinkedDraft(draft));
     } catch (e) {
       setError(linkedChatError(e));
     } finally {

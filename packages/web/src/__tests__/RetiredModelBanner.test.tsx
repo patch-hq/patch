@@ -4,33 +4,28 @@
 import type { JSX } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { shownPath } from './layoutFixtures.js';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { RetiredModelBanner } from '../components/RetiredModelBanner.js';
 import type { ChatRow } from '../stores/types.js';
 
 afterEach(cleanup);
-
-function Where(): JSX.Element {
-  const l = useLocation();
-  return <div data-testid="where">{l.pathname + l.search}</div>;
-}
 
 const row = (model: string) =>
   ({ chatId: 'c1', folder: '/work/app', hostId: 'h1', model }) as unknown as ChatRow;
 
 describe('RetiredModelBanner', () => {
   it('says the chat cannot continue and starts a new one on the Codex endpoint', () => {
+    useLayoutStore.getState()._reset();
     render(
-      <MemoryRouter initialEntries={['/chats/c1']}>
-        <Routes>
-          <Route path="/chats/c1" element={<RetiredModelBanner row={row('local/qwen3:8b')} />} />
-          <Route path="/chats/new" element={<Where />} />
-        </Routes>
+      <MemoryRouter>
+        <RetiredModelBanner row={row('local/qwen3:8b')} />
       </MemoryRouter>,
     );
     expect(screen.getByTestId('retired-model-banner').textContent).toMatch(/cannot continue/);
     fireEvent.click(screen.getByTestId('retired-model-new-chat'));
-    const q = new URLSearchParams(screen.getByTestId('where').textContent!.split('?')[1]);
+    const q = new URLSearchParams(shownPath()!.split('?')[1]);
     expect(q.get('folder')).toBe('/work/app');
     expect(q.get('host')).toBe('h1');
     expect(q.get('model')).toBe('openai/endpoint/local/qwen3:8b');

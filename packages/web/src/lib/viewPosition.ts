@@ -1,7 +1,8 @@
-// Handover between surfaces (spec/05 § Handover): the pure mapping between the
-// web app's URLs and the surface-neutral page/position the wire carries.
+// Handover between surfaces (spec/05 § Handover): the pure mapping between
+// what a tab shows and the surface-neutral page/position the wire carries.
 
 import type { ViewPage } from '@patch/wire';
+import type { Ref } from '../model/types.js';
 
 export interface ViewPositionTarget {
   page: ViewPage;
@@ -9,49 +10,41 @@ export interface ViewPositionTarget {
   seq?: number;
 }
 
-/** The position a URL stands for; null for pages with no cross-surface equivalent. */
-export function positionFromPath(
-  pathname: string,
-  scrollSeq: number | null,
-): ViewPositionTarget | null {
-  const parts = pathname.split('/').filter(Boolean);
-  const [head, second] = parts;
-  if (head === 'chats' && second !== undefined && second !== 'new') {
-    return {
-      page: 'chat',
-      id: decodeURIComponent(second),
-      ...(scrollSeq !== null ? { seq: scrollSeq } : {}),
-    };
+/** The position a ref stands for; null for pages with no cross-surface equivalent. */
+export function positionFromRef(ref: Ref, scrollSeq: number | null): ViewPositionTarget | null {
+  switch (ref.kind) {
+    case 'chat':
+      return { page: 'chat', id: ref.chatId, ...(scrollSeq !== null ? { seq: scrollSeq } : {}) };
+    case 'jobs':
+      return { page: 'jobs' };
+    case 'job':
+      return { page: 'job', id: ref.jobId };
+    case 'pads':
+      return { page: 'pads' };
+    case 'pad':
+      return { page: 'pad', id: ref.padId };
+    case 'settings':
+      return { page: 'settings' };
+    default:
+      return null;
   }
-  if (head === 'jobs') {
-    return second === undefined || second === 'new'
-      ? { page: 'jobs' }
-      : { page: 'job', id: decodeURIComponent(second) };
-  }
-  if (head === 'pads') {
-    return second === undefined || second === 'new'
-      ? { page: 'pads' }
-      : { page: 'pad', id: decodeURIComponent(second) };
-  }
-  if (head === 'settings') return { page: 'settings' };
-  return null;
 }
 
-/** The URL that opens a position. */
-export function pathFromPosition(pos: ViewPositionTarget): string {
-  const id = pos.id === undefined ? '' : encodeURIComponent(pos.id);
+/** What opens a position. */
+export function refFromPosition(pos: ViewPositionTarget): Ref {
+  const id = pos.id ?? '';
   switch (pos.page) {
     case 'chat':
-      return `/chats/${id}${pos.seq !== undefined ? `?seq=${String(pos.seq)}` : ''}`;
+      return { kind: 'chat', chatId: id };
     case 'jobs':
-      return '/jobs';
+      return { kind: 'jobs' };
     case 'job':
-      return `/jobs/${id}`;
+      return { kind: 'job', jobId: id };
     case 'pads':
-      return '/pads';
+      return { kind: 'pads' };
     case 'pad':
-      return `/pads/${id}`;
+      return { kind: 'pad', padId: id };
     case 'settings':
-      return '/settings';
+      return { kind: 'settings' };
   }
 }

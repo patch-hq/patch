@@ -4,7 +4,7 @@
 import { ErrorDetail } from './ErrorDetail.js';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Bell, X } from 'lucide-react';
 import { useNotificationsStore } from '../stores/notificationsStore.js';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
@@ -12,6 +12,7 @@ import { relativeTime } from '../lib/relativeTime.js';
 import { hostSettingsPath } from '../lib/hostPath.js';
 import { useAppTasksStore, useAnyTaskRunning } from '../stores/appTasksStore.js';
 import { dismissAppTask } from '../lib/appTasks.js';
+import { openPath } from '../lib/open.js';
 
 export function NotificationBell(): JSX.Element {
   const { items, unread, error, load, markRead } = useNotificationsStore();
@@ -19,7 +20,6 @@ export function NotificationBell(): JSX.Element {
   const ref = useRef<HTMLSpanElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ top: 0, left: 0 });
-  const navigate = useNavigate();
   const tasks = useAppTasksStore((s) => s.tasks);
   const finished = useAppTasksStore((s) => s.finished);
   const running = useAnyTaskRunning();
@@ -138,7 +138,7 @@ export function NotificationBell(): JSX.Element {
                         onClick={() => {
                           useAppTasksStore.getState().readFinished(f.id);
                           setOpen(false);
-                          if (f.href !== null) navigate(f.href);
+                          if (f.href !== null) openPath(f.href);
                         }}
                       >
                         <span className="notif-dot" aria-hidden />
@@ -170,15 +170,15 @@ export function NotificationBell(): JSX.Element {
                           void markRead({ ids: [n.id] });
                           setOpen(false);
                           if (n.jobId !== undefined) {
-                            navigate(
+                            openPath(
                               n.runTs !== undefined
                                 ? `/jobs/${n.jobId}?run=${n.runTs}`
                                 : `/jobs/${n.jobId}`,
                             );
                           } else if (n.hostId !== undefined) {
-                            navigate(hostSettingsPath(n.hostId));
+                            openPath(hostSettingsPath(n.hostId));
                           } else {
-                            navigate(`/chats/${n.chatId}`);
+                            openPath(`/chats/${n.chatId}`);
                           }
                         }}
                       >

@@ -7,11 +7,11 @@ import { LoaderCircle } from 'lucide-react';
 import type { RunningItem } from '@patch/wire';
 import { getActiveWs } from '../../api/ws.js';
 import { countSummary, formatRunElapsed, isLive, watchTailCommand } from '@patch/wire';
+import { openRef } from '../../lib/open.js';
 import { useRunningItems } from '../../lib/running.js';
 import { useNow } from '../../lib/useNow.js';
 import { useChatStore } from '../../stores/chatStore.js';
 import { useExperimental } from '../../stores/preferencesStore.js';
-import { useLayoutStore } from '../../stores/layoutStore.js';
 import { useTerminalStore } from '../../stores/terminalStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { DelegateTranscript } from '../DelegateTranscript.js';
@@ -46,7 +46,7 @@ export function RunningList({ chatId }: { chatId: string }): JSX.Element | null 
     if (item.kind === 'watch' && experimental) {
       return () => {
         queuePending(chatId, { kind: 'command', text: watchTailCommand(item.outputFile) });
-        useLayoutStore.getState().openTab({ kind: 'terminal', chatId });
+        openRef({ kind: 'terminal', chatId }, 'tool');
       };
     }
     return undefined;

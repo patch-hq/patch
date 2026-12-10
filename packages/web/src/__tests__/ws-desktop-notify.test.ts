@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PatchWs } from '../api/ws.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { openRef } from '../lib/open.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { __setLastPageInputAt, RECENT_INPUT_MS } from '../lib/inputPresence.js';
 import type { PatchDesktopBridge } from '../lib/desktopBridge.js';
@@ -148,7 +149,8 @@ describe('ws desktop notify → native toast', () => {
     let visibility: ReturnType<typeof vi.spyOn>;
 
     beforeEach(() => {
-      useLayoutStore.getState().showChat('c1');
+      useLayoutStore.getState()._reset();
+      openRef({ kind: 'chat', chatId: 'c1' });
       hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
       visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
       __setLastPageInputAt(Date.now());
@@ -217,9 +219,7 @@ describe('ws desktop notify → native toast', () => {
     });
 
     it('shows it when the chat is visible in a pane the user is not working in', async () => {
-      const layout = useLayoutStore.getState();
-      layout.splitActivePane(layout.activePaneId, 'right');
-      useLayoutStore.getState().openTab({ kind: 'chat', chatId: 'c2' }, { placement: 'tab' });
+      openRef({ kind: 'chat', chatId: 'c2' }, 'side');
       installBridge();
       const { fake, close } = await connect();
       await receive(fake, notifyFrame());

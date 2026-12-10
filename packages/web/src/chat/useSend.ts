@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { errorCopy } from '@patch/wire';
 import type { HookRunResult } from '@patch/wire/hooks';
 import { api } from '../api/rest.js';
@@ -37,7 +36,6 @@ export function useSend(opts: {
   handlePromote: (localId: string) => void;
 }) {
   const { chatId, ws, row, turnEdit, handleFork, endTurnEdit, handlePromote } = opts;
-  const navigate = useNavigate();
   const pushError = useUiStore((s) => s.pushError);
   const [hookChecking, setHookChecking] = useState(false);
   const [hookBlock, setHookBlock] = useState<HookBlock | null>(null);
@@ -91,7 +89,7 @@ export function useSend(opts: {
       endTurnEdit();
       return true;
     }
-    const turn = runSlashCommands(message, { chatId, row, ws, navigate });
+    const turn = runSlashCommands(message, { chatId, row, ws });
     if (turn === null) return;
     message = turn;
     if (!ws) {

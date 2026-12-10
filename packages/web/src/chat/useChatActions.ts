@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { CONTINUE_TEXT, errorCopy, queueRefusedCopy } from '@patch/wire';
 import type { PatchWs } from '../api/ws.js';
 import { deliveryTracker } from '../lib/deliveryTracker.js';
@@ -38,7 +37,6 @@ export function useChatActions(
   ws: PatchWs | null,
   timeline: readonly ChatEventEntry[],
 ) {
-  const navigate = useNavigate();
   const pushError = useUiStore((s) => s.pushError);
   const resolvePermission = useChatStore((s) => s.resolvePermission);
   // The approve-all sweep reads the latest timeline at click time.
@@ -138,10 +136,9 @@ export function useChatActions(
         until,
         name: current.name ?? 'Chat',
         isProject: false,
-        navigate,
       });
     },
-    [chatId, handlePermission, navigate, pushError],
+    [chatId, handlePermission, pushError],
   );
 
   const handleQuestionCancel = useCallback(

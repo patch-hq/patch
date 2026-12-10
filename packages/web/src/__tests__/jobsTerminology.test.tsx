@@ -49,7 +49,7 @@ describe('jobs terminology', () => {
       </MemoryRouter>,
     );
     const nav = screen.getByTestId('bottom-nav');
-    expect(nav.querySelector('a[href="/jobs"]')).toBeTruthy();
+    expect(nav.querySelector('a[href="/app/jobs"]')).toBeTruthy();
     expect(nav.querySelector('a[href="/schedules"]')).toBeNull();
     expect(nav.textContent ?? '').not.toMatch(SCHEDULE_WORD);
     expect(nav.textContent ?? '').toContain('Jobs');

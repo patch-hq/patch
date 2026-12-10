@@ -10,7 +10,6 @@
 
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { Clock, Settings } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
 import { useChatStore } from '../stores/chatStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
@@ -31,6 +30,7 @@ import {
   snoozeSliderLabel,
   type SnoozePreset,
 } from '../lib/snoozePresets.js';
+import { openRef } from '../lib/open.js';
 import { applySnooze, snoozeUntilComplete } from '../lib/snoozeApply.js';
 import type { ChatRow } from '../stores/types.js';
 import { isRunning } from '../stores/types.js';
@@ -75,7 +75,6 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): JSX.Element {
   const close = useUiStore((s) => s.closeSnoozeSheet);
   const pushError = useUiStore((s) => s.pushError);
   const chats = useChatStore((s) => s.chats);
-  const navigate = useNavigate();
   const morningHour = usePreferencesStore((s) => s.preferences.snoozeMorningHour);
   const eveningHour = usePreferencesStore((s) => s.preferences.snoozeEveningHour);
   const allPresets = snoozePresets({ morningHour, eveningHour });
@@ -130,17 +129,16 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): JSX.Element {
     close();
     // A chat with no goal is offered a drafted one first.
     if (selected === UNTIL_COMPLETE_PRESET.id && target.kind === 'chat' && targets[0]) {
-      snoozeUntilComplete(targets[0], navigate);
+      snoozeUntilComplete(targets[0]);
       return;
     }
     if (target.kind === 'chats') useSelectionStore.getState().clear();
-    applySnooze({ targets, until: at, name, isProject, navigate });
+    applySnooze({ targets, until: at, name, isProject });
   }
 
   function openSettings(): void {
     close();
-    useUiStore.getState().requestSettingsPage('chats');
-    navigate('/settings');
+    openRef({ kind: 'settings', page: 'chats' });
   }
 
   // Esc cancels and Enter confirms, wherever focus is — except on a button of

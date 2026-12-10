@@ -3,8 +3,7 @@
 // never shown in a different chat.
 //
 // Two mechanisms together. `key={chatId}` on <Composer> forces a remount on
-// every client-side navigation (archive's navigateAfterArchive, a sidebar row
-// click, a keyboard switch), so no instance's local `value` can survive a
+// every client-side navigation (a sidebar row click, a keyboard switch), so no instance's local `value` can survive a
 // chatId change and leak; `composerDraftStore` is what then puts the RIGHT
 // chat's text back. Drop either and the feature is wrong in one direction.
 

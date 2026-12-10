@@ -1,5 +1,6 @@
 import { errorCopy, shouldShowNotification, type NotifyEvent } from '@patch/wire';
-import { focusedChatId, useLayoutStore } from '../stores/layoutStore.js';
+import { focusedChatId } from '../model/select.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { showBrowserNotification } from './browserNotifications.js';
 import { getDesktopBridge } from './desktopBridge.js';
@@ -9,15 +10,14 @@ import { stripMarkdown } from './stripMarkdown.js';
 
 /**
  * Whether the user is in `chatId` on this computer: the window is visible and
- * focused, the chat is in the pane they are working in, and they have just
+ * focused, the chat is the one in the tab they are working in, and they have just
  * touched the computer.
  */
 async function userInChat(chatId: string): Promise<boolean> {
-  const { root, activePaneId } = useLayoutStore.getState();
   return (
     document.visibilityState === 'visible' &&
     document.hasFocus() &&
-    focusedChatId(root, activePaneId) === chatId &&
+    focusedChatId(useLayoutStore.getState()) === chatId &&
     (await hasRecentInput())
   );
 }

@@ -1,7 +1,6 @@
 // What can be done to a chat from its bar or its tab: the ⋯ menu's items and the
 // dialogs some of them open. One owner, so the bar and the tab menu cannot drift.
 import { useState, type JSX } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { SPECIAL_THREAD_IDS, errorCopy } from '@patch/wire';
 import {
   ArrowRightLeft,
@@ -17,8 +16,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { api } from '../api/rest.js';
-import { navigateAfterArchive } from '../lib/archiveNav.js';
-import { openPath } from '../lib/open.js';
+import { closeChatTabs } from '../lib/closeChatTabs.js';
 import { applySnooze } from '../lib/snoozeApply.js';
 import { UNTIL_COMPLETE_PRESET } from '../lib/snoozePresets.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
@@ -36,8 +34,6 @@ import { WakeEditModal } from './WakeEditModal.js';
 
 const ICON = 14;
 const SPECIAL_IDS: ReadonlySet<string> = new Set(Object.values(SPECIAL_THREAD_IDS));
-/** Where archive/hide send you when they put the open chat away. */
-export const leaveTo = (path: string): void => openPath(path);
 export const isSpecialThread = (chatId: string): boolean => SPECIAL_IDS.has(chatId);
 
 const fail = (verb: Parameters<typeof errorCopy.failed>[0], err: unknown): void =>
@@ -87,11 +83,9 @@ export function useChatMenu(row: ChatRow): {
   items: ContextMenuItem[];
   dialogs: JSX.Element | null;
 } {
-  const navigate = useNavigate();
   const [dialog, setDialog] = useState<'goal' | 'wake' | 'move' | null>(null);
-  const branches = useChatStore((s) => s.branchGraphs[row.chatId]?.branches ?? []).filter(
-    (b) => b.sideThread,
-  );
+  const graph = useChatStore((s) => s.branchGraphs[row.chatId]);
+  const branches = (graph?.branches ?? []).filter((b) => b.sideThread);
   const activeThread = useSideThreadsStore((s) => s.activeTabByChatId[row.chatId]);
   const special = isSpecialThread(row.chatId);
   const { chatId } = row;
@@ -120,7 +114,6 @@ export function useChatMenu(row: ChatRow): {
           until: UNTIL_COMPLETE_PRESET.resolve(),
           name: stripMarkdown(deriveChatTitle(row.name ?? null)),
           isProject: false,
-          navigate,
         });
       })
       .catch((err) => {
@@ -210,7 +203,7 @@ export function useChatMenu(row: ChatRow): {
   if (row.status === 'active' && !isHidden(row)) {
     items.push(
       item('hide', 'Hide', <EyeOff size={ICON} aria-hidden />, () => {
-        navigateAfterArchive(leaveTo, [chatId]);
+        closeChatTabs([chatId]);
         void change(row, 'hide', { hidden: true }, { hidden: false }, () =>
           api.hideChat(chatId, true),
         );
@@ -249,16 +242,17 @@ export async function deleteChat(row: ChatRow): Promise<void> {
     danger: true,
   });
   if (!ok) return;
+  closeChatTabs([row.chatId]);
   await change(row, 'delete', { status: 'deleted' }, { status: 'active' }, async () => {
     await api.deleteChat(row.chatId);
     clearComposerDraft(row.chatId);
   });
 }
 
-/** Archive or unarchive; archiving the open chat moves you on to the next one. */
+/** Archive or unarchive; archiving closes the chat's tabs. */
 export async function toggleArchive(row: ChatRow): Promise<void> {
   const archive = row.status !== 'archived';
-  if (archive) navigateAfterArchive(leaveTo, [row.chatId]);
+  if (archive) closeChatTabs([row.chatId]);
   await change(
     row,
     archive ? 'archive' : 'unarchive',

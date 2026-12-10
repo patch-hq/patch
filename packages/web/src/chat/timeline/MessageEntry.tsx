@@ -1,6 +1,5 @@
 import type { JSX } from 'react';
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { sendToNewChat, selectionWithin } from '../../lib/sendToNewChat.js';
 import { quoteSelectionIntoComposer } from '../../lib/quoteSelection.js';
 import { WAITING_BUBBLE_TEXT } from '@patch/wire';
@@ -54,6 +53,7 @@ import {
   retriedLabel,
 } from './messageParts.js';
 import { TrackNav } from './trackNav.js';
+import { openPath } from '../../lib/open.js';
 
 /** One message turn. */
 export function MessageEntry({
@@ -124,7 +124,6 @@ export function MessageEntry({
   const chip = queueChip({ position: queuePos ?? 1, delivery: entry.delivery, pause });
   // Hover button + right-click "Open side thread" on ANY message, user or agent.
   const sideThreadMenu = useContextMenu();
-  const navigate = useNavigate();
   // What "Send to new chat" carries: the selection made inside this message when the menu was opened, else the whole message.
   const [menuSelection, setMenuSelection] = useState('');
   // Subscribe to the stable `branchGraphs[chatId]` reference (reassigned only by `chat.branches`) and filter in a memo.
@@ -631,7 +630,7 @@ export function MessageEntry({
               id: 'send-to-new-chat',
               label: 'Send to new chat',
               icon: <MessageSquarePlus size={14} aria-hidden="true" />,
-              run: () => navigate(sendToNewChat(chatId, menuSelection || text)),
+              run: () => openPath(sendToNewChat(chatId, menuSelection || text)),
             },
           ]}
         />

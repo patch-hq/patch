@@ -11,7 +11,11 @@
 
 import type { JSX } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { OpenableLink } from './OpenableLink.js';
+import { useOpenable } from '../lib/open.js';
+import { hrefOf } from '../layout/url.js';
+import { visibleChatIds } from '../model/select.js';
+import type { Ref } from '../model/types.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import type { ChatSearchHit, ChatSearchHostResult } from '@patch/wire';
 import { api } from '../api/rest.js';
 import type { ChatRow } from '../stores/chatStore.js';
@@ -22,7 +26,7 @@ import {
   highlightSegments,
   hostMarkerText,
   localSearchHits,
-  searchHitPath,
+  searchHitSeq,
   sectionLabel,
 } from '../lib/chatSearch.js';
 import { relativeTime } from '../lib/relativeTime.js';
@@ -111,7 +115,6 @@ function appendHits(prev: ChatSearchHit[], next: ChatSearchHit[]): ChatSearchHit
  */
 export function ChatSearchResults({
   query,
-  activeChatId,
   section,
   renderRow,
 }: {
@@ -122,7 +125,6 @@ export function ChatSearchResults({
    * plain result row.
    */
   renderRow?: (row: ChatRow, hit: ChatSearchHit) => JSX.Element;
-  activeChatId: string | null;
   /** Keep only hits living in this chat-list section (the Lifecycle pages). */
   section?: ChatSearchHit['section'];
 }): JSX.Element {
@@ -283,13 +285,7 @@ export function ChatSearchResults({
         {renderRow(row, hit)}
       </div>
     ) : (
-      <SearchHitRow
-        key={hit.chatId}
-        hit={hit}
-        hostName={hostName(hit.hostId)}
-        active={activeChatId}
-        testId={testId}
-      />
+      <SearchHitRow key={hit.chatId} hit={hit} hostName={hostName(hit.hostId)} testId={testId} />
     );
   };
 
@@ -412,12 +408,10 @@ export function SearchMatchLine({ hit }: { hit: ChatSearchHit }): JSX.Element | 
 function SearchHitRow({
   hit,
   hostName,
-  active,
   testId,
 }: {
   hit: ChatSearchHit;
   hostName: string;
-  active: string | null;
   testId: string;
 }): JSX.Element {
   const title = hit.name ?? hit.preview ?? 'New chat';
@@ -430,30 +424,38 @@ function SearchHitRow({
   ]
     .filter((p): p is string => p !== null && p !== '')
     .join(' · ');
+  const ref: Ref = { kind: 'chat', chatId: hit.chatId };
+  const open = useOpenable(ref, 'here', searchHitSeq(hit));
+  const active = useLayoutStore((s) => visibleChatIds(s).includes(hit.chatId));
   return (
-    <OpenableLink
-      to={searchHitPath(hit)}
-      opens={{ kind: 'chat', chatId: hit.chatId }}
-      className={`sb-row search-hit${active === hit.chatId ? ' active' : ''}`}
-      data-testid={testId}
-      data-chat-id={hit.chatId}
-      title={title}
-    >
-      <span className="name">
-        {hit.name !== null ? <Marked text={hit.name} ranges={hit.nameHighlights} /> : title}
-      </span>
-      {hit.snippet !== null ? (
-        <span className="search-snippet" data-testid="chat-search-snippet">
-          {hit.snippet.role === 'user' ? <span className="search-role">You: </span> : null}
-          <Marked text={hit.snippet.text} ranges={hit.snippet.highlights} />
+    <>
+      <a
+        href={hrefOf(ref)}
+        className={`sb-row search-hit${active ? ' active' : ''}`}
+        data-testid={testId}
+        data-chat-id={hit.chatId}
+        title={title}
+        onClick={open.onClick}
+        onAuxClick={open.onAuxClick}
+        onContextMenu={open.onContextMenu}
+      >
+        <span className="name">
+          {hit.name !== null ? <Marked text={hit.name} ranges={hit.nameHighlights} /> : title}
         </span>
-      ) : null}
-      <span className="search-meta">
-        {meta}
-        {hit.messageMatches > 1 ? (
-          <span className="search-more-count"> · +{hit.messageMatches - 1} more</span>
+        {hit.snippet !== null ? (
+          <span className="search-snippet" data-testid="chat-search-snippet">
+            {hit.snippet.role === 'user' ? <span className="search-role">You: </span> : null}
+            <Marked text={hit.snippet.text} ranges={hit.snippet.highlights} />
+          </span>
         ) : null}
-      </span>
-    </OpenableLink>
+        <span className="search-meta">
+          {meta}
+          {hit.messageMatches > 1 ? (
+            <span className="search-more-count"> · +{hit.messageMatches - 1} more</span>
+          ) : null}
+        </span>
+      </a>
+      {open.menu}
+    </>
   );
 }

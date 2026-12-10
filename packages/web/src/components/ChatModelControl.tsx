@@ -17,9 +17,9 @@ import { usePopupPlacement } from '../lib/popupPlacement.js';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 import { loadModels } from '../lib/models.js';
 import { getActiveWs } from '../api/ws.js';
-import { useNavigate } from 'react-router-dom';
 import { draftLinkedChat, linkedChatError } from '../lib/linkedChat.js';
 import { isRunning } from '../stores/types.js';
+import { openPath } from '../lib/open.js';
 
 /**
  * How long the control waits for the host to confirm a model change before it
@@ -212,7 +212,6 @@ export function ModelControl({
   // Choosing another provider's model starts a new chat linked to this one: the
   // server drafts it and it opens on the new-chat screen, its first message
   // ready to read, edit and send. The Manager change in place.
-  const navigate = useNavigate();
   const [drafting, setDrafting] = useState(false);
   function startLinkedChat(modelId: string): void {
     if (drafting) return;
@@ -220,7 +219,7 @@ export function ModelControl({
     draftLinkedChat(row.chatId, modelId).then(
       (path) => {
         setDrafting(false);
-        navigate(path);
+        openPath(path);
       },
       (err: unknown) => {
         setDrafting(false);

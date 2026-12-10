@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { openRef } from '../lib/open.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SideThreadsPanel, SideThreadsReconciler } from '../components/SideThreadsPanel.js';
@@ -25,7 +26,7 @@ function fakeWs(): { send: ReturnType<typeof vi.fn> } {
 }
 
 function renderPanel(chatId: string, opts: { floating?: boolean } = {}) {
-  useLayoutStore.getState().openTab({ kind: 'chat', chatId });
+  openRef({ kind: 'chat', chatId });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
@@ -388,11 +389,11 @@ describe('SideThreadsPanel — alongside tabs', () => {
     renderPanel('c1');
     expect(screen.getByTestId('side-threads-panel')).toBeTruthy();
     act(() => {
-      useLayoutStore.getState().openTab({ kind: 'chat', chatId: 'c2' });
+      openRef({ kind: 'chat', chatId: 'c2' });
     });
     expect(useSideThreadsStore.getState().panelChatId).toBeNull();
     act(() => {
-      useLayoutStore.getState().openTab({ kind: 'chat', chatId: 'c1' });
+      openRef({ kind: 'chat', chatId: 'c1' });
     });
     expect(screen.queryByTestId('side-threads-panel')).toBeNull();
   });
