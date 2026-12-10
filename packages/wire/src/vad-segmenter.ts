@@ -5,11 +5,13 @@
 // always ends once the speaker stops: there is no band between the two that
 // holds one open. `minSpeechMs` of speech makes it real, and a stretch that
 // never got there is dropped once speech has stopped for `MIN_SILENCE_MS`.
+// These are Pipecat's: `start_secs` 0.2, `stop_secs` 0.2 with Smart Turn.
 //
-// Speech that has stopped for `MIN_SILENCE_MS` (Silero's own end of a speech
-// segment) calls `onPause` with the utterance so far; nothing else ends an
-// utterance except the caller, through `cut` or `flush`. There is no longer
-// quiet timeout and no maximum length.
+// Speech that has stopped for `MIN_SILENCE_MS` calls `onPause` with the
+// utterance so far, and the caller (Smart Turn) decides whether to end it with
+// `cut` or `flush`. If it does not, `TURN_END_QUIET_MS` of quiet calls `onPause`
+// again as `final`: the turn ends whatever Smart Turn thinks (Pipecat Smart
+// Turn's `stop_secs`). There is no maximum length.
 //
 // Time is counted in windows of 512 samples (32 ms), never wall-clock.
 
@@ -22,14 +24,17 @@ export interface VadSegmenterOptions {
   minSpeechMs?: number;
   /**
    * Silero has stopped hearing speech (`MIN_SILENCE_MS` of quiet after it).
-   * Fires once per stretch of quiet with the utterance so far; the caller
-   * decides whether it is finished and, if so, ends it with `cut(seq)`.
+   * Fires at the stop with the utterance so far, and again with `final` at
+   * `TURN_END_QUIET_MS`; the caller decides whether it is finished and, if so,
+   * ends it with `cut(seq)`. It must end it when `final`.
    */
-  onPause: (pcm: Int16Array, seq: number) => void;
+  onPause: (pcm: Int16Array, seq: number, final: boolean) => void;
 }
 
-/** Silero's `min_silence_duration_ms` default: speech has stopped after this much quiet, and speech that never reached `minSpeechMs` is dropped. */
-export const MIN_SILENCE_MS = 100;
+/** Pipecat's `stop_secs` with Smart Turn: speech has stopped after this much quiet, and speech that never reached `minSpeechMs` is dropped. */
+export const MIN_SILENCE_MS = 200;
+/** Pipecat Smart Turn's `stop_secs`: this much quiet ends the turn whatever Smart Turn says. */
+export const TURN_END_QUIET_MS = 3000;
 /** Silero's `speech_pad_ms` default: audio kept either side of the speech. */
 export const SPEECH_PAD_MS = 30;
 
@@ -67,6 +72,7 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
   const w = SILERO_WINDOW_MS;
   const minSpeechWindows = Math.ceil((opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS) / w);
   const minSilenceWindows = Math.ceil(MIN_SILENCE_MS / w);
+  const turnEndWindows = Math.ceil(TURN_END_QUIET_MS / w);
   const padWindows = Math.ceil(SPEECH_PAD_MS / w);
 
   let pad: Int16Array[] = [];
@@ -131,8 +137,9 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
       }
       if (confirmed && !paused && quiet >= minSilenceWindows) {
         paused = true;
-        opts.onPause(concat(chunks), heard);
+        opts.onPause(concat(chunks), heard, false);
       }
+      if (confirmed && quiet === turnEndWindows) opts.onPause(concat(chunks), heard, true);
     },
   };
 }

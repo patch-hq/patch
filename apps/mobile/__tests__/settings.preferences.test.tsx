@@ -1445,9 +1445,9 @@ describe('Voice page: frame', () => {
     expect(findHost(r.root, byTestId('direct-agent-row'))).toBeTruthy();
     expect(findHost(r.root, byTestId('direct-tts-row'))).toBeTruthy();
     // Silero's defaults show until picked, and a pick is written.
-    expect(textOf(findHost(r.root, byTestId('direct-vad-threshold-value')))).toBe('0.5');
+    expect(textOf(findHost(r.root, byTestId('direct-vad-threshold-value')))).toBe('0.7');
     expect(
-      findHost(r.root, byTestId('direct-vad-min-speech-250')).props.accessibilityState,
+      findHost(r.root, byTestId('direct-vad-min-speech-200')).props.accessibilityState,
     ).toMatchObject({
       selected: true,
     });
@@ -1456,7 +1456,7 @@ describe('Voice page: frame', () => {
         nativeEvent: { actionName: 'increment' },
       });
     });
-    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallVadThreshold: 0.55 });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallVadThreshold: 0.75 });
     // Video is a section of its own, and the cost guards apply to every call.
     expect(findHost(r.root, byTestId('settings-video'))).toBeTruthy();
     expect(findHost(r.root, byTestId('settings-cost'))).toBeTruthy();

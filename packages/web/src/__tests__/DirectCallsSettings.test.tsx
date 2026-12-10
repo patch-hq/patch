@@ -248,13 +248,13 @@ describe('Direct calls', () => {
     expect(server.writes[0]).toEqual({ directCall: { stt: { engine: 'device' } } });
   });
 
-  it('speech detection: Silero’s defaults show until picked, and each pick is written', async () => {
+  it('speech detection: Pipecat’s defaults show until picked, and each pick is written', async () => {
     const server = setup();
     renderSettings('/settings/voice');
     const slider = await screen.findByTestId('direct-vad-threshold');
-    expect(slider).toHaveValue('0.5');
-    expect(screen.getByTestId('direct-vad-threshold-label')).toHaveTextContent('0.50');
-    expect(screen.getByTestId('direct-vad-min-speech-250')).toHaveAttribute('aria-pressed', 'true');
+    expect(slider).toHaveValue('0.7');
+    expect(screen.getByTestId('direct-vad-threshold-label')).toHaveTextContent('0.70');
+    expect(screen.getByTestId('direct-vad-min-speech-200')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.change(slider, { target: { value: '0.65' } });
     expect(screen.getByTestId('direct-vad-threshold-label')).toHaveTextContent('0.65');
     expect(server.writes).toHaveLength(0);

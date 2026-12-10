@@ -91,24 +91,24 @@ describe('direct call runtime', () => {
     expect(h.sent).toEqual(['hello there friend']);
   });
 
-  it('Smart Turn is asked at Silero’s stop of speech, with no fixed wait', async () => {
+  it('Smart Turn is asked at the stop of speech, with no fixed wait', async () => {
     const h = harness();
     h.quiet(200);
     h.say(1500);
-    h.quiet(160); // barely more than Silero's 100 ms
+    h.quiet(260); // barely more than the 200 ms stop
     await flush();
     await flush();
     expect(h.engines.turn.probability).toHaveBeenCalledTimes(1);
     expect(h.sent).toEqual(['hello there friend']);
   });
 
-  it('an unfinished verdict keeps listening, however long the quiet; the next stop asks again', async () => {
+  it('an unfinished verdict keeps listening until 2.8 s more quiet; the next stop asks again', async () => {
     const answers = [0.1, 0.9];
     const probability = vi.fn(async () => answers.shift() ?? 0.9);
     const h = harness({ turn: { label: 'Smart Turn', probability } });
     h.quiet(200);
     h.say(1500);
-    h.quiet(60_000);
+    h.quiet(2500);
     await flush();
     expect(probability).toHaveBeenCalledTimes(1);
     expect(h.sent).toEqual([]);
