@@ -118,7 +118,9 @@ describe('ChatRoute — a provider session that is gone', () => {
     seed();
     renderChat();
     expect(screen.getByText('earlier reply')).toBeTruthy();
-    expect(screen.getByTestId('session-gone').textContent).toContain(GONE);
+    expect(document.querySelector('[data-line-type="session_gone"]')?.textContent).toContain(
+      'Session expired',
+    );
   });
 
   it('Start a linked chat drafts one on the same model and opens it', async () => {
@@ -134,7 +136,7 @@ describe('ChatRoute — a provider session that is gone', () => {
   it('a chat already continued offers no second linked chat', () => {
     seed({ continuedIn: 'c2' });
     renderChat();
-    expect(screen.getByTestId('session-gone')).toBeTruthy();
+    expect(document.querySelector('[data-line-type="session_gone"]')).toBeTruthy();
     expect(screen.queryByTestId('session-gone-linked-chat')).toBeNull();
   });
 });

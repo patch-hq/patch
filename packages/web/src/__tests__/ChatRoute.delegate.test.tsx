@@ -146,11 +146,11 @@ describe('ChatRoute — agent return row', () => {
       seq: 5,
       role: 'user',
       content: '[from Folk history; agent sub-1] The full result',
-      origin: 'machine',
     } as never);
     renderChat();
-    const row = screen.getByTestId('agent-return');
-    expect(row.textContent).toContain('Agent returned: Folk history');
+    const row = document.querySelector('[data-line-type="agent_returned"]') as HTMLElement;
+    expect(row.textContent).toContain('Agent returned');
+    expect(row.textContent).toContain('Folk history');
     expect(screen.queryByText(/\[from /)).toBeNull();
     fireEvent.click(row.querySelector('button')!);
     expect(screen.getByText('The full result')).toBeDefined();
@@ -166,9 +166,9 @@ describe('ChatRoute — agent return row', () => {
       queueSeq: 1,
     } as never);
     renderChat();
-    expect(screen.getByTestId('agent-return').textContent).toContain(
-      'Agent returned: Folk history',
-    );
+    const row = document.querySelector('[data-line-type="agent_returned"]');
+    expect(row?.textContent).toContain('Agent returned');
+    expect(row?.textContent).toContain('Folk history');
   });
 });
 

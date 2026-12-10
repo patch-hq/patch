@@ -1,0 +1,116 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import type { SystemLine } from '@patch/wire';
+import { SystemLines } from '../chat/timeline/SystemLine.js';
+import { useChatStore } from '../stores/chatStore.js';
+import type { ChatEventEntry } from '../stores/chatStore.js';
+
+afterEach(cleanup);
+
+const entry = (seq: number, line: SystemLine): ChatEventEntry => ({
+  key: `s${seq}`,
+  seq,
+  rank: seq,
+  kind: 'line',
+  line,
+});
+
+function draw(lines: SystemLine[]): HTMLElement {
+  const { container } = render(
+    <MemoryRouter>
+      <SystemLines entries={lines.map((l, i) => entry(i + 1, l))} chatId="c1" />
+    </MemoryRouter>,
+  );
+  return container;
+}
+
+const typed = (type: string): HTMLElement =>
+  document.querySelector(`[data-line-type="${type}"]`) as HTMLElement;
+
+describe('SystemLines', () => {
+  it('draws consecutive lines as one group', () => {
+    const c = draw([
+      { type: 'session_gone' },
+      { type: 'notice', text: 'Cleared' },
+      { type: 'call', text: '4 min' },
+    ]);
+    expect(c.querySelectorAll('.sysline-group')).toHaveLength(1);
+    expect(screen.getAllByTestId('system-line')).toHaveLength(3);
+  });
+
+  it('shows a label with its quiet detail', () => {
+    draw([{ type: 'agent_returned', id: 'a1', title: 'the sweep', reply: 'done' }]);
+    const line = typed('agent_returned');
+    expect(line.querySelector('.sl-label')).toHaveTextContent('Agent returned');
+    expect(line.querySelector('.sl-detail')).toHaveTextContent('the sweep');
+  });
+
+  it('opens a body only on a line that has one, and shows the chevron for those alone', () => {
+    draw([
+      { type: 'goal_outcome', outcome: 'met', reason: 'CI is green' },
+      { type: 'notice', text: 'plain' },
+    ]);
+    expect(typed('notice').querySelector('.sl-chev')).toBeNull();
+    const goal = typed('goal_outcome');
+    expect(goal.querySelector('.sl-chev')).not.toBeNull();
+    expect(screen.queryByTestId('system-line-body')).toBeNull();
+    fireEvent.click(goal.querySelector('button.sl-main')!);
+    expect(screen.getByTestId('system-line-body')).toHaveTextContent('CI is green');
+    fireEvent.click(goal.querySelector('button.sl-main')!);
+    expect(screen.queryByTestId('system-line-body')).toBeNull();
+  });
+
+  it('lists a compaction’s figures when opened', () => {
+    draw([{ type: 'compaction', trigger: 'auto', preTokens: 182000, postTokens: 31000 }]);
+    fireEvent.click(typed('compaction').querySelector('button.sl-main')!);
+    expect(screen.getByTestId('system-line-body')).toHaveTextContent('182,000 tokens');
+  });
+
+  it('renders an agent’s reply as markdown with a way back to the agent', () => {
+    draw([{ type: 'agent_returned', title: 'Scout', id: 'a1', reply: 'Found the **race**' }]);
+    fireEvent.click(typed('agent_returned').querySelector('button.sl-main')!);
+    expect(screen.getByTestId('system-line-body').querySelector('strong')).toHaveTextContent(
+      'race',
+    );
+    expect(screen.getByTestId('agent-return-jump')).toBeInTheDocument();
+  });
+
+  describe('tone', () => {
+    it.each([
+      [{ type: 'goal_outcome', outcome: 'met', reason: '' }, 'ok'],
+      [{ type: 'goal_appeal', result: 'rejected', reason: '' }, 'bad'],
+      [{ type: 'notice', text: 'x' }, 'neutral'],
+    ] as [SystemLine, string][])('%j is %s', (line, tone) => {
+      draw([line]);
+      expect(typed(line.type)).toHaveClass(tone);
+    });
+  });
+
+  describe('actions', () => {
+    it('offers a linked chat from an expired session until one exists', () => {
+      draw([{ type: 'session_gone' }]);
+      expect(screen.getByTestId('session-gone-linked-chat')).toHaveTextContent(
+        'Start a linked chat',
+      );
+      cleanup();
+      useChatStore.setState({
+        chats: { c1: { chatId: 'c1', continuedIn: 'c2' } as never },
+      });
+      draw([{ type: 'session_gone' }]);
+      expect(screen.queryByTestId('session-gone-linked-chat')).toBeNull();
+      useChatStore.setState({ chats: {} });
+    });
+
+    it('links a continued chat to the one it moved to', () => {
+      draw([{ type: 'linked_chat', chatId: 'c9' }]);
+      expect(screen.getByTestId('linked-chat-open')).toHaveAttribute('href', '/chats/c9');
+    });
+  });
+
+  it('draws a call’s reply as a card, not a line', () => {
+    draw([{ type: 'call_reply', chatId: null, title: 'Notes', text: 'done', failed: false }]);
+    expect(screen.getByTestId('call-reply')).toBeInTheDocument();
+    expect(screen.queryByTestId('system-line')).toBeNull();
+  });
+});
