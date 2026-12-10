@@ -111,9 +111,6 @@ export function buildHubArea(
         seq: OUT_OF_BAND_SEQ,
       });
     },
-    ...(opts.serverQueueStuck
-      ? { stuckMs: opts.serverQueueStuck.stuckMs, stallSweepMs: opts.serverQueueStuck.sweepMs }
-      : {}),
     dataDir: accountDir,
     logger: log.child({ component: 'server-queue' }),
   });
@@ -187,7 +184,6 @@ export function buildHubArea(
   hub.register(app);
   // Restoring can expire what waited too long, and that is told to the surfaces through the hub.
   serverQueue.restore();
-  app.addHook('onClose', async () => serverQueue.stop());
   // Catches a host build being published after this server started.
   const hostRecheck = setInterval(() => hub.recheckHostVersions(), 30_000);
   hostRecheck.unref();

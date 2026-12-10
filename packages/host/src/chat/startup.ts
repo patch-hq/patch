@@ -152,7 +152,7 @@ export class Startup {
     for (const m of metas) {
       if (!this.host.chatState.loaded(m.chatId) || this.host.chatState.get(m.chatId)?.subagent)
         continue;
-      const tail = this.host.chatLog.read(m.chatId).slice(-LOG_TAIL_RESENT);
+      const tail = this.host.chatLog.readTail(m.chatId, LOG_TAIL_RESENT);
       const entries = recordEntries(m.chatId, tail, {
         rehydrate: (result) => this.host.chatLog.rehydrate(result),
         onUnreadable: (seq, err) =>

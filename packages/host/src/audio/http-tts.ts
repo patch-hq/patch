@@ -78,6 +78,69 @@ export async function* rawPcmOnly(
   }
 }
 
+/** The canonical RIFF/WAVE header: `RIFF`, size, `WAVE`, a 16-byte `fmt ` chunk, then `data` and its size. */
+const WAV_HEADER_BYTES = 44;
+
+/**
+ * A stream that is a run of small WAV files back to back (DeepInfra's Inworld
+ * answers `response_format: "pcm"` this way, one header per chunk), as the raw
+ * PCM16 samples of all of them, handed on as each arrives. Every header must be
+ * 16-bit mono PCM at `sampleRate`; anything else is an error, never resampled
+ * or played as noise.
+ */
+export async function* wavFramesToPcm(
+  source: AsyncIterable<Uint8Array>,
+  sampleRate: number,
+  engine: string,
+  fail: (message: string) => Error,
+): AsyncIterableIterator<Uint8Array> {
+  let pending = new Uint8Array(0);
+  let dataLeft = 0;
+  const tag = (b: Uint8Array, at: number): string => String.fromCharCode(...b.subarray(at, at + 4));
+  for await (const part of source) {
+    const joined = new Uint8Array(pending.length + part.length);
+    joined.set(pending, 0);
+    joined.set(part, pending.length);
+    pending = joined;
+    for (;;) {
+      if (dataLeft > 0) {
+        if (pending.length === 0) break;
+        const take = Math.min(dataLeft, pending.length);
+        yield pending.slice(0, take);
+        pending = pending.subarray(take);
+        dataLeft -= take;
+        continue;
+      }
+      if (pending.length < WAV_HEADER_BYTES) break;
+      const view = new DataView(pending.buffer, pending.byteOffset, WAV_HEADER_BYTES);
+      if (
+        tag(pending, 0) !== 'RIFF' ||
+        tag(pending, 8) !== 'WAVE' ||
+        tag(pending, 12) !== 'fmt ' ||
+        view.getUint32(16, true) !== 16 ||
+        tag(pending, 36) !== 'data'
+      ) {
+        throw fail(`${engine} returned audio that is not a run of WAV files`);
+      }
+      const format = view.getUint16(20, true);
+      const channels = view.getUint16(22, true);
+      const rate = view.getUint32(24, true);
+      const bits = view.getUint16(34, true);
+      if (format !== 1 || channels !== 1 || bits !== 16 || rate !== sampleRate) {
+        throw fail(
+          `${engine} returned audio that is not PCM16 mono at ${sampleRate} Hz ` +
+            `(format ${format}, ${channels} channel(s), ${bits}-bit, ${rate} Hz)`,
+        );
+      }
+      dataLeft = view.getUint32(40, true);
+      pending = pending.subarray(WAV_HEADER_BYTES);
+    }
+  }
+  if (dataLeft > 0 || pending.length > 0) {
+    throw fail(`${engine} ended its audio part-way through a WAV file`);
+  }
+}
+
 /**
  * The PCM16 samples of a 16-bit mono WAV file, with its header taken off. A
  * file that is not 16-bit mono PCM at `sampleRate` is an error, never resampled

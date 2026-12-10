@@ -45,7 +45,7 @@ describe('formatWakeTime (sidebar, banner, header tooltip)', () => {
       expect(formatWakeTime(new Date(2026, 9, 15, 17, 0).getTime())).toBe('17:00');
       expect(formatWakeTime(new Date(2026, 9, 16, 8, 0).getTime())).toBe('Fri 08:00');
       expect(formatWakeTime(new Date(2026, 9, 22, 8, 0).getTime())).toBe('Thu 22 Oct');
-      expect(formatWakeTime(8_640_000_000_000_000)).toBe('when done');
+      expect(formatWakeTime(8_640_000_000_000_000)).toBe('done');
     } finally {
       vi.useRealTimers();
     }

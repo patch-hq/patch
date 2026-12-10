@@ -13142,6 +13142,9 @@ main.empty-state p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.voice-note-overlay[data-starting='true'] .vn-pill {
+  opacity: 0.55;
+}
 .vn-transcript[data-sending='true'] {
   opacity: 0.5;
 }
@@ -13320,6 +13323,11 @@ main.empty-state p {
     box-shadow: 0 0 0 5px color-mix(in srgb, var(--voice) 35%, transparent);
     filter: brightness(1.12);
   }
+}
+/* Starting: the mic is opening and nothing is heard yet. Dim and steady, with
+   none of the live flash, so it reads as "not yet" until the first sound lands. */
+.voice-note-btn.starting {
+  opacity: 0.55;
 }
 /* Transcribing: steady, not flashing, so it reads as waiting rather than live. */
 .voice-note-btn.active.busy {
@@ -21242,6 +21250,9 @@ button.set-row-open.vs-more-btn {
   flex: none;
   margin-top: 3px;
   color: #fff;
+}
+.dictation-popup[data-phase='starting'] .dp-icon {
+  opacity: 0.45;
 }
 .dictation-popup .dp-icon[data-live='true'] {
   animation: dp-pulse 1.1s ease-in-out infinite;

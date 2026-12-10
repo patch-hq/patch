@@ -106,8 +106,8 @@ describe('formatSnoozeDuration', () => {
 });
 
 describe('until complete', () => {
-  it('reads as "when done" and the open divider says until complete', () => {
-    expect(formatWakeAt(SNOOZE_UNTIL_COMPLETE)).toBe('when done');
+  it('reads as "done" and the open divider says until complete', () => {
+    expect(formatWakeAt(SNOOZE_UNTIL_COMPLETE)).toBe('done');
     expect(formatWakeAt(SNOOZE_UNTIL_COMPLETE, Date.now(), true)).toBe('goal met');
     const open = rec({ until: SNOOZE_UNTIL_COMPLETE, endedAt: null, startedAt: 1_700_000_000_000 });
     expect(snoozeDividerText(open)).toMatch(/^Snoozed \d\d:\d\d – until complete$/);

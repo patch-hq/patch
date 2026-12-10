@@ -34,9 +34,22 @@ describe('VoiceNoteOverlay', () => {
     expect(screen.queryByTestId('voice-note-overlay')).toBeNull();
   });
 
+  it('says Starting… until the mic has delivered audio, then listens', () => {
+    act(() => {
+      useVoiceStore.getState().startNote('c1', 'ptt');
+    });
+    render(<VoiceNoteOverlay />);
+    expect(screen.getByTestId('voice-note-overlay').getAttribute('data-starting')).toBe('true');
+    expect(screen.getByTestId('voice-note-transcript')).toHaveTextContent('Starting…');
+    act(() => useVoiceStore.getState().setNoteListening());
+    expect(screen.getByTestId('voice-note-overlay').getAttribute('data-starting')).toBe('false');
+    expect(screen.getByTestId('voice-note-transcript')).toHaveTextContent('…');
+  });
+
   it('renders the live transcript', () => {
     act(() => {
       useVoiceStore.getState().startNote('c1', 'ptt');
+      useVoiceStore.getState().setNoteListening();
       useVoiceStore.getState().setNoteTranscript('check on agent two');
       useVoiceStore.getState().setNoteLevel(0.5);
     });
@@ -48,6 +61,7 @@ describe('VoiceNoteOverlay', () => {
   it('shows nothing but the transcript — no label, waveform or key hint', () => {
     act(() => {
       useVoiceStore.getState().startNote('c1', 'ptt');
+      useVoiceStore.getState().setNoteListening();
       useVoiceStore.getState().setNoteTranscript('check on agent two');
       useVoiceStore.getState().setNoteLevel(0.5);
     });
@@ -66,6 +80,7 @@ describe('VoiceNoteOverlay', () => {
     const long = 'word '.repeat(120).trim();
     act(() => {
       useVoiceStore.getState().startNote('c1', 'ptt');
+      useVoiceStore.getState().setNoteListening();
       useVoiceStore.getState().setNoteTranscript(long);
     });
     render(<VoiceNoteOverlay />);
@@ -75,6 +90,7 @@ describe('VoiceNoteOverlay', () => {
   it('marks the line as sending (dimmed) instead of a SENDING label', () => {
     act(() => {
       useVoiceStore.getState().startNote('c1', 'toggle');
+      useVoiceStore.getState().setNoteListening();
       useVoiceStore.getState().setNoteTranscript('one moment');
       useVoiceStore.getState().setNoteSending(true);
     });
@@ -88,6 +104,7 @@ describe('VoiceNoteOverlay', () => {
   it('still renders for a chat with no hydrated row yet', () => {
     act(() => {
       useVoiceStore.getState().startNote('brand-new-unhydrated-chat', 'ptt');
+      useVoiceStore.getState().setNoteListening();
     });
     render(<VoiceNoteOverlay />);
     expect(screen.getByTestId('voice-note-overlay')).toBeTruthy();
@@ -96,6 +113,7 @@ describe('VoiceNoteOverlay', () => {
   it('shows a placeholder ellipsis while the transcript is still empty', () => {
     act(() => {
       useVoiceStore.getState().startNote('c1', 'ptt');
+      useVoiceStore.getState().setNoteListening();
     });
     render(<VoiceNoteOverlay />);
     expect(screen.getByTestId('voice-note-transcript')).toHaveTextContent('…');
@@ -108,6 +126,7 @@ describe('VoiceNoteOverlay', () => {
   it('tracks the mic level on the placeholder so a live mic is visible', () => {
     act(() => {
       useVoiceStore.getState().startNote('c1', 'toggle');
+      useVoiceStore.getState().setNoteListening();
     });
     render(<VoiceNoteOverlay />);
     const line = screen.getByTestId('voice-note-transcript');
@@ -123,6 +142,7 @@ describe('VoiceNoteOverlay', () => {
   it('stops tracking the level once real words are on screen', () => {
     act(() => {
       useVoiceStore.getState().startNote('c1', 'toggle');
+      useVoiceStore.getState().setNoteListening();
       useVoiceStore.getState().setNoteLevel(0.6);
       useVoiceStore.getState().setNoteTranscript('check on agent two');
     });

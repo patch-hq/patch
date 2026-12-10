@@ -34,11 +34,7 @@ function fakeVad(): DirectVad & { resets: number } {
 }
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-function harness(
-  over: Partial<DirectCallEngines> = {},
-  detectTurns = true,
-  extra: { turnComplete?: number } = {},
-) {
+function harness(over: Partial<DirectCallEngines> = {}, extra: { turnComplete?: number } = {}) {
   const sent: string[] = [];
   const statuses: DirectCallStatus[] = [];
   const played: string[] = [];
@@ -72,7 +68,6 @@ function harness(
     engines,
     {
       sendTurn: async (t) => void sent.push(t),
-      detectTurns,
       ...extra,
       now: () => 1000,
     },
@@ -140,9 +135,12 @@ describe('direct call runtime', () => {
 
   it('the finished threshold is the setting: 0.6 finishes at a threshold of 0.5 and not 0.7', async () => {
     const at = async (turnComplete: number) => {
-      const h = harness({ turn: { label: 'Smart Turn', probability: async () => 0.6 } }, true, {
-        turnComplete,
-      });
+      const h = harness(
+        { turn: { label: 'Smart Turn', probability: async () => 0.6 } },
+        {
+          turnComplete,
+        },
+      );
       h.quiet(200);
       h.say(1000);
       h.quiet(300);
@@ -152,10 +150,6 @@ describe('direct call runtime', () => {
     };
     expect(await at(0.5)).toEqual(['hello there friend']);
     expect(await at(0.7)).toEqual([]);
-  });
-
-  it('with Smart Turn off a call does not start, and says why', () => {
-    expect(() => harness({}, false)).toThrow(/Smart Turn is switched off/);
   });
 
   it('utterances are sent in the order spoken even when reads finish out of order', async () => {
@@ -262,7 +256,6 @@ describe('direct call runtime', () => {
         sendTurn: async () => {
           clock += 100;
         },
-        detectTurns: true,
         now: () => clock,
         onTiming: (l) => lines.push(l),
       },
@@ -916,7 +909,6 @@ describe('cloud speech streamed to the device', () => {
       { ...harness().engines, tts },
       {
         sendTurn: async () => {},
-        detectTurns: true,
         now: () => clock,
         onTiming: (l) => lines.push(l),
       },

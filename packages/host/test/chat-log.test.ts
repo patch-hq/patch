@@ -583,6 +583,90 @@ function makeHost(
   return { daemon, sdk, events };
 }
 
+describe('ChatLog saved index', () => {
+  function fill(log: ChatLog, n: number): void {
+    for (let i = 0; i < n; i++) {
+      if (i % 50 === 0) {
+        log.append(
+          'c1',
+          { k: 'turn.start', harness: 'claude', model: null, origin: 'user' },
+          { branchId: 'c1-b0', turnId: `t${i}` },
+        );
+      }
+      const s = log.allocate('c1', 0, 'c1-b0');
+      appendEvent(log, 'c1', msg('c1', s, `m${i}`));
+      if (i % 50 === 49) {
+        log.append(
+          'c1',
+          { k: 'turn.end', outcome: 'completed' },
+          { branchId: 'c1-b0', turnId: `t${i - 49}` },
+        );
+      }
+    }
+    log.flush();
+  }
+  const idxPath = (home: string) => join(home, 'chats', 'c1', 'events.jsonl.idx');
+
+  it('is saved on close and a later start scans only what was appended since', () => {
+    const home = tmp('chatlog-idx-');
+    const a = makeLog(home);
+    fill(a, 4000);
+    a.readTail('c1', 3);
+    a.closeAll();
+    expect(existsSync(idxPath(home))).toBe(true);
+    const b = makeLog(home);
+    fill(b, 5);
+    b.closeAll();
+    const size = fs.statSync(join(home, 'chats', 'c1', 'events.jsonl')).size;
+    let bytesRead = 0;
+    const c = makeLog(home, {
+      fs: {
+        readSync: ((fd: number, buf: Buffer, off: number, len: number, pos: number) => {
+          const n = fs.readSync(fd, buf, off, len, pos);
+          bytesRead += n;
+          return n;
+        }) as ChatLogFs['readSync'],
+      },
+    });
+    expect(c.readTail('c1', 3)).toHaveLength(3);
+    expect(bytesRead).toBeLessThan(size / 2);
+  });
+
+  it('readTail returns the last records without the earlier ones', () => {
+    const home = tmp('chatlog-tail-');
+    const log = makeLog(home);
+    fill(log, 1000);
+    const tail = log.readTail('c1', 4);
+    expect(tail).toHaveLength(4);
+    expect(tail).toEqual(log.read('c1').slice(-4));
+  });
+
+  it('ignores a saved index that the log no longer matches', () => {
+    const home = tmp('chatlog-idx-stale-');
+    const a = makeLog(home);
+    fill(a, 600);
+    a.readTail('c1', 1);
+    a.closeAll();
+    const path = join(home, 'chats', 'c1', 'events.jsonl');
+    // Rewrite the log with different, longer content: same-or-larger size, other bytes.
+    const body = readFileSync(path, 'utf8').replace(/m(\d)/g, 'x$1');
+    writeFileSync(path, body + body.split('\n')[0] + '\n');
+    const b = makeLog(home);
+    expect(b.readTail('c1', 3)).toEqual(b.read('c1').slice(-3));
+    expect(b.read('c1').length).toBeGreaterThan(600);
+  });
+
+  it('survives a corrupt saved index', () => {
+    const home = tmp('chatlog-idx-bad-');
+    const a = makeLog(home);
+    fill(a, 300);
+    a.readTail('c1', 1);
+    a.closeAll();
+    writeFileSync(idxPath(home), '{not json');
+    expect(makeLog(home).read('c1').length).toBeGreaterThan(300);
+  });
+});
+
 describe('Host → history log', () => {
   it('writes turn.start, the user message, session, replies and turn.end for a turn', async () => {
     const home = tmp('chatlog-daemon-');

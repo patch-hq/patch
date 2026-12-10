@@ -220,7 +220,7 @@ describe('direct call routes', () => {
         headers: auth,
         payload: body,
       });
-      expect(failed.statusCode).toBe(502);
+      expect(failed.statusCode).toBe(424);
       expect(failed.json()).toEqual({ error: 'engine_failed', message: 'HTTP 429' });
       hostLink.answer = 'silent';
       const timeout = await built.app.inject({
@@ -229,7 +229,8 @@ describe('direct call routes', () => {
         headers: auth,
         payload: body,
       });
-      expect(timeout.statusCode).toBe(504);
+      expect(timeout.statusCode).toBe(424);
+      expect(timeout.json().error).toBe('daemon_timeout');
     } finally {
       await built.app.close();
     }
@@ -323,10 +324,10 @@ describe('direct call routes', () => {
       try {
         hostLink.streaming = 'out-of-order';
         const bad = await speak(built, auth);
-        expect(bad.statusCode).toBe(502);
+        expect(bad.statusCode).toBe(424);
         expect(bad.json().message).toMatch(/out of order/);
         hostLink.answer = 'silent';
-        expect((await speak(built, auth)).statusCode).toBe(504);
+        expect((await speak(built, auth)).statusCode).toBe(424);
       } finally {
         await built.app.close();
       }
