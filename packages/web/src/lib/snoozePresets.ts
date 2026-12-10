@@ -112,7 +112,7 @@ export const UNTIL_COMPLETE_PRESET: SnoozePreset = {
  * A wake time wherever a surface names one outside the sheet — the sidebar's
  * Snoozed rows, the banner on an open snoozed chat, the header tooltip. The
  * same wording as the sheet (spec/04 § Snooze): `HH:MM` today, `Fri 08:00`
- * within six days, `Thu 22 Oct` beyond, always 24-hour; "when done" for a
+ * within six days, `Thu 22 Oct` beyond, always 24-hour; "done" for a
  * snooze until complete.
  */
 export function formatWakeTime(at: number, goalSet = false): string {
