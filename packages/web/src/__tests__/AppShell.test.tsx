@@ -23,7 +23,7 @@ import { useTerminalStore } from '../stores/terminalStore.js';
 import { openPath, openRef } from '../lib/open.js';
 import { shownPath } from './layoutFixtures.js';
 import { isBarePath } from '../layout/boot.js';
-import { findByRef, focusedChatId } from '../model/select.js';
+import { findByRef, focusedChatId, focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { getActiveWs } from '../api/ws.js';
@@ -1154,15 +1154,26 @@ describe('AppShell', () => {
     });
   });
 
-  // Archiving the chat you are reading closes its tab (closeChatTabs), whichever control did it.
-  it('⌘⌥A closes the archived chat’s tab', async () => {
+  // Archiving the chat you are reading moves its tab on to the next chat (leaveChats), whichever control did it.
+  it('⌘⌥A moves the tab on to the next chat', async () => {
     const open = makeRow('c-open', { lastUpdated: 300 });
     const next = makeRow('c-next', { lastUpdated: 200 });
     await renderShell('/chats/c-open', [open, next]);
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-open'));
     fireEvent.keyDown(window, { key: 'å', code: 'KeyA', metaKey: true, altKey: true });
-    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBeNull());
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-next'));
     expect(useChatStore.getState().chats['c-open']?.status).toBe('archived');
+  });
+
+  it('⌘⌥A on the last active chat opens the new-chat screen', async () => {
+    await renderShell('/chats/c-only', [makeRow('c-only')]);
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-only'));
+    fireEvent.keyDown(window, { key: 'å', code: 'KeyA', metaKey: true, altKey: true });
+    await waitFor(() =>
+      expect(focusedRef(useLayoutStore.getState())).toEqual(
+        expect.objectContaining({ kind: 'newChat' }),
+      ),
+    );
   });
 
   // spec/14 § Reserved OS chords — ⌘A with a chat open must select the

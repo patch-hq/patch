@@ -1,7 +1,7 @@
 // One chat row of the sidebar: its status, title, hover tools and right-click menu.
 
 import { hrefOf } from '../layout/url.js';
-import { closeChatTabs } from '../lib/closeChatTabs.js';
+import { leaveChats } from '../lib/leaveChats.js';
 import { openClicks, openItems } from '../lib/useOpenable.js';
 import { refDragSource } from './useTabDrag.js';
 import { visibleChatIds } from '../model/select.js';
@@ -216,7 +216,7 @@ export const ChatRowView = memo(function ChatRowView({
   // two affordances can never drift apart into two behaviours.
   function applyArchive(): void {
     const next = !archived; // archived rows un-archive; active rows archive.
-    if (next) closeChatTabs([row.chatId]);
+    if (next) leaveChats([row.chatId]);
     useChatStore.getState().patchRow(row.chatId, { status: next ? 'archived' : 'active' });
     void api.archiveChat(row.chatId, next).catch((err) => {
       // A 404 means the server holds no such chat: the row is a ghost drawn

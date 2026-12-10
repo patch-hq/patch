@@ -50,7 +50,7 @@ import { PromptModal } from './components/PromptModal.js';
 import { TooltipHost } from './components/TooltipHost.js';
 import { openMostRecentEditDiff, relativeToChatFolder } from './lib/openDiff.js';
 import { permissionDeliveryTracker } from './lib/permissionDeliveryTracker.js';
-import { useCloseWhenArchivedElsewhere } from './lib/closeChatTabs.js';
+import { useLeaveWhenArchivedElsewhere } from './lib/leaveChats.js';
 import { ViewPositionSync } from './components/ViewPositionSync.js';
 import { WelcomeRoute } from './routes/WelcomeRoute.js';
 import { ConnectRoute } from './routes/ConnectRoute.js';
@@ -158,7 +158,7 @@ export function AppShell(): JSX.Element {
   const focusedChat = useLayoutStore((s) => focusedChatId(s));
   const newChatFocused = useLayoutStore((s) => focusedRef(s)?.kind === 'newChat');
   useStatusIndicators();
-  useCloseWhenArchivedElsewhere();
+  useLeaveWhenArchivedElsewhere();
   const pushError = useUiStore((s) => s.pushError);
 
   // The account feed could not continue from what this device holds

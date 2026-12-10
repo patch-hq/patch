@@ -12,7 +12,7 @@ import { useSelectionStore } from '../stores/selectionStore.js';
 import { api } from '../api/rest.js';
 import type { ChatRow } from '../stores/types.js';
 import { chatsInProject } from '../lib/chatGroups.js';
-import { closeChatTabs } from '../lib/closeChatTabs.js';
+import { leaveChats } from '../lib/leaveChats.js';
 import type { ContextMenuItem } from './ContextMenu.js';
 
 /**
@@ -158,7 +158,7 @@ export function bulkContextItems(chatIds: string[]): ContextMenuItem[] {
  * a toast if the host refuses (NO FALLBACK: a failure is toasted, never swallowed).
  */
 function archiveChats(chatIds: readonly string[]): void {
-  closeChatTabs(chatIds);
+  leaveChats(chatIds);
   const ui = useUiStore.getState();
   const store = useChatStore.getState();
   for (const chatId of chatIds) {
@@ -221,7 +221,7 @@ function deleteSelected(chatIds: string[]): void {
     })
     .then((ok) => {
       if (!ok) return;
-      closeChatTabs(chatIds);
+      leaveChats(chatIds);
       for (const chatId of chatIds) {
         useChatStore.getState().patchRow(chatId, { status: 'deleted' });
         void api

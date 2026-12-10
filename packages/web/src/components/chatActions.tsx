@@ -16,7 +16,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { api } from '../api/rest.js';
-import { closeChatTabs } from '../lib/closeChatTabs.js';
+import { leaveChats } from '../lib/leaveChats.js';
 import { applySnooze } from '../lib/snoozeApply.js';
 import { UNTIL_COMPLETE_PRESET } from '../lib/snoozePresets.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
@@ -203,7 +203,7 @@ export function useChatMenu(row: ChatRow): {
   if (row.status === 'active' && !isHidden(row)) {
     items.push(
       item('hide', 'Hide', <EyeOff size={ICON} aria-hidden />, () => {
-        closeChatTabs([chatId]);
+        leaveChats([chatId]);
         void change(row, 'hide', { hidden: true }, { hidden: false }, () =>
           api.hideChat(chatId, true),
         );
@@ -242,7 +242,7 @@ export async function deleteChat(row: ChatRow): Promise<void> {
     danger: true,
   });
   if (!ok) return;
-  closeChatTabs([row.chatId]);
+  leaveChats([row.chatId]);
   await change(row, 'delete', { status: 'deleted' }, { status: 'active' }, async () => {
     await api.deleteChat(row.chatId);
     clearComposerDraft(row.chatId);
@@ -252,7 +252,7 @@ export async function deleteChat(row: ChatRow): Promise<void> {
 /** Archive or unarchive; archiving closes the chat's tabs. */
 export async function toggleArchive(row: ChatRow): Promise<void> {
   const archive = row.status !== 'archived';
-  if (archive) closeChatTabs([row.chatId]);
+  if (archive) leaveChats([row.chatId]);
   await change(
     row,
     archive ? 'archive' : 'unarchive',

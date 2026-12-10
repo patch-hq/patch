@@ -6,7 +6,7 @@
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
-import { closeChatTabs } from './closeChatTabs.js';
+import { leaveChats } from './leaveChats.js';
 import { SNOOZE_UNTIL_COMPLETE, isSnoozeUntilComplete, errorCopy } from '@patch/wire';
 import { formatWakeAt } from './snoozePresets.js';
 import { deriveChatTitle } from './chatTitle.js';
@@ -40,7 +40,7 @@ export function applySnooze(opts: {
   const running = targets.filter((c) => isRunning(c)).length;
   const previous = new Map(targets.map((c) => [c.chatId, c.snoozedUntil]));
 
-  closeChatTabs(targets.map((c) => c.chatId));
+  leaveChats(targets.map((c) => c.chatId));
   for (const c of targets) store.patchRow(c.chatId, { snoozedUntil: until });
   const revert = (c: ChatRow, e: Error): void => {
     useChatStore.getState().patchRow(c.chatId, { snoozedUntil: previous.get(c.chatId) ?? null });

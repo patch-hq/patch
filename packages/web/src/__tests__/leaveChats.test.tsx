@@ -1,10 +1,10 @@
-// Putting a chat away (archive, snooze, delete) closes its tabs and opens
-// nothing in their place — from whichever control did it.
+// Putting a chat away (archive, snooze, delete), from whichever control did
+// it: the tab you are on moves to the next chat, the others showing it close.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { useCloseWhenArchivedElsewhere } from '../lib/closeChatTabs.js';
+import { useLeaveWhenArchivedElsewhere } from '../lib/leaveChats.js';
 import { ChatBar } from '../components/ChatBar.js';
 import { Sidebar } from '../components/Sidebar.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
@@ -16,6 +16,8 @@ import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
+import { focusedChatId, focusedTab } from '../model/select.js';
+import { current } from '../model/tab.js';
 import { groupsOf } from '../model/tree.js';
 import { api } from '../api/rest.js';
 import type { ChatRow } from '../stores/types.js';
@@ -91,7 +93,7 @@ function mount(...ui: JSX.Element[]): void {
   );
 }
 
-describe('putting the open chat away closes its tabs', () => {
+describe('putting the open chat away moves on', () => {
   beforeEach(() => {
     store().load(layout(group('g1', [chat('r1'), chat('r2'), chat('r3')], 1), 'g1'));
     useChatStore.getState()._reset();
@@ -115,11 +117,29 @@ describe('putting the open chat away closes its tabs', () => {
     cleanup();
   });
 
-  it('the bar archive icon closes the chat and opens nothing else', () => {
+  it('the bar archive icon closes the chat and focuses the next one', () => {
     mount(<ChatBar row={row({ chatId: 'r2', lastUpdated: 200 })} />);
     fireEvent.click(screen.getByTestId('action-archive'));
     expect(open()).toEqual(['r1', 'r3']);
+    expect(focusedChatId(store())).toBe('r3');
     expect(useChatStore.getState().chats['r2']?.status).toBe('archived');
+  });
+
+  it('opens the next chat in the same tab when it is not already open, and Back skips the archived one', () => {
+    store().load(layout(group('g1', [chat('r1'), chat('r2')], 1), 'g1'));
+    mount(<ChatBar row={row({ chatId: 'r2', lastUpdated: 200 })} />);
+    fireEvent.click(screen.getByTestId('action-archive'));
+    expect(open()).toEqual(['r1', 'r3']);
+    const tab = focusedTab(store())!;
+    expect(tab.entries.map((e) => (e.kind === 'chat' ? e.chatId : e.kind))).toEqual(['r3']);
+    expect(current(tab)).toEqual(chat('r3'));
+  });
+
+  it('a chat that is not the one shown closes without moving the focused tab', () => {
+    mount(<Sidebar />);
+    fireEvent.click(screen.getByTestId('archive-btn-r3'));
+    expect(open()).toEqual(['r1', 'r2']);
+    expect(focusedChatId(store())).toBe('r2');
   });
 
   it("closes the chat's tool and file tabs with it, and no other chat's", () => {
@@ -131,11 +151,12 @@ describe('putting the open chat away closes its tabs', () => {
     expect(open()).toEqual(['r2', 'file:b.ts']);
   });
 
-  it('archiving the only chat leaves the empty layout', () => {
+  it('archiving the only chat opens the new-chat screen', () => {
+    useChatStore.getState().hydrate([row({ chatId: 'r1', lastUpdated: 300 })]);
     store().load(layout(group('g1', [chat('r1')]), 'g1'));
     mount(<ChatBar row={row({ chatId: 'r1', lastUpdated: 300 })} />);
     fireEvent.click(screen.getByTestId('action-archive'));
-    expect(open()).toEqual([]);
+    expect(open()).toEqual(['newChat']);
   });
 
   it('unarchiving stays put', () => {
@@ -151,6 +172,7 @@ describe('putting the open chat away closes its tabs', () => {
     mount(<Sidebar />);
     fireEvent.click(screen.getByTestId('archive-btn-r1'));
     expect(open()).toEqual(['r2', 'r3']);
+    expect(focusedChatId(store())).toBe('r2');
   });
 
   it('archiving a chat that is not open leaves what is open alone', () => {
@@ -171,19 +193,20 @@ describe('putting the open chat away closes its tabs', () => {
     expect(useChatStore.getState().chats['r2']?.status).toBe('archived');
   });
 
-  it('snoozing the open chat closes it', () => {
+  it('snoozing the open chat moves on like archiving', () => {
     mount(<ChatBar row={row({ chatId: 'r2', lastUpdated: 200 })} />);
     fireEvent.click(screen.getByTestId('action-more'));
     fireEvent.click(screen.getByTestId('head-menu-snooze'));
     fireEvent.click(screen.getByTestId('snooze-sheet-preset-1-hour'));
     fireEvent.click(screen.getByTestId('snooze-sheet-confirm'));
     expect(open()).toEqual(['r1', 'r3']);
+    expect(focusedChatId(store())).toBe('r3');
     expect(useChatStore.getState().chats['r2']?.snoozedUntil).not.toBeNull();
   });
 
   describe('archived from another surface', () => {
     function Shell(): null {
-      useCloseWhenArchivedElsewhere();
+      useLeaveWhenArchivedElsewhere();
       return null;
     }
     const archivedElsewhere = (chatId: string): void =>
@@ -196,10 +219,11 @@ describe('putting the open chat away closes its tabs', () => {
         lastUpdated: 200,
       });
 
-    it('the open chat closes', () => {
+    it('the open chat closes and the tab moves on', () => {
       mount(<Shell />);
       act(() => archivedElsewhere('r2'));
       expect(open()).toEqual(['r1', 'r3']);
+      expect(focusedChatId(store())).not.toBe('r2');
     });
 
     it('a chat that is not open changes nothing', () => {
