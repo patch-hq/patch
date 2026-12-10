@@ -7,6 +7,7 @@ import { inWorkSlice } from './workSlice.js';
 import { isDetachingDurableTurns } from './liveTurns.js';
 import { OutReader } from './outReader.js';
 import {
+  ATTACH_RUNNER_PROTOCOL,
   CONSUMED,
   RUNNER_LOG,
   SUPPORTED_RUNNER_PROTOCOLS,
@@ -70,6 +71,7 @@ export class RunnerLink {
   private buf = '';
   private letGo = false;
   private over = false;
+  private runnerProtocol: number | undefined;
   private drainQueued = false;
   private readonly reader: OutReader;
   private out: RunnerOutput | undefined;
@@ -108,6 +110,7 @@ export class RunnerLink {
         `${what}: chat ${this.chatId}'s runner speaks protocol ${disk.protocol}; this host speaks ${SUPPORTED_RUNNER_PROTOCOLS.join(', ')}`,
       );
     }
+    this.runnerProtocol = disk.protocol;
     return disk;
   }
 
@@ -183,6 +186,10 @@ export class RunnerLink {
         this.queueDrain();
       });
       sock.on('error', () => undefined);
+      // A protocol-1 runner sends frames only to a client that attached; any
+      // frame it sends is read here as a nudge, like protocol 2's `more`.
+      if (this.runnerProtocol === ATTACH_RUNNER_PROTOCOL)
+        sock.write(`${JSON.stringify({ t: 'attach', from: this.reader.offset })}\n`);
       for (const f of this.queue) sock.write(f);
       this.queue = [];
       this.queueDrain();
