@@ -53,7 +53,7 @@ import {
 } from '../../src/lib/jobStatusFilter';
 import { JOBS_SEARCH_PLACEHOLDER } from '../../src/lib/labels';
 import { getSectionOpen, setSectionOpen } from '../../src/lib/sectionCollapse';
-import { usePresenceStore } from '../../src/stores/presenceStore';
+import { hostNameOf, usePresenceStore } from '../../src/stores/presenceStore';
 import { useExperimentalTriage } from '../../src/stores/settingsStore';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../src/lib/theme';
 
@@ -174,7 +174,7 @@ export default function Jobs(): React.ReactElement {
   // hostId until it has reported one — same source and shape as the job
   // editor's own `hostNames` (spec/15 § Jobs screen).
   const hostNames = React.useMemo(
-    () => Object.fromEntries(Object.entries(hosts).map(([id, h]) => [id, h.host?.hostName ?? id])),
+    () => Object.fromEntries(Object.entries(hosts).map(([id, h]) => [id, hostNameOf(h, id)])),
     [hosts],
   );
 

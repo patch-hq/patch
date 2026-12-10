@@ -21,7 +21,7 @@ import { getLastCheckedAt, runUpdateCheck, type UpdateCheckResult } from '../../
 import { installApk, useApkInstallStore } from '../../lib/apkInstall';
 import { refreshPublishedApk, usePublishedApkStore } from '../../lib/publishedApk';
 import { updateSourceProblem } from '../../lib/updateSource';
-import { usePresenceStore, type HostPresence } from '../../stores/presenceStore';
+import { usePresenceStore, type HostPresence, hostNameOf } from '../../stores/presenceStore';
 import { SettingsSection } from '../SettingsSection';
 import { sendToHost } from './hostSend';
 import { sortedHosts } from './HostSwitcher';
@@ -223,7 +223,7 @@ export function UpdatesPage(): React.ReactElement {
           {sortedHosts(hosts).map((h) => (
             <Row
               key={h.hostId}
-              title={h.host?.hostName ?? h.hostId}
+              title={hostNameOf(h, h.hostId)}
               subtitle={hostStatus(h)}
               testID={`version-host-${h.hostId}`}
               right={h.host ? <RowValue>{h.host.hostVersion}</RowValue> : null}

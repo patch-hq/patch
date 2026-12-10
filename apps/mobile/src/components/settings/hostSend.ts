@@ -10,7 +10,7 @@
 import { Alert } from 'react-native';
 import type { HostSettingsEvent, WireEvent } from '@patch/wire';
 import { getWs } from '../../api/ws';
-import { usePresenceStore } from '../../stores/presenceStore';
+import { usePresenceStore, hostNameOf } from '../../stores/presenceStore';
 // Moved to lib/agoLabel.ts (also used by the Jobs tab's last-fired column,
 // spec/15 § Jobs screen); re-exported here so this file's existing import
 // path keeps working.
@@ -20,7 +20,7 @@ export { agoLabel };
 
 /** The name a host goes by on screen: its reported name, else its id. */
 export function hostLabel(hostId: string): string {
-  return usePresenceStore.getState().hosts[hostId]?.host?.hostName ?? hostId;
+  return hostNameOf(usePresenceStore.getState().hosts[hostId], hostId);
 }
 
 /**

@@ -17,12 +17,12 @@ import { api } from '../../../src/api/rest';
 import { adoptLinkedDraft, linkedChatError } from '../../../src/lib/linkedChat';
 import { useChatStore } from '../../../src/stores/chatStore';
 import { useFolderStore } from '../../../src/stores/folderStore';
-import { usePresenceStore, type HostPresence } from '../../../src/stores/presenceStore';
+import { usePresenceStore, type HostPresence, hostNameOf } from '../../../src/stores/presenceStore';
 import { useGoBack } from '../../../src/lib/goBack';
 import { space, typography, useTheme } from '../../../src/lib/theme';
 
 function hostName(h: HostPresence): string {
-  return h.host?.hostName ?? h.hostId;
+  return hostNameOf(h, h.hostId);
 }
 
 export default function ChatMoveScreen(): React.ReactElement {

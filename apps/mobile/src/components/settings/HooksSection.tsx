@@ -8,7 +8,7 @@ import type { Hook, HookKind } from '@patch/wire/hooks';
 import { isJunkFolder, isReservedSpecialThread, errorCopy } from '@patch/wire';
 import { api } from '../../api/rest';
 import { useRosterRows } from '../../stores/chatStore';
-import { usePresenceStore } from '../../stores/presenceStore';
+import { usePresenceStore, hostNameOf } from '../../stores/presenceStore';
 import { useUiStore } from '../../stores/uiStore';
 import {
   blankDraft,
@@ -200,7 +200,7 @@ function HookEditor({
 
   const hostOptions = Object.values(hosts).map((h) => ({
     value: h.hostId,
-    label: h.host?.hostName ?? h.hostId,
+    label: hostNameOf(h, h.hostId),
   }));
   const chatList = Object.values(chats).filter((c) => !isReservedSpecialThread(c.chatId));
   const folderOptions = [

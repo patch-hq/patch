@@ -749,7 +749,7 @@ function SearchResults({ query }: { query: string }): React.ReactElement {
   // the Hosts section's label), then by what the server said, then its id.
   const presence = usePresenceStore((s) => s.hosts);
   const hostName = (hostId: string, fromServer: string | null): string =>
-    presence[hostId]?.host?.hostName ?? fromServer ?? hostId;
+    presence[hostId]?.host?.hostName ?? presence[hostId]?.registeredName ?? fromServer ?? hostId;
   const serverNames = new Map(search.hosts.map((h) => [h.hostId, h.hostName]));
   const waiting = search.status === 'waiting';
   const local = React.useMemo(

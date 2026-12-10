@@ -10,7 +10,7 @@ import { Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { compactModelLabel } from '../lib/modelLabel';
 import { useChatStore } from '../stores/chatStore';
-import { usePresenceStore } from '../stores/presenceStore';
+import { usePresenceStore, hostNameOf } from '../stores/presenceStore';
 import type { ChatRow } from '../stores/types';
 import { space, textMin, useTheme } from '../lib/theme';
 
@@ -45,7 +45,7 @@ export function ContinuationDivider({
   const other = useChatStore((s) => (otherId !== undefined ? s.chats[otherId] : undefined));
   const hosts = usePresenceStore((s) => s.hosts);
   if (!row || otherId === undefined) return null;
-  const hostName = (hostId: string): string => hosts[hostId]?.host?.hostName ?? hostId;
+  const hostName = (hostId: string): string => hostNameOf(hosts[hostId], hostId);
   const change =
     edge === 'start'
       ? continuationChange(other, row, hostName)
