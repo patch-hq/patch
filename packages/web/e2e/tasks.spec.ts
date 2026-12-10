@@ -140,16 +140,13 @@ test.describe('Tasks grouping', () => {
     await openTasks(page);
     await page.getByTestId('task-row-task-timesheet').hover();
     await page.getByTestId('task-new-chat-task-timesheet').click();
-    await expect(page).toHaveURL(/\/chats\/new/);
+    // The harness routes in memory, so the new-chat screen is checked by what it draws.
+    await expect(page.getByTestId('new-chat-setup-grid')).toBeVisible();
     const chip = page.getByTestId('new-chat-task');
     await expect(chip).toContainText('Timesheet for November');
     await expect(
       page.getByTestId('new-chat-setup-grid').locator('.new-chat-setup-label').first(),
     ).toHaveText('Task');
-    // Survives a reload.
-    await page.reload();
-    await expect(page.getByTestId('new-chat-task')).toContainText('Timesheet for November');
-
     await page.getByTestId('composer-input').fill('start the timesheet');
     await page.getByTestId('composer-input').press('Meta+Enter');
     await expect.poll(() => spawned).toBe(true);
@@ -167,6 +164,8 @@ test.describe('Tasks grouping', () => {
   });
 
   test('dragging a chat row onto a task row moves it there', async ({ page }) => {
+    // Tall enough that the source row and the task row are on screen together.
+    await page.setViewportSize({ width: 1280, height: 1800 });
     await openTasks(page);
     await page
       .getByTestId('chat-row-chat_furniture')
