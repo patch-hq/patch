@@ -100,8 +100,6 @@ export const DEFAULT_GEMINI_LIVE_MODEL = 'models/gemini-2.5-flash-native-audio-p
  * v1alpha only when first added), and Gemini 2.5 Flash Live is the only model
  * that takes it: another model refuses the session, which is reported.
  */
-const SILENT_FRAME_B64 = Buffer.alloc(640).toString('base64');
-
 function bidiGenerateContentUrl(apiKey: string): string {
   return (
     'wss://generativelanguage.googleapis.com/ws/' +
