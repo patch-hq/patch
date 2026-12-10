@@ -213,6 +213,7 @@ async function start(padId: string, chatId: string, label: string): Promise<void
       return;
     }
     a.rec = rec;
+    sessions().setPhase(a.token, 'listening');
     const engine = ownDictationEngine(usePreferencesStore.getState().preferences);
     a.streaming =
       engine === 'deepgram' || engine === 'elevenlabs' || engine === 'host' || engine === 'local';

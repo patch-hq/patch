@@ -290,7 +290,6 @@ export type DisplayBadge =
   | 'working'
   | 'permission'
   | 'errored'
-  | 'interrupted'
   | 'signin'
   | 'done'
   | 'paused'
@@ -310,7 +309,6 @@ export function deriveBadge(row: ChatRow): DisplayBadge {
   const server = row.chatStatus?.state;
   if (server === 'waiting_for_user') return 'permission';
   if (server === 'failed') return 'errored';
-  if (server === 'interrupted') return 'interrupted';
   if (server === 'waiting_for_sign_in') return 'signin';
   if (server === 'running') return 'working';
   // A state the user must act on or wait out outranks an unread mark.

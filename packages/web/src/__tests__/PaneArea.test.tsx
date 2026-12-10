@@ -574,6 +574,7 @@ describe('PaneArea — the new-tab menu', () => {
       'Browser',
       'b',
       'Triage',
+      'Waiting',
       'Inbox',
       'Pads',
       'Jobs',

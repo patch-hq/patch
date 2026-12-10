@@ -12,10 +12,10 @@ import { hostname } from 'node:os';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** The launchd label the installer registers (`installer/service.ts`). */
+/** The launchd label the installer registers (`installer/service/`). */
 export const HOST_SERVICE_LABEL = 'io.github.patch-hq.host';
 
-/** Labels an older install carries until its next update (`installer/service.ts`). */
+/** Labels an older install carries until its next update (`installer/service/`). */
 export const LEGACY_HOST_SERVICE_LABELS = [
   'me.tomchambers.patch-host',
   'me.tomchambers.patch-daemon',
@@ -37,7 +37,7 @@ export interface LocalHostInstallResult {
   output: string;
 }
 
-/** The systemd user units the installer writes on Linux (`installer/service.ts`). */
+/** The systemd user units the installer writes on Linux (`installer/service/`). */
 export const HOST_SYSTEMD_UNITS = ['patch-host.service', 'patch-daemon.service'] as const;
 
 /** Where the installer leaves its service definition on this platform. */

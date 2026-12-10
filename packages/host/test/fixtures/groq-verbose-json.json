@@ -1,0 +1,39 @@
+{
+  "_note": "Real Groq verbose_json answers recorded 2026-12-10 (text, no_speech_prob only), clips: 2 s silence, 2 s pink noise, 2 s brown noise, 'Please book the car in for Tuesday morning.' (macOS say), 'Thank you.' with padding. 'constructed' entries are NOT recorded: Groq never returned a high no_speech_prob in these tests.",
+  "whisper-large-v3": {
+    "silence": { "text": " .", "segments": [{ "text": " .", "no_speech_prob": 0.17956543 }] },
+    "noise": { "text": " .", "segments": [{ "text": " .", "no_speech_prob": 0.17443848 }] },
+    "hum": { "text": " .", "segments": [{ "text": " .", "no_speech_prob": 0.328125 }] },
+    "sentence": {
+      "text": " Please book the car in for Tuesday morning.",
+      "segments": [
+        { "text": " Please book the car in for Tuesday morning.", "no_speech_prob": 0.0038280487 }
+      ]
+    },
+    "thankYou": {
+      "text": " Thank you.",
+      "segments": [{ "text": " Thank you.", "no_speech_prob": 0.06286621 }]
+    }
+  },
+  "whisper-large-v3-turbo": {
+    "silence": { "text": " .", "segments": [{ "text": " .", "no_speech_prob": 0 }] },
+    "hum": { "text": " Okay.", "segments": [{ "text": " Okay.", "no_speech_prob": 0 }] },
+    "sentence": {
+      "text": " Please book the car in for Tuesday morning.",
+      "segments": [{ "text": " Please book the car in for Tuesday morning.", "no_speech_prob": 0 }]
+    }
+  },
+  "constructed": {
+    "silenceThankYou": {
+      "text": " Thank you.",
+      "segments": [{ "text": " Thank you.", "no_speech_prob": 0.93 }]
+    },
+    "mixed": {
+      "text": " open the garage. Thank you.",
+      "segments": [
+        { "text": " open the garage.", "no_speech_prob": 0.02 },
+        { "text": " Thank you.", "no_speech_prob": 0.7 }
+      ]
+    }
+  }
+}

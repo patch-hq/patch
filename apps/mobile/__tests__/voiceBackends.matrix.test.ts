@@ -162,13 +162,16 @@ for (const mode of ['call', 'hands-free'] as const) {
               'accountId',
               'addressWord',
               'chatId',
+              'minSpeechMs',
               'mode',
               'role',
               'sessionId',
               'surfaceId',
               'surfaceKind',
               'token',
+              'turnComplete',
               'type',
+              'vadThreshold',
             ].sort(),
           );
           expect(start).toMatchObject({ role: 'voice-call', mode, token: 'tok1' });

@@ -23,13 +23,10 @@
 // formats the conversation reports back are checked; a mismatch fails the
 // session rather than playing garbled audio.
 //
-// Hands-free is enforced on the OUTPUT side only. ElevenLabs gives no way to
-// stop its agent answering by itself, so in `hands-free` a finished transcript
-// that is not addressed (the same `isAddressed` rule as the other tiers) is
-// reported as heard-but-not-sent and the agent's reply to it is DROPPED — its
-// audio never reaches the surface and its words never reach the chat. The agent
-// still heard it (it is in its context and billed), unlike the OpenAI tier
-// where the item is deleted.
+// Hands-free (spec/07 § Session modes) is not decided here: ElevenLabs answers
+// any audio it hears, so the audio server's shared gate (hands-free-gate.ts)
+// holds the mic and hands this session only the words of an addressed
+// utterance (`injectTranscript`).
 //
 // Barge-in (spec/07 § Barge-in): ElevenLabs keeps the agent's record of its
 // own reply on its side and cuts it there when the user interrupts (it reports
@@ -49,11 +46,10 @@ import { providerLimitMessage, type HostVoiceLimit } from '@patch/wire';
 import type { Logger } from 'pino';
 import { WebSocket as WsImpl, type WebSocket as WsSocket } from 'ws';
 import type { AudioEvent, AudioSessionMode, VoiceHandoff } from '@patch/wire/audio';
-import { mergeConfig, modeRequiresAddress } from '@patch/wire/audio';
+import { mergeConfig } from '@patch/wire/audio';
 import type { VoiceTimeline, VoiceSessionLike } from './voice-session-like.js';
 import { SpokenReply } from './spokenReply.js';
 import { ZERO_TOKENS, type EngineCosting } from './voiceCost.js';
-import { DEFAULT_ADDRESS_WORD, isAddressed } from '@patch/wire/audio';
 import type { SessionInit, SessionState } from './session.js';
 import { isNoiseTranscript, voiceAgentInstructions, type VoiceAgentLink } from './voiceAgent.js';
 import { VoiceAgentCall, type CallCarry, type DeclaredTool } from './voiceAgentCall.js';
@@ -217,13 +213,12 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
   private setupStage = 'reading the chat';
   private setupTimer?: ReturnType<typeof setTimeout>;
   private setupWaiter?: { resolve: () => void; reject: (err: Error) => void };
-  private lastSpokeAt?: number;
   /** When ElevenLabs' VAD last fell quiet while the user was speaking. */
   private vadQuietSince?: number;
   private openedAt?: number;
   private conversationId?: string;
   private closedAt?: number;
-  /** Hands-free: the agent's reply to a heard-but-not-addressed transcript is dropped. */
+  /** The agent's reply to a noise-only transcript is dropped. */
   private suppressReply = false;
   private audioOpen = false;
   /** The chat as it stood when the call started; at the end of the agent's prompt. */
@@ -317,7 +312,6 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
 
   private setState(next: SessionState): void {
     if (this.state === next) return;
-    if (this.state === 'speaking') this.lastSpokeAt = Date.now();
     this.state = next;
     this.deps.sendAudio({ type: 'audio.state', sessionId: this.init.sessionId, state: next });
   }
@@ -643,27 +637,11 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
       this.call.flush();
       return;
     }
-    const addressed =
-      !modeRequiresAddress(this.mode) ||
-      text.length === 0 ||
-      isAddressed(
-        text,
-        this.init.addressWord ?? DEFAULT_ADDRESS_WORD,
-        this.lastSpokeAt === undefined ? undefined : Date.now() - this.lastSpokeAt,
-      );
     this.deps.sendAudio({
       type: 'audio.transcript_final',
       sessionId: this.init.sessionId,
       text,
-      ...(addressed ? {} : { addressed: false }),
     });
-    if (!addressed) {
-      // Heard, not for us: never a turn, and the agent's answer to it is dropped.
-      this.suppressReply = true;
-      this.setState('listening');
-      this.call.flush();
-      return;
-    }
     this.turns += 1;
     // ElevenLabs gives the user's words once, whole: that is when they reach the chat.
     const turn = this.deps.timeline.beginTurn(this.call.chatId, 'user');
@@ -789,6 +767,24 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     }
   }
 
+  /**
+   * Hands-free: the shared gate heard the user speak over the reply (ElevenLabs hears
+   * no mic there). The Agents socket has no message that cancels a reply in progress,
+   * so playback is cut as an interruption cuts it and what the agent still says of
+   * that reply is dropped until the next turn is handed to it.
+   */
+  interruptReply(): void {
+    if (this.state !== 'speaking' && this.lastReply?.playing() !== true) return;
+    this.deps.sendAudio({
+      type: 'audio.barge_in',
+      sessionId: this.init.sessionId,
+      at: Date.now(),
+    });
+    this.endAudio(true);
+    this.suppressReply = true;
+    this.setState('listening');
+  }
+
   private onInterruption(): void {
     // Barge-in: the agent has stopped; stop what the surface is still playing.
     this.suppressReply = false;
@@ -882,6 +878,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
 
   async injectTranscript(text: string): Promise<void> {
     if (this.closed || !this.setupDone) return;
+    this.suppressReply = false;
     this.sendJson({ type: 'user_message', text });
   }
 

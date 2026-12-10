@@ -139,7 +139,6 @@ import {
   statedEndOf,
   type StopActor,
 } from './turnControl.js';
-import { RepeatFailureGuard } from './repeatFailureGuard.js';
 
 /**
  * Hard cap on events returned by a single `patch_history` page. A caller
@@ -210,7 +209,6 @@ export class Daemon implements ChatContext {
     cannotContinue: (chatId, message) => this.refusals.fail(chatId, 'sdk_error', message),
     isUnattendedChild: (chatId) => this.delegates.isUnattended(chatId),
     restartPending: (chatId) => this.startup.awaitingRecovery.has(chatId),
-    isDelegate: (chatId) => this.delegates.isDelegate(chatId),
   });
   readonly sessionProbe: SessionProbe;
   /** Where the provider keeps sessions shared across chats; absent means its own default. */
@@ -412,9 +410,6 @@ export class Daemon implements ChatContext {
   readonly files: ChatFiles;
   readonly docs: DocEditor;
 
-  /** Spots an agent re-running the same failing tool call (repeatFailureGuard.ts). */
-  readonly repeatFailures = new RepeatFailureGuard();
-
   /** Settings → Chats: which automatic AI jobs run at all (spec/02 § Automatic AI jobs). */
   autoJobs: AutoJobSettings = { ...DEFAULT_AUTO_JOBS };
 
@@ -492,11 +487,9 @@ export class Daemon implements ChatContext {
     });
     this.snooze.dispose();
     this.startup.stop();
-    this.delegates.dispose();
     this.running.dispose();
     this.strays.dispose();
     this.parks.dispose();
-    this.recovery.dispose();
     // NOT persisted away on shutdown: a parked turn is still owed, and
     // meta.json is exactly how the next host finds out about it.
     this.recovery.forgetParks();
@@ -767,13 +760,11 @@ export class Daemon implements ChatContext {
       // running and be holding messages for it, and it releases them only on an
       // idle report — silence here left them queued for ever.
       await delegatesStopped;
-      if (this.parks.cancelRetryOnStop(chatId)) return;
       if (!this.pump.pumping.has(chatId) && this.chatState.get(chatId)?.activity === 'idle') {
         this.emitState(chatId);
       }
       return;
     }
-    this.repeatFailures.clear(chatId);
     const run = this.runs.get(chatId);
     if (run) await run.catch(() => undefined);
     await delegatesStopped;

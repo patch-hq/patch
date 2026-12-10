@@ -41,6 +41,8 @@ import { _resetSendQueue } from '../src/lib/sendQueue';
 import { startCall, startVoiceCall } from '../src/lib/voiceCall';
 import { loadLastNewChat, saveLastNewChat } from '../src/lib/lastNewChat';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
+import { useTasksStore } from '../src/stores/tasksStore';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 import type { ChatRow } from '../src/stores/types';
@@ -1196,5 +1198,72 @@ describe('NewChat — header call buttons', () => {
     expect(startVoiceCall).not.toHaveBeenCalled();
     expect(routerMock.replace).not.toHaveBeenCalled();
     expect(useUiStore.getState().errors.length).toBeGreaterThan(0);
+  });
+});
+
+// spec/15 § Tasks grouping: a task's + opens the screen with that task as a Task chip.
+describe('NewChat — started from a task', () => {
+  const tasksState = (): void =>
+    useTasksStore.setState({
+      loaded: true,
+      areas: [{ id: 'a1', name: 'Home' }],
+      tasks: [{ id: 't1', areaId: 'a1', name: 'Plan the veg patch', chatIds: [] }],
+    });
+  const tasksOn = (): void =>
+    seedSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalTasks: true } });
+  const assigns = (): unknown[] =>
+    wsSend.mock.calls.map((c) => c[0]).filter((e) => e?.op?.kind === 'chat.assign');
+
+  beforeEach(() => {
+    tasksOn();
+    tasksState();
+    __setLocalSearchParams({ hostId: HOST, folder: '/p/one', taskId: 't1' });
+  });
+
+  it('shows the task as a chip', async () => {
+    const r = await renderReady();
+    expect(textOf(findHost(r.root, byTestId('new-chat-task-chip')))).toContain(
+      'Plan the veg patch',
+    );
+  });
+
+  it('files the new chat under the task once it is created', async () => {
+    const r = await renderReady();
+    typeText(r, 'go');
+    await send(r);
+    expect(assigns()).toEqual([
+      { type: 'tasks.op', op: { kind: 'chat.assign', chatId: 'chat_new', taskId: 't1' } },
+    ]);
+  });
+
+  it('× clears the chip and the chat is filed nowhere', async () => {
+    const r = await renderReady();
+    await press(r, 'new-chat-task-clear');
+    expect(() => findHost(r.root, byTestId('new-chat-task-chip'))).toThrow();
+    typeText(r, 'go');
+    await send(r);
+    expect(api.createChat).toHaveBeenCalled();
+    expect(assigns()).toEqual([]);
+  });
+
+  it('has no chip without a task param', async () => {
+    __setLocalSearchParams({ hostId: HOST, folder: '/p/one' });
+    const r = await renderReady();
+    expect(() => findHost(r.root, byTestId('new-chat-task-chip'))).toThrow();
+  });
+
+  it('a task that is gone (completed elsewhere) draws no chip and files nothing', async () => {
+    useTasksStore.setState({ tasks: [] });
+    const r = await renderReady();
+    expect(() => findHost(r.root, byTestId('new-chat-task-chip'))).toThrow();
+    typeText(r, 'go');
+    await send(r);
+    expect(assigns()).toEqual([]);
+  });
+
+  it('with the Tasks switch off the param is ignored', async () => {
+    seedSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalTasks: false } });
+    const r = await renderReady();
+    expect(() => findHost(r.root, byTestId('new-chat-task-chip'))).toThrow();
   });
 });

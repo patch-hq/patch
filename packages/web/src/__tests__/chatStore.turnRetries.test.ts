@@ -144,13 +144,13 @@ describe('chatStore — a re-sent turn folds onto the bubble it already has', ()
   });
 });
 
-describe('chatStore — the failure is temporary once the turn goes round again', () => {
+describe('chatStore — a failure belongs to the attempt it ended', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
     localStorage.removeItem('patch.readState.v1');
   });
 
-  it('clears the turn-failed mark when the re-send lands', () => {
+  it('moves the failure onto its attempt when the re-send lands', () => {
     spawn();
     originalTurn();
     useChatStore.getState().applyEvent({
@@ -160,35 +160,34 @@ describe('chatStore — the failure is temporary once the turn goes round again'
       seq: 5,
       causeSeq: 2,
     });
-    expect(userBubbles()[0]?.turnFailed).toBe(true);
+    expect(userBubbles()[0]?.turnFailure?.message).toBe('stream disconnected');
     resend(7, 2);
-    expect(userBubbles()[0]?.turnFailed).toBeFalsy();
+    expect(userBubbles()[0]?.turnFailure).toBeUndefined();
     // …and the failure is not lost: it belongs to the attempt it ended.
     expect(userBubbles()[0]?.attempts?.[0]).toEqual({
-      error: 'stream disconnected',
-      errorCode: 'sdk_error',
+      failure: { seq: 5, code: 'sdk_error', message: 'stream disconnected' },
       seq: 2,
     });
   });
 
-  it('keeps the mark when the ladder is exhausted and nothing re-sends', () => {
+  it('marks the last attempt’s failure on the bubble when nothing re-sends', () => {
     spawn();
     originalTurn();
     resend(7, 2);
     useChatStore.getState().applyEvent({
       type: 'chat.error',
       chatId: 'c1',
-      // The LAST rung's failure names that rung's own seq, and has to find the
+      // The last attempt's failure names that attempt's own seq, and has to find the
       // bubble that owns it through the attempt list.
       error: { code: 'sdk_error', message: 'stream disconnected' },
       seq: 9,
       causeSeq: 7,
     });
     expect(userBubbles()).toHaveLength(1);
-    expect(userBubbles()[0]?.turnFailed).toBe(true);
+    expect(userBubbles()[0]?.turnFailure?.seq).toBe(9);
   });
 
-  it('files the host-link card on the attempt it ended, and takes it off the transcript', () => {
+  it('draws the host-link notice as a connection notice and drops it when the host is back', () => {
     spawn();
     originalTurn();
     useChatStore.getState().applyEvent({
@@ -199,39 +198,9 @@ describe('chatStore — the failure is temporary once the turn goes round again'
     });
     state('host_offline');
     expect(timeline().filter((e) => e.kind === 'error')).toHaveLength(1);
-    // The host is back and running the turn again.
     state('running');
     expect(timeline().filter((e) => e.kind === 'error')).toHaveLength(0);
-    expect(userBubbles()[0]?.attempts).toEqual([
-      { seq: 2, error: 'Connection to the host was lost.', errorCode: 'daemon_unavailable' },
-    ]);
-    // …and the re-send that follows becomes attempt two of the same bubble.
-    resend(7, 2);
-    expect(userBubbles()).toHaveLength(1);
-    expect(userBubbles()[0]?.attempts).toHaveLength(2);
-    expect(userBubbles()[0]?.attempts?.[0]?.error).toBe('Connection to the host was lost.');
-  });
-
-  it('records ONE outcome per attempt, however many recovery frames arrive', () => {
-    spawn();
-    originalTurn();
-    useChatStore.getState().applyEvent({
-      type: 'chat.error',
-      chatId: 'c1',
-      error: { code: 'daemon_unavailable', message: 'first' },
-      seq: -1,
-    });
-    state('running');
-    useChatStore.getState().applyEvent({
-      type: 'chat.error',
-      chatId: 'c1',
-      error: { code: 'daemon_unavailable', message: 'second' },
-      seq: -1,
-    });
-    state('running');
-    expect(userBubbles()[0]?.attempts).toEqual([
-      { seq: 2, error: 'first', errorCode: 'daemon_unavailable' },
-    ]);
+    expect(userBubbles()[0]?.attempts).toBeUndefined();
   });
 });
 
@@ -297,7 +266,7 @@ describe('chatStore — a folded re-send keeps the system context it carried', (
   });
 });
 
-describe('chatStore — a failed mark does not outlive the turn running again', () => {
+describe('chatStore — a failure stays on its turn', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
     localStorage.removeItem('patch.readState.v1');
@@ -329,17 +298,15 @@ describe('chatStore — a failed mark does not outlive the turn running again', 
     });
   }
 
-  it('clears "Turn failed" when the host reports the chat running again', () => {
+  it('keeps the failure when the host reports the chat running again', () => {
     spawn();
     originalTurn();
     stateAt('errored', 10);
     fail(3, 2);
-    expect(userBubbles()[0]?.turnFailed).toBe(true);
     stateAt('running', 11);
-    expect(userBubbles()[0]?.turnFailed).toBeFalsy();
-    // The error stays visible as its own row after an automatic continue.
+    expect(userBubbles()[0]?.turnFailure?.message).toBe('boom');
     const rows = useChatStore.getState().timelines['c1'] ?? [];
-    expect(rows.some((e) => e.kind === 'error' && e.errorCode === 'sdk_error')).toBe(true);
+    expect(rows.filter((e) => e.kind === 'error')).toHaveLength(1);
   });
 
   it('keeps the mark while the chat stays errored', () => {
@@ -348,7 +315,7 @@ describe('chatStore — a failed mark does not outlive the turn running again', 
     stateAt('errored', 10);
     fail(3, 2);
     stateAt('errored', 11);
-    expect(userBubbles()[0]?.turnFailed).toBe(true);
+    expect(userBubbles()[0]?.turnFailure?.message).toBe('boom');
   });
 
   it('leaves an older failed turn alone when a newer message starts running', () => {
@@ -363,7 +330,7 @@ describe('chatStore — a failed mark does not outlive the turn running again', 
       seq: 4,
     });
     stateAt('running', 11);
-    expect(userBubbles()[0]?.turnFailed).toBe(true);
+    expect(userBubbles()[0]?.turnFailure?.message).toBe('boom');
   });
 });
 
@@ -388,47 +355,5 @@ describe('chatStore — a pending retry attempt', () => {
     useChatStore.getState().beginRetryAttempt('c1', 2);
     useChatStore.getState().cancelRetryAttempt('c1', 2);
     expect(userBubbles()[0]!.attempts).toBeUndefined();
-  });
-});
-
-describe('chatStore — a failure the host retried does not outlive the retry', () => {
-  beforeEach(() => {
-    useChatStore.getState()._reset();
-    spawn();
-  });
-
-  function failure(turnRetrying: boolean): void {
-    const s = useChatStore.getState();
-    s.applyEvent({
-      type: 'chat.error',
-      chatId: 'c1',
-      seq: 3,
-      error: { code: 'sdk_error', message: 'The Claude Code process ended mid-turn' },
-    });
-    s.applyEvent({
-      type: 'chat.state',
-      chatId: 'c1',
-      hostId: 'd1',
-      permissionMode: 'auto',
-      chatStatus: { state: 'failed', since: 0 },
-      lastUpdated: 1,
-      turnRetrying,
-    });
-  }
-
-  const errorRows = (): number =>
-    (useChatStore.getState().timelines['c1'] ?? []).filter((e) => e.kind === 'error').length;
-
-  it('removes the standalone error card once the retry is running', () => {
-    failure(true);
-    expect(errorRows()).toBe(1);
-    state('running');
-    expect(errorRows()).toBe(0);
-  });
-
-  it('keeps the card when the host was not retrying', () => {
-    failure(false);
-    state('running');
-    expect(errorRows()).toBe(1);
   });
 });

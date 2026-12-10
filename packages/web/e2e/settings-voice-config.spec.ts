@@ -216,7 +216,10 @@ test.describe('Settings — Voice calls', () => {
         window as unknown as {
           __preferencesStore: {
             getState(): {
-              shared: { secrets: { providerKeys: Array<{ id: string; set: boolean }> } };
+              shared: {
+                version: number;
+                secrets: { providerKeys: Array<{ id: string; set: boolean }> };
+              };
             };
             setState(s: unknown): void;
           };
@@ -226,6 +229,8 @@ test.describe('Settings — Voice calls', () => {
       store.setState({
         shared: {
           ...shared,
+          // A newer version: a read still in flight from page load must not overwrite this.
+          version: shared.version + 1,
           secrets: {
             ...shared.secrets,
             providerKeys: shared.secrets.providerKeys.map((k) => ({

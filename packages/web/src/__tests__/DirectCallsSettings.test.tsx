@@ -131,7 +131,10 @@ describe('Direct calls', () => {
       'Text to speech',
       'Speech sensitivity threshold',
       'Shortest speech that counts',
+      'Speech needed to interrupt',
+      'Wait before replying',
       'Finished-speaking threshold',
+      'No-speech confidence',
       'How the agent answers on a call',
       'Pause when quiet for',
     ]);
@@ -248,18 +251,28 @@ describe('Direct calls', () => {
     expect(server.writes[0]).toEqual({ directCall: { stt: { engine: 'device' } } });
   });
 
-  it('speech detection: Silero’s defaults show until picked, and each pick is written', async () => {
+  it('speech detection: Pipecat’s defaults show until picked, and each pick is written', async () => {
     const server = setup();
     renderSettings('/settings/voice');
-    expect(await screen.findByTestId('direct-vad-threshold-0.5')).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    expect(screen.getByTestId('direct-vad-min-speech-250')).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByTestId('direct-vad-threshold-0.7'));
-    await waitFor(() => expect(server.writes).toContainEqual({ directCallVadThreshold: 0.7 }));
+    const slider = await screen.findByTestId('direct-vad-threshold');
+    expect(slider).toHaveValue('0.7');
+    expect(screen.getByTestId('direct-vad-threshold-label')).toHaveTextContent('0.70');
+    expect(screen.getByTestId('direct-vad-min-speech-200')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.change(slider, { target: { value: '0.65' } });
+    expect(screen.getByTestId('direct-vad-threshold-label')).toHaveTextContent('0.65');
+    expect(server.writes).toHaveLength(0);
+    fireEvent.pointerUp(slider);
+    await waitFor(() => expect(server.writes).toContainEqual({ directCallVadThreshold: 0.65 }));
     fireEvent.click(screen.getByTestId('direct-vad-min-speech-400'));
     await waitFor(() => expect(server.writes).toContainEqual({ directCallMinSpeechMs: 400 }));
+    expect(screen.getByTestId('direct-interrupt-200')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('direct-interrupt-600'));
+    await waitFor(() =>
+      expect(server.writes).toContainEqual({ directCallInterruptMinSpeechMs: 600 }),
+    );
+    expect(screen.getByTestId('direct-turn-end-3000')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('direct-turn-end-5000'));
+    await waitFor(() => expect(server.writes).toContainEqual({ directCallTurnEndQuietMs: 5000 }));
   });
 
   it('finished-speaking threshold: Smart Turn’s 0.5 shows until picked, and a pick is written', async () => {
@@ -271,6 +284,14 @@ describe('Direct calls', () => {
     );
     fireEvent.click(screen.getByTestId('direct-turn-complete-0.7'));
     await waitFor(() => expect(server.writes).toContainEqual({ directCallTurnComplete: 0.7 }));
+  });
+
+  it('no-speech confidence: Whisper’s 0.6 shows until picked, and a pick is written', async () => {
+    const server = setup();
+    renderSettings('/settings/voice');
+    expect(await screen.findByTestId('stt-no-speech-0.6')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('stt-no-speech-0.4'));
+    await waitFor(() => expect(server.writes).toContainEqual({ sttNoSpeechThreshold: 0.4 }));
   });
 
   it('a cloud engine: its model, voice and sound — ElevenLabs shows tone, stability, similarity, style and speed', async () => {

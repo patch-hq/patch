@@ -82,7 +82,7 @@ describe('a push token Expo reports dead in a receipt', () => {
         logger: silent,
         registry,
         presence: new PresenceTracker(),
-        wsHub: { sendToKind: () => 0 } as never,
+        connections: { sendToKind: () => 0 } as never,
         dataDir: dir,
         pushBackend,
         nowMs: () => 42,
@@ -127,7 +127,7 @@ describe('a push token Expo reports dead in a receipt', () => {
       logger: silent,
       registry,
       presence: new PresenceTracker(),
-      wsHub: { sendToKind: () => 0 } as never,
+      connections: { sendToKind: () => 0 } as never,
       dataDir: dir,
       pushBackend: {
         send: async () => ({
@@ -160,7 +160,7 @@ describe('a push token Expo reports dead in a receipt', () => {
       logger: silent,
       registry,
       presence: new PresenceTracker(),
-      wsHub: { sendToKind: () => 0 } as never,
+      connections: { sendToKind: () => 0 } as never,
       dataDir: dir,
       pushBackend: {
         send: async () => ({

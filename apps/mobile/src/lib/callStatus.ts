@@ -47,9 +47,7 @@ export function callPhaseLabel(phase: AudioSessionStateName): string {
 export function handsFreeHint(mode: AudioSessionMode, addressWord: string | null): string | null {
   if (mode !== 'hands-free') return null;
   const word = addressWord?.trim();
-  return word
-    ? `Start with “${word}” — or reply within 30s of it speaking`
-    : 'Start with your address word — or reply within 30s of it speaking';
+  return word ? `Start with “${word}”` : 'Start with your address word';
 }
 
 /** The name a call pill shows for the chat the call is on. */

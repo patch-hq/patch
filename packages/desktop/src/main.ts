@@ -35,6 +35,7 @@ import {
   globalShortcut,
   ipcMain,
   nativeImage,
+  nativeTheme,
   powerMonitor,
   powerSaveBlocker,
   session,
@@ -80,25 +81,26 @@ import { decideTrayClick } from './tray-toggle';
 import { TrayCalls, parseTrayCall, trayCallMenuItems, trayTitle, trayToolTip } from './tray-call';
 import { configurePermissions } from './permissions';
 import { askNotificationPermissionOnce } from './notificationPrompt';
-import { loadRetryDelay, shouldRetryLoad } from './load-retry';
 import {
   MOUNT_DEADLINE_MS,
   MOUNT_PROBE,
-  blankRetryDelay,
-  blankWindowPage,
-  isBlankWindowPage,
-} from './blank-window';
+  diagnosticPage,
+  isDiagnosticPage,
+  isServerError,
+  retryDelay,
+  shouldRetryLoad,
+  type LoadFailure,
+} from './load-diagnostic';
 import { readHostLink, serverLostText, watchServerLink } from './server-watch';
 import {
   ensureHostAnswering,
   friendlyComputerName,
   hostProcess,
   installLocalHost,
-  HOST_SERVICE_LABEL,
   localHostStatus,
   serverOrigin,
 } from './local-host';
-import { hostAnswers, kickstartHost, watchHost } from './host-watchdog';
+import { hostAnswers, watchHost } from './host-watchdog';
 import { LocalSttController } from './local-stt-controller';
 import { modelDir } from './local-stt-models';
 import { SherpaAccurateEngine, SherpaLiveEngine } from './local-stt-workers';
@@ -326,9 +328,7 @@ export interface DesktopEvent {
     | 'notification:click'
     | 'incoming-call:raise'
     | 'window:hidden'
-    | 'window:load-retry'
-    | 'window:blank'
-    | 'window:load-failed'
+    | 'window:load-failure'
     | 'window:render-process-gone'
     | 'meeting:detection-off'
     | 'meeting:detection-restart'
@@ -337,7 +337,8 @@ export interface DesktopEvent {
     | 'meeting:prompt-shown'
     | 'meeting:auto-ended'
     | 'server-watch:error'
-    | 'host-watchdog:restart'
+    | 'host-watchdog:state'
+    | 'host-watchdog:error'
     | 'notification:sound-error';
   ts: number;
   payload?: Record<string, unknown>;
@@ -623,7 +624,7 @@ export function createMainWindow(): BrowserWindow {
         });
     };
     win.webContents.once('did-finish-load', hand);
-    // A page that failed to load still hands over, to the load-retry screen.
+    // A page that failed to load still hands over, to the diagnostic page.
     win.webContents.once('did-fail-load', hand);
   }
   void win.loadURL(initialUrl ?? SERVER_URL);
@@ -787,28 +788,39 @@ function startServerLostWatch(): void {
 }
 let serverLostNotified = false;
 
-/** Restart this Mac's host when it stops answering (macOS; a stopped host stays stopped). */
+/** Tell the windows whether this Mac's host answers; restarting it is the person's click. */
 function startHostWatchdog(): void {
-  if (process.platform !== 'darwin' || typeof process.getuid !== 'function') return;
-  const uid = process.getuid();
+  if (process.platform !== 'darwin') return;
   const patchHome = join(app.getPath('home'), '.patch');
   watchHost({
     answers: async () =>
       !localHostStatus(app.getPath('home')).installed || (await hostAnswers(patchHome)),
-    restart: () => kickstartHost(HOST_SERVICE_LABEL, uid),
-    onRestart: (ok, detail) =>
-      logDesktopEvent({ type: 'host-watchdog:restart', payload: { ok, detail } }),
+    onChange: (responding) => {
+      hostResponding = responding;
+      logDesktopEvent({ type: 'host-watchdog:state', payload: { responding } });
+      for (const w of BrowserWindow.getAllWindows()) {
+        if (!w.isDestroyed()) w.webContents.send('patch:host-responding:changed', responding);
+      }
+    },
+    onError: (e) =>
+      logDesktopEvent({ type: 'host-watchdog:error', payload: { message: e.message } }),
   });
 }
+let hostResponding = true;
 
 /**
  * A document window's chrome on this platform. On Linux the window also names
  * its icon: the taskbar shows Electron's own otherwise, since an AppImage that
  * was never integrated into the desktop has no .desktop file to take it from.
  */
-function documentWindowChrome(): ReturnType<typeof windowChrome> & { icon?: string } {
+function documentWindowChrome(): ReturnType<typeof windowChrome> & {
+  icon?: string;
+  backgroundColor: string;
+} {
   return {
     ...windowChrome(process.platform),
+    // The colour behind the page until it paints, matching `--bg-app`, so a window is never black.
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#191817' : '#f2f0ea',
     ...(process.platform === 'linux' ? { icon: join(__dirname, '..', 'build', 'icon.png') } : {}),
   };
 }
@@ -1162,119 +1174,62 @@ function createVoiceOverlay(): BrowserWindow {
 }
 
 /**
- * Re-dial a window whose DOCUMENT load failed (spec/12 § Connection diagnostics
- * screen; see `load-retry.ts` for why), AND a window whose renderer PROCESS
- * died out from under an already-loaded document.
+ * Make sure the window never shows nothing (spec/12 § Connection diagnostics
+ * screen; see `load-diagnostic.ts`). The shell IS the SPA, so a failed
+ * document load, a server error page, a document that never mounts the app and
+ * a dead renderer are all failures the SPA cannot heal or report. Each puts the
+ * diagnostic page up at once; the page counts down and loads the app again.
  *
- * The shell IS the SPA, so either failure is one the SPA cannot heal itself —
- * `did-fail-load` leaves Chromium's error page; `render-process-gone` leaves a
- * blank/white one, because the document that would have shown an error is
- * gone along with the process that was rendering it. Nothing in Electron
- * reloads a window on its own in either case, which is what "Patch keeps
- * crashing to a white screen and needs refreshing on desktop" actually was —
- * a renderer crash (OOM, GPU fault, native asserts) with no listener to
- * recover it, so it sat blank until the user did the reload themself.
- *
- * A `patch-server` restart makes Caddy 502 for a second or two, which is
- * exactly long enough to catch a shell that happens to be loading; a renderer
- * crash has no comparable "it'll pass" window, so it gets the same ladder
- * rather than a bespoke one — sharing `attempt` means a crash-reload that
- * itself crashes still backs off and eventually gives up instead of spinning.
- *
- * The counter resets on every completed load, so the error state clears itself
- * the moment the server is back (or the reload holds), and a later blip gets
- * the full ladder again rather than resuming at its ceiling.
+ * The attempt count resets only when the app is seen mounted, so a server that
+ * answers every load with an error walks the ladder rather than restarting it.
  */
 function attachLoadRetry(win: BrowserWindow, url: string): void {
   let attempt = 0;
-  // Quiet reloads of a window that loaded but never mounted the app. Reset
-  // only when the app is seen mounted, since every reload "finishes" fine.
-  let blankAttempt = 0;
+  const showDiagnostic = (failure: LoadFailure): void => {
+    if (win.isDestroyed()) return;
+    attempt += 1;
+    const delay = retryDelay(attempt);
+    logDesktopEvent({ type: 'window:load-failure', payload: { url, failure, attempt, delay } });
+    const now = Date.now();
+    const page = diagnosticPage({
+      url,
+      shellVersion: app.getVersion(),
+      failure,
+      attempt,
+      retryAt: now + delay,
+      now,
+    });
+    void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`);
+  };
   win.webContents.on('did-finish-load', () => {
-    attempt = 0;
-    if (isBlankWindowPage(win.webContents.getURL())) return;
-    // A document that loaded but never mounted the app is a white window
-    // nothing else reports. Usually transient (a script request lost while the
-    // network was still coming back after sleep), so reload it a few times
-    // before saying so.
+    if (isDiagnosticPage(win.webContents.getURL())) return;
     setTimeout(() => {
-      if (win.isDestroyed()) return;
+      if (win.isDestroyed() || isDiagnosticPage(win.webContents.getURL())) return;
       void win.webContents
         .executeJavaScript(MOUNT_PROBE)
         .then((mounted: boolean) => {
-          if (win.isDestroyed()) return;
-          if (mounted) {
-            blankAttempt = 0;
-            return;
-          }
-          blankAttempt += 1;
-          const delay = blankRetryDelay(blankAttempt);
-          logDesktopEvent({ type: 'window:blank', payload: { url, attempt: blankAttempt, delay } });
-          if (delay !== null) {
-            setTimeout(() => {
-              if (!win.isDestroyed()) void win.loadURL(url);
-            }, delay).unref?.();
-            return;
-          }
-          // Quiet reloads spent: say so. The page keeps retrying on its own and
-          // the next attempt that mounts starts the ladder afresh.
-          blankAttempt = 0;
-          const page = blankWindowPage({ url, shellVersion: app.getVersion() });
-          void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`);
+          if (mounted) attempt = 0;
+          else showDiagnostic({ kind: 'unmounted' });
         })
         .catch((e: unknown) => {
-          logDesktopEvent({ type: 'window:blank', payload: { url, probeError: String(e) } });
+          logDesktopEvent({ type: 'window:load-failure', payload: { url, probeError: String(e) } });
         });
     }, MOUNT_DEADLINE_MS).unref?.();
   });
-  // A computer that wakes with the error page up tries the app straight away
-  // instead of waiting for the page's own timer.
-  const onResume = (): void => {
-    if (win.isDestroyed()) return;
-    if (isBlankWindowPage(win.webContents.getURL())) void win.loadURL(url);
-  };
-  powerMonitor.on('resume', onResume);
-  win.once('closed', () => powerMonitor.removeListener('resume', onResume));
+  // An error status on the document is a successful load as far as Chromium is
+  // concerned, so it never reaches `did-fail-load`.
+  win.webContents.on('did-navigate', (_event, navigatedTo, httpResponseCode) => {
+    if (isDiagnosticPage(navigatedTo) || !isServerError(httpResponseCode)) return;
+    showDiagnostic({ kind: 'http', status: httpResponseCode });
+  });
   win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, _url, isMainFrame) => {
     if (!shouldRetryLoad(errorCode, isMainFrame)) return;
-    attempt += 1;
-    const delay = loadRetryDelay(attempt);
-    if (delay === null) {
-      // NO FALLBACK: the ladder is spent, so the failure stays on screen. A
-      // server that is genuinely down must look down, not look like it is
-      // still trying.
-      logDesktopEvent({
-        type: 'window:load-failed',
-        payload: { errorCode, errorDescription, attempt },
-      });
-      return;
-    }
-    logDesktopEvent({
-      type: 'window:load-retry',
-      payload: { errorCode, errorDescription, attempt, delay },
-    });
-    setTimeout(() => {
-      if (!win.isDestroyed()) void win.loadURL(url);
-    }, delay).unref?.();
+    showDiagnostic({ kind: 'load', errorCode, errorDescription });
   });
   win.webContents.on('render-process-gone', (_event, details) => {
-    // 'clean-exit' is `webContents.forcefullyCrashRenderer()` or an
-    // intentional exit, not a crash — the window isn't blank, so leave it
-    // alone. Everything else (crashed/abnormal-exit/oom/killed/launch-failed/
-    // integrity-failure) means the process that was painting this window is
-    // gone, so the document is too: reload, on the same ladder as a failed
-    // load.
+    // 'clean-exit' is `webContents.forcefullyCrashRenderer()` or an intentional exit.
     if (details.reason === 'clean-exit') return;
-    attempt += 1;
-    const delay = loadRetryDelay(attempt);
-    logDesktopEvent({
-      type: 'window:render-process-gone',
-      payload: { reason: details.reason, exitCode: details.exitCode, attempt, delay },
-    });
-    if (delay === null) return; // NO FALLBACK: ladder spent, blank screen stands.
-    setTimeout(() => {
-      if (!win.isDestroyed()) void win.loadURL(url);
-    }, delay).unref?.();
+    showDiagnostic({ kind: 'crashed', reason: details.reason });
   });
 }
 
@@ -2171,6 +2126,7 @@ function registerSystemIpc(): void {
       await localHostProcess().stop({ keepOff: true });
     }
   });
+  ipcMain.handle('patch:host-responding:get', () => hostResponding);
   ipcMain.handle('patch:local-host:status', () => localHostStatus(app.getPath('home')));
   // Restart host: kill the host process on this computer and start a fresh one.
   // The way back from a host that hung, with no terminal and no log-out.
@@ -2582,6 +2538,15 @@ export function bootstrap(): void {
     // packaged app while working in a browser. NO FALLBACK: anything else, and
     // anything from another origin, is refused (permissions.ts).
     configurePermissions(session.defaultSession, SERVER_URL);
+    // A page holding unsaved edits vetoes its own unload with `beforeunload`, and
+    // Electron honours the veto silently, so app.quit() never completes and an
+    // update install waits forever. Once the app has been told to quit, the page
+    // does not get a vote; outside a quit the veto stands.
+    app.on('web-contents-created', (_event, contents) => {
+      contents.on('will-prevent-unload', (e) => {
+        if ((app as unknown as { isQuitting?: boolean }).isQuitting) e.preventDefault();
+      });
+    });
     // The quiet test instance leaves the real app's agent-browser endpoint file
     // (~/.patch) alone, so it never starts one.
     if (!QUIET) {

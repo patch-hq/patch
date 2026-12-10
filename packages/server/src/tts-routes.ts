@@ -14,8 +14,8 @@ import type { Logger } from 'pino';
 import { TTS_CLIP_MAX_CHARS, type WireEvent } from '@patch/wire';
 import type { ChatRegistry } from './chat-registry.js';
 import type { HostLink } from './host-link.js';
-import { requireAuth } from './folder-routes.js';
 import type { Registry } from './registry.js';
+import { authed } from './http/authed.js';
 
 export interface TtsRoutesDeps {
   logger: Logger;
@@ -53,68 +53,64 @@ export function registerTtsRoutes(app: FastifyInstance, deps: TtsRoutesDeps): vo
     w.resolve(event);
   });
 
-  app.post<{ Params: { chatId: string }; Body: { text?: unknown } }>(
+  app.post(
     '/api/chats/:chatId/tts',
-    async (req, reply) => {
-      try {
-        await requireAuth(req, deps.registry);
-      } catch (e) {
-        return reply
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message });
-      }
-      const { chatId } = req.params;
-      const text = req.body?.text;
-      if (typeof text !== 'string' || text.trim() === '' || text.length > TTS_CLIP_MAX_CHARS) {
-        return reply.code(400).send({
-          error: 'bad_text',
-          message: `text must be 1-${TTS_CLIP_MAX_CHARS} characters`,
+    authed<{ Params: { chatId: string }; Body: { text?: unknown } }>(
+      deps.registry,
+      async (req, reply) => {
+        const { chatId } = req.params;
+        const text = req.body?.text;
+        if (typeof text !== 'string' || text.trim() === '' || text.length > TTS_CLIP_MAX_CHARS) {
+          return reply.code(400).send({
+            error: 'bad_text',
+            message: `text must be 1-${TTS_CLIP_MAX_CHARS} characters`,
+          });
+        }
+        const chat = deps.chatRegistry.get(chatId);
+        if (!chat) {
+          return reply
+            .code(404)
+            .send({ error: 'chat_not_found', message: `chat not found: ${chatId}` });
+        }
+        const hostId = chat.hostId;
+        if (!deps.hostLink.isOnline(hostId)) {
+          return reply
+            .code(503)
+            .send({ error: 'host_offline', message: `${hostId} is offline`, hostId });
+        }
+        const requestId = deps.idGenerator();
+        const result = await new Promise<Response | 'timeout'>((resolve) => {
+          const timeout = setTimeout(() => {
+            pending.delete(requestId);
+            resolve('timeout');
+          }, TTS_TIMEOUT_MS);
+          pending.set(requestId, { resolve, timeout, hostId });
+          deps.hostLink.sendTo(hostId, BRIDGE_SURFACE_ID, {
+            type: 'patch.tts.request',
+            requestId,
+            hostId,
+            text,
+          });
         });
-      }
-      const chat = deps.chatRegistry.get(chatId);
-      if (!chat) {
+        if (result === 'timeout') {
+          deps.logger.warn({ chatId, hostId }, 'tts: host did not answer in time');
+          return reply
+            .code(504)
+            .send({ error: 'host_timeout', message: `${hostId} did not answer in time` });
+        }
+        if (!result.ok || result.data === undefined) {
+          const code = result.error?.code ?? 'internal';
+          return reply
+            .code(code === 'unavailable' ? 503 : 502)
+            .send({ error: code, message: result.error?.message ?? 'read aloud failed' });
+        }
+        const bytes = Buffer.from(result.data, 'base64');
         return reply
-          .code(404)
-          .send({ error: 'chat_not_found', message: `chat not found: ${chatId}` });
-      }
-      const hostId = chat.hostId;
-      if (!deps.hostLink.isOnline(hostId)) {
-        return reply
-          .code(503)
-          .send({ error: 'host_offline', message: `${hostId} is offline`, hostId });
-      }
-      const requestId = deps.idGenerator();
-      const result = await new Promise<Response | 'timeout'>((resolve) => {
-        const timeout = setTimeout(() => {
-          pending.delete(requestId);
-          resolve('timeout');
-        }, TTS_TIMEOUT_MS);
-        pending.set(requestId, { resolve, timeout, hostId });
-        deps.hostLink.sendTo(hostId, BRIDGE_SURFACE_ID, {
-          type: 'patch.tts.request',
-          requestId,
-          hostId,
-          text,
-        });
-      });
-      if (result === 'timeout') {
-        deps.logger.warn({ chatId, hostId }, 'tts: host did not answer in time');
-        return reply
-          .code(504)
-          .send({ error: 'host_timeout', message: `${hostId} did not answer in time` });
-      }
-      if (!result.ok || result.data === undefined) {
-        const code = result.error?.code ?? 'internal';
-        return reply
-          .code(code === 'unavailable' ? 503 : 502)
-          .send({ error: code, message: result.error?.message ?? 'read aloud failed' });
-      }
-      const bytes = Buffer.from(result.data, 'base64');
-      return reply
-        .code(200)
-        .header('content-type', result.mime ?? 'audio/wav')
-        .header('content-length', String(bytes.byteLength))
-        .send(bytes);
-    },
+          .code(200)
+          .header('content-type', result.mime ?? 'audio/wav')
+          .header('content-length', String(bytes.byteLength))
+          .send(bytes);
+      },
+    ),
   );
 }

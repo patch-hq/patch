@@ -9,22 +9,7 @@ import {
   AccountRotation,
   isAccountExhausted,
   outOfCreditSignal,
-  parseLimitResetsAt,
 } from '../src/accountFailover.js';
-
-// The exact string Claude Code returned on the box.
-const REAL =
-  "Claude Code returned an error result: You've hit your monthly spend limit · " +
-  'raise it at claude.ai/settings/usage?from=cc_cli_limit_message · ' +
-  'your weekly limit resets 8pm (UTC)';
-
-// The same string as the Mac actually logged on 6 Oct 2026 — same shape, but
-// the reset stated in the account holder's own zone, which is what Claude Code
-// does now and what nothing could read.
-const LONDON_REAL =
-  "Claude Code returned an error result: You've hit your monthly spend limit · " +
-  'raise it at claude.ai/settings/usage?from=cc_cli_limit_message · ' +
-  'your weekly limit resets 9pm (Europe/London)';
 
 // The same decision, taken from what the provider actually sent rather than
 // from its wording. `quotaLimits.status: 'rejected'` says the account is blocked
@@ -66,128 +51,6 @@ describe('outOfCreditSignal', () => {
   it('has no opinion on wording: nothing structured, not out of credit', () => {
     expect(outOfCreditSignal(undefined)).toBeUndefined();
     expect(isAccountExhausted(undefined)).toBe(false);
-  });
-});
-
-describe('parseLimitResetsAt', () => {
-  const noon = Date.UTC(2026, 8, 1, 12, 0, 0);
-
-  it('reads `resets 8pm (UTC)` as 20:00 the same day', () => {
-    expect(parseLimitResetsAt(REAL, noon)).toBe(Date.UTC(2026, 8, 1, 20, 0, 0));
-  });
-
-  it('reads a 24-hour time', () => {
-    expect(parseLimitResetsAt('· resets 17:44', noon)).toBe(Date.UTC(2026, 8, 1, 17, 44, 0));
-  });
-
-  it('does not read the digits of a zoneless 12-hour time as 24-hour', () => {
-    // `resets 8:30pm` names no zone (like `resets 8pm`), so it is unknown, not 08:30 UTC.
-    expect(parseLimitResetsAt('· resets 8:30pm', noon)).toBeUndefined();
-    expect(parseLimitResetsAt('· resets 8pm', noon)).toBeUndefined();
-  });
-
-  it('rolls to tomorrow when the stated hour has already passed, for a SESSION message', () => {
-    // A 5-hour window genuinely does have a same-time-tomorrow occurrence, so
-    // "resets 8pm" read at 9pm safely means next-day 8pm, not an hour ago.
-    const ninePm = Date.UTC(2026, 8, 1, 21, 0, 0);
-    expect(parseLimitResetsAt("You've hit your limit · resets 8pm (UTC)", ninePm)).toBe(
-      Date.UTC(2026, 8, 2, 20, 0, 0),
-    );
-  });
-
-  it('does NOT roll a WEEKLY message to tomorrow — it does not know which of the next 6 days is meant', () => {
-    // Reported as "the usage is wrong. says wed 18:25 but real claud eapp says
-    // tuesday 9pm": a weekly limit's bare-hour prose carries no date, so a
-    // stated hour already past today could mean tomorrow, or five days from
-    // now — "tomorrow" is not a safer guess than any other day, and patch was
-    // stating it as fact. NO FALLBACK: undefined, not an invented day.
-    const ninePm = Date.UTC(2026, 8, 1, 21, 0, 0);
-    expect(parseLimitResetsAt(REAL, ninePm)).toBeUndefined();
-  });
-
-  it('reads a WEEKLY message fine when the stated hour is still ahead today', () => {
-    expect(parseLimitResetsAt(REAL, noon)).toBe(Date.UTC(2026, 8, 1, 20, 0, 0));
-  });
-
-  it('handles 12am and 12pm without flipping them', () => {
-    expect(parseLimitResetsAt('resets 12am (UTC)', noon)).toBe(Date.UTC(2026, 8, 2, 0, 0, 0));
-    expect(parseLimitResetsAt('resets 12pm (UTC)', Date.UTC(2026, 8, 1, 6, 0, 0))).toBe(
-      Date.UTC(2026, 8, 1, 12, 0, 0),
-    );
-  });
-
-  it('reads an exact instant, which needs no interpreting at all', () => {
-    // Patch's own account of a stated limit writes one, and that sentence is
-    // what a chat's stored lastError holds.
-    expect(
-      parseLimitResetsAt('Usage limit reached. It resets at 2026-09-15T04:00:00Z.', noon),
-    ).toBe(Date.UTC(2026, 8, 15, 4, 0, 0));
-    // Past instants are returned as stated: unlike a bare hour, an instant
-    // cannot mean "tomorrow", and pretending otherwise invents a reset.
-    expect(parseLimitResetsAt('resets at 2026-08-01T04:00:00Z', noon)).toBe(
-      Date.UTC(2026, 7, 1, 4, 0, 0),
-    );
-  });
-
-  it('returns undefined rather than guessing when it states no time, or a zone we cannot read', () => {
-    expect(parseLimitResetsAt("You've hit your monthly spend limit", noon)).toBeUndefined();
-    // An ABBREVIATION, refused on purpose. ICU resolves this one by legacy
-    // alias, but `IST` names three zones and `CST` two, and the string does not
-    // say which — so none of them is read. See `resolvableZone`.
-    expect(parseLimitResetsAt('resets 8pm (PST)', noon)).toBeUndefined();
-    expect(parseLimitResetsAt('resets 25:00', noon)).toBeUndefined();
-    // A bare hour with no zone at all is not read as UTC by the am/pm wording:
-    // guessing the zone has a whole-day blast radius.
-    expect(parseLimitResetsAt('resets 8pm', noon)).toBeUndefined();
-  });
-
-  // THE WORDING THAT COST THIRTEEN HOURS (chat 01M3Y2GYHVQB6N1N3MV6WH6P32,
-  // 6 Oct 2026). Claude Code states the reset in the ACCOUNT HOLDER'S zone, not
-  // in UTC. Unread, the account was sidelined with no reset instant, so
-  // `creditResume.arm()` had nothing to arm for and the turn fell through to a
-  // 60-second guess that re-ran it 48 times against a host with no credit.
-  describe('a reset stated in a named IANA zone', () => {
-    it('reads `resets 9pm (Europe/London)` as 21:00 London time', () => {
-      // 1 Sep is BST, so London 21:00 is 20:00Z — the hour UTC-only parsing
-      // would have put an hour late had it read it at all.
-      expect(parseLimitResetsAt(LONDON_REAL, noon)).toBe(Date.UTC(2026, 8, 1, 20, 0, 0));
-    });
-
-    it('reads a zone that is BEHIND UTC, where the reset lands on the next UTC day', () => {
-      expect(parseLimitResetsAt('resets 8pm (America/New_York)', noon)).toBe(
-        Date.UTC(2026, 8, 2, 0, 0, 0),
-      );
-    });
-
-    it('reads a 24-hour time with a named zone', () => {
-      expect(parseLimitResetsAt('resets 21:30 (Europe/London)', noon)).toBe(
-        Date.UTC(2026, 8, 1, 20, 30, 0),
-      );
-    });
-
-    it('uses the offset in force at the RESET, not at `now`, across a DST change', () => {
-      // 25 Oct 2026 02:00 BST is when London goes back to GMT. Asked at
-      // 00:30 BST (23:30Z the day before) for a 23:00 reset, the answer is
-      // 23:00 GMT = 23:00Z — an hour later than `now`'s offset would give.
-      const justAfterMidnightBst = Date.UTC(2026, 9, 24, 23, 30, 0);
-      expect(parseLimitResetsAt('resets 23:00 (Europe/London)', justAfterMidnightBst)).toBe(
-        Date.UTC(2026, 9, 25, 23, 0, 0),
-      );
-    });
-
-    it('rolls a SESSION limit to the same wall clock tomorrow, not to +24h', () => {
-      // Read an hour after the stated hour, the day London loses an hour: the
-      // next 2am on the holder's clock is 25 hours away, not 24.
-      const threeAmBst = Date.UTC(2026, 9, 24, 2, 0, 0);
-      expect(parseLimitResetsAt('session limit resets 2am (Europe/London)', threeAmBst)).toBe(
-        Date.UTC(2026, 9, 25, 2, 0, 0),
-      );
-    });
-
-    it('still refuses to invent a day for a WEEKLY limit whose stated hour has passed', () => {
-      const tenPmLondon = Date.UTC(2026, 8, 1, 21, 0, 0);
-      expect(parseLimitResetsAt(LONDON_REAL, tenPmLondon)).toBeUndefined();
-    });
   });
 });
 
@@ -371,17 +234,6 @@ describe('AccountRotation — exhaustion expires on its own', () => {
 // clock waking every few minutes to ask whether anything changed. These pin the
 // arithmetic the arming depends on.
 describe('the reset instant is known, so it can be armed for', () => {
-  it('gives a delay from now to the stated reset, not a poll interval', () => {
-    const now = Date.UTC(2026, 8, 1, 12, 0, 0);
-    const at = parseLimitResetsAt(
-      "You've hit your monthly spend limit · your weekly limit resets 8pm (UTC)",
-      now,
-    );
-    expect(at).toBeDefined();
-    // Eight hours away — a timer, not 96 wake-ups.
-    expect(at! - now).toBe(8 * 60 * 60 * 1000);
-  });
-
   it('an exhausted account with no stated reset arms nothing', () => {
     // Nothing to wait FOR. It waits for a person adding a key instead of a poll
     // that would only be guessing.

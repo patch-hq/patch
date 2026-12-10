@@ -46,9 +46,7 @@ A chat's back arrow, and the phone's own back gesture or button while a chat is 
 
 Same conceptual shape as the web sidebar (see `14-design-web.md` § Sidebar), rendered as a single full-width column under a slim header.
 
-Directly under the header sits the view dropdown (§ View dropdown) — the phone's equivalent of the sidebar's own view switch (`14-design-web.md` § Sidebar §1b), as its own row: the phone has no room to put it beside a search field the way the sidebar does, and search stays reached through the header's own search button (§ Search) rather than sharing this row. Its `All` option is the `Chats` view described below; `Batch` swaps the column for the batch review view (§ Batch view).
-
-Beside it sits a second dropdown, the grouping: `Group by project` (default) or `Group by status`, as web's sidebar offers (`14-design-web.md` § Sidebar). Grouped by status, the Folders section's rows are re-bucketed under Failed, Waiting on you, Ready to review (finished, unread), Working and Done headings, in that order, each row in exactly one bucket, empty buckets omitted, rows in the order the project grouping would have listed them; Pinned, Channels, Hidden, Snoozed and Archived are unchanged. The choice is remembered across launches.
+Directly under the header sits the view row (§ View row): status chips for what the list shows, and at its right end an icon that chooses how it is grouped. Search stays reached through the header's own search button (§ Search).
 
 The `Chats` view itself:
 
@@ -92,19 +90,36 @@ Same badge system as web (see `14-design-web.md` § Status badges), drawn from t
 - `monitoring` — a static clock glyph in the same muted grey — no turn is in flight; the agent has a self-wake armed and will check back on its own.
 - `read` — small grey ✓ tick; row name/preview subtly greyed.
 
-### View dropdown
+### View row
 
-One pill + pop-up (`All chats ▾`), the same shape as every other dropdown on the phone (a pill naming the current choice opening a dismissible option list — see § New chat flow → folder/model pickers): `All` · `Unread` · `Ready` · `Working` · `Waiting on you` · `Failed` · `Batch`. Picking an option is exclusive — always exactly one of the seven. The trigger reads `All chats` at rest and the chosen option's own label otherwise. The choice persists on the device across launches, the same as the Chats tab's own collapsible sections (§ Chats tab).
+One row under the header, replacing the two boxed dropdowns that were there (they were too big for the row and cut their own labels off).
+
+- **Status chips**, left: `All` · `Unread` · `Ready` · `Working` · `Waiting on you` · `Failed`, then `Batch` while that experimental switch is on. Pills sized to their words (14 px text, 6×12 padding, full radius, a hairline border on the raised paper; the chosen one in the accent tint with semibold leaf text). Exactly one is chosen. The chips scroll sideways and fade out at the row's right edge rather than wrapping or truncating.
+- **View icon**, right, pinned so the chips scroll under it: a layers glyph (24 px, 40×36 touch target). Tapping it opens a small anchored menu under the icon — `Project` · `Status` · `Tasks` (Tasks only with that switch on) — with a tick on the current one; tapping outside closes it.
+- Both choices persist on the device across launches.
+
+What each status shows:
 
 - `All` — nothing is filtered; the `Chats` view described above.
-- `Unread` — filters the Chats view to Pinned + Folders only — Channels and Snoozed hide entirely, Archived stays — down to rows that need you (`done` or `permission`, the latter also covering a declared `question`; § Status badges). Opening one of those rows marks it read, which would ordinarily drop it out of the filter; instead it stays in the filtered list, greyed exactly as any other read row, until you navigate to a DIFFERENT chat — that navigation is what releases it, and only one row is ever held this way at a time. This lets the queue be cleared one at a time: reading a chat and moving to the next removes the one just left, rather than the row vanishing under your thumb the instant you tap it. Within the filtered list, rows keep the Chats view's normal order (`14-design-web.md` § Sidebar ordering): nothing an agent does, including a permission prompt appearing, moves a row. With nothing left in the queue the list shows the same empty-state pattern as everywhere else (§ Empty states): "Nothing needs attention" — "You're all caught up."
+- `Unread` — filters the Chats view to Pinned + Folders only — Channels and Snoozed hide entirely, Archived stays — down to rows that need you (`done` or `permission`, the latter also covering a declared `question`; § Status badges). Opening one of those rows marks it read, which would ordinarily drop it out of the filter; instead it stays in the filtered list, greyed exactly as any other read row, until you navigate to a DIFFERENT chat — that navigation is what releases it, and only one row is ever held this way at a time.
 - `Ready` — every chat that has responded and is ready to read, whether or not it has been read yet, plus every chat waiting on the user (so `Waiting on you` rows also appear here). Narrows Pinned + Folders like the three below.
-- `Working` / `Waiting on you` / `Failed` — narrows Pinned + Folders to rows in that one state (§ Status badges), leaving Channels, Hidden, Snoozed and Archived showing: these ask "what's in this state", not "what needs me", so the rest of the list stays reachable. Driven off the same badge precedence the row's own glyph uses, so what you filter for and what you see on the row can never disagree.
-- `Batch` — with no batch running, opens the start picker (§ Batch view). While a batch runs the dropdown is not drawn: the batch view owns the column.
+- `Working` / `Waiting on you` / `Failed` — narrows Pinned + Folders to rows in that one state (§ Status badges), leaving Channels, Hidden, Snoozed and Archived showing. Driven off the same badge precedence the row's own glyph uses.
+- `Batch` — with no batch running, opens the start picker (§ Batch view). While a batch runs the view row is not drawn: the batch view owns the column.
+
+### Tasks grouping
+
+With the view icon on `Tasks` (`04-chats-and-folders.md` § Tasks), the Folders section becomes the areas and tasks, as on web (`14-design-web.md` § Tasks view):
+
+- An area is a section header in the list's own header style (`Home ▾`), collapsible and remembered, with a `+` at its right that adds a task (an inline text field at the end of the area; Done on the keyboard creates it, a blank one cancels).
+- A task is a line: a 22 px tick circle, the name (16 px semibold), its open-chat count and a `+` that starts a new chat in it (the new-chat screen opens with the task as a `Task` chip, × to clear). Long-press the task: Rename, Move to area, Delete task.
+- Its chats are the ordinary row cards, stepped in 34 px under the task name, every row tool intact. A task with no open chats shows a quiet `+ New chat` line.
+- Tapping the circle ticks it: filled circle, struck name, greyed chats and an `Undo` pill on the right for five seconds, then `task.complete` is sent.
+- `+ New area` after the last area; `Unsorted ▾` last, its rows naming their project on their second line.
+- The row actions sheet (long-press or ⋯) gains `Move to task` while the switch is on: it opens a sheet titled `Move to task` listing open tasks under area labels, the current one ticked, then `New task…` and `Take out of task`.
 
 ### Batch view
 
-While a batch runs the batch view replaces the whole Chats column, dropdown included, whatever the device last showed — the server's batch state decides, not a preference — and only `End batch` (no notification, nothing rolls over) or the batch ending returns the list. With no batch running the dropdown's `Batch` option (§ View dropdown) opens the start picker. It is the same account-wide batch, held server-side, as web (`14-design-web.md` § Batch mode); the phone and the sidebar can never disagree about what is in it or whether it has checked in. The picker offers the same check-in choice web does: `15 min` / `20 min` / `30 min` (default 20), or `When all done` (capped at 30 min). Membership is automatic — every chat started or messaged into while a batch is running joins it — not curated through a row toggle. A batch spans hosts.
+While a batch runs the batch view replaces the whole Chats column, view row included, whatever the device last showed — the server's batch state decides, not a preference — and only `End batch` (no notification, nothing rolls over) or the batch ending returns the list. With no batch running the `Batch` chip (§ View row) opens the start picker. It is the same account-wide batch, held server-side, as web (`14-design-web.md` § Batch mode); the phone and the sidebar can never disagree about what is in it or whether it has checked in. The picker offers the same check-in choice web does: `15 min` / `20 min` / `30 min` (default 20), or `When all done` (capped at 30 min). Membership is automatic — every chat started or messaged into while a batch is running joins it — not curated through a row toggle. A batch spans hosts.
 
 Before check-in, the view shows the check-in time and the member rows (the same chat-row component the Chats view uses, but marked only "waiting" — no status badge) with a remove (×) control beside each, plus a `Batch running` header and `Check in now` and `End batch` controls. Removing only drops the chat from the batch; the chat itself, and its place in the Chats view, is untouched.
 
@@ -112,7 +127,7 @@ Check-in happens at the first of: the chosen time elapsing, every member finishi
 
 The batch ends once every member ready at check-in (or since) has been opened — from anywhere, not only this view. Members still running when it ends roll into the next batch, started the same way. Hidden and snoozed chats are never members, and with the `Batch view` switch off nothing batch-related exists.
 
-Tapping the check-in push notification lands on the batch view: it sets the view dropdown to `Batch` and opens the Chats tab if another screen was showing, exactly as a message notification opens its source chat.
+Tapping the check-in push notification lands on the batch view: it sets the view row to `Batch` and opens the Chats tab if another screen was showing, exactly as a message notification opens its source chat.
 
 ### Row tools
 
@@ -330,7 +345,7 @@ Every empty surface uses one pattern. A centred lucide icon (touch-sized, `ink-3
 - No channels — a channels icon + "No channels yet" + "Speakers appears here once connected."
 - Nothing snoozed — a clock icon + "Nothing snoozed" + "Snoozed chats wait here until they come back."
 - No batch running (§ Batch view) — a layers icon + "Start a batch" + "Pick when it checks in."
-- Nothing needs attention (§ View dropdown) — an inbox icon + "Nothing needs attention" + "You're all caught up."
+- Nothing needs attention (§ View row) — an inbox icon + "Nothing needs attention" + "You're all caught up."
 - Empty host folder (§ Host files and terminal) — a folder icon + "Empty folder" + "There is nothing in this folder."
 - No devices, no secrets, empty chat search follow the same shape.
 

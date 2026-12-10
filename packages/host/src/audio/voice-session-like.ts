@@ -59,6 +59,13 @@ export interface VoiceSessionLike {
   finalizeNote(): Promise<boolean>;
   /** DEV/TEST seam: inject a transcribed utterance as if STT had produced it. */
   injectTranscript(text: string): Promise<void>;
+  /**
+   * spec/07 § Session modes — in hands-free the provider hears no microphone, so the
+   * shared gate tells the session the user spoke over its reply: stop the surface
+   * playing it, keep what was heard, and cancel the provider's response where the
+   * engine has a way to. A session that never runs behind the gate refuses.
+   */
+  interruptReply(): void;
   /** Synthesise + play `text` with no chat turn behind it. */
   speak(text: string): Promise<void>;
   /** `reason`: why the session ends (`ended`, `ended_by_agent`, `line_lost`, a provider error), for its closing log. */

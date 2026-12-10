@@ -14,7 +14,7 @@ import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
 import type { Registry } from './registry.js';
 import type { HostLink } from './host-link.js';
-import { requireAuth } from './folder-routes.js';
+import { authed } from './http/authed.js';
 
 export interface VoiceprintRoutesDeps {
   logger: Logger;
@@ -111,18 +111,10 @@ export function registerVoiceprintRoutes(app: FastifyInstance, deps: VoiceprintR
     };
   }
 
-  app.post<{ Body: { pcm?: unknown } }>(
+  app.post(
     '/api/voice/voiceprint',
     { bodyLimit: VOICEPRINT_BODY_LIMIT },
-    async (req, reply) => {
-      let auth;
-      try {
-        auth = await requireAuth(req, deps.registry);
-      } catch (e) {
-        return reply
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message });
-      }
+    authed<{ Body: { pcm?: unknown } }>(deps.registry, async (req, reply, auth) => {
       const pcm = req.body?.pcm;
       if (typeof pcm !== 'string' || pcm.length === 0) {
         return reply
@@ -131,19 +123,14 @@ export function registerVoiceprintRoutes(app: FastifyInstance, deps: VoiceprintR
       }
       const r = await roundTrip(auth.surfaceId, { op: 'embed', pcm });
       return reply.code(r.status).send(r.payload);
-    },
+    }),
   );
 
-  app.get('/api/voice/recent-voices', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
-    const r = await roundTrip(auth.surfaceId, { op: 'recent' });
-    return reply.code(r.status).send(r.payload);
-  });
+  app.get(
+    '/api/voice/recent-voices',
+    authed(deps.registry, async (req, reply, auth) => {
+      const r = await roundTrip(auth.surfaceId, { op: 'recent' });
+      return reply.code(r.status).send(r.payload);
+    }),
+  );
 }

@@ -160,7 +160,7 @@ export class StateEventBuilder {
 
   /**
    * The chat is stopped on a person: a permission or question it is parked on, a status it
-   * declared, or an error the retry ladder has given up on. Hidden and snooze both show a chat
+   * declared, or a turn that failed. Hidden and snooze both show a chat
    * through this, and it hides or snoozes again when it settles.
    */
   needsUser(chatId: string): boolean {
@@ -171,7 +171,7 @@ export class StateEventBuilder {
       state.declaredStatus !== null ||
       this.host.permissions.hasPending(chatId) ||
       activity === 'awaiting-permission' ||
-      (activity === 'errored' && !this.host.recovery.retrying(chatId))
+      activity === 'errored'
     );
   }
 
@@ -200,8 +200,6 @@ export class StateEventBuilder {
       turnOrigin: s.turnOrigin,
       // Whether the user killed the turn this state belongs to (spec/09 § A turn the user stopped).
       ...stoppedByField(this.host.turnControl.endedBy(chatId)),
-      // Whether an errored turn is final; the server reads it on the edge into `errored` to decide whether to notify.
-      turnRetrying: this.host.recovery.retrying(chatId),
       status: s.status,
       statusSummary: s.statusSummary,
       statusKind: s.statusKind,

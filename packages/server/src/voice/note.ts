@@ -27,11 +27,11 @@ import { PassThrough } from 'node:stream';
 import { z } from 'zod';
 import { CLOUD_STT_ENGINES, CLOUD_TTS_ENGINES, DirectTtsSound } from '@patch/wire/direct-call';
 import type { Logger } from 'pino';
-import { verifySurfaceCredential } from '@patch/auth';
 import { DirectCallUsage, type VoiceAppSurfaceKind, type WireEvent } from '@patch/wire';
 import type { Registry } from '../registry.js';
 import type { ChatRegistry } from '../chat-registry.js';
 import type { HostLink } from '../host-link.js';
+import { authed } from '../http/authed.js';
 
 /**
  * A clip is minutes of speech, uploaded and transcribed in one request, so it
@@ -64,30 +64,6 @@ function normaliseSurfaceKind(raw: string | undefined): VoiceAppSurfaceKind {
   return VALID_SURFACE_KINDS.includes(raw as VoiceAppSurfaceKind)
     ? (raw as VoiceAppSurfaceKind)
     : 'mobile';
-}
-
-async function requireAuth(
-  req: FastifyRequest,
-  registry: Registry,
-): Promise<{ surfaceId: string }> {
-  const generic = (): Error & { statusCode?: number } => {
-    const e = new Error('unauthenticated') as Error & { statusCode?: number };
-    e.statusCode = 401;
-    return e;
-  };
-  const account = registry.getAccount();
-  if (!account) throw generic();
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) throw generic();
-  const jwt = authHeader.slice('Bearer '.length).trim();
-  let claims;
-  try {
-    claims = await verifySurfaceCredential(jwt, { userPublicKey: account.userPublicKey });
-  } catch {
-    throw generic();
-  }
-  if (registry.isRevoked(claims.surface_id)) throw generic();
-  return { surfaceId: claims.surface_id };
 }
 
 export interface VoiceNoteRouteDeps {
@@ -233,70 +209,64 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     return { ok: true, transcript: result.transcript };
   }
 
-  app.post('/api/voice/note', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
+  app.post(
+    '/api/voice/note',
+    authed(deps.registry, async (req, reply, auth) => {
+      const parsed = await parseAudio(req);
+      if ('error' in parsed) return reply.code(400).send({ error: parsed.error });
+      const { chatId, audio, format } = parsed;
+      const surfaceKind = normaliseSurfaceKind(parsed.surfaceKindRaw);
+      const prefix = parsed.prefix ?? '';
 
-    const parsed = await parseAudio(req);
-    if ('error' in parsed) return reply.code(400).send({ error: parsed.error });
-    const { chatId, audio, format } = parsed;
-    const surfaceKind = normaliseSurfaceKind(parsed.surfaceKindRaw);
-    const prefix = parsed.prefix ?? '';
+      if (!chatId || chatId.length === 0) {
+        return reply.code(400).send({ error: 'chatId is required' });
+      }
+      if (!audio || audio.byteLength === 0) {
+        return reply.code(400).send({ error: 'audio file is required' });
+      }
+      // Unreachable via HTTP: @fastify/multipart's own `fileSize` limit (app.ts,
+      // registered at the same 25MB ceiling this route was sized for) always
+      // truncates/rejects an oversized part first, landing in the parse `catch`
+      // above with a 400, so `audio.byteLength` can never exceed this here.
+      /* v8 ignore next 3 */
+      if (audio.byteLength > MAX_CLIP_BYTES) {
+        return reply.code(413).send({ error: 'audio clip too large' });
+      }
 
-    if (!chatId || chatId.length === 0) {
-      return reply.code(400).send({ error: 'chatId is required' });
-    }
-    if (!audio || audio.byteLength === 0) {
-      return reply.code(400).send({ error: 'audio file is required' });
-    }
-    // Unreachable via HTTP: @fastify/multipart's own `fileSize` limit (app.ts,
-    // registered at the same 25MB ceiling this route was sized for) always
-    // truncates/rejects an oversized part first, landing in the parse `catch`
-    // above with a 400, so `audio.byteLength` can never exceed this here.
-    /* v8 ignore next 3 */
-    if (audio.byteLength > MAX_CLIP_BYTES) {
-      return reply.code(413).send({ error: 'audio clip too large' });
-    }
+      // NO SILENT FALLBACK (mirrors /send-to, /voice/token): a note for an
+      // unknown chatId must be rejected, not transcribed-then-dropped.
+      if (!deps.chatRegistry.get(chatId)) {
+        return reply.code(404).send({ error: `chat not found: ${chatId}` });
+      }
 
-    // NO SILENT FALLBACK (mirrors /send-to, /voice/token): a note for an
-    // unknown chatId must be rejected, not transcribed-then-dropped.
-    if (!deps.chatRegistry.get(chatId)) {
-      return reply.code(404).send({ error: `chat not found: ${chatId}` });
-    }
+      const result = await transcribe(auth.surfaceId, surfaceKind, format, audio);
+      if (!result.ok) return reply.code(result.status).send(result.body);
 
-    const result = await transcribe(auth.surfaceId, surfaceKind, format, audio);
-    if (!result.ok) return reply.code(result.status).send(result.body);
+      // The surface may have had text already typed into the composer the note was
+      // started from (spec/07 § 1. Voice note — the new-chat composer's mic). That
+      // text LEADS the turn and the transcript is appended to it, one space
+      // between, the same join dictation uses. An empty side of the join is simply
+      // absent — never a bare space, never a dropped half.
+      const text = [prefix.trim(), result.transcript.trim()].filter((p) => p.length > 0).join(' ');
 
-    // The surface may have had text already typed into the composer the note was
-    // started from (spec/07 § 1. Voice note — the new-chat composer's mic). That
-    // text LEADS the turn and the transcript is appended to it, one space
-    // between, the same join dictation uses. An empty side of the join is simply
-    // absent — never a bare space, never a dropped half.
-    const text = [prefix.trim(), result.transcript.trim()].filter((p) => p.length > 0).join(' ');
+      // Inject it as the chat's next user turn. The server is one of
+      // the two legitimate attachers of `source` (the voice-device
+      // hook, and this route); it goes straight to the host link (not the surface
+      // ingress path, which strips `source`). The host prepends `[voice • <kind>]`.
+      deps.hostLink.send(auth.surfaceId, {
+        type: 'chat.input',
+        chatId,
+        message: text,
+        localId: deps.idGenerator(),
+        source: { kind: 'voice-app', surfaceKind },
+      });
 
-    // Inject it as the chat's next user turn. The server is one of
-    // the two legitimate attachers of `source` (the voice-device
-    // hook, and this route); it goes straight to the host link (not the surface
-    // ingress path, which strips `source`). The host prepends `[voice • <kind>]`.
-    deps.hostLink.send(auth.surfaceId, {
-      type: 'chat.input',
-      chatId,
-      message: text,
-      localId: deps.idGenerator(),
-      source: { kind: 'voice-app', surfaceKind },
-    });
-
-    // `transcript` is what Whisper heard; `text` is the turn that was actually
-    // injected. The caller echoes `text`, so its local bubble matches the
-    // persisted turn and reconciles against it instead of duplicating.
-    return reply.code(200).send({ ok: true, transcript: result.transcript, text });
-  });
+      // `transcript` is what Whisper heard; `text` is the turn that was actually
+      // injected. The caller echoes `text`, so its local bubble matches the
+      // persisted turn and reconciles against it instead of duplicating.
+      return reply.code(200).send({ ok: true, transcript: result.transcript, text });
+    }),
+  );
 
   const pendingTurn = new Map<
     string,
@@ -317,99 +287,88 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
   // POST /api/voice/turn-check — dictation mode (spec/07 § Dictation mode)
   // asks, at a short silence, whether the speaker has finished. The host runs
   // Smart Turn on the clip so far and answers with a probability.
-  app.post('/api/voice/turn-check', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
-    const parsed = await parseAudio(req);
-    if ('error' in parsed) return reply.code(400).send({ error: parsed.error });
-    const { audio, format } = parsed;
-    if (!audio || audio.byteLength === 0) {
-      return reply.code(400).send({ error: 'audio file is required' });
-    }
-    if (format !== 'wav') return reply.code(400).send({ error: 'a turn check takes a WAV clip' });
-    /* v8 ignore next 3 -- same @fastify/multipart fileSize guard as /voice/note. */
-    if (audio.byteLength > MAX_CLIP_BYTES) {
-      return reply.code(413).send({ error: 'audio clip too large' });
-    }
-    const requestId = deps.idGenerator();
-    const result = await new Promise<
-      Extract<WireEvent, { type: 'patch.voice.turn_check_response' }> | 'timeout'
-    >((resolveP) => {
-      const timeout = setTimeout(() => {
-        pendingTurn.delete(requestId);
-        resolveP('timeout');
-      }, TURN_CHECK_TIMEOUT_MS);
-      pendingTurn.set(requestId, { resolve: resolveP, timeout });
-      deps.hostLink.send(auth.surfaceId, {
-        type: 'patch.voice.turn_check_request',
-        requestId,
-        audioBase64: audio.toString('base64'),
+  app.post(
+    '/api/voice/turn-check',
+    authed(deps.registry, async (req, reply, auth) => {
+      const parsed = await parseAudio(req);
+      if ('error' in parsed) return reply.code(400).send({ error: parsed.error });
+      const { audio, format } = parsed;
+      if (!audio || audio.byteLength === 0) {
+        return reply.code(400).send({ error: 'audio file is required' });
+      }
+      if (format !== 'wav') return reply.code(400).send({ error: 'a turn check takes a WAV clip' });
+      /* v8 ignore next 3 -- same @fastify/multipart fileSize guard as /voice/note. */
+      if (audio.byteLength > MAX_CLIP_BYTES) {
+        return reply.code(413).send({ error: 'audio clip too large' });
+      }
+      const requestId = deps.idGenerator();
+      const result = await new Promise<
+        Extract<WireEvent, { type: 'patch.voice.turn_check_response' }> | 'timeout'
+      >((resolveP) => {
+        const timeout = setTimeout(() => {
+          pendingTurn.delete(requestId);
+          resolveP('timeout');
+        }, TURN_CHECK_TIMEOUT_MS);
+        pendingTurn.set(requestId, { resolve: resolveP, timeout });
+        deps.hostLink.send(auth.surfaceId, {
+          type: 'patch.voice.turn_check_request',
+          requestId,
+          audioBase64: audio.toString('base64'),
+        });
       });
-    });
-    if (result === 'timeout') {
-      deps.logger.warn('voice: host turn check timed out');
-      return reply.code(504).send({
-        error: 'daemon_timeout',
-        message: 'the host did not answer the turn check — it may need updating',
-      });
-    }
-    if (!result.ok || result.probability === undefined) {
-      const code = result.error?.code ?? 'internal';
-      return reply.code(code === 'unsupported_format' ? 400 : 502).send({
-        error: code,
-        message: result.error?.message ?? 'turn check failed',
-      });
-    }
-    return reply.code(200).send({ ok: true, probability: result.probability });
-  });
+      if (result === 'timeout') {
+        deps.logger.warn('voice: host turn check timed out');
+        return reply.code(504).send({
+          error: 'daemon_timeout',
+          message: 'the host did not answer the turn check — it may need updating',
+        });
+      }
+      if (!result.ok || result.probability === undefined) {
+        const code = result.error?.code ?? 'internal';
+        return reply.code(code === 'unsupported_format' ? 400 : 502).send({
+          error: code,
+          message: result.error?.message ?? 'turn check failed',
+        });
+      }
+      return reply.code(200).send({ ok: true, probability: result.probability });
+    }),
+  );
 
   // POST /api/voice/transcribe — transcribe ONLY (no chat injection). The
   // composer mic (spec/C1) records a clip and drops the recognised text into the
   // composer input for the user to edit before sending, so the turn must NOT be
   // submitted here. Same auth gate + host round-trip as /voice/note, minus the
   // chatId + chat.input inject.
-  app.post('/api/voice/transcribe', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
+  app.post(
+    '/api/voice/transcribe',
+    authed(deps.registry, async (req, reply, auth) => {
+      const parsed = await parseAudio(req);
+      if ('error' in parsed) return reply.code(400).send({ error: parsed.error });
+      const { audio, format } = parsed;
+      const surfaceKind = normaliseSurfaceKind(parsed.surfaceKindRaw);
+      if (parsed.engine !== undefined && parsed.engine !== 'whisper') {
+        return reply.code(400).send({ error: `unknown engine: ${parsed.engine}` });
+      }
 
-    const parsed = await parseAudio(req);
-    if ('error' in parsed) return reply.code(400).send({ error: parsed.error });
-    const { audio, format } = parsed;
-    const surfaceKind = normaliseSurfaceKind(parsed.surfaceKindRaw);
-    if (parsed.engine !== undefined && parsed.engine !== 'whisper') {
-      return reply.code(400).send({ error: `unknown engine: ${parsed.engine}` });
-    }
+      if (!audio || audio.byteLength === 0) {
+        return reply.code(400).send({ error: 'audio file is required' });
+      }
+      /* v8 ignore next 3 -- same @fastify/multipart fileSize guard as /voice/note. */
+      if (audio.byteLength > MAX_CLIP_BYTES) {
+        return reply.code(413).send({ error: 'audio clip too large' });
+      }
 
-    if (!audio || audio.byteLength === 0) {
-      return reply.code(400).send({ error: 'audio file is required' });
-    }
-    /* v8 ignore next 3 -- same @fastify/multipart fileSize guard as /voice/note. */
-    if (audio.byteLength > MAX_CLIP_BYTES) {
-      return reply.code(413).send({ error: 'audio clip too large' });
-    }
-
-    const result = await transcribe(
-      auth.surfaceId,
-      surfaceKind,
-      format,
-      audio,
-      parsed.engine === 'whisper' ? 'whisper' : undefined,
-    );
-    if (!result.ok) return reply.code(result.status).send(result.body);
-    return reply.code(200).send({ ok: true, transcript: result.transcript });
-  });
+      const result = await transcribe(
+        auth.surfaceId,
+        surfaceKind,
+        format,
+        audio,
+        parsed.engine === 'whisper' ? 'whisper' : undefined,
+      );
+      if (!result.ok) return reply.code(result.status).send(result.body);
+      return reply.code(200).send({ ok: true, transcript: result.transcript });
+    }),
+  );
 
   // ---- Direct calls' cloud speech (spec/07 § Direct calls) ----
   //
@@ -499,32 +458,28 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     .strict();
 
   // An utterance runs up to two minutes: ~5 MB as base64 WAV.
-  app.post('/api/voice/direct/transcribe', { bodyLimit: MAX_CLIP_BYTES }, async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
+  app.post(
+    '/api/voice/direct/transcribe',
+    { bodyLimit: MAX_CLIP_BYTES },
+    authed(deps.registry, async (req, reply, auth) => {
+      const body = TranscribeBody.safeParse(req.body);
+      if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
+      if (!deps.chatRegistry.get(body.data.chatId)) {
+        return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
+      }
+      const result = await awaitDirect(auth.surfaceId, (requestId) => ({
+        type: 'patch.voice.direct_transcribe_request',
+        requestId,
+        ...body.data,
+      }));
+      if (result === 'timeout' || !result.ok || !('transcript' in result)) {
+        return directFailure(reply, result, 'transcription');
+      }
       return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
-    const body = TranscribeBody.safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
-    if (!deps.chatRegistry.get(body.data.chatId)) {
-      return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
-    }
-    const result = await awaitDirect(auth.surfaceId, (requestId) => ({
-      type: 'patch.voice.direct_transcribe_request',
-      requestId,
-      ...body.data,
-    }));
-    if (result === 'timeout' || !result.ok || !('transcript' in result)) {
-      return directFailure(reply, result, 'transcription');
-    }
-    return reply
-      .code(200)
-      .send({ ok: true, transcript: result.transcript ?? '', costUsd: result.costUsd ?? null });
-  });
+        .code(200)
+        .send({ ok: true, transcript: result.transcript ?? '', costUsd: result.costUsd ?? null });
+    }),
+  );
 
   const SpeakBody = z
     .object({
@@ -669,60 +624,50 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     });
   }
 
-  app.post('/api/voice/direct/speak', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
-    const body = SpeakBody.safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
-    if (!deps.chatRegistry.get(body.data.chatId)) {
-      return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
-    }
-    if (body.data.stream === true) return streamSpeak(auth.surfaceId, reply, body.data);
-    const result = await awaitDirect(auth.surfaceId, (requestId) => ({
-      type: 'patch.voice.direct_speak_request',
-      requestId,
-      ...body.data,
-    }));
-    if (result === 'timeout' || !result.ok || !('pcmBase64' in result) || !result.pcmBase64) {
-      return directFailure(reply, result, 'speech');
-    }
-    return reply.code(200).send({
-      ok: true,
-      pcmBase64: result.pcmBase64,
-      sampleRate: 24000,
-      costUsd: result.costUsd ?? null,
-    });
-  });
+  app.post(
+    '/api/voice/direct/speak',
+    authed(deps.registry, async (req, reply, auth) => {
+      const body = SpeakBody.safeParse(req.body);
+      if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
+      if (!deps.chatRegistry.get(body.data.chatId)) {
+        return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
+      }
+      if (body.data.stream === true) return streamSpeak(auth.surfaceId, reply, body.data);
+      const result = await awaitDirect(auth.surfaceId, (requestId) => ({
+        type: 'patch.voice.direct_speak_request',
+        requestId,
+        ...body.data,
+      }));
+      if (result === 'timeout' || !result.ok || !('pcmBase64' in result) || !result.pcmBase64) {
+        return directFailure(reply, result, 'speech');
+      }
+      return reply.code(200).send({
+        ok: true,
+        pcmBase64: result.pcmBase64,
+        sampleRate: 24000,
+        costUsd: result.costUsd ?? null,
+      });
+    }),
+  );
 
   // A direct call has opened on its device (spec/07 § Call lines): the chat's host
   // leaves the quiet `Call started` line.
   const StartBody = z.object({ chatId: z.string().min(1) }).strict();
-  app.post('/api/voice/direct/start', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
-    const body = StartBody.safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
-    if (!deps.chatRegistry.get(body.data.chatId)) {
-      return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
-    }
-    deps.hostLink.send(auth.surfaceId, {
-      type: 'patch.voice.direct_call_start',
-      chatId: body.data.chatId,
-    });
-    return reply.code(200).send({ ok: true });
-  });
+  app.post(
+    '/api/voice/direct/start',
+    authed(deps.registry, async (req, reply, auth) => {
+      const body = StartBody.safeParse(req.body);
+      if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
+      if (!deps.chatRegistry.get(body.data.chatId)) {
+        return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
+      }
+      deps.hostLink.send(auth.surfaceId, {
+        type: 'patch.voice.direct_call_start',
+        chatId: body.data.chatId,
+      });
+      return reply.code(200).send({ ok: true });
+    }),
+  );
 
   // A direct call has ended on its device (spec/07 § Call cost): the chat's host
   // prices what the device counted its cloud engines were sent and writes the
@@ -734,76 +679,66 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       usage: DirectCallUsage,
     })
     .strict();
-  app.post('/api/voice/direct/end', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
-    const body = EndBody.safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
-    const { chatId, startedAt, usage } = body.data;
-    if (!deps.chatRegistry.get(chatId)) {
-      return reply.code(404).send({ error: `chat not found: ${chatId}` });
-    }
-    const kind = deps.registry.getSurface(auth.surfaceId)?.surfaceKind;
-    if (kind !== 'web' && kind !== 'desktop' && kind !== 'mobile') {
-      return reply
-        .code(400)
-        .send({ error: `a ${kind ?? 'unknown'} surface cannot make a direct call` });
-    }
-    const endedAt = Date.now();
-    if (startedAt > endedAt) return reply.code(400).send({ error: 'startedAt is in the future' });
-    deps.hostLink.send(auth.surfaceId, {
-      type: 'patch.voice.direct_call_end',
-      chatId,
-      callId: deps.idGenerator(),
-      surfaceKind: kind,
-      startedAt,
-      endedAt,
-      usage,
-    });
-    return reply.code(200).send({ ok: true });
-  });
+  app.post(
+    '/api/voice/direct/end',
+    authed(deps.registry, async (req, reply, auth) => {
+      const body = EndBody.safeParse(req.body);
+      if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
+      const { chatId, startedAt, usage } = body.data;
+      if (!deps.chatRegistry.get(chatId)) {
+        return reply.code(404).send({ error: `chat not found: ${chatId}` });
+      }
+      const kind = deps.registry.getSurface(auth.surfaceId)?.surfaceKind;
+      if (kind !== 'web' && kind !== 'desktop' && kind !== 'mobile') {
+        return reply
+          .code(400)
+          .send({ error: `a ${kind ?? 'unknown'} surface cannot make a direct call` });
+      }
+      const endedAt = Date.now();
+      if (startedAt > endedAt) return reply.code(400).send({ error: 'startedAt is in the future' });
+      deps.hostLink.send(auth.surfaceId, {
+        type: 'patch.voice.direct_call_end',
+        chatId,
+        callId: deps.idGenerator(),
+        surfaceKind: kind,
+        startedAt,
+        endedAt,
+        usage,
+      });
+      return reply.code(200).send({ ok: true });
+    }),
+  );
 
   // A direct call's words, read on the device, become the chat's next user turn
   // tagged `[voice • <kind>]` (spec/07 § Direct calls). A surface never sets a
   // voice `source` itself (ChatInputSource), so the server attaches it here from
   // the authenticated surface's own kind. Mid-turn it queues like typed input.
   const TurnBody = z.object({ chatId: z.string().min(1), text: z.string().min(1) }).strict();
-  app.post('/api/voice/direct/turn', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
-    const body = TurnBody.safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
-    const { chatId } = body.data;
-    const text = body.data.text.trim();
-    if (text === '') return reply.code(400).send({ error: 'text is empty' });
-    if (!deps.chatRegistry.get(chatId)) {
-      return reply.code(404).send({ error: `chat not found: ${chatId}` });
-    }
-    const kind = deps.registry.getSurface(auth.surfaceId)?.surfaceKind;
-    if (kind !== 'web' && kind !== 'desktop' && kind !== 'mobile') {
-      return reply
-        .code(400)
-        .send({ error: `a ${kind ?? 'unknown'} surface cannot make a direct call` });
-    }
-    deps.hostLink.send(auth.surfaceId, {
-      type: 'chat.input',
-      chatId,
-      message: text,
-      localId: deps.idGenerator(),
-      source: { kind: 'voice-app', surfaceKind: kind },
-    });
-    return reply.code(200).send({ ok: true, text });
-  });
+  app.post(
+    '/api/voice/direct/turn',
+    authed(deps.registry, async (req, reply, auth) => {
+      const body = TurnBody.safeParse(req.body);
+      if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
+      const { chatId } = body.data;
+      const text = body.data.text.trim();
+      if (text === '') return reply.code(400).send({ error: 'text is empty' });
+      if (!deps.chatRegistry.get(chatId)) {
+        return reply.code(404).send({ error: `chat not found: ${chatId}` });
+      }
+      const kind = deps.registry.getSurface(auth.surfaceId)?.surfaceKind;
+      if (kind !== 'web' && kind !== 'desktop' && kind !== 'mobile') {
+        return reply
+          .code(400)
+          .send({ error: `a ${kind ?? 'unknown'} surface cannot make a direct call` });
+      }
+      deps.hostLink.send(auth.surfaceId, {
+        type: 'chat.input',
+        chatId,
+        message: text,
+        localId: deps.idGenerator(),
+        source: { kind: 'voice-app', surfaceKind: kind },
+      });
+      return reply.code(200).send({ ok: true, text });
+    }),
+  );
 }

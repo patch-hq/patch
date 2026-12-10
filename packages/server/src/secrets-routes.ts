@@ -15,39 +15,15 @@
 // Same surface-JWT gate as the sibling `/api/folders` / `/api/chats` routes.
 // NO FALLBACK — missing/invalid/revoked → 401; host silence → 504.
 
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
-import { verifySurfaceCredential } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
 import type { Registry } from './registry.js';
 import type { SecretsRegistry } from './secrets-registry.js';
 import type { HostLink } from './host-link.js';
+import { authed } from './http/authed.js';
 
 const SECRETS_REQUEST_TIMEOUT_MS = 5_000;
-
-async function requireAuth(
-  req: FastifyRequest,
-  registry: Registry,
-): Promise<{ surfaceId: string }> {
-  const generic = (): Error & { statusCode?: number } => {
-    const e = new Error('unauthenticated') as Error & { statusCode?: number };
-    e.statusCode = 401;
-    return e;
-  };
-  const account = registry.getAccount();
-  if (!account) throw generic();
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) throw generic();
-  const jwt = authHeader.slice('Bearer '.length).trim();
-  let claims;
-  try {
-    claims = await verifySurfaceCredential(jwt, { userPublicKey: account.userPublicKey });
-  } catch {
-    throw generic();
-  }
-  if (registry.isRevoked(claims.surface_id)) throw generic();
-  return { surfaceId: claims.surface_id };
-}
 
 export interface SecretsRoutesDeps {
   logger: Logger;
@@ -91,38 +67,47 @@ export function registerSecretsRoutes(app: FastifyInstance, deps: SecretsRoutesD
   }
 
   // ---- GET /api/secrets ----
-  app.get('/api/secrets', async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          // requireAuth's only throw site always sets statusCode=401, so `?? 401`
-          // is defensive-only and unreachable here.
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    return reply.code(200).send({ secrets: deps.secretsRegistry.list() });
-  });
+  app.get(
+    '/api/secrets',
+    authed(deps.registry, async (req, reply) => {
+      return reply.code(200).send({ secrets: deps.secretsRegistry.list() });
+    }),
+  );
 
   // ---- PUT /api/secrets/:key ---- (upsert)
-  app.put<{ Params: { key: string }; Body: { value?: unknown } }>(
+  app.put(
     '/api/secrets/:key',
-    async (req, reply) => {
-      let auth;
-      try {
-        auth = await requireAuth(req, deps.registry);
-      } catch (e) {
-        return (
-          reply
-            // requireAuth's only throw site always sets statusCode=401.
-            /* v8 ignore next */
-            .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-            .send({ error: (e as Error).message })
-        );
-      }
+    authed<{ Params: { key: string }; Body: { value?: unknown } }>(
+      deps.registry,
+      async (req, reply, auth) => {
+        // Fastify only matches this route with a :key segment present, so
+        // req.params.key is always a defined string — `?? ''` is defensive-only.
+        /* v8 ignore next */
+        const key = (req.params.key ?? '').trim();
+        if (!key) {
+          return reply.code(400).send({ error: 'key_required', message: 'key is required' });
+        }
+        const value = req.body?.value;
+        if (typeof value !== 'string') {
+          return reply
+            .code(400)
+            .send({ error: 'value_required', message: 'value must be a string' });
+        }
+        const result = await awaitHost(auth.surfaceId, (requestId) => ({
+          type: 'patch.secrets.set_request',
+          requestId,
+          key,
+          value,
+        }));
+        return replyForMutation(reply, result);
+      },
+    ),
+  );
+
+  // ---- DELETE /api/secrets/:key ----
+  app.delete(
+    '/api/secrets/:key',
+    authed<{ Params: { key: string } }>(deps.registry, async (req, reply, auth) => {
       // Fastify only matches this route with a :key segment present, so
       // req.params.key is always a defined string — `?? ''` is defensive-only.
       /* v8 ignore next */
@@ -130,48 +115,14 @@ export function registerSecretsRoutes(app: FastifyInstance, deps: SecretsRoutesD
       if (!key) {
         return reply.code(400).send({ error: 'key_required', message: 'key is required' });
       }
-      const value = req.body?.value;
-      if (typeof value !== 'string') {
-        return reply.code(400).send({ error: 'value_required', message: 'value must be a string' });
-      }
       const result = await awaitHost(auth.surfaceId, (requestId) => ({
-        type: 'patch.secrets.set_request',
+        type: 'patch.secrets.delete_request',
         requestId,
         key,
-        value,
       }));
       return replyForMutation(reply, result);
-    },
+    }),
   );
-
-  // ---- DELETE /api/secrets/:key ----
-  app.delete<{ Params: { key: string } }>('/api/secrets/:key', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          // requireAuth's only throw site always sets statusCode=401.
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    // Fastify only matches this route with a :key segment present, so
-    // req.params.key is always a defined string — `?? ''` is defensive-only.
-    /* v8 ignore next */
-    const key = (req.params.key ?? '').trim();
-    if (!key) {
-      return reply.code(400).send({ error: 'key_required', message: 'key is required' });
-    }
-    const result = await awaitHost(auth.surfaceId, (requestId) => ({
-      type: 'patch.secrets.delete_request',
-      requestId,
-      key,
-    }));
-    return replyForMutation(reply, result);
-  });
 }
 
 function replyForMutation(

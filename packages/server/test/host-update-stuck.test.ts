@@ -62,7 +62,7 @@ describe('HostUpdateStuckNotifier', () => {
       }),
     );
     expect(sent).toHaveLength(2);
-    expect(sent[1]?.message).toContain('install failed: disk full');
+    expect(sent[1]?.message).toContain('the installer failed: disk full');
     n.observe(report({ hostVersion: '1.0.9', updateAvailable: false }));
     n.observe(report({ updateStuck: stuck }));
     expect(sent).toHaveLength(3);

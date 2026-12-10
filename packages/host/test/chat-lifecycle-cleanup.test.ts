@@ -2,9 +2,7 @@
 // life running or remembered:
 //   - a goal verdict that arrives after the chat was archived must not
 //     un-archive it with a continuation turn;
-//   - soft-deleting stops the chat the way archiving does;
-//   - a fresh user turn after the retry ladder ran out gets a fresh ladder, and
-//     archiving forgets the overload backoff so the next overload starts at 5s.
+//   - soft-deleting stops the chat the way archiving does.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { existsSync, mkdtempSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
@@ -111,32 +109,6 @@ describe('soft-deleting a chat', () => {
     expect(daemon.chatState.get(chatId)?.status).toBe('deleted');
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
     expect(prompts.filter((p) => p.includes('queued behind'))).toHaveLength(0);
-  });
-});
-
-describe('the SDK retry ladder', () => {
-  it('starts again for a new user message once the previous ladder ran out', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    let runs = 0;
-    const backend: SdkBackend = {
-      // eslint-disable-next-line require-yield
-      async *run() {
-        runs += 1;
-        throw new Error('ECONNRESET');
-      },
-    };
-    // A moving clock: the retry's idempotency key includes it.
-    const { daemon, folder } = setup(backend);
-    const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-    await vi.advanceTimersByTimeAsync(100);
-    await vi.advanceTimersByTimeAsync(400_000); // the whole 10s + 30s + 90s ladder and past it
-    expect(runs).toBe(4);
-
-    await daemon.pump.sendInput({ chatId, message: 'new', localId: 'u2', fromUser: true });
-    await vi.advanceTimersByTimeAsync(400_000);
-    // A fresh message gets its own ladder: itself plus three retries.
-    expect(runs).toBe(8);
-    daemon.shutdown();
   });
 });
 

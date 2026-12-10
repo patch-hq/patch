@@ -318,6 +318,16 @@ describe('SharedSettingsService', () => {
     expect(loaded.voiceAgent.setups.openai).toEqual(before.openai);
   });
 
+  it('a file that still holds the retired automatic-continue switch loads without it', () => {
+    writeFileSync(
+      join(dir, 'settings.json'),
+      JSON.stringify({ autoContinueInterrupted: true, defaultModel: 'claude-opus-5' }),
+    );
+    const loaded = make().current();
+    expect('autoContinueInterrupted' in loaded).toBe(false);
+    expect(loaded.defaultModel).toBe('claude-opus-5');
+  });
+
   it('voice devices follow the call mode, and hosts share the one speech-to-text engine', () => {
     const write = (raw: object): void =>
       writeFileSync(join(dir, 'settings.json'), JSON.stringify(raw));

@@ -5,11 +5,12 @@
 import { deriveBadge, type ChatRow } from '../stores/types';
 import { matchesStateFilter } from './stateFilter';
 
-export type SidebarGrouping = 'project' | 'status';
+export type SidebarGrouping = 'project' | 'status' | 'tasks';
 
 export const SIDEBAR_GROUPINGS: ReadonlyArray<{ value: SidebarGrouping; label: string }> = [
-  { value: 'project', label: 'Group by project' },
-  { value: 'status', label: 'Group by status' },
+  { value: 'project', label: 'Project' },
+  { value: 'status', label: 'Status' },
+  { value: 'tasks', label: 'Tasks' },
 ];
 
 export const DEFAULT_SIDEBAR_GROUPING: SidebarGrouping = 'project';

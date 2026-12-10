@@ -19,13 +19,20 @@ import {
   DirectTtsChoice,
 } from '@patch/wire/direct-call';
 import {
-  MIN_SPEECH_MS_CHOICES,
-  VAD_THRESHOLD_CHOICES,
   directCallVadSettings,
+  INTERRUPT_MIN_SPEECH_MS_CHOICES,
+  MIN_SPEECH_MS_CHOICES,
+  NO_SPEECH_CHOICES,
+  sttNoSpeechThreshold,
+  TURN_END_QUIET_MS_CHOICES,
 } from '@patch/wire/silero-vad';
 import { directCallTurnComplete, TURN_COMPLETE_CHOICES } from '@patch/wire/smart-turn';
 import { CALL_ROW, CHATS_OWN_AGENT, type CatalogProvider } from '@patch/wire/audio';
-import { compactModelLabel } from '@patch/wire';
+import {
+  DIRECT_CALL_VAD_THRESHOLD_MAX,
+  DIRECT_CALL_VAD_THRESHOLD_MIN,
+  compactModelLabel,
+} from '@patch/wire';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { patchShared } from './sharedWrite.js';
 import { useDevices } from './DevicesPage.js';
@@ -303,6 +310,43 @@ export function DirectCallRows(): JSX.Element {
   return <Steps report={report} />;
 }
 
+function VadThresholdSlider({
+  value,
+  disabled,
+}: {
+  value: number;
+  disabled: boolean;
+}): JSX.Element {
+  const [draft, setDraft] = useState<number | null>(null);
+  const shown = draft ?? value;
+  const commit = (): void => {
+    if (draft === null) return;
+    setDraft(null);
+    if (draft !== value) void patchShared('speech threshold', { directCallVadThreshold: draft });
+  };
+  return (
+    <span className="set-slider">
+      <input
+        type="range"
+        min={DIRECT_CALL_VAD_THRESHOLD_MIN}
+        max={DIRECT_CALL_VAD_THRESHOLD_MAX}
+        step={0.05}
+        value={shown}
+        disabled={disabled}
+        aria-label="Speech threshold"
+        data-testid="direct-vad-threshold"
+        onChange={(e) => setDraft(Number(e.target.value))}
+        onPointerUp={commit}
+        onKeyUp={commit}
+        onBlur={commit}
+      />
+      <span className="set-unit" data-testid="direct-vad-threshold-label">
+        {shown.toFixed(2)}
+      </span>
+    </span>
+  );
+}
+
 /**
  * How a direct call tells speech from noise (spec/07 § Direct calls): Silero VAD's
  * speech probability threshold, and the least speech that counts. Absent is
@@ -311,8 +355,10 @@ export function DirectCallRows(): JSX.Element {
 export function DirectCallSpeechRows(): JSX.Element {
   const prefs = usePreferencesStore((s) => s.preferences);
   const loaded = usePreferencesStore((s) => s.loaded);
-  const { threshold, minSpeechMs } = directCallVadSettings(prefs);
+  const { threshold, minSpeechMs, interruptMinSpeechMs, turnEndQuietMs } =
+    directCallVadSettings(prefs);
   const turnComplete = directCallTurnComplete(prefs);
+  const noSpeech = sttNoSpeechThreshold(prefs);
   return (
     <>
       <Row
@@ -321,17 +367,7 @@ export function DirectCallSpeechRows(): JSX.Element {
         testid="direct-vad-threshold-row"
         className="stack set-row-choices"
       >
-        <Pills
-          label="Speech threshold"
-          options={VAD_THRESHOLD_CHOICES}
-          labels={Object.fromEntries(VAD_THRESHOLD_CHOICES.map((c) => [c, c]))}
-          value={String(threshold) as (typeof VAD_THRESHOLD_CHOICES)[number]}
-          disabled={!loaded}
-          testid="direct-vad-threshold"
-          onChange={(next) =>
-            void patchShared('speech threshold', { directCallVadThreshold: Number(next) })
-          }
-        />
+        <VadThresholdSlider value={threshold} disabled={!loaded} />
       </Row>
       <Row
         title="Shortest speech that counts"
@@ -351,6 +387,44 @@ export function DirectCallSpeechRows(): JSX.Element {
         />
       </Row>
       <Row
+        title="Speech needed to interrupt"
+        sub="How long you must speak over the agent to stop it."
+        testid="direct-interrupt-row"
+        className="stack set-row-choices"
+      >
+        <Pills
+          label="Speech to interrupt"
+          options={INTERRUPT_MIN_SPEECH_MS_CHOICES}
+          labels={Object.fromEntries(INTERRUPT_MIN_SPEECH_MS_CHOICES.map((c) => [c, `${c} ms`]))}
+          value={String(interruptMinSpeechMs) as (typeof INTERRUPT_MIN_SPEECH_MS_CHOICES)[number]}
+          disabled={!loaded}
+          testid="direct-interrupt"
+          onChange={(next) =>
+            void patchShared('interrupt speech', { directCallInterruptMinSpeechMs: Number(next) })
+          }
+        />
+      </Row>
+      <Row
+        title="Wait before replying"
+        sub="Quiet after which what you said is sent even if you may not be finished."
+        testid="direct-turn-end-row"
+        className="stack set-row-choices"
+      >
+        <Pills
+          label="Wait before replying"
+          options={TURN_END_QUIET_MS_CHOICES}
+          labels={Object.fromEntries(
+            TURN_END_QUIET_MS_CHOICES.map((c) => [c, `${Number(c) / 1000} s`]),
+          )}
+          value={String(turnEndQuietMs) as (typeof TURN_END_QUIET_MS_CHOICES)[number]}
+          disabled={!loaded}
+          testid="direct-turn-end"
+          onChange={(next) =>
+            void patchShared('wait before replying', { directCallTurnEndQuietMs: Number(next) })
+          }
+        />
+      </Row>
+      <Row
         title="Finished-speaking threshold"
         sub="Smart Turn's confidence that you have finished before what you said is sent. Higher waits longer."
         testid="direct-turn-complete-row"
@@ -365,6 +439,24 @@ export function DirectCallSpeechRows(): JSX.Element {
           testid="direct-turn-complete"
           onChange={(next) =>
             void patchShared('finished threshold', { directCallTurnComplete: Number(next) })
+          }
+        />
+      </Row>
+      <Row
+        title="No-speech confidence"
+        sub="A transcribed segment the speech model itself rates this likely to be silence or noise is dropped. Lower drops more."
+        testid="stt-no-speech-row"
+        className="stack set-row-choices"
+      >
+        <Pills
+          label="No-speech confidence"
+          options={NO_SPEECH_CHOICES}
+          labels={Object.fromEntries(NO_SPEECH_CHOICES.map((c) => [c, c]))}
+          value={String(noSpeech) as (typeof NO_SPEECH_CHOICES)[number]}
+          disabled={!loaded}
+          testid="stt-no-speech"
+          onChange={(next) =>
+            void patchShared('no-speech confidence', { sttNoSpeechThreshold: Number(next) })
           }
         />
       </Row>

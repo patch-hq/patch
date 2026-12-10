@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { RecoveryLine, RunningItem } from '@patch/wire';
-import { formatAgentReturn, recoveryLabel, spokenTime } from '@patch/wire';
+import type { RunningItem } from '@patch/wire';
+import { formatAgentReturn, spokenTime } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 import type { ChatState, ChatSubagentInfo } from '../chatState.js';
 import { lastAssistantMessage } from '../chatState.js';
 import type { ChatPart } from './context.js';
 import { makePreviewSnippet } from './prompt.js';
-import { KeyedTimers } from './keyedTimers.js';
 import { MAX_ENDED_ITEMS } from './running.js';
 
 /** `patch_delegate`'s live/settled state (spec/06 § Cross-chat tools). */
@@ -66,9 +65,6 @@ const DISALLOWED_PATCH_TOOLS = [
 export const SUBAGENT_REPLY_INSTRUCTION =
   'Your final reply is delivered to the chat that started you automatically.';
 
-const ORPHAN_SWEEP_MS = 60_000;
-const IDLE_NOTICE_MS = 30 * 60_000;
-
 export type DelegatesHost = ChatPart<
   | 'recovery'
   | 'accounts'
@@ -76,50 +72,27 @@ export type DelegatesHost = ChatPart<
   | 'pending'
   | 'startup'
   | 'turnControl'
-  | 'runs'
   | 'spawner'
   | 'stopChat'
   | 'pump'
   | 'running',
-  | 'generateChatId'
-  | 'agentDefaultModel'
-  | 'accountService'
-  | 'delegateOrphanSweepMs'
-  | 'delegateIdleNoticeMs'
+  'generateChatId' | 'agentDefaultModel' | 'accountService'
 >;
 
 /**
  * Durable subagents (spec/06 § Cross-chat tools — patch_delegate). A subagent is
  * an ordinary chat carrying `subagent`, which is the one record of its outcome
- * and pause; this module owns everything else: who is waiting on a result, when
- * it was last heard from, and the sweeps that keep a parent from waiting for ever.
+ * and pause; this module owns everything else: who is waiting on a result and
+ * when it was last heard from. A parent learns each outcome from the end of the
+ * child's turn (`onTurnSettled`), never from a timer.
  */
 export class Delegates {
   /** Subagent id → resolvers of callers blocked on it (`wait: true`). A restart drops them, and the delivery path takes over. */
   private readonly waiters = new Map<string, Array<(r: DelegateResult) => void>>();
   /** Host epoch ms of the last event each subagent produced. */
   private readonly lastActivity = new Map<string, number>();
-  /** Unsettled subagents seen with no turn running on the previous sweep. */
-  private readonly orphanSeen = new Set<string>();
-  private orphanSweepLastAt: number | null = null;
-  /** When an idle subagent was first seen waiting only on pending background work. */
-  private readonly idlePendingSince = new Map<string, number>();
-  private readonly idleNoticed = new Set<string>();
-  private readonly sweeps = new KeyedTimers<'orphan'>();
 
-  private readonly orphanSweepMs: number;
-  private readonly idleNoticeMs: number;
-
-  constructor(private readonly host: DelegatesHost) {
-    const { opts } = host;
-    this.orphanSweepMs = opts.delegateOrphanSweepMs ?? ORPHAN_SWEEP_MS;
-    this.idleNoticeMs = opts.delegateIdleNoticeMs ?? IDLE_NOTICE_MS;
-    this.sweeps.every('orphan', this.orphanSweepMs, () => this.sweepOrphans());
-  }
-
-  dispose(): void {
-    this.sweeps.dispose();
-  }
+  constructor(private readonly host: DelegatesHost) {}
 
   private accountOf(chatId: string): string | undefined {
     const ranOn = this.host.accounts.ranOn.get(chatId);
@@ -178,12 +151,11 @@ export class Delegates {
     const sub = s.subagent!;
     if (sub.outcome !== undefined) return sub.outcome;
     // Ended without ever settling (its folder vanished, so the turn never
-    // started): an errored chat that is not retrying or parked is over.
+    // started): an errored chat that is not parked is over.
     const stranded =
       !this.host.turnControl.isRunning(s.chatId) &&
       !recovery.parkedOnCredit(s.chatId) &&
-      s.activity === 'errored' &&
-      !recovery.retrying(s.chatId);
+      s.activity === 'errored';
     if (stranded) return 'failed';
     return s.activity === 'awaiting-permission' ? 'awaiting-permission' : 'running';
   }
@@ -442,13 +414,6 @@ export class Delegates {
     if (parent !== undefined) this.host.running.changed(parent, opts);
   }
 
-  /** A subagent's retry ladder started: its parent hears the line the chat will show, once per ladder. */
-  onRecovery(chatId: string, line: RecoveryLine): void {
-    const sub = this.host.chatState.get(chatId)?.subagent;
-    if (!sub || line.kind !== 'retrying' || (line.attempt ?? 1) !== 1) return;
-    this.deliver(sub.parentChatId, formatAgentReturn(sub.label, chatId, recoveryLabel(line)));
-  }
-
   /**
    * The end of every turn a subagent runs. A user's stop wins over the activity
    * read: a stop lands the chat `idle` too, and a subagent the parent just
@@ -469,7 +434,7 @@ export class Delegates {
       // not the result; settling would hand the parent the note as the report.
       if (this.host.pending.hasScheduledWork(chatId)) this.changed(chatId);
       else this.finish(chatId, 'done');
-    } else if (state.activity === 'errored' && !recovery.retrying(chatId)) {
+    } else if (state.activity === 'errored') {
       // Out of credit is a state, not an error: the chat settles later.
       if (recovery.parkedOnCredit(chatId)) this.announceOutOfCredit(chatId, sub);
       else this.finish(chatId, 'failed');
@@ -515,12 +480,10 @@ export class Delegates {
   }
 
   /** Settle once: stamp the outcome, hand the result to a blocked caller or to the parent. */
-  private finish(chatId: string, outcome: 'done' | 'failed' | 'stopped', failure?: string): void {
+  private finish(chatId: string, outcome: 'done' | 'failed' | 'stopped'): void {
     const state = this.host.chatState.get(chatId);
     if (!state?.subagent || state.subagent.outcome !== undefined) return;
     const { parentChatId, label } = state.subagent;
-    this.idlePendingSince.delete(chatId);
-    this.idleNoticed.delete(chatId);
     this.lastActivity.delete(chatId);
     const finishedAt = this.host.now();
     this.patch(chatId, (sub) => ({ ...sub, outcome, finishedAt }), finishedAt);
@@ -528,7 +491,7 @@ export class Delegates {
       outcome === 'done'
         ? lastAssistantMessage(state)?.content.trim() || '(no reply)'
         : outcome === 'failed'
-          ? `FAILED — ${failure ?? state.lastError?.message ?? 'the turn ended in error'}`
+          ? `FAILED — ${state.lastError?.message || 'the agent stopped before finishing'}`
           : 'stopped';
     const account = this.accountOf(chatId);
     // A blocked caller gets the result as its tool result, so it is not also delivered as a turn.
@@ -586,82 +549,5 @@ export class Delegates {
           err,
         ),
       );
-  }
-
-  /**
-   * A subagent reports from the end of its own turn. If its session dies first
-   * the parent would wait for ever: one with no turn running or queued, not
-   * paused, not waiting on approval or credit, still unsettled on two sweeps in a row, fails.
-   */
-  private sweepOrphans(): void {
-    const { chatState, recovery } = this.host;
-    const nowMs = this.host.now();
-    const every = this.orphanSweepMs;
-    const last = this.orphanSweepLastAt;
-    this.orphanSweepLastAt = nowMs;
-    if (last !== null && nowMs - last > every * 3) {
-      // The host slept or stalled: children look idle only because their streams paused too.
-      this.host.logger.warn(
-        { gapMs: nowMs - last },
-        'delegate orphan sweep resumed after a long gap: not failing children on stale sightings',
-      );
-      this.orphanSeen.clear();
-      return;
-    }
-    const seen = new Set<string>();
-    for (const state of chatState.unsettledChildren()) {
-      const chatId = state.chatId;
-      // Paused by the user: idle on purpose until they resume or stop it.
-      if (state.subagent!.userPaused) continue;
-      if (this.host.runs.has(chatId)) {
-        this.idlePendingSince.delete(chatId);
-        this.idleNoticed.delete(chatId);
-        continue;
-      }
-      if (state.activity === 'awaiting-permission') continue;
-      if (this.host.pending.hasScheduledWork(chatId)) {
-        this.noticeIdle(chatId, state);
-        continue;
-      }
-      this.idlePendingSince.delete(chatId);
-      if (recovery.recovering(chatId)) continue;
-      if (this.orphanSeen.has(chatId)) {
-        this.host.logger.warn(
-          { chatId },
-          'subagent session ended without reporting: failing it to its parent',
-        );
-        this.finish(chatId, 'failed', 'the session ended without returning a result');
-      } else {
-        seen.add(chatId);
-      }
-    }
-    this.orphanSeen.clear();
-    for (const id of seen) this.orphanSeen.add(id);
-  }
-
-  /** An idle subagent whose only reason to stay unsettled is a pending watch or wake is not failed, but its parent is told once. */
-  private noticeIdle(chatId: string, state: ChatState): void {
-    if (!state.subagent || this.idleNoticed.has(chatId)) return;
-    const now = this.host.now();
-    const since = this.idlePendingSince.get(chatId);
-    if (since === undefined) {
-      this.idlePendingSince.set(chatId, now);
-      return;
-    }
-    if (now - since < this.idleNoticeMs) return;
-    this.idleNoticed.add(chatId);
-    const last = lastAssistantMessage(state)?.content.trim() || '(no message)';
-    this.host.logger.warn(
-      { chatId },
-      'subagent idle on pending background work: telling its parent',
-    );
-    this.deliver(
-      state.subagent.parentChatId,
-      formatAgentReturn(
-        state.subagent.label,
-        chatId,
-        `STILL WAITING, NO FINAL REPORT — the agent ended its turn and has been idle for ${Math.round((now - since) / 60_000)} min with a watch or wake pending. It is not finished. Its last message: ${last}\nWait, message it to resume it, or stop it.`,
-      ),
-    );
   }
 }

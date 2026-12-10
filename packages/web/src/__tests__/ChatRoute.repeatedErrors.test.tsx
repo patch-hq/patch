@@ -21,7 +21,7 @@ vi.mock('../api/rest.js', () => ({
 const err = (seq: number, content: string): ChatEventEntry => ({
   seq,
   kind: 'error',
-  errorCode: 'sdk_error',
+  errorCode: 'handoff_overflow',
   content,
 });
 

@@ -116,6 +116,7 @@ export function DictationPopup(): JSX.Element | null {
   }
 
   const listening = session.phase === 'listening';
+  const active = listening || session.phase === 'starting';
   return (
     <div
       className="dictation-popup"
@@ -141,6 +142,8 @@ export function DictationPopup(): JSX.Element | null {
         <div className="dp-text" ref={textRef} data-testid="dictation-popup-text">
           {session.phase === 'error' ? (
             <span className="dp-error">{session.error}</span>
+          ) : session.phase === 'starting' ? (
+            <span className="dp-quiet">Starting…</span>
           ) : session.phase === 'transcribing' && partial === '' ? (
             <span className="dp-quiet">Transcribing…</span>
           ) : partial === '' ? (
@@ -167,7 +170,7 @@ export function DictationPopup(): JSX.Element | null {
             <RotateCcw size={15} />
           </button>
         ) : null}
-        {listening ? (
+        {active ? (
           <button
             type="button"
             className="dp-btn"

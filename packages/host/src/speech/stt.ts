@@ -16,7 +16,10 @@ import { sttEngineFor, type SttHost } from './sttEngines.js';
 
 export interface SttDeps extends SttHost {
   hostState: Pick<HostStateStore, 'get' | 'update'>;
-  settings: Pick<HostSettings, 'voiceConfig' | 'meetingTranscriptionModel'>;
+  settings: Pick<
+    HostSettings,
+    'voiceConfig' | 'meetingTranscriptionModel' | 'sttNoSpeechThreshold'
+  >;
   lifecycle: Pick<HostLifecycle, 'own'>;
   config: Pick<HostConfig, 'patchHome' | 'audio'>;
   logger: Logger;

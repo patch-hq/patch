@@ -18,7 +18,6 @@ function make() {
     announce: () => undefined,
     drawnSeqOf: () => undefined,
     restartPending: () => false,
-    isDelegate: () => false,
     setInterruptedFact: () => undefined,
     currentSessionId: () => 's1',
     model: () => 'claude-opus-5',

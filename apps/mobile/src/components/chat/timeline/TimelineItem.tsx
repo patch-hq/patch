@@ -7,7 +7,6 @@ import type { ChatEventEntry, VoiceHandoffView } from '../../../stores/chatStore
 import { ContextDisclosure } from '../../ContextDisclosure';
 import {
   AutomatedTurnItem,
-  CutOffLine,
   HandoffRow,
   HostWasOfflineLine,
   SessionGoneRow,
@@ -27,8 +26,6 @@ import {
   parseCallReply,
   parseChatSend,
   hostOfflineSpan,
-  isInterruption,
-  recoveryLabel,
 } from '@patch/wire';
 import { compactionFigures } from '@patch/wire/rows';
 import { space, textMin, useTheme } from '../../../lib/theme';
@@ -109,9 +106,6 @@ export const TimelineItem = React.memo(function TimelineItem({
       />
     );
   }
-  if (entry.kind === 'message' && entry.role === 'system' && isInterruption(entry)) {
-    return <CutOffLine chatId={chatId} seq={entry.seq} />;
-  }
   const hostAway =
     entry.kind === 'message' && entry.role === 'system' ? hostOfflineSpan(entry, clock) : null;
   if (hostAway)
@@ -151,21 +145,6 @@ export const TimelineItem = React.memo(function TimelineItem({
           text={entry.content ?? ''}
         />
       </View>
-    );
-  }
-  if (entry.kind === 'message' && entry.recovery) {
-    return (
-      <Text
-        testID="recovery-line"
-        style={{
-          fontSize: textMin,
-          color: colors.ink3,
-          marginBottom: space.sm,
-          alignSelf: 'center',
-        }}
-      >
-        {recoveryLabel(entry.recovery)}
-      </Text>
     );
   }
   if (entry.kind === 'message' && entry.accountSwitch) {

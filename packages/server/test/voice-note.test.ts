@@ -453,25 +453,6 @@ describe('POST /api/voice/note', () => {
     }
   });
 
-  it('falls back to 401 when requireAuth throws an error without a statusCode', async () => {
-    const { built, jwt, registry } = await makeApp();
-    (registry as unknown as { getAccount: () => never }).getAccount = () => {
-      throw new Error('registry backing store exploded');
-    };
-    try {
-      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x') });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/voice/note',
-        headers: { ...authed(jwt), ...body.headers },
-        payload: body.payload,
-      });
-      expect(res.statusCode).toBe(401);
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('rejects a non-multipart body with 400', async () => {
     const { built, jwt } = await makeApp();
     try {
@@ -842,25 +823,6 @@ describe('POST /api/voice/transcribe', () => {
     return { built, hostLink, jwt, registry };
   }
   const authed = (jwt: string) => ({ authorization: `Bearer ${jwt}` });
-
-  it('falls back to 401 when requireAuth throws an error without a statusCode', async () => {
-    const { built, jwt, registry } = await makeApp();
-    (registry as unknown as { getAccount: () => never }).getAccount = () => {
-      throw new Error('registry backing store exploded');
-    };
-    try {
-      const body = multipartBody({ audio: Buffer.from('x'), surfaceKind: 'web' });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/voice/transcribe',
-        headers: { ...authed(jwt), ...body.headers },
-        payload: body.payload,
-      });
-      expect(res.statusCode).toBe(401);
-    } finally {
-      await built.app.close();
-    }
-  });
 
   it('transcribes a clip and returns the transcript WITHOUT injecting a chat.input', async () => {
     const { built, hostLink, jwt } = await makeApp();

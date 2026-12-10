@@ -1,0 +1,3 @@
+body { margin: 0; background: #f2f0ea; }
+.cur img { display: block; width: 100%; height: auto; }
+.cur.narrow { max-width: 390px; }

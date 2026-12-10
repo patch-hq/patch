@@ -24,14 +24,14 @@ import type { Logger } from 'pino';
 import type { NotificationLevel, NotifyChannel, NotifyEvent, WireEvent } from '@patch/wire';
 import type { PresenceTracker } from '../presence.js';
 import type { Registry } from '../registry.js';
-import type { WsHub } from '../ws-hub.js';
+import type { SurfaceConnections } from '../areas/connections.js';
 import { deviceAllows, pushPayload, reachesEveryDevice, type PushPayload } from './policy.js';
 
 export interface NotificationRouterDeps {
   logger: Logger;
   registry: Registry;
   presence: PresenceTracker;
-  wsHub: WsHub;
+  connections: SurfaceConnections;
   /** Where to land /data/undelivered.jsonl. */
   dataDir: string;
   /** Push backend — abstracts the Expo push API so tests can mock. */
@@ -139,7 +139,7 @@ export class NotificationRouter {
     };
     const allow = (surfaceId: string): boolean => this.allows(surfaceId, event);
     for (const kind of ['mobile', 'desktop'] as const)
-      this.deps.wsHub.sendToKind(kind, wire, allow);
+      this.deps.connections.sendToKind(kind, wire, allow);
   }
 
   private channelsFor(event: NotifyEvent): NotifyChannel[] {
@@ -294,7 +294,7 @@ export class NotificationRouter {
     const allow = (surfaceId: string): boolean => this.allows(surfaceId, event);
     let count = 0;
     for (const kind of ['desktop', 'web'] as const)
-      count += this.deps.wsHub.sendToKind(kind, wire, allow);
+      count += this.deps.connections.sendToKind(kind, wire, allow);
     this.deps.logger.info({ chatId: event.chatId, surfaces: count }, 'desktop notify routed');
   }
 

@@ -230,15 +230,6 @@ export function useChatActions(
     sendMessage(chatId, CONTINUE_TEXT, [], { send: (e) => ws.send(e) });
   }, [ws, chatId, pushError]);
 
-  // Continue on an interrupted chat is its own request: the host decides how the turn carries on.
-  const handleContinueInterrupted = useCallback((): void => {
-    if (!ws) {
-      pushError(errorCopy.title('notConnected'));
-      return;
-    }
-    ws.send({ type: 'chat.continue_request', chatId });
-  }, [ws, chatId, pushError]);
-
   return {
     handlePermission,
     handleApproveAllPending,
@@ -255,6 +246,5 @@ export function useChatActions(
     handleEditQueued,
     handleRetryDelivery,
     handleContinueTurn,
-    handleContinueInterrupted,
   };
 }

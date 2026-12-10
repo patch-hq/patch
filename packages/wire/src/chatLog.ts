@@ -14,6 +14,7 @@ import {
   ChatToolRunSummaryEvent,
   ChatVoiceHandoffEvent,
   ChatErrorCode,
+  ProviderError,
   ChatMessageEvent,
   ChatNoteEvent,
   ChatToolCallEvent,
@@ -115,7 +116,10 @@ export const LogRecordBody = z.discriminatedUnion('k', [
       outcome: TurnOutcome,
       /** On a `stopped` outcome: who ended it (a newer message counts as `other`). Absent from an older host: `user`. */
       stoppedBy: StoppedBy.optional(),
-      error: z.object({ code: ChatErrorCode, message: z.string() }).strict().optional(),
+      error: z
+        .object({ code: ChatErrorCode, message: z.string(), provider: ProviderError.optional() })
+        .strict()
+        .optional(),
       usage: z.record(z.unknown()).optional(),
     })
     .strict(),

@@ -87,7 +87,6 @@ export class Admission {
     }
     seen.add(localId);
     if (req.fromUser === true) {
-      host.recovery.endRetries(chatId);
       state.lastUserActivity = host.now();
       host.metaStore.update(chatId, (m) => ({ ...m, lastUserActivity: state.lastUserActivity }));
     }

@@ -16,6 +16,7 @@
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { githubHeaders, throwIfRefused } from './github-api.js';
 import { MIN_SUPPORTED_HOST_VERSION, type HostSupport } from './host-compat.js';
 import type {
   ClientBuild,
@@ -155,9 +156,9 @@ export async function releaseRunFor(
 ): Promise<ReleaseRun | null> {
   const res = await fetchImpl(
     `https://api.github.com/repos/${repo}/actions/workflows/release.yml/runs?head_sha=${sha}&per_page=1`,
-    { headers: { accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(10_000) },
+    { headers: githubHeaders(), signal: AbortSignal.timeout(10_000) },
   );
-  if (!res.ok) throw new Error(`looking up the release run for ${sha} answered ${res.status}`);
+  await throwIfRefused(res, `looking up the release run for ${sha}`);
   const body = (await res.json()) as { workflow_runs?: ReleaseRun[] };
   return body.workflow_runs?.[0] ?? null;
 }

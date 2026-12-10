@@ -8,7 +8,7 @@
 // name or an assumed platform: unknown must never render as known.
 
 import type { JSX } from 'react';
-import { describeUpdateStuck } from '@patch/wire';
+import { hostProblems } from '@patch/wire';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -173,10 +173,10 @@ function HostListRow({
                 }`
               : 'awaiting first report'}
           </span>
-          {report?.updateStuck ? (
+          {report && hostProblems(report).length > 0 ? (
             <span className="host-stuck-chip" data-testid={`host-${host.hostId}-update-stuck`}>
               {' · '}
-              {describeUpdateStuck(report.hostName, report.hostVersion, report.updateStuck)}
+              {hostProblems(report).join(' ')}
             </span>
           ) : null}
         </>

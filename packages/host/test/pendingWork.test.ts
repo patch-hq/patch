@@ -13,7 +13,6 @@ function make(
     goal: boolean;
     owed: boolean;
     interrupted: boolean;
-    retrying: boolean;
     turnRunning: boolean;
   }> = {},
 ) {
@@ -25,7 +24,6 @@ function make(
     goal: false,
     owed: false,
     interrupted: false,
-    retrying: false,
     turnRunning: false,
     ...over,
   };
@@ -36,7 +34,6 @@ function make(
     recovery: {
       isOwed: () => o.owed,
       isInterrupted: () => o.interrupted,
-      retrying: () => o.retrying,
     },
     turnControl: { isRunning: () => o.turnRunning },
     stateEvent: { aggregateActivity: () => o.activity as 'idle' | 'running' },
@@ -59,13 +56,12 @@ describe('PendingWork', () => {
     expect(make().hasScheduledWork('c')).toBe(false);
   });
 
-  it('a snooze until done is held by a turn, an owed or retrying turn, a goal, an agent or a one-shot wake', () => {
+  it('a snooze until done is held by a turn, an owed or cut-off turn, a goal, an agent or a one-shot wake', () => {
     for (const over of [
       { activity: 'running' as const },
       { turnRunning: true },
       { owed: true },
       { interrupted: true },
-      { retrying: true },
       { goal: true },
       { delegates: true },
       { wake: { fireAt: 1 } },

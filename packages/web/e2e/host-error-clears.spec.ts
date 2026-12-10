@@ -62,22 +62,21 @@ async function deliverBlip(page: import('@playwright/test').Page) {
   } as WireEvent);
 }
 
-test.describe('the host-link-lost card disappears once the link is back', () => {
+test.describe('the host-connection-lost notice disappears once the link is back', () => {
   test('shown while the chat is errored, gone once the resumed turn reports running', async ({
     page,
   }) => {
     await page.goto(HARNESS);
     await deliverBlip(page);
 
-    const card = page.getByTestId('turn-error');
-    await expect(card).toHaveCount(1);
-    await expect(card).toContainText('Connection to the host was lost');
-    await expect(card.locator('.turn-error-code')).toHaveText('daemon_unavailable');
+    const notice = page.getByTestId('host-connection-lost');
+    await expect(notice).toHaveCount(1);
+    await expect(notice).toHaveText('Host connection lost');
 
     // The host comes back and re-sends the interrupted turn.
     await applyEvent(page, chatState('running'));
 
-    await expect(page.getByTestId('turn-error')).toHaveCount(0);
+    await expect(page.getByTestId('host-connection-lost')).toHaveCount(0);
     // The user's own message is still there — only the notice went.
     await expect(page.getByText('add a config file')).toBeVisible();
   });
@@ -85,10 +84,10 @@ test.describe('the host-link-lost card disappears once the link is back', () => 
   test('stays put while nothing resolves it — time alone is not a signal', async ({ page }) => {
     await page.goto(HARNESS);
     await deliverBlip(page);
-    await expect(page.getByTestId('turn-error')).toHaveCount(1);
-    // No recovery event. A host that never comes back leaves the error up.
+    await expect(page.getByTestId('host-connection-lost')).toHaveCount(1);
+    // No recovery event. A host that never comes back leaves the notice up.
     await page.waitForTimeout(1500);
-    await expect(page.getByTestId('turn-error')).toHaveCount(1);
+    await expect(page.getByTestId('host-connection-lost')).toHaveCount(1);
   });
 
   test('a real turn failure survives the chat going running again', async ({ page }) => {

@@ -331,6 +331,29 @@ describe('audioSession', () => {
     expect(bargeIn).toHaveBeenCalledOnce();
   });
 
+  it('the follow-up window frame reaches onFollowUp with the seconds', async () => {
+    const onFollowUp = vi.fn();
+    const { ws } = await open(noopCallbacks({ onFollowUp }));
+    ws.emit('message', {
+      data: JSON.stringify({ type: 'audio.follow_up', sessionId: 'sess-9', seconds: 30 }),
+    });
+    ws.emit('message', {
+      data: JSON.stringify({ type: 'audio.follow_up', sessionId: 'sess-9', seconds: 0 }),
+    });
+    expect(onFollowUp.mock.calls).toEqual([[30], [0]]);
+  });
+
+  it('a hands-free start carries the speech settings it was given', async () => {
+    const { ws } = await open(noopCallbacks(), {
+      speech: { turnComplete: 0.7, vadThreshold: 0.6, minSpeechMs: 400 },
+    });
+    expect(JSON.parse(ws.sent[0] as string)).toMatchObject({
+      turnComplete: 0.7,
+      vadThreshold: 0.6,
+      minSpeechMs: 400,
+    });
+  });
+
   it('barge-in stops every chunk already scheduled, not only the ones still to come', async () => {
     const { ws } = await open(noopCallbacks());
     const ctx = FakeAudioContext.instances.at(-1) as FakeAudioContext;

@@ -226,7 +226,7 @@ function resumeChat(
   // The turn may still be running under its runner. Then it is carried on, not
   // cut off, and the one id on its owed record and its directory says so.
   let reattach = false;
-  if (host.durableTurns && turn.localId !== undefined && turn.waitingFor !== 'retry') {
+  if (host.durableTurns && turn.localId !== undefined) {
     try {
       const survivor = survivingTurn(host.durableTurns, m.chatId, turn.localId);
       if (survivor) {
@@ -279,7 +279,7 @@ function resumeChat(
   if (reattach) host.reattachOwedTurn(m.chatId, turn, localId);
   else
     host.owedTurnNotReattached(m.chatId, turn, localId, {
-      cutOff: turn.waitingFor !== 'retry' && host.hasOpenTurn(m.chatId),
+      cutOff: host.hasOpenTurn(m.chatId),
       // A wait kept the fact from when its turn stopped; a turn the restart cut is read from its directory.
       taken:
         turn.taken === true ||

@@ -1,0 +1,24 @@
+{
+  "screens": [
+    {
+      "id": "index",
+      "name": "Sidebar",
+      "path": "index.html"
+    },
+    {
+      "id": "view",
+      "name": "View options",
+      "path": "view.html"
+    },
+    {
+      "id": "search",
+      "name": "Searching",
+      "path": "search.html"
+    },
+    {
+      "id": "archived",
+      "name": "Archived",
+      "path": "archived.html"
+    }
+  ]
+}

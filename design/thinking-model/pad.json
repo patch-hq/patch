@@ -1,0 +1,24 @@
+{
+ "screens": [
+  {
+   "id": "d-closed",
+   "name": "Desktop \u00b7 Thinking model",
+   "path": "d-closed.html"
+  },
+  {
+   "id": "d-open",
+   "name": "Desktop \u00b7 Thinking model, list open",
+   "path": "d-open.html"
+  },
+  {
+   "id": "p-closed",
+   "name": "Phone \u00b7 Thinking model",
+   "path": "p-closed.html"
+  },
+  {
+   "id": "p-open",
+   "name": "Phone \u00b7 Thinking model, list open",
+   "path": "p-open.html"
+  }
+ ]
+}

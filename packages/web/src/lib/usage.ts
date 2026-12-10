@@ -404,19 +404,3 @@ export function routingSentence(
       : ` The first is back ${formatReset(r.nextResetsAt, now)}${r.nextLabel ? ` (${r.nextLabel})` : ''}.`;
   return `All ${r.accounts} accounts are out.${next}`;
 }
-
-/**
- * A stored turn failure, for a person. The host writes "This turn failed: " in
- * front of the reason on replay, and spells a usage limit's reset as an ISO
- * instant in UTC (stored text the credit sweeps classify) — neither is how a
- * reader should meet it. Strips the prefix and restates the instant in the
- * reader's own zone.
- */
-export function presentFailure(content: string, now: number = Date.now()): string {
-  const body = content.replace(/^This turn failed:\s*/, '');
-  if (!body.startsWith('Usage limit reached')) return body;
-  return body.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/g, (iso) => {
-    const at = Date.parse(iso);
-    return Number.isNaN(at) ? iso : formatReset(at, now);
-  });
-}

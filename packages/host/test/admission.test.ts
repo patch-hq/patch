@@ -24,7 +24,7 @@ function setup(over: Partial<Record<string, unknown>> = {}) {
     logger: { info: vi.fn(), warn: vi.fn() },
     now: () => 1,
     emitState: vi.fn(),
-    recovery: { parkedOnCredit: () => false, accept: vi.fn(), endRetries: vi.fn() },
+    recovery: { parkedOnCredit: () => false, accept: vi.fn() },
     parks: { newTry: vi.fn() },
     delegates: { isDelegate: () => false },
     lifecycle: { userTurnAccepted: vi.fn() },

@@ -127,11 +127,8 @@ const HostStateFile = z
     /** Whether this host installs a published build on its own (shared `autoUpdateHosts`). */
     autoUpdateHosts: z.boolean().optional(),
     /**
-     * The published version a scheduled self-update last tried to install. Set
-     * BEFORE the attempt, because a failing installer still restarts the host
-     * and in-memory state dies with it — so the same broken build was retried
-     * on every restart. A scheduled check skips this version; a click on Update
-     * still tries it.
+     * Written only by a rollback, for older builds that skip a version they remember
+     * trying. Nothing here reads it; delete with those builds.
      */
     lastAutoUpdateAttempt: z.string().min(1).optional(),
     /**

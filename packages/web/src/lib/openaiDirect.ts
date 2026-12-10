@@ -13,13 +13,9 @@
 // record and the call's cost.
 
 import {
-  DEFAULT_ADDRESS_WORD,
-  isAddressed,
-  modeRequiresAddress,
   type AudioDirectSayEvent,
   type AudioDirectSessionEvent,
   type AudioDirectToolResultEvent,
-  type AudioSessionMode,
   type AudioSessionStateName,
   type AudioVideoFrameEvent,
 } from '@patch/wire/audio';
@@ -33,8 +29,6 @@ export interface DirectOpenAIOpts {
   secret: AudioDirectSessionEvent;
   /** The microphone, already captured with echo cancellation on. */
   stream: MediaStream;
-  mode: AudioSessionMode;
-  addressWord?: string;
   callbacks: AudioSessionCallbacks;
   /** Send a frame to the host on the audio WSS. */
   send: Send;
@@ -47,7 +41,6 @@ export interface DirectOpenAIOpts {
 export interface DirectOpenAI {
   /** The host's frames for this call. */
   onHostFrame(frame: AudioDirectToolResultEvent | AudioDirectSayEvent): void;
-  setMode(mode: AudioSessionMode): void;
   onVideoFrame(frame: AudioVideoFrameEvent): void;
   onVideoState(on: boolean): void;
   close(): void;
@@ -85,7 +78,6 @@ export async function openDirectOpenAI(opts: DirectOpenAIOpts): Promise<DirectOp
   for (const track of opts.stream.getAudioTracks()) pc.addTrack(track, opts.stream);
   const dc = pc.createDataChannel('oai-events');
 
-  let mode = opts.mode;
   let closed = false;
   let state: AudioSessionStateName = 'connecting';
   const setState = (next: AudioSessionStateName): void => {
@@ -128,13 +120,6 @@ export async function openDirectOpenAI(opts: DirectOpenAIOpts): Promise<DirectOp
 
   // --- what the user said -----------------------------------------------------
   const userWords = new Map<string, string>();
-  let lastSpokeAt: number | undefined;
-  const addressed = (text: string): boolean =>
-    isAddressed(
-      text,
-      opts.addressWord ?? DEFAULT_ADDRESS_WORD,
-      lastSpokeAt === undefined ? undefined : Date.now() - lastSpokeAt,
-    );
   const reportUser = (itemId: string, text: string, final: boolean): void =>
     void send({ type: 'audio.direct_transcript', sessionId, role: 'user', itemId, text, final });
 
@@ -155,7 +140,6 @@ export async function openDirectOpenAI(opts: DirectOpenAIOpts): Promise<DirectOp
   const speakingEnded = (bargedIn: boolean): void => {
     if (!speaking) return;
     speaking = false;
-    lastSpokeAt = Date.now();
     cb.onTtsEnd(bargedIn);
     if (!responseInFlight) setState('listening');
   };
@@ -184,7 +168,7 @@ export async function openDirectOpenAI(opts: DirectOpenAIOpts): Promise<DirectOp
         setState('transcribing');
         // The provider has already stopped its reply and truncated it to what was
         // played; stop showing it as speaking, and ask it what was heard for the chat.
-        if (speaking && !modeRequiresAddress(mode)) {
+        if (speaking) {
           const cutItem = replyItemId;
           speakingEnded(true);
           cb.onBargeIn();
@@ -206,30 +190,19 @@ export async function openDirectOpenAI(opts: DirectOpenAIOpts): Promise<DirectOp
         const text = (userWords.get(id) ?? '') + (ev.delta ?? '');
         userWords.set(id, text);
         cb.onTranscriptPartial(text);
-        // Hands-free: words not addressed to Patch never reach the chat.
-        if (!modeRequiresAddress(mode) || addressed(text)) reportUser(id, text, false);
+        reportUser(id, text, false);
         return;
       }
       case 'conversation.item.input_audio_transcription.completed': {
         const id = ev.item_id ?? '';
         const text = (ev.transcript ?? '').trim();
         userWords.delete(id);
-        const toPatch = !modeRequiresAddress(mode) || text.length === 0 || addressed(text);
-        cb.onTranscriptFinal(text, toPatch);
-        if (!toPatch) {
-          // Heard, not for us: never a turn, and never context either.
-          sendEvent({ type: 'conversation.item.delete', item_id: id });
-          reportUser(id, '', true);
-          if (state === 'transcribing') setState('listening');
-          return;
-        }
+        cb.onTranscriptFinal(text, true);
         reportUser(id, text, true);
         if (text.length === 0) {
           if (state === 'transcribing') setState('listening');
           return;
         }
-        // Hands-free: the server was told not to answer by itself.
-        if (modeRequiresAddress(mode)) requestResponse();
         if (state === 'transcribing') setState('thinking');
         return;
       }
@@ -416,25 +389,6 @@ export async function openDirectOpenAI(opts: DirectOpenAIOpts): Promise<DirectOp
         },
       });
       requestResponse();
-    },
-    setMode(next): void {
-      if (mode === next) return;
-      mode = next;
-      sendEvent({
-        type: 'session.update',
-        session: {
-          type: 'realtime',
-          audio: {
-            input: {
-              turn_detection: {
-                type: 'server_vad',
-                create_response: !modeRequiresAddress(next),
-                interrupt_response: !modeRequiresAddress(next),
-              },
-            },
-          },
-        },
-      });
     },
     // One camera or screen frame, added to the conversation as a picture. Only the
     // latest is kept, so the picture the model is billed for each turn is one frame.

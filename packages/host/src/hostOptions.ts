@@ -1,7 +1,7 @@
 import type { SendInputOptions } from './sendOptions.js';
 import { type DurableTurnConfig } from './durableTurn.js';
 import type { SleepGuard } from './sleepGuard.js';
-import type { SleepWatch } from './sleepWatch.js';
+import type { DarkWake } from './darkWake.js';
 import { SharedMcpPool } from './sharedMcp.js';
 import { type SecretLookup } from './mcpClient.js';
 import type { Logger } from 'pino';
@@ -221,8 +221,10 @@ export interface HostOptions {
   onDrawnTurnStarted?: (chatId: string, localId: string) => void;
   /** Held from the start of a chat's pump until it settles, so the host cannot sleep mid-turn. */
   sleepGuard?: SleepGuard;
-  /** Tells a turn that died because the host slept from one that failed on its own. */
-  sleepWatch?: SleepWatch;
+  /** Whether the host is in a full wake; a turn waits out a dark wake. */
+  darkWake?: DarkWake;
+  /** Why a turn must not start on this host right now (its shell PATH is unknown); undefined when it may. */
+  userEnv?: { refusal(): string | undefined };
   /**
    * Optional AI title summariser (spec/04 § Name). When set, the host fires
    * it ONCE per chat as soon as the chat's first user message is accepted —
@@ -341,18 +343,8 @@ export interface HostOptions {
    * unaffected. Production wires this on.
    */
   autoAdvanceTodos?: boolean;
-  /** Test seam: how often unsettled subagents are checked for a dead session. */
-  delegateOrphanSweepMs?: number;
-  /** How long a subagent may sit idle on pending background work before its parent is told. */
-  delegateIdleNoticeMs?: number;
   /** How often a watch's output or an agent's activity is restated in the running list; default 15 s. */
   runningQuietMs?: number;
-  /**
-   * How long a turn may sit silent after the provider reports a window
-   * `rejected` before it is failed as a hit limit. Defaults to
-   * `LIMIT_STALL_GRACE_MS`.
-   */
-  limitStallGraceMs?: number;
   /**
    * Enable `agent_response` hooks (spec/20-hooks.md § On the agent's
    * response). When set, the host sends a `hook.agent_response_check_request`

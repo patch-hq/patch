@@ -64,7 +64,6 @@ describe('ChatRowItem — server status label', () => {
     ['host_offline', undefined, 'Mac is offline'],
     ['host_restarting', undefined, 'Mac is updating'],
     ['queued_offline', undefined, 'Waiting'],
-    ['interrupted', undefined, 'Interrupted'],
     ['failed', 'auth', 'Failed'],
     ['failed', 'held_message_expired', 'Not sent'],
   ])('%s %s reads %s', (state, reason, text) => {

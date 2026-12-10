@@ -52,6 +52,8 @@ export interface VoiceNoteState {
   transcript: string;
   /** Smoothed input level 0..1 for the waveform visualiser. */
   level: number;
+  /** True until the first audio frame has arrived: the mic is opening and nothing said yet is heard. */
+  starting: boolean;
   /** True once the user has released/⏎ and we're committing the turn. */
   sending: boolean;
   /**
@@ -92,6 +94,12 @@ export interface VoiceCallState {
    * happened, not to accumulate a log of the room.
    */
   unaddressed: string | null;
+  /**
+   * When the hands-free follow-up window closes (ms since the epoch), while it is
+   * open: Patch has finished speaking and an utterance needs no address word until
+   * then. The host opens it (`audio.follow_up`); the bar counts down to it.
+   */
+  followUpUntil: number | null;
   /**
    * Live turn-cycle phase, driven by the host's `audio.state` frames. The
    * hands-free bar reads it to say what the line is doing right now
@@ -200,6 +208,9 @@ interface VoiceState {
   /** Promote an in-flight PTT note to a sustained toggle session (tap gesture). */
   setNoteGesture(gesture: VoiceNoteGesture): void;
   setNoteTranscript(text: string): void;
+  setNoteListening(): void;
+  /** The first audio frame has arrived: the note is now listening. */
+  setNoteListening(): void;
   setNoteLevel(level: number): void;
   setNoteSending(sending: boolean): void;
   endNote(): void;
@@ -213,6 +224,7 @@ interface VoiceState {
   setDirectStatus(status: DirectCallStatus): void;
   setCallMode(mode: AudioSessionMode): void;
   setCallUnaddressed(text: string | null): void;
+  setCallFollowUp(until: number | null): void;
   setCallPhase(phase: AudioSessionStateName): void;
   setCallReconnecting(reconnecting: boolean): void;
   setCallCost(cost: LiveCallCost): void;
@@ -259,7 +271,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
 
   startNote(chatId, gesture, prefix = '') {
     set({
-      note: { chatId, gesture, transcript: '', level: 0, sending: false, prefix },
+      note: { chatId, gesture, transcript: '', level: 0, starting: true, sending: false, prefix },
     });
   },
   setNoteGesture(gesture) {
@@ -267,6 +279,9 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   },
   setNoteTranscript(text) {
     set((s) => (s.note ? { note: { ...s.note, transcript: text } } : {}));
+  },
+  setNoteListening() {
+    set((s) => (s.note ? { note: { ...s.note, starting: false } } : {}));
   },
   setNoteLevel(level) {
     set((s) => (s.note ? { note: { ...s.note, level } } : {}));
@@ -301,6 +316,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
         level: 0,
         mode,
         unaddressed: null,
+        followUpUntil: null,
         phase: 'connecting',
         reconnecting: false,
         paused: null,
@@ -328,6 +344,9 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   },
   setCallUnaddressed(text) {
     set((s) => (s.call ? { call: { ...s.call, unaddressed: text } } : {}));
+  },
+  setCallFollowUp(until) {
+    set((s) => (s.call ? { call: { ...s.call, followUpUntil: until } } : {}));
   },
   setCallPhase(phase) {
     set((s) => (s.call ? { call: { ...s.call, phase } } : {}));

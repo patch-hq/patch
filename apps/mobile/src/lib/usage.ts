@@ -90,20 +90,6 @@ export function describeDisabledReason(reason: string): string {
 }
 
 /**
- * A stored turn failure, for a person: drops the host's "This turn failed: "
- * replay prefix and restates a usage limit's UTC ISO reset in the device's own
- * zone (same rule as the web surface).
- */
-export function presentFailure(content: string, now: number = Date.now()): string {
-  const body = content.replace(/^This turn failed:\s*/, '');
-  if (!body.startsWith('Usage limit reached')) return body;
-  return body.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/g, (iso) => {
-    const at = Date.parse(iso);
-    return Number.isNaN(at) ? iso : formatReset(at, now);
-  });
-}
-
-/**
  * Every connected account is spent, as of `now` — and the ms-epoch the first
  * of them comes back (undefined when none states a reset).
  *

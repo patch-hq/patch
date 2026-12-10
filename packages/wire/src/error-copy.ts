@@ -198,6 +198,7 @@ const TITLES = {
   nameNeeded: 'Name needed',
   scheduleNeeded: 'Schedule needed',
   scheduleUnreadable: 'Couldn’t read schedule',
+  appendNeedsContinue: 'Append needs continue',
   promptNeeded: 'Prompt needed',
   textNeeded: 'Message needs text',
   invalidValue: 'Invalid value',

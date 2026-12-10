@@ -17,6 +17,7 @@
 // half-updated: everything is downloaded and checked in a staging directory
 // first, then moved into place, manifests last.
 
+import { githubHeaders, ProblemReporter, RateLimitedError, throwIfRefused } from './github-api.js';
 import { MANIFEST, pruneDownloads } from './release-prune.js';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, readFileSync } from 'node:fs';
@@ -174,6 +175,19 @@ export interface MirrorOptions {
    * downloads/ moves until the user asks (update-control.ts).
    */
   peekOnly?: boolean;
+  /** Environment holding the GitHub token (PATCH_GITHUB_TOKEN); the process's by default. */
+  env?: NodeJS.ProcessEnv;
+}
+
+/**
+ * The last release list GitHub sent and its ETag. Asking again with the ETag
+ * costs nothing against the rate limit when nothing changed (304).
+ */
+const listCache = new Map<string, { etag: string; list: Release[] }>();
+
+/** Test seam: forget the cached release list. */
+export function resetReleaseListCache(): void {
+  listCache.clear();
 }
 
 const AVAILABLE_FILE = 'release-available.json';
@@ -236,16 +250,22 @@ export function resetReleaseCheckProblem(): void {
 export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
   const f = opts.fetchImpl ?? fetch;
   const log = opts.log ?? (() => {});
-  const headers: Record<string, string> = { Accept: 'application/vnd.github+json' };
-
+  // The token goes to api.github.com only; asset downloads go to github.com and
+  // its CDN, which are not rate limited and must not be sent it.
   const get = async (url: string): Promise<Response> => {
-    const res = await f(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(300_000) });
+    const res = await f(url, {
+      headers: { accept: 'application/octet-stream', 'user-agent': 'patch-server' },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(300_000),
+    });
     if (!res.ok) throw new Error(`${url} answered ${res.status}`);
     return res;
   };
 
-  const listRes = await f(`https://api.github.com/repos/${opts.repo}/releases?per_page=30`, {
-    headers,
+  const listUrl = `https://api.github.com/repos/${opts.repo}/releases?per_page=30`;
+  const cached = listCache.get(listUrl);
+  const listRes = await f(listUrl, {
+    headers: githubHeaders(cached ? { 'if-none-match': cached.etag } : {}, opts.env),
     signal: AbortSignal.timeout(60_000),
   });
   // A repository that is not public yet answers 404: nothing to follow, not a fault.
@@ -253,8 +273,16 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
     log(`release mirror: ${opts.repo} has no published releases`);
     return null;
   }
-  if (!listRes.ok) throw new Error(`listing ${opts.repo} releases answered ${listRes.status}`);
-  const list = (await listRes.json()) as Release[];
+  let list: Release[];
+  if (listRes.status === 304 && cached) {
+    list = cached.list;
+  } else {
+    await throwIfRefused(listRes, `listing ${opts.repo} releases`, opts.env);
+    list = (await listRes.json()) as Release[];
+    const etag = listRes.headers.get('etag');
+    if (etag) listCache.set(listUrl, { etag, list });
+    else listCache.delete(listUrl);
+  }
   const release = selectRelease(list, opts.channel);
   if (!release) {
     log(`release mirror: ${opts.repo} has no ${opts.channel} release yet`);
@@ -367,8 +395,9 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
 }
 
 /**
- * Check now and then every two minutes: one unauthenticated GitHub call per
- * check, half the 60 an hour GitHub allows an address. The channel is asked for
+ * Check now and then every two minutes: one conditional GitHub call per check
+ * (an unchanged list answers 304 and is free), authenticated with
+ * PATCH_GITHUB_TOKEN. The channel is asked for
  * on every check, so an operator changing it is followed without a restart;
  * `off` skips the check. `afterCheck` runs after every check that was not
  * skipped (the server's self-update). Errors are logged and retried, never fatal.
@@ -381,14 +410,19 @@ export function startReleaseMirror(
     hold?: () => boolean;
     /** Receives a function that runs a check at once (after "Update everything"). */
     onCheckNow?: (checkNow: () => void) => void;
+    /** Receives problems (GitHub refusing, a bad release), once per distinct problem. */
+    logError?: (msg: string) => void;
   },
   everyMs = 2 * 60 * 1000,
 ): () => void {
   const log = opts.log ?? (() => {});
   // A check can outlast the interval (a slow download); the next one waits its turn rather than racing it.
   let running = false;
+  // A rate-limited GitHub is not asked again before its quota resets.
+  let pausedUntil = 0;
+  const problems = new ProblemReporter(opts.logError ?? log);
   const tick = async () => {
-    if (running) return;
+    if (running || Date.now() < pausedUntil) return;
     running = true;
     try {
       await check();
@@ -398,19 +432,27 @@ export function startReleaseMirror(
   };
   const check = async () => {
     let channel: Channel | 'off';
+    let held = false;
     try {
       channel = opts.channel();
       if (channel === 'off') return;
-      if (opts.hold?.()) {
+      held = opts.hold?.() ?? false;
+      if (held) {
         await mirrorOnce({ ...opts, channel, peekOnly: true });
-        lastCheckProblem = null;
-        return;
+      } else {
+        await mirrorOnce({ ...opts, channel });
       }
-      await mirrorOnce({ ...opts, channel });
       lastCheckProblem = null;
+      if (problems.clear()) log('release mirror: the check works again');
+      if (held) return;
     } catch (err: unknown) {
       lastCheckProblem = err instanceof Error ? err.message : String(err);
-      log(`release mirror FAILED: ${lastCheckProblem}`);
+      if (err instanceof RateLimitedError) {
+        pausedUntil = err.resetAt ? err.resetAt.getTime() + 1000 : Date.now() + 60 * 60 * 1000;
+        problems.report(`release mirror paused: ${lastCheckProblem}`);
+      } else {
+        problems.report(`release mirror FAILED: ${lastCheckProblem}`);
+      }
       return;
     }
     try {

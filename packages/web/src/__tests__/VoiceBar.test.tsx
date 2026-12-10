@@ -12,7 +12,7 @@ import { VoiceBar, describeLine, HEARD_LINGER_MS } from '../components/VoiceBar.
 import { useVoiceStore, type PauseReason } from '../stores/voiceStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import * as voiceController from '../lib/voiceController.js';
-import type { AudioSessionMode, LiveCallCost } from '@patch/wire/audio';
+import type { AudioSessionStateName, AudioSessionMode, LiveCallCost } from '@patch/wire/audio';
 
 function base(mode: AudioSessionMode) {
   return {
@@ -26,7 +26,8 @@ function base(mode: AudioSessionMode) {
     level: 0,
     mode,
     unaddressed: null as string | null,
-    phase: 'listening' as const,
+    followUpUntil: null as number | null,
+    phase: 'listening' as AudioSessionStateName,
     reconnecting: false,
     paused: null as PauseReason | null,
     pausedAt: null as number | null,
@@ -101,7 +102,7 @@ describe('voice bar', () => {
     open('hands-free');
     render(<VoiceBar />);
     expect(state()).toBe('waiting');
-    expect(note()).toBe('Start with “jarvis” — or reply within 30s of it speaking');
+    expect(note()).toBe('Start with “jarvis”');
   });
 
   it('a call at rest shows a live waveform, not the word Listening, and never asks for an address word', () => {
@@ -151,6 +152,41 @@ describe('voice bar', () => {
     render(<VoiceBar />);
     expect(state()).toBe('hearing');
     expect(screen.getByTestId('voice-bar')).not.toHaveTextContent('what is agent two');
+  });
+
+  it('hands-free says Hearing you while the host’s VAD hears speech, before any words exist', () => {
+    open('hands-free', { phase: 'transcribing' });
+    render(<VoiceBar />);
+    expect(state()).toBe('hearing');
+    expect(screen.getByTestId('voice-bar-hearing')).toHaveTextContent('Hearing you');
+  });
+
+  it('shows the follow-up window with the seconds left, and stops saying it waits for the address word', () => {
+    vi.useFakeTimers();
+    open('hands-free', { followUpUntil: Date.now() + 24_000 });
+    render(<VoiceBar />);
+    expect(screen.getByTestId('voice-bar-follow-up')).toHaveTextContent('24s');
+    expect(state()).toBe('listening');
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(screen.getByTestId('voice-bar-follow-up')).toHaveTextContent('19s');
+    act(() => {
+      vi.advanceTimersByTime(20_000);
+    });
+    expect(screen.queryByTestId('voice-bar-follow-up')).toBeNull();
+    expect(state()).toBe('waiting');
+    vi.useRealTimers();
+  });
+
+  it('shows no follow-up countdown in a call, or while Patch is speaking', () => {
+    open('call', { followUpUntil: Date.now() + 20_000 });
+    const { unmount } = render(<VoiceBar />);
+    expect(screen.queryByTestId('voice-bar-follow-up')).toBeNull();
+    unmount();
+    open('hands-free', { followUpUntil: Date.now() + 20_000, agentSpeaking: true });
+    render(<VoiceBar />);
+    expect(screen.queryByTestId('voice-bar-follow-up')).toBeNull();
   });
 
   it('shows a dropped utterance as heard-not-sent, then returns to waiting', () => {

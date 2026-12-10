@@ -27,6 +27,7 @@ import { BatchIntervalSlider } from './BatchIntervalSlider.js';
 import { ManagerHomeGroup, serverSays } from './ManagerHomeGroup.js';
 import { PromptRow } from './PromptRow.js';
 import { count } from '@patch/wire';
+import { HANDS_FREE_FOLLOW_UP_CHOICES } from '@patch/wire/audio';
 
 const WAKE_LABELS: Record<ManagerWake, string> = {
   off: 'Off',
@@ -127,6 +128,12 @@ function ManagerSessionRow(): JSX.Element {
  * The Manager's options as groups of rows. Settings → Manager and the panel at
  * the top of the Manager chat both draw them, so a row exists once.
  */
+type FollowUpOption = `${(typeof HANDS_FREE_FOLLOW_UP_CHOICES)[number]}`;
+const FOLLOW_UP_OPTIONS = HANDS_FREE_FOLLOW_UP_CHOICES.map(String) as FollowUpOption[];
+const FOLLOW_UP_LABELS = Object.fromEntries(
+  FOLLOW_UP_OPTIONS.map((o) => [o, o === '0' ? 'Off' : `${o} s`]),
+) as Record<FollowUpOption, string>;
+
 export function ManagerOptions(): JSX.Element {
   const preferences = usePreferencesStore((s) => s.preferences);
   const loaded = usePreferencesStore((s) => s.loaded);
@@ -255,6 +262,23 @@ export function ManagerOptions(): JSX.Element {
               }
               write({ addressWord: next });
             }}
+          />
+        </Row>
+        <Row title="Hands-free follow-up" testid="hands-free-follow-up-row">
+          <Pills
+            label="Hands-free follow-up"
+            options={FOLLOW_UP_OPTIONS}
+            labels={FOLLOW_UP_LABELS}
+            value={String(preferences.handsFreeFollowUpSeconds) as FollowUpOption}
+            disabled={!loaded}
+            testid="hands-free-follow-up"
+            onChange={(next) =>
+              write({
+                handsFreeFollowUpSeconds: Number(
+                  next,
+                ) as (typeof HANDS_FREE_FOLLOW_UP_CHOICES)[number],
+              })
+            }
           />
         </Row>
       </Group>

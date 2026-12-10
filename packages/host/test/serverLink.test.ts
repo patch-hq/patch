@@ -70,7 +70,7 @@ interface FakeServer {
  * then replies `auth.ok` + `host.online` (the pinned contract). All later
  * frames are collected in `received`.
  */
-function startFakeServer(protocol = 5): Promise<FakeServer> {
+function startFakeServer(protocol = 6): Promise<FakeServer> {
   const wss = new WebSocketServer({ port: 0 });
   const received: Record<string, unknown>[] = [];
   let current: WebSocket | undefined;
@@ -229,11 +229,10 @@ describe('serverLink', () => {
     expect(link.isOnline()).toBe(true);
   });
 
-  it('records the cause of a drop: sleep when the clocks diverged, else unexplained', async () => {
+  it('records the cause of a drop: unexplained unless the server said it was going', async () => {
     const server = await startFakeServer();
     servers.push(server);
-    const drops: Array<{ cause: string; sleptSeconds?: number }> = [];
-    let slept: { endedAt: number; ms: number } | undefined;
+    const drops: Array<{ cause: string }> = [];
     const link = track(
       createServerLink({
         outbox: memoryOutbox(),
@@ -242,12 +241,6 @@ describe('serverLink', () => {
         daemonKey: 'jwt',
         clientVersion: '1.0.0',
         logger: silent,
-        sleepDetector: {
-          start() {},
-          stop() {},
-          sample() {},
-          lastSleep: () => slept,
-        },
         onDisconnected: (d) => drops.push(d),
       }),
     );
@@ -257,11 +250,6 @@ describe('serverLink', () => {
     server.dropClient();
     await waitFor(() => drops.length === 1);
     expect(link.lastDrop()?.cause).toBe('unexplained');
-    await waitFor(() => link.isOnline());
-    slept = { endedAt: Date.now(), ms: 900_000 };
-    server.dropClient();
-    await waitFor(() => drops.length === 2);
-    expect(link.lastDrop()).toMatchObject({ cause: 'sleep', sleptSeconds: 900 });
   });
 
   it('the default first reconnect backoff step is short (spec/12 ≤1s)', () => {
@@ -354,6 +342,33 @@ describe('serverLink', () => {
     sockets[1]!.close(4503, 'server restarting');
     sockets[2]!.close(1006);
     expect(seen).toEqual(['1.2.4', null]);
+  });
+
+  it('asks for an update on a too-old refusal and waits before redialling', async () => {
+    const sockets: FakeSocket[] = [];
+    const refused: string[] = [];
+    const link = track(
+      createServerLink({
+        outbox: memoryOutbox(),
+        inbox: memoryInbox(),
+        url: 'ws://127.0.0.1:1/ws',
+        daemonKey: 'jwt',
+        clientVersion: '1.0.0',
+        logger: silent,
+        backoffSchedule: [10],
+        onClientTooOld: (r) => refused.push(r),
+        wsFactory: () => {
+          const s = new FakeSocket();
+          sockets.push(s);
+          return s as never;
+        },
+      }),
+    );
+    link.start();
+    sockets[0]!.close(4426, 'client too old, update');
+    expect(refused).toEqual(['client too old, update']);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(sockets.length).toBe(1);
   });
 
   it('keeps the normal backoff for an unplanned drop', async () => {
@@ -642,7 +657,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 5,
+            protocol: 6,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -695,7 +710,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 5,
+            protocol: 6,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -736,7 +751,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 5,
+            protocol: 6,
             hosts: [],
             accountId: 'a',
             surfaceId: 'daemon-1',
@@ -757,7 +772,7 @@ describe('serverLink', () => {
       socket.emit('open');
       const json = JSON.stringify({
         type: 'auth.ok',
-        protocol: 5,
+        protocol: 6,
         hosts: [],
         accountId: 'acct-1',
         surfaceId: 'daemon-1',
@@ -775,7 +790,7 @@ describe('serverLink', () => {
       socket.emit('open');
       const json = JSON.stringify({
         type: 'auth.ok',
-        protocol: 5,
+        protocol: 6,
         hosts: [],
         accountId: 'acct-1',
         surfaceId: 'daemon-1',
@@ -810,7 +825,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 5,
+            protocol: 6,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -856,7 +871,7 @@ describe('serverLink', () => {
           Buffer.from(
             JSON.stringify({
               type: 'auth.ok',
-              protocol: 5,
+              protocol: 6,
               hosts: [],
               accountId: 'a',
               surfaceId: 'd',
@@ -928,7 +943,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 5,
+            protocol: 6,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -958,7 +973,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 5,
+            protocol: 6,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -971,7 +986,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 5,
+            protocol: 6,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -1024,7 +1039,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 5,
+            protocol: 6,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -1098,7 +1113,7 @@ describe('serverLink', () => {
     // roster fails this build's schema.
     const unreadableGreeting = JSON.stringify({
       type: 'auth.ok',
-      protocol: 5,
+      protocol: 6,
       accountId: 'acct-1',
       surfaceId: 'daemon-1',
       hosts: [{ host: { type: 'host.host' } }],
@@ -1160,7 +1175,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 5,
+            protocol: 6,
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
             hosts: [],
@@ -1249,7 +1264,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 5,
+            protocol: 6,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',

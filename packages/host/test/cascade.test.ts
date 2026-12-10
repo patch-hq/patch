@@ -149,6 +149,7 @@ function setup(
   rounds: Round[],
   over: Partial<CascadeDeps> = {},
   heard: string[] = ['what time is it'],
+  initOver: Partial<SessionInit> = {},
 ) {
   const events: AudioEvent[] = [];
   const binary: Int16Array[] = [];
@@ -157,7 +158,7 @@ function setup(
   const model = new FakeModel(rounds);
   const tts = new FakeTts();
   const onFatal = vi.fn();
-  const session = new CascadeSession(init(), {
+  const session = new CascadeSession(init(initOver), {
     logger,
     sendAudio: (e) => events.push(e),
     sendBinary: (p) => binary.push(p),
@@ -682,6 +683,32 @@ describe('CascadeSession — failures, cost and End', () => {
   });
 });
 
+describe('hands-free follow-up window', () => {
+  test('is opened for the surface when the reply ends, and closed when the voice speaks again', async () => {
+    const s = setup([[text('Done.')], [text('Again.')]], {}, ['patch what time is it', 'yes'], {
+      mode: 'hands-free',
+      followUpSeconds: 30,
+    });
+    await open(s);
+    await speak(s.session);
+    await vi.waitFor(() =>
+      expect(s.events).toContainEqual({
+        type: 'audio.follow_up',
+        sessionId: 'sess-1',
+        seconds: 30,
+      }),
+    );
+    await speak(s.session);
+    await vi.waitFor(() =>
+      expect(
+        s.events
+          .filter((e) => e.type === 'audio.follow_up')
+          .map((e) => (e as { seconds: number }).seconds),
+      ).toEqual([30, 0, 30]),
+    );
+  });
+});
+
 describe('end of turn with Smart Turn', () => {
   test('a pause that sounds unfinished is waited out, a finished one ends the turn', async () => {
     const answers = [0.1, 0.9];
@@ -691,6 +718,20 @@ describe('end of turn with Smart Turn', () => {
     for (let i = 0; i < 10; i++) await s.session.onMicFrame(loud());
     for (let i = 0; i < 40; i++) await s.session.onMicFrame(quiet());
     await vi.waitFor(() => expect(s.tts.said).toEqual(['Done.']));
+    expect(probability.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test('the account’s threshold decides what sounds finished', async () => {
+    const answers = [0.6, 0.8];
+    const probability = vi.fn(async () => answers.shift() ?? 1);
+    const s = setup([[text('Done.')]], { turnDetector: { probability } }, ['what time is it'], {
+      turnComplete: 0.7,
+    });
+    await open(s);
+    for (let i = 0; i < 10; i++) await s.session.onMicFrame(loud());
+    for (let i = 0; i < 40; i++) await s.session.onMicFrame(quiet());
+    await vi.waitFor(() => expect(s.tts.said).toEqual(['Done.']));
+    // 0.6 would have ended the turn at Smart Turn's default 0.5; here it waited for 0.8.
     expect(probability.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 

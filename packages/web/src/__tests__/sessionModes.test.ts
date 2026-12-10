@@ -2,6 +2,7 @@
 // toggle must reach the open session rather than reopening it, and an utterance
 // the host heard but did not send must not be echoed into the chat.
 
+import { DEFAULT_MIN_SPEECH_MS, DEFAULT_VAD_THRESHOLD } from '@patch/wire/silero-vad';
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import {
   startVoiceCall,
@@ -87,6 +88,63 @@ describe('call modes', () => {
     // Flipping to what it already is does nothing at all.
     setCallMode('call');
     expect(modeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('carries the follow-up window, 30 s by default, and only when it is on', async () => {
+    await startVoiceCall('c1', 'hands-free');
+    expect(lastOpts?.followUpSeconds).toBe(30);
+    endVoiceCall();
+    usePreferencesStore.setState({
+      preferences: { ...DEFAULT_PREFERENCES, handsFreeFollowUpSeconds: 0 },
+      loaded: true,
+    });
+    await startVoiceCall('c1', 'hands-free');
+    expect(lastOpts?.followUpSeconds).toBeUndefined();
+  });
+
+  it('carries the account’s direct-call speech settings so the host ends utterances as a direct call does', async () => {
+    await startVoiceCall('c1', 'hands-free');
+    expect(lastOpts?.speech).toEqual({
+      turnComplete: 0.5,
+      vadThreshold: DEFAULT_VAD_THRESHOLD,
+      minSpeechMs: DEFAULT_MIN_SPEECH_MS,
+    });
+    endVoiceCall();
+    usePreferencesStore.setState({
+      preferences: {
+        ...DEFAULT_PREFERENCES,
+        directCallTurnComplete: 0.7,
+        directCallVadThreshold: 0.6,
+        directCallMinSpeechMs: 400,
+      },
+      loaded: true,
+    });
+    await startVoiceCall('c1', 'hands-free');
+    expect(lastOpts?.speech).toEqual({ turnComplete: 0.7, vadThreshold: 0.6, minSpeechMs: 400 });
+  });
+
+  it('the host opening the follow-up window is kept as when it closes, and closing it clears it', async () => {
+    await startVoiceCall('c1', 'hands-free');
+    const t = Date.now();
+    lastCallbacks?.onFollowUp?.(30);
+    const until = useVoiceStore.getState().call?.followUpUntil ?? 0;
+    expect(until).toBeGreaterThanOrEqual(t + 30_000);
+    lastCallbacks?.onFollowUp?.(0);
+    expect(useVoiceStore.getState().call?.followUpUntil).toBeNull();
+  });
+
+  it('a call this surface runs with the provider itself cannot be gated in place: hands-free reopens it relayed on the same chat', async () => {
+    const opened: Array<OpenAudioSessionOpts> = [];
+    __setAudioOpenerForTests((opts) => {
+      opened.push(opts);
+      return stubOpener(opts).then((s) => ({ ...s, runsDirect: () => opened.length === 1 }));
+    });
+    await startVoiceCall('c1', 'call');
+    setCallMode('hands-free');
+    await vi.waitFor(() => expect(opened).toHaveLength(2));
+    expect(opened[1]).toMatchObject({ chatId: 'c1', mode: 'hands-free' });
+    expect(useVoiceStore.getState().call?.mode).toBe('hands-free');
+    expect(modeSpy).not.toHaveBeenCalled();
   });
 
   it('an unaddressed utterance is shown as heard, and never echoed into the chat', async () => {

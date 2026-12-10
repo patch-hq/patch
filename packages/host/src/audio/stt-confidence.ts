@@ -1,51 +1,64 @@
-// stt-confidence — rejects what Whisper makes up from silence.
+// stt-confidence — drops what the speech model itself says is not speech.
 //
-// Whisper answers near-silence with words it saw in its training captions:
-// "Thank you.", "Thanks for watching". It reports how little it believed them in
-// `no_speech_prob` and `avg_logprob` on each segment of a `verbose_json`
-// response, so a segment is judged on those, never on its words alone: a stock
-// phrase is dropped only when the model was also unsure of it, and a real "thank
-// you" said clearly gets through.
-
-import { isStockHallucination } from './partial-filter.js';
+// A Whisper-family engine called with `response_format: verbose_json` reports,
+// for each segment, `no_speech_prob`: the model's own probability that the
+// segment holds no speech. A segment above the account's threshold
+// (`sttNoSpeechThreshold`, default 0.6 — OpenAI Whisper's `no_speech_threshold`)
+// is dropped. Nothing is judged by what the words say.
 
 export interface SttSegment {
   text: string;
   no_speech_prob: number;
-  avg_logprob: number;
 }
 
-/** Whisper's own pair of cut-offs for "this segment is not speech". */
-export const NO_SPEECH_PROB_MAX = 0.6;
-export const AVG_LOGPROB_MIN = -1.0;
-/** A stock phrase is held to a lower bar: either signal of doubt rejects it. */
-export const STOCK_NO_SPEECH_PROB_MAX = 0.3;
-export const STOCK_AVG_LOGPROB_MIN = -0.8;
-
-export interface SegmentVerdict {
-  segment: SttSegment;
-  /** Why it was rejected, or undefined when it is kept. */
-  reason?: string;
+/** A verbose_json transcription answer, as far as this reads it. */
+export interface VerboseTranscription {
+  text?: unknown;
+  segments?: unknown;
 }
 
-/** Why a segment is not speech, or undefined when it is. */
-export function segmentRejection(s: SttSegment): string | undefined {
-  if (s.no_speech_prob > NO_SPEECH_PROB_MAX && s.avg_logprob < AVG_LOGPROB_MIN) {
-    return `low confidence (no_speech_prob ${s.no_speech_prob.toFixed(2)}, avg_logprob ${s.avg_logprob.toFixed(2)})`;
+export interface SpeechRead {
+  /** The words of the segments the model believed are speech. */
+  text: string;
+  /** Segments dropped, each with the probability that dropped it. */
+  rejected: Array<{ text: string; noSpeechProb: number }>;
+}
+
+function isSegment(s: unknown): s is SttSegment {
+  const seg = s as Partial<SttSegment> | null;
+  return (
+    typeof seg === 'object' &&
+    seg !== null &&
+    typeof seg.text === 'string' &&
+    typeof seg.no_speech_prob === 'number'
+  );
+}
+
+/**
+ * The speech in a verbose_json answer. Throws when the answer has no segments
+ * with a `no_speech_prob` rather than passing the text through unjudged.
+ */
+export function speechOf(
+  engine: string,
+  reply: VerboseTranscription,
+  noSpeechThreshold: number,
+): SpeechRead {
+  if (typeof reply.text !== 'string') throw new Error(`${engine}: response missing .text`);
+  // An empty transcript has no segments to judge.
+  if (reply.text.trim() === '') return { text: '', rejected: [] };
+  if (!Array.isArray(reply.segments) || !reply.segments.every(isSegment)) {
+    throw new Error(`${engine}: verbose_json response has no segments with no_speech_prob`);
   }
-  if (
-    isStockHallucination(s.text) &&
-    (s.no_speech_prob > STOCK_NO_SPEECH_PROB_MAX || s.avg_logprob < STOCK_AVG_LOGPROB_MIN)
-  ) {
-    return `stock phrase "${s.text.trim()}" with doubtful confidence (no_speech_prob ${s.no_speech_prob.toFixed(2)}, avg_logprob ${s.avg_logprob.toFixed(2)})`;
+  const kept: string[] = [];
+  const rejected: SpeechRead['rejected'] = [];
+  for (const seg of reply.segments) {
+    if (seg.no_speech_prob > noSpeechThreshold) {
+      rejected.push({ text: seg.text.trim(), noSpeechProb: seg.no_speech_prob });
+    } else {
+      kept.push(seg.text.trim());
+    }
   }
-  return undefined;
-}
-
-/** Judge every segment of a transcription. */
-export function judgeSegments(segments: readonly SttSegment[]): SegmentVerdict[] {
-  return segments.map((segment) => {
-    const reason = segmentRejection(segment);
-    return reason === undefined ? { segment } : { segment, reason };
-  });
+  // Nothing dropped: the model's own text, unaltered.
+  if (rejected.length === 0) return { text: reply.text.trim(), rejected };
+  return { text: kept.join(' ').trim(), rejected };
 }

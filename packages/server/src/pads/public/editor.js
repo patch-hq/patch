@@ -244,8 +244,7 @@
         var v = c.dx + 'px ' + c.dy + 'px';
         if (n.style.translate !== v) n.style.translate = v;
       } else if (c.kind === 'resize') {
-        n.style.width = c.width + 'px';
-        n.style.height = c.height + 'px';
+        setBoxSize(n, c.width, c.height);
         if (c.fontSize) n.style.fontSize = c.fontSize + 'px';
       } else if (c.kind === 'text') {
         if (editing && editing.el === n) return;
@@ -1420,6 +1419,15 @@
   }
 
   // ---------- resize ----------
+  // The page's own max/min limits and flex sizing would override width/height, so a resize clears them.
+  function setBoxSize(el, w, h) {
+    var st = el.style;
+    st.maxWidth = st.maxHeight = 'none';
+    st.minWidth = st.minHeight = '0';
+    st.flex = 'none';
+    st.width = w + 'px';
+    st.height = h + 'px';
+  }
   function startResize(e, pos) {
     e.preventDefault();
     e.stopPropagation();
@@ -1446,8 +1454,7 @@
         sy = pos === 'sw' || pos === 'se' ? 1 : -1;
       drag.nw = Math.max(4, drag.w + ((ev.clientX - drag.x0) / scale) * sx);
       drag.nh = Math.max(4, drag.h + ((ev.clientY - drag.y0) / scale) * sy);
-      drag.el.style.width = Math.round(drag.nw) + 'px';
-      drag.el.style.height = Math.round(drag.nh) + 'px';
+      setBoxSize(drag.el, Math.round(drag.nw), Math.round(drag.nh));
       // Text scales with its box.
       if (drag.fs) {
         drag.nfs = Math.max(

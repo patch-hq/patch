@@ -1,0 +1,387 @@
+// What this host does about newer builds: check, download, hand over to the build's own
+// installer, and keep the record of how it went. Everything it reports is derived from the
+// record (record.ts), and when and whether to try again is policy.ts. The one timer it keeps
+// is armed from the record: the next retry, the moment the update counts as stuck, or the
+// slow poll, whichever is first.
+//
+// A check happens on start, on every reconnect, when the server pushes `host.update`, when
+// auto-update is switched on and when a call ends. The poll is the backstop for a host that
+// is connected but was not pushed to: the server pushes only to hosts outside the supported
+// window, and a missed push would otherwise go unnoticed until the next restart.
+
+import { randomUUID } from 'node:crypto';
+import { closeSync, existsSync, mkdirSync, openSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import type { HostInfoEvent } from '@patch/wire';
+import type { Logger } from 'pino';
+import type { HostLifecycle } from '../hostLifecycle.js';
+import { programDir } from '../installPaths.js';
+import type { LinkPort } from '../linkPort.js';
+import { failureOf, runInstaller as defaultRunInstaller } from './apply.js';
+import { currentVersion, flipCurrent, versionDir } from './current.js';
+import { FetchError, fetchBuild, redactToken } from './fetch.js';
+import { checkForUpdate, type UpdateCheck } from './manifest.js';
+import { afterFailure, afterHold, nextWakeAt, retryDue, withWanted } from './policy.js';
+import { legacyUpdateFields, projectStatus } from './project.js';
+import {
+  emptyRecord,
+  updateRecord,
+  type UpdateCode,
+  type UpdatePhase,
+  type UpdateRecord,
+} from './record.js';
+import { onProbation, recordAlive, spawnWatchdog } from './watchdog.js';
+import { reconcile, updateWorkRoot } from './reconcile.js';
+import { pruneStaged, stageUpdate, stagedBuild } from './stage.js';
+
+export interface ApplyResult {
+  applied: boolean;
+  message: string;
+  /** The update is real and will apply, but not yet: a call is open, or the build is still being published. */
+  deferred?: boolean;
+}
+
+const PROBATION_BEAT_MS = 10_000;
+
+export interface UpdateServiceDeps extends Pick<LinkPort, 'send' | 'isLinkOnline'> {
+  serverUrl: string;
+  internalToken: string;
+  patchHome: string;
+  version: string;
+  target: string | undefined;
+  autoUpdateHosts: () => boolean;
+  /** Calls open on this host; an update waits for the last to end. */
+  activeCalls: () => number;
+  /** Re-announce the host's self-description after something here changed. */
+  announce: () => void;
+  logger: Logger;
+  lifecycle: HostLifecycle;
+  now?: () => number;
+  fetchImpl?: typeof fetch;
+  /** Test hooks, so a unit test starts no process. */
+  runInstaller?: typeof defaultRunInstaller;
+  startWatchdog?: (logFd: number) => void;
+}
+
+export class UpdateService {
+  private rec: UpdateRecord = emptyRecord();
+  private lastCheckAt = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private flight: Promise<ApplyResult> | null = null;
+  private staging: Promise<void> | null = null;
+  private readonly now: () => number;
+
+  constructor(private readonly deps: UpdateServiceDeps) {
+    this.now = deps.now ?? Date.now;
+    deps.lifecycle.own('update timer', 'work', () => clearTimeout(this.timer));
+  }
+
+  /** The record as the host reports it: the `update` status and the older fields derived from it. */
+  report(): Pick<
+    HostInfoEvent,
+    | 'update'
+    | 'updateAvailable'
+    | 'updatePending'
+    | 'updateRefused'
+    | 'updateWaitingForCalls'
+    | 'updateStuck'
+  > {
+    const now = this.now();
+    return { update: projectStatus(this.rec, now), ...legacyUpdateFields(this.rec, now) };
+  }
+
+  /** Settle what an earlier run left, keep the probation heartbeat while this build is on probation, and check. */
+  start(): void {
+    void this.init().catch((err: unknown) =>
+      this.deps.logger.error({ err }, 'self-update: start failed'),
+    );
+  }
+
+  private async init(): Promise<void> {
+    const { patchHome, version, logger } = this.deps;
+    this.rec = await reconcile({
+      patchHome,
+      version,
+      report: (m) => logger.error(m),
+      now: this.now,
+    });
+    pruneStaged(patchHome, version);
+    this.deps.announce();
+    this.beatWhileOnProbation();
+    this.checkNow();
+  }
+
+  /** The heartbeat the watchdog reads, kept only while this build is on probation. */
+  private beatWhileOnProbation(): void {
+    const { patchHome, version, logger, lifecycle } = this.deps;
+    const report = (m: string): void => logger.error(m);
+    if (!onProbation(patchHome, version, report)) return;
+    const beat = setInterval(() => {
+      if (!onProbation(patchHome, version, report)) return clearInterval(beat);
+      if (!this.deps.isLinkOnline()) return;
+      try {
+        recordAlive(patchHome, version);
+      } catch (err) {
+        logger.error({ err }, 'self-update: could not record the probation heartbeat');
+      }
+    }, PROBATION_BEAT_MS);
+    beat.unref();
+    lifecycle.own('update probation heartbeat', 'work', () => clearInterval(beat));
+  }
+
+  /** Ask the server now and, on an unattended host, install what is found. */
+  checkNow(): void {
+    void this.run(false).catch((err: unknown) =>
+      this.deps.logger.warn({ err }, 'self-update: check failed'),
+    );
+  }
+
+  /** The last open call has ended: an update held for it goes now. */
+  callsEnded(): void {
+    if (this.rec.outcome?.result === 'held') {
+      void this.run(true).catch((err: unknown) =>
+        this.deps.logger.error({ err }, 'self-update: install after a call failed'),
+      );
+    }
+  }
+
+  /** Update now, whatever the schedule says. Safe to call from any caller. */
+  update(): Promise<ApplyResult> {
+    return this.run(true);
+  }
+
+  private run(manual: boolean): Promise<ApplyResult> {
+    if (this.flight) return this.flight;
+    const flight = this.once(manual).finally(() => {
+      this.flight = null;
+      this.arm();
+      this.deps.announce();
+    });
+    this.flight = flight;
+    return flight;
+  }
+
+  private arm(): void {
+    clearTimeout(this.timer);
+    const now = this.now();
+    this.timer = setTimeout(
+      () => this.checkNow(),
+      nextWakeAt(this.rec, now, this.lastCheckAt) - now,
+    );
+    this.timer.unref();
+  }
+
+  private async change(change: (r: UpdateRecord) => UpdateRecord): Promise<void> {
+    this.rec = await updateRecord(this.deps.patchHome, (m) => this.deps.logger.error(m), change);
+    this.deps.announce();
+  }
+
+  private async once(manual: boolean): Promise<ApplyResult> {
+    const { serverUrl, version, target, logger } = this.deps;
+    const check = await checkForUpdate({
+      serverUrl,
+      currentVersion: version,
+      target,
+      ...(this.deps.fetchImpl ? { fetchImpl: this.deps.fetchImpl } : {}),
+    });
+    this.lastCheckAt = this.now();
+    if (check.failed) {
+      logger.warn({ reason: check.reason }, 'self-update: could not check');
+      return { applied: false, message: check.reason };
+    }
+    const wanted =
+      check.available || check.awaitingArtifact ? (check.version ?? undefined) : undefined;
+    await this.change((r) => withWanted(r, wanted));
+    if (wanted === undefined) return { applied: false, message: check.reason };
+    const id = randomUUID();
+    const now = this.now();
+    if (check.awaitingArtifact) {
+      await this.change((r) =>
+        afterFailure(r, id, wanted, { code: 'artifact-pending', message: check.reason }, now),
+      );
+      return {
+        applied: false,
+        deferred: true,
+        message: `${wanted} is still being built for this host — will update as soon as it is published`,
+      };
+    }
+    if (!manual && !(this.deps.autoUpdateHosts() && retryDue(this.rec, now))) {
+      return { applied: false, message: `${wanted} is available` };
+    }
+    if (this.deps.activeCalls() > 0) {
+      await this.change((r) => afterHold(r, id, wanted, now));
+      logger.info(
+        { version: wanted },
+        'self-update: a call is open; holding the update until it ends',
+      );
+      return {
+        applied: false,
+        deferred: true,
+        message: 'a call is open; will update when it ends',
+      };
+    }
+    return this.attempt(id, wanted, () => this.build(check, id));
+  }
+
+  /** The build to install: downloaded and verified now, or the one staged ahead of a server restart. */
+  private async build(check: UpdateCheck, id: string): Promise<string> {
+    const staged = stagedBuild(this.deps.patchHome, check.version as string);
+    if (staged) return staged;
+    const manifest = check.manifest!;
+    const artifact = manifest.artifacts.find((a) => a.target === this.deps.target);
+    if (!artifact) throw new FetchError('artifact-pending', `no artifact for ${this.deps.target}`);
+    return fetchBuild({
+      serverUrl: this.deps.serverUrl,
+      manifest,
+      artifact,
+      work: join(updateWorkRoot(this.deps.patchHome), id),
+      ...(this.deps.fetchImpl ? { fetchImpl: this.deps.fetchImpl } : {}),
+      onVerify: () => void this.phase('verify'),
+    });
+  }
+
+  private phase(phase: UpdatePhase): Promise<void> {
+    return this.change((r) => (r.attempt ? { ...r, attempt: { ...r.attempt, phase } } : r));
+  }
+
+  private async attempt(
+    id: string,
+    version: string,
+    build: () => Promise<string>,
+  ): Promise<ApplyResult> {
+    const { patchHome, version: from, logger, internalToken } = this.deps;
+    const work = join(updateWorkRoot(patchHome), id);
+    const fail = async (code: UpdateCode, message: string): Promise<ApplyResult> => {
+      rmSync(work, { recursive: true, force: true });
+      const text = redactToken(message, internalToken);
+      logger.error({ from, to: version, code, reason: text }, 'self-update: failed');
+      await this.change((r) => afterFailure(r, id, version, { code, message: text }, this.now()));
+      return { applied: false, message: text };
+    };
+    const rollbackTarget = versionDir(patchHome, from);
+    if (!existsSync(rollbackTarget)) {
+      return fail(
+        'installer',
+        `the running version ${from} is not kept at ${rollbackTarget}, so a failed update could not be rolled back`,
+      );
+    }
+    await this.change((r) => ({
+      ...r,
+      attempt: { id, from, to: version, startedAt: this.now(), phase: 'download' },
+    }));
+    let extracted: string;
+    try {
+      extracted = await build();
+    } catch (err) {
+      return fail(err instanceof FetchError ? err.code : 'network', (err as Error).message);
+    }
+    await this.phase('activate');
+    const logPath = join(patchHome, 'logs', 'self-update.log');
+    mkdirSync(join(patchHome, 'logs'), { recursive: true });
+    const logFd = openSync(logPath, 'a');
+    try {
+      (
+        this.deps.startWatchdog ??
+        ((fd) =>
+          spawnWatchdog({
+            nodePath: process.execPath,
+            programPath: join(programDir, 'host.mjs'),
+            logFd: fd,
+          }))
+      )(logFd);
+    } finally {
+      closeSync(logFd);
+    }
+    logger.info(
+      { from, to: version, installer: join(extracted, 'install') },
+      'self-update: handing over to the installer',
+    );
+    const exit = await (this.deps.runInstaller ?? defaultRunInstaller)({
+      cmd: join(extracted, 'install'),
+      args: ['--non-interactive'],
+      env: { ...process.env, PATCH_UPDATE_ATTEMPT: id },
+      logPath,
+      onSpawn: (pid) =>
+        void this.change((r) =>
+          r.attempt ? { ...r, attempt: { ...r.attempt, installerPid: pid } } : r,
+        ),
+    }).catch((err: unknown) => ({
+      code: null,
+      signal: null,
+      timedOut: false,
+      output: (err as Error).message,
+    }));
+    if (exit.code === 0) {
+      // The installer restarts the host onto the new build, which ends this process; reaching
+      // here means the restart did not take this host down. The record stays on probation.
+      logger.info({ to: version }, 'self-update: installer finished');
+      return { applied: true, message: `updated ${from} → ${version}` };
+    }
+    // An installer that exits non-zero leaves `current` where it found it. If it did not, say so and put it back.
+    if (currentVersion(patchHome) !== from) {
+      logger.error(
+        { from, to: version },
+        'self-update: the installer failed but left `current` moved; putting it back',
+      );
+      flipCurrent(patchHome, from);
+    }
+    const failure = failureOf(exit, internalToken);
+    return fail(failure.code, failure.message);
+  }
+
+  /** Download a build ahead of the server's restart, so the restart can swap to it at once. */
+  stage(version: string): void {
+    const { logger } = this.deps;
+    if (!this.deps.autoUpdateHosts()) {
+      logger.info({ version }, 'self-update: not staging (auto-update is off on this host)');
+      return;
+    }
+    if (version === this.deps.version || this.staging) return;
+    const { serverUrl, internalToken, patchHome, target } = this.deps;
+    this.staging = stageUpdate({
+      serverUrl,
+      internalToken,
+      currentVersion: this.deps.version,
+      target,
+      patchHome,
+      version,
+    })
+      .then((r) =>
+        logger[r.staged ? 'info' : 'error']({ version, result: r.message }, 'self-update: stage'),
+      )
+      .catch((err: unknown) => logger.error({ err, version }, 'self-update: stage crashed'))
+      .finally(() => {
+        this.staging = null;
+      });
+  }
+
+  /** The server is restarting into `version`: install it now if staged, else the next check takes over. */
+  swapToStaged(version: string | null): void {
+    const { logger, patchHome } = this.deps;
+    if (!version || version === this.deps.version || !this.deps.autoUpdateHosts()) return;
+    if (!stagedBuild(patchHome, version)) {
+      logger.warn(
+        { version },
+        'self-update: server restarting into a build not staged here; the next check will update it',
+      );
+      return;
+    }
+    logger.info(
+      { version },
+      'self-update: server restarting into the staged build; installing it now',
+    );
+    // The server is down, so there is nothing to ask it: the staged build is the check.
+    if (this.flight) return;
+    const id = randomUUID();
+    this.flight = this.change((r) => withWanted(r, version))
+      .then(() => this.attempt(id, version, async () => stagedBuild(patchHome, version)!))
+      .finally(() => {
+        this.flight = null;
+        this.arm();
+        this.deps.announce();
+      });
+    void this.flight.catch((err: unknown) =>
+      logger.error({ err }, 'self-update: staged swap failed'),
+    );
+  }
+}

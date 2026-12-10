@@ -70,7 +70,7 @@ describe('dictation mode', () => {
     mode.stop();
   });
 
-  it('drops a stock phrase the speech model invented from a short noise burst', async () => {
+  it('sends what the host returns as it is: the engine, not the words, decides what is speech', async () => {
     const r = fakeRecorder();
     const texts: string[] = [];
     const transcribe = vi.fn(async () => ({ transcript: ' Thank you. ' }));
@@ -89,7 +89,7 @@ describe('dictation mode', () => {
     r.feed(quiet, 3200);
     await flush();
     expect(transcribe).toHaveBeenCalledOnce();
-    expect(texts).toEqual([]);
+    expect(texts).toEqual(['Thank you.']);
     mode.stop();
   });
 

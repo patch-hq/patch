@@ -19,8 +19,8 @@ import { CLAUDE_BACKEND_ID } from '../host.js';
 import type { HostSettings } from '../hostSettings.js';
 import type { HostStateStore } from '../hostState.js';
 import { withBrowserToolsEnabled } from '../mcpServers.js';
-import { describeUpdateRefusal } from '../selfUpdate.js';
-import type { SelfUpdateService } from '../selfUpdateService.js';
+import { describeUpdateRefusal } from '../update/project.js';
+import type { UpdateService } from '../update/service.js';
 import type { SleepGuard } from '../sleepGuard.js';
 import type { SpecialThreadsHost } from '../specialThreadsHost.js';
 import { chatErrorFrame } from './chatCommands.js';
@@ -43,7 +43,7 @@ export interface HostAdminDeps {
   claude: Pick<ClaudeProvision, 'installOnRequest'>;
   components: Pick<ComponentManager, 'install' | 'remove'>;
   hostOps: HostOps;
-  selfUpdate: Pick<SelfUpdateService, 'stage' | 'update'>;
+  selfUpdate: Pick<UpdateService, 'stage' | 'update'>;
 }
 
 type BackendFrame =

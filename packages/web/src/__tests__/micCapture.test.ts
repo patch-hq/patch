@@ -5,6 +5,7 @@ import {
   CLOSE_GRACE_MS,
   MIC_BUFFER_FRAMES,
   createMicCapture,
+  warmMicDevices,
   type MicCaptureDeps,
   type TrackProcessorCtor,
 } from '../lib/micCapture.js';
@@ -32,7 +33,8 @@ class FakeProcessor {
   }
 }
 
-function harness(extra: Partial<MicCaptureDeps> = {}) {
+/** `prime`: the device delivers an empty first frame as soon as it opens, so a subscription resolves; tests of the wait itself turn it off. */
+function harness(extra: Partial<MicCaptureDeps> = {}, prime = true) {
   const opened: Opened[] = [];
   const getUserMedia = vi.fn(async (constraints: MediaStreamConstraints) => {
     const track = new FakeTrack();
@@ -49,6 +51,7 @@ function harness(extra: Partial<MicCaptureDeps> = {}) {
           close() {},
         } as unknown as AudioData),
     });
+    if (prime) opened.at(-1)!.push([]);
     return { getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream;
   });
   const mic = createMicCapture({
@@ -73,6 +76,27 @@ describe('micCapture', () => {
     opened[0]!.push([0.1, 0.2, 0.3]);
     await vi.waitFor(() => expect(a).toEqual([3]));
     expect(b).toEqual([3]);
+  });
+
+  it('resolves only once the first audio frame has arrived, not when the device opens', async () => {
+    const { mic, opened } = harness({}, false);
+    let resolved = false;
+    const sub = mic.subscribe({ onFrame: () => {} }).then(() => (resolved = true));
+    await vi.waitFor(() => expect(opened).toHaveLength(1));
+    await vi.advanceTimersByTimeAsync(50);
+    expect(resolved).toBe(false);
+    opened[0]!.push([0.1, 0.2]);
+    await sub;
+    expect(resolved).toBe(true);
+  });
+
+  it('a mic that stops before any audio arrives rejects the subscription', async () => {
+    const { mic, opened } = harness({}, false);
+    const sub = mic.subscribe({ onFrame: () => {} });
+    const caught = expect(sub).rejects.toThrow('Microphone stopped');
+    await vi.waitFor(() => expect(opened).toHaveLength(1));
+    opened[0]!.track.dispatchEvent(new Event('ended'));
+    await caught;
   });
 
   it('logs where the time went on the first frame of an open', async () => {
@@ -235,5 +259,20 @@ describe('micCapture', () => {
     opened[0]!.push([0.1, 0.1]);
     await vi.waitFor(() => expect(got).toEqual([2]));
     err.mockRestore();
+  });
+});
+
+describe('warmMicDevices', () => {
+  it('enumerates the devices and opens no microphone', async () => {
+    const enumerateDevices = vi.fn(async () => []);
+    await warmMicDevices({ enumerateDevices });
+    expect(enumerateDevices).toHaveBeenCalledOnce();
+  });
+
+  it('surfaces a failure rather than hiding it', async () => {
+    const enumerateDevices = vi.fn(async () => {
+      throw new Error('no audio service');
+    });
+    await expect(warmMicDevices({ enumerateDevices })).rejects.toThrow('no audio service');
   });
 });

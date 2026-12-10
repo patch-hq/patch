@@ -150,16 +150,19 @@ describe('a message sent into a live chat', () => {
       causeSeq: 0,
     });
 
-    const errors = useChatStore.getState().timelines[CHAT]!.filter((e) => e.kind === 'error');
+    const errors = useChatStore
+      .getState()
+      .timelines[CHAT]!.filter((e) => e.kind === 'error' && e.turnFailure === undefined);
     expect(errors).toHaveLength(0);
     const failedMessage = useChatStore
       .getState()
       .timelines[CHAT]!.find((e) => e.kind === 'message' && e.seq === 0);
-    expect(failedMessage?.turnFailed).toBe(true);
-    expect(failedMessage?.turnErrorMessage).toBe('the agent backend is not installed on this host');
+    expect(failedMessage?.turnFailure?.message).toBe(
+      'the agent backend is not installed on this host',
+    );
 
     renderChat();
-    expect(screen.getByTestId('turn-failed')).toBeInTheDocument();
+    expect(screen.getByTestId('turn-failure')).toBeInTheDocument();
   });
 
   // Opening a chat on a cold start asks for its transcript (ChatRoute mounts and

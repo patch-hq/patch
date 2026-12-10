@@ -79,6 +79,16 @@ export function renderRows(rows: readonly Row[], v: TranscriptView): JSX.Element
         break;
       case 'entry': {
         const entry = r.entry;
+        // Retry and Continue sit on the failure of the newest turn, when that is the one it still has.
+        const failedTurn =
+          entry.turnFailure !== undefined && entry.turnSeq === model.failedTurnSeq
+            ? rows.find((x) => x.kind === 'entry' && x.entry.seq === entry.turnSeq)
+            : undefined;
+        const failureTurn =
+          failedTurn?.kind === 'entry' &&
+          failedTurn.entry.turnFailure?.seq === entry.turnFailure?.seq
+            ? failedTurn.entry
+            : undefined;
         const queuePos = entry.queued ? model.queued.indexOf(r) + 1 : undefined;
         out.push(
           <TimelineEntry
@@ -106,11 +116,12 @@ export function renderRows(rows: readonly Row[], v: TranscriptView): JSX.Element
               ? { queuedDraft: a.queuedEdit.text }
               : {})}
             onRetryDelivery={a.handleRetryDelivery}
-            onRetryTurn={t.handleRetryTurn}
-            onContinueTurn={a.handleContinueTurn}
-            {...(model.interruptedLineSeq !== undefined && entry.seq === model.interruptedLineSeq
-              ? { onContinueInterrupted: a.handleContinueInterrupted }
-              : {})}
+            {...(failureTurn
+              ? {
+                  onRetryTurn: () => t.handleRetryTurn(failureTurn),
+                  onContinueTurn: a.handleContinueTurn,
+                }
+              : { onRetryTurn: t.handleRetryTurn })}
             onEditTurn={t.handleEditTurn}
             branchPoint={t.branchPoints.get(entry.seq)}
             {...(t.turnEdit?.seq === entry.seq && !entry.queued ? { editAnchor: true } : {})}

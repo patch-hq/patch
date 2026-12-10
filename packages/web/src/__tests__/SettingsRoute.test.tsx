@@ -1717,17 +1717,6 @@ describe('Settings → Agent', () => {
       );
       expect(screen.queryByTestId('provider-switch-warning')).toBeNull();
     });
-
-    // spec/12 § Continue — off by default; turning it on is one preference write.
-    it('the automatic-continue toggle is off by default and writes autoContinueInterrupted', async () => {
-      const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
-      vi.stubGlobal('fetch', makeFetch({}, server.handler));
-      renderSettings('/settings/agent');
-      const toggle = (await screen.findByTestId('auto-continue-interrupted')) as HTMLInputElement;
-      expect(toggle.checked).toBe(false);
-      fireEvent.click(toggle);
-      await waitFor(() => expect(server.writes).toEqual([{ autoContinueInterrupted: true }]));
-    });
   });
 });
 
@@ -1820,6 +1809,16 @@ describe('Settings → Manager (account-wide)', () => {
     fireEvent.change(input, { target: { value: '  jeeves ' } });
     fireEvent.blur(input);
     await waitFor(() => expect(server.writes).toEqual([{ addressWord: 'jeeves' }]));
+  });
+
+  it('Hands-free follow-up is 30 seconds by default and writes the chosen seconds', async () => {
+    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+    vi.stubGlobal('fetch', makeFetch({}, server.handler));
+    renderSettings('/settings/manager');
+    await screen.findByTestId('hands-free-follow-up');
+    expect(screen.getByTestId('hands-free-follow-up-30')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('hands-free-follow-up-60'));
+    await waitFor(() => expect(server.writes).toEqual([{ handsFreeFollowUpSeconds: 60 }]));
   });
 
   it('Manager prompt: edits it, and Default restores the built-in one', async () => {

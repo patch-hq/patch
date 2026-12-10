@@ -5,7 +5,7 @@
 import React from 'react';
 import { Pressable, Text } from 'react-native';
 import { useRouter } from 'expo-router';
-import { describeUpdateStuck } from '@patch/wire';
+import { hostProblems } from '@patch/wire';
 import { usePresenceStore } from '../stores/presenceStore';
 import { radii, space, typography, useTheme } from '../lib/theme';
 
@@ -13,14 +13,16 @@ export function HostUpdateStuckBanner(): React.ReactElement | null {
   const colors = useTheme();
   const router = useRouter();
   const hosts = usePresenceStore((s) => s.hosts);
-  const stuck = Object.values(hosts).filter((h) => h.online && h.host?.updateStuck !== undefined);
-  if (stuck.length === 0) return null;
+  const sick = Object.values(hosts).filter(
+    (h) => h.online && h.host && hostProblems(h.host).length > 0,
+  );
+  if (sick.length === 0) return null;
   return (
     <>
-      {stuck.map((h) => {
+      {sick.map((h) => {
         const report = h.host;
-        if (!report?.updateStuck) return null;
-        const text = describeUpdateStuck(report.hostName, report.hostVersion, report.updateStuck);
+        if (!report) return null;
+        const text = hostProblems(report).join(' ');
         return (
           <Pressable
             key={h.hostId}

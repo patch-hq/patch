@@ -20,7 +20,7 @@ import { useRouter } from 'expo-router';
 import {
   acpBackendStatus,
   backendStatus,
-  describeUpdateStuck,
+  hostProblems,
   isAcpBackendRow,
   endpointIdFor,
   providerDescriptor,
@@ -64,9 +64,8 @@ export function hostSubtitle(h: HostPresence, now: number = Date.now()): string 
   if (!h.host) return 'awaiting first report';
   const where = platformLabel(h.host.platform);
   const seen = `${where} · ${h.online ? 'online' : `seen ${agoLabel(h.lastSeenAt, now)}`}`;
-  return h.host.updateStuck
-    ? `${seen}\n${describeUpdateStuck(h.host.hostName, h.host.hostVersion, h.host.updateStuck)}`
-    : seen;
+  const problems = hostProblems(h.host);
+  return problems.length > 0 ? `${seen}\n${problems.join('\n')}` : seen;
 }
 
 // ── Hosts ────────────────────────────────────────────────────────────────────
@@ -274,9 +273,7 @@ function HostIdentity({ host }: { host: HostPresence }): React.ReactElement | nu
         subtitleTestID={`host-${hostId}-platform-note`}
         subtitle={[
           `Host ${report.hostVersion}`,
-          ...(report.updateStuck
-            ? [describeUpdateStuck(report.hostName, report.hostVersion, report.updateStuck)]
-            : []),
+          ...hostProblems(report),
           ...(report.strayProcesses === 'unsupported'
             ? ['Can’t detect stray processes on this host']
             : []),

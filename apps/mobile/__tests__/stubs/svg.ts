@@ -22,3 +22,15 @@ export function Line(props: Record<string, unknown>): React.ReactElement {
 export function Polyline(props: Record<string, unknown>): React.ReactElement {
   return React.createElement('Polyline', props);
 }
+export function Defs(props: { children?: React.ReactNode }): React.ReactElement {
+  return React.createElement('Defs', props, props.children);
+}
+export function LinearGradient(props: {
+  children?: React.ReactNode;
+  [k: string]: unknown;
+}): React.ReactElement {
+  return React.createElement('LinearGradient', props, props.children);
+}
+export function Stop(props: Record<string, unknown>): React.ReactElement {
+  return React.createElement('Stop', props);
+}

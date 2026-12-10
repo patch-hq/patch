@@ -42,7 +42,7 @@ describe('needs the user', () => {
     daemon.shutdown();
   });
 
-  it('shows it for an error the retry ladder has given up on, not for one it is retrying', async () => {
+  it('shows it for a turn that failed', async () => {
     const { daemon, id } = await chat();
     await daemon.snooze.set(id, T0 + 60_000);
     daemon.chatState.setActivity(id, 'errored');
@@ -57,7 +57,7 @@ describe('needs the user', () => {
     daemon.shutdown();
   });
 
-  it('shows a hidden chat through the same rule, including a given-up error', async () => {
+  it('shows a hidden chat through the same rule, including a failed turn', async () => {
     const { daemon, id } = await chat();
     await daemon.lifecycle.setHidden(id, true);
     expect(daemon.stateEvent.build(id)?.hidden).toBe(true);

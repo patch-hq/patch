@@ -20,6 +20,7 @@ import {
 } from './lib/credential.js';
 import { initWindowChrome } from './lib/windowChrome.js';
 import { warmCallSounds } from './lib/callSound.js';
+import { warmMicDevices } from './lib/micCapture.js';
 // NOTE: the self-hosted Monaco bootstrap (`lib/monaco-loader.js`) is
 // deliberately NOT imported here. Statically importing it put the entire file
 // editor — every monarch tokenizer plus the JSON/CSS/HTML/TS language services
@@ -85,6 +86,13 @@ initWindowChrome();
 // to start in its own task.
 warmCallSounds().catch((e: unknown) =>
   console.error(`call sounds could not be warmed: ${String(e)}`),
+);
+
+// Enumerate the audio inputs now: it opens no microphone, and it brings the
+// browser's audio-device service up, so the first press of a mic button does
+// not pay for that (about 1 s on the first open, 0.15 s after).
+warmMicDevices().catch((e: unknown) =>
+  console.error(`microphone devices could not be warmed: ${String(e)}`),
 );
 
 createRoot(root).render(

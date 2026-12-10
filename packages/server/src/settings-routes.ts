@@ -36,8 +36,8 @@ import {
   type ChatGPTDeviceCode,
 } from '@patch/auth';
 import type { Registry } from './registry.js';
-import { requireAuth } from './folder-routes.js';
 import { SettingsError, type BackendId, type SharedSettingsService } from './shared-settings.js';
+import { authed } from './http/authed.js';
 
 export interface SettingsRoutesDeps {
   registry: Registry;
@@ -130,19 +130,11 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
   const { shared } = deps;
 
   /** Auth, parse, run, answer with the committed state — or the refusal. */
-  const handle =
-    <B>(
-      schema: z.ZodType<B> | undefined,
-      run: (req: FastifyRequest, body: B) => Promise<void> | void,
-    ) =>
-    async (req: FastifyRequest, reply: FastifyReply) => {
-      try {
-        await requireAuth(req, deps.registry);
-      } catch (e) {
-        return reply
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message });
-      }
+  const handle = <B>(
+    schema: z.ZodType<B> | undefined,
+    run: (req: FastifyRequest, body: B) => Promise<void> | void,
+  ) =>
+    authed(deps.registry, async (req: FastifyRequest, reply: FastifyReply) => {
       let body = undefined as B;
       if (schema) {
         const parsed = schema.safeParse(req.body ?? {});
@@ -162,7 +154,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- dropping `type` from the broadcast event shape, not using it
       const { type: _type, ...state } = shared.changedEvent();
       return reply.code(200).send(state);
-    };
+    });
 
   const backendOf = (req: FastifyRequest): BackendId => {
     const parsed = Backend.safeParse((req.params as { backendId?: string }).backendId);
@@ -297,87 +289,75 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
     return loop && !h['x-forwarded-for'] && !h['forwarded'] && !h['x-forwarded-host'];
   };
 
-  app.post('/api/accounts/claude-code/signin', async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
-    const parsedBody = SignInStartBody.safeParse(req.body ?? {});
-    if (!parsedBody.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsedBody.error.message });
-    }
-    const who = parsedBody.data;
-    sweep();
-    const signInId = randomUUID();
-    if (!browserIsHere(req)) {
-      const started = startClaudeSignIn();
-      signIns.set(signInId, { verifier: started.verifier, state: started.state, at: now() });
-      return reply.code(200).send({ signInId, url: started.url, mode: 'code' });
-    }
-    // Same machine: claude.ai sends the code straight back to a listener here,
-    // so there is nothing to paste and a login detour cannot lose it.
-    const state = randomBytes(32).toString('base64url');
-    const listener = await (deps.listenForClaudeSignIn ?? listenForClaudeSignIn)(state);
-    const started = startClaudeSignIn(randomBytes, {
-      loopbackRedirect: listener.redirectUri,
-      state,
-    });
-    const loopback = {
-      redirectUri: listener.redirectUri,
-      close: listener.close,
-      outcome: { status: 'waiting' } as SignInStatus,
-    };
-    signIns.set(signInId, { verifier: started.verifier, state, at: now(), loopback });
-    void listener.result.then(async (r) => {
-      if ('error' in r) {
-        loopback.outcome = { status: 'failed', message: r.error };
-        return;
+  app.post(
+    '/api/accounts/claude-code/signin',
+    authed(deps.registry, async (req, reply) => {
+      const parsedBody = SignInStartBody.safeParse(req.body ?? {});
+      if (!parsedBody.success) {
+        return reply.code(400).send({ error: 'invalid_input', message: parsedBody.error.message });
       }
-      try {
-        await redeem({ verifier: started.verifier, state, loopback }, r.code, who);
-        loopback.outcome = { status: 'done' };
-      } catch (e) {
-        loopback.outcome = { status: 'failed', message: (e as Error).message };
+      const who = parsedBody.data;
+      sweep();
+      const signInId = randomUUID();
+      if (!browserIsHere(req)) {
+        const started = startClaudeSignIn();
+        signIns.set(signInId, { verifier: started.verifier, state: started.state, at: now() });
+        return reply.code(200).send({ signInId, url: started.url, mode: 'code' });
       }
-    });
-    return reply.code(200).send({ signInId, url: started.url, mode: 'loopback' });
-  });
+      // Same machine: claude.ai sends the code straight back to a listener here,
+      // so there is nothing to paste and a login detour cannot lose it.
+      const state = randomBytes(32).toString('base64url');
+      const listener = await (deps.listenForClaudeSignIn ?? listenForClaudeSignIn)(state);
+      const started = startClaudeSignIn(randomBytes, {
+        loopbackRedirect: listener.redirectUri,
+        state,
+      });
+      const loopback = {
+        redirectUri: listener.redirectUri,
+        close: listener.close,
+        outcome: { status: 'waiting' } as SignInStatus,
+      };
+      signIns.set(signInId, { verifier: started.verifier, state, at: now(), loopback });
+      void listener.result.then(async (r) => {
+        if ('error' in r) {
+          loopback.outcome = { status: 'failed', message: r.error };
+          return;
+        }
+        try {
+          await redeem({ verifier: started.verifier, state, loopback }, r.code, who);
+          loopback.outcome = { status: 'done' };
+        } catch (e) {
+          loopback.outcome = { status: 'failed', message: (e as Error).message };
+        }
+      });
+      return reply.code(200).send({ signInId, url: started.url, mode: 'loopback' });
+    }),
+  );
 
-  app.get('/api/accounts/claude-code/signin/:signInId', async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
-    const id = (req.params as { signInId: string }).signInId;
-    const pending = signIns.get(id);
-    if (!pending?.loopback || now() - pending.at > CLAUDE_SIGNIN_TTL_MS) {
-      drop(id);
-      return reply
-        .code(410)
-        .send({ error: 'signin_expired', message: 'That sign-in has expired. Start it again.' });
-    }
-    const out = pending.loopback.outcome;
-    if (out.status !== 'waiting') signIns.delete(id);
-    return reply.code(200).send(out);
-  });
+  app.get(
+    '/api/accounts/claude-code/signin/:signInId',
+    authed(deps.registry, async (req, reply) => {
+      const id = (req.params as { signInId: string }).signInId;
+      const pending = signIns.get(id);
+      if (!pending?.loopback || now() - pending.at > CLAUDE_SIGNIN_TTL_MS) {
+        drop(id);
+        return reply
+          .code(410)
+          .send({ error: 'signin_expired', message: 'That sign-in has expired. Start it again.' });
+      }
+      const out = pending.loopback.outcome;
+      if (out.status !== 'waiting') signIns.delete(id);
+      return reply.code(200).send(out);
+    }),
+  );
 
-  app.delete('/api/accounts/claude-code/signin/:signInId', async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
-    drop((req.params as { signInId: string }).signInId);
-    return reply.code(204).send();
-  });
+  app.delete(
+    '/api/accounts/claude-code/signin/:signInId',
+    authed(deps.registry, async (req, reply) => {
+      drop((req.params as { signInId: string }).signInId);
+      return reply.code(204).send();
+    }),
+  );
 
   app.post(
     '/api/accounts/claude-code/signin/complete',
@@ -417,112 +397,108 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
     poll: pollChatGPTDeviceCode,
     exchange: exchangeChatGPTDeviceCode,
   };
-  const authed = async (req: FastifyRequest, reply: FastifyReply): Promise<boolean> => {
-    try {
-      await requireAuth(req, deps.registry);
-      return true;
-    } catch (e) {
-      void reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-      return false;
-    }
-  };
   /** A finished sign-in carries the committed state, so a surface needs no second read. */
   const settledBody = (settled: NonNullable<ChatGPTSignIn['settled']>) => {
     if (settled.status !== 'complete') return settled;
     const { type: _type, ...state } = shared.changedEvent();
     return { status: 'complete' as const, state };
   };
-  app.post('/api/accounts/codex/signin', async (req, reply) => {
-    if (!(await authed(req, reply))) return reply;
-    const body = SignInStartBody.safeParse(req.body ?? {});
-    if (!body.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: body.error.message });
-    }
-    for (const [id, s] of chatgpt) if (now() - s.at > CHATGPT_SIGNIN_TTL_MS) chatgpt.delete(id);
-    while (chatgpt.size >= CLAUDE_SIGNIN_MAX) chatgpt.delete(chatgpt.keys().next().value as string);
-    try {
-      const code = await device.request();
-      const signInId = randomUUID();
-      chatgpt.set(signInId, {
-        code,
-        at: now(),
-        lastPoll: 0,
-        ...(body.data.accountId ? { accountId: body.data.accountId } : {}),
-        ...(body.data.label ? { label: body.data.label } : {}),
-      });
-      return reply.code(200).send({
-        signInId,
-        userCode: code.userCode,
-        url: CHATGPT_VERIFICATION_URL,
-        intervalSeconds: code.intervalSeconds,
-        expiresAt: now() + CHATGPT_SIGNIN_TTL_MS,
-      });
-    } catch (e) {
-      if (e instanceof ChatGPTSignInError) {
-        return reply.code(e.kind === 'rejected' ? 400 : 502).send({
-          error: e.kind === 'rejected' ? 'credential_rejected' : 'credential_unreachable',
-          message: e.message,
+  app.post(
+    '/api/accounts/codex/signin',
+    authed(deps.registry, async (req, reply) => {
+      const body = SignInStartBody.safeParse(req.body ?? {});
+      if (!body.success) {
+        return reply.code(400).send({ error: 'invalid_input', message: body.error.message });
+      }
+      for (const [id, s] of chatgpt) if (now() - s.at > CHATGPT_SIGNIN_TTL_MS) chatgpt.delete(id);
+      while (chatgpt.size >= CLAUDE_SIGNIN_MAX)
+        chatgpt.delete(chatgpt.keys().next().value as string);
+      try {
+        const code = await device.request();
+        const signInId = randomUUID();
+        chatgpt.set(signInId, {
+          code,
+          at: now(),
+          lastPoll: 0,
+          ...(body.data.accountId ? { accountId: body.data.accountId } : {}),
+          ...(body.data.label ? { label: body.data.label } : {}),
         });
+        return reply.code(200).send({
+          signInId,
+          userCode: code.userCode,
+          url: CHATGPT_VERIFICATION_URL,
+          intervalSeconds: code.intervalSeconds,
+          expiresAt: now() + CHATGPT_SIGNIN_TTL_MS,
+        });
+      } catch (e) {
+        if (e instanceof ChatGPTSignInError) {
+          return reply.code(e.kind === 'rejected' ? 400 : 502).send({
+            error: e.kind === 'rejected' ? 'credential_rejected' : 'credential_unreachable',
+            message: e.message,
+          });
+        }
+        throw e;
       }
-      throw e;
-    }
-  });
+    }),
+  );
 
-  app.get('/api/accounts/codex/signin/:signInId', async (req, reply) => {
-    if (!(await authed(req, reply))) return reply;
-    const id = (req.params as { signInId: string }).signInId;
-    const s = chatgpt.get(id);
-    if (!s) {
-      return reply
-        .code(410)
-        .send({ error: 'signin_expired', message: 'That sign-in has expired. Start it again.' });
-    }
-    if (s.settled) return reply.code(200).send(settledBody(s.settled));
-    if (now() - s.at > CHATGPT_SIGNIN_TTL_MS) {
-      chatgpt.delete(id);
-      return reply
-        .code(410)
-        .send({ error: 'signin_expired', message: 'That sign-in has expired. Start it again.' });
-    }
-    // OpenAI asks for a gap between looks; a surface asking faster gets the last answer.
-    if (s.lastPoll !== 0 && now() - s.lastPoll < s.code.intervalSeconds * 1000) {
-      return reply.code(200).send({ status: 'pending' });
-    }
-    s.lastPoll = now();
-    try {
-      const polled = await device.poll(s.code);
-      if (polled.status === 'pending') return reply.code(200).send({ status: 'pending' });
-      const tokens = await device.exchange(polled);
-      const login = chatgptLoginFromTokens(tokens);
-      shared.signInChatGPT(login, {
-        ...(s.accountId ? { accountId: s.accountId } : {}),
-        ...(s.label ? { label: s.label } : {}),
-      });
-      s.settled = { status: 'complete' };
-    } catch (e) {
-      if (e instanceof ChatGPTSignInError && e.kind === 'unreachable') {
-        // Nothing was spent: the person can still approve and the next look can succeed.
-        return reply.code(200).send({ status: 'pending', warning: e.message });
+  app.get(
+    '/api/accounts/codex/signin/:signInId',
+    authed(deps.registry, async (req, reply) => {
+      const id = (req.params as { signInId: string }).signInId;
+      const s = chatgpt.get(id);
+      if (!s) {
+        return reply
+          .code(410)
+          .send({ error: 'signin_expired', message: 'That sign-in has expired. Start it again.' });
       }
-      const failure =
-        e instanceof ChatGPTSignInError
-          ? { code: 'credential_rejected', error: e.message }
-          : e instanceof SettingsError
-            ? { code: e.code, error: e.message }
-            : null;
-      if (!failure) throw e;
-      s.settled = { status: 'failed', ...failure };
-    }
-    return reply.code(200).send(settledBody(s.settled));
-  });
+      if (s.settled) return reply.code(200).send(settledBody(s.settled));
+      if (now() - s.at > CHATGPT_SIGNIN_TTL_MS) {
+        chatgpt.delete(id);
+        return reply
+          .code(410)
+          .send({ error: 'signin_expired', message: 'That sign-in has expired. Start it again.' });
+      }
+      // OpenAI asks for a gap between looks; a surface asking faster gets the last answer.
+      if (s.lastPoll !== 0 && now() - s.lastPoll < s.code.intervalSeconds * 1000) {
+        return reply.code(200).send({ status: 'pending' });
+      }
+      s.lastPoll = now();
+      try {
+        const polled = await device.poll(s.code);
+        if (polled.status === 'pending') return reply.code(200).send({ status: 'pending' });
+        const tokens = await device.exchange(polled);
+        const login = chatgptLoginFromTokens(tokens);
+        shared.signInChatGPT(login, {
+          ...(s.accountId ? { accountId: s.accountId } : {}),
+          ...(s.label ? { label: s.label } : {}),
+        });
+        s.settled = { status: 'complete' };
+      } catch (e) {
+        if (e instanceof ChatGPTSignInError && e.kind === 'unreachable') {
+          // Nothing was spent: the person can still approve and the next look can succeed.
+          return reply.code(200).send({ status: 'pending', warning: e.message });
+        }
+        const failure =
+          e instanceof ChatGPTSignInError
+            ? { code: 'credential_rejected', error: e.message }
+            : e instanceof SettingsError
+              ? { code: e.code, error: e.message }
+              : null;
+        if (!failure) throw e;
+        s.settled = { status: 'failed', ...failure };
+      }
+      return reply.code(200).send(settledBody(s.settled));
+    }),
+  );
 
-  app.delete('/api/accounts/codex/signin/:signInId', async (req, reply) => {
-    if (!(await authed(req, reply))) return reply;
-    chatgpt.delete((req.params as { signInId: string }).signInId);
-    return reply.code(200).send({ ok: true });
-  });
+  app.delete(
+    '/api/accounts/codex/signin/:signInId',
+    authed(deps.registry, async (req, reply) => {
+      chatgpt.delete((req.params as { signInId: string }).signInId);
+      return reply.code(200).send({ ok: true });
+    }),
+  );
 
   app.patch(
     '/api/accounts/:backendId/:accountId',
@@ -650,19 +626,11 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
     .object({ hostId: z.string().min(1), methodId: z.string().min(1) })
     .strict();
   const AcpLoginCallbackBody = z.object({ url: z.string().min(1) }).strict();
-  const loginRoute =
-    <B>(
-      schema: z.ZodType<B> | undefined,
-      run: (p: { agentId: string; loginId: string }, body: B) => AcpLoginView,
-    ) =>
-    async (req: FastifyRequest, reply: FastifyReply) => {
-      try {
-        await requireAuth(req, deps.registry);
-      } catch (e) {
-        return reply
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message });
-      }
+  const loginRoute = <B>(
+    schema: z.ZodType<B> | undefined,
+    run: (p: { agentId: string; loginId: string }, body: B) => AcpLoginView,
+  ) =>
+    authed(deps.registry, async (req: FastifyRequest, reply: FastifyReply) => {
       let body = undefined as B;
       if (schema) {
         const parsed = schema.safeParse(req.body ?? {});
@@ -686,7 +654,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
         }
         throw e;
       }
-    };
+    });
   app.post(
     '/api/accounts/acp/:agentId/login',
     loginRoute(AcpLoginStartBody, (p, body) => {
@@ -764,49 +732,53 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
   const publicBase = (req: FastifyRequest): string =>
     (process.env['PATCH_PUBLIC_URL'] ?? `${req.protocol}://${req.hostname}`).replace(/\/+$/, '');
 
-  app.post('/api/mcp-oauth/start', async (req, reply) => {
-    if (!(await authed(req, reply))) return reply;
-    const parsed = z
-      .object({ url: z.string().url() })
-      .strict()
-      .safeParse(req.body ?? {});
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    sweepMcp();
-    const state = randomBytes(32).toString('base64url');
-    try {
-      const started = await mcpOps.begin(
-        parsed.data.url,
-        `${publicBase(req)}/api/mcp-oauth/callback`,
-        state,
-      );
-      mcpSignIns.set(state, {
-        pending: started.pending,
-        at: now(),
-        outcome: { status: 'waiting' },
-      });
-      return reply.code(200).send({ signInId: state, url: started.authorizationUrl });
-    } catch (e) {
-      return reply
-        .code(502)
-        .send({ error: 'mcp_oauth_unavailable', message: (e as Error).message });
-    }
-  });
+  app.post(
+    '/api/mcp-oauth/start',
+    authed(deps.registry, async (req, reply) => {
+      const parsed = z
+        .object({ url: z.string().url() })
+        .strict()
+        .safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
+      }
+      sweepMcp();
+      const state = randomBytes(32).toString('base64url');
+      try {
+        const started = await mcpOps.begin(
+          parsed.data.url,
+          `${publicBase(req)}/api/mcp-oauth/callback`,
+          state,
+        );
+        mcpSignIns.set(state, {
+          pending: started.pending,
+          at: now(),
+          outcome: { status: 'waiting' },
+        });
+        return reply.code(200).send({ signInId: state, url: started.authorizationUrl });
+      } catch (e) {
+        return reply
+          .code(502)
+          .send({ error: 'mcp_oauth_unavailable', message: (e as Error).message });
+      }
+    }),
+  );
 
-  app.get('/api/mcp-oauth/status/:signInId', async (req, reply) => {
-    if (!(await authed(req, reply))) return reply;
-    const id = (req.params as { signInId: string }).signInId;
-    const found = mcpSignIns.get(id);
-    if (!found || now() - found.at > MCP_SIGNIN_TTL_MS) {
-      mcpSignIns.delete(id);
-      return reply
-        .code(410)
-        .send({ error: 'signin_expired', message: 'That sign-in has expired. Start it again.' });
-    }
-    if (found.outcome.status !== 'waiting') mcpSignIns.delete(id);
-    return reply.code(200).send(found.outcome);
-  });
+  app.get(
+    '/api/mcp-oauth/status/:signInId',
+    authed(deps.registry, async (req, reply) => {
+      const id = (req.params as { signInId: string }).signInId;
+      const found = mcpSignIns.get(id);
+      if (!found || now() - found.at > MCP_SIGNIN_TTL_MS) {
+        mcpSignIns.delete(id);
+        return reply
+          .code(410)
+          .send({ error: 'signin_expired', message: 'That sign-in has expired. Start it again.' });
+      }
+      if (found.outcome.status !== 'waiting') mcpSignIns.delete(id);
+      return reply.code(200).send(found.outcome);
+    }),
+  );
 
   // The browser lands here from the server's sign-in page: no Patch login, so
   // the only thing that lets a request in is the unguessable `state`.

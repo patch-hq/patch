@@ -140,6 +140,8 @@ reachable. It then waits for the certificate, makes the account and prints the
 first pairing code, and leaves `patch-server` on the path for the next
 (`patch-server pair`). Running it again upgrades.
 
+Known limit: the desktop app's Another device (`05-surfaces.md` § Desktop first run) asks for the code `install.sh` prints, which it can only produce for a server with a public address or a relay.
+
 Every download is checked against its published checksum before anything
 installs, and a failure at any step stops it with the reason. `--no-https`
 serves plain HTTP on `:3970` for a LAN or an existing proxy; `--user-mode`

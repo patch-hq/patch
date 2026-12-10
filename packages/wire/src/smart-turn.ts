@@ -8,6 +8,8 @@
 // feature extraction below is a port of transformers' WhisperFeatureExtractor
 // (do_normalize=True), checked against it in test/smart-turn.test.ts.
 
+import { directCallVadSettings } from './silero-vad.js';
+
 /**
  * The model every surface runs for a direct call, served with the SPA by the
  * Patch server (the release fetches it, pinned, with `scripts/fetch-vendor.mjs`).
@@ -29,6 +31,20 @@ export function directCallTurnComplete(prefs: {
   directCallTurnComplete?: number | undefined;
 }): number {
   return prefs.directCallTurnComplete ?? TURN_COMPLETE;
+}
+
+/**
+ * What a hands-free session carries so the host cuts and ends utterances the way
+ * a direct call does (spec/07 § Session modes): the account's three direct-call
+ * speech settings, an absent one at its default.
+ */
+export function handsFreeSpeechSettings(prefs: {
+  directCallTurnComplete?: number | undefined;
+  directCallVadThreshold?: number | undefined;
+  directCallMinSpeechMs?: number | undefined;
+}): { turnComplete: number; vadThreshold: number; minSpeechMs: number } {
+  const { threshold, minSpeechMs } = directCallVadSettings(prefs);
+  return { turnComplete: directCallTurnComplete(prefs), vadThreshold: threshold, minSpeechMs };
 }
 
 export const SMART_TURN_SAMPLE_RATE = 16000;

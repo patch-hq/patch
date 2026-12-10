@@ -176,9 +176,9 @@ export const TARGETS = [
 
 /** Signing identifier of the macOS runtime = bundle id of the installed host app (installer/main.ts). */
 const HOST_APP_BUNDLE_ID = (() => {
-  const src = readFileSync(join(DAEMON, 'src', 'installer', 'service.ts'), 'utf8');
+  const src = readFileSync(join(DAEMON, 'src', 'installer', 'service', 'ops.ts'), 'utf8');
   const m = /export const SERVICE_LABEL = '([^']+)'/.exec(src);
-  if (!m) die('SERVICE_LABEL not found in packages/host/src/installer/service.ts');
+  if (!m) die('SERVICE_LABEL not found in packages/host/src/installer/service/ops.ts');
   return m[1];
 })();
 
