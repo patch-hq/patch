@@ -40,7 +40,13 @@ describe('createWhisper', () => {
   test('groq partials are paced across the minute, so the live preview does not freeze after ~12 s', async () => {
     let t = 0;
     const fakeFetch = (async () =>
-      new Response(JSON.stringify({ text: 'hi' }), { status: 200 })) as typeof fetch;
+      new Response(
+        JSON.stringify({
+          text: 'hi',
+          segments: [{ text: 'hi', no_speech_prob: 0.01, avg_logprob: -0.2 }],
+        }),
+        { status: 200 },
+      )) as typeof fetch;
     const w = new GroqWhisperBackend({
       backend: 'groq',
       logger,
@@ -113,10 +119,16 @@ describe('createWhisper', () => {
           headers: { 'retry-after': '0' },
         });
       }
-      return new Response(JSON.stringify({ text: 'made it' }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
+      return new Response(
+        JSON.stringify({
+          text: 'made it',
+          segments: [{ text: 'made it', no_speech_prob: 0.01, avg_logprob: -0.2 }],
+        }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        },
+      );
     }) as unknown as typeof fetch;
     const w = new GroqWhisperBackend({
       backend: 'groq',
@@ -148,10 +160,16 @@ describe('createWhisper', () => {
   test('groq backend falls back to the global fetch when no fetchImpl is given', async () => {
     const fakeFetch = vi.fn(
       async () =>
-        new Response(JSON.stringify({ text: 'from global fetch' }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        }),
+        new Response(
+          JSON.stringify({
+            text: 'from global fetch',
+            segments: [{ text: 'from global fetch', no_speech_prob: 0.01, avg_logprob: -0.2 }],
+          }),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          },
+        ),
     );
     vi.stubGlobal('fetch', fakeFetch);
     try {
@@ -169,10 +187,16 @@ describe('createWhisper', () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const fakeFetch = (async (url: string | URL, init?: RequestInit) => {
       calls.push({ url: String(url), init: init ?? {} });
-      return new Response(JSON.stringify({ text: '  hi from groq  ' }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
+      return new Response(
+        JSON.stringify({
+          text: '  hi from groq  ',
+          segments: [{ text: '  hi from groq  ', no_speech_prob: 0.01, avg_logprob: -0.2 }],
+        }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        },
+      );
     }) as typeof fetch;
     const w = new GroqWhisperBackend({
       backend: 'groq',
@@ -195,7 +219,13 @@ describe('createWhisper', () => {
     const models: unknown[] = [];
     const fakeFetch = (async (_url: string | URL, init?: RequestInit) => {
       models.push((init?.body as FormData).get('model'));
-      return new Response(JSON.stringify({ text: 'x' }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          text: 'x',
+          segments: [{ text: 'x', no_speech_prob: 0.01, avg_logprob: -0.2 }],
+        }),
+        { status: 200 },
+      );
     }) as typeof fetch;
     const w = new GroqWhisperBackend({
       backend: 'groq',
@@ -265,10 +295,16 @@ describe('WhisperBackend.transcribeClip (voice-note upload)', () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const fakeFetch = (async (url: string | URL, init?: RequestInit) => {
       calls.push({ url: String(url), init: init ?? {} });
-      return new Response(JSON.stringify({ text: '  buy oat milk  ' }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
+      return new Response(
+        JSON.stringify({
+          text: '  buy oat milk  ',
+          segments: [{ text: '  buy oat milk  ', no_speech_prob: 0.01, avg_logprob: -0.2 }],
+        }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        },
+      );
     }) as typeof fetch;
     const w = new GroqWhisperBackend({
       backend: 'groq',
@@ -308,10 +344,16 @@ describe('WhisperBackend.transcribeClip (voice-note upload)', () => {
   test('groq backend falls back to the global fetch when no fetchImpl is given', async () => {
     const fakeFetch = vi.fn(
       async () =>
-        new Response(JSON.stringify({ text: 'from global fetch' }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        }),
+        new Response(
+          JSON.stringify({
+            text: 'from global fetch',
+            segments: [{ text: 'from global fetch', no_speech_prob: 0.01, avg_logprob: -0.2 }],
+          }),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          },
+        ),
     );
     vi.stubGlobal('fetch', fakeFetch);
     try {
@@ -728,7 +770,13 @@ describe('transcription prompt (meeting vocabulary)', () => {
     const forms: FormData[] = [];
     const fakeFetch = (async (_u: string, init: RequestInit) => {
       forms.push(init.body as FormData);
-      return new Response(JSON.stringify({ text: 'ok' }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          text: 'ok',
+          segments: [{ text: 'ok', no_speech_prob: 0.01, avg_logprob: -0.2 }],
+        }),
+        { status: 200 },
+      );
     }) as unknown as typeof fetch;
     const w = new GroqWhisperBackend({
       backend: 'groq',
