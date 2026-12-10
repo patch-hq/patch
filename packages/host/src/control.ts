@@ -3300,8 +3300,8 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       const event: WireEvent = {
         type: 'notify',
         chatId: callerChatId,
-        // No channel: the server puts it where the user is (the computer and
-        // the phone both for an ask), rather than on the phone alone.
+        // No channel: the server routes it (the computer and the phone both
+        // for an ask).
         kind: 'ask',
         message: `${state.name ?? 'A chat'} needs you to: ${task}${why ? ` (${why})` : ''}`,
         priority: 'normal',

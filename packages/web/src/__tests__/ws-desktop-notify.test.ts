@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PatchWs } from '../api/ws.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
+import { __setLastPageInputAt, RECENT_INPUT_MS } from '../lib/inputPresence.js';
 import type { PatchDesktopBridge } from '../lib/desktopBridge.js';
 
 class FakeWS {
@@ -54,6 +55,12 @@ function notifyFrame(over: Record<string, unknown> = {}): Record<string, unknown
   };
 }
 
+/** Deliver a frame and let the notification decide (it reads this computer's input asynchronously). */
+async function receive(fake: FakeWS, payload: unknown): Promise<void> {
+  fake.receive(payload);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 /** Open a socket and hand back the fake the SPA is listening on. */
 async function connect(): Promise<{ fake: FakeWS; close: () => void }> {
   const ws = new PatchWs('ws://test/ws');
@@ -84,7 +91,7 @@ describe('ws desktop notify → native toast', () => {
   it('shows the toast with the message and chat it came from', async () => {
     installBridge();
     const { fake, close } = await connect();
-    fake.receive(notifyFrame());
+    await receive(fake, notifyFrame());
     expect(notify).toHaveBeenCalledTimes(1);
     expect(notify).toHaveBeenCalledWith({
       title: 'Patch',
@@ -98,7 +105,7 @@ describe('ws desktop notify → native toast', () => {
   it('hands the rung to the shell so an urgent toast can sound urgent', async () => {
     installBridge();
     const { fake, close } = await connect();
-    fake.receive(notifyFrame({ priority: 'urgent' }));
+    await receive(fake, notifyFrame({ priority: 'urgent' }));
     expect(notify).toHaveBeenCalledWith(expect.objectContaining({ priority: 'urgent' }));
     close();
   });
@@ -106,7 +113,7 @@ describe('ws desktop notify → native toast', () => {
   it('strips markdown before it reaches the native toast (the OS renders it verbatim)', async () => {
     installBridge();
     const { fake, close } = await connect();
-    fake.receive(notifyFrame({ message: '**Build finished** — see `deploy/logs`' }));
+    await receive(fake, notifyFrame({ message: '**Build finished** — see `deploy/logs`' }));
     expect(notify).toHaveBeenCalledWith({
       title: 'Patch',
       body: 'Build finished — see deploy/logs',
@@ -119,7 +126,7 @@ describe('ws desktop notify → native toast', () => {
   it('hands actions through to the shell so it can show Reply/Approve-Deny/options', async () => {
     installBridge();
     const { fake, close } = await connect();
-    fake.receive(notifyFrame({ actions: { kind: 'permission', requestId: 'r1' } }));
+    await receive(fake, notifyFrame({ actions: { kind: 'permission', requestId: 'r1' } }));
     expect(notify).toHaveBeenCalledWith(
       expect.objectContaining({ actions: { kind: 'permission', requestId: 'r1' } }),
     );
@@ -129,23 +136,27 @@ describe('ws desktop notify → native toast', () => {
   it('omits actions from the toast payload when the frame carries none', async () => {
     installBridge();
     const { fake, close } = await connect();
-    fake.receive(notifyFrame());
+    await receive(fake, notifyFrame());
     expect(notify).toHaveBeenCalledWith(
       expect.not.objectContaining({ actions: expect.anything() }),
     );
     close();
   });
 
-  describe('a chat on screen', () => {
+  describe('the user in the chat', () => {
     let hasFocus: ReturnType<typeof vi.spyOn>;
+    let visibility: ReturnType<typeof vi.spyOn>;
 
     beforeEach(() => {
       useLayoutStore.getState().showChat('c1');
       hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      __setLastPageInputAt(Date.now());
     });
 
     afterEach(() => {
       hasFocus.mockRestore();
+      visibility.mockRestore();
     });
 
     it.each([['silent'], ['normal'], [undefined]])(
@@ -153,7 +164,7 @@ describe('ws desktop notify → native toast', () => {
       async (priority) => {
         installBridge();
         const { fake, close } = await connect();
-        fake.receive(notifyFrame({ priority }));
+        await receive(fake, notifyFrame({ priority }));
         expect(notify).not.toHaveBeenCalled();
         close();
       },
@@ -162,7 +173,7 @@ describe('ws desktop notify → native toast', () => {
     it('shows an urgent notification all the same', async () => {
       installBridge();
       const { fake, close } = await connect();
-      fake.receive(notifyFrame({ priority: 'urgent' }));
+      await receive(fake, notifyFrame({ priority: 'urgent' }));
       expect(notify).toHaveBeenCalledTimes(1);
       close();
     });
@@ -171,7 +182,47 @@ describe('ws desktop notify → native toast', () => {
       hasFocus.mockReturnValue(false);
       installBridge();
       const { fake, close } = await connect();
-      fake.receive(notifyFrame());
+      await receive(fake, notifyFrame());
+      expect(notify).toHaveBeenCalledTimes(1);
+      close();
+    });
+
+    it('shows it when the window is hidden or minimised, even if it still reports focus', async () => {
+      visibility.mockReturnValue('hidden');
+      installBridge();
+      const { fake, close } = await connect();
+      await receive(fake, notifyFrame());
+      expect(notify).toHaveBeenCalledTimes(1);
+      close();
+    });
+
+    it('shows it when there has been no input on this computer for a while', async () => {
+      __setLastPageInputAt(Date.now() - RECENT_INPUT_MS - 1000);
+      installBridge();
+      const { fake, close } = await connect();
+      await receive(fake, notifyFrame());
+      expect(notify).toHaveBeenCalledTimes(1);
+      close();
+    });
+
+    it('shows it when the computer is locked or asleep', async () => {
+      installBridge({
+        notify,
+        getSystemPresence: async () => ({ idleMs: 0, away: 'locked' }),
+      });
+      const { fake, close } = await connect();
+      await receive(fake, notifyFrame());
+      expect(notify).toHaveBeenCalledTimes(1);
+      close();
+    });
+
+    it('shows it when the chat is visible in a pane the user is not working in', async () => {
+      const layout = useLayoutStore.getState();
+      layout.splitActivePane(layout.activePaneId, 'right');
+      useLayoutStore.getState().openTab({ kind: 'chat', chatId: 'c2' }, { placement: 'tab' });
+      installBridge();
+      const { fake, close } = await connect();
+      await receive(fake, notifyFrame());
       expect(notify).toHaveBeenCalledTimes(1);
       close();
     });
@@ -179,7 +230,7 @@ describe('ws desktop notify → native toast', () => {
     it('shows it when the chat is not the one showing', async () => {
       installBridge();
       const { fake, close } = await connect();
-      fake.receive(notifyFrame({ chatId: 'c2' }));
+      await receive(fake, notifyFrame({ chatId: 'c2' }));
       expect(notify).toHaveBeenCalledTimes(1);
       close();
     });
@@ -204,7 +255,7 @@ describe('ws desktop notify → native toast', () => {
     it('raises a web Notification when permission is granted', async () => {
       stubNotification('granted');
       const { fake, close } = await connect();
-      fake.receive(notifyFrame({ message: '**done**' }));
+      await receive(fake, notifyFrame({ message: '**done**' }));
       expect(created).toEqual([
         { title: 'Patch', options: { body: 'done', tag: 'c1', silent: false } },
       ]);
@@ -218,7 +269,7 @@ describe('ws desktop notify → native toast', () => {
       try {
         useUiStore.setState({ errors: [] } as never);
         const { fake, close } = await connect();
-        fake.receive(notifyFrame());
+        await receive(fake, notifyFrame());
         expect(created).toHaveLength(0);
         expect(useUiStore.getState().errors).toHaveLength(0);
         close();
@@ -231,7 +282,7 @@ describe('ws desktop notify → native toast', () => {
       stubNotification('default');
       useUiStore.setState({ errors: [] } as never);
       const { fake, close } = await connect();
-      fake.receive(notifyFrame());
+      await receive(fake, notifyFrame());
       expect(created).toHaveLength(0);
       expect(JSON.stringify(useUiStore.getState())).toContain('browser notifications are default');
       close();
@@ -243,7 +294,7 @@ describe('ws desktop notify → native toast', () => {
     // handler will be running against a server that already sends the frame.
     installBridge({ openChat: vi.fn() });
     const { fake, close } = await connect();
-    expect(() => fake.receive(notifyFrame())).not.toThrow();
+    await expect(receive(fake, notifyFrame())).resolves.toBeUndefined();
     close();
   });
 
@@ -251,7 +302,7 @@ describe('ws desktop notify → native toast', () => {
     installBridge();
     const { fake, close } = await connect();
     for (const channel of ['push', 'speakers']) {
-      fake.receive(notifyFrame({ channel }));
+      await receive(fake, notifyFrame({ channel }));
     }
     expect(notify).not.toHaveBeenCalled();
     close();

@@ -11246,9 +11246,8 @@ export const NotifyEvent = z
     chatId: z.string().min(1),
     /**
      * Where it went. Absent means the agent did not pick and the server routes
-     * it — desktop when he is at a computer, phone when he is not. Which surface
-     * a message reaches is a fact about where the user is, and the server is the
-     * only thing that knows it.
+     * it — every computer, and the phones too when the user is away from their
+     * computer. Whether the user is away is a fact only the server knows.
      */
     channel: NotifyChannel.optional(),
     message: z.string(),

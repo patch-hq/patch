@@ -1,7 +1,7 @@
 // How long since the user last touched this computer (spec/09 § Presence
-// heuristic), for the `surface.input` report the server routes notifications
-// by: at the computer, a notification goes to the desktop and the phone stays
-// in the pocket; away from it, the phone.
+// heuristic), for the `surface.input` report the server decides by whether a
+// phone is also sent a notification, and for this computer's own answer to
+// whether the user is here right now.
 //
 // In the desktop app the answer is the whole host's input idle time, so
 // typing in any app counts, and it says when the host is locked or asleep.
@@ -140,6 +140,15 @@ export async function readInputReport(now: number = Date.now()): Promise<InputRe
     return { type: 'surface.input', idleMs, scope: 'system' };
   }
   return { type: 'surface.input', idleMs: pageIdle, scope: 'page' };
+}
+
+/** Input this recent on this computer means the user is here now (spec/09 § Notifications on a computer). */
+export const RECENT_INPUT_MS = 60_000;
+
+/** Whether the user has touched this computer within `RECENT_INPUT_MS` and has not locked or slept it. */
+export async function hasRecentInput(): Promise<boolean> {
+  const { idleMs, away } = await readInputReport();
+  return away === undefined && idleMs < RECENT_INPUT_MS;
 }
 
 /** Test seam. */
