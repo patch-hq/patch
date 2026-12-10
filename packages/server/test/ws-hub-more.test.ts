@@ -8,7 +8,7 @@
 //   - duplicate hello after auth + unknown/disallowed frame type (both close
 //     4400)
 //   - surface.foregrounded / surface.backgrounded heartbeat semantics
-//   - chat.call_response with no onCallResponse wired
+//   - chat.call_response for a call no host holds
 //   - a host gone silent mid-turn (a real in-flight chat made host offline,
 //     never failed, when the host link drops)
 //   - onHostEvent: a forSurfaceId-tagged event for a no-longer-connected
@@ -194,9 +194,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
     }
   });
 
-  it('chat.call_response is a no-op (does not throw) when onCallResponse is not wired', async () => {
-    // buildAll always wires onCallResponse via the call orchestrator, so to
-    // exercise the "not configured" branch we drive WsHub directly.
+  it('chat.call_response for a call no host holds does not throw', async () => {
     const registry = Registry.load(dir);
     registry.bootstrapAccount();
     const hostLink = new InProcessHostLink();
@@ -207,7 +205,6 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
       hostLink,
       chatRegistry: new ChatRegistry(),
       idGenerator: () => 'id-1',
-      // onCallResponse deliberately omitted.
     });
     expect(() => {
       pieces.surfaceFrames.handle(

@@ -97,12 +97,7 @@ describe('registerDevDiagRoutes — incoming-call success path', () => {
   it('POST /internal/diag/incoming-call → 202 + callId when callOrchestrator/wsHub ARE configured', async () => {
     app = Fastify();
     const link = new InProcessHostLink();
-    const sentToWeb: WireEvent[] = [];
-    const fakeWsHub = {
-      sendToKind: (_kind: string, event: WireEvent) => {
-        sentToWeb.push(event);
-      },
-    };
+    const fakeWsHub = {};
     const fakeCallOrchestrator = {
       startCall: async (_event: unknown) => 'call-123',
     };
@@ -124,24 +119,12 @@ describe('registerDevDiagRoutes — incoming-call success path', () => {
     });
     expect(res.statusCode).toBe(202);
     expect(res.json()).toMatchObject({ ok: true, callId: 'call-123' });
-    expect(sentToWeb).toHaveLength(1);
-    expect(sentToWeb[0]).toMatchObject({
-      type: 'chat.call_request',
-      callId: 'call-123',
-      chatId: 'thread_manager',
-      message: 'pick up!',
-    });
   });
 
   it('POST /internal/diag/incoming-call → 202 with just chatId (no optional message)', async () => {
     app = Fastify();
     const link = new InProcessHostLink();
-    const sentToWeb: WireEvent[] = [];
-    const fakeWsHub = {
-      sendToKind: (_kind: string, event: WireEvent) => {
-        sentToWeb.push(event);
-      },
-    };
+    const fakeWsHub = {};
     const fakeCallOrchestrator = {
       startCall: async (_event: unknown) => 'call-456',
     };
@@ -162,7 +145,6 @@ describe('registerDevDiagRoutes — incoming-call success path', () => {
       payload: { chatId: 'thread_manager' },
     });
     expect(res.statusCode).toBe(202);
-    expect(sentToWeb[0]).not.toHaveProperty('message');
   });
 
   it('POST /internal/diag/incoming-call → 400 on an invalid body (missing chatId)', async () => {

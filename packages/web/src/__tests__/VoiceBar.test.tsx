@@ -11,8 +11,14 @@ import { render, screen, act, cleanup, fireEvent } from '@testing-library/react'
 import { VoiceBar, describeLine, HEARD_LINGER_MS } from '../components/VoiceBar.js';
 import { useVoiceStore, type PauseReason } from '../stores/voiceStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
+import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import * as voiceController from '../lib/voiceController.js';
+<<<<<<< HEAD
 import type { AudioSessionStateName, AudioSessionMode, LiveCallCost } from '@patch/wire/audio';
+=======
+import type { AudioSessionMode, LiveCallCost } from '@patch/wire/audio';
+import { clearCalls, reviseCall, seedCall } from './helpers/calls.js';
+>>>>>>> bb0c83861 (Calls: one record per call, owned by the host, followed by every surface)
 
 function base(mode: AudioSessionMode) {
   return {
@@ -49,10 +55,11 @@ const state = (): string | undefined => screen.getByTestId('voice-bar').dataset.
 
 describe('voice bar', () => {
   beforeEach(() => {
-    useVoiceStore.setState({ call: null });
+    clearCalls();
     usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES, loaded: true });
   });
   afterEach(() => {
+    __setAudioOpenerForTests(null);
     cleanup();
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -254,19 +261,41 @@ describe('voice bar', () => {
     expect(resume).toHaveBeenCalled();
   });
 
-  it('the timer stops while the call is paused and carries on from where it was after Resume', () => {
+  it('the timer stops while the call is paused and carries on from where it was after Resume', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-01T10:00:00Z'));
-    open('call', { startedAt: Date.now() });
+    // A host that answers at once and keeps the line alive, so nothing times out as the clock runs.
+    __setAudioOpenerForTests(async (opts) => {
+      let n = 0;
+      const beat = setInterval(
+        () => opts.callbacks.onHeartbeat?.({ type: 'audio.heartbeat', sessionId: 's', n: n++ }),
+        1_000,
+      );
+      void Promise.resolve().then(() => opts.callbacks.onState?.('listening', 's'));
+      return {
+        sessionId: 's',
+        chatId: opts.chatId,
+        setMuted: () => {},
+        finishDictation: () => {},
+        isMuted: () => false,
+        send: () => true,
+        setSessionMode: () => {},
+        speak: () => {},
+        sendPcm: () => {},
+        end: () => clearInterval(beat),
+      };
+    });
+    const record = seedCall('c1', { startedAt: Date.now() });
+    await act(async () => {});
     render(<VoiceBar />);
     const timer = (): string => screen.getByTestId('voice-bar-timer').textContent ?? '';
     act(() => void vi.advanceTimersByTime(65_000));
     expect(timer()).toBe('1:05');
-    act(() => useVoiceStore.getState().setCallPaused('quiet'));
+    const paused = reviseCall(record, { state: 'paused', pauseReason: 'quiet' });
     act(() => void vi.advanceTimersByTime(190_000));
     expect(timer()).toBe('1:05');
     expect(line()).toBe('Paused');
-    act(() => useVoiceStore.getState().setCallPaused(null));
+    act(() => void reviseCall(paused, { state: 'connecting', pauseReason: undefined }));
     act(() => void vi.advanceTimersByTime(10_000));
     expect(timer()).toBe('1:15');
   });
@@ -327,7 +356,7 @@ describe('voice bar', () => {
 
 describe('voice bar — video and spend warnings', () => {
   beforeEach(() => {
-    useVoiceStore.setState({ call: null });
+    clearCalls();
     usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES, loaded: true });
   });
   afterEach(() => cleanup());

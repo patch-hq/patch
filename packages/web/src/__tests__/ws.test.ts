@@ -22,7 +22,7 @@ import { useWebUpdateStore } from '../stores/webUpdateStore.js';
 import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
 import { useHostSearchStore } from '../stores/hostSearchStore.js';
-import { useVoiceStore } from '../stores/voiceStore.js';
+import { remoteCallsOf, useVoiceStore } from '../stores/voiceStore.js';
 import { saveCredential, clearCredential } from '../lib/credential.js';
 import { noteSignInStarted } from '../lib/signInConfirm.js';
 
@@ -1055,77 +1055,88 @@ describe('PatchWs dispatch — host presence', () => {
     expect(useVoiceStore.getState().activeDevices).toEqual({ 'dev-1': 'kitchen' });
   });
 
-  it("voice.call tracks another surface's call, drops it on end, and ignores this surface's own", async () => {
+  it('call.set and call.record keep every call, and the calls of other surfaces are offered for moving here', async () => {
     const b64url = (o: unknown) =>
       btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     saveCredential(`${b64url({ alg: 'EdDSA' })}.${b64url({ surface_id: 'web-1' })}.sig`);
-    useVoiceStore.setState({ remoteCalls: {} });
     const { fake } = await connectAndOpen();
-    const base = { type: 'voice.call', surfaceKind: 'mobile', chatId: 'c1', startedAt: 5 };
-    fake.receive({ ...base, sessionId: 's1', surfaceId: 'phone', active: true });
-    fake.receive({ ...base, sessionId: 's2', surfaceId: 'web-1', active: true });
-    expect(Object.keys(useVoiceStore.getState().remoteCalls)).toEqual(['s1']);
-    fake.receive({ ...base, sessionId: 's1', surfaceId: 'phone', active: false });
-    expect(useVoiceStore.getState().remoteCalls).toEqual({});
-    clearCredential();
-  });
-
-  it("voice.calls replaces the whole list, dropping a call whose end was missed, and skips this surface's own", async () => {
-    const b64url = (o: unknown) =>
-      btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    saveCredential(`${b64url({ alg: 'EdDSA' })}.${b64url({ surface_id: 'web-1' })}.sig`);
-    const stale = {
-      sessionId: 'old',
+    const record = {
+      callId: 'k1',
+      kind: 'agent',
+      chatId: 'c1',
+      state: 'live',
       surfaceId: 'phone',
       surfaceKind: 'mobile',
-      chatId: 'c0',
-      startedAt: 1,
+      sessionId: null,
+      startedAt: 5,
+      rev: 1,
     };
-    useVoiceStore.setState({ remoteCalls: { old: stale } });
-    const { fake } = await connectAndOpen();
-    const call = { surfaceKind: 'mobile', chatId: 'c1', startedAt: 5 };
     fake.receive({
-      type: 'voice.calls',
-      calls: [
-        { ...call, sessionId: 's1', surfaceId: 'phone' },
-        { ...call, sessionId: 's2', surfaceId: 'web-1' },
-      ],
+      type: 'call.set',
+      records: [record, { ...record, callId: 'k2', surfaceId: 'web-1' }],
     });
-    expect(Object.keys(useVoiceStore.getState().remoteCalls)).toEqual(['s1']);
-    fake.receive({ type: 'voice.calls', calls: [] });
-    expect(useVoiceStore.getState().remoteCalls).toEqual({});
+    expect(remoteCallsOf(useVoiceStore.getState().calls, 'web-1').map((r) => r.callId)).toEqual([
+      'k1',
+    ]);
+    fake.receive({ type: 'call.record', record: { ...record, state: 'ended', rev: 2 } });
+    expect(remoteCallsOf(useVoiceStore.getState().calls, 'web-1')).toEqual([]);
+    fake.receive({ type: 'call.set', records: [] });
+    expect(useVoiceStore.getState().calls.calls).toEqual({});
     clearCredential();
   });
 });
 
 describe('PatchWs dispatch — incoming call + chime', () => {
-  it('chat.call_request raises the incoming-call banner and calls window.focus() in the browser (no desktop bridge)', async () => {
+  /** The host's record of an agent's call, ringing: only a phone or the desktop app is rung. */
+  const ringing = (callId: string, message?: string, over: object = {}) => ({
+    type: 'call.record' as const,
+    record: {
+      callId,
+      kind: 'agent' as const,
+      chatId: 'c1',
+      state: 'ringing' as const,
+      ...(message !== undefined ? { message } : {}),
+      surfaceId: null,
+      surfaceKind: null,
+      sessionId: null,
+      startedAt: 5,
+      rev: 1,
+      ...over,
+    },
+  });
+
+  beforeEach(() => {
+    const b64url = (o: unknown) =>
+      btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    saveCredential(
+      `${b64url({ alg: 'EdDSA' })}.${b64url({ surface_id: 'desk-1', surface_kind: 'desktop' })}.sig`,
+    );
+    useVoiceStore.setState({ calls: { calls: {}, ended: {} }, incomingCall: null });
+  });
+  afterEach(() => clearCredential());
+
+  it('a ringing call.record raises the incoming-call banner and calls window.focus() in the browser (no desktop bridge)', async () => {
     const focusSpy = vi.spyOn(window, 'focus').mockImplementation(() => {});
     const { fake } = await connectAndOpen();
-    fake.receive({
-      type: 'chat.call_request',
-      callId: 'call-1',
-      chatId: 'c1',
-      message: 'pick up?',
-    });
+    fake.receive(ringing('call-1', 'pick up?'));
     expect(useVoiceStore.getState().incomingCall?.callId).toBe('call-1');
     expect(focusSpy).toHaveBeenCalled();
     focusSpy.mockRestore();
   });
 
-  it('chat.call_request uses the desktop bridge requestRaise() instead of window.focus() when present', async () => {
+  it('a ringing call.record uses the desktop bridge requestRaise() instead of window.focus() when present', async () => {
     const requestRaise = vi.fn();
     (window as unknown as { patch?: unknown }).patch = { requestRaise };
     const focusSpy = vi.spyOn(window, 'focus').mockImplementation(() => {});
     const { fake } = await connectAndOpen();
-    fake.receive({ type: 'chat.call_request', callId: 'call-2', chatId: 'c1', message: undefined });
+    fake.receive(ringing('call-2'));
     expect(requestRaise).toHaveBeenCalled();
     expect(focusSpy).not.toHaveBeenCalled();
     focusSpy.mockRestore();
     delete (window as unknown as { patch?: unknown }).patch;
   });
 
-  it('chat.call_request plays a chime and swallows a throw from playChime', async () => {
+  it('a ringing call.record plays a chime and swallows a throw from playChime', async () => {
     vi.spyOn(window, 'focus').mockImplementation(() => {});
     class ThrowingAudioContext {
       createOscillator(): never {
@@ -1134,18 +1145,11 @@ describe('PatchWs dispatch — incoming call + chime', () => {
     }
     (window as unknown as { AudioContext: unknown }).AudioContext = ThrowingAudioContext;
     const { fake } = await connectAndOpen();
-    expect(() =>
-      fake.receive({
-        type: 'chat.call_request',
-        callId: 'call-3',
-        chatId: 'c1',
-        message: undefined,
-      }),
-    ).not.toThrow();
+    expect(() => fake.receive(ringing('call-3'))).not.toThrow();
     expect(useVoiceStore.getState().incomingCall?.callId).toBe('call-3');
   });
 
-  it('chat.call_request rings the chime at a peak gain of 0.06, rising from and decaying back to the 0.001 floor', async () => {
+  it('a ringing call.record rings the chime at a peak gain of 0.06, rising from and decaying back to the 0.001 floor', async () => {
     vi.spyOn(window, 'focus').mockImplementation(() => {});
     const setValueAtTime = vi.fn();
     const exponentialRampToValueAtTime = vi.fn();
@@ -1176,12 +1180,7 @@ describe('PatchWs dispatch — incoming call + chime', () => {
     (window as unknown as { AudioContext: unknown }).AudioContext = RecordingAudioContext;
     try {
       const { fake } = await connectAndOpen();
-      fake.receive({
-        type: 'chat.call_request',
-        callId: 'call-gain',
-        chatId: 'c1',
-        message: undefined,
-      });
+      fake.receive(ringing('call-gain'));
 
       // Same short single tone as ever: 880Hz sine, attack at +50ms, decay by
       // +600ms, oscillator stopped at +700ms.
@@ -1208,32 +1207,44 @@ describe('PatchWs dispatch — incoming call + chime', () => {
     }
   });
 
-  it('chat.call_winner/timeout clears the banner only when the callId matches', async () => {
+  it('answered elsewhere, the banner goes; another call answered leaves it alone', async () => {
     const { fake } = await connectAndOpen();
     vi.spyOn(window, 'focus').mockImplementation(() => {});
-    fake.receive({ type: 'chat.call_request', callId: 'call-4', chatId: 'c1', message: undefined });
+    fake.receive(ringing('call-4'));
     expect(useVoiceStore.getState().incomingCall).not.toBeNull();
-    // A winner event for a DIFFERENT callId does not clear it.
-    fake.receive({ type: 'chat.call_winner', callId: 'other-call', acceptedSurfaceId: 's2' });
-    expect(useVoiceStore.getState().incomingCall).not.toBeNull();
-    // The matching callId clears it.
-    fake.receive({ type: 'chat.call_winner', callId: 'call-4', acceptedSurfaceId: 's2' });
+    fake.receive(
+      ringing('other-call', undefined, {
+        state: 'connecting',
+        surfaceId: 's2',
+        surfaceKind: 'web',
+      }),
+    );
+    expect(useVoiceStore.getState().incomingCall?.callId).toBe('call-4');
+    fake.receive(
+      ringing('call-4', undefined, {
+        rev: 2,
+        state: 'connecting',
+        surfaceId: 's2',
+        surfaceKind: 'web',
+      }),
+    );
     expect(useVoiceStore.getState().incomingCall).toBeNull();
   });
 
-  it('chat.call_timeout clears the banner when the callId matches (no other incoming call active)', async () => {
+  it('missed, the banner goes', async () => {
     const { fake } = await connectAndOpen();
     vi.spyOn(window, 'focus').mockImplementation(() => {});
-    fake.receive({ type: 'chat.call_request', callId: 'call-5', chatId: 'c1', message: undefined });
-    fake.receive({ type: 'chat.call_timeout', callId: 'call-5' });
+    fake.receive(ringing('call-5'));
+    fake.receive(ringing('call-5', undefined, { rev: 2, state: 'ended', endReason: 'unanswered' }));
     expect(useVoiceStore.getState().incomingCall).toBeNull();
   });
 
-  it('chat.call_winner/timeout is a no-op when there is no incoming call at all', async () => {
+  it('a browser is not rung, and a call to answer on its own rings no desktop', async () => {
     const { fake } = await connectAndOpen();
-    expect(() =>
-      fake.receive({ type: 'chat.call_winner', callId: 'ghost', acceptedSurfaceId: 's' }),
-    ).not.toThrow();
+    fake.receive(ringing('call-6', undefined, { autoAnswer: true }));
+    expect(useVoiceStore.getState().incomingCall).toBeNull();
+    clearCredential();
+    fake.receive(ringing('call-7'));
     expect(useVoiceStore.getState().incomingCall).toBeNull();
   });
 });

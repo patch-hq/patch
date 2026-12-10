@@ -35,6 +35,7 @@ import { HostUpdateStuckBanner } from './components/HostUpdateStuckBanner.js';
 import { MeetingDetectionBanner } from './components/MeetingDetectionBanner.js';
 import { ConnectionDiagnosticsGate } from './components/ConnectionDiagnostics.js';
 import { IncomingCallBanner } from './components/IncomingCallBanner.js';
+import { declineIncoming } from './lib/callRing.js';
 import { SignInApprovalPrompt } from './components/SignInApprovalPrompt.js';
 import { VoiceBar } from './components/VoiceBar.js';
 import { DictationPopup } from './components/DictationPopup.js';
@@ -835,8 +836,8 @@ export function AppShell(): JSX.Element {
         />
       ) : null}
       <IncomingCallBanner
-        onAccept={(callId, chatId) => acceptCall(wsRef.current, callId, chatId, navigate)}
-        onDismiss={(callId) => dismissCall(wsRef.current, callId)}
+        onAccept={(callId, chatId) => acceptCall(callId, chatId, navigate)}
+        onDismiss={declineIncoming}
       />
       <SignInApprovalPrompt />
       <TimeZoneOffer />
@@ -950,25 +951,13 @@ function navigateFolder(
   if (target) navigate(`/chats/${target.chatId}`);
 }
 
-function acceptCall(
-  ws: PatchWs | null,
-  callId: string,
-  chatId: string,
-  navigate: (to: string) => void,
-): void {
-  ws?.send({ type: 'chat.call_response', callId, response: 'accept' });
+function acceptCall(callId: string, chatId: string, navigate: (to: string) => void): void {
   // The reason the agent rang opens the call (spec/07 § Agent-initiated voice).
   const incoming = useVoiceStore.getState().incomingCall;
   const callReason = incoming?.callId === callId ? incoming.message : undefined;
-  useVoiceStore.getState().setIncoming(null);
   navigate(`/chats/${chatId}`);
-  // Accept → open the voice-call overlay (spec/14 ## Manager incoming-call UX:
-  // "Accept → opens Manager voice session"). The controller mints a voice-call
-  // token and opens the audio WSS for the agent-initiated call.
-  void startVoiceCall(chatId, 'call', undefined, callReason ? { callReason } : {});
-}
-
-function dismissCall(ws: PatchWs | null, callId: string): void {
-  ws?.send({ type: 'chat.call_response', callId, response: 'decline' });
-  useVoiceStore.getState().setIncoming(null);
+  void startVoiceCall(chatId, 'call', undefined, {
+    answers: callId,
+    ...(callReason ? { callReason } : {}),
+  });
 }

@@ -4,12 +4,9 @@
 
 import { DEFAULT_MIN_SPEECH_MS, DEFAULT_VAD_THRESHOLD } from '@patch/wire/silero-vad';
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-import {
-  startVoiceCall,
-  setCallMode,
-  endVoiceCall,
-  __setAudioOpenerForTests,
-} from '../lib/voiceController.js';
+import { __setAudioOpenerForTests } from '../lib/callDriver.js';
+import { startVoiceCall, setCallMode, endVoiceCall } from '../lib/voiceController.js';
+import { fakeHost, SELF } from './helpers/calls.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
@@ -40,8 +37,16 @@ function stubOpener(opts: OpenAudioSessionOpts): Promise<AudioSession> {
   });
 }
 
+/** Start a call and wait for the host's record to bring the line up. */
+async function startUp(...args: Parameters<typeof startVoiceCall>): Promise<void> {
+  lastCallbacks = undefined;
+  await startVoiceCall(...args);
+  await vi.waitFor(() => expect(lastCallbacks).toBeDefined());
+}
+
 describe('call modes', () => {
   beforeEach(() => {
+    fakeHost();
     __setAudioOpenerForTests(stubOpener);
     modeSpy.mockClear();
     lastCallbacks = undefined;
@@ -53,10 +58,11 @@ describe('call modes', () => {
   afterEach(() => {
     endVoiceCall();
     __setAudioOpenerForTests(null);
+    vi.restoreAllMocks();
   });
 
   it('opens live by default, and carries the mode and address word into the session', async () => {
-    await startVoiceCall('c1');
+    await startUp('c1');
     expect(useVoiceStore.getState().call?.mode).toBe('call');
     expect(lastOpts?.mode).toBe('call');
 
@@ -65,7 +71,7 @@ describe('call modes', () => {
       preferences: { ...DEFAULT_PREFERENCES, addressWord: 'jarvis' },
       loaded: true,
     });
-    await startVoiceCall('c1', 'hands-free');
+    await startUp('c1', 'hands-free');
     expect(useVoiceStore.getState().call?.mode).toBe('hands-free');
     expect(lastOpts?.mode).toBe('hands-free');
     expect(lastOpts?.addressWord).toBe('jarvis');
@@ -73,12 +79,12 @@ describe('call modes', () => {
 
   it('carries no address word until the preferences have actually loaded', async () => {
     usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES, loaded: false });
-    await startVoiceCall('c1', 'hands-free');
+    await startUp('c1', 'hands-free');
     expect(lastOpts?.addressWord).toBeUndefined();
   });
 
   it('flipping mode reaches the open session without reopening it', async () => {
-    await startVoiceCall('c1', 'hands-free');
+    await startUp('c1', 'hands-free');
     const openedAt = useVoiceStore.getState().call?.startedAt;
     setCallMode('call');
     expect(modeSpy).toHaveBeenCalledWith('call');
@@ -148,7 +154,7 @@ describe('call modes', () => {
   });
 
   it('an unaddressed utterance is shown as heard, and never echoed into the chat', async () => {
-    await startVoiceCall('c1', 'hands-free');
+    await startUp('c1', 'hands-free');
     lastCallbacks?.onTranscriptFinal('so then I said render the whole wall', false);
     expect(useVoiceStore.getState().call?.unaddressed).toBe('so then I said render the whole wall');
     expect(useVoiceStore.getState().call?.lastLine).toBe('');
@@ -156,7 +162,7 @@ describe('call modes', () => {
   });
 
   it('an addressed utterance clears the heard line; the chat gets it from the host stream, not a local echo', async () => {
-    await startVoiceCall('c1', 'hands-free');
+    await startUp('c1', 'hands-free');
     lastCallbacks?.onTranscriptFinal('not for you', false);
     lastCallbacks?.onTranscriptFinal('patch what is agent two doing', true);
     expect(useVoiceStore.getState().call?.unaddressed).toBeNull();
@@ -164,20 +170,19 @@ describe('call modes', () => {
     expect(useChatStore.getState().timelines['c1'] ?? []).toHaveLength(0);
   });
 
-  it('clears the call state when the audio socket closes because the call moved device', async () => {
-    await startVoiceCall('c1');
-    expect(useVoiceStore.getState().call).not.toBeNull();
-    // The host ended the call itself (moved to another device). Nobody pressed hang up.
-    lastCallbacks?.onClose('transferred');
-    // Left set, the overlay sits there looking live over a dead socket — and a
-    // live call defers the post-deploy reload, so the surface silently stops
-    // taking updates until someone restarts it (lib/liveUpdate.ts).
+  it('clears the call state when the host records the call as held by another device', async () => {
+    await startUp('c1');
+    const record = Object.values(useVoiceStore.getState().calls.calls)[0]!;
+    // A live call defers the post-deploy reload (lib/liveUpdate.ts), so a call that
+    // moved away must not stay set over a dead socket.
+    useVoiceStore
+      .getState()
+      .applyCallRecord({ ...record, surfaceId: 'other', rev: record.rev + 1 }, SELF);
     expect(useVoiceStore.getState().call).toBeNull();
-    expect(useVoiceStore.getState().session).toBeNull();
   });
 
   it('a close after the user already hung up is a no-op, not a second teardown', async () => {
-    await startVoiceCall('c1');
+    await startUp('c1');
     const cb = lastCallbacks!;
     endVoiceCall();
     expect(useVoiceStore.getState().call).toBeNull();

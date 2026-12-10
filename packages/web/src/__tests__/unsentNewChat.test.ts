@@ -17,7 +17,7 @@ import { useChatStore } from '../stores/chatStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useVoiceStore } from '../stores/voiceStore.js';
+import { clearCalls, seedCall } from './helpers/calls.js';
 
 const ID = 'chat_created_empty';
 
@@ -34,7 +34,7 @@ beforeEach(() => {
   useChatStore.setState({ hydrated: true });
   useComposerDraftStore.getState()._reset();
   useComposerAttachmentStore.getState()._reset();
-  useVoiceStore.getState().endCall();
+  clearCalls();
   useUiStore.setState({ errors: [] });
 });
 
@@ -107,11 +107,11 @@ describe('unsentNewChat', () => {
 
   it('waits while a call is running on it, then deletes it if the call left nothing', () => {
     created();
-    useVoiceStore.getState().startCall(ID);
+    seedCall(ID);
     discardUnsentNewChats('chat_md');
     expect(deleteChat).not.toHaveBeenCalled();
 
-    useVoiceStore.getState().endCall();
+    clearCalls();
     discardUnsentNewChats('chat_md');
     expect(deleteChat).toHaveBeenCalledWith(ID);
   });

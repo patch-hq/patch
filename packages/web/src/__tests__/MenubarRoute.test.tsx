@@ -13,7 +13,7 @@ import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
 import type { PatchWs } from '../api/ws.js';
-import { __setAudioOpenerForTests } from '../lib/voiceController.js';
+import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import type { AudioSession } from '../lib/audioSession.js';
 
 /** A no-op audio session so the controller can be driven without a real WSS. */

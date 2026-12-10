@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useVoiceStore } from '../src/stores/voiceStore';
+import { clearCalls, seedCall } from './testUtils/calls';
 
 beforeEach(() => {
   useVoiceStore.setState({
@@ -10,6 +11,7 @@ beforeEach(() => {
     voiceNoteTranscript: '',
     callMuted: false,
   });
+  clearCalls();
 });
 
 describe('voiceStore', () => {
@@ -26,14 +28,9 @@ describe('voiceStore', () => {
     expect(useVoiceStore.getState().voiceNoteState).toBe('idle');
   });
 
-  it('setActive resets mute', () => {
+  it('a new call resets mute', () => {
     useVoiceStore.getState().setMuted(true);
-    useVoiceStore.getState().setActive({
-      sessionId: 's',
-      chatId: 'c',
-      audioUrl: 'wss://x/y',
-      startedAt: 1,
-    });
+    seedCall('c');
     expect(useVoiceStore.getState().callMuted).toBe(false);
     expect(useVoiceStore.getState().activeSession?.chatId).toBe('c');
   });
@@ -90,7 +87,7 @@ describe('voiceStore', () => {
 describe('voiceStore — call clock and note timer', () => {
   it('the call clock starts on the first phase past connecting, and only then', () => {
     const st = useVoiceStore.getState();
-    st.setActive({ sessionId: 's', chatId: 'c1', audioUrl: '/a', startedAt: 0 });
+    seedCall('c1');
     expect(useVoiceStore.getState().callConnectedAt).toBeNull();
     st.setCallPhase('connecting');
     expect(useVoiceStore.getState().callConnectedAt).toBeNull();
@@ -100,7 +97,8 @@ describe('voiceStore — call clock and note timer', () => {
     st.setCallPhase('thinking');
     expect(useVoiceStore.getState().callConnectedAt).toBe(at);
     // A new session resets it.
-    st.setActive({ sessionId: 's2', chatId: 'c1', audioUrl: '/a', startedAt: 0 });
+    clearCalls();
+    seedCall('c1', { callId: 'call-2' });
     expect(useVoiceStore.getState().callConnectedAt).toBeNull();
   });
 

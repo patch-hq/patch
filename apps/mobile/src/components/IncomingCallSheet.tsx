@@ -8,11 +8,9 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { PhoneIncoming, PhoneOff } from 'lucide-react-native';
 import { useVoiceStore } from '../stores/voiceStore';
-import { useUiStore } from '../stores/uiStore';
-import { getWs } from '../api/ws';
+import { declineIncoming } from '../lib/callRing';
 import { startVoiceCall } from '../lib/voiceCall';
 import { fixed, fonts, radii, space, useTheme } from '../lib/theme';
-import { errorCopy } from '@patch/wire';
 
 export function IncomingCallSheet(): React.ReactElement | null {
   const colors = useTheme();
@@ -23,40 +21,12 @@ export function IncomingCallSheet(): React.ReactElement | null {
   if (!incoming || active || incoming.autoAnswer === true) return null;
 
   const accept = (): void => {
-    try {
-      getWs().send({
-        type: 'chat.call_response',
-        callId: incoming.callId,
-        response: 'accept',
-      });
-    } catch (e) {
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('call response'), { detail: (e as Error).message });
-      return;
-    }
-    startVoiceCall(
-      incoming.chatId,
-      'call',
-      incoming.message !== undefined ? { callReason: incoming.message } : {},
-    );
-    useVoiceStore.getState().setIncoming(null);
+    startVoiceCall(incoming.chatId, 'call', {
+      answers: incoming.callId,
+      ...(incoming.message !== undefined ? { callReason: incoming.message } : {}),
+    });
   };
-  const decline = (): void => {
-    try {
-      getWs().send({
-        type: 'chat.call_response',
-        callId: incoming.callId,
-        response: 'decline',
-      });
-    } catch (e) {
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('call response'), { detail: (e as Error).message });
-      return;
-    }
-    useVoiceStore.getState().setIncoming(null);
-  };
+  const decline = (): void => declineIncoming(incoming.callId);
 
   return (
     <View

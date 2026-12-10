@@ -5,6 +5,7 @@
 // and Retry.
 
 import React from 'react';
+import { pausedClock } from '@patch/wire/audio';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   actSync,
@@ -46,6 +47,17 @@ function renderRN(el: React.ReactElement): ReturnType<typeof renderRNRaw> {
   const r = renderRNRaw(el);
   mounted.push(r);
   return r;
+}
+
+function setPaused(p: 'quiet' | null): void {
+  useVoiceStore.setState((st) => {
+    const clock = pausedClock(
+      { pausedAt: st.callPausedAt, pausedMs: st.callPausedMs },
+      p !== null,
+      Date.now(),
+    );
+    return { callPaused: p, callPausedAt: clock.pausedAt, callPausedMs: clock.pausedMs };
+  });
 }
 
 function call(extra: Partial<ReturnType<typeof useVoiceStore.getState>> = {}): void {
@@ -253,12 +265,12 @@ describe('CallStrip', () => {
       vi.advanceTimersByTime(65_000);
     });
     expect(timer()).toBe('1:05');
-    actSync(() => useVoiceStore.getState().setCallPaused('quiet'));
+    actSync(() => setPaused('quiet'));
     actSync(() => {
       vi.advanceTimersByTime(190_000);
     });
     expect(timer()).toBe('1:05');
-    actSync(() => useVoiceStore.getState().setCallPaused(null));
+    actSync(() => setPaused(null));
     actSync(() => {
       vi.advanceTimersByTime(10_000);
     });

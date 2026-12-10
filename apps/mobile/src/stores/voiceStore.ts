@@ -4,6 +4,15 @@
 
 import { create } from 'zustand';
 import { pausedClock } from '@patch/wire/audio';
+import {
+  applyCallRecord,
+  heldBy,
+  replaceCallSet,
+  EMPTY_CALL_SET,
+  type CallRecord,
+  type CallSet,
+  type PauseReason,
+} from '@patch/wire/call-model';
 import type { AudioSessionStateName, AudioSessionMode, LiveCallCost } from '@patch/wire/audio';
 import type { DirectCallStatus } from '@patch/wire/direct-call-runtime';
 
@@ -38,18 +47,12 @@ export interface IncomingCall {
 /** Where the call's audio is, as Android reports it. A headset is a wired or Bluetooth one. */
 export type CallRoute = 'earpiece' | 'speaker' | 'headset';
 
-export type PauseReason = 'button' | 'headphones' | 'quiet' | 'held';
+export type { PauseReason };
 
-/** A call live on ANOTHER surface (`voice.call` wire event), keyed by session id. */
-export interface RemoteCall {
-  sessionId: string;
-  surfaceId: string;
-  surfaceKind: string;
-  chatId: string;
-  startedAt: number;
-}
-
+/** The call this phone holds the line of: the record's view, plus the open attempt's session once there is one. */
 export interface ActiveVoiceSession {
+  callId: string;
+  /** Empty until an attempt has minted its session. */
   sessionId: string;
   chatId: string;
   audioUrl: string;
@@ -74,8 +77,8 @@ export type VoiceNoteMode = 'hold' | 'tap';
 interface VoiceState {
   incomingCall: IncomingCall | null;
   activeSession: ActiveVoiceSession | null;
-  /** Calls live on other surfaces, offered for switching here (spec/07 § A call can move between devices). */
-  remoteCalls: Record<string, RemoteCall>;
+  /** Every call, as the hosts record them (spec/07 § A call is a record). */
+  calls: CallSet;
   voiceNoteChatId: string | null;
   voiceNoteState: VoiceNoteState;
   voiceNoteMode: VoiceNoteMode;
@@ -152,11 +155,12 @@ interface VoiceState {
   callCostWarning: { usd: number; passedUsd?: number; endsAtUsd?: number } | null;
 
   setIncoming(call: IncomingCall | null): void;
-  /** Apply a `voice.call` event: add on active, remove on end. */
-  setRemoteCall(call: RemoteCall, active: boolean): void;
-  /** Replace every remote call at once, from the server's `voice.calls` snapshot. */
-  setRemoteCalls(calls: RemoteCall[]): void;
-  setActive(session: ActiveVoiceSession | null): void;
+  /** A host's record of a call changed. */
+  applyCallRecord(record: CallRecord, surfaceId: string | null): void;
+  /** Every call, on connect. */
+  setCallSet(records: CallRecord[], surfaceId: string | null): void;
+  /** The call is over here already; the host's say-so will follow. */
+  markCallEnded(callId: string, surfaceId: string | null): void;
   setCallReconnecting(on: boolean): void;
   setCallCost(cost: LiveCallCost): void;
   setCallVideo(video: { facing: 'front' | 'back' } | null): void;
@@ -180,15 +184,80 @@ interface VoiceState {
   setCallFollowUp(until: number | null): void;
   setCallAddressWord(w: string | null): void;
   setCallEngine(e: string | null): void;
-  setCallPaused(p: PauseReason | null): void;
   setCallDirect(d: DirectCallBarState | null): void;
   setDirectStatus(status: DirectCallStatus): void;
 }
 
+/** What a call starts with, whatever the last one left. */
+const PER_CALL = {
+  callMuted: false,
+  callError: null,
+  callPhase: 'connecting' as CallPhase,
+  callRoute: null,
+  callUnaddressed: null,
+  callFollowUpUntil: null,
+  callConnectedAt: null,
+  callReconnectingSince: null,
+  callPaused: null,
+  callPausedAt: null,
+  callPausedMs: 0,
+  callVideo: null,
+  callCostWarning: null,
+};
+
+/**
+ * This phone's view of the call it holds the line of: derived from the records,
+ * so a record that moves, pauses or ends the call changes the strip with it.
+ * The setup the user asked for (mode, direct engines) is kept until the call is gone.
+ */
+function viewOf(st: VoiceState, calls: CallSet, surfaceId: string | null): Partial<VoiceState> {
+  const held = surfaceId === null ? undefined : heldBy(calls, surfaceId)[0];
+  const prev = st.activeSession;
+  if (held === undefined) {
+    return prev === null
+      ? { calls }
+      : { calls, activeSession: null, ...PER_CALL, callDirect: null, callCost: null };
+  }
+  const fresh = prev?.callId !== held.callId;
+  const paused = held.state === 'paused' ? (held.pauseReason ?? 'button') : null;
+  const base = fresh ? { ...st, ...PER_CALL } : st;
+  return {
+    calls,
+    activeSession: {
+      callId: held.callId,
+      sessionId: fresh ? '' : prev.sessionId,
+      chatId: held.chatId,
+      audioUrl: fresh ? '' : prev.audioUrl,
+      startedAt: held.startedAt,
+    },
+    ...(fresh ? PER_CALL : {}),
+    callPhase: held.state === 'connecting' ? 'connecting' : base.callPhase,
+    callReconnectingSince:
+      held.state === 'lost'
+        ? (base.callReconnectingSince ?? Date.now())
+        : held.state === 'live'
+          ? null
+          : base.callReconnectingSince,
+    callPaused: paused,
+    ...(paused !== null ? { callFollowUpUntil: null } : {}),
+    ...(paused === base.callPaused
+      ? {}
+      : (({ pausedAt, pausedMs }) => ({ callPausedAt: pausedAt, callPausedMs: pausedMs }))(
+          pausedClock(
+            { pausedAt: base.callPausedAt, pausedMs: base.callPausedMs },
+            paused !== null,
+            Date.now(),
+          ),
+        )),
+  };
+}
+
+export { callUpOnChat, remoteCallsOf } from '@patch/wire/call-model';
+
 export const useVoiceStore = create<VoiceState>((set) => ({
   incomingCall: null,
   activeSession: null,
-  remoteCalls: {},
+  calls: EMPTY_CALL_SET,
   voiceNoteChatId: null,
   voiceNoteState: 'idle',
   voiceNoteMode: 'tap',
@@ -216,35 +285,21 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   setIncoming(call) {
     set({ incomingCall: call });
   },
-  setRemoteCalls(calls) {
-    set({ remoteCalls: Object.fromEntries(calls.map((c) => [c.sessionId, c])) });
+  applyCallRecord(record, surfaceId) {
+    set((st) => viewOf(st, applyCallRecord(st.calls, record), surfaceId));
   },
-  setRemoteCall(call, active) {
+  setCallSet(records, surfaceId) {
+    set((st) => viewOf(st, replaceCallSet(st.calls, records), surfaceId));
+  },
+  markCallEnded(callId, surfaceId) {
     set((st) => {
-      const next = { ...st.remoteCalls };
-      if (active) next[call.sessionId] = call;
-      else delete next[call.sessionId];
-      return { remoteCalls: next };
-    });
-  },
-  setActive(session) {
-    set({
-      activeSession: session,
-      callMuted: false,
-      callError: null,
-      callPhase: 'connecting',
-      callRoute: null,
-      callUnaddressed: null,
-      callFollowUpUntil: null,
-      callConnectedAt: null,
-      callReconnectingSince: null,
-      callPaused: null,
-      callPausedAt: null,
-      callPausedMs: 0,
-      callDirect: null,
-      callCost: null,
-      callVideo: null,
-      callCostWarning: null,
+      const record = st.calls.calls[callId];
+      if (record === undefined) return {};
+      return viewOf(
+        st,
+        applyCallRecord(st.calls, { ...record, state: 'ended', rev: record.rev + 1 }),
+        surfaceId,
+      );
     });
   },
   setCallReconnecting(on) {
@@ -340,17 +395,5 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   },
   setDirectStatus(status) {
     set((st) => (st.callDirect ? { callDirect: { ...st.callDirect, status } } : {}));
-  },
-  setCallPaused(p) {
-    set((st) => ({
-      callPaused: p,
-      ...(({ pausedAt, pausedMs }) => ({ callPausedAt: pausedAt, callPausedMs: pausedMs }))(
-        pausedClock(
-          { pausedAt: st.callPausedAt, pausedMs: st.callPausedMs },
-          p !== null,
-          Date.now(),
-        ),
-      ),
-    }));
   },
 }));

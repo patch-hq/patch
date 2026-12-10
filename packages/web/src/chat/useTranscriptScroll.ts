@@ -14,7 +14,7 @@ import { isDictatedSend } from '../lib/dictatedSends.js';
 import { railMarkers, nextFarState, isFar, type FarState } from '../lib/scrollRail.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 import { useViewPositionStore, type ScrollAnchor } from '../stores/viewPositionStore.js';
-import { useVoiceStore } from '../stores/voiceStore.js';
+import { callUpOnChat, useVoiceStore } from '../stores/voiceStore.js';
 
 /** Every scroll timer and tolerance in one place. */
 const SCROLL = {
@@ -86,10 +86,7 @@ export function useTranscriptScroll({
   const [showScrollDown, setShowScrollDown] = useState(false);
   // A call is on in this chat, from this surface or another (spec/14 § Main
   // chat panel — Scroll position): its live turns are the point of the view.
-  const callOn = useVoiceStore(
-    (s) =>
-      s.call?.chatId === chatId || Object.values(s.remoteCalls).some((c) => c.chatId === chatId),
-  );
+  const callOn = useVoiceStore((s) => callUpOnChat(s.calls, chatId));
   // The up arrow above it: jump straight to the first message of a long chat.
   const [showScrollUp, setShowScrollUp] = useState(false);
   const railPoints = useMemo(() => railMarkers(timeline), [timeline]);

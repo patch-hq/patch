@@ -93,10 +93,10 @@ export function buildNotificationsArea(
   const callOrchestrator = new CallOrchestrator({
     logger: log.child({ component: 'call-orchestrator' }),
     connections,
+    hostLink,
+    chatRegistry,
     router,
     isChatSnoozed,
-    ...(opts.callTimeoutMs !== undefined ? { timeoutMs: opts.callTimeoutMs } : {}),
-    nowMs: now,
     idGenerator,
     reach: () => settings.current().reach,
     agentCalls: () => {
@@ -112,7 +112,6 @@ export function buildNotificationsArea(
       return account ? presence.isComputerActive(account.accountId, now()) : false;
     },
   });
-  app.addHook('onClose', async () => callOrchestrator.shutdown());
 
   // Subscribed after the chat registry, so the chat it reads has already
   // applied the very `chat.state` being handled.
@@ -231,7 +230,6 @@ export function buildNotificationsArea(
       internalToken: secret,
       idGenerator,
       callOrchestrator,
-      connections,
     });
   }
 

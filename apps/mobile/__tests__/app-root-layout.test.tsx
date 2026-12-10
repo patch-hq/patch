@@ -41,6 +41,7 @@ import { useUiStore } from '../src/stores/uiStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useShareStore } from '../src/stores/shareStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
+import { SELF, callRecord, clearCalls, signInAsSelf } from './testUtils/calls';
 import { useBatchStore } from '../src/stores/batchStore';
 import { byTestId, queryHost } from './testUtils/render';
 import {
@@ -666,16 +667,13 @@ describe('RootLayout — an answered incoming call opens its chat', () => {
 });
 
 describe('RootLayout — a device in screen mode is a display, not a phone (spec/16 § Screens)', () => {
-  const remote = {
-    sessionId: 's1',
-    surfaceId: 'web-1',
-    surfaceKind: 'web',
-    chatId: 'c1',
-    startedAt: 1,
-  };
   beforeEach(() => {
     __setRootNavigationReady(true);
-    useVoiceStore.setState({ activeSession: null, remoteCalls: { s1: remote } });
+    clearCalls();
+    signInAsSelf();
+    useVoiceStore
+      .getState()
+      .applyCallRecord(callRecord('c1', { surfaceId: 'web-1', surfaceKind: 'web' }), SELF);
   });
 
   it('shows the call handover pill on a phone screen', () => {

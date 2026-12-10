@@ -10,6 +10,8 @@ import {
 } from '../audio/direct-speech.js';
 import type { HostTtsEngine } from '@patch/wire/direct-call';
 import { costDirectCall } from '../audio/voiceCost.js';
+import { legacyEnd } from '@patch/wire';
+import type { CallRegistry } from '../calls/callRegistry.js';
 import { CatalogProvider, dictationEngineFor, type DictationEngine } from '@patch/wire/audio';
 import { handleVoiceNoteTranscribe, handleTurnCheck } from './voiceRequests.js';
 
@@ -32,6 +34,7 @@ export interface VoiceFramesDeps {
   >;
   chatVoice: Pick<ChatVoice, 'directCallStarted' | 'directCallEnded'>;
   audioServer: () => AudioServerHandle | undefined;
+  calls: Pick<CallRegistry, 'command' | 'surfaceGone' | 'directLive' | 'snapshot' | 'ring'>;
 }
 
 export function createVoiceFrames(d: VoiceFramesDeps) {
@@ -68,7 +71,8 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
       ),
       'patch.voice.direct_speak_cancel': (event) => cancelDirectSpeak(event.requestId),
       'patch.voice.direct_call_start': (event) => {
-        // A direct call opened on its device.
+        // A direct call opened on its device; a device telling again of a line the host marked lost is no new call.
+        if (event.callId !== undefined && !d.calls.directLive(event.callId)) return;
         directCallChats.set(event.chatId, (directCallChats.get(event.chatId) ?? 0) + 1);
         chatVoice.directCallStarted({ chatId: event.chatId });
       },
@@ -115,10 +119,13 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
           logger,
         );
       },
+      'call.command': (event) => d.calls.command(event),
+      'chat.call_request': (event) => d.calls.ring(event),
+      'call.surface_gone': (event) => d.calls.surfaceGone(event.surfaceId),
+      // From a server that predates call commands.
       'voice.end_call_request': (event) => {
-        // Ends the session at once; a redelivered end finds none.
-        const audio = d.audioServer();
-        if (audio?.sessionById(event.sessionId) !== undefined) audio.endSessionNow(event.sessionId);
+        const end = legacyEnd(event, d.calls.snapshot());
+        if (end !== null) d.calls.command(end);
       },
       'patch.diag.voice_inject': (event) =>
         d.audioServer()?.injectUtterance(event.surfaceId, event.text),

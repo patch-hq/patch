@@ -13,6 +13,7 @@ import {
   handleCrossHostSpawn,
   handleCrossHostStop,
 } from '../link/spawnRequest.js';
+import type { CallRegistry } from '../calls/callRegistry.js';
 import { createVoiceFrames } from '../link/voiceFrames.js';
 import { PadClient } from '../pads.js';
 import { ServerEventsClient } from '../serverEventsClient.js';
@@ -78,6 +79,7 @@ export interface LinkDeps {
   serverApiClient: ServerApiClient;
   meetings: MeetingManager;
   audioServerNow: () => AudioServerHandle | undefined;
+  calls: CallRegistry;
 }
 
 export function assembleLink(d: LinkDeps) {
@@ -145,7 +147,7 @@ export function assembleLink(d: LinkDeps) {
     folderRegistry,
     hostStateStore,
     claudeSettingsSnapshot,
-    liveCalls: () => audioServer()?.liveCalls() ?? [],
+    calls: () => d.calls.snapshot(),
     warmModelCatalog,
     secretsStore,
     recordImports,
@@ -175,6 +177,7 @@ export function assembleLink(d: LinkDeps) {
     selfUpdate,
   });
   const voiceFrames = createVoiceFrames({
+    calls: d.calls,
     hostId: selfHostId,
     logger,
     settings,

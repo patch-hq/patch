@@ -28,6 +28,7 @@ import {
 } from '../lib/callVideo.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { DEFAULT_PREFERENCES, usePreferencesStore } from '../stores/preferencesStore.js';
+import { clearCalls, seedCall } from './helpers/calls.js';
 
 const fakeStream = (): MediaStream => {
   const track = { stop: vi.fn() };
@@ -51,7 +52,7 @@ describe('video on a call', () => {
     vi.mocked(openVideoStream).mockReset();
     vi.mocked(openVideoStream).mockImplementation(async () => fakeStream());
     loop.stop.mockClear();
-    useVoiceStore.getState().startCall('chat-1');
+    seedCall('chat-1');
     useVoiceStore.setState({
       session: { sessionId: 'sess-1', send: (f: unknown) => (sent.push(f), true) } as never,
     });
@@ -156,8 +157,8 @@ describe('video on a call', () => {
       },
     );
     it('a direct call says it has no voice agent to see', async () => {
-      useVoiceStore.getState().endCall();
-      useVoiceStore.getState().startCall('chat-1', 'call', { setup: 'Parakeet → Kokoro' });
+      clearCalls();
+      seedCall('chat-1', { kind: 'direct' }, { setup: 'Parakeet → Kokoro' });
       await expect(startCallVideo('camera')).rejects.toThrow(/direct call/i);
     });
   });

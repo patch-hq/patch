@@ -18,6 +18,7 @@ import { IngressReader } from '../wire-ingress.js';
 import { HOST_CONN } from './host-hello.js';
 import type { SurfaceFrames } from './surface-frames/index.js';
 import { sendControlError } from './surface-frames/table.js';
+import type { CallRelay } from './call-relay.js';
 import type { TooOldLog } from './too-old-log.js';
 
 const HELLO_TIMEOUT_MS = 5_000;
@@ -35,6 +36,8 @@ export interface ConnectionDeps {
   logger: Logger;
   connections: Pick<SurfaceConnections, 'removeConn'>;
   presence: Pick<PresenceTracker, 'offline'>;
+  /** Told when a surface's last connection closes, so the hosts holding its calls can drop their lines. */
+  calls: Pick<CallRelay, 'surfaceGone'>;
   /** Authenticate a first frame: the surface, `HOST_CONN` for a host, or null once the socket is closed. */
   authenticate: (
     socket: WebSocket,
@@ -261,6 +264,7 @@ export function onConnect(deps: ConnectionDeps, socket: WebSocket, reqId: string
       // A second window closing must not mark the whole surface offline.
       if (lastForSurface) {
         deps.presence.offline(conn.accountId, conn.surfaceId);
+        deps.calls.surfaceGone(conn.surfaceId);
       }
     } else {
       log.info({ ...closeInfo }, 'ws close (pre-auth)');

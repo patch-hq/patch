@@ -652,7 +652,9 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
 
   // A direct call has opened on its device (spec/07 § Call lines): the chat's host
   // leaves the quiet `Call started` line.
-  const StartBody = z.object({ chatId: z.string().min(1) }).strict();
+  const StartBody = z
+    .object({ chatId: z.string().min(1), callId: z.string().min(1).optional() })
+    .strict();
   app.post(
     '/api/voice/direct/start',
     authed(deps.registry, async (req, reply, auth) => {

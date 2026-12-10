@@ -51,11 +51,13 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { __setAudioOpenerForTests, endVoiceCall } from '../lib/voiceController.js';
+import { __setAudioOpenerForTests } from '../lib/callDriver.js';
+import { endVoiceCall } from '../lib/voiceController.js';
 import type { PatchWs } from '../api/ws.js';
 import { loadLastNewChat, saveLastNewChat } from '../lib/lastNewChat';
 import { startMeeting } from '../lib/meetingControl.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
+import { fakeHost } from './helpers/calls.js';
 
 vi.mock('../lib/meetingControl.js', async (orig) => ({
   ...(await orig<typeof import('../lib/meetingControl.js')>()),
@@ -597,6 +599,7 @@ describe('/chats/new', () => {
     // A call button reads the account's call mode, so the settings must have loaded.
     usePreferencesStore.setState({ loaded: true });
     const opened: string[] = [];
+    const host = fakeHost();
     __setAudioOpenerForTests((async (o: { chatId: string }) => {
       opened.push(o.chatId);
       return { close: vi.fn(), end: vi.fn() };
@@ -622,6 +625,7 @@ describe('/chats/new', () => {
     expect(useChatStore.getState().chats['c-call']?.folder).toBe('~/x');
 
     endVoiceCall({ silent: true });
+    host.mockRestore();
     __setAudioOpenerForTests(null);
     usePreferencesStore.setState({ loaded: false });
   });

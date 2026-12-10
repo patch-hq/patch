@@ -25,7 +25,9 @@ import { useChatStore } from '../src/stores/chatStore';
 import { useBrowserHandoffStore } from '../src/stores/browserHandoffStore';
 import { useFolderStore } from '../src/stores/folderStore';
 import { useHostRefusalStore } from '../src/stores/hostRefusalStore';
-import { useVoiceStore } from '../src/stores/voiceStore';
+import { remoteCallsOf, useVoiceStore } from '../src/stores/voiceStore';
+import { callRecord, clearCalls } from './testUtils/calls';
+import { declineIncoming } from '../src/lib/callRing';
 import { useTimersStore } from '../src/stores/timersStore';
 import { useTerminalStore } from '../src/stores/terminalStore';
 import { useUiStore } from '../src/stores/uiStore';
@@ -941,96 +943,92 @@ describe('message dispatch', () => {
     expect(useTerminalStore.getState().sessions['t1']?.status).toBe('error');
   });
 
-  it('chat.call_request sets an incoming call', () => {
+  const ringing = (over: object = {}) =>
+    callRecord('c1', {
+      callId: 'call1',
+      state: 'ringing',
+      surfaceId: null,
+      surfaceKind: null,
+      message: 'hey',
+      ...over,
+    });
+  const ring = (sock: ReturnType<typeof open>, record: object): void =>
+    sock.emitMessage(JSON.stringify({ type: 'call.record', record }));
+
+  it('a ringing call.record sets the incoming call, with what the agent said', () => {
     const sock = open();
-    sock.emitMessage(
-      JSON.stringify({ type: 'chat.call_request', callId: 'call1', chatId: 'c1', message: 'hey' }),
-    );
-    expect(useVoiceStore.getState().incomingCall).toMatchObject({ callId: 'call1', chatId: 'c1' });
+    clearCalls();
+    ring(sock, ringing());
+    expect(useVoiceStore.getState().incomingCall).toMatchObject({
+      callId: 'call1',
+      chatId: 'c1',
+      message: 'hey',
+    });
   });
 
-  it("voice.call tracks another surface's call, drops it on end, and ignores this phone's own", () => {
+  it('a call to answer on its own carries the flag', () => {
     const sock = open();
-    usePresenceStore.getState().setIdentity('acc', 'phone-1');
-    useVoiceStore.setState({ remoteCalls: {} });
-    const base = { type: 'voice.call', surfaceKind: 'web', chatId: 'c1', startedAt: 5 };
-    sock.emitMessage(
-      JSON.stringify({ ...base, sessionId: 's1', surfaceId: 'web-1', active: true }),
-    );
-    sock.emitMessage(
-      JSON.stringify({ ...base, sessionId: 's2', surfaceId: 'phone-1', active: true }),
-    );
-    expect(Object.keys(useVoiceStore.getState().remoteCalls)).toEqual(['s1']);
-    sock.emitMessage(
-      JSON.stringify({ ...base, sessionId: 's1', surfaceId: 'web-1', active: false }),
-    );
-    expect(useVoiceStore.getState().remoteCalls).toEqual({});
+    clearCalls();
+    ring(sock, ringing({ autoAnswer: true }));
+    expect(useVoiceStore.getState().incomingCall).toMatchObject({ autoAnswer: true });
   });
 
-  it("voice.calls replaces the whole list, dropping a call whose end was missed, and skips this phone's own", () => {
+  it('answered elsewhere or missed, the incoming call goes', () => {
     const sock = open();
-    usePresenceStore.getState().setIdentity('acc', 'phone-1');
-    const stale = {
-      sessionId: 'old',
-      surfaceId: 'web-1',
-      surfaceKind: 'web',
-      chatId: 'c0',
-      startedAt: 1,
-    };
-    useVoiceStore.setState({ remoteCalls: { old: stale } });
-    const call = { surfaceKind: 'web', chatId: 'c1', startedAt: 5 };
+    clearCalls();
+    ring(sock, ringing());
+    ring(sock, ringing({ rev: 2, state: 'connecting', surfaceId: 'web-1', surfaceKind: 'web' }));
+    expect(useVoiceStore.getState().incomingCall).toBeNull();
+    ring(sock, ringing({ callId: 'call2' }));
+    ring(sock, ringing({ callId: 'call2', rev: 2, state: 'ended', endReason: 'unanswered' }));
+    expect(useVoiceStore.getState().incomingCall).toBeNull();
+  });
+
+  it('a declined call stays declined while it rings elsewhere', () => {
+    const sock = open();
+    clearCalls();
+    ring(sock, ringing());
+    declineIncoming('call1');
+    expect(useVoiceStore.getState().incomingCall).toBeNull();
+    ring(sock, ringing({ rev: 2, message: 'again' }));
+    expect(useVoiceStore.getState().incomingCall).toBeNull();
+  });
+
+  it("call.record tracks another surface's call and drops it on end; this phone's own is its session", () => {
+    const sock = open();
+    saveCredential(`h.${btoa(JSON.stringify({ sub: 'acc', surface_id: 'phone-1' }))}.s`);
+    clearCalls();
+    const web = callRecord('c1', { callId: 'a', surfaceId: 'web-1', surfaceKind: 'web' });
+    const own = callRecord('c2', { callId: 'b', surfaceId: 'phone-1' });
+    sock.emitMessage(JSON.stringify({ type: 'call.record', record: web }));
+    sock.emitMessage(JSON.stringify({ type: 'call.record', record: own }));
+    const st = useVoiceStore.getState();
+    expect(remoteCallsOf(st.calls, 'phone-1').map((r) => r.callId)).toEqual(['a']);
+    expect(st.activeSession?.chatId).toBe('c2');
+    sock.emitMessage(
+      JSON.stringify({ type: 'call.record', record: { ...web, state: 'ended', rev: 2 } }),
+    );
+    expect(remoteCallsOf(useVoiceStore.getState().calls, 'phone-1')).toEqual([]);
+  });
+
+  it('call.set replaces the whole list, dropping a call whose end was missed', () => {
+    const sock = open();
+    saveCredential(`h.${btoa(JSON.stringify({ sub: 'acc', surface_id: 'phone-1' }))}.s`);
+    clearCalls();
+    useVoiceStore
+      .getState()
+      .applyCallRecord(callRecord('c0', { callId: 'old', surfaceId: 'web-1' }), 'phone-1');
     sock.emitMessage(
       JSON.stringify({
-        type: 'voice.calls',
-        calls: [
-          { ...call, sessionId: 's1', surfaceId: 'web-1' },
-          { ...call, sessionId: 's2', surfaceId: 'phone-1' },
-        ],
+        type: 'call.set',
+        records: [callRecord('c1', { callId: 's1', surfaceId: 'web-1', surfaceKind: 'web' })],
       }),
     );
-    expect(Object.keys(useVoiceStore.getState().remoteCalls)).toEqual(['s1']);
-    sock.emitMessage(JSON.stringify({ type: 'voice.calls', calls: [] }));
-    expect(useVoiceStore.getState().remoteCalls).toEqual({});
-  });
-
-  it('chat.call_winner clears a matching incoming call', () => {
-    const sock = open();
-    useVoiceStore
-      .getState()
-      .setIncoming({ callId: 'call1', chatId: 'c1', message: undefined, receivedAt: Date.now() });
-    sock.emitMessage(
-      JSON.stringify({ type: 'chat.call_winner', callId: 'call1', acceptedSurfaceId: 's1' }),
-    );
-    expect(useVoiceStore.getState().incomingCall).toBeNull();
-  });
-
-  it('chat.call_timeout clears a matching incoming call', () => {
-    const sock = open();
-    useVoiceStore
-      .getState()
-      .setIncoming({ callId: 'call1', chatId: 'c1', message: undefined, receivedAt: Date.now() });
-    sock.emitMessage(JSON.stringify({ type: 'chat.call_timeout', callId: 'call1' }));
-    expect(useVoiceStore.getState().incomingCall).toBeNull();
-  });
-
-  it('chat.call_winner for a DIFFERENT callId leaves the incoming call alone', () => {
-    const sock = open();
-    useVoiceStore
-      .getState()
-      .setIncoming({ callId: 'call1', chatId: 'c1', message: undefined, receivedAt: Date.now() });
-    sock.emitMessage(
-      JSON.stringify({ type: 'chat.call_winner', callId: 'other', acceptedSurfaceId: 's1' }),
-    );
-    expect(useVoiceStore.getState().incomingCall).not.toBeNull();
-  });
-
-  it('chat.call_winner with no incoming call at all is a no-op', () => {
-    const sock = open();
-    expect(() =>
-      sock.emitMessage(
-        JSON.stringify({ type: 'chat.call_winner', callId: 'call1', acceptedSurfaceId: 's1' }),
-      ),
-    ).not.toThrow();
+    expect(remoteCallsOf(useVoiceStore.getState().calls, 'phone-1').map((r) => r.callId)).toEqual([
+      's1',
+    ]);
+    sock.emitMessage(JSON.stringify({ type: 'call.set', records: [] }));
+    expect(remoteCallsOf(useVoiceStore.getState().calls, 'phone-1')).toEqual([]);
   });
 
   it('a plain chat event (chat.message) is observed by deliveryTracker AND applied to chatStore', () => {

@@ -63,8 +63,10 @@ import { useNewChatDraftStore } from '../stores/newChatDraftStore';
 import { useTasksStore } from '../stores/tasksStore';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker';
-import { callEnds } from '../lib/callEnds';
-import { forgetCallSession } from '../lib/callRecord';
+import { syncIncoming } from '../lib/callRing';
+import { callCommands } from '../lib/callCommands';
+import { mySurfaceId, takesMyCall } from '../lib/callSurface';
+import { playCallSound } from '../lib/callSounds';
 import { mobileBuildInfo } from '../lib/buildInfo';
 import { refreshRoster } from '../lib/rosterRefresh';
 import { wsUrl } from '../config';
@@ -275,7 +277,7 @@ export class PatchWs {
     // socket-level close does NOT reset; pending inputs survive for redelivery.)
     deliveryTracker.reset();
     permissionDeliveryTracker.reset();
-    callEnds.reset();
+    callCommands.reset();
   }
 
   send(event: WireEvent): void {
@@ -838,7 +840,7 @@ export class PatchWs {
       // permission/question responses — see permissionDeliveryTracker.ts.
       deliveryTracker.onReconnect();
       permissionDeliveryTracker.onReconnect();
-      callEnds.onReconnect();
+      callCommands.onReconnect();
       if (this.currentAppState === 'active') this.startHeartbeat();
       // spec/05 § Speech engines — what this phone can run for a direct call.
       (this.speechEngines ??= createSpeechEngineReporter({
@@ -873,7 +875,7 @@ export class PatchWs {
       // the host dedups). spec/12.
       deliveryTracker.onReconnect();
       permissionDeliveryTracker.onReconnect();
-      callEnds.onReconnect();
+      callCommands.onReconnect();
       return;
     }
     if (event.type === 'host.offline') {
@@ -1082,47 +1084,27 @@ export class PatchWs {
       handlePhoneControl(event.command);
       return;
     }
-    // spec/07 § A call can move between devices — a call live on another
-    // surface is offered for switching here. This surface's own call is not.
-    // The server's whole set of live calls (greeting, a host reconnecting or
-    // going offline): replace the list, so a call whose end was missed goes.
-    if (event.type === 'voice.call_ended') {
-      callEnds.answered(event.requestId);
-      forgetCallSession(event.sessionId);
+    // spec/07 § A call is a record: every call as its host last said, and each change
+    // as it happens. This phone's own call is the one it holds the line of.
+    if (event.type === 'call.set') {
+      useVoiceStore.getState().setCallSet(event.records, mySurfaceId());
+      syncIncoming();
       return;
     }
-    if (event.type === 'voice.calls') {
-      const self = usePresenceStore.getState().surfaceId;
-      useVoiceStore.getState().setRemoteCalls(event.calls.filter((c) => c.surfaceId !== self));
+    if (event.type === 'call.record') {
+      if (takesMyCall(event.record)) void playCallSound('ended');
+      useVoiceStore.getState().applyCallRecord(event.record, mySurfaceId());
+      syncIncoming();
       return;
     }
-    if (event.type === 'voice.call') {
-      if (event.surfaceId === usePresenceStore.getState().surfaceId) return;
-      const { type: _type, active, ...call } = event;
-      useVoiceStore.getState().setRemoteCall(call, active);
-      return;
-    }
-    if (event.type === 'chat.call_request') {
-      useVoiceStore.getState().setIncoming({
-        callId: event.callId,
-        chatId: event.chatId,
-        message: event.message,
-        receivedAt: Date.now(),
-        ...(event.autoAnswer === true ? { autoAnswer: true } : {}),
-      });
+    if (event.type === 'call.ack') {
+      callCommands.acked(event.requestId);
       return;
     }
     // spec/09 § Reaching the user — under `auto-notify` a call is spoken aloud
     // rather than ringing. Nothing is accepted and nothing is answered.
     if (event.type === 'chat.speak') {
       speakInterrupt(event.callId, event.chatId, event.message);
-      return;
-    }
-    if (event.type === 'chat.call_winner' || event.type === 'chat.call_timeout') {
-      const incoming = useVoiceStore.getState().incomingCall;
-      if (incoming && incoming.callId === event.callId) {
-        useVoiceStore.getState().setIncoming(null);
-      }
       return;
     }
     // spec/12 § Guaranteed input delivery — retire the pending mark on any event

@@ -4389,7 +4389,21 @@ const voiceParam = params.get('voice');
 const shellParam =
   params.get('shell') !== null || voiceParam !== null || params.get('remoteCall') !== null;
 if (voiceParam === 'call' || voiceParam === 'hands-free') {
-  useVoiceStore.getState().startCall(chatId, voiceParam);
+  useVoiceStore.getState().setIntent({ mode: voiceParam });
+  useVoiceStore.getState().applyCallRecord(
+    {
+      callId: 'harness-call',
+      kind: 'agent',
+      chatId,
+      state: 'live',
+      surfaceId: 'harness-self',
+      surfaceKind: 'web',
+      sessionId: null,
+      startedAt: Date.now(),
+      rev: 1,
+    },
+    'harness-self',
+  );
   useVoiceStore.getState().setCallPhase('listening');
   const dropped = params.get('voiceLine');
   if (dropped !== null) useVoiceStore.getState().setCallUnaddressed(dropped);
@@ -4407,15 +4421,19 @@ if (voiceParam === 'call' || voiceParam === 'hands-free') {
 // measured in the real shell.
 const remoteCallParam = params.get('remoteCall');
 if (remoteCallParam !== null) {
-  useVoiceStore.getState().setRemoteCall(
+  useVoiceStore.getState().applyCallRecord(
     {
-      sessionId: 'remote-1',
+      callId: 'remote-1',
+      kind: 'agent',
+      chatId,
+      state: 'live',
       surfaceId: 'other-surface',
       surfaceKind: remoteCallParam,
-      chatId,
+      sessionId: null,
       startedAt: Date.now(),
+      rev: 1,
     },
-    true,
+    'harness-self',
   );
 }
 

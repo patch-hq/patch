@@ -5,9 +5,22 @@ import { useVoiceStore } from '../src/stores/voiceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
-import { endDirectCall, startDirectCall, type PatchDirectCallModule } from '../src/lib/directCall';
+import { startDirectCall, type PatchDirectCallModule } from '../src/lib/directCall';
+import { endVoiceCall } from '../src/lib/voiceCall';
+import { clearCalls, fakeHost } from './testUtils/calls';
 
-vi.mock('../src/lib/callSounds', () => ({ playCallSound: vi.fn(async () => {}) }));
+vi.mock('../src/lib/callSounds', () => ({
+  playCallSound: vi.fn(async () => {}),
+  syncCallSoundLoop: vi.fn(),
+}));
+vi.mock('../src/lib/voiceAudioService', () => ({
+  startVoiceAudioService: vi.fn(async () => {}),
+  stopVoiceAudioService: vi.fn(async () => {}),
+  updateVoiceAudioService: vi.fn(async () => {}),
+  onVoiceServiceAction: vi.fn(() => () => {}),
+  currentCallRoute: vi.fn(async () => 'earpiece' as const),
+  setCallSpeaker: vi.fn(async () => undefined),
+}));
 
 const spoken: string[] = [];
 const mod: PatchDirectCallModule = {
@@ -27,6 +40,12 @@ const mod: PatchDirectCallModule = {
 const flush = async () => {
   for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0));
 };
+
+/** Hang up, and let the host's record take the line down. */
+const endDirectCall = async (): Promise<void> => {
+  endVoiceCall();
+  await flush();
+};
 const apply = (e: object) => useChatStore.getState().applyEvent(e as never);
 const delta = (seq: number, d: string) =>
   apply({ type: 'chat.message_delta', chatId: 'c1', messageSeq: seq, delta: d });
@@ -38,7 +57,9 @@ beforeEach(async () => {
   useVoiceStore.subscribe((st) => {
     if (st.activeSession !== null && st.callRoute === null) st.setCallRoute('earpiece');
   });
+  fakeHost();
   await endDirectCall();
+  clearCalls();
   spoken.length = 0;
   useVoiceStore.setState({ activeSession: null, callDirect: null, callPaused: null });
   usePresenceStore.setState({ hosts: {}, surfaceId: 's' } as never);
@@ -62,6 +83,7 @@ async function start() {
     mic: { start: async () => {}, stop: async () => {} },
     post: (async () => ({})) as never,
   });
+  await flush();
 }
 
 describe('a call that starts while the agent is replying', () => {
@@ -110,7 +132,7 @@ describe('a call that starts while the agent is replying', () => {
       }
     };
     delta(4, 'Earlier text that was streaming. And more of it that is');
-    await startDirectCall('c1', {
+    await start('c1', {
       mod,
       mic: {
         start: async (f: (pcm: Int16Array) => void) => {

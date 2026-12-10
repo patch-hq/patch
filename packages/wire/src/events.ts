@@ -8,6 +8,13 @@
 // inputs (`chat.input`) carry `localId` for server-side dedup on (chatId, localId).
 
 import { AccountRefusal, AccountState } from './accountState.js';
+import {
+  CallAckEvent,
+  CallCommandEvent,
+  CallRecordEvent,
+  CallSetEvent,
+  CallSurfaceGoneEvent,
+} from './call-model.js';
 import { z } from 'zod';
 import { openEnum } from './openEnum.js';
 import { HostUpdateStuck } from './host-update-stuck.js';
@@ -10802,6 +10809,8 @@ export const PatchVoiceDirectCallStartEvent = z
   .object({
     type: z.literal('patch.voice.direct_call_start'),
     chatId: z.string().min(1),
+    /** The call's record (`call-model.ts`); absent from a build that predates records. */
+    callId: z.string().min(1).optional(),
   })
   .strict();
 export type PatchVoiceDirectCallStartEvent = z.infer<typeof PatchVoiceDirectCallStartEvent>;
@@ -11904,6 +11913,11 @@ export const WireEvent = z.discriminatedUnion('type', [
   DeviceSessionEvent,
   VoiceCallEvent,
   VoiceCallsEvent,
+  CallRecordEvent,
+  CallSetEvent,
+  CallCommandEvent,
+  CallAckEvent,
+  CallSurfaceGoneEvent,
   FoldersListEvent,
   FoldersUpdatedEvent,
   ClaudeSettingsListEvent,
@@ -12270,6 +12284,11 @@ export const EVENT_SCHEMAS = {
   'device.session': DeviceSessionEvent,
   'voice.call': VoiceCallEvent,
   'voice.calls': VoiceCallsEvent,
+  'call.record': CallRecordEvent,
+  'call.set': CallSetEvent,
+  'call.command': CallCommandEvent,
+  'call.ack': CallAckEvent,
+  'call.surface_gone': CallSurfaceGoneEvent,
   'folders.list': FoldersListEvent,
   'folders.updated': FoldersUpdatedEvent,
   'claude_settings.list': ClaudeSettingsListEvent,

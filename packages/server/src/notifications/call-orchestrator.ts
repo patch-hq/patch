@@ -1,53 +1,31 @@
-// patch_call orchestrator (group 11, spec/09).
+// patch_call policy (spec/09 § `patch_call`).
 //
-// Receives `patch.call` events from the host, fans out concurrent push
-// (urgent) + desktop ring, tracks call state in memory, picks first-accept
-// winner, and times out at 30s with a push fallback.
+// Receives `patch.call` events from the host and decides how the user is
+// reached: not at all (snoozed, calls off), spoken aloud, or rung. A ring is put
+// on record by the chat's host, which also answers it and times it out; the
+// server only sends the push that wakes a phone, and the one that says it was missed.
 
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import type {
+  CallRecord,
   ChatCallRequestEvent,
-  ChatCallResponseEvent,
-  ChatCallTimeoutEvent,
-  ChatCallWinnerEvent,
   NotifyEvent,
   ChatSpeakEvent,
   PatchCallEvent,
 } from '@patch/wire';
 import type { NotificationRouter } from './router.js';
 import type { SpeakTarget } from '../presence.js';
-import type { SurfaceKind } from '@patch/auth';
+import type { ChatRegistry } from '../chat-registry.js';
+import type { HostLink } from '../host-link.js';
 import type { SurfaceConnections } from '../areas/connections.js';
-
-/**
- * Group 12 (DX-3): only ringer-capable surfaces (mobile + desktop per spec/09)
- * should receive `chat.call_request`. Web and terminal don't ring; voice-device
- * is its own audio loop and must not double-ring. The accept/winner/timeout
- * fanout intentionally still goes to ALL surfaces (asymmetric) so any UI
- * showing pre-call hints can clear cleanly.
- */
-const RINGER_KINDS: ReadonlySet<SurfaceKind> = new Set<SurfaceKind>(['mobile', 'desktop']);
-/** Where an automatic answer goes: the phone, which can pause other playback for it. */
-const PHONE_KINDS: ReadonlySet<SurfaceKind> = new Set<SurfaceKind>(['mobile']);
-
-export interface CallState {
-  callId: string;
-  chatId: string;
-  status: 'ringing' | 'accepted' | 'declined' | 'timeout' | 'spoken';
-  startedAt: number;
-  message?: string;
-  acceptedSurfaceId?: string;
-  timeoutHandle?: NodeJS.Timeout;
-}
 
 export interface CallOrchestratorDeps {
   logger: Logger;
-  connections: SurfaceConnections;
+  connections: Pick<SurfaceConnections, 'sendToSurface'>;
+  hostLink: Pick<HostLink, 'sendTo'>;
+  chatRegistry: Pick<ChatRegistry, 'get'>;
   router: NotificationRouter;
-  /** Default 30000. */
-  timeoutMs?: number;
-  nowMs?: () => number;
   idGenerator?: () => string;
   /**
    * The account's reach setting (spec/09 § Reaching the user). Under
@@ -78,43 +56,13 @@ export interface CallOrchestratorDeps {
 }
 
 export class CallOrchestrator {
-  private readonly calls = new Map<string, CallState>();
-  /**
-   * Group 12 (MED-4): GC window for resolved calls. Late `chat.call_response`
-   * frames within this window still see the resolved state (so the dedupe
-   * branch in `handleResponse` can log "response after resolve" rather than
-   * "unknown call"). After it elapses we drop the entry to bound memory.
-   */
-  private static readonly GC_DELAY_MS = 60_000;
-
   constructor(private readonly deps: CallOrchestratorDeps) {}
 
-  /** Schedule entry deletion `GC_DELAY_MS` after a call resolves. */
-  private scheduleGc(callId: string): void {
-    const t = setTimeout(() => {
-      this.calls.delete(callId);
-    }, CallOrchestrator.GC_DELAY_MS);
-    t.unref?.();
-  }
-
-  /** Inbound from host: a chat invoked patch_call. */
+  /** Inbound from host: a chat invoked patch_call. Returns the id the call, if placed, has on record. */
   async startCall(event: PatchCallEvent): Promise<string> {
     const callId = this.deps.idGenerator ? this.deps.idGenerator() : randomUUID();
-    const now = this.now();
-    const state: CallState = {
-      callId,
-      chatId: event.chatId,
-      status: 'ringing',
-      startedAt: now,
-      ...(event.message !== undefined ? { message: event.message } : {}),
-    };
-    this.calls.set(callId, state);
 
     if (this.deps.isChatSnoozed?.(event.chatId)) {
-      state.status = 'timeout';
-      const ev: ChatCallTimeoutEvent = { type: 'chat.call_timeout', callId };
-      this.deps.connections.sendToAll(ev);
-      this.scheduleGc(callId);
       this.deps.logger.info({ callId, chatId: event.chatId }, 'call: not placed, chat is snoozed');
       return callId;
     }
@@ -126,10 +74,6 @@ export class CallOrchestrator {
     // not an agent calling, so it is not stopped here.
     const agentCalls = this.deps.agentCalls?.() ?? { canCall: true, autoAnswer: false };
     if (!agentCalls.canCall && event.speakOnly !== true) {
-      state.status = 'declined';
-      const ev: ChatCallTimeoutEvent = { type: 'chat.call_timeout', callId };
-      this.deps.connections.sendToAll(ev);
-      this.scheduleGc(callId);
       this.deps.logger.info({ callId, chatId: event.chatId }, 'call: not placed, calls are off');
       return callId;
     }
@@ -137,7 +81,6 @@ export class CallOrchestrator {
     // spec/09 § Reaching the user — under `auto-notify` a call does not ring.
     // The message is spoken aloud on the surface the user is at, in a short
     // session that holds no microphone, and nothing is accepted or answered.
-    // The call resolves immediately: there is nobody to wait 30 seconds for.
     if (this.deps.reach?.() === 'auto-notify' && event.message !== undefined) {
       const target = this.deps.speakTarget?.() ?? null;
       if (target) {
@@ -154,9 +97,7 @@ export class CallOrchestrator {
             ? 'call: spoken on one surface (auto-notify)'
             : 'call: chosen surface has no live connection (auto-notify)',
         );
-        if (!sent) {
-          await this.pushInstead(callId, event.chatId, event.message);
-        }
+        if (!sent) await this.pushInstead(callId, event.chatId, event.message);
       } else {
         this.deps.logger.info(
           { callId, chatId: event.chatId },
@@ -164,16 +105,12 @@ export class CallOrchestrator {
         );
         await this.pushInstead(callId, event.chatId, event.message);
       }
-      state.status = 'spoken';
-      this.scheduleGc(callId);
       return callId;
     }
 
     // spec/06 § The feed — a feed line is spoken or not placed. Under `notify`
     // it does not ring: the chat's own finish notification already went out.
     if (event.speakOnly === true) {
-      state.status = 'timeout';
-      this.scheduleGc(callId);
       this.deps.logger.info(
         { callId, chatId: event.chatId },
         'call: speak-only and reach is notify, not placed',
@@ -185,77 +122,54 @@ export class CallOrchestrator {
     // The phone answers on its own; nothing rings on a computer, and the push
     // carries the flag so a phone woken by it answers too. At a computer the
     // call rings as usual.
-    if (agentCalls.autoAnswer && this.deps.userAtComputer?.() !== true) {
-      const answer: ChatCallRequestEvent = {
-        type: 'chat.call_request',
-        callId,
-        chatId: event.chatId,
-        autoAnswer: true,
-        ...(event.message !== undefined ? { message: event.message } : {}),
-      };
-      this.deps.connections.sendToKinds(PHONE_KINDS, answer);
-      try {
-        await this.deps.router.route({
-          type: 'notify',
-          chatId: event.chatId,
-          channel: 'push',
-          message: event.message ?? '',
-          priority: 'urgent',
-          kind: 'call',
-          callId,
-          autoAnswer: true,
-        });
-      } catch (err) {
-        this.deps.logger.warn({ err: (err as Error).message, callId }, 'call: push fanout failed');
-      }
-      this.armTimeout(state);
-      this.deps.logger.info({ callId, chatId: event.chatId }, 'call: answering automatically');
-      return callId;
-    }
-
-    // Fan out: concurrent push (urgent, kind=call) + desktop ring + chat.call_request.
+    const autoAnswer = agentCalls.autoAnswer && this.deps.userAtComputer?.() !== true;
     const ring: ChatCallRequestEvent = {
       type: 'chat.call_request',
       callId,
       chatId: event.chatId,
+      ...(autoAnswer ? { autoAnswer: true } : {}),
       ...(event.message !== undefined ? { message: event.message } : {}),
     };
-    // Ringer-only fanout (mobile + desktop). Other surfaces still receive
-    // chat.call_winner / chat.call_timeout below to clear any UI state.
-    this.deps.connections.sendToKinds(RINGER_KINDS, ring);
+    if (!this.ringChatHost(ring)) {
+      this.deps.logger.warn({ callId, chatId: event.chatId }, 'call: the chat host is unreachable');
+    }
 
-    const desktopNotify: NotifyEvent = {
-      type: 'notify',
-      chatId: event.chatId,
-      channel: 'desktop',
-      message: event.message ?? 'Patch is calling',
-      kind: 'call',
-      callId,
-    };
     // The push's title already says Patch is calling; its body is the agent's
     // reason, which the phone opens the call with, and is empty without one.
-    const pushNotify: NotifyEvent = {
-      type: 'notify',
-      chatId: event.chatId,
-      channel: 'push',
-      message: event.message ?? '',
-      priority: 'urgent',
-      kind: 'call',
-      callId,
-    };
-    // Concurrent: don't await desktop (non-async); fire push.
-    try {
-      await this.deps.router.route(desktopNotify);
-    } catch (err) {
-      this.deps.logger.warn({ err: (err as Error).message, callId }, 'call: desktop fanout failed');
+    const notifies: NotifyEvent[] = [
+      ...(autoAnswer
+        ? []
+        : [
+            {
+              type: 'notify',
+              chatId: event.chatId,
+              channel: 'desktop',
+              message: event.message ?? 'Patch is calling',
+              kind: 'call',
+              callId,
+            } satisfies NotifyEvent,
+          ]),
+      {
+        type: 'notify',
+        chatId: event.chatId,
+        channel: 'push',
+        message: event.message ?? '',
+        priority: 'urgent',
+        kind: 'call',
+        callId,
+        ...(autoAnswer ? { autoAnswer: true } : {}),
+      },
+    ];
+    for (const notify of notifies) {
+      try {
+        await this.deps.router.route(notify);
+      } catch (err) {
+        this.deps.logger.warn(
+          { err: (err as Error).message, callId, channel: notify.channel },
+          'call: fanout failed',
+        );
+      }
     }
-    try {
-      await this.deps.router.route(pushNotify);
-    } catch (err) {
-      this.deps.logger.warn({ err: (err as Error).message, callId }, 'call: push fanout failed');
-    }
-
-    this.armTimeout(state);
     return callId;
   }
 
@@ -268,106 +182,28 @@ export class CallOrchestrator {
     }
   }
 
-  /** 30s, about as long as a phone rings: then the call is missed (spec/09 § `patch_call`). */
-  private armTimeout(state: CallState): void {
-    const timeoutMs = this.deps.timeoutMs ?? 30_000;
-    state.timeoutHandle = setTimeout(() => {
-      void this.timeoutCall(state.callId);
-    }, timeoutMs);
-    state.timeoutHandle.unref?.();
+  /** The chat's host puts the ringing call on record; false when it cannot be reached. */
+  private ringChatHost(ring: ChatCallRequestEvent): boolean {
+    const hostId = this.deps.chatRegistry.get(ring.chatId)?.hostId;
+    return hostId !== undefined && this.deps.hostLink.sendTo(hostId, 'server', ring);
   }
 
-  /** Inbound from a surface: accept or decline. */
-  handleResponse(surfaceId: string, event: ChatCallResponseEvent): void {
-    const state = this.calls.get(event.callId);
-    if (!state) {
-      this.deps.logger.info(
-        { callId: event.callId, surfaceId, response: event.response },
-        'call: response for unknown call (already resolved?)',
-      );
-      return;
-    }
-    if (state.status !== 'ringing') {
-      this.deps.logger.info(
-        { callId: event.callId, status: state.status },
-        'call: response after resolve — ignoring',
-      );
-      return;
-    }
-    if (event.response === 'accept') {
-      state.status = 'accepted';
-      state.acceptedSurfaceId = surfaceId;
-      if (state.timeoutHandle) clearTimeout(state.timeoutHandle);
-      const winner: ChatCallWinnerEvent = {
-        type: 'chat.call_winner',
-        callId: event.callId,
-        acceptedSurfaceId: surfaceId,
-      };
-      this.deps.connections.sendToAll(winner);
-      this.deps.logger.info(
-        { callId: event.callId, surfaceId, chatId: state.chatId },
-        'call: accepted',
-      );
-      this.scheduleGc(event.callId);
-      return;
-    }
-    // decline — but other surfaces may still accept. Don't resolve yet
-    // unless this is the only ringing surface; let the timeout do it
-    // otherwise. v1 keeps it simple: a decline doesn't end the call (per
-    // spec/09 the user can decline on one device but accept on another).
-    this.deps.logger.info(
-      { callId: event.callId, surfaceId },
-      'call: surface declined (others may still accept)',
-    );
-  }
-
-  private async timeoutCall(callId: string): Promise<void> {
-    const state = this.calls.get(callId);
-    if (!state) return;
-    if (state.status !== 'ringing') return;
-    state.status = 'timeout';
-    if (state.timeoutHandle) clearTimeout(state.timeoutHandle);
-    const ev: ChatCallTimeoutEvent = { type: 'chat.call_timeout', callId };
-    this.deps.connections.sendToAll(ev);
-    // Fallback push.
-    const fallback: NotifyEvent = {
-      type: 'notify',
-      chatId: state.chatId,
-      channel: 'push',
-      message: state.message ?? 'Missed call from Patch',
-      priority: 'urgent',
-    };
+  /** The call rang unanswered (the host's record says so): a push is what the user is left with. */
+  async missed(record: CallRecord): Promise<void> {
     try {
-      await this.deps.router.route(fallback);
+      await this.deps.router.route({
+        type: 'notify',
+        chatId: record.chatId,
+        channel: 'push',
+        message: record.message ?? 'Missed call from Patch',
+        priority: 'urgent',
+      });
     } catch (err) {
       this.deps.logger.warn(
-        { err: (err as Error).message, callId },
-        'call: timeout fallback push failed',
+        { err: (err as Error).message, callId: record.callId },
+        'call: missed-call push failed',
       );
     }
-    this.deps.logger.info({ callId, chatId: state.chatId }, 'call: timed out');
-    this.scheduleGc(callId);
-  }
-
-  /** Test introspection: number of in-memory call entries. */
-  size(): number {
-    return this.calls.size;
-  }
-
-  /** Test introspection. */
-  getCall(callId: string): CallState | undefined {
-    return this.calls.get(callId);
-  }
-
-  /** Clean up timeouts on shutdown. */
-  shutdown(): void {
-    for (const state of this.calls.values()) {
-      if (state.timeoutHandle) clearTimeout(state.timeoutHandle);
-    }
-    this.calls.clear();
-  }
-
-  private now(): number {
-    return this.deps.nowMs ? this.deps.nowMs() : Date.now();
+    this.deps.logger.info({ callId: record.callId, chatId: record.chatId }, 'call: timed out');
   }
 }

@@ -7,6 +7,7 @@
 // host's own wire events (the user message carrying the sent localId, running,
 // the agent's answer, idle). No request leaves this process.
 
+import { makeCalls } from './helpers/calls.js';
 import { DEFAULT_SHARED_SETTINGS, relayFrom } from '@patch/wire';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { fakeVoiceAgentLink, emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
@@ -233,6 +234,7 @@ describe('audio server — a hosted call to the Manager', () => {
     };
     const start = async () => {
       const handle = await startAudioServer({
+        calls: makeCalls().calls,
         host: '127.0.0.1',
         port: 0,
         logger,

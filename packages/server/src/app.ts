@@ -121,8 +121,6 @@ export interface BuildOptions {
   pushBackend?: PushBackend;
   /** Data-only push sender (tests); production posts to Expo. */
   sendPushData?: (tokens: string[], data: Record<string, string>) => Promise<{ failed: string[] }>;
-  /** How long a call rings before it is given up on (default 30000). */
-  callTimeoutMs?: number;
   /** Inject a pairing-nonce store (tests); otherwise an in-memory store. */
   pairingNonceStore?: import('@patch/auth').PairingNonceStore;
   /** Inject the Claude token check (tests). */

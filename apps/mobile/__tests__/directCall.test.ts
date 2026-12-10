@@ -4,6 +4,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
+import { startVoiceAudioService } from '../src/lib/voiceAudioService';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
@@ -11,16 +12,27 @@ import { useSettingsStore } from '../src/stores/settingsStore';
 import { useUiStore } from '../src/stores/uiStore';
 import {
   deviceSpeechEngines,
-  directCallActive,
-  endDirectCall,
-  pauseDirectCall,
+  directLine,
   buildTextToSpeech,
-  resumeDirectCall,
   startDirectCall,
   type PatchDirectCallModule,
 } from '../src/lib/directCall';
+import { endVoiceCall, pauseVoiceCall, resumeVoiceCall } from '../src/lib/voiceCall';
+import { callCommands } from '../src/lib/callCommands';
+import { clearCalls, fakeHost, seedCall } from './testUtils/calls';
 
-vi.mock('../src/lib/callSounds', () => ({ playCallSound: vi.fn(async () => {}) }));
+vi.mock('../src/lib/callSounds', () => ({
+  playCallSound: vi.fn(async () => {}),
+  syncCallSoundLoop: vi.fn(),
+}));
+vi.mock('../src/lib/voiceAudioService', () => ({
+  startVoiceAudioService: vi.fn(async () => {}),
+  stopVoiceAudioService: vi.fn(async () => {}),
+  updateVoiceAudioService: vi.fn(async () => {}),
+  onVoiceServiceAction: vi.fn(() => () => {}),
+  currentCallRoute: vi.fn(async () => 'earpiece' as const),
+  setCallSpeaker: vi.fn(async () => undefined),
+}));
 
 function fakeModule(over: Partial<PatchDirectCallModule> = {}) {
   const calls = { transcribe: 0, speak: [] as string[], turn: 0 };
@@ -70,12 +82,26 @@ const flush = async () => {
   for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
 };
 
+const directCallActive = (): boolean => directLine() !== null;
+/** Hang up, and let the host's record take the line down. */
+const endDirectCall = async (): Promise<void> => {
+  endVoiceCall();
+  await flush();
+};
+/** Ask for the call, and let the host's record bring this phone's line up. */
+const start = async (...args: Parameters<typeof startDirectCall>): Promise<void> => {
+  await startDirectCall(...args);
+  await flush();
+};
+
 beforeEach(async () => {
   // Android puts a call's audio on the speaker as soon as the call starts.
   useVoiceStore.subscribe((st) => {
     if (st.activeSession !== null && st.callRoute === null) st.setCallRoute('earpiece');
   });
+  fakeHost();
   await endDirectCall();
+  clearCalls();
   useVoiceStore.setState({ activeSession: null, callDirect: null, callPaused: null });
   usePresenceStore.setState({ hosts: {}, surfaceId: 's-phone' } as never);
   useSettingsStore.setState({
@@ -116,11 +142,9 @@ describe('a direct call on the phone', () => {
     const { mod, calls } = fakeModule();
     const { mic, say } = fakeMic();
     const posts: [string, object][] = [];
-    const holdAudio = vi.fn(async () => {});
-    await startDirectCall('c1', {
+    await start('c1', {
       mod,
       mic,
-      holdAudio,
       post: (async (path: string, body: object) => {
         posts.push([path, body]);
         return {};
@@ -128,7 +152,7 @@ describe('a direct call on the phone', () => {
     });
     expect(useVoiceStore.getState().callDirect?.setup).toBe('Android · Android voice');
     expect(directCallActive()).toBe(true);
-    expect(holdAudio).toHaveBeenCalledWith('c1');
+    expect(startVoiceAudioService).toHaveBeenCalledWith('c1', expect.anything());
     say(200, false);
     say(1500, true);
     say(800, false);
@@ -140,7 +164,7 @@ describe('a direct call on the phone', () => {
     ]);
     // spec/07 § Call lines — the chat's host is told the call opened, once.
     expect(posts.filter(([p]) => p === '/api/voice/direct/start')).toEqual([
-      ['/api/voice/direct/start', { chatId: 'c1' }],
+      ['/api/voice/direct/start', { chatId: 'c1', callId: expect.any(String) }],
     ]);
     useChatStore.setState({
       chats: { c1: { chatId: 'c1', chatStatus: { state: 'running', since: 5 } } },
@@ -178,10 +202,9 @@ describe('a direct call on the phone', () => {
     });
     const { mic, say } = fakeMic();
     const posts: string[] = [];
-    await startDirectCall('c1', {
+    await start('c1', {
       mod,
       mic,
-      holdAudio: vi.fn(async () => {}),
       post: (async (path: string) => {
         posts.push(path);
         return {};
@@ -199,7 +222,7 @@ describe('a direct call on the phone', () => {
   it('reads the reply a sentence at a time as its text streams in', async () => {
     const { mod, calls } = fakeModule();
     const { mic } = fakeMic();
-    await startDirectCall('c1', {
+    await start('c1', {
       mod,
       mic,
       post: (async () => ({})) as never,
@@ -235,7 +258,7 @@ describe('direct call refusals and pause', () => {
   it('a phone with no engine and no keys has No speech engine', async () => {
     const pushError = vi.spyOn(useUiStore.getState(), 'pushError');
     const { mod } = fakeModule({ deviceEngines: async () => ({ stt: false, voices: [] }) });
-    await startDirectCall('c1', { mod, mic: fakeMic().mic });
+    await start('c1', { mod, mic: fakeMic().mic });
     expect(useVoiceStore.getState().activeSession).toBeNull();
     expect(pushError).toHaveBeenCalledWith(expect.objectContaining({ text: 'Can’t call direct' }), {
       detail: 'No speech engine',
@@ -249,7 +272,7 @@ describe('direct call refusals and pause', () => {
     const pushError = vi.spyOn(useUiStore.getState(), 'pushError');
     const pushInvitation = vi.spyOn(useUiStore.getState(), 'pushInvitation');
     const openSetup = vi.fn();
-    await startDirectCall('c1', { mod: fakeModule().mod, mic: fakeMic().mic, openSetup });
+    await start('c1', { mod: fakeModule().mod, mic: fakeMic().mic, openSetup });
     expect(useVoiceStore.getState().activeSession).toBeNull();
     expect(pushError).not.toHaveBeenCalled();
     // The reason is said, with the way to the setting as an action; nothing opens by itself.
@@ -272,7 +295,7 @@ describe('direct call refusals and pause', () => {
         },
       },
     } as never);
-    await startDirectCall('c1', {
+    await start('c1', {
       mod: fakeModule().mod,
       mic: fakeMic().mic,
       post: (async () => ({})) as never,
@@ -283,12 +306,14 @@ describe('direct call refusals and pause', () => {
   it('pause releases the microphone and keeps the call; resume opens it again', async () => {
     const { mod } = fakeModule();
     const { mic } = fakeMic();
-    await startDirectCall('c1', { mod, mic, post: (async () => ({})) as never });
-    await pauseDirectCall();
+    await start('c1', { mod, mic, post: (async () => ({})) as never });
+    pauseVoiceCall();
+    await flush();
     expect(directCallActive()).toBe(false);
     expect(mic.stop).toHaveBeenCalled();
     expect(useVoiceStore.getState().callDirect).not.toBeNull();
-    await resumeDirectCall();
+    resumeVoiceCall();
+    await flush();
     expect(directCallActive()).toBe(true);
     expect(mic.start).toHaveBeenCalledTimes(2);
     await endDirectCall();
@@ -298,21 +323,14 @@ describe('direct call refusals and pause', () => {
 
 describe('a direct call over a paused call', () => {
   it('replaces the paused call', async () => {
-    useVoiceStore.setState({
-      activeSession: { sessionId: 's-old', chatId: 'c9', audioUrl: '/a', startedAt: 1 },
-      callPaused: 'button',
-    } as never);
-    const hangUp = vi.fn(async () => {
-      useVoiceStore.setState({ activeSession: null, callPaused: null } as never);
-    });
+    seedCall('c9', { state: 'paused', pauseReason: 'button' });
     const { mod } = fakeModule();
-    await startDirectCall('c1', {
+    await start('c1', {
       mod,
       mic: fakeMic().mic,
-      hangUp,
       post: (async () => ({})) as never,
     });
-    expect(hangUp).toHaveBeenCalled();
+    expect(callCommands.request).toHaveBeenCalledWith({ op: 'end', callId: 'call-c9' });
     expect(useVoiceStore.getState().activeSession?.chatId).toBe('c1');
     expect(useVoiceStore.getState().callDirect).not.toBeNull();
     await endDirectCall();

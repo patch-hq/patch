@@ -11,6 +11,7 @@
 // session is closed with an `audio.error { code: 'concurrency_cap' }`.
 
 import { DeviceAudioSink } from './deviceAudioSink.js';
+import type { CallRegistry } from '../calls/callRegistry.js';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -36,7 +37,6 @@ import {
   DEFAULT_CALL_MODE,
   type CallMode,
   type AudioCallLogEvent,
-  CALL_RESUME_WINDOW_MS,
   DEFAULT_VOICE_AGENT,
   VOICE_AGENT_ENGINES,
   DIRECT_PROVIDER_SURFACES,
@@ -357,8 +357,8 @@ export interface AudioServerOptions {
   /** How long a session may be silent before it is ended, and how often that is checked. Tests shorten them. */
   silentSessionMs?: number;
   silentSweepMs?: number;
-  /** How long a call is held for its device to resume it. Tests shorten it; production uses the wire's. */
-  resumeWindowMs?: number;
+  /** Every call this host holds: the audio sessions report to it, and it decides who may dial in. */
+  calls: CallRegistry;
   /**
    * Fired when a physical voice-device session (surfaceKind === 'device')
    * opens (`active: true`) or closes (`active: false`). The host wires this
@@ -367,21 +367,6 @@ export interface AudioServerOptions {
    * fired for app surfaces (web/desktop/mobile) — those are not voice devices.
    */
   onDeviceSession?: (deviceId: string, active: boolean) => void;
-  /**
-   * Fired when a `call`-mode session on an app surface opens (`active: true`)
-   * or closes (`active: false`), exactly once each. The host wires this to a
-   * `voice.call` wire event so every other surface can show the call in
-   * progress and offer to take it over (spec/07 § A call can move between
-   * devices).
-   */
-  onCallSession?: (info: {
-    sessionId: string;
-    surfaceId: string;
-    surfaceKind: string;
-    chatId: string;
-    active: boolean;
-    startedAt: number;
-  }) => void;
   /**
    * Fired when ANY voice session closes. The device control plane (F2) uses
    * this to drain its queue when a phone Manager call ends — a queued device
@@ -398,9 +383,8 @@ export interface AudioServerOptions {
   /** spec/07 § Call cost — a call or hands-free session started. */
   onCallStarted?: (init: SessionInit) => void;
   /**
-   * spec/07 § A dropped call comes back — a redial named a session this host
-   * knows nothing about (it restarted), so the call was put on a new session
-   * instead. Fired once, after the new session is open, for the chat to say so.
+   * spec/07 § A dropped call comes back — the host restarted, and a redial put the
+   * call on a new session. Fired once, after the new session is open, for the chat to say so.
    */
   onCallSwitched?: (chatId: string) => void;
   /**
@@ -457,19 +441,6 @@ export interface AudioServerHandle {
    * sessions — those are `voice-device-conv`.
    */
   phoneCallActive(): boolean;
-  /**
-   * Every call this server has announced open and not yet closed — the state
-   * `onCallSession` reports changes to. Sent as the host's `voice.calls`
-   * snapshot on every link (re)connect (spec/07 § A call can move between
-   * devices).
-   */
-  liveCalls(): Array<{
-    sessionId: string;
-    surfaceId: string;
-    surfaceKind: string;
-    chatId: string;
-    startedAt: number;
-  }>;
   /** Inspect a session's state (test/diagnostics). */
   getSessionState(sessionId: string): SessionState | undefined;
   /** The open sessions currently aimed at `chatId` (pushes from the chat). */
@@ -482,6 +453,8 @@ export interface AudioServerHandle {
    * follow it.
    */
   retargetCall(sessionId: string, chatId: string): void;
+  /** Close the session now for `reason`, as the call's record asks (a move, a pause, a call that ended). */
+  closeLine(sessionId: string, reason: string): void;
   /** Push a focus-change to whatever session belongs to this surface. */
   setFocusForSurface(surfaceId: string, chatId: string): void;
   /**
@@ -551,7 +524,9 @@ interface ActiveSession {
   /** A voice device's reply audio, paced to its buffer (spec/16 § Audio WSS). */
   audioSink?: DeviceAudioSink;
   /** Set while the device's line is down and the session waits for it to resume. */
-  held?: { since: number; timer: NodeJS.Timeout };
+  held?: { since: number };
+  /** The call (`CallRegistry`) this session carries, for an app call. */
+  callId?: string;
   /** The session was ended on purpose (the user, the agent, a transfer, an error, shutdown): not a drop. */
   endedHere?: boolean;
   /**
@@ -575,8 +550,6 @@ interface ActiveSession {
      */
     mic: MicLevelWatch;
   };
-  /** True while this session's `onCallSession(active: true)` is outstanding. */
-  callAnnounced?: boolean;
   surfaceId: string;
   accountId: string;
   surfaceKind: AudioSurfaceKind;
@@ -646,37 +619,16 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
   const sessions = new Map<string, ActiveSession>();
   // surfaceId → sessionId, for focus-follow routing.
   const surfaceIndex = new Map<string, string>();
-  // spec/07 § A call can move between devices — announce a call session's
-  // opening and closing exactly once each, whichever path ends it.
-  const announceCall = (entry: ActiveSession, active: boolean): void => {
-    if (!entry.call || entry.callAnnounced === active) return;
-    entry.callAnnounced = active;
-    opts.onCallSession?.({
-      sessionId: entry.call.init.sessionId,
-      surfaceId: entry.surfaceId,
-      surfaceKind: entry.surfaceKind,
-      chatId: entry.call.init.chatId,
-      active,
-      startedAt: entry.call.startedAt,
-    });
-  };
-
   // spec/07 § A dropped call comes back — a call's session outlives its
-  // connection. When the device's line goes quiet the session is held for
-  // `resumeWindowMs`, with its provider conversation, open hand-offs and
-  // pending pushes, and ends only when the window runs out, or on purpose.
-  const resumeWindowMs = opts.resumeWindowMs ?? CALL_RESUME_WINDOW_MS;
+  // connection. When the device's line goes quiet the session is held, with its
+  // provider conversation, open hand-offs and pending pushes, and the call's record
+  // gives its holder one resume window to redial before it ends.
   // Connections closed on purpose (the user ending the call, the agent, a
   // transfer, an error already reported), with why: their close is not a drop,
   // and the reason is what the session's end is logged with.
   const closedHere = new Map<WebSocket, string>();
-  // Sessions that ended here (hung up, moved, window run out): a redial naming
-  // one is answered with the end of the call. A session id this host has never
-  // heard of is a call this host lost by restarting, which is put on a new one.
-  const endedSessions = new Set<string>();
   // What ended a call in error, by session: the call's chat line says it (spec/07 § Call lines).
   const failures = new Map<string, string>();
-  const ENDED_SESSIONS_KEPT = 500;
 
   /** End `active` on purpose and at once: finish the session, then close its connection if open. */
   const endHere = (active: ActiveSession, code: number, reason?: string): void => {
@@ -690,14 +642,12 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
 
   /** The session is over: announce it, close the provider session, record what it did. */
   const finish = (active: ActiveSession, reason: string): void => {
-    if (active.held !== undefined) clearTimeout(active.held.timer);
     active.heartbeat?.stop();
     active.costGuard?.stop();
     active.audioSink?.stop();
     active.handsFree?.followUp.close();
     void active.handsFree?.gate?.close().catch(() => undefined);
     if (surfaceIndex.get(active.surfaceId) === active.id) surfaceIndex.delete(active.surfaceId);
-    announceCall(active, false);
     void active.session.close(reason).catch(() => undefined);
     if (active.deviceId !== undefined) {
       opts.onDeviceSession?.(active.deviceId, false);
@@ -731,6 +681,8 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         endedSessions.delete(endedSessions.values().next().value as string);
       }
     }
+    // After the session has left the map, so the registry closing it finds nothing to close again.
+    if (active.callId !== undefined) opts.calls.sessionEnded(active.callId, active.id, reason);
     // Close the session with what it actually did. "Started" then "ended"
     // with nothing between them describes every possible failure equally;
     // these numbers say which one it was — no mic audio at all, audio but
@@ -741,29 +693,21 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     );
   };
 
-  /** The device's line went quiet: keep the session, and end it if the window runs out. */
+  /** The device's line went quiet: keep the session, and the call's record says its holder may redial. */
   const hold = (active: ActiveSession): void => {
     active.heartbeat?.stop();
     delete active.heartbeat;
     active.session.setLine(false);
-    const timer = setTimeout(() => {
-      log.warn(
-        { sessionId: active.id, windowMs: resumeWindowMs },
-        'audio: the call was not resumed in time, ending it',
-      );
-      finish(active, 'line_lost');
-    }, resumeWindowMs);
-    timer.unref();
-    active.held = { since: Date.now(), timer };
+    active.held = { since: Date.now() };
+    if (active.callId !== undefined) opts.calls.lost(active.callId, active.id);
     log.warn(
-      { sessionId: active.id, windowMs: resumeWindowMs },
+      { sessionId: active.id },
       'audio: line lost, holding the call for its device to resume',
     );
   };
 
   // spec/07 § The agent ends the call — a clean hang-up, never read as a drop.
   const hangUpByAgent = (active: ActiveSession): void => {
-    if (active.callAnnounced === true) announceCall(active, false);
     // What the agent said last is still waiting to be sent to a device: let it go before the line closes.
     active.audioSink?.drain();
     endHere(active, CLOSE_NORMAL, END_BY_AGENT);
@@ -773,7 +717,6 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
   // holding the call drops what it has queued instead of playing it out. The
   // session's close shuts the provider (which cancels its response) and any TTS stream.
   const hangUpByUser = (active: ActiveSession): void => {
-    if (active.callAnnounced === true) announceCall(active, false);
     endHere(active, CLOSE_NORMAL, END_BY_USER);
   };
 
@@ -909,6 +852,9 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     let session: VoiceSessionLike | undefined;
     /** Whether this is a sustained app session — the only kind with a mode to switch. */
     let isAppCall = false;
+    /** The call this connection dialled, and the session it was put on. */
+    let callId: string | undefined;
+    let dialledSession: string | undefined;
     /** The session this connection is on: its own, or the held one it resumed. */
     let key = urlSessionId;
     let pendingBinaryMeta: { samples: number } | undefined;
@@ -1099,38 +1045,47 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           rejectConn(ws, 'token_replayed', 'voice token jti reused');
           return;
         }
-        // A redial of a call whose line dropped: the session is still here, held
-        // (or its old connection not yet noticed gone), so this connection is put
-        // back on it, with the same provider conversation, hand-offs and pushes.
+        // An app call is a record on the host (`CallRegistry`): it says whether this
+        // dial is a new call, a redial of one whose line dropped, or one that is over.
         let callSwitched = false;
-        if (start.resumes !== undefined) {
-          const prior = sessions.get(start.resumes);
-          if (prior === undefined && !endedSessions.has(start.resumes)) {
-            // This host never held that session: it restarted since. The call
-            // carries on as a new session with its start context, and the chat says so.
-            callSwitched = true;
-            log.warn(
-              { resumes: start.resumes },
-              'audio: redial for a session this host does not know (restarted); opening a new call',
+        const callSurface = deriveVoiceSurface({
+          role: start.role,
+          surfaceKind: start.surfaceKind,
+          ...(start.mode !== undefined ? { mode: start.mode } : {}),
+        });
+        if (callSurface === 'call' || callSurface === 'hands-free') {
+          const dialled = opts.calls.dial({
+            ...(start.callId !== undefined ? { callId: start.callId } : {}),
+            ...(start.resumes !== undefined ? { resumes: start.resumes } : {}),
+            ...(start.takeOver === true ? { takeOver: true } : {}),
+            sessionId: start.sessionId,
+            chatId: start.chatId,
+            surfaceId: start.surfaceId,
+            surfaceKind: String(start.surfaceKind),
+          });
+          if ('refused' in dialled) {
+            log.info(
+              { callId: start.callId, resumes: start.resumes },
+              `audio: ${dialled.refused}, ending the dial`,
             );
-          } else if (
-            prior === undefined ||
-            prior.call === undefined ||
-            prior.surfaceId !== start.surfaceId ||
-            prior.accountId !== start.accountId
-          ) {
-            // Over (hung up, moved, the window ran out): never given a new session in its place.
-            log.info({ resumes: start.resumes }, 'audio: call already ended, ending the redial');
             ws.close(CLOSE_NORMAL, END_BY_AGENT);
             return;
-          } else {
-            if (prior.held !== undefined) {
-              clearTimeout(prior.held.timer);
-              delete prior.held;
-            } else {
-              // Its old connection has not been judged gone yet: this one replaces it.
-              prior.heartbeat?.stop();
+          }
+          callId = dialled.record.callId;
+          callSwitched = dialled.afterRestart;
+          dialledSession = dialled.resume ?? start.sessionId;
+          // The session is still here, held (or its old connection not yet noticed
+          // gone): this connection is put back on it, with the same provider
+          // conversation, hand-offs and pushes.
+          const prior = dialled.resume === null ? undefined : sessions.get(dialled.resume);
+          if (dialled.resume !== null) {
+            if (prior === undefined || prior.accountId !== start.accountId) {
+              throw new Error(
+                `call ${callId} names session ${dialled.resume}, which this host does not hold`,
+              );
             }
+            if (prior.held !== undefined) delete prior.held;
+            else prior.heartbeat?.stop();
             const old = prior.link.socket;
             prior.link.socket = ws;
             if (old !== ws) {
@@ -1152,29 +1107,12 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
               () => runningCost(prior),
             );
             prior.session.setLine(true);
+            opts.calls.live(callId, prior.id);
             log.info(
               { sessionId: prior.id, redialSessionId: start.sessionId },
               'audio: call resumed on a new connection',
             );
             return;
-          }
-        }
-        // One call per surface (spec/07 § One call at a time): a dial with no
-        // `resumes` is the user's own new call, so any call this surface still has,
-        // held after a drop or live on a connection nobody is using, is over before
-        // the new one opens. It must not keep a provider conversation open and billing.
-        if (start.role === 'voice-call' && start.surfaceKind !== 'device') {
-          for (const other of [...sessions.values()]) {
-            if (other.call === undefined || other.surfaceId !== start.surfaceId) continue;
-            log.warn(
-              {
-                sessionId: other.id,
-                replacedBy: start.sessionId,
-                held: other.held !== undefined,
-              },
-              'audio: this surface dialled a new call, ending the one it still had',
-            );
-            endHere(other, CLOSE_NORMAL, 'replaced_by_new_dial');
           }
         }
         if (sessions.size >= cap) {
@@ -1359,6 +1297,9 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
               return;
             }
             if (ev.type === 'audio.barge_in') deviceSink.flush();
+          }
+          if (ev.type === 'audio.state' && ev.state !== 'connecting' && callId !== undefined) {
+            opts.calls.live(callId, start.sessionId);
           }
           send(link.socket, ev);
         };
@@ -1899,6 +1840,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           ...(isAppCall && hosted && backend !== 'cascade' && !isDirectSession(session)
             ? { handsFree: { make: makeHandsFreeGate, followUp: followUpWindow } }
             : {}),
+          ...(callId !== undefined ? { callId } : {}),
           surfaceId: start.surfaceId,
           accountId: start.accountId,
           surfaceKind: start.surfaceKind,
@@ -1949,19 +1891,6 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
               onFatal(message);
             },
           });
-          // spec/07 § A call can move between devices — a takeover ends this
-          // chat's call on every other surface first, so the announcements
-          // read "ended there, started here" and never two calls at once.
-          if (start.takeOver === true) {
-            for (const other of sessions.values()) {
-              if (other.callAnnounced !== true || other.call === undefined) continue;
-              if (other.call.init.chatId !== start.chatId) continue;
-              if (other.surfaceId === start.surfaceId) continue;
-              announceCall(other, false);
-              endHere(other, CLOSE_BAD_FRAME, 'transferred');
-            }
-          }
-          announceCall(sessions.get(start.sessionId) as ActiveSession, true);
         }
         if (isAppCall) opts.onCallStarted?.(sessionInit);
         if (callSwitched) opts.onCallSwitched?.(start.chatId);
@@ -2035,6 +1964,13 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             break;
           }
           target.onDirectFrame(parsed);
+          if (
+            parsed.type === 'audio.state' &&
+            parsed.state !== 'connecting' &&
+            callId !== undefined
+          ) {
+            opts.calls.live(callId, urlSessionId);
+          }
           break;
         }
         case 'audio.speak': {
@@ -2163,8 +2099,15 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     ws.on('close', () => {
       if (!claims) return;
       const active = sessions.get(key);
+      if (active === undefined) {
+        // Refused after it was dialled (a missing key, the cap): the call has no session coming.
+        if (callId !== undefined && !sessions.has(dialledSession!)) {
+          opts.calls.sessionEnded(callId, dialledSession!, 'refused');
+        }
+        return;
+      }
       // Not this connection's session any more: a resume took it over.
-      if (active === undefined || active.link.socket !== ws) return;
+      if (active.link.socket !== ws) return;
       // A call whose connection dropped is held for its device to resume; one
       // closed on purpose, or any other session, is over.
       // A call run by the surface with the provider has no session here to hold: the
@@ -2228,21 +2171,6 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
       }
       return false;
     },
-    liveCalls() {
-      return [...sessions.values()].flatMap((entry) =>
-        entry.callAnnounced === true && entry.call
-          ? [
-              {
-                sessionId: entry.call.init.sessionId,
-                surfaceId: entry.surfaceId,
-                surfaceKind: String(entry.surfaceKind),
-                chatId: entry.call.init.chatId,
-                startedAt: entry.call.startedAt,
-              },
-            ]
-          : [],
-      );
-    },
     sessionById(sessionId: string): VoiceSessionLike | undefined {
       return sessions.get(sessionId)?.session;
     },
@@ -2250,15 +2178,16 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
       const entry = sessions.get(sessionId);
       if (!entry) throw new Error(`no open call ${sessionId} to move`);
       entry.session.setFocus(chatId);
-      if (entry.call) {
-        entry.call = { ...entry.call, init: { ...entry.call.init, chatId } };
-        // Re-announced as live on the new chat: every surface's strip follows it.
-        if (entry.callAnnounced === true) {
-          entry.callAnnounced = false;
-          announceCall(entry, true);
-        }
-      }
+      if (entry.call) entry.call = { ...entry.call, init: { ...entry.call.init, chatId } };
+      if (entry.callId !== undefined) opts.calls.chatSwitched(entry.callId, chatId);
+      // Builds that predate call records follow the chat by this frame.
       send(entry.link.socket, { type: 'audio.chat_switched', sessionId, chatId });
+    },
+    closeLine(sessionId: string, reason: string): void {
+      const entry = sessions.get(sessionId);
+      if (entry !== undefined) {
+        endHere(entry, reason === 'transferred' ? CLOSE_BAD_FRAME : CLOSE_NORMAL, reason);
+      }
     },
     sessionsOnChat(chatId: string): VoiceSessionLike[] {
       return [...sessions.values()]
@@ -2338,7 +2267,6 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     async close(): Promise<void> {
       clearInterval(silentSweep);
       for (const [, active] of sessions) {
-        if (active.held !== undefined) clearTimeout(active.held.timer);
         closedHere.set(active.link.socket, 'host_shutdown');
         try {
           active.link.socket.close();

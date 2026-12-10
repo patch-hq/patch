@@ -31,7 +31,7 @@ import type { ChatStateRelay } from './ws/chat-state.js';
 import type { HostHello } from './ws/host-hello.js';
 import type { HostPresence } from './ws/host-presence.js';
 import type { HostReports } from './ws/host-reports.js';
-import type { LiveCalls } from './ws/live-calls.js';
+import type { CallRelay } from './ws/call-relay.js';
 
 export interface WsHubDeps {
   logger: Logger;
@@ -112,8 +112,8 @@ export interface WsHubDeps {
   surfaceKeepalive?: { pingIntervalMs: number; silenceTimeoutMs: number };
   /** ULID generator for server-side ChatId allocation. */
   idGenerator: () => string;
-  /** A surface accepted or declined a call. */
-  onCallResponse?: (surfaceId: string, event: import('@patch/wire').ChatCallResponseEvent) => void;
+  /** A call an agent placed rang unanswered: the user is told by notification. */
+  onCallMissed?: (record: import('@patch/wire').CallRecord) => void;
   /**
    * Content hash of the web bundle this server serves, sent on `auth.ok` so a
    * surface live-reloads after a deploy (spec/14 § Live updates). A getter
@@ -137,7 +137,7 @@ export type { SurfaceKind };
 export interface WsHubParts {
   connections: SurfaceConnections;
   reports: HostReports;
-  calls: LiveCalls;
+  calls: CallRelay;
   hostPresence: HostPresence;
   chatState: ChatStateRelay;
   hostHello: HostHello;
@@ -231,7 +231,7 @@ export class WsHub {
    */
   removeHost(hostId: string): number {
     this.parts.reports.forget(hostId);
-    this.parts.calls.endOnHost(hostId);
+    this.parts.calls.forget(hostId);
     this.parts.forgetRoutesOn(hostId);
     return this.sendToAll({ type: 'host.removed', hostId });
   }
@@ -241,12 +241,12 @@ export class WsHub {
     this.parts.reports.republishAll();
   }
 
-  /** Record a call's end and tell its host (a surface's frame, or a closing page's keepalive request). */
-  recordCallEnd(
+  /** A closing page of a build that predates call commands ends its call by this request, which has no socket to answer on. */
+  relayLegacyCallEnd(
     surfaceId: string,
     event: Extract<WireEvent, { type: 'voice.end_call_request' }>,
   ): void {
-    this.parts.calls.recordEnd(surfaceId, event);
+    this.parts.calls.legacyEnd(surfaceId, event);
   }
 
   /** Send a `chat.state` the server itself produced to every surface. */
