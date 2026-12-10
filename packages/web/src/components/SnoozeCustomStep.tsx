@@ -16,8 +16,7 @@ function suggestedTime(): string {
 
 export function SnoozeCustomStep({ onSnooze }: { onSnooze: (until: number) => void }): JSX.Element {
   const [value, setValue] = useState(suggestedTime);
-  const at = value === '' ? NaN : new Date(value).getTime();
-  const valid = !Number.isNaN(at);
+  const at = new Date(value).getTime();
 
   function submit(): void {
     if (at <= Date.now()) useUiStore.getState().pushError(errorCopy.title('timeInPast'));
@@ -38,11 +37,10 @@ export function SnoozeCustomStep({ onSnooze }: { onSnooze: (until: number) => vo
           type="button"
           className="snooze-primary"
           data-testid="snooze-sheet-custom-submit"
-          disabled={!valid}
           onClick={submit}
         >
           <Clock size={15} aria-hidden />
-          {valid ? `Snooze until ${formatWakeAt(at)}` : 'Snooze'}
+          Snooze until {formatWakeAt(at)}
         </button>
       </div>
     </div>

@@ -180,9 +180,13 @@ test.describe('snooze sheet', () => {
     await openSheet(page);
     await page.getByTestId('snooze-sheet-preset-custom').click();
     await expect(page.getByTestId('snooze-sheet-title')).toHaveText('Pick a time');
-    const input = page.getByTestId('snooze-sheet-custom-input');
-    await expect(input).not.toHaveValue('');
-    await input.fill('2020-01-01T09:00');
+    await expect(page.getByTestId('snooze-sheet-custom-input')).toHaveCount(0);
+    await expect(page.getByTestId('snooze-sheet-custom-input-clear')).toHaveCount(0);
+    await page.getByTestId('snooze-sheet-custom-input-prev').click();
+    await page
+      .getByTestId(/^snooze-sheet-custom-input-day-/)
+      .first()
+      .click();
     await page.getByTestId('snooze-sheet-custom-submit').click();
     await expect(page.getByText('Time in the past')).toBeVisible();
     expect(calls).toEqual([]);

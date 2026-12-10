@@ -34,6 +34,7 @@ vi.mock('../lib/voiceController.js', () => ({
 }));
 
 const NOW = 1_700_000_000_000;
+const DAY = 86_400_000;
 
 function render(ui: JSX.Element): ReturnType<typeof rtlRender> {
   return rtlRender(
@@ -99,9 +100,11 @@ const open = (): void => {
 const pick = (id: string): void =>
   void fireEvent.click(screen.getByTestId(`snooze-sheet-preset-${id}`));
 const pad = (n: number): string => String(n).padStart(2, '0');
-const localValue = (ms: number): string => {
+const dayCell = (ms: number): HTMLElement => {
   const d = new Date(ms);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return screen.getByTestId(
+    `snooze-sheet-custom-input-day-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+  );
 };
 
 describe('ChatHeader — snooze', () => {
@@ -279,14 +282,14 @@ describe('ChatHeader — snooze', () => {
     open();
     pick('custom');
     expect(screen.getByTestId('snooze-sheet-title')).toHaveTextContent('Pick a time');
-    fireEvent.change(screen.getByTestId('snooze-sheet-custom-input'), {
-      target: { value: localValue(NOW + 3 * 3_600_000) },
-    });
+    fireEvent.click(dayCell(NOW + 2 * DAY));
     expect(screen.getByTestId('snooze-sheet-custom-submit')).toHaveTextContent(/^Snooze until /);
     fireEvent.click(screen.getByTestId('snooze-sheet-custom-submit'));
     await waitFor(() => expect(api.snoozeChat).toHaveBeenCalledTimes(1));
     const [, until] = vi.mocked(api.snoozeChat).mock.calls[0]!;
-    expect(Math.abs((until as number) - (NOW + 3 * 3_600_000))).toBeLessThan(60_000);
+    const offset = (until as number) - (NOW + 2 * DAY);
+    expect(offset).toBeGreaterThanOrEqual(3_600_000);
+    expect(offset).toBeLessThanOrEqual(3_600_000 + 15 * 60_000);
   });
 
   it('a past time is refused without posting', async () => {
@@ -294,9 +297,7 @@ describe('ChatHeader — snooze', () => {
     render(<ChatHeader row={row()} />);
     open();
     pick('custom');
-    fireEvent.change(screen.getByTestId('snooze-sheet-custom-input'), {
-      target: { value: localValue(NOW - 3 * 3_600_000) },
-    });
+    fireEvent.click(dayCell(NOW - 2 * DAY));
     fireEvent.click(screen.getByTestId('snooze-sheet-custom-submit'));
     expect(api.snoozeChat).not.toHaveBeenCalled();
     await waitFor(() => expect(useUiStore.getState().errors).toHaveLength(1));

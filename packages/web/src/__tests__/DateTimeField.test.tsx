@@ -19,6 +19,21 @@ describe('DateTimeField', () => {
     expect(container.querySelector('input[type="datetime-local"]')).toBeNull();
   });
 
+  it('inline shows only the calendar and dial: no text box, toggle or Clear', () => {
+    render(
+      <DateTimeField
+        inline
+        label="Starts"
+        value="2027-05-01T16:30"
+        onChange={() => {}}
+        testId="dt"
+      />,
+    );
+    expect(screen.getByTestId('dt-popover')).toBeTruthy();
+    for (const id of ['dt', 'dt-open', 'dt-clear', 'dt-done'])
+      expect(screen.queryByTestId(id)).toBeNull();
+  });
+
   it('shows a custom calendar popover and picks a day', () => {
     render(<Harness initial="2027-05-01T16:30" />);
     expect(screen.queryByTestId('dt-popover')).toBeNull();
