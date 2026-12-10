@@ -1,5 +1,5 @@
 // Putting a chat away (archive, hide, snooze, delete) takes it off the screen:
-// its tabs close and nothing opens in their place (spec/04 § Lifecycle).
+// its tabs close and nothing opens in their place; a neighbouring tab, if any, takes focus.
 
 import { useEffect } from 'react';
 import { chatIdOf } from '../model/select.js';

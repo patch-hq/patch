@@ -61,7 +61,7 @@ import { focusPageSearch } from './lib/searchTarget.js';
 import { useShortcuts } from './lib/shortcuts.js';
 import { PaneTree } from './components/PaneTree.js';
 import { isBarePath } from './layout/boot.js';
-import { openPath, openRef, toggleRef } from './lib/open.js';
+import { openRef, toggleRef } from './lib/open.js';
 import { toggleArchive } from './components/chatActions.js';
 import { focusedChatId, focusedRef, focusedTab } from './model/select.js';
 import { useLayoutStore } from './stores/layoutStore.js';
@@ -113,8 +113,6 @@ import { loadChatList, saveChatList } from './lib/chatListCache.js';
 // The last dictate-chord press went to a Pad, so its release is not a voice note's.
 let padChordDown = false;
 
-/** Where archive, snooze and the chord helpers send you: into the focused tab. */
-const go = (path: string): void => openPath(path);
 const openChat = (chatId: string): void => openRef({ kind: 'chat', chatId });
 
 export function AppShell(): JSX.Element {

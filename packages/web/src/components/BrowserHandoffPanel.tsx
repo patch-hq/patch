@@ -39,7 +39,6 @@ import {
 } from '../lib/browserHandoff.js';
 import { useBrowserWatch, useNow } from '../lib/browserView.js';
 import { dismissBrowser, expandBrowser } from '../lib/browserLayout.js';
-import { openRef } from '../lib/open.js';
 import { findByRef } from '../model/select.js';
 import { CHIP_LABEL, DriveAction, DriveChip, SiteTile } from './BrowserView.js';
 

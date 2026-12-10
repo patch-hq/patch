@@ -1,7 +1,7 @@
 // Where an open lands: one pure function from (layout, ref, intent) to a plan, and
 // the pure application of that plan. Rows follow docs/plans/tabs-rework.md §5.
 import { current, newTab, push, sameRef } from './tab.js';
-import { activeTab, chatIdOf, findByRef, focusedGroup, groupOf } from './select.js';
+import { activeTab, chatIdOf, findByRef, focusedGroup } from './select.js';
 import { emptyGroup, insertTab, mapTab, rightNeighbour, splitGroup, updateGroup } from './tree.js';
 import { KINDS, type Edge, type Group, type Layout, type Ref, type Tab } from './types.js';
 

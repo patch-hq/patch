@@ -23,7 +23,7 @@ import {
   EXPERIMENTAL_SETTINGS_PAGES,
   type SettingsPageId,
 } from './settings/pages.js';
-import { SettingsNavProvider } from './settings/ui.js';
+import { RequestedHostProvider, SettingsNavProvider } from './settings/ui.js';
 import { useBehind } from './settings/UpdatesPage.js';
 import { UsagePage } from './settings/UsagePage.js';
 import { ChatsPage } from './settings/ChatsPage.js';
@@ -125,18 +125,20 @@ export function SettingsRoute({ page, host, tabId }: SettingsRouteProps): JSX.El
 
   const Current = PAGE_COMPONENTS[current ?? DEFAULT_SETTINGS_PAGE];
   return (
-    <SettingsNavProvider value={{ show, host }}>
-      <main
-        className={`settings-route${current ? ' open' : ''}`}
-        data-testid="settings-route"
-        data-page={current ?? 'index'}
-      >
-        <SettingsNav current={current ?? DEFAULT_SETTINGS_PAGE} onSelect={(p) => show(p)} />
-        <div className="set-main" data-testid="settings-main">
-          <SecretsProblem />
-          <Current />
-        </div>
-      </main>
+    <SettingsNavProvider value={show}>
+      <RequestedHostProvider value={host}>
+        <main
+          className={`settings-route${current ? ' open' : ''}`}
+          data-testid="settings-route"
+          data-page={current ?? 'index'}
+        >
+          <SettingsNav current={current ?? DEFAULT_SETTINGS_PAGE} onSelect={(p) => show(p)} />
+          <div className="set-main" data-testid="settings-main">
+            <SecretsProblem />
+            <Current />
+          </div>
+        </main>
+      </RequestedHostProvider>
     </SettingsNavProvider>
   );
 }

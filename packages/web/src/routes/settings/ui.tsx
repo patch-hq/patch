@@ -10,23 +10,21 @@ import type { HostPresence } from '../../stores/presenceStore.js';
 import { hostLabel, useSettingsHost } from './hostScope.js';
 
 /** Changing the Settings page is a navigation of the Settings tab; `SettingsRoute` provides it. `null` is the nav list. */
-interface SettingsNav {
-  show(page: SettingsPageId | null, host?: string): void;
-  /** The host the tab's ref asks Hosts to show. */
-  host: string | undefined;
-}
+type ShowSettings = (page: SettingsPageId | null, host?: string) => void;
 
-const SettingsNavContext = createContext<SettingsNav | null>(null);
+const SettingsNavContext = createContext<ShowSettings | null>(null);
 export const SettingsNavProvider = SettingsNavContext.Provider;
 
-function useSettingsNavContext(): SettingsNav {
-  const nav = useContext(SettingsNavContext);
-  if (!nav) throw new Error('A settings page was rendered outside SettingsRoute');
-  return nav;
+export function useSettingsNav(): ShowSettings {
+  const show = useContext(SettingsNavContext);
+  if (!show) throw new Error('A settings page was rendered outside SettingsRoute');
+  return show;
 }
 
-export const useSettingsNav = (): SettingsNav['show'] => useSettingsNavContext().show;
-export const useRequestedHost = (): string | undefined => useSettingsNavContext().host;
+/** The host the Settings tab's ref asks the Hosts page to show. */
+const RequestedHostContext = createContext<string | undefined>(undefined);
+export const RequestedHostProvider = RequestedHostContext.Provider;
+export const useRequestedHost = (): string | undefined => useContext(RequestedHostContext);
 
 /** A page: back arrow (phone only), title, optional host switcher and actions. */
 export function SettingsPage({

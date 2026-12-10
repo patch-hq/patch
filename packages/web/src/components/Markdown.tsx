@@ -157,7 +157,7 @@ function ChatLink({ path, children }: { path: string; children: unknown }): JSX.
       onClick={(e) => {
         if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
-        openPath(path, 'side');
+        openPath(path);
       }}
     >
       {children as JSX.Element}
