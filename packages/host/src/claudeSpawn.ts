@@ -1,6 +1,15 @@
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
-import { closeSync, existsSync, lstatSync, mkdirSync, symlinkSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { envWithoutGitStub } from './git-presence.js';
@@ -50,6 +59,36 @@ export function linkUserConfigIntoChatDir(
 }
 
 /**
+ * Mark the chat's working folder trusted in its own `.claude.json`. Claude
+ * Code ignores a project's `permissions.allow` until the folder is trusted,
+ * and the chat's private config dir starts with no trusted folders — so
+ * pre-approved permissions would still prompt. Picking the folder for a chat
+ * is the trust decision. A no-op when the config dir is the real one (the
+ * user's own trust choices stand). Throws on an unreadable config: silently
+ * skipping it brings the prompts back with no clue why.
+ */
+export function trustFolderInChatConfig(
+  env: SpawnOptions['env'],
+  cwd: string | undefined,
+  realDir: string = process.env['CLAUDE_CONFIG_DIR'] ?? join(homedir(), '.claude'),
+): void {
+  const dir = env['CLAUDE_CONFIG_DIR'];
+  if (dir === undefined || dir === realDir || cwd === undefined) return;
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, '.claude.json');
+  const cfg: Record<string, unknown> = existsSync(file)
+    ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>)
+    : {};
+  const projects = (cfg['projects'] ?? {}) as Record<string, Record<string, unknown>>;
+  if (projects[cwd]?.['hasTrustDialogAccepted'] === true) return;
+  projects[cwd] = { ...projects[cwd], hasTrustDialogAccepted: true };
+  cfg['projects'] = projects;
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(cfg, null, 2));
+  renameSync(tmp, file);
+}
+
+/**
  * Spawn the Claude Code process as the leader of its own process group, and
  * reap the whole group when it goes.
  *
@@ -66,6 +105,7 @@ export function spawnClaudeInGroup(
   onPid?: (pid: number | undefined) => void,
 ): SpawnedProcess {
   linkUserConfigIntoChatDir(opts.env);
+  trustFolderInChatConfig(opts.env, opts.cwd);
   const turnTag = newTurnTag();
   const launch = inWorkSlice(opts.command, opts.args);
   // claude's stderr and its exit are kept: a process that ends mid-turn

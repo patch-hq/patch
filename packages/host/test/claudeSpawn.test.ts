@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -7,6 +14,7 @@ import {
   confirmRefusal,
   linkUserConfigIntoChatDir,
   spawnClaudeInGroup,
+  trustFolderInChatConfig,
 } from '../src/claudeSpawn.js';
 
 const alive = (pid: number): boolean => {
@@ -212,5 +220,48 @@ describe('linkUserConfigIntoChatDir', () => {
       if (prev === undefined) delete process.env['CLAUDE_CONFIG_DIR'];
       else process.env['CLAUDE_CONFIG_DIR'] = prev;
     }
+  });
+});
+
+describe('trustFolderInChatConfig', () => {
+  const read = (d: string) => JSON.parse(readFileSync(join(d, '.claude.json'), 'utf8'));
+
+  it('marks the folder trusted, keeping existing config', () => {
+    const root = mkdtempSync(join(tmpdir(), 'trust-'));
+    const chat = join(root, 'claude');
+    mkdirSync(chat);
+    writeFileSync(
+      join(chat, '.claude.json'),
+      JSON.stringify({
+        a: 1,
+        projects: { '/w': { x: 2 }, '/o': { hasTrustDialogAccepted: false } },
+      }),
+    );
+    trustFolderInChatConfig({ CLAUDE_CONFIG_DIR: chat }, '/w', join(root, 'real'));
+    const cfg = read(chat);
+    expect(cfg.a).toBe(1);
+    expect(cfg.projects['/w']).toEqual({ x: 2, hasTrustDialogAccepted: true });
+    expect(cfg.projects['/o'].hasTrustDialogAccepted).toBe(false);
+  });
+
+  it('creates the config when there is none', () => {
+    const root = mkdtempSync(join(tmpdir(), 'trust-'));
+    const chat = join(root, 'chats', 'c', 'claude');
+    trustFolderInChatConfig({ CLAUDE_CONFIG_DIR: chat }, '/w', join(root, 'real'));
+    expect(read(chat).projects['/w'].hasTrustDialogAccepted).toBe(true);
+  });
+
+  it('leaves the real config dir alone', () => {
+    const root = mkdtempSync(join(tmpdir(), 'trust-'));
+    trustFolderInChatConfig({ CLAUDE_CONFIG_DIR: root }, '/w', root);
+    expect(existsSync(join(root, '.claude.json'))).toBe(false);
+  });
+
+  it('throws on a corrupt config', () => {
+    const root = mkdtempSync(join(tmpdir(), 'trust-'));
+    writeFileSync(join(root, '.claude.json'), '{nope');
+    expect(() =>
+      trustFolderInChatConfig({ CLAUDE_CONFIG_DIR: root }, '/w', join(root, 'real')),
+    ).toThrow();
   });
 });
