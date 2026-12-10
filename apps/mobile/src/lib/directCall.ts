@@ -450,7 +450,6 @@ async function openLine(spec: Spec): Promise<void> {
         sendTurn: async (text) => {
           await ctx.post('/api/voice/direct/turn', { chatId, text });
         },
-        detectTurns: prefs.dictationTurnDetection,
         turnComplete: directCallTurnComplete(prefs),
         ...speechSettings(prefs),
       },

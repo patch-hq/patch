@@ -418,7 +418,7 @@ export function DictationPage(): React.ReactElement {
           {(data) => (
             <>
               <ToggleRow
-                label="Detect when I've finished"
+                label="Dictation: detect when I've finished"
                 testID="dictation-turn-detection"
                 value={data.preferences.dictationTurnDetection}
                 onChange={(next) =>
