@@ -6,7 +6,6 @@ const fmt: LineFormat = {
   clock: (ms) => `t${ms}`,
   reset: (ms) => `r${ms}`,
   approval: (mode) => mode.toUpperCase(),
-  failure: (text) => text,
 };
 
 const d = (line: DescribableLine) => describeLine(line, fmt);
