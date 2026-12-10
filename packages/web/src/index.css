@@ -21483,8 +21483,8 @@ button.set-row-open.vs-more-btn {
   width: 100%;
   padding: 12px 14px;
   text-align: left;
-  background: var(--bg);
-  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
   border-radius: 8px;
   color: var(--ink);
   cursor: pointer;
@@ -21505,7 +21505,7 @@ button.set-row-open.vs-more-btn {
   white-space: nowrap;
 }
 .waiting-chip {
-  font-size: 13px;
+  font-size: var(--text-min);
   color: var(--ink-faint);
 }
 .waiting-when {
