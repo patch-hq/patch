@@ -253,7 +253,7 @@ test.describe('script job — the gate and its decisions', () => {
     // have nothing to link, so a launch is visible at a glance.
     const links = panel.locator('.run-chat-link');
     await expect(links).toHaveCount(1);
-    await expect(links).toHaveAttribute('href', '/chats/01M2COACH');
+    await expect(links).toHaveAttribute('href', '/app/chats/01M2COACH');
 
     // A fault shows its exit code. A held fire exited 0 and says nothing about
     // it — holding on purpose SUCCEEDED, and `exit 0` on every row is the noise
@@ -355,7 +355,7 @@ test.describe('gated job — the decision and the work are separate', () => {
     // came to find must not be buried under them.
     await expect(panel.locator('li.run-row')).toHaveCount(2);
     await expect(panel.locator('.status-gate-error')).toHaveCount(1);
-    await expect(panel.locator('.run-chat-link')).toHaveAttribute('href', '/chats/01M2COACH');
+    await expect(panel.locator('.run-chat-link')).toHaveAttribute('href', '/app/chats/01M2COACH');
     // A fault's verdict line is whatever the gate managed to say (here, curl's
     // complaint), and the diagnosis of WHY it is a fault is the run's error.
     await expect(panel.getByTestId('run-verdict').first()).toContainText('Failed to connect');

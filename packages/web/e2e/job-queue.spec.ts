@@ -141,7 +141,7 @@ test.describe('job page — queue', () => {
     // it must not offer a link to a chat that does not exist yet.
     await expect(page.getByTestId('job-queue-running').locator('.run-chat-link')).toHaveAttribute(
       'href',
-      '/chats/chat-running',
+      '/app/chats/chat-running',
     );
     await expect(
       page.getByTestId('job-queue-waiting').first().locator('.run-chat-link'),
