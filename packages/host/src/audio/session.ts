@@ -21,6 +21,7 @@ import { DEFAULT_ADDRESS_WORD, isAddressed, modeRequiresAddress } from '@patch/w
 import { stripMarkdownForSpeech, extractSentences } from './speechText.js';
 import { isStockHallucination } from './partial-filter.js';
 import { EchoGuard } from './echo-guard.js';
+import { hasSpeechEnergy } from './speech-energy.js';
 import type { VoiceSessionLike } from './voice-session-like.js';
 import { GROQ_MIN_BILLED_SECONDS, type EngineCosting, type SttUsage } from './voiceCost.js';
 import type { AudioSessionRole } from '@patch/wire/audio';
@@ -742,6 +743,17 @@ export class VoiceSession implements VoiceSessionLike {
     this.utteranceLen = 0;
     this.resetPartials();
     this.closeLiveStream();
+    // Whisper invents words ("Thank you.") for audio with no speech in it, so audio
+    // that never held enough speech is not sent at all.
+    const energy = hasSpeechEnergy(merged);
+    if (!energy.ok) {
+      this.deps.logger.warn(
+        { sessionId: this.init.sessionId, samples: merged.length, ...energy },
+        'voice-session: utterance held no real speech energy; not sent to STT',
+      );
+      await this.processTranscript('', undefined);
+      return;
+    }
     let transcript: string;
     const sttStarted = Date.now();
     this.deps.logger.info(

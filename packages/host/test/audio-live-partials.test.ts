@@ -5,6 +5,9 @@
 // near-silence never reach the user's input.
 
 import { describe, test, expect, vi } from 'vitest';
+
+/** A mic frame with real speech energy: 240 ms at a steady level, enough to be sent to STT. */
+const speechFrame = (samples = 3840): Int16Array => new Int16Array(samples).fill(3000);
 import pino from 'pino';
 import type { Vad, VadFrameResult } from '../src/audio/vad.js';
 import {
@@ -154,9 +157,9 @@ describe('the live transcript paints as the user speaks', () => {
       audio,
     });
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(HALF_SECOND));
+    await session.onMicFrame(speechFrame(HALF_SECOND));
     await settle();
-    await session.onMicFrame(new Int16Array(ONE_SECOND));
+    await session.onMicFrame(speechFrame(ONE_SECOND));
     await settle();
     expect(partials(audio)).toEqual(['add milk', 'add milk to the shopping list']);
   });
@@ -170,9 +173,9 @@ describe('the live transcript paints as the user speaks', () => {
       audio,
     });
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(HALF_SECOND));
+    await session.onMicFrame(speechFrame(HALF_SECOND));
     await settle();
-    await session.onMicFrame(new Int16Array(ONE_SECOND));
+    await session.onMicFrame(speechFrame(ONE_SECOND));
     await settle();
     expect(partials(audio)).toEqual([]);
     expect(transcribe).not.toHaveBeenCalled();
@@ -190,11 +193,11 @@ describe("Whisper's stock answer to near-silence never reaches the composer", ()
       audio,
     });
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(HALF_SECOND));
+    await session.onMicFrame(speechFrame(HALF_SECOND));
     await settle();
-    await session.onMicFrame(new Int16Array(ONE_SECOND));
+    await session.onMicFrame(speechFrame(ONE_SECOND));
     await settle();
-    await session.onMicFrame(new Int16Array(ONE_SECOND));
+    await session.onMicFrame(speechFrame(ONE_SECOND));
     await settle();
     expect(partials(audio)).toEqual(['book the car in for a service']);
   });
@@ -211,9 +214,9 @@ describe("Whisper's stock answer to near-silence never reaches the composer", ()
       role: 'voice-call',
     });
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(HALF_SECOND));
+    await session.onMicFrame(speechFrame(HALF_SECOND));
     await settle();
-    await session.onMicFrame(new Int16Array(ONE_SECOND));
+    await session.onMicFrame(speechFrame(ONE_SECOND));
     await session.waitForSpeakDone();
     // Nothing was previewed…
     expect(partials(audio)).toEqual([]);
@@ -246,13 +249,13 @@ describe('the final is protected from the live transcript', () => {
       role: 'voice-call',
     });
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(HALF_SECOND));
+    await session.onMicFrame(speechFrame(HALF_SECOND));
     await settle();
-    await session.onMicFrame(new Int16Array(ONE_SECOND));
+    await session.onMicFrame(speechFrame(ONE_SECOND));
     await settle();
-    await session.onMicFrame(new Int16Array(ONE_SECOND));
+    await session.onMicFrame(speechFrame(ONE_SECOND));
     await settle();
-    await session.onMicFrame(new Int16Array(ONE_SECOND));
+    await session.onMicFrame(speechFrame(ONE_SECOND));
     await session.waitForSpeakDone();
 
     // The refusal is not a session error — nothing is reported to the surface.
@@ -278,13 +281,13 @@ describe('the final is protected from the live transcript', () => {
       role: 'voice-call',
     });
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(HALF_SECOND));
+    await session.onMicFrame(speechFrame(HALF_SECOND));
     await settle();
-    await session.onMicFrame(new Int16Array(ONE_SECOND));
+    await session.onMicFrame(speechFrame(ONE_SECOND));
     await settle();
-    await session.onMicFrame(new Int16Array(ONE_SECOND));
+    await session.onMicFrame(speechFrame(ONE_SECOND));
     await settle();
-    await session.onMicFrame(new Int16Array(ONE_SECOND));
+    await session.onMicFrame(speechFrame(ONE_SECOND));
     await session.waitForSpeakDone();
     expect(partials(audio)).toEqual([]);
     expect(submitted).toEqual(['the turn survives']);
@@ -309,10 +312,10 @@ describe('a dictated note keeps every phrase in its live transcript', () => {
       audio,
     });
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(HALF_SECOND)); // phrase 1 → 'add milk'
+    await session.onMicFrame(speechFrame(HALF_SECOND)); // phrase 1 → 'add milk'
     await settle();
-    await session.onMicFrame(new Int16Array(ONE_SECOND)); // pause
-    await session.onMicFrame(new Int16Array(HALF_SECOND)); // phrase 2 begins
+    await session.onMicFrame(speechFrame(ONE_SECOND)); // pause
+    await session.onMicFrame(speechFrame(HALF_SECOND)); // phrase 2 begins
     await settle();
     // Phrase 1 is re-read on the full audio ('add oat milk') and phrase 2's
     // pass follows it; every frame carries both.
@@ -332,10 +335,10 @@ describe('a dictated note keeps every phrase in its live transcript', () => {
       audio,
     });
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(HALF_SECOND));
+    await session.onMicFrame(speechFrame(HALF_SECOND));
     await settle();
-    await session.onMicFrame(new Int16Array(ONE_SECOND));
-    await session.onMicFrame(new Int16Array(HALF_SECOND));
+    await session.onMicFrame(speechFrame(ONE_SECOND));
+    await session.onMicFrame(speechFrame(HALF_SECOND));
     await settle();
     expect(partials(audio)).toEqual(['add milk', 'add milk and bread']);
   });
@@ -354,9 +357,9 @@ describe('a dictated note keeps every phrase in its live transcript', () => {
       audio,
     });
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(HALF_SECOND)); // pass 1 hangs
-    await session.onMicFrame(new Int16Array(ONE_SECOND));
-    await session.onMicFrame(new Int16Array(HALF_SECOND)); // re-read → 'add milk'
+    await session.onMicFrame(speechFrame(HALF_SECOND)); // pass 1 hangs
+    await session.onMicFrame(speechFrame(ONE_SECOND));
+    await session.onMicFrame(speechFrame(HALF_SECOND)); // re-read → 'add milk'
     await settle();
     releaseFirst!('stale words');
     await settle();
@@ -375,11 +378,11 @@ describe('a dictated note keeps every phrase in its live transcript', () => {
       role: 'voice-call',
     });
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(HALF_SECOND));
+    await session.onMicFrame(speechFrame(HALF_SECOND));
     await settle();
-    await session.onMicFrame(new Int16Array(ONE_SECOND));
+    await session.onMicFrame(speechFrame(ONE_SECOND));
     await session.waitForSpeakDone();
-    await session.onMicFrame(new Int16Array(HALF_SECOND));
+    await session.onMicFrame(speechFrame(HALF_SECOND));
     await settle();
     expect(partials(audio)).toEqual(['first', 'second']);
   });

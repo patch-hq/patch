@@ -17,10 +17,13 @@ const logger = pino({ level: 'silent' });
 const PCM = new Int16Array(16_000);
 
 function okResponse(text: string): Response {
-  return new Response(JSON.stringify({ text }), {
-    status: 200,
-    headers: { 'content-type': 'application/json' },
-  });
+  return new Response(
+    JSON.stringify({ text, segments: [{ text, no_speech_prob: 0.01, avg_logprob: -0.2 }] }),
+    {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    },
+  );
 }
 
 function rateLimited(message = 'Rate limit reached. Please try again in 1.5s.'): Response {
@@ -187,7 +190,13 @@ describe('a request that never comes back', () => {
       bodies.push(bytes[22] ?? 0);
       // Scribble over the ring the way an incoming mic frame would.
       ring.fill(-1);
-      return new Response(JSON.stringify({ text: 'ok' }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          text: 'ok',
+          segments: [{ text: 'ok', no_speech_prob: 0.01, avg_logprob: -0.2 }],
+        }),
+        { status: 200 },
+      );
     }) as unknown as typeof fetch;
     const w = new GroqWhisperBackend({ backend: 'groq', logger, groqApiKey: 'k', fetchImpl });
     await w.transcribe(ring, { priority: 'final' });

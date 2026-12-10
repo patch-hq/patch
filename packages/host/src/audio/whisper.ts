@@ -25,6 +25,7 @@ import { PersistentWsClient } from './persistent-ws.js';
 import { pcmFromWav } from './smartTurn.js';
 import { readKey, type KeySource } from './keySource.js';
 import { ParakeetWhisperBackend } from './parakeet.js';
+import { judgeSegments, type SttSegment } from './stt-confidence.js';
 import { killOnHostExit, reclaimPort, tailOutput, waitForSidecar } from './sidecarGuard.js';
 
 /** Subset of the host's audio config the credential check needs. */
@@ -448,7 +449,7 @@ export class GroqWhisperBackend implements WhisperBackend {
       const form = new FormData();
       form.set('file', new Blob([body], { type: 'audio/wav' }), 'utterance.wav');
       form.set('model', this.model);
-      form.set('response_format', 'json');
+      form.set('response_format', 'verbose_json');
       // Pin English. Without a language hint Whisper auto-detects per-utterance,
       // which misfires on short/noisy clips and tanks accuracy. (Make this an env
       // if multi-language is ever needed.)
@@ -479,11 +480,16 @@ export class GroqWhisperBackend implements WhisperBackend {
         signal: AbortSignal.timeout(this.opts.requestTimeoutMs ?? GROQ_REQUEST_TIMEOUT_MS),
       });
       if (res.ok) {
-        const body = (await res.json()) as { text?: string };
-        if (typeof body.text !== 'string') {
+        const reply = (await res.json()) as { text?: string; segments?: SttSegment[] };
+        if (typeof reply.text !== 'string') {
           throw new Error('groq whisper: response missing .text');
         }
-        return body.text.trim();
+        const text = reply.text.trim();
+        if (text.length === 0) return '';
+        if (!Array.isArray(reply.segments)) {
+          throw new Error('groq whisper: verbose_json response missing .segments');
+        }
+        return this.keepConfident(reply.segments, text, priority);
       }
       const text = await res.text();
       lastError = `groq whisper ${res.status}: ${text}`;
@@ -494,6 +500,34 @@ export class GroqWhisperBackend implements WhisperBackend {
     }
     /* v8 ignore next -- the loop either returns or throws on its last attempt. */
     throw new Error(lastError);
+  }
+
+  /**
+   * The words of the segments Whisper believed. A rejected segment is logged with
+   * why (a final at warn: it is a turn that did not happen; a partial at debug,
+   * since a growing prefix is re-read every second).
+   */
+  private keepConfident(
+    segments: readonly SttSegment[],
+    whole: string,
+    priority: 'final' | 'partial',
+  ): string {
+    const verdicts = judgeSegments(segments);
+    for (const v of verdicts) {
+      if (v.reason === undefined) continue;
+      const log = priority === 'final' ? this.opts.logger.warn : this.opts.logger.debug;
+      log.call(
+        this.opts.logger,
+        { text: v.segment.text.trim(), priority },
+        `groq whisper: segment rejected as not speech: ${v.reason}`,
+      );
+    }
+    if (verdicts.every((v) => v.reason === undefined)) return whole;
+    return verdicts
+      .filter((v) => v.reason === undefined)
+      .map((v) => v.segment.text.trim())
+      .join(' ')
+      .trim();
   }
   /**
    * Upload path (spec/07): the Groq transcribe endpoint accepts compressed

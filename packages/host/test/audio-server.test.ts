@@ -715,7 +715,7 @@ describe('audio WSS server', () => {
     // routes it here for the matching surface. The audio WSS stays open.
     server.setFocusForSurface(surfaceId, 'chat-b');
     // Speak: two binary frames drive ScriptedVad start→end → one full turn.
-    const frame = Buffer.alloc(960); // 480 int16 samples
+    const frame = Buffer.from(new Int16Array(3840).fill(3000).buffer); // 240 ms of speech-level audio
     ws.send(frame, { binary: true });
     ws.send(frame, { binary: true });
     await new Promise((r) => setTimeout(r, 80));
@@ -984,7 +984,7 @@ describe('audio WSS server', () => {
       await new Promise((r) => setTimeout(r, 30));
       // Stream a couple of mic frames (the held audio). VAD ignores them, so
       // no turn commits yet.
-      const frame = Buffer.alloc(960);
+      const frame = Buffer.from(new Int16Array(3840).fill(3000).buffer);
       ws.send(frame, { binary: true });
       ws.send(frame, { binary: true });
       await new Promise((r) => setTimeout(r, 30));
