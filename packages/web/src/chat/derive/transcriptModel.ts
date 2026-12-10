@@ -60,6 +60,11 @@ export function deriveTranscript(
   if (row.chatStatus?.limit) {
     for (let i = live.length - 1; i >= 0; i--) {
       const r = live[i]!;
+      // The turn's own failure is a row of its own now; it is the one thing the
+      // limit notice does not account for (Retry lives on it), so it stays drawn.
+      if (r.kind === 'entry' && r.entry.kind === 'error' && r.entry.turnFailure !== undefined) {
+        continue;
+      }
       const quiet =
         r.kind === 'entry' &&
         (r.entry.kind === 'error' ||
