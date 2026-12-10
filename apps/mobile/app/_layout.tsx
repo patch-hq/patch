@@ -44,6 +44,7 @@ import { VoiceNoteOverlay } from '../src/components/VoiceNoteOverlay';
 import { IncomingCallSheet } from '../src/components/IncomingCallSheet';
 import { SignInApprovalSheet } from '../src/components/SignInApprovalSheet';
 import { ChatLongPressSheet } from '../src/components/ChatLongPressSheet';
+import { TaskSheets } from '../src/components/TaskSheets';
 import { NotificationsDrawer } from '../src/components/NotificationsDrawer';
 import { SnoozeSheet } from '../src/components/SnoozeSheet';
 import { SnoozeGoalDraft } from '../src/components/SnoozeGoalDraft';
@@ -421,6 +422,7 @@ export default function RootLayout(): React.ReactElement | null {
           <SignInApprovalSheet />
           <VoiceNoteOverlay />
           <ChatLongPressSheet />
+          <TaskSheets />
           <SnoozeSheet />
           <SnoozeGoalDraft />
           <NotificationsDrawer />

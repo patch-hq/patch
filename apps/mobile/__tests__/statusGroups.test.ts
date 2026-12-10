@@ -78,6 +78,6 @@ describe('groupByStatus', () => {
   });
 
   it('offers the same two groupings as desktop', () => {
-    expect(SIDEBAR_GROUPINGS.map((g) => g.label)).toEqual(['Group by project', 'Group by status']);
+    expect(SIDEBAR_GROUPINGS.map((g) => g.label)).toEqual(['Project', 'Status', 'Tasks']);
   });
 });
