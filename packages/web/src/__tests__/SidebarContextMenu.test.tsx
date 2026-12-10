@@ -122,6 +122,7 @@ describe('sidebar row context menu', () => {
       'Duplicate chat',
       'Pin',
       'Set goal',
+      'Move to task',
       'Snooze',
       'Snooze until done',
       'Hide',

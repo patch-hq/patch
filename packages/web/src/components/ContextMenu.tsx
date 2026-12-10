@@ -22,7 +22,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight } from 'lucide-react';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 
 /** One row of the menu. `run` is called on click or ⏎; the menu closes first. */
@@ -40,6 +40,10 @@ export interface ContextMenuItem {
   submenu?: ContextMenuItem[];
   /** Heading drawn above this item when it differs from the item before it. */
   section?: string;
+  /** A sub-item that is the current choice: drawn semibold with a tick. */
+  current?: boolean;
+  /** A hairline drawn above this sub-item. */
+  separatorBefore?: boolean;
 }
 
 /** Where the menu was asked for, in viewport coordinates. */
@@ -285,8 +289,13 @@ export function ContextMenu({
       ) : null}
       {shown.flatMap((item, at) => {
         const open = item.submenu !== undefined && expanded === item.id;
-        const rows = [{ item, sub: false }];
-        if (open) for (const child of item.submenu!) rows.push({ item: child, sub: true });
+        const rows: Array<{ item: ContextMenuItem; sub: boolean; prev?: ContextMenuItem }> = [
+          { item, sub: false },
+        ];
+        if (open) {
+          const kids = item.submenu!;
+          kids.forEach((child, i) => rows.push({ item: child, sub: true, prev: kids[i - 1] }));
+        }
         const heading =
           item.section !== undefined && item.section !== shown[at - 1]?.section ? (
             <div
@@ -298,12 +307,33 @@ export function ContextMenu({
               {item.section}
             </div>
           ) : null;
-        const buttons = rows.map(({ item: it, sub }) => (
+        const buttons = rows.flatMap(({ item: it, sub, prev }) => [
+          ...(sub && it.section !== undefined && it.section !== prev?.section
+            ? [
+                <div
+                  key={`${item.id}/section/${it.section}`}
+                  className="context-menu-section"
+                  data-testid={`${testId}-section-${it.section}`}
+                  role="presentation"
+                >
+                  {it.section}
+                </div>,
+              ]
+            : []),
+          ...(sub && it.separatorBefore === true
+            ? [
+                <div
+                  key={`${item.id}/sep/${it.id}`}
+                  className="context-menu-sep"
+                  role="separator"
+                />,
+              ]
+            : []),
           <button
             key={sub ? `${item.id}/${it.id}` : it.id}
             type="button"
             role="menuitem"
-            className={`context-menu-item${it.danger === true ? ' danger' : ''}${sub ? ' sub' : ''}`}
+            className={`context-menu-item${it.danger === true ? ' danger' : ''}${sub ? ' sub' : ''}${it.current === true ? ' is-current' : ''}`}
             data-testid={`${testId}-${it.id}`}
             aria-expanded={!sub && item.submenu !== undefined ? open : undefined}
             // Hover moves focus, so focus is the one highlight: opening the menu
@@ -339,8 +369,9 @@ export function ContextMenu({
                 {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               </span>
             ) : null}
-          </button>
-        ));
+            {it.current === true ? <Check size={14} className="menu-tick" aria-hidden /> : null}
+          </button>,
+        ]);
         return heading ? [heading, ...buttons] : buttons;
       })}
     </div>,
