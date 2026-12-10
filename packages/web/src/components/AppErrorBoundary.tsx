@@ -1,4 +1,5 @@
-// Catches a render crash in the panes so it reads as an error page instead of
+// Catches a render crash (in a pane, or anywhere above the panes when mounted
+// at the root) so it reads as an error page instead of
 // a blank window. NO FALLBACK: nothing is rendered in the crashed pane's place
 // except the failure itself, with the stack kept under Details and the console.
 // `resetKey` (the pathname) clears it on navigation so one bad pane does not
@@ -29,7 +30,7 @@ export class AppErrorBoundary extends Component<Props, State> {
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error('pane crashed', error, info.componentStack);
+    console.error('render crashed', error, info.componentStack);
   }
 
   override render(): ReactNode {

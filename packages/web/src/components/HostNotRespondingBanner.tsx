@@ -10,7 +10,7 @@ export function HostNotRespondingBanner(): JSX.Element | null {
   const restart = useRestartLocalHost();
   const [responding, setResponding] = useState(true);
   useEffect(() => {
-    if (bridge === undefined) return;
+    if (bridge?.responding === undefined || bridge.onRespondingChange === undefined) return;
     void bridge.responding().then(setResponding);
     return bridge.onRespondingChange(setResponding);
   }, [bridge]);

@@ -90,7 +90,7 @@ describe('a provider session that is gone', () => {
   it('says where the memory ends, and Start a linked chat opens the drafted chat', async () => {
     seed();
     const r = renderRN(<ChatDetailScreen />);
-    expect(hasText(findHost(r.root, byTestId('session-gone')), GONE)).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('line-session_gone')), 'Session expired')).toBe(true);
     await actAsync(async () => {
       (findHost(r.root, byTestId('session-gone-linked-chat')).props.onPress as () => void)();
       await flush();
@@ -102,7 +102,7 @@ describe('a provider session that is gone', () => {
   it('a chat already continued offers no second linked chat', () => {
     seed({ continuedIn: 'c2' });
     const r = renderRN(<ChatDetailScreen />);
-    expect(queryHost(r.root, byTestId('session-gone'))).not.toBeNull();
+    expect(queryHost(r.root, byTestId('line-session_gone'))).not.toBeNull();
     expect(queryHost(r.root, byTestId('session-gone-linked-chat'))).toBeNull();
   });
 });

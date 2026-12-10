@@ -7,6 +7,7 @@ import {
   requireKnown,
   retiredModelNotice,
   type ChatMessageEvent,
+  type SystemLine,
 } from '@patch/wire';
 import { HistoryWriteError } from '../chatLog.js';
 import { lastAssistantMessage, type ChatState } from '../chatState.js';
@@ -412,6 +413,16 @@ export class Preflight {
       if (localId !== undefined) host.opts.onDrawnTurnStarted?.(chatId, localId);
     } else if (userContent !== null) {
       host.chatEvents.notes(chatId, extractNotes(run.prompt), run.ctx);
+      const triggerLine: SystemLine | undefined = hookTrigger
+        ? {
+            type: 'trigger',
+            source: 'hook',
+            detail: hookTrigger.hooks.map((h) => h.hookName).join(', '),
+            body: userContent,
+          }
+        : goalTrigger
+          ? { type: 'trigger', source: 'goal', detail: goalTrigger.reason, body: userContent }
+          : undefined;
       const raw: ChatMessageEvent = {
         type: 'chat.message',
         chatId,
@@ -425,6 +436,7 @@ export class Preflight {
         ...(hookTrigger ? { hookTrigger } : {}),
         ...(goalTrigger ? { goalTrigger } : {}),
         ...(origin === 'machine' ? { origin } : {}),
+        ...(triggerLine ? { line: triggerLine } : {}),
       };
       run.userMessageSeq = raw.seq;
       const [hydrated] = host.attachments.hydrateReplay(chatId, [raw]);
@@ -502,6 +514,12 @@ export class Preflight {
       role: 'system',
       content: `Switched from ${from} to ${to} — ${from} is out of credit`,
       seq: host.chatEvents.nextSeq(chatId),
+      line: {
+        type: 'account_switch',
+        from,
+        to,
+        ...(reason.until !== undefined ? { until: reason.until } : {}),
+      },
       accountSwitch: { from, to, ...(reason.until !== undefined ? { until: reason.until } : {}) },
     });
     host.emitState(chatId);

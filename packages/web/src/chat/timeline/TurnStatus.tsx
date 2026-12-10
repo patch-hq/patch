@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { usePresenceStore } from '../../stores/presenceStore.js';
 import { getActiveWs } from '../../api/ws.js';
 import { useHistoryView } from '../useHistoryView.js';
+import { SystemLine } from './SystemLine.js';
 
 /** The limit notice, as a bubble under the last message: which limit, how long, counting down. Extra usage and auto-resume are controls. */
 /** The turn is held because its host is in a dark wake (lid shut, waking briefly for maintenance). */
@@ -14,15 +15,16 @@ export function WakeHoldBubble({
   const host = usePresenceStore((st) =>
     (st.hosts[row.hostId]?.host?.hostName ?? row.hostId).trim(),
   );
-  const since = row.waitingForWakeSince ?? null;
-  if (since === null) return null;
+  if (row.waitingForWakeSince == null) return null;
   return (
-    <div className="msg msg-system rate-limit-bubble" data-testid="wake-hold-bar">
-      <div className="content">
-        <p className="rate-limit-headline">
-          Waiting for <strong>{host}</strong> to wake. This turn runs as soon as it does.
-        </p>
-      </div>
+    <div className="sysline-group" data-testid="wake-hold-bar">
+      <SystemLine
+        line={{
+          type: 'notice',
+          text: `Waiting for ${host} to wake. This turn runs as soon as it does.`,
+        }}
+        chatId={row.chatId}
+      />
     </div>
   );
 }

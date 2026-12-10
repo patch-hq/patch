@@ -196,7 +196,7 @@ export class Daemon implements ChatContext {
     persist: (chatId) => this.pump.persistPendingTurn(chatId),
     emitState: (chatId) => this.emitState(chatId),
     announce: (chatId, line) =>
-      this.chatEvents.notice(chatId, recoveryLabel(line), { recovery: line }),
+      this.chatEvents.notice(chatId, recoveryLabel(line), null, { recovery: line }),
     drawnSeqOf: (chatId, localId) => this.chatLog.drawnSeqOf(chatId, localId),
     setInterruptedFact: (chatId, interrupted) =>
       this.opts.metaStore.update(chatId, (meta) => {

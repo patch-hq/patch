@@ -65,10 +65,7 @@ export function deriveTranscript(
       if (r.kind === 'entry' && r.entry.kind === 'error' && r.entry.turnFailure !== undefined) {
         continue;
       }
-      const quiet =
-        r.kind === 'entry' &&
-        (r.entry.kind === 'error' ||
-          (r.entry.kind === 'message' && r.entry.role === 'system' && r.entry.synthetic));
+      const quiet = r.kind === 'entry' && r.entry.kind === 'error';
       if (!quiet) break;
       limitTail.add(r.key);
     }

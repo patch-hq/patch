@@ -77,20 +77,19 @@ test.describe('Manager view', () => {
       seq: base + 2,
       createdAt: Date.now(),
     });
-    const notes = page.getByTestId('note');
+    const notes = page.locator('[data-line-type="note"]');
     await expect(notes.filter({ hasText: 'Finished · Bus tracker' })).toHaveCount(1);
     await expect(notes.filter({ hasText: 'Finished · Garden podcast' })).toHaveCount(1);
-    const toggle = notes
-      .filter({ hasText: 'Finished · Bus tracker' })
-      .locator('button[aria-expanded]')
-      .first();
+    const toggle = notes.filter({ hasText: 'Finished · Bus tracker' }).locator('.sl-main').first();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByText('Should I carry on?')).toHaveCount(0);
     await toggle.click();
     await expect(page.getByText('Should I carry on?').first()).toBeVisible();
     // Not drawn as the user typing: Patch's own quiet row.
     await expect(
-      page.getByTestId('job-trigger').filter({ hasText: '2 chats finished in the last 30 min.' }),
+      page
+        .locator('[data-line-type="trigger"]')
+        .filter({ hasText: '2 chats finished in the last 30 min.' }),
     ).toHaveCount(1);
   });
 

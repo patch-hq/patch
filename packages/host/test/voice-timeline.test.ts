@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import pino from 'pino';
-import type { WireEvent } from '@patch/wire';
+import { formatCallReply, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createClaudeSessionProbe } from '../src/history.js';
@@ -240,6 +240,27 @@ describe('call summary (spec/07 § Call cost)', () => {
     // Never owed to the agent as a voice exchange.
     await daemon.pump.sendInput({ chatId, message: 'x', localId: randomUUID() });
     expect(capturedPrompts[0]).toBe('x');
+  });
+
+  it('writes the typed line: the call as itself, another chat’s answer as a reply', async () => {
+    const { daemon, events, folder } = setup();
+    const chatId = await daemon.spawner.spawn({ folder });
+    events.length = 0;
+    daemon.voice.recordCallNote(chatId, 'Call 0:52 · Gemini Flash · $0.017');
+    daemon.voice.recordCallNote(
+      chatId,
+      formatCallReply('c-grinder', 'Angle grinder', { text: 'Wear goggles.' }),
+    );
+    expect(messages(events).map((m) => m.line)).toEqual([
+      { type: 'call', text: 'Call 0:52 · Gemini Flash · $0.017' },
+      {
+        type: 'call_reply',
+        chatId: 'c-grinder',
+        title: 'Angle grinder',
+        text: 'Wear goggles.',
+        failed: false,
+      },
+    ]);
   });
 });
 

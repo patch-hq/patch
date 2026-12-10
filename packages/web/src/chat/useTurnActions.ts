@@ -113,10 +113,7 @@ export function useTurnActions(
             (e) =>
               e.kind === 'message' &&
               e.role === 'user' &&
-              !e.goalTrigger &&
-              !e.hookTrigger &&
-              !e.jobTrigger &&
-              e.origin !== 'machine' &&
+              e.line === undefined &&
               (e.content ?? '').length > 0,
           );
         if (!prior) {

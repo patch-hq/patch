@@ -15,7 +15,7 @@ import { test, expect } from '@playwright/test';
 //    scrolled to the bottom").
 // 2. Flex siblings don't collapse margins the way block siblings do, so
 //    whatever entry ended the chat contributed its OWN trailing margin
-//    (`.msg`'s 28px turn separation, `.tool-call.compaction`'s 4px, etc.) on
+//    (`.msg`'s 28px turn separation, a line group's 16px, etc.) on
 //    top of `.chat-stream`'s 40px bottom padding — a message-ending chat got
 //    a bigger, inconsistent gap versus a tool-row-ending one. Fixed by
 //    zeroing `.chat-stream-content > *:last-child`'s margin-bottom.
@@ -34,9 +34,9 @@ test.describe('the gap above the composer', () => {
     ]);
     const gapAfterMessage = composerBoxA!.y - (msgBox!.y + msgBox!.height);
 
-    await page.goto('/app/dev-harness.html?chat=chat_md'); // short chat, ends in `.tool-call.compaction`
+    await page.goto('/app/dev-harness.html?chat=chat_md'); // short chat, ends in a system line group
     const lastEntryTool = page.locator('.chat-stream-content > *').last();
-    await expect(lastEntryTool).toHaveClass(/compaction/);
+    await expect(lastEntryTool).toHaveClass(/sysline-group/);
     const composer2 = page.locator('[data-testid="composer"]');
     const [toolBox, composerBoxB] = await Promise.all([
       lastEntryTool.boundingBox(),

@@ -35,8 +35,8 @@ export class AmbientEvents implements ChatEventsPort {
     });
   };
 
-  notice: ChatEvents['notice'] = (chatId, content, extra = {}, ctx) =>
-    this.events.notice(chatId, content, extra, this.ctx(chatId, ctx));
+  notice: ChatEvents['notice'] = (chatId, content, line, extra = {}, ctx) =>
+    this.events.notice(chatId, content, line, extra, this.ctx(chatId, ctx));
 
   branchIdFor(chatId: string): string {
     return this.running(chatId)?.branchId ?? this.events.branchIdFor(chatId);

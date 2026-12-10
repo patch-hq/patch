@@ -76,8 +76,9 @@ describe('handoff on mobile', () => {
       },
     });
     const r = renderRN(<ChatDetailScreen />);
-    expect(findHost(r.root, byTestId('handoff-divider'))).toBeTruthy();
-    expect(hasText(r.root, DIVIDER)).toBe(true);
+    expect(findHost(r.root, byTestId('line-provider_switch'))).toBeTruthy();
+    expect(hasText(r.root, 'Switched to openai/gpt-6-astra')).toBe(true);
+    expect(hasText(r.root, '120 messages carried')).toBe(true);
   });
 
   it('a failed switch in an older record offers no in-chat recoveries', () => {
@@ -113,12 +114,8 @@ describe('handoff on mobile', () => {
       handoffLink: { chatId: 'c2' },
     });
     const r = renderRN(<ChatDetailScreen />);
-    expect(findHost(r.root, byTestId('handoff-link'))).toBeTruthy();
-    const label = findAllHost(
-      r.root,
-      (i) => i.type === 'Text' && typeof i.props['onPress'] === 'function',
-    ).find((t) => hasText(t, 'Continued in a linked fresh chat'))!;
-    label.props['onPress']();
+    expect(findHost(r.root, byTestId('line-linked_chat'))).toBeTruthy();
+    findHost(r.root, byTestId('linked-chat-open')).props['onPress']();
     expect(routerMock.push).toHaveBeenCalledWith('/chats/c2');
   });
 });

@@ -16,6 +16,8 @@ export function rowFirstSeq(row: TimelineRow): number | null {
   switch (row.kind) {
     case 'entry':
       return row.entry.seq;
+    case 'lines':
+      return row.entries[0]?.seq ?? null;
     case 'tool':
     case 'sentTo':
       return row.call.seq;

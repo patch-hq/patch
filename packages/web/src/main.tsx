@@ -12,6 +12,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppShell } from './AppShell.js';
+import { AppErrorBoundary } from './components/AppErrorBoundary.js';
 import { PairingScreen } from './components/PairingScreen.js';
 import {
   acceptHandedCredential,
@@ -97,10 +98,12 @@ warmMicDevices().catch((e: unknown) =>
 
 createRoot(root).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter basename="/app">
-        <Boot />
-      </BrowserRouter>
-    </QueryClientProvider>
+    <AppErrorBoundary resetKey="root">
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter basename="/app">
+          <Boot />
+        </BrowserRouter>
+      </QueryClientProvider>
+    </AppErrorBoundary>
   </StrictMode>,
 );

@@ -299,12 +299,10 @@ export class Startup {
     }
     // Say so in the chat: a record was lost, and the reader should know.
     for (const r of repaired) {
-      this.host.events.notice(
-        r.chatId,
+      const text =
         'The end of this chat’s history was cut short by an unclean shutdown; ' +
-          `an incomplete last record (${r.droppedBytes} bytes) was dropped.`,
-        { error: true },
-      );
+        `an incomplete last record (${r.droppedBytes} bytes) was dropped.`;
+      this.host.events.notice(r.chatId, text, { type: 'notice', text });
     }
     // Chats from before `preview` existed recover a snippet of their first user message; one whose transcript cannot be read keeps its folder label.
     for (const m of metas) {

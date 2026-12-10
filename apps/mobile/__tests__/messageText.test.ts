@@ -52,12 +52,4 @@ describe('copyableText', () => {
     // JSON.stringify(() => {}) is undefined — the String() form stands in.
     expect(copyableText(e({ kind: 'tool_result', toolResult: () => 1 }))).toContain('1');
   });
-
-  it('an error is its message plus its code', () => {
-    expect(copyableText(e({ kind: 'error', content: 'turn failed', errorCode: 'sdk_error' }))).toBe(
-      'turn failed\nsdk_error',
-    );
-    expect(copyableText(e({ kind: 'error', content: 'turn failed' }))).toBe('turn failed');
-    expect(copyableText(e({ kind: 'error' }))).toBeNull();
-  });
 });

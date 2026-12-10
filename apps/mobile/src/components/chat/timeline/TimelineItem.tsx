@@ -1,34 +1,16 @@
 import React from 'react';
-import { accountSwitchLine } from '../../../lib/usage';
 import { AgentMessageCard } from '../../AgentMessageCard';
-import { AgentReturnItem, CallReplyCard, FromChatCard } from './AgentCards';
+import { FromChatCard } from './AgentCards';
 import { ArtifactCard } from './ArtifactCard';
 import type { ChatEventEntry, VoiceHandoffView } from '../../../stores/chatStore';
-import { ContextDisclosure } from '../../ContextDisclosure';
-import {
-  AutomatedTurnItem,
-  HandoffRow,
-  HostWasOfflineLine,
-  SessionGoneRow,
-  TaskNotificationItem,
-  TurnErrorRow,
-} from './SystemRows';
-import { clock } from '../status/useAwareItems';
 import { MessageBubble } from './MessageBubble';
+import { TurnErrorRow } from './TurnErrorRow';
 import { PermissionItem } from './PermissionCards';
-import { Text, View } from 'react-native';
+import { SystemLines } from './SystemLine';
 import { ToolCallItem } from './ToolCallItem';
 import { ToolResultItem } from './ToolResultBody';
 import { VoiceHandoffRow } from '../../VoiceHandoffRow';
-import {
-  hasTaskNotification,
-  parseAgentReturn,
-  parseCallReply,
-  parseChatSend,
-  hostOfflineSpan,
-} from '@patch/wire';
-import { compactionFigures } from '@patch/wire/rows';
-import { space, textMin, useTheme } from '../../../lib/theme';
+import { parseChatSend } from '@patch/wire';
 
 // Memoised: entries are immutable, so a row re-renders only when its own entry object is replaced.
 export const TimelineItem = React.memo(function TimelineItem({
@@ -60,26 +42,12 @@ export const TimelineItem = React.memo(function TimelineItem({
   onQueuedDraft?(localId: string, text: string | null): void;
   onEditQueued?(entry: ChatEventEntry, text: string): void;
 }): React.ReactElement | null {
-  const colors = useTheme();
-  // spec/02 § Background task completions — a completion still wrapped in its raw block (replay, older
-  // host) is a quiet collapsed row, not a bubble (same as web, spec/14).
-  if (
-    entry.kind === 'message' &&
-    (entry.role ?? 'assistant') === 'user' &&
-    hasTaskNotification(entry.content ?? '')
-  ) {
-    return <TaskNotificationItem entry={entry} />;
-  }
-  // A user-role turn nobody typed: a finished background `patch_agent`, or another chat's `patch_send_to`.
+  // What Patch or the agent layer said, and the turns Patch started itself: one quiet line.
+  if (entry.line) return <SystemLines entries={[entry]} chatId={chatId} />;
+  // Another chat's `patch_send_to` landing here: "From <chat>", opening it.
   if (entry.kind === 'message' && (entry.role ?? 'assistant') === 'user') {
-    const agentReturn = parseAgentReturn(entry.content ?? '');
-    if (agentReturn) return <AgentReturnItem agentReturn={agentReturn} />;
-    // Another chat's `patch_send_to` landing here: "From <chat>", opening it.
     const send = parseChatSend(entry.content ?? '');
     if (send) return <FromChatCard send={send} />;
-    // A turn Patch started itself (watch update, wake, todo, job, hook, goal) is system furniture, not the user's words.
-    if (entry.origin === 'machine' || entry.jobTrigger || entry.hookTrigger || entry.goalTrigger)
-      return <AutomatedTurnItem entry={entry} />;
   }
   // spec/15 § Chat detail — hand-off rows: what the call's voice agent asked the
   // chat's agent, with its answer inside.
@@ -106,73 +74,6 @@ export const TimelineItem = React.memo(function TimelineItem({
       />
     );
   }
-  const hostAway =
-    entry.kind === 'message' && entry.role === 'system' ? hostOfflineSpan(entry, clock) : null;
-  if (hostAway)
-    return (
-      <HostWasOfflineLine
-        hostName={hostAway.hostName}
-        span={`${hostAway.from} to ${hostAway.to}`}
-      />
-    );
-  if (
-    entry.kind === 'message' &&
-    entry.role === 'system' &&
-    (entry.content ?? '').startsWith('[call] ')
-  ) {
-    const reply = parseCallReply((entry.content ?? '').slice('[call] '.length));
-    if (reply) return <CallReplyCard reply={reply} />;
-    return (
-      <Text
-        testID="call-summary"
-        style={{
-          fontSize: textMin,
-          color: colors.ink3,
-          marginBottom: space.sm,
-          alignSelf: 'center',
-        }}
-      >
-        {(entry.content ?? '').slice('[call] '.length)}
-      </Text>
-    );
-  }
-  if (entry.kind === 'note') {
-    return (
-      <View testID="note-entry" style={{ marginBottom: space.sm }}>
-        <ContextDisclosure
-          testID="note"
-          summary={entry.noteLabel ?? 'Note'}
-          text={entry.content ?? ''}
-        />
-      </View>
-    );
-  }
-  if (entry.kind === 'message' && entry.accountSwitch) {
-    return (
-      <Text
-        testID="account-switch"
-        style={{
-          fontSize: textMin,
-          color: colors.ink3,
-          marginBottom: space.sm,
-          alignSelf: 'center',
-        }}
-      >
-        {accountSwitchLine(entry.accountSwitch)}
-      </Text>
-    );
-  }
-  if (entry.kind === 'message' && entry.synthetic) {
-    return (
-      <Text
-        testID="synthetic-notice"
-        style={{ fontSize: textMin, color: colors.ink3, marginBottom: space.sm }}
-      >
-        <Text style={{ fontWeight: '500' }}>Claude Code</Text>
-        {`  ${entry.content ?? ''}`}
-      </Text>
-    );
-  }
   if (entry.kind === 'message') {
     return (
       <MessageBubble
@@ -184,50 +85,6 @@ export const TimelineItem = React.memo(function TimelineItem({
         onQueuedDraft={onQueuedDraft}
         onEditQueued={onEditQueued}
       />
-    );
-  }
-  if (entry.kind === 'session_gone') {
-    // spec/04 § Resume — the provider session is gone: the record stays
-    // readable and Start a linked chat carries the context over, visibly.
-    return <SessionGoneRow entry={entry} chatId={chatId} />;
-  }
-  if (entry.kind === 'handoff' || entry.kind === 'handoff_link') {
-    // spec/04 § Handoff budget — the provider-switch divider (the host's own
-    // one-line record) and the row saying the chat was continued in a linked
-    // fresh chat, which opens it.
-    return <HandoffRow entry={entry} />;
-  }
-  if (entry.kind === 'compaction' && entry.compaction) {
-    return (
-      <View testID="compaction-entry" style={{ marginBottom: space.sm }}>
-        <ContextDisclosure
-          testID="compaction"
-          summary={entry.content ?? ''}
-          text={compactionFigures(entry.compaction)
-            .map(([label, value]) => `${label}: ${value}`)
-            .join('\n')}
-        />
-      </View>
-    );
-  }
-  if (entry.kind === 'permission_mode') {
-    // spec/15 § Chat detail — where the permission mode changed: a rule across
-    // the stream with the host's one-line record on it. Nothing to open; the
-    // line is the whole fact.
-    return (
-      <View
-        testID="permission-mode-change"
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: space.sm,
-          marginBottom: space.sm,
-        }}
-      >
-        <View style={{ flex: 1, height: 1, backgroundColor: colors.lineSoft }} />
-        <Text style={{ color: colors.ink3, fontSize: textMin }}>{entry.content}</Text>
-        <View style={{ flex: 1, height: 1, backgroundColor: colors.lineSoft }} />
-      </View>
     );
   }
   if (entry.kind === 'artifact') {
@@ -246,7 +103,7 @@ export const TimelineItem = React.memo(function TimelineItem({
   if (entry.kind === 'tool_result') {
     return <ToolResultItem entry={entry} />;
   }
-  if (entry.kind === 'error') return <TurnErrorRow chatId={chatId} entry={entry} />;
   if (entry.kind === 'permission') return <PermissionItem chatId={chatId} entry={entry} />;
+  if (entry.kind === 'error') return <TurnErrorRow chatId={chatId} entry={entry} />;
   return null;
 });

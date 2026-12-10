@@ -50,6 +50,8 @@ function keyOf(e: FlatEntry): string {
       return `a${e.artifactId}`;
     case 'error':
       return `e${e.seq}:${e.errorCode}:${e.content}`;
+    case 'line':
+      return `s${e.seq}`;
     default:
       return `${e.role === 'system' ? 's' : 'm'}${e.seq}`;
   }

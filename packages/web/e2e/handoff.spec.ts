@@ -9,10 +9,9 @@ const URL = '/app/dev-harness.html?chat=chat_handoff';
 test.describe('model handoff', () => {
   test('the divider is one quiet line carrying carried-vs-total counts', async ({ page }) => {
     await page.goto(URL);
-    const divider = page.getByTestId('handoff-divider');
+    const divider = page.locator('[data-line-type="provider_switch"]');
     await expect(divider).toBeVisible();
-    await expect(divider).toContainText('carried 120 of 4,100 entries');
-    await expect(divider).toContainText('older history readable on demand');
+    await expect(divider).toContainText('120 messages carried');
     const proseSize = await page
       .locator('.msg-user .content')
       .first()
@@ -25,15 +24,15 @@ test.describe('model handoff', () => {
 
   test('a failed switch in an older record offers no in-chat recoveries', async ({ page }) => {
     await page.goto(URL);
-    await expect(page.getByTestId('handoff-divider')).toBeVisible();
+    await expect(page.locator('[data-line-type="provider_switch"]')).toBeVisible();
     await expect(page.getByTestId('handoff-retry')).toHaveCount(0);
     await expect(page.getByTestId('handoff-switch-back')).toHaveCount(0);
   });
 
   test('the linked-chat row opens the new chat', async ({ page }) => {
     await page.goto(URL);
-    const link = page.getByTestId('handoff-link').getByRole('link');
-    await expect(link).toHaveText('Continued in a linked fresh chat');
+    const link = page.locator('[data-line-type="linked_chat"]').getByRole('link');
+    await expect(link).toHaveText('Open chat');
     await expect(link).toHaveAttribute('href', /\/chats\/chat_md$/);
   });
 });

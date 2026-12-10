@@ -3,6 +3,7 @@ import { isTransientChatError, OUT_OF_BAND_SEQ, type WireEvent } from '../events
 import { isRecoveryNotice } from '../recovery-line.js';
 import { isTurnFailureCode } from '../turn-failure.js';
 import { isTurnStart, type Entry } from './entry.js';
+import { lineOf } from './lineOf.js';
 import {
   get,
   insert,
@@ -50,50 +51,13 @@ const lastIndexWhere = (list: readonly Entry[], pred: (e: Entry) => boolean): nu
 
 // ----------------------------------------------------------------- messages
 
-/** Transcript furniture: entries identified by (kind, seq), never streamed or reconciled. */
-function furniture(e: Of<'chat.message'>): Entry | null {
-  const base = { seq: e.seq, rank: e.seq, content: e.content };
-  if (e.error) return { ...base, key: `e${e.seq}`, kind: 'error' };
-  if (e.permissionModeChange !== undefined) {
-    return {
-      ...base,
-      key: `pm${e.seq}`,
-      kind: 'permission_mode',
-      permissionMode: e.permissionModeChange,
-      ...(e.permissionModeChangeAutomatic ? { permissionModeChangeAutomatic: true } : {}),
-    };
-  }
-  if (e.role === 'system') {
-    if (e.sessionGone === true) return { ...base, key: `sg${e.seq}`, kind: 'session_gone' };
-    if (e.handoffLink) {
-      return {
-        ...base,
-        key: `hl${e.seq}`,
-        kind: 'handoff_link',
-        linkedChatId: e.handoffLink.chatId,
-      };
-    }
-    if (e.sessionChange?.handoff !== undefined)
-      return { ...base, key: `h${e.seq}`, kind: 'handoff' };
-  }
-  if (e.compaction)
-    return { ...base, key: `c${e.seq}`, kind: 'compaction', compaction: e.compaction };
-  return null;
-}
-
 /** The fields a message event states, as written on a new entry or folded onto a held one. */
 function messageFields(e: Of<'chat.message'>, spoken: boolean): Partial<Entry> {
   const out = stated({
     attachments: e.attachments?.length ? e.attachments : undefined,
     messageAt: e.createdAt,
     systemContext: e.systemContext?.length ? e.systemContext : undefined,
-    jobTrigger: e.jobTrigger,
-    origin: e.origin === 'machine' ? ('machine' as const) : undefined,
-    hookTrigger: e.hookTrigger,
-    goalTrigger: e.goalTrigger,
-    synthetic: e.synthetic,
-    hostOffline: e.hostOffline,
-    accountSwitch: e.accountSwitch,
+    line: lineOf(e) ?? undefined,
     branchSendBack: e.branchSendBack,
     voiceHandoff: e.role === 'user' && isVoiceHandoff(e.content),
     voice: spoken,
@@ -212,12 +176,26 @@ function findHeld(
 function onMessage(w: Work, e: Of<'chat.message'>): void {
   const content =
     e.role === 'user' || e.role === 'assistant' ? stripVoicePrefix(e.content) : e.content;
-  const entry = furniture(e);
-  if (entry) {
-    appendOnce(w, entry);
+  // Claude Code's own placeholder for a turn with nothing to answer is not something the chat says.
+  if (e.synthetic) return;
+  // A failure Patch recorded as a system message is an error row, as a turn failure is.
+  if (e.error) {
+    appendOnce(w, { key: `e${e.seq}`, seq: e.seq, rank: e.seq, kind: 'error', content: e.content });
     return;
   }
+  // Records of the retired recovery lines draw nothing.
   if (e.role === 'system' && isRecoveryNotice(e)) return;
+  if (e.role === 'system' && !e.branchSendBack) {
+    appendOnce(w, {
+      key: `s${e.seq}`,
+      seq: e.seq,
+      rank: e.seq,
+      kind: 'line',
+      line: lineOf(e)!,
+      ...stated({ messageAt: e.createdAt }),
+    });
+    return;
+  }
   if (e.role === 'user' && e.retryOfSeq !== undefined && foldRetryAttempt(w, e)) return;
 
   const spoken = isSpokenInCall(e.content);
@@ -430,6 +408,16 @@ function onQueued(w: Work, e: Of<'chat.queued'>): void {
       content: e.message,
       localId: e.localId,
       queued: true,
+      ...stated({
+        line:
+          lineOf({
+            type: 'chat.message',
+            chatId: e.chatId,
+            role: 'user',
+            content: e.message,
+            seq: 0,
+          }) ?? undefined,
+      }),
       ...flags,
     });
   }
@@ -501,9 +489,8 @@ function onNote(w: Work, e: Of<'chat.note'>): void {
     key: `n${e.seq}`,
     seq: e.seq,
     rank: e.seq,
-    kind: 'note',
-    noteLabel: e.label,
-    content: e.text,
+    kind: 'line',
+    line: { type: 'note', label: e.label, text: e.text },
   });
 }
 

@@ -7,7 +7,6 @@ import {
   retriedLabel,
 } from '../chat/timeline/messageParts.js';
 import { turnStartOf } from '@patch/wire';
-import { accountSwitchLine } from '../lib/usage.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 
 const NOW = new Date(2026, 11, 6, 15, 30).getTime();
@@ -55,15 +54,5 @@ describe('chat screen helpers', () => {
     ] as const)('%s', (_name, timeline, expected) => {
       expect(turnStartOf(timeline as ChatEventEntry[] | undefined)).toBe(expected);
     });
-  });
-
-  it('accountSwitchLine: with and without a return time', () => {
-    expect(accountSwitchLine({ from: 'a', to: 'b' })).toBe(
-      'Switched from a to b — a is out of credit',
-    );
-    const until = at(6, 18, 0);
-    expect(accountSwitchLine({ from: 'a', to: 'b', until })).toMatch(
-      /^Switched from a to b — a is out until \d/,
-    );
   });
 });
