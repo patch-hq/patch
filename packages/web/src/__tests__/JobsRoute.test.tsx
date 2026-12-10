@@ -4,10 +4,13 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { JobsRoute } from '../routes/JobsRoute.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { openRef } from '../lib/open.js';
+import { findByRef } from '../model/select.js';
 import { reportHost, clearHosts } from './presenceHelpers.js';
 
 const JOBS = {
@@ -76,17 +79,18 @@ function renderJobs() {
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter>
-        <Routes>
-          <Route path="/jobs/:id" element={<div data-testid="job-page" />} />
-          <Route path="*" element={<JobsRoute />} />
-        </Routes>
+        <JobsRoute />
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
 // The jobs read cache persists across tests in one file; start each cold.
-beforeEach(() => window.localStorage.clear());
+beforeEach(() => {
+  window.localStorage.clear();
+  useLayoutStore.getState()._reset();
+  openRef({ kind: 'jobs' });
+});
 
 describe('JobsRoute', () => {
   beforeEach(() => {
@@ -434,8 +438,10 @@ describe('JobsRoute', () => {
       expect(hit).toBeDefined();
       expect((hit?.[1] as RequestInit).method).toBe('POST');
     });
-    // Success takes the user to that job's page.
-    await waitFor(() => expect(screen.getByTestId('job-page')).toBeInTheDocument());
+    // Success opens that job in this tab.
+    await waitFor(() =>
+      expect(findByRef(useLayoutStore.getState(), { kind: 'job', jobId: 'gh' })).toBeDefined(),
+    );
     expect(useUiStore.getState().errors.length).toBe(0);
   });
 

@@ -1,18 +1,17 @@
 // Shared scaffolding for the Settings tests (design/settings-redesign).
 //
-// spec/14 § Panes and tabs: Settings is now ONE pane tab, with its own pages
-// as internal state rather than real `/settings/<page>` routes. This harness
-// still renders at a real URL (`/settings/<page>` deep-links still work,
-// via `requestSettingsPage` — see `SettingsPaneRoute`), mounting the SAME
-// bridge AppShell does so the nav, the host switcher and a deep link's page
-// request are all in play exactly as they are in production.
+// Settings is one tab whose page is data on its ref. The harness opens that
+// tab in the layout and renders the route in it, as the app does.
 
 import { vi } from 'vitest';
 import { render } from '@testing-library/react';
-import type { JSX } from 'react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { useState, type JSX } from 'react';
+import type { Ref } from '../model/types.js';
+import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { SettingsPaneRoute } from '../routes/SettingsPaneRoute.js';
+import { SettingsRoute } from '../routes/SettingsRoute.js';
+import { openRef } from '../lib/open.js';
+import { focusedTab } from '../model/select.js';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { PromptModal } from '../components/PromptModal.js';
@@ -135,23 +134,30 @@ export function makeFetch(overrides: Record<string, unknown> = {}, handler?: Han
   });
 }
 
-/** Shows where the router is, so a test can assert a redirect or a link. */
-function LocationProbe(): JSX.Element {
-  const location = useLocation();
-  return <output data-testid="location">{location.pathname}</output>;
+function SettingsTab({ page }: { page: string | undefined }): JSX.Element {
+  const [tabId] = useState(() => {
+    openRef(page === undefined ? { kind: 'settings' } : ({ kind: 'settings', page } as Ref));
+    return focusedTab(useLayoutStore.getState())!.id;
+  });
+  const ref = useLayoutStore((s) => focusedTab(s)!.entries[focusedTab(s)!.at]!);
+  return <SettingsRoute page={ref.kind === 'settings' ? ref.page : undefined} tabId={tabId} />;
 }
 
-/** The Settings shell at `path`, with the app's toasts and modals beside it. */
+/** The page the focused Settings tab is showing. */
+export function settingsPage(): string | undefined {
+  const tab = focusedTab(useLayoutStore.getState())!;
+  const ref = tab.entries[tab.at]!;
+  return ref.kind === 'settings' ? ref.page : undefined;
+}
+
+/** The Settings route in a tab on `/settings/<page>`, with the app's toasts and modals beside it. */
 export function renderSettings(path = '/settings'): ReturnType<typeof render> {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const page = path.split('/')[2];
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[path]}>
-        <Routes>
-          <Route path="/settings/*" element={<SettingsPaneRoute ws={null} />} />
-          <Route path="*" element={<div data-testid="not-settings" />} />
-        </Routes>
-        <LocationProbe />
+      <MemoryRouter>
+        <SettingsTab page={page} />
         <ErrorToasts />
         <ConfirmModal />
         <PromptModal />

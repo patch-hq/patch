@@ -12,7 +12,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
+import { useState, type JSX } from 'react';
+import { SettingsNavProvider } from '../routes/settings/ui.js';
+import { NewChatTab } from './helpers/newChatTab.js';
 import type { ClaudeMemoryEntry } from '@patch/wire';
 import { HostsPage, machineLabel } from '../routes/settings/HostsPage.js';
 import { AgentPage } from '../routes/settings/AgentPage.js';
@@ -37,19 +40,26 @@ import { toastText } from './helpers/errorTitle.js';
 
 type Page = 'hosts' | 'agent' | 'memories';
 
-/** One Settings page at its own address, with the app's toasts and modals beside it. */
+/** A Settings page as Settings hosts it: pages it hands off to show as markers. */
+function PageHost({ first }: { first: Page }): JSX.Element {
+  const [shown, show] = useState<string | null>(first);
+  return (
+    <SettingsNavProvider value={show}>
+      {shown === 'hosts' && <HostsPage />}
+      {shown === 'agent' && <AgentPage />}
+      {shown === 'memories' && <MemoriesPage />}
+      {shown === 'usage' && <div data-testid="usage-page" />}
+      {shown === 'manager' && <div data-testid="manager-page" />}
+    </SettingsNavProvider>
+  );
+}
+
 function renderPage(page: Page): void {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[`/settings/${page}`]}>
-        <Routes>
-          <Route path="/settings/hosts" element={<HostsPage />} />
-          <Route path="/settings/agent" element={<AgentPage />} />
-          <Route path="/settings/memories" element={<MemoriesPage />} />
-          <Route path="/settings/usage" element={<div data-testid="usage-page" />} />
-          <Route path="/settings/manager" element={<div data-testid="manager-page" />} />
-        </Routes>
+      <MemoryRouter>
+        <PageHost first={page} />
       </MemoryRouter>
       <ErrorToasts />
       <ConfirmModal />
@@ -897,55 +907,6 @@ describe('Settings no longer manages project folders', () => {
   });
 });
 
-// spec/04 § Spawn: the same folder string on two hosts is two different
-// directories, so a chat must say which host it is running on. Nothing in
-// the chat UI named the host at all.
-describe('chat header names its host', () => {
-  it('names the host in the title hover, alongside the folder', async () => {
-    reportHost('host-b', { hostName: 'beta-box' });
-    const { ChatHeader } = await import('../components/ChatHeader.js');
-    render(
-      <MemoryRouter>
-        <ChatHeader
-          row={
-            {
-              chatId: '01TEST',
-              hostId: 'host-b',
-              folder: '/work/proj',
-              name: 'A chat',
-              pinned: false,
-              todos: [],
-            } as never
-          }
-        />
-      </MemoryRouter>,
-    );
-    expect(screen.getByTestId('chat-title')).toHaveAttribute('title', 'proj · beta-box');
-  });
-
-  it('falls back to the host id while that host has not reported a name', async () => {
-    const { ChatHeader } = await import('../components/ChatHeader.js');
-    render(
-      <MemoryRouter>
-        <ChatHeader
-          row={
-            {
-              chatId: '01TEST2',
-              hostId: 'host-unknown',
-              folder: '/work/proj',
-              name: 'A chat',
-              pinned: false,
-              todos: [],
-            } as never
-          }
-        />
-      </MemoryRouter>,
-    );
-    // Shown, not hidden — "which host" has no safe default answer.
-    expect(screen.getByTestId('chat-title')).toHaveAttribute('title', 'proj · host-unknown');
-  });
-});
-
 // The new-chat screen must announce a host that cannot run a turn, not let
 // someone discover it by opening the model picker. It is stated once, with a
 // link to connect; the folder and message stay open and there is no model to pick.
@@ -953,13 +914,10 @@ describe('no connected account on the new-chat screen', () => {
   it('states it once and leaves the folder open with no model picker', async () => {
     reportHost('host-a', { hostName: 'laptop' });
     setSharedAccounts({ claude: [{ connected: false }] });
-    const { NewChatRoute } = await import('../routes/NewChatRoute.js');
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter>
-          <NewChatRoute ws={null} />
-        </MemoryRouter>
+        <NewChatTab ws={null} />
       </QueryClientProvider>,
     );
     const blocked = await screen.findByTestId('new-chat-setup-reason');

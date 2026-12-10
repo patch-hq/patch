@@ -1,3 +1,4 @@
+import { useLayoutStore } from '../stores/layoutStore.js';
 // Settings → Usage (spec/10 § Backend credentials, spec/01 § Settings): the
 // Claude and ChatGPT accounts every host draws from, ranked, with the strategy
 // that picks among them, each account's freshest usage reading from any host,
@@ -541,8 +542,10 @@ describe('Settings → Chats → automatic AI jobs', () => {
     loadShared({
       settings: { autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false } },
     });
-    renderSettings('/settings/usage');
+    const usage = renderSettings('/settings/usage');
     expect(screen.queryByTestId('auto-job-title-toggle')).toBeNull();
+    usage.unmount();
+    useLayoutStore.getState()._reset();
     renderSettings('/settings/chats');
     expect(screen.getByTestId('auto-job-title-toggle')).toBeChecked();
     expect(screen.getByTestId('auto-job-toolRunLabels-toggle')).toBeChecked();

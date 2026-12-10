@@ -17,6 +17,7 @@ import {
   preferencesServer,
   renderSettings,
   resetSettingsState,
+  settingsPage,
 } from './settingsHarness.js';
 
 const CATALOG: VoiceCatalog = {
@@ -241,9 +242,8 @@ describe('Voice agent', () => {
     await screen.findByTestId('voice-local-model');
     const row = screen.getByTestId('voice-local-model-claude-subscription-addkey');
     expect(row).toHaveTextContent('Sign in a Claude account in AI accounts');
-    const request = vi.spyOn(useUiStore.getState(), 'requestSettingsPage');
     fireEvent.click(row);
-    expect(request).toHaveBeenCalledWith('usage');
+    expect(settingsPage()).toBe('usage');
   });
 
   it('Local shows a provider with no key as a row that opens Connected services, not as absent', async () => {
@@ -261,9 +261,8 @@ describe('Voice agent', () => {
       'Add a Gemini key in Connected services',
     );
     expect(screen.queryByTestId('voice-local-model-openai-addkey')).toBeNull();
-    const request = vi.spyOn(useUiStore.getState(), 'requestSettingsPage');
     fireEvent.click(addKey);
-    expect(request).toHaveBeenCalledWith('providers');
+    expect(settingsPage()).toBe('providers');
   });
 
   it('Local lists a provider’s recommended models first, then the rest, and finds one by search', async () => {
