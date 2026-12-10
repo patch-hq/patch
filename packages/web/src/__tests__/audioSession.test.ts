@@ -243,6 +243,22 @@ describe('audioSession', () => {
     }
   });
 
+  it('refuses a call whose microphone track is not cancelling echo', async () => {
+    mic.track = { kind: 'audio', label: 'Mic', getSettings: () => ({ echoCancellation: false }) };
+    const p = openAudioSession({
+      chatId: 'c1',
+      role: 'voice-note',
+      callbacks: noopCallbacks(),
+      deps: {
+        WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
+        AudioContextImpl: FakeAudioContext as unknown as typeof AudioContext,
+        resolveAudioUrl: (path) => `ws://daemon${path}`,
+      },
+    });
+    await expect(p).rejects.toThrow(/not cancelling echo/);
+    expect(mic.subscribers).toHaveLength(0);
+  });
+
   it('mints a token then sends a well-formed audio.session_start as the first frame', async () => {
     const { ws } = await open(noopCallbacks());
     expect(ws.url).toBe('ws://daemon/audio/sess-9');

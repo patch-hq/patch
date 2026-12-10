@@ -413,6 +413,34 @@ describe('VoiceSession', () => {
     expect(bargedTtsEnd).toBeDefined();
   });
 
+  test("a transcript that is the agent's own speech heard back is dropped, not sent as a turn", async () => {
+    const audio: AudioEvent[] = [];
+    let submitted = 0;
+    const session = new VoiceSession(
+      initBase,
+      depsForTest({
+        whisper: mockWhisper('unused'),
+        tts: mockKokoro({ chunks: 1 }),
+        vad: new ScriptedVad([]),
+        capturedAudio: audio,
+        binaryFrames: [],
+        reply: 'I can hear you fine, go ahead.',
+        onSubmit: () => {
+          submitted += 1;
+        },
+      }),
+    );
+    session.onSessionStart();
+    await session.injectTranscript('is anyone there');
+    await session.waitForSpeakDone();
+    expect(submitted).toBe(1);
+    await session.injectTranscript('I can hear you fine');
+    await session.waitForSpeakDone();
+    expect(submitted).toBe(1);
+    const finals = audio.filter((e) => e.type === 'audio.transcript_final');
+    expect(finals.at(-1)).toMatchObject({ text: '' });
+  });
+
   test('injectTranscript routes to the CURRENT focus chat (spec/07 focus-follow)', async () => {
     let submittedChatId = '';
     const vad = new ScriptedVad([]);

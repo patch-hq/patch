@@ -20,6 +20,7 @@ import type { TtsSpeaker, TtsSynthesis } from './tts.js';
 import { DEFAULT_ADDRESS_WORD, isAddressed, modeRequiresAddress } from '@patch/wire/audio';
 import { stripMarkdownForSpeech, extractSentences } from './speechText.js';
 import { isStockHallucination } from './partial-filter.js';
+import { EchoGuard } from './echo-guard.js';
 import type { VoiceSessionLike } from './voice-session-like.js';
 import { GROQ_MIN_BILLED_SECONDS, type EngineCosting, type SttUsage } from './voiceCost.js';
 import type { AudioSessionRole } from '@patch/wire/audio';
@@ -185,6 +186,8 @@ export class VoiceSession implements VoiceSessionLike {
   private mode: AudioSessionMode;
   /** When Patch last finished speaking, for the follow-up window. */
   private lastSpokeAt?: number;
+  /** What the agent said lately, so its own voice heard back is not taken for the user. */
+  private readonly echoGuard = new EchoGuard();
   // --- what actually happened on this session, for the closing summary ---
   private micFrames = 0;
   private micSamples = 0;
@@ -857,6 +860,21 @@ export class VoiceSession implements VoiceSessionLike {
     // and see why nothing happened) and then dropped here: it never reaches a
     // chat, which is what makes an open headset mic safe in a room with other
     // people in it.
+    // The agent's own voice heard back is no turn: report an empty final, which clears
+    // the live words on the surface, and go on listening.
+    if (this.echoGuard.isEcho(transcript)) {
+      this.deps.logger.warn(
+        { sessionId: this.init.sessionId, chars: transcript.length },
+        "voice-session: transcript matches the agent's own recent speech; dropped as echo",
+      );
+      this.deps.sendAudio({
+        type: 'audio.transcript_final',
+        sessionId: this.init.sessionId,
+        text: '',
+      });
+      this.setState('listening');
+      return;
+    }
     const addressed =
       !modeRequiresAddress(this.mode) ||
       transcript.length === 0 ||
@@ -981,6 +999,7 @@ export class VoiceSession implements VoiceSessionLike {
       this.setState('listening');
       return;
     }
+    this.echoGuard.noteSpoken(text);
     // DIAG: '__SINE__' sends a pure 48 kHz sine straight down the device WS path
     // (no Kokoro, no resample) so we can ear-test the WS→stream-buffer→feeder path
     // in isolation. Clean here ⇒ transport is fine; noisy ⇒ the WS path corrupts.

@@ -298,6 +298,17 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
       void audioCtx?.close().catch(() => {});
       throw e;
     }
+    // Asking for echo cancellation is not getting it: the browser reports what it applied.
+    // A track that says it is off would let the agent's own voice back in as the user's
+    // words, so the call does not start (spec/07 § Barge-in).
+    if (micTrack().getSettings().echoCancellation === false) {
+      unsubscribeMic();
+      release();
+      void audioCtx?.close().catch(() => {});
+      throw new Error(
+        'The microphone is not cancelling echo, so the agent would hear itself. Pick a different input device.',
+      );
+    }
     void logCallAudio(micTrack(), audioCtx);
   }
 
