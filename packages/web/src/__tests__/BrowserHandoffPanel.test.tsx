@@ -86,6 +86,7 @@ describe('the bar', () => {
   beforeEach(() => {
     useBrowserHandoffStore.getState().reset();
     useChatStore.getState()._reset();
+    useLayoutStore.getState()._reset();
   });
   afterEach(() => setActiveWs(null));
 
@@ -118,7 +119,7 @@ describe('the bar', () => {
       );
       render(<BrowserHandoffPanel chatId="c1" />);
       expect(screen.getByTestId('browser-status').textContent).toBe(
-        'Using browser · Comparing Saturday trains',
+        'Agent driving · Comparing Saturday trains',
       );
       expect(screen.getByTestId('browser-watch-bar').textContent).toContain('gwr.com');
       expect(screen.getByTestId('browser-elapsed').textContent).toBe('1:42');
@@ -167,6 +168,20 @@ describe('the bar', () => {
     expect(screen.queryByTestId('browser-status')).toBeNull();
   });
 
+  it('steps aside while its browser tab is showing in the layout, and returns when that tab closes', () => {
+    fakeWs();
+    act(() => useBrowserHandoffStore.getState().applyStatus(statusEvent()));
+    render(<BrowserHandoffPanel chatId="c1" />);
+    const tab = { kind: 'browser', chatId: 'c1' } as const;
+    act(() => useLayoutStore.getState().openTab(tab, { placement: 'tab' }));
+    expect(screen.queryByTestId('browser-watch-bar')).toBeNull();
+    act(() => {
+      const found = useLayoutStore.getState().findTab(tab)!;
+      useLayoutStore.getState().closeTab(found.pane.id, found.tab.id);
+    });
+    expect(screen.getByTestId('browser-watch-bar')).toBeTruthy();
+  });
+
   it('goes away when the host reports nothing is open any more', () => {
     fakeWs();
     act(() => useBrowserHandoffStore.getState().applyStatus(statusEvent()));
@@ -181,6 +196,7 @@ describe('the preview', () => {
   beforeEach(() => {
     useBrowserHandoffStore.getState().reset();
     useChatStore.getState()._reset();
+    useLayoutStore.getState()._reset();
   });
   afterEach(() => {
     setActiveWs(null);
@@ -207,7 +223,7 @@ describe('the preview', () => {
     const picture = screen.getByTestId('browser-handoff-preview');
     fireEvent.pointerDown(picture, { pointerId: 2, button: 0, clientX: 60, clientY: 40 });
     fireEvent.pointerUp(picture, { pointerId: 2, clientX: 61, clientY: 41 });
-    expect(useBrowserHandoffStore.getState().views.c1).toBe('large');
+    expect(useBrowserHandoffStore.getState().views.c1).toBeUndefined();
     expect(useLayoutStore.getState().findTab({ kind: 'browser', chatId: 'c1' })).not.toBeNull();
   });
 
@@ -226,23 +242,23 @@ describe('the preview', () => {
       tabId: 't1',
       driver: 'user',
     });
-    expect(useBrowserHandoffStore.getState().views.c1).toBe('large');
+    expect(useLayoutStore.getState().findTab({ kind: 'browser', chatId: 'c1' })).not.toBeNull();
   });
 });
 
 describe('a chat with no browser tab', () => {
   beforeEach(() => {
     useBrowserHandoffStore.getState().reset();
-    useBrowserHandoffStore.getState().setView('c1', 'large');
   });
+  afterEach(() => setActiveWs(null));
 
-  it('lets the person type an address, which asks the host to open a tab', () => {
+  it('starts with the address box focused and nobody driving, and typing an address asks the host to open a tab', () => {
     const sent = fakeWs();
     render(<BrowserView chatId="c1" layout="pane" />);
-    const address = screen.getByTestId('browser-handoff-url') as HTMLButtonElement;
-    expect(address.disabled).toBe(false);
-    fireEvent.click(address);
     const input = screen.getByTestId('browser-address-input');
+    expect(input).toBe(document.activeElement);
+    expect(screen.queryByTestId('browser-drive-chip')).toBeNull();
+    expect(screen.queryByTestId('browser-take-over')).toBeNull();
     fireEvent.change(input, { target: { value: 'example.com' } });
     fireEvent.submit(screen.getByTestId('browser-address'));
     expect(sent).toContainEqual({
@@ -257,6 +273,7 @@ describe('the large view', () => {
   beforeEach(() => {
     useBrowserHandoffStore.getState().reset();
     useChatStore.getState()._reset();
+    useLayoutStore.getState()._reset();
   });
   afterEach(() => setActiveWs(null));
 
@@ -323,6 +340,18 @@ describe('the large view', () => {
     ]);
     // Forward is off: the tab has nowhere forward to go.
     expect((screen.getByTestId('browser-forward') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('leaves closing to the tab: no shrink or close control in the pane', () => {
+    fakeWs();
+    act(() => {
+      useBrowserHandoffStore.getState().applyStatus(statusEvent());
+      useBrowserHandoffStore.getState().applyFrame('c1', frame);
+    });
+    render(<BrowserView chatId="c1" layout="pane" />);
+    expect(screen.queryByTestId('browser-shrink')).toBeNull();
+    expect(screen.queryByTestId('browser-live-close')).toBeNull();
+    expect(screen.queryByTestId('browser-live-minimise')).toBeNull();
   });
 
   it('goes to an address the user types', () => {
@@ -488,6 +517,8 @@ describe('browser view helpers', () => {
     const tabs = [{ tabId: 't1', driver: 'user' as const }];
     expect(driveState(undefined, { tabs }, 't1')).toBe('user');
     expect(driveState(undefined, { tabs: [{ tabId: 't1' }] }, 't1')).toBe('agent');
+    expect(driveState(undefined, { tabs }, undefined)).toBeUndefined();
+    expect(driveState(undefined, undefined, 't1')).toBeUndefined();
     expect(driveState({ tabId: 't1' }, { tabs }, 't1')).toBe('needs');
     expect(canStopBrowser(undefined)).toBe(false);
     expect(canStopBrowser({ active: false, tabs })).toBe(true);
@@ -512,6 +543,7 @@ describe('the large view in the Patch app', () => {
   beforeEach(() => {
     useBrowserHandoffStore.getState().reset();
     useChatStore.getState()._reset();
+    useLayoutStore.getState()._reset();
   });
   afterEach(() => {
     setActiveWs(null);

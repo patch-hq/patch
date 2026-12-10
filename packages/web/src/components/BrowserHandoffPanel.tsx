@@ -23,7 +23,7 @@ import { Eye, Maximize2, X } from 'lucide-react';
 import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
 import { formatStopwatch } from '../lib/elapsed.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { useLayoutStore, type PaneNode } from '../stores/layoutStore.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import {
   browsingSummary,
   clampPreview,
@@ -39,24 +39,17 @@ import {
   type PreviewPosition,
 } from '../lib/browserHandoff.js';
 import { useBrowserWatch, useNow } from '../lib/browserView.js';
-import { BROWSER_PANE_MIN_WINDOW, dismissBrowser, openBrowserLarge } from '../lib/browserLayout.js';
-import { BrowserView, DriveAction, DriveChip, SiteTile } from './BrowserView.js';
+import {
+  BROWSER_PANE_MIN_WINDOW,
+  browserTab,
+  dismissBrowser,
+  openBrowserLarge,
+} from '../lib/browserLayout.js';
+import { BrowserView, CHIP_LABEL, DriveAction, DriveChip, SiteTile } from './BrowserView.js';
 
 /** A press that moves further than this is a drag of the preview, not a tap on it. */
 const DRAG_SLOP_PX = 4;
 const PREVIEW_MARGIN_PX = 12;
-
-/** Whether the chat's browser tab is the one showing in its pane. */
-function largeShowing(node: PaneNode, chatId: string): boolean {
-  if (node.type === 'split') return node.children.some((c) => largeShowing(c.pane, chatId));
-  const active = node.tabs.find((t) => t.id === node.activeTabId);
-  return active?.descriptor.kind === 'browser' && active.descriptor.chatId === chatId;
-}
-
-function hasLargeTab(node: PaneNode, chatId: string): boolean {
-  if (node.type === 'split') return node.children.some((c) => hasLargeTab(c.pane, chatId));
-  return node.tabs.some((t) => t.descriptor.kind === 'browser' && t.descriptor.chatId === chatId);
-}
 
 function useWideWindow(): boolean {
   const [wide, setWide] = useState(() => window.innerWidth >= BROWSER_PANE_MIN_WINDOW);
@@ -76,18 +69,14 @@ export function BrowserHandoffPanel({ chatId }: { chatId: string }): JSX.Element
   const setView = useBrowserHandoffStore((s) => s.setView);
   const timeline = useChatStore((s) => s.timelines[chatId]);
   const summaries = useChatStore((s) => s.toolRunSummaries[chatId]);
-  const root = useLayoutStore((s) => s.root);
+  const paneShowing = useLayoutStore((s) => {
+    const found = s.findTab(browserTab(chatId));
+    return found !== null && found.pane.activeTabId === found.tab.id;
+  });
   const wide = useWideWindow();
-  const paneOpen = hasLargeTab(root, chatId);
-  const paneShowing = largeShowing(root, chatId);
-
-  // The pane was closed from its tab bar: the large view is gone with it.
-  useEffect(() => {
-    if (view === 'large' && wide && !paneOpen) setView(chatId, undefined);
-  }, [view, wide, paneOpen, chatId, setView]);
 
   const open = Boolean(status) || Boolean(handoff);
-  const now = useNow(open && view !== 'large');
+  const now = useNow(open && !paneShowing && view !== 'screen');
   if (!open) return null;
 
   const tabId = viewedTab(handoff, frame, status);
@@ -98,7 +87,7 @@ export function BrowserHandoffPanel({ chatId }: { chatId: string }): JSX.Element
 
   // Portalled to the body: a transformed ancestor in the chat pane would otherwise
   // become the containing block of these fixed-position layers.
-  if (view === 'large' && !wide) {
+  if (view === 'screen' && !wide) {
     return createPortal(
       <div className="bv-screen-wrap">
         <BrowserView chatId={chatId} layout="screen" />
@@ -106,6 +95,7 @@ export function BrowserHandoffPanel({ chatId }: { chatId: string }): JSX.Element
       document.body,
     );
   }
+  if (paneShowing) return null;
   if (view === 'mini') {
     return createPortal(
       <BrowserMini
@@ -119,12 +109,11 @@ export function BrowserHandoffPanel({ chatId }: { chatId: string }): JSX.Element
       document.body,
     );
   }
-  if (view === 'large' && paneShowing) return null;
   // While it needs the user, the sign-in card in the transcript is the prompt; the bar would say it twice.
   if (state === 'needs') return null;
 
   return (
-    <div className={`browser-bar is-${state}`} data-testid="browser-watch-bar">
+    <div className={`browser-bar${state ? ` is-${state}` : ''}`} data-testid="browser-watch-bar">
       {site ? <SiteTile site={site} /> : null}
       <button
         type="button"
@@ -132,7 +121,7 @@ export function BrowserHandoffPanel({ chatId }: { chatId: string }): JSX.Element
         data-testid="browser-status"
         onClick={() => setView(chatId, 'mini')}
       >
-        <b>{state === 'user' ? 'You’re using the browser' : 'Using browser'}</b>
+        <b>{state === 'user' ? CHIP_LABEL.user : CHIP_LABEL.agent}</b>
         {summary ? <> · {summary}</> : null}
       </button>
       {site ? <span className="browser-bar-site">{site}</span> : null}
@@ -294,7 +283,7 @@ function BrowserMini({
   return (
     <section
       ref={cardRef}
-      className={`browser-mini is-${state}${pos ? '' : ' is-placing'}`}
+      className={`browser-mini${state ? ` is-${state}` : ''}${pos ? '' : ' is-placing'}`}
       data-testid="browser-handoff"
       aria-label="Agent browser"
       style={pos ? { left: pos.x, top: pos.y, width } : { width }}
@@ -347,7 +336,7 @@ function BrowserMini({
         )}
       </div>
       <footer className="browser-mini-foot">
-        <DriveChip state={state} short />
+        {state ? <DriveChip state={state} short /> : null}
         <span className="browser-mini-line" data-testid="browser-mini-line">
           {line}
         </span>

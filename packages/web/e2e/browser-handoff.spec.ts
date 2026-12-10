@@ -89,7 +89,7 @@ for (const [name, viewport] of [
         const store = (window as unknown as { __browserHandoffStore: Store }).__browserHandoffStore;
         store.getState().applyStatus(status);
       }, STATUS);
-      await expect(page.getByTestId('browser-status')).toHaveText('Using browser · Clicking');
+      await expect(page.getByTestId('browser-status')).toHaveText('Agent driving · Clicking');
       await expect(page.getByTestId('browser-watch')).toBeInViewport();
       await expect(page.getByTestId('browser-stop')).toBeInViewport();
       const bar = (await page.getByTestId('browser-watch-bar').boundingBox())!;
@@ -190,14 +190,12 @@ for (const [name, viewport] of [
       );
 
       if (name === 'desktop') {
-        // Close dismisses the browser outright: no pane, no bar.
-        await page.getByTestId('browser-live-close').click();
+        // The tab's × is the one way to close the pane; the browser keeps running behind its bar.
+        await expect(page.getByTestId('browser-live-close')).toHaveCount(0);
+        await expect(page.getByTestId('browser-shrink')).toHaveCount(0);
+        await page.getByTestId('tab-close-browser:chat_bgtask').click();
         await expect(page.getByTestId('browser-live')).toHaveCount(0);
-        await expect(page.getByTestId('browser-watch-bar')).toHaveCount(0);
-        expect(await sent(page)).toContainEqual({
-          type: 'patch.browser_view.stop',
-          chatId: 'chat_bgtask',
-        });
+        await expect(page.getByTestId('browser-watch-bar')).toBeVisible();
       } else {
         // Back to the chat leaves the browser running, behind its bar.
         await page.getByTestId('browser-live-minimise').click();
@@ -281,6 +279,33 @@ for (const [name, viewport] of [
     });
   });
 }
+
+test.describe('a browser tab the user opens', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('starts with the address box ready and nobody driving until the host has a tab', async ({
+    page,
+  }) => {
+    await page.goto(CHAT);
+    await page.evaluate(() => {
+      const layout = (
+        window as unknown as {
+          __layoutStore: {
+            getState(): { openTab(d: unknown, o: unknown): void };
+          };
+        }
+      ).__layoutStore;
+      layout.getState().openTab({ kind: 'browser', chatId: 'chat_bgtask' }, { placement: 'tab' });
+    });
+    await expect(page.getByTestId('browser-address-input')).toBeFocused();
+    await expect(page.getByTestId('browser-drive-chip')).toHaveCount(0);
+    await expect(page.getByTestId('browser-take-over')).toHaveCount(0);
+
+    await play(page, false);
+    await expect(page.getByTestId('browser-drive-chip')).toHaveText('Agent driving');
+    await expect(page.getByTestId('browser-take-over')).toBeVisible();
+  });
+});
 
 test.describe('agent browser — a narrow desktop window', () => {
   test.use({ viewport: { width: 700, height: 700 } });

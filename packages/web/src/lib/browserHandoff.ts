@@ -220,6 +220,7 @@ export function buttonOf(button: number): 'left' | 'middle' | 'right' {
 /**
  * Who has the tab, as the view's chip says it: the agent driving, the user
  * driving after Take over, or the agent waiting for the user (a hand-off).
+ * Undefined when there is no tab the host knows of: nobody is driving.
  */
 export type DriveState = 'agent' | 'user' | 'needs';
 
@@ -227,10 +228,12 @@ export function driveState(
   handoff: { tabId: string } | undefined,
   status: { tabs: ReadonlyArray<{ tabId: string; driver?: 'agent' | 'user' }> } | undefined,
   tabId: string | undefined,
-): DriveState {
+): DriveState | undefined {
   if (handoff && (tabId === undefined || handoff.tabId === tabId)) return 'needs';
   const tab = status?.tabs.find((t) => t.tabId === tabId);
-  return tab?.driver === 'user' ? 'user' : 'agent';
+  if (!tab) return undefined;
+  // The wire omits `driver` for the agent.
+  return tab.driver === 'user' ? 'user' : 'agent';
 }
 
 /**
