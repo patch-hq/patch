@@ -8,6 +8,7 @@
 import * as Linking from 'expo-linking';
 import Constants from 'expo-constants';
 import { saveCredential, loadCredential } from './credential';
+import { restoreOutbox } from './sendQueue';
 import { getRoute, setRoute } from '../config';
 import { useNotificationsStore } from '../stores/notificationsStore';
 import { getWs, resetWs } from '../api/ws';
@@ -74,6 +75,15 @@ export async function bootstrap(): Promise<void> {
   // A call the app's last run left on a host (an update reloaded it, Android
   // killed it) shows nowhere now, so it is ended (callRecord.ts).
   endLeftoverCalls();
+  // Messages the last run was still uploading or had not had acknowledged go
+  // back through the send queue (outbox.ts) — a restart loses none of them.
+  try {
+    restoreOutbox();
+  } catch (e) {
+    useUiStore.getState().pushError(errorCopy.title('notDelivered'), {
+      detail: (e as Error).message,
+    });
+  }
 
   // CallKeep + push set up the native notification/incoming-call path.
   // Their failure is surfaced LOUDLY as a UI banner (no silent fallback),
