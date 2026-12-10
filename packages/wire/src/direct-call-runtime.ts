@@ -49,6 +49,8 @@ export interface PreparedSpeech {
   play(): Promise<void>;
   /** Stops it now (barge-in, hang-up). Idempotent. */
   stop(): void;
+  /** A streamed piece: resolves when the last of its audio has arrived (never rejects), for timing. */
+  arrived?: Promise<void>;
 }
 
 /** Speaks text on the device. */
@@ -258,8 +260,12 @@ export function startDirectCall(
       if (item.prepared) continue;
       const askedAt = now();
       item.prepared = engines.tts.prepare(item.text);
+      // A streamed piece is prepared at its first audio; the rest arrives while it waits or plays.
       item.prepared.then(
-        () => timing(`speak ${now() - askedAt}ms for ${item.text.length} characters`),
+        (p) => {
+          timing(`speak ${now() - askedAt}ms to first audio for ${item.text.length} characters`);
+          void p.arrived?.then(() => timing(`speak ${now() - askedAt}ms to all audio`));
+        },
         () => undefined,
       );
       // A prepare that fails while an earlier piece plays is reported when it is reached.
@@ -765,6 +771,8 @@ async function prepareStreamed(
   const sampleRate = first.sampleRate;
   const buffered: Int16Array[] = [];
   // Changed from the reader and from the player's calls, so held on one object.
+  let allArrived!: () => void;
+  const arrived = new Promise<void>((r) => (allArrived = r));
   const st = {
     playback: null as PcmPlayback | null,
     ended: false,
@@ -773,12 +781,12 @@ async function prepareStreamed(
     settle: null as { resolve: () => void; reject: (e: Error) => void } | null,
   };
 
-  const arrived = (pcm: Int16Array): void => {
+  const take = (pcm: Int16Array): void => {
     args.meter.ttsAudioSeconds += pcm.length / sampleRate;
     if (st.playback) st.playback.write(pcm);
     else buffered.push(pcm);
   };
-  arrived(first.pcm);
+  take(first.pcm);
 
   void (async () => {
     try {
@@ -789,10 +797,11 @@ async function prepareStreamed(
           break;
         }
         if (st.stopped) return;
-        arrived(line.pcm);
+        take(line.pcm);
       }
       if (st.stopped) return;
       st.ended = true;
+      allArrived();
       if (st.playback && st.settle) {
         const s = st.settle;
         st.playback.finish().then(s.resolve, s.reject);
@@ -806,6 +815,7 @@ async function prepareStreamed(
   })();
 
   return {
+    arrived,
     async play() {
       if (st.stopped) return;
       if (st.error) throw st.error;

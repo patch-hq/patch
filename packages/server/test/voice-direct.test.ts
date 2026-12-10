@@ -250,7 +250,16 @@ describe('direct call routes', () => {
         .split('\n')
         .filter(Boolean)
         .map((l) => JSON.parse(l));
-    const speak = (built: Awaited<ReturnType<typeof makeApp>>['built'], auth: object) =>
+    interface Injected {
+      statusCode: number;
+      body: string;
+      headers: Record<string, unknown>;
+      json(): { message: string };
+    }
+    const speak = (
+      built: { app: { inject: (o: object) => Promise<Injected> } },
+      auth: object,
+    ): Promise<Injected> =>
       built.app.inject({
         method: 'POST',
         url: '/api/voice/direct/speak',

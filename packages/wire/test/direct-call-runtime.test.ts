@@ -228,7 +228,7 @@ describe('direct call runtime', () => {
       'send 100ms; 500ms from the end of speech',
       'reply text 3000ms after the turn was sent',
       "first sentence 500ms after the reply's first text",
-      'speak 900ms for 47 characters',
+      'speak 900ms to first audio for 47 characters',
       'first sound 4400ms after the turn was sent',
     ]);
   });
@@ -797,6 +797,46 @@ describe('cloud speech streamed to the device', () => {
     await flush();
     expect(bodies[0]).toMatchObject({ stream: true, engine: 'openai', text: 'Hello there.' });
     expect(h.statuses.at(-1)?.failure).toMatch(/^OpenAI failed — the audio stream ended/);
+  });
+
+  it('reports a streamed piece’s time to first audio and then to all of it', async () => {
+    const { cloudTextToSpeech, newDirectCallMeter } = await import('../src/direct-call-runtime.js');
+    let clock = 0;
+    const f = feed();
+    const tts = cloudTextToSpeech({
+      post: (async () => ({})) as never,
+      chatId: 'c1',
+      engine: 'openai',
+      model: 'tts-1',
+      voice: 'alloy',
+      sound: {},
+      meter: newDirectCallMeter(),
+      stream: { post: f.post, player: player().stream },
+    });
+    const lines: string[] = [];
+    const call = startDirectCall(
+      { ...harness().engines, tts },
+      {
+        sendTurn: async () => {},
+        longPauseMs: 3000,
+        detectTurns: false,
+        now: () => clock,
+        onTiming: (l) => lines.push(l),
+      },
+      () => {},
+    );
+    call.agentText(1, 'The build is green and every check has passed.', true);
+    clock = 300;
+    f.push(chunk(1));
+    await flush();
+    await flush();
+    clock = 1200;
+    f.push(chunk(2), { done: true, costUsd: null });
+    await flush();
+    await flush();
+    expect(lines).toContain('speak 300ms to first audio for 46 characters');
+    expect(lines).toContain('speak 1200ms to all audio');
+    call.end();
   });
 
   it('reads newline-delimited JSON split anywhere across network reads', async () => {
