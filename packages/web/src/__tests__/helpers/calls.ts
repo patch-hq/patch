@@ -1,3 +1,4 @@
+import { standInAnswer } from '@patch/wire/call-stand-in';
 import { EMPTY_CALL_SET, type CallRecord } from '@patch/wire/call-model';
 import { vi } from 'vitest';
 import { callCommands } from '../../lib/callCommands.js';
@@ -52,29 +53,15 @@ let rev = 100;
  */
 export function fakeHost(): { mockRestore: () => void } {
   signInAsSelf();
-  const store = (): ReturnType<typeof useVoiceStore.getState> => useVoiceStore.getState();
-  const held = (callId?: string): CallRecord | undefined =>
-    Object.values(store().calls.calls).find((r) => r.callId === callId);
   return vi.spyOn(callCommands, 'request').mockImplementation((request) => {
-    const apply = (record: CallRecord): void =>
-      store().applyCallRecord({ ...record, rev: ++rev }, SELF);
-    if (request.op === 'start') {
-      apply(
-        callRecord(request.chatId ?? '', {
-          callId: `call-${request.chatId}-${rev + 1}`,
-          state: 'connecting',
-          kind: request.kind ?? 'agent',
-          startedAt: Date.now(),
-        }),
-      );
-      return;
-    }
-    const record = held(request.callId);
-    if (record === undefined) return;
-    if (request.op === 'end') apply({ ...record, state: 'ended' });
-    else if (request.op === 'pause')
-      apply({ ...record, state: 'paused', pauseReason: request.pauseReason ?? 'button' });
-    else if (request.op === 'resume') apply({ ...record, state: 'connecting' });
+    const store = useVoiceStore.getState();
+    const answer = standInAnswer(request, store.calls, {
+      surfaceId: SELF,
+      surfaceKind: 'web',
+      newCallId: `call-${request.chatId}-${rev + 1}`,
+      now: Date.now(),
+    });
+    if (answer !== null) store.applyCallRecord({ ...answer, rev: ++rev }, SELF);
   });
 }
 

@@ -92,6 +92,11 @@
       "import": "./dist/call-command.js",
       "default": "./dist/call-command.js"
     },
+    "./call-stand-in": {
+      "types": "./dist/call-stand-in.d.ts",
+      "import": "./dist/call-stand-in.js",
+      "default": "./dist/call-stand-in.js"
+    },
     "./call-controller": {
       "types": "./dist/call-controller.d.ts",
       "import": "./dist/call-controller.js",

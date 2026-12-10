@@ -66,6 +66,11 @@ import { usePreferencesStore } from './stores/preferencesStore.js';
 import { ViewPositionSync } from './components/ViewPositionSync.js';
 import { useViewPositionStore } from './stores/viewPositionStore.js';
 import { useVoiceStore } from './stores/voiceStore.js';
+import { standInAnswer } from '@patch/wire/call-stand-in';
+import { callCommands } from './lib/callCommands.js';
+import { __setAudioOpenerForTests } from './lib/callDriver.js';
+import { callSurface } from './lib/callSurface.js';
+import { decodeSurfaceClaims, saveCredential } from './lib/credential.js';
 import { useMeetingStore } from './stores/meetingStore.js';
 import { DEMO_SCRIPT } from './dev/meetingScript.js';
 import { useBrowserHandoffStore } from './stores/browserHandoffStore.js';
@@ -4386,8 +4391,46 @@ if (params.get('meeting') === 'demo') {
 // FLOW above the columns, which is the one thing jsdom cannot show. `?voiceLine`
 // seeds what the line last heard-and-dropped, for the heard-not-sent state.
 const voiceParam = params.get('voice');
+// Calls have no host here: the page is signed in as `harness-self` unless a spec has
+// signed it in as someone else, and the commands it sends are answered as a host would.
+if (decodeSurfaceClaims() === null) {
+  saveCredential(
+    `h.${btoa(JSON.stringify({ surface_id: 'harness-self', surface_kind: 'web' }))}.s`,
+  );
+}
+let harnessCallRev = 1000;
+callCommands.request = (request) => {
+  const me = callSurface.id() as string;
+  const answer = standInAnswer(request, useVoiceStore.getState().calls, {
+    surfaceId: me,
+    surfaceKind: 'web',
+    newCallId: `harness-call-${harnessCallRev}`,
+    now: Date.now(),
+  });
+  if (answer !== null) {
+    useVoiceStore.getState().applyCallRecord({ ...answer, rev: ++harnessCallRev }, me);
+  }
+};
 const shellParam =
   params.get('shell') !== null || voiceParam !== null || params.get('remoteCall') !== null;
+// Without a fake audio socket (`ws=fake`) there is no host to open a line on: a call this page holds has one that is simply up.
+if (params.get('ws') !== 'fake') {
+  __setAudioOpenerForTests(async (opts) => {
+    opts.callbacks.onState('listening', 'harness-session');
+    return {
+      sessionId: 'harness-session',
+      chatId: opts.chatId,
+      setMuted: () => undefined,
+      setSessionMode: () => undefined,
+      speak: () => undefined,
+      sendPcm: () => undefined,
+      finishDictation: () => undefined,
+      isMuted: () => false,
+      send: () => true,
+      end: () => undefined,
+    };
+  });
+}
 if (voiceParam === 'call' || voiceParam === 'hands-free') {
   useVoiceStore.getState().setIntent({ mode: voiceParam });
   useVoiceStore.getState().applyCallRecord(

@@ -117,17 +117,32 @@ describe('e2e: calls', () => {
     await b.close();
   });
 
+  it('is kept as lost when its holder reloads, so the holder can redial it', async () => {
+    const { a, b, chatId, command, host } = await setup({ calls: { resumeWindowMs: 5000 } });
+    const started = nextRecord(b, 'connecting');
+    command(a, { op: 'start', chatId, kind: 'direct' });
+    const call = await started;
+    const lost = nextRecord(b, 'lost', call.callId);
+    await a.close();
+    await lost;
+    const reloaded = await host.connectSurface('srf-call-a');
+    expect(host.calls.get(call.callId)).toMatchObject({ state: 'lost', surfaceId: 'srf-call-a' });
+    await reloaded.close();
+    await b.close();
+  });
+
   it('survives its host restarting as the same call, and ends as host_restarted once the window passes', async () => {
     const { a, b, chatId, command, host } = await setup({ calls: { resumeWindowMs: 1500 } });
     const started = nextRecord(a, 'connecting');
     command(a, { op: 'start', chatId, kind: 'direct' });
     const call = await started;
-    await host.restartHost();
-    const set = await b.waitFor(
+    const told = b.waitFor(
       'call.set',
       (e) => e.records.some((r) => r.callId === call.callId),
       6000,
     );
+    await host.restartHost();
+    const set = await told;
     expect(set.records.find((r) => r.callId === call.callId)).toMatchObject({
       state: 'lost',
       surfaceId: 'srf-call-a',
