@@ -76,8 +76,21 @@ runs:
         printf 'Acquire::Retries "3";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\nAcquire::ForceIPv4 "true";\n' \
           | sudo tee /etc/apt/apt.conf.d/99ci-mirror >/dev/null
         grep -rhE '^(URIs|deb) ' /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null || true
+        # Image 20261207 shipped runners with no Ubuntu source at all (apt listed only
+        # packages.microsoft.com, so every Playwright font package was "not found").
+        # Say so, and configure the chosen mirror.
+        if ! grep -rqsE "^(URIs:|deb )[^#]*(mirror\+file|ubuntu\.com|$(printf '%s' "$mirror" | sed -E 's#https?://##; s#/.*$##'))" /etc/apt/sources.list /etc/apt/sources.list.d/; then
+          echo "::warning::runner image has no Ubuntu apt source; writing one for $mirror"
+          ls -la /etc/apt/sources.list.d/ || true
+          printf 'Types: deb\nURIs: %s\nSuites: %s %s-updates %s-backports %s-security\nComponents: main universe restricted multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
+            "$mirror" "$codename" "$codename" "$codename" "$codename" \
+            | sudo tee /etc/apt/sources.list.d/ci-ubuntu.sources >/dev/null
+        fi
         # Refresh the index from the new mirror; a failure here is the failure.
         sudo apt-get update -qq
+        # And the index must now carry Playwright's fonts, or fail here with the reason.
+        apt-cache policy fonts-unifont | grep -q 'Candidate: [0-9]' \
+          || { echo "::error::apt has no fonts-unifont candidate after refresh"; apt-cache policy | head -20; exit 1; }
     # Three attempts, matching the Xvfb install below.
     - name: Install Chromium and its system packages
       if: inputs.system-deps == 'true'
