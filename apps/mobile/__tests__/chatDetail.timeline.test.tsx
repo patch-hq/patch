@@ -271,8 +271,8 @@ describe('permission-mode change line', () => {
       permissionModeChange: 'acceptEdits',
     });
     const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('permission-mode-change'))).toHaveLength(1);
-    expect(hasText(r.root, 'Permission mode \u2192 acceptEdits')).toBe(true);
+    expect(findAllHost(r.root, byTestId('line-approval_mode'))).toHaveLength(1);
+    expect(hasText(r.root, 'Approval mode set to')).toBe(true);
     expect(findAllHost(r.root, byTestId('message-assistant'))).toHaveLength(0);
   });
 
@@ -288,13 +288,13 @@ describe('permission-mode change line', () => {
     useChatStore.getState().applyEvent(ev);
     useChatStore.getState().applyEvent(ev);
     const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('permission-mode-change'))).toHaveLength(1);
+    expect(findAllHost(r.root, byTestId('line-approval_mode'))).toHaveLength(1);
   });
 });
 
 // spec/02 § Per-turn process / warm sessions — a reply Claude Code wrote itself
-// (`No response requested.`) is a muted line attributed to Claude Code, never
-// the agent's reply and never the chat's preview.
+// (`No response requested.`) is dropped from the transcript: never the agent's
+// reply, never a line, never the chat's preview.
 describe('Claude Code synthetic reply line', () => {
   const ev = {
     type: 'chat.message',
@@ -305,19 +305,12 @@ describe('Claude Code synthetic reply line', () => {
     synthetic: true,
   } as const;
 
-  it('draws a muted Claude Code line, not a message', () => {
+  it('draws nothing: not a message and not a line', () => {
     useChatStore.getState().applyEvent(ev);
     const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('synthetic-notice'))).toHaveLength(1);
-    expect(hasText(r.root, 'Claude Code')).toBe(true);
+    expect(findAllHost(r.root, byTestId('line-notice'))).toHaveLength(0);
+    expect(hasText(r.root, 'No response requested.')).toBe(false);
     expect(findAllHost(r.root, byTestId('message-assistant'))).toHaveLength(0);
-  });
-
-  it('is one line however many times the transcript is replayed', () => {
-    useChatStore.getState().applyEvent(ev);
-    useChatStore.getState().applyEvent(ev);
-    const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('synthetic-notice'))).toHaveLength(1);
   });
 
   it('does not become the chat preview', () => {
@@ -400,46 +393,14 @@ describe('raw task-notification turn', () => {
       content: RAW_NOTIFICATION,
     });
     const r = renderRN(<ChatDetailScreen />);
-    expect(findHost(r.root, byTestId('bg-task-notice'))).toBeDefined();
-    expect(
-      hasText(
-        r.root,
-        'Background command "Build web package to compile CSS" completed (exit code 0)',
-      ),
-    ).toBe(true);
+    expect(findHost(r.root, byTestId('line-background_task'))).toBeDefined();
+    expect(hasText(r.root, 'Build web package to compile CSS')).toBe(true);
+    expect(hasText(r.root, 'completed')).toBe(true);
     // No user bubble, and none of the block's plumbing on screen collapsed.
     expect(findAllHost(r.root, byTestId('message-user')).length).toBe(0);
     expect(hasText(r.root, '<tool-use-id>toolu_019qoZTEw4vif4xvr1padB3a</tool-use-id>')).toBe(
       false,
     );
-  });
-
-  it('reveals the whole raw block on tap', () => {
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      seq: 1,
-      role: 'user',
-      content: RAW_NOTIFICATION,
-    });
-    const r = renderRN(<ChatDetailScreen />);
-    findHost(r.root, byTestId('bg-task-notice-summary')).props.onPress();
-    expect(hasText(r.root, RAW_NOTIFICATION)).toBe(true);
-  });
-
-  it('long-press offers the raw block to copy or select', () => {
-    __resetMessageActions();
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      seq: 1,
-      role: 'user',
-      content: RAW_NOTIFICATION,
-    });
-    const r = renderRN(<ChatDetailScreen />);
-    actSync(() => findHost(r.root, byTestId('bg-task-notice-summary')).props.onLongPress());
-    actSync(() => findHost(r.root, byTestId('message-action-select')).props.onPress());
-    expect(findHost(r.root, byTestId('message-select-text')).props.children).toBe(RAW_NOTIFICATION);
   });
 
   it('reads as a plain "Background task" when the block carries no summary', () => {
@@ -464,7 +425,7 @@ describe('raw task-notification turn', () => {
       content: 'what does <task-notification> actually mean?',
     });
     const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('bg-task-notice')).length).toBe(0);
+    expect(findAllHost(r.root, byTestId('line-background_task')).length).toBe(0);
     expect(findHost(r.root, byTestId('message-user'))).toBeDefined();
   });
 });
@@ -1519,7 +1480,7 @@ describe('account switch line', () => {
       accountSwitch: { from: 'Default', to: 'work' },
     });
     const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('account-switch'))).toHaveLength(1);
+    expect(findAllHost(r.root, byTestId('line-account_switch'))).toHaveLength(1);
     expect(findAllHost(r.root, byTestId('message-assistant'))).toHaveLength(0);
   });
 });
@@ -1626,7 +1587,7 @@ describe('voice call lines', () => {
       content: '[call] Call 0:52 · Gemini Flash · $0.017',
     });
     const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('call-summary'))).toHaveLength(1);
+    expect(findAllHost(r.root, byTestId('line-call'))).toHaveLength(1);
     expect(hasText(r.root, 'Call 0:52 · Gemini Flash · $0.017')).toBe(true);
     expect(findAllHost(r.root, byTestId('message-assistant'))).toHaveLength(0);
   });
@@ -1645,7 +1606,7 @@ describe("another chat's answer to a call", () => {
     const card = findHost(r.root, byTestId('call-reply'));
     expect(hasText(card, 'Angle grinder')).toBe(true);
     expect(hasText(card, 'Wear goggles.')).toBe(true);
-    expect(findAllHost(r.root, byTestId('call-summary'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('line-call'))).toHaveLength(0);
   });
 });
 
@@ -1718,7 +1679,6 @@ describe('messages exchanged with other agents', () => {
       chatId: 'c1',
       seq: 1,
       role: 'user',
-      origin: 'machine',
       content: '[from Release notes; chat c-sender] Rebased, tests green.',
     });
     const r = renderRN(<ChatDetailScreen />);

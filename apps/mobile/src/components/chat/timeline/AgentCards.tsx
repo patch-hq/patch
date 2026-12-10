@@ -1,32 +1,6 @@
 import React from 'react';
 import { AgentMessageCard, useChatName } from '../../AgentMessageCard';
-import type { AgentReturn, CallReply, ChatSend } from '@patch/wire';
-import { Pressable, Text, View } from 'react-native';
-import { space, textMin, useTheme } from '../../../lib/theme';
-
-export function AgentReturnItem({ agentReturn }: { agentReturn: AgentReturn }): React.ReactElement {
-  const colors = useTheme();
-  const [open, setOpen] = React.useState(false);
-  return (
-    <View testID="agent-return" style={{ marginBottom: space.sm }}>
-      <Pressable
-        testID="agent-return-toggle"
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        onPress={() => setOpen((v) => !v)}
-      >
-        <Text style={{ fontSize: textMin, color: colors.ink3 }}>
-          {`Agent returned: ${agentReturn.title}`}
-        </Text>
-      </Pressable>
-      {open ? (
-        <Text testID="agent-return-body" style={{ fontSize: textMin, color: colors.ink2 }}>
-          {agentReturn.reply}
-        </Text>
-      ) : null}
-    </View>
-  );
-}
+import type { CallReply, ChatSend } from '@patch/wire';
 
 /** A `patch_send_to` this chat made: "Sent to <chat>" with the message. */
 export function SentToCard({
