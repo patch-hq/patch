@@ -187,3 +187,28 @@ export function goalPosition(set: Pick<GoalSetView, 'goals' | 'current'>): strin
 export function goalSetOpen(set: Pick<GoalSetView, 'phase'> | null | undefined): boolean {
   return set != null && set.phase !== 'met' && set.phase !== 'impossible';
 }
+
+export const GOAL_PHASE_LABEL: Record<GoalPhase, string> = {
+  working: 'Working',
+  needs_you: 'Needs you',
+  waiting: 'Waiting',
+  paused: 'Paused',
+  met: 'Met',
+  impossible: 'Impossible',
+};
+
+/** The one line a `chat.goal_event` row shows, folded. */
+export function goalEventSummary(
+  e: Pick<GoalEventFields, 'kind' | 'title' | 'done' | 'total'>,
+): string {
+  switch (e.kind) {
+    case 'started':
+      return `Goal started — ${e.title}`;
+    case 'checked':
+      return e.total > 0 ? `Goal checked · ${e.done} of ${e.total} done` : 'Goal checked';
+    case 'met':
+      return `Goal met — ${e.title}`;
+    case 'impossible':
+      return `Goal impossible — ${e.title}`;
+  }
+}

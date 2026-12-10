@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  goalEventSummary,
   goalSetOpen,
   GoalSetInput,
   GoalSetView,
@@ -176,5 +177,16 @@ describe('goalSetOpen', () => {
     expect(goalSetOpen({ phase: 'needs_you' })).toBe(true);
     expect(goalSetOpen({ phase: 'met' })).toBe(false);
     expect(goalSetOpen({ phase: 'impossible' })).toBe(false);
+  });
+});
+
+describe('goalEventSummary', () => {
+  const base = { title: 'Ship it', done: 1, total: 3 };
+  it('reads each event kind as one line', () => {
+    expect(goalEventSummary({ ...base, kind: 'started' })).toBe('Goal started — Ship it');
+    expect(goalEventSummary({ ...base, kind: 'checked' })).toBe('Goal checked · 1 of 3 done');
+    expect(goalEventSummary({ ...base, total: 0, kind: 'checked' })).toBe('Goal checked');
+    expect(goalEventSummary({ ...base, kind: 'met' })).toBe('Goal met — Ship it');
+    expect(goalEventSummary({ ...base, kind: 'impossible' })).toBe('Goal impossible — Ship it');
   });
 });
