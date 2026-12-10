@@ -56,7 +56,13 @@ const tasks = [
   { id: 't-empty', areaId: 'home', name: 'Empty', chatIds: [] },
   { id: 't-pr', areaId: 'work', name: 'PR', chatIds: ['p'] },
 ];
-const folder = (rows: ChatRow[]): FolderGroup => ({ key: 'k', hostId: 'd1', folder: '/x', rows });
+const folder = (rows: ChatRow[]): FolderGroup => ({
+  key: 'k',
+  hostId: 'd1',
+  folder: '/x',
+  rows,
+  snoozed: [],
+});
 
 describe('groupByTasks', () => {
   it('draws areas and tasks in the server order, chats in list order, the rest Unsorted', () => {

@@ -55,10 +55,7 @@ export function buildNotificationsArea(
     hostLink,
   } = core;
 
-  const isChatSnoozed = (chatId: string): boolean => {
-    const until = chatRegistry.get(chatId)?.snoozedUntil ?? null;
-    return until !== null && until > now();
-  };
+  const isChatSnoozed = (chatId: string): boolean => chatRegistry.isChatSnoozed(chatId);
   const router = new NotificationRouter({
     announce: (a) => devices.control.announce(a),
     logger: log.child({ component: 'notification-router' }),

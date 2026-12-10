@@ -7,14 +7,14 @@ import type { LoopLagSummary } from './loop-lag.js';
 export type { LoopLagSummary } from './loop-lag.js';
 
 /**
- * The protocol hosts and the server speak to each other. Version 6: ChatGPT and ACP accounts carry `auto`; the ACP strategy is one per agent. Version 5: a turn failure is stated by the provider (`chat.error` carries `provider`, `turn_stopped` says the process ended without a result), and there is no `interrupted` chat state, `interrupted` fact or `autoContinueInterrupted` setting. Version 4: a chat's running work is one list (`chat.running`, stopped by `chat.running_stop`), replacing `chat.delegate_update` and the watch and stray-process list requests. Version 3: hosts send each chat's status facts whole (`host.chat_facts`). Version 2: a numbered,
+ * The protocol hosts and the server speak to each other. Version 7: a snoozed chat that needs the user is shown (`chat.state.snoozeShown`) and the server tells the host what its queue holds (`chat.queue_held`), so a host that ends a snooze on its own reading would go quiet against an older server. Version 6: ChatGPT and ACP accounts carry `auto`; the ACP strategy is one per agent. Version 5: a turn failure is stated by the provider (`chat.error` carries `provider`, `turn_stopped` says the process ended without a result), and there is no `interrupted` chat state, `interrupted` fact or `autoContinueInterrupted` setting. Version 4: a chat's running work is one list (`chat.running`, stopped by `chat.running_stop`), replacing `chat.delegate_update` and the watch and stray-process list requests. Version 3: hosts send each chat's status facts whole (`host.chat_facts`). Version 2: a numbered,
  * persisted inbox per host (`host.inbox`), the outbox as the only transcript
  * path, and no per-feature flags in `auth.ok`. A peer below the minimum is told
  * to update and dropped; nothing older is spoken.
  */
-export const WIRE_PROTOCOL_VERSION = 6;
+export const WIRE_PROTOCOL_VERSION = 7;
 export const MIN_HOST_PROTOCOL = 6;
-export const MIN_SERVER_PROTOCOL = 6;
+export const MIN_SERVER_PROTOCOL = 7;
 /**
  * The oldest protocol a surface (web, desktop, phone) may speak. A surface's
  * `hello` states its protocol; one that states none predates the field and is
@@ -453,6 +453,7 @@ export function folderLabels(folders: string[]): string[] {
 export * from './pairing.js';
 export * from './ambiguous-titles.js';
 export * from './snooze-format.js';
+export * from './snooze-sheet.js';
 export * from './client-crash.js';
 export * from './action-text.js';
 export * from './signin-question.js';

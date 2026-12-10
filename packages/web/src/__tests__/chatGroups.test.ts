@@ -728,7 +728,9 @@ describe('stepVisibleChat', () => {
 });
 
 describe('groupByStatus', () => {
-  const grp = (rows: ChatRow[]) => [{ key: 'k', hostId: 'd1', folder: '~/proj', rows }];
+  const grp = (rows: ChatRow[]) => [
+    { key: 'k', hostId: 'd1', folder: '~/proj', rows, snoozed: [] },
+  ];
   it('buckets rows into status headings in fixed order and drops empty ones', () => {
     const working = row({
       chatId: 'w',
@@ -768,8 +770,8 @@ describe('groupByStatus', () => {
       lastUpdated: 5,
     });
     const out = groupByStatus([
-      { key: 'x', hostId: 'd1', folder: '~/a', rows: [a] },
-      { key: 'y', hostId: 'd1', folder: '~/b', rows: [b] },
+      { key: 'x', hostId: 'd1', folder: '~/a', rows: [a], snoozed: [] },
+      { key: 'y', hostId: 'd1', folder: '~/b', rows: [b], snoozed: [] },
     ]);
     expect(out).toHaveLength(1);
     expect(out[0]?.rows.map((r) => r.chatId)).toEqual(['a', 'b']);

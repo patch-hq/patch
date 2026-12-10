@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { writeFileAtomicSync } from './atomicWrite.js';
 import { z } from 'zod';
 import {
+  ChatActivity,
   ChatContextUsage,
   EffortLevel,
   HarnessId,
@@ -474,6 +475,8 @@ export const ChatMeta = z
     snoozedUntil: z.number().int().nullable().optional(),
     /** What each snooze was and what happened in it (spec/04 § Snooze), oldest first. */
     snoozeRecords: z.array(SnoozeRecord).optional(),
+    /** What the chat was doing at the last look while snoozed, so a turn finishing is still seen as one after a restart. */
+    snoozeActivity: ChatActivity.optional(),
     /**
      * Marks this chat as a `patch_delegate` subagent (spec/06 § Cross-chat
      * tools — patch_delegate) rather than an ordinary chat. Present only on a

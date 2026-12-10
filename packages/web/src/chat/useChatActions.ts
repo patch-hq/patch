@@ -1,12 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { CONTINUE_TEXT, errorCopy, queueRefusedCopy } from '@patch/wire';
 import type { PatchWs } from '../api/ws.js';
 import { deliveryTracker } from '../lib/deliveryTracker.js';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
-import { resnoozeTarget } from '../lib/resnoozeAfterAnswer.js';
 import { sendMessage } from '../lib/sendQueue.js';
-import { applySnooze } from '../lib/snoozeApply.js';
 import { isLocalIdSettled, useChatStore, type ChatEventEntry } from '../stores/chatStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -38,7 +35,6 @@ export function useChatActions(
   ws: PatchWs | null,
   timeline: readonly ChatEventEntry[],
 ) {
-  const navigate = useNavigate();
   const pushError = useUiStore((s) => s.pushError);
   const resolvePermission = useChatStore((s) => s.resolvePermission);
   // The approve-all sweep reads the latest timeline at click time.
@@ -121,27 +117,6 @@ export function useChatActions(
       handlePermission(requestId, true, answers);
     },
     [handlePermission],
-  );
-
-  // Answer, then snooze again for as long as the snooze that woke the chat.
-  const handleQuestionAnswerAndSnooze = useCallback(
-    (requestId: string, answers: Record<string, string>): void => {
-      const current = useChatStore.getState().chats[chatId];
-      const until = resnoozeTarget(current, Date.now());
-      if (!current || until === null) {
-        pushError(errorCopy.failed('snooze'), { detail: 'no snooze to repeat' });
-        return;
-      }
-      handlePermission(requestId, true, answers);
-      applySnooze({
-        targets: [current],
-        until,
-        name: current.name ?? 'Chat',
-        isProject: false,
-        navigate,
-      });
-    },
-    [chatId, handlePermission, navigate, pushError],
   );
 
   const handleQuestionCancel = useCallback(
@@ -260,7 +235,6 @@ export function useChatActions(
     handleApproveAllPending,
     pendingApprovalCount,
     handleQuestionAnswer,
-    handleQuestionAnswerAndSnooze,
     handleQuestionCancel,
     handleQuestionActivity,
     handleUnqueue,

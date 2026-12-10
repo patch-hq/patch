@@ -5,7 +5,8 @@
 
 import { deriveBadge } from '../stores/chatStore.js';
 import type { ChatRow, FolderRosterEntry } from '../stores/types.js';
-import { isHidden, isSnoozed } from '../stores/types.js';
+import { inSnoozedSection } from '@patch/wire';
+import { isHidden } from '../stores/types.js';
 import { statusOf } from '../stores/types.js';
 
 /**
@@ -19,6 +20,8 @@ export interface FolderGroup {
   hostId: string;
   folder: string;
   rows: ChatRow[];
+  /** The project's chats in the Snoozed section, for its "N snoozed" row. */
+  snoozed: ChatRow[];
 }
 
 export function folderGroupKey(hostId: string, folder: string): string {
@@ -28,7 +31,7 @@ export function folderGroupKey(hostId: string, folder: string): string {
 export interface Grouped {
   manager: ChatRow | null;
   pinned: ChatRow[];
-  /** Each project's active rows. Snoozed chats appear only under the Snoozed tab. */
+  /** Each project's active rows; its snoozed chats are one row under the project, and the Snoozed tab. */
   folders: FolderGroup[];
   archived: ChatRow[];
   /** Soft-deleted chats (spec/04 § Lifecycle → E5). */
@@ -236,7 +239,12 @@ export function groupChats(
   // lapses simply stops matching — no event needed to bring the chat back.
   const now = Date.now();
   const byFolder = new Map<string, FolderGroup>();
-  const snoozedFolders = new Set<string>();
+  const folderGroup = (hostId: string, folder: string): FolderGroup => {
+    const key = folderGroupKey(hostId, folder);
+    let group = byFolder.get(key);
+    if (!group) byFolder.set(key, (group = { key, hostId, folder, rows: [], snoozed: [] }));
+    return group;
+  };
   // Folder → most-recent lastUpdated across its non-deleted chats, for the
   // Recent folders list. Special threads never contribute (E2).
   //
@@ -304,19 +312,16 @@ export function groupChats(
       hidden.push(c);
       continue;
     }
-    if (isSnoozed(c, now)) {
+    if (inSnoozedSection(c, now)) {
       snoozed.push(c);
-      if (c.folder) snoozedFolders.add(folderGroupKey(c.hostId, c.folder));
+      if (c.folder) folderGroup(c.hostId, c.folder).snoozed.push(c);
       continue;
     }
     if (c.pinned) {
       pinned.push(c);
       continue;
     }
-    const key = folderGroupKey(c.hostId, c.folder);
-    const group = byFolder.get(key);
-    if (group) group.rows.push(c);
-    else byFolder.set(key, { key, hostId: c.hostId, folder: c.folder, rows: [c] });
+    folderGroup(c.hostId, c.folder).rows.push(c);
   }
   // Every sort ends in a deterministic tiebreaker (chatId for chats, folder
   // path for folders). Without it, rows that tie on the primary key fall back
@@ -385,8 +390,7 @@ export function groupChats(
   for (const folder of deletedFolders) {
     if (!liveFolders.has(folder)) folderRecency.delete(folder);
   }
-  // A project whose only chats are snoozed is not listed anywhere but Snoozed.
-  const shownFolders = new Set<string>([...Array.from(byFolder.keys()), ...snoozedFolders]);
+  const shownFolders = new Set<string>(byFolder.keys());
   for (const p of pinned) if (p.folder) shownFolders.add(folderGroupKey(p.hostId, p.folder));
   const recentFolders = Array.from(folderRecency.entries())
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))

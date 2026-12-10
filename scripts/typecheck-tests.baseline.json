@@ -101,7 +101,6 @@
     "test/goal-evaluation.test.ts TS2322 Type '_' is not assignable to type 'EvaluateGoal'.": 3,
     "test/goal-evaluation.test.ts TS2322 Type '_' is not assignable to type '_'.": 1,
     "test/goal-evaluation.test.ts TS2339 Property 'reviewImpossible' does not exist on type '_'.": 3,
-    "test/goal-evaluation.test.ts TS2353 Object literal may only specify known properties, and 'keepSnoozed' does not exist in type '_'.": 1,
     "test/goal.test.ts TS2353 Object literal may only specify known properties, and 'sessionStoreRoot' does not exist in type 'ClaudeSessionProbeOptions'.": 1,
     "test/helpers/fakeVoiceAgentLink.ts TS7006 Parameter 'outcome' implicitly has an 'any' type.": 1,
     "test/helpers/real-host-turn.ts TS2741 Property 'localId' is missing in type '_' but required in type 'DurableTurnRequest'.": 1,

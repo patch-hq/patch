@@ -12,10 +12,14 @@ import { useEffect, useRef, useState } from 'react';
 import { useInstallPickedProviders } from './lib/useInstallPickedProviders.js';
 import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { SPECIAL_THREAD_IDS, errorCopy, type ExperimentalFeatureKey } from '@patch/wire';
+import {
+  SPECIAL_THREAD_IDS,
+  errorCopy,
+  inSnoozedSection,
+  type ExperimentalFeatureKey,
+} from '@patch/wire';
 import { Sidebar } from './components/Sidebar.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
-import { SnoozeGoalDraft } from './components/SnoozeGoalDraft.js';
 import { loadSnoozedChats } from './lib/snoozedRows.js';
 import { pruneDeviceCopy } from './lib/pruneDeviceCopy.js';
 import { MiniSidebar } from './components/MiniSidebar.js';
@@ -82,7 +86,7 @@ import { useSectionCounts } from './lib/sectionCounts.js';
 import { useDocumentTitleSync } from './lib/documentTitle.js';
 import { useFrontChatReport } from './lib/frontChat.js';
 import { useChatStore, deriveBadge } from './stores/chatStore.js';
-import { isHidden, isSnoozed } from './stores/types.js';
+import { isHidden } from './stores/types.js';
 import { useStatusIndicators } from './lib/statusIndicators.js';
 import { useSelectionStore } from './stores/selectionStore.js';
 import { stepVisibleChat } from './lib/chatGroups.js';
@@ -489,7 +493,10 @@ export function AppShell(): JSX.Element {
         const now = Date.now();
         const chats = Object.values(useChatStore.getState().chats).filter(
           (c) =>
-            c.status !== 'archived' && c.status !== 'deleted' && !isHidden(c) && !isSnoozed(c, now),
+            c.status !== 'archived' &&
+            c.status !== 'deleted' &&
+            !isHidden(c) &&
+            !inSnoozedSection(c, now),
         );
         const unread = chats
           .filter((c) => {
@@ -877,7 +884,6 @@ export function AppShell(): JSX.Element {
       <ConnectionDiagnosticsGate />
       <ErrorToasts />
       <SnoozeSheet />
-      <SnoozeGoalDraft />
       <ConfirmModal />
       <SpeechSetupModal />
       <FeatureSetupModal />

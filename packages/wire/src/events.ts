@@ -2152,6 +2152,14 @@ export const ChatStateEvent = z
      */
     snoozeRecords: z.array(SnoozeRecord).optional(),
     /**
+     * A snoozed chat that needs the user (a permission, a question, an error
+     * it has stopped retrying) is shown in the active list until that is dealt
+     * with, then drops back into its snooze (spec/04 § Snooze). The host
+     * derives it; surfaces read it. ABSENT ⇒ unchanged; a host predating the
+     * field never sends it, which surfaces read as not shown.
+     */
+    snoozeShown: z.boolean().optional(),
+    /**
      * ms epoch the chat's current run began, or `null` when it is not running.
      * Shown as the elapsed time in the snooze sheet. ABSENT ⇒ unchanged.
      */
@@ -8740,6 +8748,25 @@ export const PatchQueuePullResponseEvent = z
   .strict();
 export type PatchQueuePullResponseEvent = z.infer<typeof PatchQueuePullResponseEvent>;
 
+/**
+ * Server → host: whether the server's queue holds work for the chats named (a
+ * message waiting, or one in flight to the host). Sent when that changes and in
+ * reply to each `host.queue_input`. With `complete`, `chats` is every chat the
+ * server holds work for and any other chat of the host is held for nothing:
+ * sent on attach, so a hold the server no longer has does not survive it. Not an
+ * inbox event: it states the present, so a later frame replaces an earlier one.
+ * A snooze until done waits while a chat is held. A host older than this event
+ * drops it as an unknown type.
+ */
+export const ChatQueueHeldEvent = z
+  .object({
+    type: z.literal('chat.queue_held'),
+    chats: z.array(z.object({ chatId: z.string().min(1), held: z.boolean() }).strict()),
+    complete: z.boolean().optional(),
+  })
+  .strict();
+export type ChatQueueHeldEvent = z.infer<typeof ChatQueueHeldEvent>;
+
 // `patch.skills.request` is server-originated: it backs
 // `GET /api/skills?folder=&hostId=` (the job-editor's Skill picker, the
 // chat transcript's Skill tool-call link, and the composer's `/`
@@ -9000,7 +9027,7 @@ export const PatchLinkSummaryResponseEvent = z
 export type PatchLinkSummaryResponseEvent = z.infer<typeof PatchLinkSummaryResponseEvent>;
 
 // `patch.goal_draft.request` is server-originated: it backs
-// `POST /api/chats/:id/goal-draft`, the goal that "Snooze until complete" offers a
+// `POST /api/chats/:id/goal-draft`, the goal that "Until done" offers a
 // chat that has none (spec/04 § Snooze). The host writes the goal from the chat's
 // own conversation and only returns it; nothing is set until the user accepts or
 // edits it. NO FALLBACK: a draft that could not be written is `ok:false` with a
@@ -10210,6 +10237,8 @@ export const ChatSearchHit = z
     section: ChatSearchSection,
     pinned: z.boolean(),
     snoozedUntil: z.number().int().nullable(),
+    /** The snoozed chat needs the user, so it is listed as active (`section` is not `snoozed`). ABSENT ⇒ not shown. */
+    snoozeShown: z.boolean().optional(),
     lastUpdated: z.number().int(),
     /**
      * The job that created the chat (spec/08 § Action), filled in by the
@@ -12106,6 +12135,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   HostManagerHandoverEvent,
   PatchQueuePullRequestEvent,
   PatchQueuePullResponseEvent,
+  ChatQueueHeldEvent,
   PatchSkillsRequestEvent,
   PatchSkillsResponseEvent,
   PatchModelsRequestEvent,
@@ -12468,6 +12498,7 @@ export const EVENT_SCHEMAS = {
   'host.manager_handover': HostManagerHandoverEvent,
   'patch.queue_pull.request': PatchQueuePullRequestEvent,
   'patch.queue_pull.response': PatchQueuePullResponseEvent,
+  'chat.queue_held': ChatQueueHeldEvent,
   'patch.skills.request': PatchSkillsRequestEvent,
   'patch.skills.response': PatchSkillsResponseEvent,
   'patch.models.request': PatchModelsRequestEvent,

@@ -9,6 +9,7 @@ import type { Logger } from 'pino';
 import { CLAUDE_BACKEND_ID } from '../host.js';
 import { collectModels } from '../link/hostOps.js';
 import { FolderRegistry } from '../folders.js';
+import { draftGoalFor } from '../goalDraft.js';
 import { ModelCatalog } from '../modelCatalog.js';
 
 /** Lists a directory under a chat's pinned folder. */
@@ -256,7 +257,7 @@ export async function handleLinkSummaryRequest(
   }
 }
 
-/** The goal "Snooze until complete" offers a chat with none; nothing is set, and a failure says why. */
+/** The goal "Until done" offers a chat with none; nothing is set, and a failure says why. */
 export async function handleGoalDraftRequest(
   event: import('@patch/wire').PatchGoalDraftRequestEvent,
   daemon: Daemon,
@@ -264,7 +265,11 @@ export async function handleGoalDraftRequest(
   logger: Logger,
 ): Promise<void> {
   try {
-    const goal = await daemon.snooze.draftGoalText(event.chatId);
+    const goal = await draftGoalFor(
+      daemon.opts.draftGoal,
+      event.chatId,
+      daemon.chatState.require(event.chatId),
+    );
     sender({ type: 'patch.goal_draft.response', requestId: event.requestId, ok: true, goal });
   } catch (err) {
     const message = (err as Error).message;

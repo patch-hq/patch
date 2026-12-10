@@ -152,6 +152,11 @@ export interface ChatRow {
    * like `hidden`; absent is none.
    */
   snoozeRecords?: SnoozeRecord[];
+  /**
+   * A snoozed chat that needs the user is shown in the active list until that is
+   * dealt with (spec/04 § Snooze). Derived by the host; absent is not shown.
+   */
+  snoozeShown?: boolean;
   /** ms epoch the chat's current run began; `null`/absent when it is not running. */
   runningSince?: number | null;
   /**

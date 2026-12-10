@@ -62,21 +62,13 @@ function intParam(
 }
 
 function sectionOf(
-  chat: {
-    chatId: string;
-    status: string;
-    hidden: boolean;
-    pinned: boolean;
-    snoozedUntil: number | null;
-  },
-  now: number,
+  chat: { chatId: string; status: string; hidden: boolean; pinned: boolean },
+  snoozed: boolean,
 ): ChatSearchSection {
   if (chat.chatId === SPECIAL_THREAD_IDS.manager) return 'manager';
   if (chat.status === 'archived') return 'archived';
   if (chat.hidden) return 'hidden';
-  if (chat.status === 'active' && chat.snoozedUntil !== null && chat.snoozedUntil > now) {
-    return 'snoozed';
-  }
+  if (snoozed) return 'snoozed';
   return chat.pinned ? 'pinned' : 'folders';
 }
 
@@ -90,7 +82,7 @@ const includesAll = (lower: string, terms: string[]): boolean =>
 export function searchRecord(
   deps: Pick<ChatSearchRoutesDeps, 'chatRegistry' | 'chatLogStore'>,
   query: string,
-  opts: { fullText: boolean; includeArchived: boolean; includeHidden: boolean; now: number },
+  opts: { fullText: boolean; includeArchived: boolean; includeHidden: boolean },
 ): { hits: ChatSearchHit[]; searchedByHost: Map<string, number> } {
   const terms = parseSearchQuery(query);
   const idQuery = query.trim().toLowerCase();
@@ -129,9 +121,10 @@ export function searchRecord(
       preview: chat.preview,
       folder: chat.folder,
       status: chat.status,
-      section: sectionOf(chat, opts.now),
+      section: sectionOf(chat, deps.chatRegistry.isSnoozed(chat)),
       pinned: chat.pinned,
       snoozedUntil: chat.snoozedUntil,
+      ...(chat.snoozeShown === true ? { snoozeShown: true } : {}),
       lastUpdated: chat.lastUpdated,
       jobId: chat.jobId,
       nameMatch,
@@ -228,7 +221,6 @@ export function registerChatSearchRoutes(app: FastifyInstance, deps: ChatSearchR
         fullText,
         includeArchived,
         includeHidden,
-        now: Date.now(),
       });
       const total = hits.length;
       const end = offset + limit;

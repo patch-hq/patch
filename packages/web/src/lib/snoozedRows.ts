@@ -19,6 +19,7 @@ interface SnoozedApiRow {
   pinnedAt: number | null;
   snoozedUntil: number | null;
   snoozeRecords?: SnoozeRecord[];
+  snoozeShown?: boolean;
   runningSince?: number | null;
   hidden?: boolean;
   lastUpdated: number;
@@ -59,6 +60,7 @@ export function snoozedRowsForStore(chats: unknown[]): Array<
     disabled: false,
     snoozedUntil: c.snoozedUntil,
     ...(c.snoozeRecords ? { snoozeRecords: c.snoozeRecords } : {}),
+    ...(c.snoozeShown !== undefined ? { snoozeShown: c.snoozeShown } : {}),
     ...(c.runningSince !== undefined ? { runningSince: c.runningSince } : {}),
     hidden: c.hidden ?? false,
     lastUpdated: c.lastUpdated,

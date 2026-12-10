@@ -214,6 +214,8 @@ export interface ChatListEntry {
   snoozedUntil: number | null;
   /** What each snooze was and what happened in it (spec/04 § Snooze). */
   snoozeRecords?: SnoozeRecord[];
+  /** A snoozed chat that needs the user; drawn in the live list. */
+  snoozeShown?: boolean;
   /** ms epoch the current run began, or null. */
   runningSince?: number | null;
   /**

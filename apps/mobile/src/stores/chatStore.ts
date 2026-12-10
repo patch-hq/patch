@@ -389,6 +389,7 @@ function mergeListRow(prior: ChatRow | undefined, rosterRow: ChatListRow): ChatR
     pendingWake: r.pendingWake !== undefined ? r.pendingWake : base.pendingWake,
     snoozedUntil: r.snoozedUntil !== undefined ? r.snoozedUntil : base.snoozedUntil,
     snoozeRecords: r.snoozeRecords !== undefined ? r.snoozeRecords : base.snoozeRecords,
+    snoozeShown: r.snoozeShown !== undefined ? r.snoozeShown : base.snoozeShown,
     runningSince: r.runningSince !== undefined ? r.runningSince : base.runningSince,
     hidden: r.hidden !== undefined ? r.hidden : base.hidden,
     // `null` is the server's "not measured" (cold registry), not zero — it must
@@ -477,6 +478,7 @@ function rowsToRecord(
             hidden: prior.hidden,
             snoozedUntil: prior.snoozedUntil,
             snoozeRecords: prior.snoozeRecords,
+            snoozeShown: prior.snoozeShown,
           }
         : r,
     );
@@ -500,6 +502,7 @@ function toListRow(row: ChatRow): ChatListRow {
     pendingWake: row.pendingWake,
     snoozedUntil: row.snoozedUntil,
     ...(row.snoozeRecords !== undefined ? { snoozeRecords: row.snoozeRecords } : {}),
+    ...(row.snoozeShown !== undefined ? { snoozeShown: row.snoozeShown } : {}),
     ...(row.runningSince !== undefined ? { runningSince: row.runningSince } : {}),
     hidden: row.hidden,
     backgroundTasks: row.backgroundTasks,
@@ -783,6 +786,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             // an older host, which keeps what is known.
             snoozeRecords:
               event.snoozeRecords !== undefined ? event.snoozeRecords : row.snoozeRecords,
+            snoozeShown: event.snoozeShown !== undefined ? event.snoozeShown : row.snoozeShown,
             runningSince: event.runningSince !== undefined ? event.runningSince : row.runningSince,
             // spec/04 § Hidden — same "omitted is unchanged" rule: an explicit
             // `false` is the chat leaving Hidden and must land.
@@ -840,7 +844,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
           // Saved once after the batch, not per event.
           if (
             Boolean(chats[event.chatId]!.hidden) !== Boolean(row.hidden) ||
-            (chats[event.chatId]!.snoozedUntil ?? null) !== (row.snoozedUntil ?? null)
+            (chats[event.chatId]!.snoozedUntil ?? null) !== (row.snoozedUntil ?? null) ||
+            Boolean(chats[event.chatId]!.snoozeShown) !== Boolean(row.snoozeShown)
           ) {
             listCacheDirty = true;
           }

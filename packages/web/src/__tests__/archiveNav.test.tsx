@@ -188,7 +188,6 @@ describe('archiving the open chat moves you on', () => {
     fireEvent.click(screen.getByTestId('action-more'));
     fireEvent.click(screen.getByTestId('action-snooze'));
     fireEvent.click(screen.getByTestId('snooze-sheet-preset-1-hour'));
-    fireEvent.click(screen.getByTestId('snooze-sheet-confirm'));
     expect(loc.pathname).toBe('/chats/r3');
     expect(useChatStore.getState().chats['r2']?.snoozedUntil).not.toBeNull();
   });
@@ -199,7 +198,6 @@ describe('archiving the open chat moves you on', () => {
     fireEvent.click(screen.getByTestId('action-more'));
     fireEvent.click(screen.getByTestId('action-snooze'));
     fireEvent.click(screen.getByTestId('snooze-sheet-preset-1-hour'));
-    fireEvent.click(screen.getByTestId('snooze-sheet-confirm'));
     expect(loc.pathname).toBe('/chats/new');
   });
 

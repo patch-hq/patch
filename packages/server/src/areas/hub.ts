@@ -114,6 +114,10 @@ export function buildHubArea(
     dataDir: accountDir,
     logger: log.child({ component: 'server-queue' }),
   });
+  // A host that attaches is told what the queue holds for it.
+  hostLink.onHostStatus((hostId, status) => {
+    if (status === 'online') serverQueue.hostAttached(hostId);
+  });
   chatRegistry.setOwedWork((chatId) => serverQueue.owes(chatId));
   chatRegistry.onHostFacts((chatId, hostId) => serverQueue.hostSnapshot(chatId, hostId));
   // The server alone decides a chat's status: the registry applies each host

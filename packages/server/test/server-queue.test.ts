@@ -47,12 +47,16 @@ describe('ServerQueue', () => {
   let chats: ChatRegistry;
   let injected: WireEvent[];
   let sent: Array<{ hostId: string; surfaceId: string; event: WireEvent }>;
+  let held: WireEvent[];
   let online: boolean;
 
   const make = (extra: Partial<ServerQueueDeps> = {}): ServerQueue => {
     const queue = new ServerQueue({
       chats,
-      sendTo: (hostId, surfaceId, event) => sent.push({ hostId, surfaceId, event }),
+      sendTo: (hostId, surfaceId, event) => {
+        if (event.type === 'chat.queue_held') held.push(event);
+        else sent.push({ hostId, surfaceId, event });
+      },
       isOnline: () => online,
       inject: (e) => injected.push(e),
       onOwedChange: (chatId) => chats.recompute(chatId),
@@ -86,6 +90,7 @@ describe('ServerQueue', () => {
     hostFacts = createHostFacts('d1');
     injected = [];
     sent = [];
+    held = [];
     online = true;
     chats.observe(spawned());
   });
@@ -142,6 +147,51 @@ describe('ServerQueue', () => {
         delivery: { when: 'tool', since: expect.any(Number) },
       },
     ]);
+  });
+
+  describe('telling the host what the queue holds (chat.queue_held)', () => {
+    const frames = (): unknown[] => held.map((e) => (e as { chats: unknown }).chats);
+
+    test('says held when a message waits, and not held when it has gone, once each', () => {
+      const q = make();
+      hostFrame(q, state('running'));
+      q.enqueue('srf-1', input('L1'));
+      q.enqueue('srf-1', input('L2'));
+      expect(frames()).toEqual([[{ chatId: 'c1', held: true }]]);
+      hostFrame(q, state('idle', { status: 'archived' }));
+      expect(frames()).toEqual([[{ chatId: 'c1', held: true }], [{ chatId: 'c1', held: false }]]);
+    });
+
+    test('answers every message the host sent back, even when it changes nothing', () => {
+      const q = make();
+      hostFrame(q, state('running'));
+      q.enqueue('srf-1', input('L1'));
+      held.length = 0;
+      hostFrame(q, { type: 'host.queue_input', hostId: 'd1', event: input('L1') } as WireEvent);
+      expect(frames()).toEqual([[{ chatId: 'c1', held: true }]]);
+    });
+
+    test('tells a host that attaches every chat of its own the queue holds, as a complete list', () => {
+      const q = make();
+      hostFrame(q, state('running'));
+      q.enqueue('srf-1', input('L1'));
+      held.length = 0;
+      q.hostAttached('d1');
+      expect(held).toEqual([
+        { type: 'chat.queue_held', chats: [{ chatId: 'c1', held: true }], complete: true },
+      ]);
+      q.hostAttached('other');
+      expect(held.at(-1)).toEqual({ type: 'chat.queue_held', chats: [], complete: true });
+    });
+
+    test('a failed send is logged, not thrown into the message that caused it', () => {
+      const q = make();
+      (q as unknown as { deps: ServerQueueDeps }).deps.sendTo = () => {
+        throw new Error('socket closed');
+      };
+      hostFrame(q, state('running'));
+      expect(() => q.enqueue('srf-1', input('L1'))).not.toThrow();
+    });
   });
 
   test('takes a side-branch or voice-device message like any other', () => {

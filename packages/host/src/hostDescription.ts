@@ -1,7 +1,12 @@
 // This host's `host.host` self-description, rebuilt from live state each time so a surface
 // never renders a stale backend or component list, and published after anything it reports changes.
 
-import { type HostInfoEvent, type SandboxState, TTS_VOICE_SETTING, TtsBackendId } from '@patch/wire';
+import {
+  type HostInfoEvent,
+  type SandboxState,
+  TTS_VOICE_SETTING,
+  TtsBackendId,
+} from '@patch/wire';
 import type { AcpRegistry } from './acpRegistry.js';
 import type { ClaudeAccounts } from './accounts/claudeAccounts.js';
 import type { Daemon } from './chatRunner.js';

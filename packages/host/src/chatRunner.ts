@@ -1136,7 +1136,7 @@ export class Daemon implements ChatContext {
 
   emitState(chatId: string): void {
     if (!this.stopping) {
-      this.snooze.observe(chatId);
+      this.snooze.evaluate(chatId);
     }
     this.stateEvent.observe(chatId);
     const ev = this.stateEvent.build(chatId);

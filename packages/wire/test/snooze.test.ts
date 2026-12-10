@@ -8,8 +8,6 @@ import {
   SNOOZE_UNTIL_COMPLETE,
   formatWakeAt,
   snoozeDividerText,
-  SNOOZE_SLIDER_HOURS,
-  snoozeSliderLabel,
   type SnoozeRecord,
 } from '../src/index.js';
 
@@ -24,7 +22,7 @@ const rec = (over: Partial<SnoozeRecord> = {}): SnoozeRecord => ({
   ...over,
 });
 
-const base = { activity: 'idle', askingQuestion: false, now: 50 } as const;
+const base = { activity: 'idle', now: 50 } as const;
 
 describe('deriveSnoozeOutcome', () => {
   it('did nothing → none', () => {
@@ -38,23 +36,11 @@ describe('deriveSnoozeOutcome', () => {
       kind: 'running',
     });
   });
-  it('blocked on a permission or question → waiting since it began', () => {
-    expect(
-      deriveSnoozeOutcome({ ...base, activity: 'awaiting-permission', waitingSince: 11 }),
-    ).toEqual({ kind: 'waiting', at: 11 });
-    expect(deriveSnoozeOutcome({ ...base, askingQuestion: true, waitingSince: 12 })).toEqual({
-      kind: 'waiting',
-      at: 12,
-    });
-  });
-  it('errored → errored at the error time; waiting outranks it', () => {
+  it('errored → errored at the error time', () => {
     expect(deriveSnoozeOutcome({ ...base, activity: 'errored', erroredAt: 30 })).toEqual({
       kind: 'errored',
       at: 30,
     });
-    expect(
-      deriveSnoozeOutcome({ ...base, activity: 'awaiting-permission', erroredAt: 30 }).kind,
-    ).toBe('waiting');
   });
   it('falls back to the wake time when the moment was not tracked', () => {
     expect(deriveSnoozeOutcome({ ...base, activity: 'errored' })).toEqual({
@@ -105,12 +91,11 @@ describe('formatSnoozeDuration', () => {
   });
 });
 
-describe('until complete', () => {
-  it('reads as "done" and the open divider says until complete', () => {
+describe('until done', () => {
+  it('reads as "done" and the open divider says until done', () => {
     expect(formatWakeAt(SNOOZE_UNTIL_COMPLETE)).toBe('done');
-    expect(formatWakeAt(SNOOZE_UNTIL_COMPLETE, Date.now(), true)).toBe('goal met');
     const open = rec({ until: SNOOZE_UNTIL_COMPLETE, endedAt: null, startedAt: 1_700_000_000_000 });
-    expect(snoozeDividerText(open)).toMatch(/^Snoozed \d\d:\d\d – until complete$/);
+    expect(snoozeDividerText(open)).toMatch(/^Snoozed \d\d:\d\d – until done$/);
   });
   it('a same-minute snooze that errored reads as a failed, retried turn', () => {
     const t = new Date(2026, 10, 11, 12, 24, 5).getTime();
@@ -121,24 +106,5 @@ describe('until complete', () => {
       outcome: { kind: 'errored', at: t + 1_000 },
     });
     expect(snoozeDividerText(r)).toBe('Turn failed at 12:24 and was retried');
-  });
-});
-
-describe('snooze slider stops', () => {
-  it('are ascending and labelled in hours, days and weeks', () => {
-    expect([...SNOOZE_SLIDER_HOURS]).toEqual([...SNOOZE_SLIDER_HOURS].sort((a, b) => a - b));
-    expect(SNOOZE_SLIDER_HOURS.map(snoozeSliderLabel)).toEqual([
-      '1 hour',
-      '2 hours',
-      '3 hours',
-      '4 hours',
-      '6 hours',
-      '8 hours',
-      '12 hours',
-      '1 day',
-      '2 days',
-      '3 days',
-      '1 week',
-    ]);
   });
 });

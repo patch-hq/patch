@@ -75,3 +75,32 @@ describe('stale roster after hide / snooze', () => {
     expect(chat().hidden).toBe(false);
   });
 });
+
+describe('snoozeShown — a snoozed chat that needs the user', () => {
+  const state = (extra: object, lastUpdated: number): void =>
+    useChatStore.getState().applyEvent({
+      type: 'chat.state',
+      chatId: 'c1',
+      chatStatus: { state: 'idle', since: 0 },
+      permissionMode: 'auto',
+      lastUpdated,
+      ...extra,
+    } as WireEvent);
+
+  it('lands from chat.state, is kept when a frame omits it, and clears when sent false', () => {
+    state({ snoozedUntil: 9_999_999_999_999, snoozeShown: true }, 101);
+    expect(chat().snoozeShown).toBe(true);
+    state({}, 102);
+    expect(chat().snoozeShown).toBe(true);
+    state({ snoozeShown: false }, 103);
+    expect(chat().snoozeShown).toBe(false);
+  });
+
+  it('comes from the roster row, and a roster taken before a newer state does not undo it', () => {
+    useChatStore.getState().hydrate([toChatListRow({ ...ENTRY, snoozeShown: true })]);
+    expect(chat().snoozeShown).toBe(true);
+    state({ snoozeShown: false }, 101);
+    useChatStore.getState().hydrate([toChatListRow({ ...ENTRY, snoozeShown: true })]);
+    expect(chat().snoozeShown).toBe(false);
+  });
+});

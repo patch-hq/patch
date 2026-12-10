@@ -9,7 +9,7 @@ import pino from 'pino';
 import WS, { WebSocketServer, type WebSocket } from 'ws';
 import { EventEmitter } from 'node:events';
 import type { AddressInfo } from 'node:net';
-import type { WireEvent } from '@patch/wire';
+import { MIN_SERVER_PROTOCOL, type WireEvent } from '@patch/wire';
 import {
   createServerLink,
   BACKOFF_SCHEDULE_MS,
@@ -70,7 +70,7 @@ interface FakeServer {
  * then replies `auth.ok` + `host.online` (the pinned contract). All later
  * frames are collected in `received`.
  */
-function startFakeServer(): Promise<FakeServer> {
+function startFakeServer(protocol = MIN_SERVER_PROTOCOL): Promise<FakeServer> {
   const wss = new WebSocketServer({ port: 0 });
   const received: Record<string, unknown>[] = [];
   let current: WebSocket | undefined;
@@ -90,7 +90,7 @@ function startFakeServer(): Promise<FakeServer> {
         ws.send(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -177,6 +177,34 @@ describe('serverLink', () => {
     expect(hello['clientVersion']).toBe('9.9.9');
     expect(hello['auth']).toBe('the-daemon-jwt');
     await waitFor(() => link.isOnline());
+  });
+
+  it('refuses a server older than the minimum protocol, and says why', async () => {
+    const server = await startFakeServer(MIN_SERVER_PROTOCOL - 1);
+    servers.push(server);
+    const errors: unknown[] = [];
+    let authed = 0;
+    const link = track(
+      createServerLink({
+        outbox: memoryOutbox(),
+        inbox: memoryInbox(),
+        url: server.url,
+        daemonKey: 'jwt',
+        clientVersion: '1.0.0',
+        logger: { ...silent, error: (...a: unknown[]) => errors.push(a) } as never,
+        onAuthed: () => {
+          authed += 1;
+        },
+      }),
+    );
+    link.start();
+    await waitFor(() => errors.length > 0);
+    expect((errors[0] as unknown[])[0]).toMatchObject({
+      serverProtocol: MIN_SERVER_PROTOCOL - 1,
+      required: MIN_SERVER_PROTOCOL,
+    });
+    expect(authed).toBe(0);
+    expect(link.isOnline()).toBe(false);
   });
 
   it('calls onAuthed after the server sends auth.ok', async () => {
@@ -629,7 +657,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -682,7 +710,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -723,7 +751,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             hosts: [],
             accountId: 'a',
             surfaceId: 'daemon-1',
@@ -744,7 +772,7 @@ describe('serverLink', () => {
       socket.emit('open');
       const json = JSON.stringify({
         type: 'auth.ok',
-        protocol: 6,
+        protocol: 7,
         hosts: [],
         accountId: 'acct-1',
         surfaceId: 'daemon-1',
@@ -762,7 +790,7 @@ describe('serverLink', () => {
       socket.emit('open');
       const json = JSON.stringify({
         type: 'auth.ok',
-        protocol: 6,
+        protocol: 7,
         hosts: [],
         accountId: 'acct-1',
         surfaceId: 'daemon-1',
@@ -797,7 +825,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -843,7 +871,7 @@ describe('serverLink', () => {
           Buffer.from(
             JSON.stringify({
               type: 'auth.ok',
-              protocol: 6,
+              protocol: 7,
               hosts: [],
               accountId: 'a',
               surfaceId: 'd',
@@ -915,7 +943,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -945,7 +973,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -958,7 +986,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -1011,7 +1039,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -1085,7 +1113,7 @@ describe('serverLink', () => {
     // roster fails this build's schema.
     const unreadableGreeting = JSON.stringify({
       type: 'auth.ok',
-      protocol: 6,
+      protocol: 7,
       accountId: 'acct-1',
       surfaceId: 'daemon-1',
       hosts: [{ host: { type: 'host.host' } }],
@@ -1147,7 +1175,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
             hosts: [],
@@ -1236,7 +1264,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',

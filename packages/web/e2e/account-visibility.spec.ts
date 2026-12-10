@@ -170,7 +170,9 @@ test('a turn that moved account because the last ran out says so, in local time'
     seq: 9001,
     accountSwitch: { from: 'work', to: 'personal', until },
   });
-  const line = page.getByTestId('system-line').filter({ hasText: 'Switched from work to personal' });
+  const line = page
+    .getByTestId('system-line')
+    .filter({ hasText: 'Switched from work to personal' });
   await expect(line).toBeVisible();
   await expect(line).toContainText('work is out until');
   // Rendered from the instant, never the raw epoch.

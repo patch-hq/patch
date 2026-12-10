@@ -221,18 +221,11 @@ export class ChatLifecycle {
 
   /**
    * The agent declares what the chat is to the user: `question` when it is blocked on them,
-   * `report` when it wants to be seen. It records the status, brings the chat out of Archived,
-   * shows it through Hidden while it stands, and ends an until-complete snooze. It sends no notification.
-   * `quietIfSnoozed`: a progress note that must not move or un-hide a snoozed chat.
+   * `report` when it wants to be seen. It records the status, brings the chat out of Archived, and
+   * shows it through Hidden or Snoozed while it stands. It sends no notification.
    */
-  async declareStatus(
-    chatId: string,
-    kind: 'question' | 'report',
-    text: string,
-    opts: { quietIfSnoozed?: boolean } = {},
-  ): Promise<void> {
+  async declareStatus(chatId: string, kind: 'question' | 'report', text: string): Promise<void> {
     const state = this.host.chatState.require(chatId);
-    const quiet = opts.quietIfSnoozed === true && state.snoozedUntil !== null;
     const at = this.host.now();
     const declared = { kind, text, at };
     state.declaredStatus = declared;
@@ -241,20 +234,15 @@ export class ChatLifecycle {
     this.host.metaStore.update(chatId, (m) => ({
       ...m,
       declaredStatus: declared,
-      ...(quiet ? {} : { updatedAt: at }),
+      updatedAt: at,
     }));
-    if (quiet) {
-      this.host.emitState(chatId);
-      return;
-    }
     if (state.status === 'archived') await this.setArchived(chatId, false);
     this.host.emitState(chatId);
-    this.host.snooze.wakeIfUntilComplete(chatId);
   }
 
   /**
-   * The action a `patch_ask_human` asked for has happened. The ask and the goal hold clear, and
-   * the chat returns to the snooze the ask woke it from. `user` sends the agent a short turn;
+   * The action a `patch_ask_human` asked for has happened. The ask and the goal hold clear.
+   * `user` sends the agent a short turn;
    * `agent` saw it itself and is already running. Throws when nothing is outstanding.
    */
   async resolveAsk(chatId: string, by: 'user' | 'agent', rejected = false): Promise<void> {
@@ -263,7 +251,6 @@ export class ChatLifecycle {
       throw new Error(`resolveAsk: ${chatId} is not waiting on an action`);
     }
     const task = state.declaredStatus.text;
-    const restore = this.host.snooze.restoreTarget(chatId);
     this.host.goals.releaseUserHold(chatId);
     this.clearDeclared(chatId, state, true);
     this.host.emitState(chatId);
@@ -277,7 +264,6 @@ export class ChatLifecycle {
         origin: 'machine',
       });
     }
-    if (restore !== null) await this.host.snooze.resume(chatId, restore);
   }
 
   /** A person's turn puts the question aside until it settles; a report is stale at once. */
@@ -296,7 +282,6 @@ export class ChatLifecycle {
     const state = this.host.chatState.get(chatId);
     if (!state || state.declaredStatus !== pending) return;
     this.clearDeclared(chatId, state, true);
-    this.host.snooze.resumeAfterAnswer(chatId);
   }
 
   private clearDeclared(chatId: string, state: ChatState, withSummary: boolean): void {

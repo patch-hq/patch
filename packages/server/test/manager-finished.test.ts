@@ -82,7 +82,7 @@ describe('ManagerFinishedCollector', () => {
   const ids = (i: number): string[] => delivered[i]!.chats.map((c) => c.chatId);
 
   beforeEach(() => {
-    chats = new ChatRegistry({ logger });
+    chats = new ChatRegistry({ logger, now: () => nowMs });
     delivered = [];
     hostOnline = true;
     hostTakes = true;

@@ -16,7 +16,7 @@ import {
   Target,
   Zap,
 } from 'lucide-react-native';
-import { describeReminderEvery } from '@patch/wire';
+import { describeReminderEvery, formatWakeAt } from '@patch/wire';
 import { apiUrl } from '../../../config';
 import { api } from '../../../api/rest';
 import { useChatStore } from '../../../stores/chatStore';
@@ -29,7 +29,7 @@ import { cancelWake, planOf, todoSummary, writeGoal, writeReminder } from '../..
 import { providerContextVerbosity } from '../../../lib/preferences';
 import { openArtifactTarget } from '../../../lib/pads';
 import { creditPause, creditPauseText, goalPausedByStop } from '@patch/wire';
-import { formatWakeCountdown, formatWakeTime } from '../../../lib/snooze';
+import { formatWakeCountdown } from '../../../lib/snooze';
 import { openArtifactViewer } from '../../ArtifactViewer';
 import { showHiddenChat, toggleArchive, unsnoozeChat } from '../../ChatLongPressSheet';
 import { ContextDisclosure } from '../../ContextDisclosure';
@@ -291,7 +291,7 @@ export function useStateItems(row: ChatRow | undefined): Array<StatusItem | null
           id: 'snoozed',
           tier: 'about',
           icon: Moon,
-          summary: `Snoozed until ${formatWakeTime(row.snoozedUntil, row.goal !== null)}`,
+          summary: `Snoozed until ${formatWakeAt(row.snoozedUntil)}`,
           actions: [{ id: 'unsnooze', label: 'Unsnooze', onPress: () => unsnoozeChat(row.chatId) }],
           testID: 'status-snoozed',
         }

@@ -13,8 +13,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
 import { isSnoozed } from '../stores/types.js';
 import type { ChatRow } from '../stores/types.js';
-import { formatWakeTime } from './SnoozeMenu.js';
-import { errorCopy } from '@patch/wire';
+import { errorCopy, formatWakeAt } from '@patch/wire';
 
 export function SnoozedBanner({ row }: { row: ChatRow }): JSX.Element | null {
   const patchRow = useChatStore((s) => s.patchRow);
@@ -37,7 +36,7 @@ export function SnoozedBanner({ row }: { row: ChatRow }): JSX.Element | null {
     <div className="archived-banner" data-testid="snoozed-banner" role="status">
       <span className="archived-banner-label">
         <Clock size={14} aria-hidden />
-        Snoozed until {formatWakeTime(row.snoozedUntil!, row.goal !== null)}
+        Snoozed until {formatWakeAt(row.snoozedUntil!)}
       </span>
       <button
         type="button"

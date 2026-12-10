@@ -5,8 +5,8 @@
 // all derive from the same ones.
 
 import { z } from 'zod';
-import { count } from './plural.js';
 
+/** `waiting` is no longer produced; it stays so a record written earlier still parses. */
 export const SnoozeOutcomeKind = z.enum(['finished', 'waiting', 'errored', 'running', 'none']);
 export type SnoozeOutcomeKind = z.infer<typeof SnoozeOutcomeKind>;
 
@@ -37,11 +37,12 @@ export const SnoozeRecord = z
     endedAt: z.number().int().nullable(),
     /** Tracked while snoozed, final once `endedAt` is set. */
     outcome: SnoozeOutcome,
-    /** Tracking for `outcome`: last turn finish, last error, when it began waiting on a person. */
+    /** Tracking for `outcome`: last turn finish and last error. */
     finishedAt: z.number().int().optional(),
     erroredAt: z.number().int().optional(),
     /** The error behind `erroredAt`. */
     error: SnoozeError.optional(),
+    /** No longer written (a chat that needs the user is shown instead); kept so older records still parse. */
     waitingSince: z.number().int().optional(),
     /**
      * An until-complete snooze that waits for the whole set (a project snooze):
@@ -65,45 +66,21 @@ export function isSnoozeUntilComplete(until: number | null | undefined): boolean
   return until === SNOOZE_UNTIL_COMPLETE;
 }
 
-/**
- * The stops of the Snooze sheet's duration slider (spec/04 § Snooze), in hours,
- * shared so web and mobile offer the same steps. The slider moves between these,
- * never between arbitrary values.
- */
-export const SNOOZE_SLIDER_HOURS: readonly number[] = [1, 2, 3, 4, 6, 8, 12, 24, 48, 72, 168];
-
-/** `3` → "3 hours", `1` → "1 hour", `24` → "1 day", `168` → "1 week". */
-export function snoozeSliderLabel(hours: number): string {
-  const [n, unit] =
-    hours % 168 === 0
-      ? [hours / 168, 'week']
-      : hours % 24 === 0
-        ? [hours / 24, 'day']
-        : [hours, 'hour'];
-  return count(n, unit);
-}
-
 /** How many records a chat keeps. */
 export const MAX_SNOOZE_RECORDS = 20;
 
 /** The state `deriveSnoozeOutcome` reads. */
 export interface SnoozeOutcomeInput {
   activity: 'idle' | 'running' | 'awaiting-permission' | 'errored';
-  /** A declared `patch_ask_human` question is outstanding. */
-  askingQuestion: boolean;
   finishedAt?: number | undefined;
   erroredAt?: number | undefined;
   error?: SnoozeError | undefined;
-  waitingSince?: number | undefined;
-  /** Used when the chat is waiting/errored but no moment was tracked. */
+  /** Used when the chat errored but no moment was tracked. */
   now: number;
 }
 
 /** What happened in a snooze, from the chat's state when it ended. */
 export function deriveSnoozeOutcome(i: SnoozeOutcomeInput): SnoozeOutcome {
-  if (i.activity === 'awaiting-permission' || i.askingQuestion) {
-    return { kind: 'waiting', at: i.waitingSince ?? i.now };
-  }
   if (i.activity === 'errored') {
     return i.error
       ? { kind: 'errored', at: i.erroredAt ?? i.now, error: i.error }
