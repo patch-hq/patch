@@ -96,7 +96,7 @@ import { BatchStore } from './batch/store.js';
 import { registerBatchRoutes } from './batch/routes.js';
 import { BatchNotifier } from './notifications/batch.js';
 import { FolderRegistry } from './folder-registry.js';
-import { registerFolderRoutes, requireAuth } from './folder-routes.js';
+import { registerFolderRoutes } from './folder-routes.js';
 import { registerHostFilesRoutes } from './host-files-routes.js';
 import { managerFolderProblem } from './manager-folder-check.js';
 import { registerMcpAppRoutes } from './mcp-app-routes.js';
@@ -174,6 +174,7 @@ import { registerDevDiagRoutes, registerJobsDiagRoutes } from './dev-diag.js';
 import { ExpoPushBackend, sendExpoData } from './notifications/expo.js';
 import { startHandoverPush } from './view-position-push.js';
 import { turnPhase } from './chat-status.js';
+import { authed } from './http/authed.js';
 
 /** How long a socket has to answer the going-away notice before a stop cuts it. */
 export const WS_CLOSE_GRACE_MS = 2_000;
@@ -2129,49 +2130,39 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // A closing page ends its call (spec/07 § Ending a call): the browser lets a
   // `keepalive` request outlive the page, which a socket frame does not. The same
   // request the surface would have sent on its socket, recorded the same way.
-  app.post('/api/voice/end', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
-    const body = VoiceEndCallRequestEvent.safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
-    wsHub.recordCallEnd(auth.surfaceId, body.data);
-    return reply.code(200).send({ ok: true });
-  });
+  app.post(
+    '/api/voice/end',
+    authed(registry, async (req, reply, auth) => {
+      const body = VoiceEndCallRequestEvent.safeParse(req.body);
+      if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
+      wsHub.recordCallEnd(auth.surfaceId, body.data);
+      return reply.code(200).send({ ok: true });
+    }),
+  );
 
-  app.delete<{ Params: { hostId: string } }>('/api/hosts/:hostId', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
-    const { hostId } = req.params;
-    if (!registry.isRegisteredHost(hostId)) {
-      return reply.code(404).send({
-        error: 'unknown_host',
-        message: `no host registered with hostId: ${hostId}`,
-        hostId,
-        knownHosts: registry.registeredHostIds(),
-      });
-    }
-    try {
-      removeHostFromAccount(hostId, auth.surfaceId);
-    } catch (e) {
-      if (e instanceof ManagerHomeError && e.code === 'is_home') {
-        return reply.code(409).send({ error: 'manager_home', message: e.message, hostId });
+  app.delete(
+    '/api/hosts/:hostId',
+    authed<{ Params: { hostId: string } }>(registry, async (req, reply, auth) => {
+      const { hostId } = req.params;
+      if (!registry.isRegisteredHost(hostId)) {
+        return reply.code(404).send({
+          error: 'unknown_host',
+          message: `no host registered with hostId: ${hostId}`,
+          hostId,
+          knownHosts: registry.registeredHostIds(),
+        });
       }
-      throw e;
-    }
-    return { ok: true, hosts: wsHub.hosts() };
-  });
+      try {
+        removeHostFromAccount(hostId, auth.surfaceId);
+      } catch (e) {
+        if (e instanceof ManagerHomeError && e.code === 'is_home') {
+          return reply.code(409).send({ error: 'manager_home', message: e.message, hostId });
+        }
+        throw e;
+      }
+      return { ok: true, hosts: wsHub.hosts() };
+    }),
+  );
 
   registerHostControlRoutes(app, {
     logger: log.child({ component: 'host-control-routes' }),
@@ -2204,45 +2195,40 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // The CLI called this path and the server never had it, so naming another
   // host failed with route-not-found. It relays the same `host.update` frame a
   // surface's "Update now" sends; the host installs the newest published build.
-  app.post<{ Body: { hostId?: string; force?: boolean } | undefined }>(
+  app.post(
     '/api/hosts/update',
-    async (req, reply) => {
-      let auth;
-      try {
-        auth = await requireAuth(req, registry);
-      } catch (e) {
-        return reply
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message });
-      }
-      const hostId = req.body?.hostId;
-      if (typeof hostId !== 'string' || hostId.length === 0) {
-        return reply
-          .code(400)
-          .send({ error: 'hostId_required', message: 'name the host this applies to' });
-      }
-      if (!registry.isRegisteredHost(hostId)) {
-        return reply.code(404).send({
-          error: 'unknown_host',
-          message: `no host registered with hostId: ${hostId}`,
+    authed<{ Body: { hostId?: string; force?: boolean } | undefined }>(
+      registry,
+      async (req, reply, auth) => {
+        const hostId = req.body?.hostId;
+        if (typeof hostId !== 'string' || hostId.length === 0) {
+          return reply
+            .code(400)
+            .send({ error: 'hostId_required', message: 'name the host this applies to' });
+        }
+        if (!registry.isRegisteredHost(hostId)) {
+          return reply.code(404).send({
+            error: 'unknown_host',
+            message: `no host registered with hostId: ${hostId}`,
+            hostId,
+            knownHosts: registry.registeredHostIds(),
+          });
+        }
+        if (!hostLink.isOnline(hostId)) {
+          return reply
+            .code(503)
+            .send({ error: 'host_offline', message: `${hostId} is offline`, hostId });
+        }
+        const force = req.body?.force === true;
+        hostLink.sendTo(hostId, auth.surfaceId, {
+          type: 'host.update',
           hostId,
-          knownHosts: registry.registeredHostIds(),
+          ...(force ? { force: true } : {}),
         });
-      }
-      if (!hostLink.isOnline(hostId)) {
-        return reply
-          .code(503)
-          .send({ error: 'host_offline', message: `${hostId} is offline`, hostId });
-      }
-      const force = req.body?.force === true;
-      hostLink.sendTo(hostId, auth.surfaceId, {
-        type: 'host.update',
-        hostId,
-        ...(force ? { force: true } : {}),
-      });
-      log.info({ hostId, requestedBy: auth.surfaceId, force }, 'host update requested');
-      return reply.code(202).send({ ok: true, hostId });
-    },
+        log.info({ hostId, requestedBy: auth.surfaceId, force }, 'host update requested');
+        return reply.code(202).send({ ok: true, hostId });
+      },
+    ),
   );
 
   // Renaming a host is SERVER-owned, even when the CLI naming it runs on
@@ -2880,17 +2866,13 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // ---- relay status (spec/10 § Relay) ----
   // What Settings shows under remote access: whether devices can reach this
   // server through the relay right now, and what a new one would be told.
-  app.get('/api/relay', async (req, reply) => {
-    try {
-      await requireAuth(req, registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
-    if (!opts.relay) return reply.code(200).send({ enabled: false });
-    return reply.code(200).send({ enabled: true, ...opts.relay.info(), ...opts.relay.status() });
-  });
+  app.get(
+    '/api/relay',
+    authed(registry, async (req, reply) => {
+      if (!opts.relay) return reply.code(200).send({ enabled: false });
+      return reply.code(200).send({ enabled: true, ...opts.relay.info(), ...opts.relay.status() });
+    }),
+  );
 
   // ---- jobs system (group 9 task B) ----
   // Jobs DATA lives on the server (persisted at <dataDir>/jobs/*.json).

@@ -21,9 +21,9 @@ import {
 } from '@patch/wire/web-bot-auth';
 import type { HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
-import { requireAuth } from './folder-routes.js';
 import type { SharedSettings } from '@patch/wire';
 import { isIP } from 'node:net';
+import { authed } from './http/authed.js';
 
 export const AGENT_PAGE_PATH = '/agent';
 export const WEB_BOT_AUTH_STATUS_PATH = '/api/web-bot-auth';
@@ -181,32 +181,28 @@ export function registerWebBotAuthRoutes(
       );
   });
 
-  app.get(WEB_BOT_AUTH_STATUS_PATH, async (req, reply) => {
-    try {
-      await requireAuth(req, opts.registry);
-    } catch (err) {
-      return reply
-        .code((err as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (err as Error).message });
-    }
-    const forwardedHost = String(req.headers['x-forwarded-host'] ?? '')
-      .split(',')[0]
-      ?.trim();
-    const authority = forwardedHost || req.headers.host || '';
-    const forwardedProto = String(req.headers['x-forwarded-proto'] ?? '')
-      .split(',')[0]
-      ?.trim();
-    const protocol = forwardedProto || (req.protocol === 'https' ? 'https' : 'http');
-    const origin = `${protocol}://${authority}`;
-    const key = parseWebBotAuthKey(opts.keyB64());
-    const ready = isPublicAuthority(protocol, authority);
-    return reply.code(200).send({
-      ready,
-      issue: ready ? null : 'Web Bot Auth requires a publicly accessible HTTPS server',
-      origin,
-      agentUrl: `${origin}${AGENT_PAGE_PATH}`,
-      directoryUrl: `${origin}${DIRECTORY_PATH}`,
-      keyId: key.keyId,
-    });
-  });
+  app.get(
+    WEB_BOT_AUTH_STATUS_PATH,
+    authed(opts.registry, async (req, reply) => {
+      const forwardedHost = String(req.headers['x-forwarded-host'] ?? '')
+        .split(',')[0]
+        ?.trim();
+      const authority = forwardedHost || req.headers.host || '';
+      const forwardedProto = String(req.headers['x-forwarded-proto'] ?? '')
+        .split(',')[0]
+        ?.trim();
+      const protocol = forwardedProto || (req.protocol === 'https' ? 'https' : 'http');
+      const origin = `${protocol}://${authority}`;
+      const key = parseWebBotAuthKey(opts.keyB64());
+      const ready = isPublicAuthority(protocol, authority);
+      return reply.code(200).send({
+        ready,
+        issue: ready ? null : 'Web Bot Auth requires a publicly accessible HTTPS server',
+        origin,
+        agentUrl: `${origin}${AGENT_PAGE_PATH}`,
+        directoryUrl: `${origin}${DIRECTORY_PATH}`,
+        keyId: key.keyId,
+      });
+    }),
+  );
 }
