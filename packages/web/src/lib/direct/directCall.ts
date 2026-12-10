@@ -144,6 +144,16 @@ interface DirectCallSpec {
 }
 let call: DirectCallSpec | null = null;
 
+/**
+ * A turn's stage timings go to the console and, in the desktop app, its log
+ * (`~/.patch/logs/ui.log`), so a slow call shows where its time went.
+ */
+function logTiming(line: string): void {
+  console.info(`direct call timing: ${line}`);
+  const bridge = (window as { patch?: { logCallAudio?: (detail: string) => void } }).patch;
+  bridge?.logCallAudio?.(`timing ${line}`);
+}
+
 /** Open the line: the microphone, the engines and the chat, for a new or resumed call. */
 async function openLine(spec: DirectCallSpec): Promise<void> {
   const { chatId, resolved, deps } = spec;
@@ -175,6 +185,7 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
         },
         longPauseMs: prefs.dictationPauseSeconds * 1000,
         detectTurns: prefs.dictationTurnDetection,
+        onTiming: logTiming,
       },
       // The agent-working sound follows this status (voiceController's call-sound loops).
       (status) => useVoiceStore.getState().setDirectStatus(status),
