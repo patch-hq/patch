@@ -290,7 +290,12 @@ function onDelta(w: Work, e: Of<'chat.message_delta'>): void {
 
 // ------------------------------------------------------------------- errors
 
-/** Mark a turn failure on the message that failed (Retry / Continue, spec/12). */
+/**
+ * A turn's failure is that turn's last outcome. The fact is marked on the user
+ * message that failed (what Retry / Continue act on, spec/12); the failure
+ * itself is its own row at its own seq, so it follows everything the turn drew
+ * and, once the turn is re-sent, stays on the attempt that failed.
+ */
 function markFailedTurn(w: Work, e: Of<'chat.error'>): boolean {
   if (lastIndexWhere(w.live, (x) => x.turnFailure?.seq === e.seq) >= 0) return true;
   const named = (x: Entry): boolean =>
@@ -302,14 +307,24 @@ function markFailedTurn(w: Work, e: Of<'chat.error'>): boolean {
     at = lastIndexWhere(w.live, (x) => x.kind === 'message' && x.role === 'user' && !x.turnFailure);
   if (at < 0) return false;
   const turn = w.live[at]!;
-  replace(w, turn, {
-    ...turn,
-    turnFailure: {
-      seq: e.seq,
-      code: e.error.code,
-      message: e.error.message,
-      ...(e.error.provider === undefined ? {} : { provider: e.error.provider }),
-    },
+  const turnFailure = {
+    seq: e.seq,
+    code: e.error.code,
+    message: e.error.message,
+    ...(e.error.provider === undefined ? {} : { provider: e.error.provider }),
+  };
+  replace(w, turn, { ...turn, turnFailure });
+  const attempt = attemptAt(w, e.seq);
+  appendOnce(w, {
+    key: `tf${e.seq}`,
+    seq: e.seq,
+    rank: e.seq,
+    kind: 'error',
+    errorCode: e.error.code,
+    content: e.error.message,
+    turnFailure,
+    turnSeq: turn.seq,
+    ...(attempt === undefined ? {} : { attempt }),
   });
   return true;
 }

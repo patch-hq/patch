@@ -306,7 +306,7 @@ describe('chatStore — a failure stays on its turn', () => {
     stateAt('running', 11);
     expect(userBubbles()[0]?.turnFailure?.message).toBe('boom');
     const rows = useChatStore.getState().timelines['c1'] ?? [];
-    expect(rows.some((e) => e.kind === 'error')).toBe(false);
+    expect(rows.filter((e) => e.kind === 'error')).toHaveLength(1);
   });
 
   it('keeps the mark while the chat stays errored', () => {

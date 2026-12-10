@@ -2536,14 +2536,28 @@ describe('ChatRoute regression', () => {
     expect(screen.queryByTestId('delivery-retry')).not.toBeInTheDocument();
   });
 
-  const failed = (seq: number, failure: Record<string, unknown>) => ({
-    seq,
-    kind: 'message' as const,
-    role: 'user' as const,
-    content: 'do the thing',
-    localId: `L-${seq}`,
-    turnFailure: { seq: 5, code: 'sdk_error', message: '', ...failure },
-  });
+  // A failed turn: the user message that is marked, then the failure as its own row after it.
+  const failed = (seq: number, failure: Record<string, unknown>) => {
+    const turnFailure = { seq: seq + 1, code: 'sdk_error', message: '', ...failure };
+    return [
+      {
+        seq,
+        kind: 'message' as const,
+        role: 'user' as const,
+        content: 'do the thing',
+        localId: `L-${seq}`,
+        turnFailure,
+      },
+      {
+        seq: seq + 1,
+        kind: 'error' as const,
+        errorCode: turnFailure.code,
+        content: turnFailure.message,
+        turnFailure,
+        turnSeq: seq,
+      },
+    ];
+  };
 
   it('a failed turn says so in one headline, with the provider’s text behind Details', () => {
     const provider = {
@@ -2552,7 +2566,7 @@ describe('ChatRoute regression', () => {
       type: 'invalid_request_error',
       text: 'prompt is too long: 250000 tokens > 200000 maximum',
     };
-    seedChat('c-turn-failed', [failed(1, { provider })]);
+    seedChat('c-turn-failed', [...failed(1, { provider })]);
     renderChat('c-turn-failed');
     expect(screen.getByTestId('turn-failure-head')).toHaveTextContent('Claude returned an error');
     expect(screen.getByTestId('turn-failure-details')).toHaveTextContent(
@@ -2563,14 +2577,14 @@ describe('ChatRoute regression', () => {
   });
 
   it('a failure from a host that sends no provider shows its message verbatim', () => {
-    seedChat('c-turn-old', [failed(1, { message: 'something broke' })]);
+    seedChat('c-turn-old', [...failed(1, { message: 'something broke' })]);
     renderChat('c-turn-old');
     expect(screen.getByTestId('turn-failure-head')).toHaveTextContent('The turn failed');
     expect(screen.getByTestId('turn-failure-details')).toHaveTextContent('something broke');
   });
 
   it('a turn that stopped without a result is one plain line with no Details', () => {
-    seedChat('c-turn-stopped-plain', [failed(1, { code: 'turn_stopped' })]);
+    seedChat('c-turn-stopped-plain', [...failed(1, { code: 'turn_stopped' })]);
     renderChat('c-turn-stopped-plain');
     expect(screen.getByTestId('turn-failure-head')).toHaveTextContent('stopped mid-reply');
     expect(screen.getByTestId('turn-failure')).toHaveTextContent(
@@ -2581,7 +2595,7 @@ describe('ChatRoute regression', () => {
 
   it('tapping "retry" on a failed turn re-runs it IN PLACE: a fresh localId naming the original seq, and no second bubble', () => {
     const send = vi.fn();
-    seedChat('c-turn-retry', [failed(1, { message: 'something broke' })]);
+    seedChat('c-turn-retry', [...failed(1, { message: 'something broke' })]);
     renderChat('c-turn-retry', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
@@ -2607,7 +2621,7 @@ describe('ChatRoute regression', () => {
   // keeps the work done so far and nudges the agent on.
   it('a failed turn offers Continue, which sends a fresh nudge turn and keeps the failed bubble', () => {
     const send = vi.fn();
-    seedChat('c-turn-fail-continue', [failed(1, { message: 'something broke' })]);
+    seedChat('c-turn-fail-continue', [...failed(1, { message: 'something broke' })]);
     renderChat('c-turn-fail-continue', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
@@ -2625,9 +2639,9 @@ describe('ChatRoute regression', () => {
 
   it('only the newest failed turn offers actions; an earlier one is the quiet line', () => {
     seedChat('c-turn-fail-past', [
-      failed(1, { message: 'first' }),
-      { seq: 2, kind: 'message', role: 'assistant', content: 'carried on' },
-      { ...failed(3, { message: 'second' }), localId: 'L-3b' },
+      ...failed(1, { message: 'first' }),
+      { seq: 3, kind: 'message', role: 'assistant', content: 'carried on' },
+      ...failed(4, { message: 'second' }),
     ]);
     renderChat('c-turn-fail-past');
     expect(screen.getAllByTestId('turn-failure')).toHaveLength(2);

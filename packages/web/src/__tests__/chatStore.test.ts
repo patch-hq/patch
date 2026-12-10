@@ -3117,8 +3117,10 @@ describe('chat.error reducer (spec/12 § Guaranteed input delivery)', () => {
       causeSeq: 0,
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
-    expect(tl).toHaveLength(1); // no separate error row
+    // The turn is marked, and the failure is its own row after it.
+    expect(tl).toHaveLength(2);
     expect(tl[0]?.turnFailure).toEqual({ seq: 1, code: 'sdk_error', message: 'boom' });
+    expect(tl[1]).toMatchObject({ kind: 'error', turnSeq: 0, turnFailure: { seq: 1 } });
   });
 
   it('sdk_error with no causeSeq (older host) falls back to the newest un-failed user message', () => {
@@ -3148,7 +3150,7 @@ describe('chat.error reducer (spec/12 § Guaranteed input delivery)', () => {
     const first = tl.find((e) => e.content === 'first');
     expect(second?.turnFailure?.message).toBe('boom again');
     expect(first?.turnFailure).toBeUndefined();
-    expect(tl.some((e) => e.kind === 'error')).toBe(false);
+    expect(tl.filter((e) => e.kind === 'error' && e.turnSeq === undefined)).toHaveLength(0);
   });
 
   it('a replayed chat.error at the same seq does not re-search or double-apply', () => {
