@@ -1339,7 +1339,7 @@ describe('src/index.ts main() — full host boot', () => {
       );
 
       function sendFrame(loud: boolean): void {
-        const samples = 480;
+        const samples = 3840;
         ws.send(encodeAudio({ type: 'audio.pcm16', ts: Date.now(), sampleRate: 16000, samples }));
         const pcm = new Int16Array(samples);
         if (loud) {
