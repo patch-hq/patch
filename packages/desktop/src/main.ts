@@ -2589,6 +2589,15 @@ export function bootstrap(): void {
     // packaged app while working in a browser. NO FALLBACK: anything else, and
     // anything from another origin, is refused (permissions.ts).
     configurePermissions(session.defaultSession, SERVER_URL);
+    // A page holding unsaved edits vetoes its own unload with `beforeunload`, and
+    // Electron honours the veto silently, so app.quit() never completes and an
+    // update install waits forever. Once the app has been told to quit, the page
+    // does not get a vote; outside a quit the veto stands.
+    app.on('web-contents-created', (_event, contents) => {
+      contents.on('will-prevent-unload', (e) => {
+        if ((app as unknown as { isQuitting?: boolean }).isQuitting) e.preventDefault();
+      });
+    });
     // The quiet test instance leaves the real app's agent-browser endpoint file
     // (~/.patch) alone, so it never starts one.
     if (!QUIET) {
