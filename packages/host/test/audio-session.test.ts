@@ -1519,9 +1519,9 @@ describe('VoiceSession.close() mid-reply', () => {
     const session = new VoiceSession(initBase, deps);
     session.onSessionStart();
     const frames = (async () => {
-      await session.onMicFrame(new Int16Array(480));
-      await session.onMicFrame(new Int16Array(480));
-      await session.onMicFrame(new Int16Array(480));
+      await session.onMicFrame(speechFrame(3840));
+      await session.onMicFrame(speechFrame(3840));
+      await session.onMicFrame(speechFrame(3840));
     })();
     await vi.waitFor(() => expect(synthTexts).toEqual(['First sentence.']));
     await session.close();
