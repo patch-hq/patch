@@ -1,16 +1,13 @@
-// /chats/new must be a separate route from /chats/:chatId — registering it
-// AFTER would let chatId='new' fall through to ChatRoute. We also verify the
-// inline new-chat flow (spec/14 § New chat): editable folder pill + composer,
-// no modal/wizard; sending the first message spawns the chat and navigates.
+// The inline new-chat flow (spec/14 § New chat): editable folder pill +
+// composer, no modal/wizard; sending the first message spawns the chat and the
+// tab becomes that chat's tab, in place and without a history entry.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, Link } from 'react-router-dom';
 import { bedrockMonth, compactModelLabel } from '@patch/wire';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { NewChatRoute } from '../routes/NewChatRoute.js';
-import { ChatRoute } from '../routes/ChatRoute.js';
+import { NewChatTab } from './helpers/newChatTab.js';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import {
   setModelCatalog,
@@ -48,6 +45,9 @@ import { useDraftStore } from '../stores/draftStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
+import { openRef } from '../lib/open.js';
+import { findByRef, focusedTab } from '../model/select.js';
+import { groupsOf } from '../model/tree.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -161,16 +161,11 @@ describe('/chats/new', () => {
     delete (window as unknown as { patch?: unknown }).patch;
   });
 
-  it('renders NewChatRoute on /chats/new (registered before /chats/:chatId)', () => {
+  it('renders the new-chat screen for a newChat tab', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-            <Route path="/chats/:chatId" element={<ChatRoute ws={null} />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab chat="route" />
       </QueryClientProvider>,
     );
     // Inline panel (no modal/wizard): chat header + folder picker pill +
@@ -192,11 +187,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new?folder=%2Fhome%2Ftom%2FMy%20first%20project']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab start={{ folder: '/home/tom/My first project' }} />
       </QueryClientProvider>,
     );
     const grid = screen.getByTestId('new-chat-setup-grid');
@@ -208,11 +199,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab />
       </QueryClientProvider>,
     );
     const head = screen.getByTestId('chat-head');
@@ -246,12 +233,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-            <Route path="/chats/:chatId" element={<div data-testid="navigated" />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab />
       </QueryClientProvider>,
     );
     // Choose a folder, then click the Editor action.
@@ -263,8 +245,8 @@ describe('/chats/new', () => {
     expect(fetchMock).toHaveBeenCalled(); // chat was created before acting
     await waitFor(() =>
       expect(
-        useLayoutStore.getState().findTab({ kind: 'page', page: 'files', chatId: 'c-act' }),
-      ).not.toBeNull(),
+        findByRef(useLayoutStore.getState(), { kind: 'files', chatId: 'c-act' }),
+      ).toBeDefined(),
     );
   });
 
@@ -284,12 +266,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={ws} />} />
-            <Route path="/chats/:chatId" element={<div data-testid="navigated" />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab ws={ws} />
       </QueryClientProvider>,
     );
     openFolderPicker();
@@ -318,11 +295,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab />
       </QueryClientProvider>,
     );
     fireEvent.click(screen.getByTestId('new-chat-action-editor'));
@@ -340,11 +313,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new?folder=%2Fhome%2Ftom%2Fmyproj']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab start={{ folder: '/home/tom/myproj' }} />
       </QueryClientProvider>,
     );
     // Not among the chips, so the pill reads it — and carries no tooltip.
@@ -362,11 +331,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new?folder=%2Fhome%2Ftom%2FMy%20first%20project']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab start={{ folder: '/home/tom/My first project' }} />
       </QueryClientProvider>,
     );
     const pill = screen.getByTestId('new-chat-folder-pill');
@@ -380,11 +345,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab />
       </QueryClientProvider>,
     );
     // No folder yet: the screen asks for one rather than showing a graphic.
@@ -400,7 +361,7 @@ describe('/chats/new', () => {
     expect(document.querySelector('.empty-chat-hint')).toBeNull();
   });
 
-  it('spawns the chat then delivers the first message and navigates', async () => {
+  it('spawns the chat then delivers the first message, and the tab becomes the chat in place', async () => {
     const fetchMock = vi.fn(
       async () =>
         new Response(JSON.stringify({ chatId: 'c-new', folder: '~/x', status: 'pending' }), {
@@ -415,12 +376,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={ws} />} />
-            <Route path="/chats/:chatId" element={<div data-testid="navigated" />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab ws={ws} />
       </QueryClientProvider>,
     );
     openFolderPicker();
@@ -431,6 +387,13 @@ describe('/chats/new', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('navigated')).toBeInTheDocument();
+    });
+    // The new-chat tab itself became the chat: one tab, no history entry to go back to.
+    const layout = useLayoutStore.getState();
+    expect(groupsOf(layout.root)).toHaveLength(1);
+    expect(focusedTab(layout)).toMatchObject({
+      entries: [{ kind: 'chat', chatId: 'c-new' }],
+      at: 0,
     });
     // Chat was created via REST, then the first turn was delivered over WS.
     expect(fetchMock).toHaveBeenCalled();
@@ -479,12 +442,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={ws} />} />
-            <Route path="/chats/:chatId" element={<ChatRoute ws={ws} />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab ws={ws} chat="route" />
       </QueryClientProvider>,
     );
     openFolderPicker();
@@ -531,12 +489,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={ws} />} />
-            <Route path="/chats/:chatId" element={<ChatRoute ws={ws} />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab ws={ws} chat="route" />
       </QueryClientProvider>,
     );
     openFolderPicker();
@@ -565,12 +518,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-            <Route path="/chats/:chatId" element={<div data-testid="navigated" />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab />
       </QueryClientProvider>,
     );
     fireEvent.change(screen.getByTestId('composer-input'), { target: { value: 'typed first' } });
@@ -604,12 +552,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-            <Route path="/chats/:chatId" element={<div data-testid="navigated" />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab />
       </QueryClientProvider>,
     );
     openFolderPicker();
@@ -644,12 +587,7 @@ describe('/chats/new', () => {
     }));
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-            <Route path="/chats/:chatId" element={<div data-testid="navigated" />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab />
       </QueryClientProvider>,
     );
     openFolderPicker();
@@ -677,12 +615,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new?folder=~/x']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-            <Route path="/chats/:chatId" element={<div data-testid="navigated" />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab start={{ folder: '~/x' }} />
       </QueryClientProvider>,
     );
     await waitFor(() => expect(startMeeting).toHaveBeenCalledWith('c-invite'));
@@ -749,12 +682,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-            <Route path="/chats/:chatId" element={<div data-testid="navigated" />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab />
       </QueryClientProvider>,
     );
   }
@@ -1228,11 +1156,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab />
       </QueryClientProvider>,
     );
     expect(chosenFolderLabel()).toBe('bravo');
@@ -1361,9 +1285,8 @@ describe('/chats/new', () => {
 
   // Todoist: "the folder picker for new chat should change immediately for
   // new host, so it doesn't show inaccessible stuff". The sidebar's Recent
-  // folders rows navigate with a bare `navigate('/chats/new?folder=<path>')`
-  // — no `?draft=` — so clicking a SECOND row while already sitting on
-  // `/chats/new` re-renders the same route element (same draftId, same
+  // folders rows open a new chat on a bare `folder` — no `draft` — so clicking
+  // a SECOND row while already sitting on a new chat re-renders the same tab (same draftId, same
   // `NewChatPanel` key) instead of remounting it. The folder/host must still
   // catch up with the new param rather than holding the first click's folder
   // (on its own host) after the picker has moved on to a different one.
@@ -1380,24 +1303,17 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new?folder=%2Fhome%2Ftom%2Fprojects%2Falpha']}>
-          <Routes>
-            <Route
-              path="/chats/new"
-              element={
-                <>
-                  {/* Stands in for the sidebar's second Recent-folders row —
-                      a plain in-router navigation to the same path, a
-                      different `?folder=`, same as `Sidebar.tsx` does. */}
-                  <Link to="/chats/new?folder=%2Fsrv%2Fbravo" data-testid="other-recent-folder">
-                    bravo
-                  </Link>
-                  <NewChatRoute ws={null} />
-                </>
-              }
-            />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab start={{ folder: '/home/tom/projects/alpha' }}>
+          {/* Stands in for the sidebar's second Recent-folders row: it opens a
+              new chat on a different folder, same as `Sidebar.tsx` does. */}
+          <button
+            type="button"
+            data-testid="other-recent-folder"
+            onClick={() => openRef({ kind: 'newChat', folder: '/srv/bravo' })}
+          >
+            bravo
+          </button>
+        </NewChatTab>
       </QueryClientProvider>,
     );
     const pillLabel = (): string | null | undefined => chosenFolderLabel();
@@ -2146,12 +2062,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={ws} />} />
-            <Route path="/chats/:chatId" element={<div data-testid="navigated" />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab ws={ws} />
       </QueryClientProvider>,
     );
     openFolderPicker();
@@ -2210,20 +2121,9 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route
-              path="/chats/new"
-              element={
-                <>
-                  <NewChatRoute ws={ws} />
-                  <ErrorToasts />
-                </>
-              }
-            />
-            <Route path="/chats/:chatId" element={<div data-testid="navigated" />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab ws={ws}>
+          <ErrorToasts />
+        </NewChatTab>
       </QueryClientProvider>,
     );
     openFolderPicker();
@@ -2281,20 +2181,9 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route
-              path="/chats/new"
-              element={
-                <>
-                  <NewChatRoute ws={ws} />
-                  <ErrorToasts />
-                </>
-              }
-            />
-            <Route path="/chats/:chatId" element={<div data-testid="navigated" />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab ws={ws}>
+          <ErrorToasts />
+        </NewChatTab>
       </QueryClientProvider>,
     );
     openFolderPicker();
@@ -2348,12 +2237,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={ws} />} />
-            <Route path="/chats/:chatId" element={<div data-testid="navigated" />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab ws={ws} />
       </QueryClientProvider>,
     );
     openFolderPicker();
@@ -2384,19 +2268,9 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route
-              path="/chats/new"
-              element={
-                <>
-                  <NewChatRoute ws={null} />
-                  <ErrorToasts />
-                </>
-              }
-            />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab>
+          <ErrorToasts />
+        </NewChatTab>
       </QueryClientProvider>,
     );
     openFolderPicker();
@@ -2414,19 +2288,9 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route
-              path="/chats/new"
-              element={
-                <>
-                  <NewChatRoute ws={null} />
-                  <ErrorToasts />
-                </>
-              }
-            />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab>
+          <ErrorToasts />
+        </NewChatTab>
       </QueryClientProvider>,
     );
     // No folder chosen — mruFolder resolves to '' with no existing chats.
@@ -2457,19 +2321,9 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { container } = render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route
-              path="/chats/new"
-              element={
-                <>
-                  <NewChatRoute ws={null} />
-                  <ErrorToasts />
-                </>
-              }
-            />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab>
+          <ErrorToasts />
+        </NewChatTab>
       </QueryClientProvider>,
     );
     openFolderPicker();
@@ -2521,11 +2375,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab />
       </QueryClientProvider>,
     );
     // The MRU folder ('/newest') seeds the folder pill via the sync effect.
@@ -2550,12 +2400,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-            <Route path="/chats/:chatId" element={<div data-testid="navigated" />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab />
       </QueryClientProvider>,
     );
     const composer = screen.getByTestId('composer-input');
@@ -2578,11 +2423,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab />
       </QueryClientProvider>,
     );
     expect(screen.getByTestId('folder-invite')).toBeInTheDocument();
@@ -2614,11 +2455,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab />
       </QueryClientProvider>,
     );
     openFolderPicker();
@@ -2674,19 +2511,9 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route
-              path="/chats/new"
-              element={
-                <>
-                  <NewChatRoute ws={null} />
-                  <ErrorToasts />
-                </>
-              }
-            />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab>
+          <ErrorToasts />
+        </NewChatTab>
       </QueryClientProvider>,
     );
     openFolderPicker();
@@ -2722,11 +2549,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab />
       </QueryClientProvider>,
     );
     openFolderPicker();
@@ -2754,19 +2577,9 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route
-              path="/chats/new"
-              element={
-                <>
-                  <NewChatRoute ws={null} />
-                  <ErrorToasts />
-                </>
-              }
-            />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab>
+          <ErrorToasts />
+        </NewChatTab>
       </QueryClientProvider>,
     );
     openFolderPicker();
@@ -2836,12 +2649,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-            <Route path="/chats/:chatId" element={<div data-testid="navigated" />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab />
       </QueryClientProvider>,
     );
     openFolderPicker();
@@ -2884,12 +2692,7 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-            <Route path="/chats/:chatId" element={<div data-testid="navigated" />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab />
       </QueryClientProvider>,
     );
     openFolderPicker();
@@ -2909,20 +2712,9 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route
-              path="/chats/new"
-              element={
-                <>
-                  <NewChatRoute ws={null} />
-                  <ErrorToasts />
-                </>
-              }
-            />
-            <Route path="/chats/:chatId" element={<div data-testid="navigated" />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab>
+          <ErrorToasts />
+        </NewChatTab>
       </QueryClientProvider>,
     );
     // No folder set — createChatInFolder returns null, handleStartVoiceNote bails.
@@ -2983,20 +2775,9 @@ describe('/chats/new', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route
-              path="/chats/new"
-              element={
-                <>
-                  <NewChatRoute ws={ws} />
-                  <ErrorToasts />
-                </>
-              }
-            />
-            <Route path="/chats/:chatId" element={<div data-testid="navigated" />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab ws={ws}>
+          <ErrorToasts />
+        </NewChatTab>
       </QueryClientProvider>,
     );
     openFolderPicker();
@@ -3157,12 +2938,7 @@ describe('/chats/new model defaulting', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={ws} />} />
-            <Route path="/chats/:chatId" element={<div data-testid="navigated" />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab ws={ws} />
       </QueryClientProvider>,
     );
   }
@@ -3284,11 +3060,7 @@ describe('/chats/new model picker treatment', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab />
       </QueryClientProvider>,
     );
   }
@@ -3390,11 +3162,7 @@ describe('/chats/new terminal', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab />
       </QueryClientProvider>,
     );
     expect(screen.getByTestId('terminal-tab-terminal')).toBeInTheDocument();
@@ -3422,12 +3190,7 @@ describe('/chats/new — opens on the last new chat', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/chats/new']}>
-          <Routes>
-            <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-            <Route path="/chats/:chatId" element={<div data-testid="navigated" />} />
-          </Routes>
-        </MemoryRouter>
+        <NewChatTab />
       </QueryClientProvider>,
     );
   }
