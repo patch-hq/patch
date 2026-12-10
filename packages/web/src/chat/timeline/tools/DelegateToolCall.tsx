@@ -31,7 +31,7 @@ function DelegateControls({
     try {
       const res = await api.delegateControl(chatId, delegateId, action);
       if (action === 'spin-off' && res.spunOffChatId)
-        openRef({ kind: 'chat', chatId: res.spunOffChatId }, 'side');
+        openRef({ kind: 'chat', chatId: res.spunOffChatId });
     } catch (e) {
       setError(`Could not ${action.replace('-', ' ')}: ${(e as Error).message}`);
     } finally {

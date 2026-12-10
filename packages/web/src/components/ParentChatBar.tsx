@@ -34,7 +34,6 @@ export function ParentChatBar({
       </span>
       <OpenableButton
         opens={{ kind: 'chat', chatId: parentChatId }}
-        intent="side"
         className="archived-unarchive-btn"
         data-testid="parent-chat-bar-link"
         title="Open chat"

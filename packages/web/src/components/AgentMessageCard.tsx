@@ -110,7 +110,6 @@ function ChatLink({ chatId, children }: { chatId: string; children: ReactNode })
   return (
     <OpenableButton
       opens={{ kind: 'chat', chatId }}
-      intent="side"
       className="agent-msg-name agent-msg-link"
       data-testid="agent-msg-link"
       title="Open chat"

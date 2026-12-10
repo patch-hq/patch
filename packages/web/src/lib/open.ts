@@ -24,6 +24,11 @@ export function openPath(path: string, intent: Intent = 'here'): void {
   openRef(ref, intent, seq === null ? undefined : Number(seq));
 }
 
+/** A link inside content: another chat opens in place, anything else beside the page being read. */
+export function openLink(path: string): void {
+  openPath(path, parseUrl(path)?.kind === 'chat' ? 'here' : 'side');
+}
+
 /** A tool button: close the ref's tab if it is the one on screen, otherwise open it. */
 export function toggleRef(ref: Ref, intent: Intent = 'tool'): void {
   const layout = useLayoutStore.getState();

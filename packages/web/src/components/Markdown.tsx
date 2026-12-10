@@ -10,7 +10,7 @@
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
-import { openPath } from '../lib/open.js';
+import { openLink } from '../lib/open.js';
 import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js';
 import { Check, Copy, X } from 'lucide-react';
@@ -147,7 +147,7 @@ function remarkPatchLinks() {
   return (tree: MdNode) => visit(tree);
 }
 
-// A plain click opens the page beside the one being read; a modified
+// A plain click opens the link (openLink); a modified
 // click or middle click keeps the browser's own new-tab meaning.
 function ChatLink({ path, children }: { path: string; children: unknown }): JSX.Element {
   return (
@@ -157,7 +157,7 @@ function ChatLink({ path, children }: { path: string; children: unknown }): JSX.
       onClick={(e) => {
         if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
-        openPath(path);
+        openLink(path);
       }}
     >
       {children as JSX.Element}
