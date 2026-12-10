@@ -269,6 +269,10 @@ const BANNERS: {
         const p = (window as unknown as { __presenceStore: Presence }).__presenceStore.getState();
         p.noteWsOpen('ws://harness');
         p.setConnection('reconnecting');
+        // The banner shows once a dial has failed.
+        (
+          window as unknown as { __presenceStore: { setState: (s: unknown) => void } }
+        ).__presenceStore.setState({ failedAttempts: 1 });
       }),
   },
   {
@@ -281,6 +285,7 @@ const BANNERS: {
         // CLOSE_SERVER_RESTARTING (spec/12): the server announced it is going.
         store.setState({
           everConnected: true,
+          failedAttempts: 1,
           connection: 'reconnecting',
           lastClose: { code: 4503, reason: 'server restarting', at: Date.now() },
         });
@@ -359,6 +364,10 @@ test('the top row does not move when a banner appears or goes', async ({ page })
     const p = (window as unknown as { __presenceStore: Presence }).__presenceStore.getState();
     p.noteWsOpen('ws://harness');
     p.setConnection('reconnecting');
+    // The banner shows once a dial has failed.
+    (
+      window as unknown as { __presenceStore: { setState: (s: unknown) => void } }
+    ).__presenceStore.setState({ failedAttempts: 1 });
   });
   await expect(page.getByTestId('offline-banner')).toBeVisible();
   const during = (await page.getByTestId('sidebar-collapse').boundingBox())!;
