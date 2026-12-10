@@ -609,6 +609,7 @@ export class SharedSettingsService {
         if (
           f.key !== 'experimentalInbox' &&
           f.key !== 'experimentalTriage' &&
+          f.key !== 'experimentalTasks' &&
           raw[f.key] === undefined
         )
           raw[f.key] = true;

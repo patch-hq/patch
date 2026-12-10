@@ -2992,6 +2992,8 @@ export const SharedSettings = z
     experimentalInbox: z.boolean(),
     /** Whether the Triage page is shown; Settings → Experimental features. */
     experimentalTriage: z.boolean().default(false),
+    /** Whether the Tasks grouping is shown (spec/04 § Tasks); Settings → Experimental features. */
+    experimentalTasks: z.boolean().default(false),
     /** Whether the Getting started card in the sidebar has been hidden for good. Per account. */
     introDismissed: z.boolean(),
     /** Getting started steps the person dropped with their own ×. Per account, so a step dropped on one device stays dropped on the rest. `introDismissed` hides the whole card. */
@@ -3415,6 +3417,11 @@ export const EXPERIMENTAL_FEATURES = [
   },
   { key: 'experimentalInbox', label: 'Inbox', description: 'The Inbox page.' },
   { key: 'experimentalTriage', label: 'Triage', description: 'Every waiting chat on one page.' },
+  {
+    key: 'experimentalTasks',
+    label: 'Tasks',
+    description: 'Group chats under your own areas and tasks, and tick tasks off.',
+  },
 ] as const satisfies readonly { key: keyof SharedSettings; label: string; description: string }[];
 export type ExperimentalFeatureKey = (typeof EXPERIMENTAL_FEATURES)[number]['key'];
 
@@ -3432,6 +3439,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   experimentalDictation: false,
   experimentalInbox: false,
   experimentalTriage: false,
+  experimentalTasks: false,
   introDismissed: false,
   guideStepsDismissed: [],
   agentIdentity: {
@@ -5250,6 +5258,12 @@ export const ChatSpawnRequestEvent = z
      * has no last-used model, and a spawn there naming none is an error saying
      * so — resolved on the host, not defaulted here.
      */
+    /**
+     * Surface → server only (spec/04 § Tasks): file the new chat under this
+     * task. The server records it and STRIPS the field before relaying, so a
+     * host never sees it.
+     */
+    taskId: z.string().min(1).optional(),
     model: z.string().min(1).optional(),
     /**
      * SDK `query()` permission mode (CLI `--dangerously-skip-permissions` →
@@ -5795,6 +5809,69 @@ export const NewChatDraftBody = z
   })
   .strict();
 export type NewChatDraftBody = z.infer<typeof NewChatDraftBody>;
+
+// ---- Tasks (spec/04 § Tasks, spec/03 § Tasks) — server-owned, never relayed to a host ----
+
+const TaskName = z.string().trim().min(1).max(200);
+
+/** An area: a named heading tasks sit under. */
+export const TaskArea = z.object({ id: z.string().min(1), name: TaskName }).strict();
+export type TaskArea = z.infer<typeof TaskArea>;
+
+/** An open task and the chats filed under it, in display order. */
+export const TaskItem = z
+  .object({
+    id: z.string().min(1),
+    areaId: z.string().min(1),
+    name: TaskName,
+    chatIds: z.array(z.string().min(1)),
+  })
+  .strict();
+export type TaskItem = z.infer<typeof TaskItem>;
+
+/** Server → surfaces: the whole open list, on connect and after every change. */
+export const TasksStateEvent = z
+  .object({
+    type: z.literal('tasks.state'),
+    areas: z.array(TaskArea),
+    tasks: z.array(TaskItem),
+    /** Set when `tasks.json` could not be read; the lists are then empty. */
+    loadError: z.string().optional(),
+  })
+  .strict();
+export type TasksStateEvent = z.infer<typeof TasksStateEvent>;
+
+export const TaskOp = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('area.create'), id: z.string().min(1), name: TaskName }).strict(),
+  z.object({ kind: z.literal('area.rename'), id: z.string().min(1), name: TaskName }).strict(),
+  z.object({ kind: z.literal('area.delete'), id: z.string().min(1) }).strict(),
+  z
+    .object({
+      kind: z.literal('task.create'),
+      id: z.string().min(1),
+      areaId: z.string().min(1),
+      name: TaskName,
+    })
+    .strict(),
+  z.object({ kind: z.literal('task.rename'), id: z.string().min(1), name: TaskName }).strict(),
+  z
+    .object({ kind: z.literal('task.move'), id: z.string().min(1), areaId: z.string().min(1) })
+    .strict(),
+  z.object({ kind: z.literal('task.delete'), id: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal('task.complete'), id: z.string().min(1) }).strict(),
+  z
+    .object({
+      kind: z.literal('chat.assign'),
+      chatId: z.string().min(1),
+      taskId: z.string().min(1).nullable(),
+    })
+    .strict(),
+]);
+export type TaskOp = z.infer<typeof TaskOp>;
+
+/** Surface → server: one change to the list. */
+export const TasksOpEvent = z.object({ type: z.literal('tasks.op'), op: TaskOp }).strict();
+export type TasksOpEvent = z.infer<typeof TasksOpEvent>;
 
 /** Surface → server: this new-chat draft now looks like `draft`. Whitespace-only text is a remove. */
 export const NewChatDraftSetEvent = z
@@ -11962,6 +12039,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   NewChatDraftListEvent,
   NewChatDraftAttachmentsChangedEvent,
   NewChatDraftAttachmentsListEvent,
+  TasksStateEvent,
+  TasksOpEvent,
   // Host controls (spec/03 § Host events)
   HostRenameEvent,
   HostSetManagerEvent,
@@ -12331,6 +12410,8 @@ export const EVENT_SCHEMAS = {
   'new_chat_draft.list': NewChatDraftListEvent,
   'new_chat_draft.attachments_changed': NewChatDraftAttachmentsChangedEvent,
   'new_chat_draft.attachments_list': NewChatDraftAttachmentsListEvent,
+  'tasks.state': TasksStateEvent,
+  'tasks.op': TasksOpEvent,
   'host.rename': HostRenameEvent,
   'host.set_manager': HostSetManagerEvent,
   'host.removed': HostRemovedEvent,

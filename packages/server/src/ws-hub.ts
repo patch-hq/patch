@@ -64,6 +64,7 @@ import type { HostIngest } from './host-ingest.js';
 import type { QueueTracker } from './queue-tracker.js';
 import type { ServerQueue } from './server-queue.js';
 import type { NewChatDraftStore } from './new-chat-drafts.js';
+import { TaskOpError, type TaskStore } from './tasks.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
 import { hostLockstep, hostStageTarget } from './host-lockstep.js';
 import { hostSupport } from './version-report.js';
@@ -273,6 +274,8 @@ export interface WsHubDeps {
    */
   /** Server-owned new-chat drafts (spec/14 § New chat drafts). */
   newChatDrafts?: NewChatDraftStore;
+  /** Server-owned areas and tasks (spec/04 § Tasks). */
+  tasks?: TaskStore;
   /**
    * The files attached to unsent drafts (spec/14 & spec/15 § Composer →
    * Attachments), one store per draft kind. Their changes fan out like the
@@ -373,6 +376,7 @@ export class WsHub {
   private composerDraftsUnsub: (() => void) | null = null;
   private viewPositionUnsub: (() => void) | null = null;
   private newChatDraftsUnsub: (() => void) | null = null;
+  private tasksUnsub: (() => void) | null = null;
   private composerAttachmentsUnsub: (() => void) | null = null;
   private newChatAttachmentsUnsub: (() => void) | null = null;
   /**
@@ -971,6 +975,11 @@ export class WsHub {
       deps.viewPosition?.onChange((p) => {
         this.sendToAll({ type: 'view_position.updated', ...p });
       }) ?? null;
+    // Tasks: the whole open list to everyone after every change.
+    this.tasksUnsub =
+      deps.tasks?.onChange(() => {
+        if (deps.tasks) this.sendToAll(deps.tasks.state());
+      }) ?? null;
     // New-chat drafts: same account-wide fan-out.
     this.newChatDraftsUnsub =
       deps.newChatDrafts?.onChange((change) => {
@@ -1084,6 +1093,7 @@ export class WsHub {
     this.composerDraftsUnsub?.();
     this.viewPositionUnsub?.();
     this.newChatDraftsUnsub?.();
+    this.tasksUnsub?.();
     this.composerAttachmentsUnsub?.();
     this.newChatAttachmentsUnsub?.();
     for (const conn of this.allConns()) {
@@ -1594,6 +1604,8 @@ export class WsHub {
     if (this.deps.newChatDrafts) {
       socket.send(encode({ type: 'new_chat_draft.list', drafts: this.deps.newChatDrafts.list() }));
     }
+    // Tasks: always sent, so a surface that was away draws the current list.
+    if (this.deps.tasks) socket.send(encode(this.deps.tasks.state()));
     if (this.deps.newChatAttachments) {
       socket.send(
         encode({
@@ -2133,7 +2145,23 @@ export class WsHub {
         // Allocate the ChatId server-side per spec/04 (ULID). The host
         // honours the supplied id rather than generating its own.
         const chatId = event.chatId ?? this.deps.idGenerator();
-        const tagged: WireEvent = { ...event, chatId };
+        // spec/04 § Tasks: file the chat under its task here, and strip the
+        // field — the host's schema does not know it.
+        const { taskId, ...forHost } = event;
+        if (taskId !== undefined) {
+          if (!this.deps.tasks) {
+            this.sendControlError(conn, 'invalid_frame', 'tasks are not available on this server');
+            return;
+          }
+          try {
+            this.deps.tasks.apply({ kind: 'chat.assign', chatId, taskId });
+          } catch (err) {
+            if (!(err instanceof TaskOpError)) throw err;
+            this.sendControlError(conn, 'invalid_frame', err.message);
+            return;
+          }
+        }
+        const tagged: WireEvent = { ...forHost, chatId };
         conn.watchedChats.add(chatId);
         this.deps.hostLink.send(conn.surfaceId, tagged);
         return;
@@ -2167,6 +2195,31 @@ export class WsHub {
           { surfaceId: conn.surfaceId, page: pos.page, id: pos.id, seq: pos.seq, changed },
           changed ? 'view-position: set' : 'view-position: ignored, unchanged',
         );
+        return;
+      }
+      // ---- tasks the SERVER owns (spec/04 § Tasks) ----
+      case 'tasks.op': {
+        if (!this.deps.tasks) {
+          this.sendControlError(conn, 'invalid_frame', 'tasks are not available on this server');
+          return;
+        }
+        let archive: string[];
+        try {
+          ({ archive } = this.deps.tasks.apply(event.op));
+        } catch (err) {
+          if (!(err instanceof TaskOpError)) throw err;
+          this.sendControlError(conn, 'invalid_frame', err.message);
+          return;
+        }
+        // Ticking a task off archives its chats exactly as the user archiving
+        // each by hand: the same frame, routed to each chat's own host.
+        for (const chatId of archive) {
+          this.deps.hostLink.send(conn.surfaceId, {
+            type: 'chat.archive_request',
+            chatId,
+            archived: true,
+          });
+        }
         return;
       }
       case 'new_chat_draft.set': {
