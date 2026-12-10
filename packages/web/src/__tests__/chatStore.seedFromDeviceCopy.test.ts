@@ -30,11 +30,10 @@ const serverRow = (chatId: string) => ({
 beforeEach(() => useChatStore.getState()._reset());
 
 describe('device copy seeding', () => {
-  it('shows the held rows, marked as a copy, before the server has answered', () => {
+  it('shows the held rows before the server has answered', () => {
     useChatStore.getState().seedFromDeviceCopy([row('a'), row('b')]);
     const s = useChatStore.getState();
     expect(Object.keys(s.chats).sort()).toEqual(['a', 'b']);
-    expect(s.deviceCopy).toBe(true);
     expect(s.hydrated).toBe(false);
   });
 
@@ -43,7 +42,6 @@ describe('device copy seeding', () => {
     useChatStore.getState().hydrate([serverRow('a')]);
     const s = useChatStore.getState();
     expect(Object.keys(s.chats)).toEqual(['a']);
-    expect(s.deviceCopy).toBe(false);
     expect(s.hydrated).toBe(true);
   });
 
@@ -51,6 +49,5 @@ describe('device copy seeding', () => {
     useChatStore.getState().hydrate([serverRow('a')]);
     useChatStore.getState().seedFromDeviceCopy([row('stale')]);
     expect(Object.keys(useChatStore.getState().chats)).toEqual(['a']);
-    expect(useChatStore.getState().deviceCopy).toBe(false);
   });
 });

@@ -46,7 +46,7 @@ Surfaces read only from the server's record (`01-server.md`). Opening a chat nev
 - Positions. A surface holds a position in each chat it shows. It asks the server for what is new since that position and for older pages before its earliest one. Live entries and history are one stream: reconnecting continues from the position, so nothing a device has shown is lost and nothing arrives twice.
 - Opening a chat lands on its last screen, rendered from the device copy where it holds one and otherwise fetched from the server. Older entries load page by page as the reader scrolls up. Large tool output loads when its row is expanded.
 - The chat list comes from the server's chat index, page by page (`01-server.md`). Sections the device does not hold, such as Archived, load when opened.
-- Never empty while loading. A chat or list that has not yet heard from the server shows that it is loading, never an empty state, a finished state or a stale status presented as current. An empty state appears only once the server has said there is nothing. A chat shown from the device copy while newer entries are on their way says it is catching up until it is current.
+- Never empty while loading. A chat or list that has not yet heard from the server shows that it is loading, never an empty state, a finished state or a stale status presented as current. An empty state appears only once the server has said there is nothing.
 - Targets. The chat list and followed chats render from the device copy with no network wait; any chat's last screen renders within one second of opening; nothing a device has shown is lost on reconnect. These are required checks (`19-testing.md`).
 
 ## Chat status

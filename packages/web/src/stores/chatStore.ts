@@ -43,8 +43,6 @@ interface ChatState extends OptimisticActions, PermissionActions, HistoryState {
   chats: Record<string, ChatRow>;
   /** True once a `GET /api/chats` snapshot has landed: a missing chat is then an answer, not "still loading". */
   hydrated: boolean;
-  /** The rows shown are the device's copy of the list, not yet replaced by the server's. Cleared by `hydrate`. */
-  deviceCopy: boolean;
   /** Each chat's track graph from `chat.branches` (spec/04 § Branching); absent until seen. */
   branchGraphs: Record<string, { activeBranchId: string; branches: ChatBranch[] }>;
   /** A side thread's own permission request, keyed `${chatId}::${branchId}`; the main transcript draws only the active track. */
@@ -111,7 +109,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
   ...emptyHistory(),
   chats: {},
   hydrated: false,
-  deviceCopy: false,
   ledger: emptyLedger(),
   branchGraphs: {},
   sideThreadPermissions: {},
@@ -137,7 +134,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // A row a live frame already delivered is newer than the copy: keep it.
     const next: Record<string, ChatRow> = {};
     for (const r of rows) next[r.chatId] = r;
-    set({ chats: { ...next, ...state.chats }, deviceCopy: true });
+    set({ chats: { ...next, ...state.chats } });
   },
 
   hydrate(rows) {
@@ -173,7 +170,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set((st) => ({
       chats: next,
       hydrated: true,
-      deviceCopy: false,
       ledger: { ...st.ledger, rostered: new Set(rows.map((r) => r.chatId)) },
     }));
   },
@@ -329,7 +325,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({
       chats: {},
       hydrated: false,
-      deviceCopy: false,
       ledger: emptyLedger(),
       branchGraphs: {},
       ...emptyHistory(),
