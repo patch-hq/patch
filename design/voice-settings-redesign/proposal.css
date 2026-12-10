@@ -1,0 +1,17 @@
+/* Only the new pieces. Everything else is Patch's real stylesheet (real.css). */
+.vs-chev { color: var(--ink-3); flex: none; }
+.vs-more { cursor: pointer; }
+.vs-more .set-row-ctrl { display: flex; align-items: center; gap: 8px; }
+.vs-kid { background: var(--bg-soft, transparent); }
+.vs-kid .set-row-title { padding-left: 14px; }
+.vs-btnrow .set-row-text { display: none; }
+.vs-btnrow .set-row-ctrl { margin-left: 0; }
+.vs-chip { font-size: var(--text-min); color: var(--ink-3); border: 1px solid var(--line-soft); border-radius: 999px; padding: 1px 9px; }
+.vs-chip.on { color: var(--accent); border-color: var(--accent); }
+.vs-chip.wait { color: var(--ink-2); }
+.vs-step { display: inline-flex; align-items: center; gap: 10px; }
+.vs-val { min-width: 110px; text-align: center; font-variant-numeric: tabular-nums; }
+.vs-score { font-variant-numeric: tabular-nums; color: var(--danger); }
+.vs-score.ok { color: var(--accent); }
+.set-row-ctrl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.group-head, .dev-source-badge { display: none; }
