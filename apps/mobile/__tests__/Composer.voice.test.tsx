@@ -446,7 +446,7 @@ describe('Composer — dictation mode (long-press the mic)', () => {
     await keepDictating(r);
     expect(vi.mocked(factory).mock.calls[0]![1]).toEqual({
       chatId: 'c1',
-      segmenter: { silenceMs: 5000 },
+      segmenter: { silenceMs: 5000, threshold: 0.7, minSpeechMs: 200 },
       turnDetection: true,
     });
   });

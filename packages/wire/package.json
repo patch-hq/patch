@@ -52,10 +52,10 @@
       "import": "./dist/web-bot-auth.js",
       "default": "./dist/web-bot-auth.js"
     },
-    "./utterance-segmenter": {
-      "types": "./dist/utterance-segmenter.d.ts",
-      "import": "./dist/utterance-segmenter.js",
-      "default": "./dist/utterance-segmenter.js"
+    "./dictation-segmenter": {
+      "types": "./dist/dictation-segmenter.d.ts",
+      "import": "./dist/dictation-segmenter.js",
+      "default": "./dist/dictation-segmenter.js"
     },
     "./app-csp": {
       "types": "./dist/app-csp.d.ts",

@@ -160,7 +160,11 @@ describe('composer dictation mode', () => {
     });
     mount();
     keepDictating();
-    expect(factory.mock.calls[0]![0].segmenter).toEqual({ silenceMs: 8000 });
+    expect(factory.mock.calls[0]![0].segmenter).toEqual({
+      silenceMs: 8000,
+      threshold: 0.7,
+      minSpeechMs: 200,
+    });
     usePreferencesStore.setState({
       preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });

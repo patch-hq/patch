@@ -36,6 +36,34 @@ function feed(seg: ReturnType<typeof createVadSegmenter>, n: number, p: number):
 // 32 ms per window.
 const ms = (m: number): number => Math.ceil(m / 32);
 
+describe('VAD segmenter pauseMs and audio', () => {
+  it('asks at pauseMs instead of the default stop, and audio() is the utterance so far', () => {
+    const pauses: number[] = [];
+    const seg = createVadSegmenter({
+      pauseMs: 700,
+      onPause: (_p, seq, final) => !final && pauses.push(seq),
+    });
+    feed(seg, ms(400), 0.9);
+    feed(seg, ms(400), 0.1);
+    expect(pauses).toEqual([]);
+    feed(seg, ms(400), 0.1);
+    expect(pauses).toHaveLength(1);
+    expect(seg.audio().length).toBeGreaterThan(ms(400) * W);
+    seg.flush();
+    expect(seg.audio().length).toBe(0);
+  });
+  it('pauseMs Infinity never asks', () => {
+    const pauses: number[] = [];
+    const seg = createVadSegmenter({
+      pauseMs: Infinity,
+      onPause: (_p, seq, final) => !final && pauses.push(seq),
+    });
+    feed(seg, ms(400), 0.9);
+    feed(seg, ms(1500), 0.1);
+    expect(pauses).toEqual([]);
+  });
+});
+
 describe('VAD segmenter', () => {
   it('speech is what the model says: loud audio with a low probability is not speech', () => {
     const { seg, pauses } = make();
