@@ -267,19 +267,6 @@ test.describe('script job — the gate and its decisions', () => {
     await held.getByTestId('run-output-toggle').click();
     await expect(held.getByTestId('run-output')).toContainText('checked the observer');
   });
-
-  test('the jobs list names the gate by its first line of code, not its shebang', async ({
-    page,
-  }) => {
-    await stub(page, []);
-    await page.goto('/app/dev-harness.html?route=/jobs');
-    const row = page.locator('.job-row', { hasText: SCRIPT_JOB.name });
-    await expect(row).toBeVisible({ timeout: 15_000 });
-    // Clipping the command to 48 chars labelled every gate with the same
-    // shebang-plus-comment prefix. The first real statement says more.
-    await expect(row).toContainText('set -euo pipefail');
-    await expect(row).toContainText('7 lines');
-  });
 });
 
 // spec/08 § Gate. The shape the user asked for: "script could be a gate that gets

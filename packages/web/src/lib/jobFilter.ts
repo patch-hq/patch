@@ -25,18 +25,18 @@ export interface JobFilter {
 
 /** The status control's options, in the order it offers them. */
 export const JOB_STATUS_FILTERS: ReadonlyArray<{ value: JobStatusFilter; label: string }> = [
-  { value: 'all', label: 'Any status' },
+  { value: 'all', label: 'All' },
   { value: 'enabled', label: 'Enabled' },
   { value: 'disabled', label: 'Disabled' },
 ];
 
 /** The trigger-type control's options, in the order it offers them. */
 export const JOB_TRIGGER_FILTERS: ReadonlyArray<{ value: JobTriggerFilter; label: string }> = [
-  { value: 'all', label: 'Any trigger' },
+  { value: 'all', label: 'All' },
   { value: 'cron', label: 'Cron' },
   { value: 'recurrence', label: 'Recurrence' },
   { value: 'follows', label: 'Follows' },
-  { value: 'webhook', label: 'Incoming request' },
+  { value: 'webhook', label: 'Webhook' },
 ];
 
 /** Narrows nothing. */
