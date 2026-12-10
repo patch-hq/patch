@@ -98,12 +98,12 @@ test.describe('the host-connection-lost notice disappears once the link is back'
       error: { code: 'claude_oauth_missing', message: 'No Claude credential on this host.' },
       seq: 1,
     } as WireEvent);
-    await expect(page.locator('[data-line-type="error"]')).toHaveCount(1);
+    await expect(page.getByTestId('turn-error')).toHaveCount(1);
 
     await applyEvent(page, chatState('running'));
 
-    await expect(page.locator('[data-line-type="error"]')).toHaveCount(1);
-    await expect(page.locator('[data-line-type="error"]').locator('.sl-detail')).toHaveText(
+    await expect(page.getByTestId('turn-error')).toHaveCount(1);
+    await expect(page.getByTestId('turn-error').locator('.turn-error-code')).toHaveText(
       'claude_oauth_missing',
     );
   });
