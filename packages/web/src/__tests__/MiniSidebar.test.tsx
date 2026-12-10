@@ -9,6 +9,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { MiniSidebar } from '../components/MiniSidebar.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { useBatchStore } from '../stores/batchStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { ChatRow } from '../stores/types.js';
@@ -113,5 +114,41 @@ describe('MiniSidebar', () => {
     mount();
     fireEvent.click(screen.getByTestId('mini-expand'));
     expect(useUiStore.getState().sidebarMini).toBe(false);
+  });
+
+  describe('while a batch runs', () => {
+    beforeEach(() => {
+      usePreferencesStore.setState({
+        preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      });
+      useBatchStore.setState({
+        batch: {
+          id: 'b1',
+          startedAt: 0,
+          checkIn: { type: 'time', minutes: 20 },
+          checkInAt: 20 * 60_000,
+          members: ['a'],
+          checkedIn: false,
+          openedMemberIds: [],
+        },
+        loaded: true,
+      });
+    });
+    afterEach(() => useBatchStore.getState()._reset());
+
+    it('shows a batch item instead of the chat dots, and it expands the sidebar', () => {
+      mount();
+      expect(screen.getByTestId('mini-batch')).toHaveAttribute('title', 'Batch running');
+      expect(screen.queryByTestId('mini-row-a')).toBeNull();
+      fireEvent.click(screen.getByTestId('mini-batch'));
+      expect(useUiStore.getState().sidebarMini).toBe(false);
+    });
+
+    it('shows nothing batch-related with the switch off', () => {
+      usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES });
+      mount();
+      expect(screen.queryByTestId('mini-batch')).toBeNull();
+      expect(screen.getByTestId('mini-row-a')).toBeInTheDocument();
+    });
   });
 });
