@@ -895,10 +895,13 @@ describe('Host → history log', () => {
       role: string;
       content: string;
       seq: number;
+      line?: { type: string };
     };
     expect(note.role).toBe('system');
     expect(note.content).toMatch(/unclean shutdown/);
-    expect((note as { error?: true }).error).toBe(true);
+    // A repaired record is not a failed turn: a plain notice line, not an error row.
+    expect((note as { error?: true }).error).toBeUndefined();
+    expect(note.line).toMatchObject({ type: 'notice' });
     daemon.shutdown();
     const last = lines(home, 'torn')
       .filter((r) => r.rec.k === 'event')
