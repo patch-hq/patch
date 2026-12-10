@@ -1,0 +1,155 @@
+import type { WireEvent } from '@patch/wire';
+import type { ChatRegistry } from '../../chat-registry.js';
+import { forSurfaces } from '../../chat-log-store.js';
+import type { HostFrameVerdict } from '../../host-link.js';
+import type { HostIngest } from '../../host-ingest.js';
+import type { ChatStateRelay } from '../chat-state.js';
+import type { ChatHistory } from '../history.js';
+import type { HostPresence } from '../host-presence.js';
+import type { HostReports } from '../host-reports.js';
+import type { LiveCalls } from '../live-calls.js';
+import type { TerminalRoutes } from '../terminal-routes.js';
+import { fanOut, type FanOutDeps } from './fan-out.js';
+import { NEVER_RELAYED } from './never-relayed.js';
+
+type FrameType = WireEvent['type'];
+
+/** Runs before the record sees a frame. `consumed` ends it here. */
+type Intake<T extends FrameType> = (
+  event: Extract<WireEvent, { type: T }>,
+  fromHostId: string | null,
+) => 'consumed' | void;
+type IntakeTable = { [T in FrameType]?: Intake<T> };
+
+/** Runs on a frame about to reach surfaces: remembers what late joiners need and returns what surfaces are shown. */
+type Shape<T extends FrameType> = (event: Extract<WireEvent, { type: T }>) => WireEvent;
+type ShapeTable = { [T in FrameType]?: Shape<T> };
+
+export interface HostFramesDeps extends FanOutDeps {
+  chatRegistry: Pick<ChatRegistry, 'get'>;
+  ingest?: Pick<HostIngest, 'record'>;
+  presence: Pick<HostPresence, 'heardFrom' | 'recordReturn' | 'restarting'>;
+  calls: Pick<LiveCalls, 'onSnapshot' | 'onChange'>;
+  reports: Pick<HostReports, 'noteHost' | 'noteFolders' | 'noteClaudeSettings' | 'noteAccount'>;
+  terminals: Pick<TerminalRoutes, 'closeSession' | 'takeSearch'>;
+  history: Pick<ChatHistory, 'noteRunning'>;
+  chatState: Pick<ChatStateRelay, 'noteStatus'>;
+}
+
+/** Every frame a host sends, in the order it is dealt with: intake, the record, shaping, delivery. */
+export class HostFrames {
+  private readonly intake: IntakeTable;
+  private readonly shape: ShapeTable;
+
+  constructor(private readonly deps: HostFramesDeps) {
+    const { presence, calls, reports, terminals, history, chatState, chatRegistry, logger } = deps;
+    this.intake = {
+      'voice.calls': (event, from) => {
+        calls.onSnapshot(event, from);
+        return 'consumed';
+      },
+      'voice.call': (event, from) => (calls.onChange(event, from) ? undefined : 'consumed'),
+      'host.chat_facts': (event) => {
+        if (event.complete === true) presence.recordReturn(event.hostId);
+      },
+      'host.restarting': (event) => {
+        presence.restarting(event.hostId);
+        return 'consumed';
+      },
+      // A host rolled an update back: its own record of why, visible at error, not for surfaces.
+      'host.update_failed': (event) => {
+        logger.error(
+          {
+            hostId: event.hostId,
+            from: event.from,
+            to: event.to,
+            at: event.at,
+            reason: event.reason,
+          },
+          'host update rolled back: the new version did not come up healthy',
+        );
+        return 'consumed';
+      },
+    };
+    this.shape = {
+      'patch.terminal.exit': (event) => {
+        terminals.closeSession(event.sessionId);
+        return event;
+      },
+      'patch.host_search.done': (event) => {
+        terminals.takeSearch(event.searchId);
+        return event;
+      },
+      'host.host': (event) => reports.noteHost(event),
+      'folders.list': (event) => {
+        reports.noteFolders(event);
+        return event;
+      },
+      'folders.updated': (event) => {
+        reports.noteFolders(event);
+        return event;
+      },
+      'claude_settings.list': (event) => {
+        reports.noteClaudeSettings(event);
+        return event;
+      },
+      'claude_settings.updated': (event) => {
+        reports.noteClaudeSettings(event);
+        return event;
+      },
+      // The status is the server's (spec/12 § Chat status): the mirror already derived it from this frame.
+      'chat.state': (event) => {
+        const row = chatRegistry.get(event.chatId);
+        const chatStatus = row?.chatStatus;
+        let shaped = event;
+        if (chatStatus) shaped = { ...shaped, chatStatus };
+        if (row?.feedPos !== undefined) shaped = { ...shaped, feedPos: row.feedPos };
+        if (row?.continuedFrom !== undefined)
+          shaped = { ...shaped, continuedFrom: row.continuedFrom };
+        if (row?.continuedIn !== undefined) shaped = { ...shaped, continuedIn: row.continuedIn };
+        chatState.noteStatus(event.chatId, chatStatus?.state);
+        return shaped;
+      },
+      'chat.running': (event) => {
+        history.noteRunning(event);
+        return event;
+      },
+      // The mirror observes the host link before this runs, so it already holds the link a job made.
+      'chat.spawned': (event) => {
+        const row = chatRegistry.get(event.chatId);
+        let shaped = event;
+        if (row?.feedPos !== undefined) shaped = { ...shaped, feedPos: row.feedPos };
+        if (row?.jobId) shaped = { ...shaped, jobId: row.jobId };
+        return shaped;
+      },
+      'host.account': (event) => {
+        reports.noteAccount(event);
+        return event;
+      },
+    };
+  }
+
+  /**
+   * The server is the log of record (spec/01 § Message log): a finished event is
+   * written before anything is broadcast. A resend the record holds is not
+   * broadcast again, and one that contradicts it is refused, which the link
+   * answers by not acknowledging it.
+   */
+  readonly handle = (event: WireEvent, fromHostId: string | null): HostFrameVerdict => {
+    const { deps } = this;
+    if (fromHostId !== null) deps.presence.heardFrom(fromHostId);
+    const intake = this.intake[event.type] as
+      | ((e: WireEvent, from: string | null) => 'consumed' | void)
+      | undefined;
+    if (intake?.(event, fromHostId) === 'consumed') return;
+    if (deps.ingest) {
+      const result = deps.ingest.record(event);
+      if (result.verdict === 'refused') return 'refused';
+      if (!result.broadcast) return;
+    }
+    const surfaceEvent = forSurfaces(event);
+    if (NEVER_RELAYED.has(surfaceEvent.type)) return;
+    const shape = this.shape[surfaceEvent.type] as ((e: WireEvent) => WireEvent) | undefined;
+    fanOut(deps, shape ? shape(surfaceEvent) : surfaceEvent);
+  };
+}

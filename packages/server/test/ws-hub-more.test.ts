@@ -37,7 +37,7 @@ import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import pino from 'pino';
 import { PresenceTracker } from '../src/presence.js';
 import { ChatRegistry } from '../src/chat-registry.js';
-import { newHub } from './helpers/new-hub.js';
+import { newPieces } from './helpers/new-hub.js';
 
 interface Harness {
   url: string;
@@ -200,7 +200,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
     const registry = Registry.load(dir);
     registry.bootstrapAccount();
     const hostLink = new InProcessHostLink();
-    const hub = newHub({
+    const pieces = newPieces({
       logger: pino({ level: 'silent' }),
       registry,
       presence: new PresenceTracker(),
@@ -210,8 +210,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
       // onCallResponse deliberately omitted.
     });
     expect(() => {
-      // @ts-expect-error — reaching into a private method for direct unit coverage
-      hub['handleSurfaceEvent'](
+      pieces.surfaceFrames.handle(
         {
           socket: { send: () => undefined, close: () => undefined },
           accountId: 'acc',
@@ -842,7 +841,7 @@ describe('WS hub — introspection + direct send helpers', () => {
     const registry = Registry.load(dir);
     registry.bootstrapAccount();
     const hostLink = new InProcessHostLink();
-    const hub = newHub({
+    const { hub, connections } = newPieces({
       logger: pino({ level: 'silent' }),
       registry,
       presence: new PresenceTracker(),
@@ -856,9 +855,7 @@ describe('WS hub — introspection + direct send helpers', () => {
       },
       close: () => undefined,
     };
-    // Reach into the private surfaces map to install a surface backed by a
-    // throwing socket — the cheapest way to force sendTo*'s catch branches.
-    hub['connections'].addConn({
+    connections.addConn({
       socket: throwingSocket,
       accountId: 'acc',
       surfaceId: 'srf-throw',

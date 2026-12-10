@@ -1,11 +1,192 @@
+import type WebSocket from 'ws';
 import type { SurfaceConnections } from '../areas/connections.js';
 import { WsHub, type WsHubDeps } from '../ws-hub.js';
+import { ChatStateRelay } from './chat-state.js';
+import { onConnect } from './connection.js';
+import { HostFrames } from './host-frames/index.js';
+import { HostHello } from './host-hello.js';
+import { HostPresence } from './host-presence.js';
+import { HostReports } from './host-reports.js';
+import { authenticate } from './hello.js';
+import { ChatHistory } from './history.js';
+import { LiveCalls } from './live-calls.js';
+import { fanOutStoreChanges } from './store-fanout.js';
+import { SurfaceFrames } from './surface-frames/index.js';
+import { TerminalRoutes } from './terminal-routes.js';
+import { TooOldLog } from './too-old-log.js';
 
 /** What the hub is handed from the other areas rather than building itself. */
 export interface WsHubPorts {
   connections: SurfaceConnections;
 }
 
+/** The pieces behind a hub, for tests that drive one directly. */
+export interface WsPieces {
+  hub: WsHub;
+  surfaceFrames: SurfaceFrames;
+  hostFrames: HostFrames;
+  hostPresence: HostPresence;
+  terminals: TerminalRoutes;
+  history: ChatHistory;
+  connect: (socket: WebSocket, reqId: string) => void;
+}
+
+export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
+  const { connections } = ports;
+  const { logger, registry, presence, hostLink, chatRegistry } = deps;
+
+  const reports = new HostReports({ registry, hostLink, connections });
+  const calls = new LiveCalls({ logger, hostLink, chatRegistry, connections });
+  const terminals = new TerminalRoutes({ connections, lossWindowMs: deps.terminalLossWindowMs });
+  const history = new ChatHistory({
+    chatRegistry,
+    chatLogStore: deps.chatLogStore,
+    queueTracker: deps.queueTracker,
+  });
+  const chatState = new ChatStateRelay({
+    logger,
+    chatRegistry,
+    hostLink,
+    connections,
+    autoContinueInterrupted: deps.autoContinueInterrupted,
+  });
+  const hostPresence = new HostPresence({
+    logger,
+    registry,
+    hostLink,
+    chatRegistry,
+    connections,
+    reports,
+    calls,
+    terminals,
+    history,
+    chatState,
+    hostAway: deps.hostAway,
+    hostOfflineReason: deps.hostOfflineReason,
+    onChatLinkLost: deps.onChatLinkLost,
+  });
+
+  const hostFrames = new HostFrames({
+    logger,
+    connections,
+    chatRegistry,
+    ingest: deps.ingest,
+    presence: hostPresence,
+    calls,
+    reports,
+    terminals,
+    history,
+    chatState,
+  });
+
+  const surfaceFrames = new SurfaceFrames({
+    logger,
+    registry,
+    presence,
+    activity: deps.activity,
+    speechEngines: deps.speechEngines,
+    onHostSleep: deps.onHostSleep,
+    hostLink,
+    chatRegistry,
+    chatLogStore: deps.chatLogStore,
+    composerDrafts: deps.composerDrafts,
+    serverQueue: deps.serverQueue,
+    connections,
+    hostPresence,
+    chatState,
+    idGenerator: deps.idGenerator,
+    history,
+    viewPosition: deps.viewPosition,
+    newChatDrafts: deps.newChatDrafts,
+    reports,
+    terminals,
+    calls,
+    onCallResponse: deps.onCallResponse,
+  });
+
+  const hostHello = new HostHello({
+    registry,
+    reports,
+    hostPresence,
+    attachHost: deps.attachHost,
+    serverVersion: deps.serverVersion,
+    publishedHost: deps.publishedHost,
+    autoUpdateHosts: deps.autoUpdateHosts,
+  });
+  const tooOld = new TooOldLog();
+  const connect = (socket: WebSocket, reqId: string): void =>
+    onConnect(
+      {
+        logger,
+        connections,
+        presence,
+        tooOld,
+        surfaceFrames,
+        helloTimeoutMs: deps.helloTimeoutMs,
+        surfaceKeepalive: deps.surfaceKeepalive,
+        authenticate: (sock, hello, log) =>
+          authenticate(
+            {
+              logger,
+              registry,
+              presence,
+              connections,
+              hostHello,
+              tooOld,
+              nowSec: deps.nowSec,
+              hostLink,
+              reports,
+              hostPresence,
+              calls,
+              composerDrafts: deps.composerDrafts,
+              composerAttachments: deps.composerAttachments,
+              viewPosition: deps.viewPosition,
+              newChatDrafts: deps.newChatDrafts,
+              newChatAttachments: deps.newChatAttachments,
+              accountFeed: deps.chatLogStore !== undefined,
+              getAppVersion: deps.getAppVersion,
+              serverVersion: deps.serverVersion,
+              sharedSettings: deps.sharedSettings,
+              timersSnapshot: deps.timersSnapshot,
+              cardsSnapshot: deps.cardsSnapshot,
+            },
+            sock,
+            hello,
+            log,
+          ),
+      },
+      socket,
+      reqId,
+    );
+
+  const unsubs = [
+    chatRegistry.onStatusChange((event) => chatState.broadcast(event)),
+    hostLink.onEvent(hostFrames.handle),
+    fanOutStoreChanges({ ...deps, connections }),
+  ];
+  hostPresence.start();
+
+  const hub = new WsHub({
+    connections,
+    reports,
+    calls,
+    hostPresence,
+    chatState,
+    hostHello,
+    connect,
+    forgetRoutesOn: (hostId) => {
+      terminals.endOnHost(hostId);
+      terminals.forgetSearchesOn(hostId);
+    },
+    stop: () => {
+      hostPresence.stop();
+      terminals.dispose();
+      for (const unsub of unsubs) unsub();
+    },
+  });
+  return { hub, surfaceFrames, hostFrames, hostPresence, terminals, history, connect };
+}
+
 export function createWsHub(deps: WsHubDeps, ports: WsHubPorts): WsHub {
-  return new WsHub(deps, ports.connections);
+  return assembleWsHub(deps, ports).hub;
 }

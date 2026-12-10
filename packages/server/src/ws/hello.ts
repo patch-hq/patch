@@ -1,0 +1,166 @@
+import {
+  CLIENT_TOO_OLD_REASON,
+  CLOSE_AUTH_FAILED,
+  CLOSE_CLIENT_TOO_OLD,
+  encode,
+  MIN_SURFACE_PROTOCOL,
+  type WireEvent,
+} from '@patch/wire';
+import { CredentialExpiredError, isDeviceSurfaceKind, verifySurfaceCredential } from '@patch/auth';
+import type { Logger } from 'pino';
+import type WebSocket from 'ws';
+import {
+  serverClose,
+  type ConnectedSurface,
+  type SurfaceConnections,
+} from '../areas/connections.js';
+import type { PresenceTracker } from '../presence.js';
+import type { Registry } from '../registry.js';
+import { sendGreeting, type GreetingDeps } from './greeting.js';
+import { HOST_CONN, type HostHello } from './host-hello.js';
+import { noteSeen } from './note-seen.js';
+import type { TooOldLog } from './too-old-log.js';
+
+export interface HelloGateDeps extends GreetingDeps {
+  logger: Logger;
+  registry: Pick<Registry, 'getAccount' | 'isRevoked' | 'recordDevice' | 'touchSurface'>;
+  presence: Pick<PresenceTracker, 'online'>;
+  connections: Pick<SurfaceConnections, 'addConn' | 'terminateSurface'>;
+  hostHello: Pick<HostHello, 'hello'>;
+  tooOld: TooOldLog;
+  /** Override clock for tests (returns unix seconds). */
+  nowSec?: () => number;
+}
+
+/**
+ * Authenticate a connection's first frame. Resolves to the new surface, to
+ * `HOST_CONN` when the client is a host, or to null once the socket is closed.
+ */
+export async function authenticate(
+  deps: HelloGateDeps,
+  socket: WebSocket,
+  hello: Extract<WireEvent, { type: 'hello' }>,
+  log: Logger,
+): Promise<ConnectedSurface | typeof HOST_CONN | null> {
+  const account = deps.registry.getAccount();
+  if (!account) {
+    log.warn({}, 'hello rejected: no account bootstrapped');
+    socket.send(encode({ type: 'auth.revoked', reason: 'no account' }));
+    serverClose(socket, CLOSE_AUTH_FAILED, 'no account');
+    return null;
+  }
+  if (!hello.auth) {
+    log.warn({}, 'hello rejected: missing auth token');
+    socket.send(encode({ type: 'auth.revoked', reason: 'missing auth' }));
+    serverClose(socket, CLOSE_AUTH_FAILED, 'missing auth');
+    return null;
+  }
+
+  const nowSec = deps.nowSec ? deps.nowSec() : Math.floor(Date.now() / 1000);
+
+  if (hello.clientType === 'host') {
+    return deps.hostHello.hello(socket, hello, account, nowSec, log);
+  }
+
+  let claims;
+  try {
+    claims = await verifySurfaceCredential(hello.auth, {
+      userPublicKey: account.userPublicKey,
+      now: nowSec,
+    });
+  } catch (err) {
+    // An expired credential is transient: the surface refreshes it and keeps its
+    // pairing. `auth.revoked` would make it wipe the pairing, so it is reserved
+    // for genuine revocations and tampered or forged credentials.
+    if (err instanceof CredentialExpiredError) {
+      log.warn(
+        { err: err.message, clientType: hello.clientType, clientVersion: hello.clientVersion },
+        'hello rejected: credential expired',
+      );
+      socket.send(encode({ type: 'auth.expired', reason: 'credential expired' }));
+      serverClose(socket, CLOSE_AUTH_FAILED, 'credential expired');
+      return null;
+    }
+    // Name the client: the crypto error alone cannot say which surface holds the dead credential.
+    log.warn(
+      {
+        err: (err as Error).message,
+        clientType: hello.clientType,
+        clientVersion: hello.clientVersion,
+      },
+      'hello rejected: bad credential',
+    );
+    socket.send(encode({ type: 'auth.revoked', reason: 'invalid credential' }));
+    serverClose(socket, CLOSE_AUTH_FAILED, 'invalid credential');
+    return null;
+  }
+
+  if (deps.registry.isRevoked(claims.surface_id)) {
+    log.warn({ surfaceId: claims.surface_id }, 'hello rejected: revoked');
+    socket.send(encode({ type: 'auth.revoked', reason: 'surface revoked' }));
+    serverClose(socket, CLOSE_AUTH_FAILED, 'revoked');
+    return null;
+  }
+
+  // Every surface states who it is each connect, so a device paired before devices
+  // had an identity gets one here, by the same path as a new one.
+  if (!isDeviceSurfaceKind(claims.surface_kind)) {
+    if (hello.deviceId === undefined || hello.deviceName === undefined) {
+      deps.tooOld.note(claims.surface_id, log, {
+        surfaceId: claims.surface_id,
+        clientType: hello.clientType,
+        clientVersion: hello.clientVersion,
+        why: 'no device identity',
+      });
+      serverClose(socket, CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
+      return null;
+    }
+    for (const merged of deps.registry.recordDevice(
+      claims.surface_id,
+      hello.deviceId,
+      hello.deviceName,
+    )) {
+      log.info({ surfaceId: claims.surface_id, merged }, 'device listed twice: merged');
+      deps.connections.terminateSurface(merged, 'surface merged into the same device');
+    }
+  }
+
+  // A surface that states no protocol predates the field and speaks 3 (spec/03 § Compatibility contract).
+  if ((hello.protocol ?? 3) < MIN_SURFACE_PROTOCOL) {
+    deps.tooOld.note(claims.surface_id, log, {
+      surfaceId: claims.surface_id,
+      clientType: hello.clientType,
+      clientVersion: hello.clientVersion,
+      why: `protocol ${hello.protocol ?? 3} is below ${MIN_SURFACE_PROTOCOL}`,
+    });
+    serverClose(socket, CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
+    return null;
+  }
+
+  const conn: ConnectedSurface = {
+    socket,
+    accountId: account.accountId,
+    surfaceId: claims.surface_id,
+    surfaceKind: claims.surface_kind as ConnectedSurface['surfaceKind'],
+    watchedChats: new Set(),
+  };
+  deps.connections.addConn(conn);
+  noteSeen(deps, claims.surface_id);
+  // The only moment a client states its build, so `GET /api/version` can report what each device runs.
+  deps.presence.online(account.accountId, claims.surface_id, conn.surfaceKind, Date.now(), {
+    version: hello.clientVersion,
+    ...(hello.clientGitSha ? { gitSha: hello.clientGitSha } : {}),
+    ...(hello.clientBuiltAt ? { builtAt: hello.clientBuiltAt } : {}),
+  });
+
+  log.info(
+    {
+      accountId: account.accountId,
+      surfaceId: claims.surface_id,
+      surfaceKind: claims.surface_kind,
+    },
+    'ws authed',
+  );
+  sendGreeting(deps, socket, account.accountId, claims.surface_id);
+  return conn;
+}
