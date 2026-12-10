@@ -1,0 +1,233 @@
+import type { FastifyInstance } from 'fastify';
+import { heldMessageExpiredText, OUT_OF_BAND_SEQ } from '@patch/wire';
+import type { BuildOptions } from '../app.js';
+import { attachApiRpcBridge } from '../api-rpc-bridge.js';
+import { registerCrossHostBridge } from '../cross-host.js';
+import { attachEventsRpcBridge } from '../events-rpc-bridge.js';
+import { HostHealthTracker } from '../host-health.js';
+import { InboundHostLink } from '../host-link.js';
+import { QueueTracker } from '../queue-tracker.js';
+import { ServerQueue } from '../server-queue.js';
+import type { SharedSettingsService } from '../shared-settings.js';
+import { VERSION } from '../version.js';
+import type { WsHub } from '../ws-hub.js';
+import { createWsHub } from '../ws/index.js';
+import type { ActivityArea } from './activity.js';
+import type { CoreArea } from './core.js';
+import type { DevicesArea } from './devices.js';
+import type { DownloadsArea } from './downloads.js';
+import type { DraftsArea } from './drafts.js';
+import type { NotificationsArea } from './notifications.js';
+import type { WebArea } from './web.js';
+
+export interface HubArea {
+  hub: WsHub;
+  hostHealth: HostHealthTracker;
+  serverQueue: ServerQueue;
+}
+
+/**
+ * The server's live view of its hosts and surfaces: why a host is offline, the
+ * server-run message queue that decides every chat's status, the WebSocket hub
+ * that fans host frames out to surfaces, and the host-side tools that reach the
+ * server through the link.
+ */
+export function buildHubArea(
+  app: FastifyInstance,
+  opts: BuildOptions,
+  core: CoreArea,
+  deps: {
+    settings: SharedSettingsService;
+    drafts: DraftsArea;
+    devices: DevicesArea;
+    activity: ActivityArea;
+    notifications: NotificationsArea;
+    downloads: DownloadsArea;
+    web: WebArea;
+  },
+): HubArea {
+  const { settings, drafts, devices, activity, notifications, downloads, web } = deps;
+  const {
+    log,
+    registry,
+    accountDir,
+    now,
+    idGenerator,
+    presence,
+    connections,
+    chatRegistry,
+    chatLogStore,
+    hostIngest,
+    hostLink,
+  } = core;
+
+  const queueTracker = new QueueTracker(chatRegistry);
+  hostLink.onEvent((event) => queueTracker.observe(event));
+
+  // Why a host went offline, worked out from its heartbeat reports, and whether
+  // it is too short of memory to be handed more work.
+  const hostHealth = new HostHealthTracker({
+    now,
+    onCriticalChange: (hostId) => serverQueue.hostHealthChanged(hostId),
+  });
+  hostLink.onEvent((event) => hostHealth.observe(event));
+  hostLink.onHostStatus((hostId, status) => {
+    hostHealth.observe({ type: status === 'online' ? 'host.online' : 'host.offline', hostId });
+  });
+
+  // The queue takes a message only for a host that reports it can take queued
+  // messages from the server, so an older host keeps its own queue. The hub
+  // reads the queue and the queue's expiry tells the hub, so each sees the other
+  // only from callbacks that run after both exist.
+  const serverQueue: ServerQueue = new ServerQueue({
+    chats: chatRegistry,
+    sendTo: (hostId, surfaceId, event) =>
+      hostLink.sendTo(hostId, surfaceId, event, { direct: true }),
+    isOnline: (hostId) => hostLink.isOnline(hostId),
+    hostCritical: (hostId) => hostHealth.critical(hostId),
+    userWaiting: (chatId) => notifications.chatCompletionNotifier.userWaiting(chatId),
+    inject: (event) => hostLink.injectHostEvent(event),
+    onOwedChange: (chatId) => chatRegistry.recompute(chatId),
+    // A message nobody picked up in time is said in its chat now, and in the
+    // host's own record when it is back: never dropped in silence.
+    expired: (chatId, event, heldAt) => {
+      const hostId = chatRegistry.get(chatId)?.hostId;
+      if (hostId === undefined) return;
+      const hostName = registry.hostLabel(hostId);
+      hostLink.sendTo(hostId, '_server', {
+        type: 'chat.held_input_expired',
+        chatId,
+        text: event.message,
+        heldAt,
+        hostName,
+      });
+      const text = heldMessageExpiredText(hostName, event.message);
+      const state = chatRegistry.markHeldExpired(chatId, text);
+      if (state) hub.broadcastChatState(state);
+      hostLink.injectHostEvent({
+        type: 'chat.error',
+        chatId,
+        error: { code: 'held_message_expired', message: text },
+        seq: OUT_OF_BAND_SEQ,
+      });
+    },
+    ...(opts.serverQueueStuck
+      ? { stuckMs: opts.serverQueueStuck.stuckMs, stallSweepMs: opts.serverQueueStuck.sweepMs }
+      : {}),
+    dataDir: accountDir,
+    logger: log.child({ component: 'server-queue' }),
+  });
+  chatRegistry.setOwedWork((chatId) => serverQueue.owes(chatId));
+  chatRegistry.onHostFacts((chatId, hostId) => serverQueue.hostSnapshot(chatId, hostId));
+  // The server alone decides a chat's status: the registry applies each host
+  // frame's facts before anything else sees it, so every reader downstream gets
+  // the server's status, never a host's.
+  hostLink.setEventGate?.((event) => {
+    const out = serverQueue.gate(chatRegistry.gate(event));
+    chatRegistry.markGated(out);
+    return out;
+  });
+  // Every message for a host goes through the queue, whoever sends it.
+  hostLink.setInputRouter?.((surfaceId, event) => serverQueue.enqueue(surfaceId, event));
+  // A host asks at a tool boundary what is waiting.
+  hostLink.onEvent((event, from) => {
+    if (event.type !== 'patch.queue_pull.request' || from === null) return;
+    hostLink.sendTo(from, '_server', {
+      type: 'patch.queue_pull.response',
+      requestId: event.requestId,
+      items: serverQueue.pull(event.chatId),
+    });
+  });
+  const hub = createWsHub(
+    {
+      hostOfflineReason: (hostId) => hostHealth.offlineReason(hostId),
+      onHostSleep: (hostId, asleep) => hostHealth.noteAsleep(hostId, asleep),
+      logger: log.child({ component: 'ws-hub' }),
+      onChatLinkLost: (chatId) => notifications.chatCompletionNotifier.hostLinkLost(chatId),
+      sharedSettings: () => settings.changedEvent(),
+      timersSnapshot: () => ({ type: 'timers.changed', timers: devices.timers.list() }),
+      cardsSnapshot: () => ({ type: 'cards.changed', cards: devices.screens.allCards() }),
+      registry,
+      presence,
+      hostLink,
+      chatRegistry,
+      activity: activity.log,
+      ...(opts.hostAway !== undefined ? { hostAway: opts.hostAway } : {}),
+      ...(opts.terminalLossWindowMs !== undefined
+        ? { terminalLossWindowMs: opts.terminalLossWindowMs }
+        : {}),
+      queueTracker,
+      serverQueue,
+      chatLogStore,
+      ingest: hostIngest,
+      composerDrafts: drafts.composerDrafts,
+      viewPosition: drafts.viewPosition,
+      speechEngines: devices.speechEngines,
+      newChatDrafts: drafts.newChatDrafts,
+      composerAttachments: drafts.composerAttachments,
+      newChatAttachments: drafts.newChatAttachments,
+      idGenerator,
+      getAppVersion: web.bundleVersion,
+      serverVersion: VERSION,
+      autoUpdateHosts: () => downloads.updateControl.mayUpdate(),
+      autoContinueInterrupted: () => settings.current().autoContinueInterrupted,
+      publishedHost: downloads.publishedHost,
+      // Only an InboundHostLink can accept a live host socket; a stand-in link
+      // has none, so host hellos are rejected by the gate.
+      ...(hostLink instanceof InboundHostLink
+        ? { attachHost: (socket, hostId, o) => hostLink.attach(socket, hostId, o) }
+        : {}),
+      ...(opts.helloTimeoutMs !== undefined ? { helloTimeoutMs: opts.helloTimeoutMs } : {}),
+      ...(opts.surfaceKeepalive !== undefined ? { surfaceKeepalive: opts.surfaceKeepalive } : {}),
+      onCallResponse: (surfaceId, event) =>
+        notifications.callOrchestrator.handleResponse(surfaceId, event),
+    },
+    { connections },
+  );
+  hub.register(app);
+  // Restoring can expire what waited too long, and that is told to the surfaces through the hub.
+  serverQueue.restore();
+  app.addHook('onClose', async () => serverQueue.stop());
+  // Catches a host build being published after this server started.
+  const hostRecheck = setInterval(() => hub.recheckHostVersions(), 30_000);
+  hostRecheck.unref();
+  app.addHook('onClose', async () => {
+    clearInterval(hostRecheck);
+    hub.shutdown(opts.restartTarget?.() ?? null);
+  });
+
+  // An agent's cross-chat tools reach the server through the host link: spawn
+  // on the host it names, and answer from the account-wide chat mirror and
+  // every host's chat logs (only the server sees every host's chats).
+  registerCrossHostBridge({
+    logger: log.child({ component: 'cross-host' }),
+    timers: devices.timers,
+    screens: devices.screens,
+    tv: devices.tv,
+    hostLink,
+    chatRegistry,
+    registry,
+    activity: activity.reader,
+    chatLogStore,
+  });
+
+  // A host's own CLI manages patch through the link, with no paired credential,
+  // and tails the account's events the same way (`patch logs`).
+  const detachApiBridge = attachApiRpcBridge({
+    link: hostLink,
+    app,
+    registry,
+    logger: log.child({ component: 'api-rpc-bridge' }),
+  });
+  const detachEventsBridge = attachEventsRpcBridge({
+    link: hostLink,
+    onBroadcast: (tap) => connections.onBroadcast(tap),
+    logger: log.child({ component: 'events-rpc-bridge' }),
+  });
+  app.addHook('onClose', async () => {
+    detachApiBridge();
+    detachEventsBridge();
+  });
+
+  return { hub, hostHealth, serverQueue };
+}
