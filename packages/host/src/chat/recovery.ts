@@ -1,13 +1,10 @@
-// The one owner of "a turn was cut off" (spec/12 § Continue, plan decisions 22
-// and 25). Everything that leaves a turn owed — a restart, an account failing over,
-// a limit or credit release, and Continue itself — calls `settle`, and it has only two outcomes: the chat waits
-// visibly (Interrupted), or the turn carries on through one visible Continue.
-// The original prompt is never sent again, except in the one explicit branch
-// where the provider's own records show it never took the turn.
+// The one owner of owed turns (spec/12 § Continue). `settle` sends only what a person sent
+// (a turn the provider never took, once) or what a person pressed Continue for; a limit's
+// stated reset releases a parked turn the same way. A turn that died is never sent again.
 
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
-import { CONTINUE_TEXT, modelHasCapability, type RecoveryLine } from '@patch/wire';
+import { CONTINUE_TEXT, modelHasCapability } from '@patch/wire';
 import type { PendingTurn } from '../restartResume.js';
 
 export type { PendingTurn };
@@ -24,8 +21,7 @@ export type OwedState =
       resumeAt?: number;
       /** Credit has been seen since the turn stopped for credit: Continue is offered. */
       creditReturned?: boolean;
-    }
-  | { kind: 'interrupted' };
+    };
 
 export interface OwedTurnInput {
   /** The message the turn was sent with. Only the never-received branch ever sends it again. */
@@ -39,8 +35,6 @@ export interface OwedTurnInput {
   jobTrigger?: PendingTurn['jobTrigger'];
   /** The provider's records show it took the message (`providerAck.ts`): the turn is carried on, not sent again. */
   taken?: boolean;
-  /** A restart cut this turn off with the machine: it waits rather than runs. */
-  cutOff?: boolean;
   /** The head of a restart's owed list, kept on disk until the run records itself. */
   head?: PendingTurn;
 }
@@ -61,24 +55,11 @@ export interface RecoveryHost {
   send(req: SendRequest): Promise<void>;
   /** Write the chat's owed list to disk. */
   persist(chatId: string): void;
-  emitState(chatId: string): void;
-  /** Write a recovery line into the chat's record. */
-  announce(chatId: string, line: RecoveryLine): void;
-  /** The seq the chat's log drew the turn sent under `localId` at. */
-  drawnSeqOf(chatId: string, localId: string): number | undefined;
-  /** Persist or clear the cut-off fact beside the chat's other facts. */
-  setInterruptedFact(chatId: string, interrupted: boolean): void;
   /** The session the chat would resume. */
   currentSessionId(chatId: string): string | undefined;
   model(chatId: string): string | undefined;
   /** A visible failure: the turn cannot be carried on. */
   cannotContinue(chatId: string, message: string): void;
-  /**
-   * Whether the chat is an agent's background child nobody watches: its parent is waiting
-   * on it, so when it is cut off it is continued at once, whatever the user's
-   * automatic-continue setting (spec/12 § Continue).
-   */
-  isUnattendedChild(chatId: string): boolean;
   /** The chat's previous host left a turn that start-up has not yet decided about. */
   restartPending(chatId: string): boolean;
 }
@@ -96,10 +77,6 @@ export class RecoveryOwner {
 
   state(chatId: string): OwedState | undefined {
     return this.states.get(chatId);
-  }
-
-  isInterrupted(chatId: string): boolean {
-    return this.states.get(chatId)?.kind === 'interrupted';
   }
 
   /**
@@ -257,45 +234,15 @@ export class RecoveryOwner {
     });
   }
 
-  announce(chatId: string, line: RecoveryLine): void {
-    this.host.announce(chatId, line);
-  }
-
-  /**
-   * A restart found this turn owed and its runner gone; what to do with it is `settle`'s to
-   * decide from the log and the provider's records.
-   */
-  restarted(
-    chatId: string,
-    turn: PendingTurn,
-    localId: string,
-    place: { cutOff: boolean; taken: boolean },
-  ): Promise<void> | undefined {
-    const anchorSeq = turn.retryOfSeq ?? this.host.drawnSeqOf(chatId, localId);
-    return this.resend(chatId, turn, localId, {
-      taken: place.taken,
-      ...(anchorSeq !== undefined ? { anchorSeq } : {}),
-      ...(place.cutOff ? { cutOff: true } : {}),
-      head: turn,
-    });
-  }
-
   // -- the one entry --------------------------------------------------------
 
   /**
-   * A turn is owed and its attempt is over. Either the chat waits (Interrupted),
-   * or the turn carries on: through one visible Continue when the provider took
-   * it, and only when the provider's own record shows it never did is the
-   * original delivered once more, without a second entry. Returns what the send
-   * is doing, or undefined when the chat waits.
+   * A turn is owed and its attempt is over: the original is delivered when the
+   * provider's own record shows it never took it, and otherwise one visible
+   * Continue carries it on. Returns what the send is doing, or undefined when
+   * nothing can be sent.
    */
   settle(chatId: string, turn: OwedTurnInput): Promise<void> | undefined {
-    // A turn the record never drew (no message of it is in the log) was not cut
-    // off mid-way: the provider was never given it, so it is delivered below.
-    if (turn.cutOff && turn.anchorSeq !== undefined) {
-      this.markInterrupted(chatId);
-      return undefined;
-    }
     const common = {
       chatId,
       ...(turn.origin ? { origin: turn.origin } : {}),
@@ -395,44 +342,19 @@ export class RecoveryOwner {
     });
   }
 
-  // -- Interrupted and Continue ---------------------------------------------
-
-  /** The chat's last turn died with its machine: said once, kept across restarts, reported as a fact. */
-  markInterrupted(chatId: string): void {
-    if (this.isInterrupted(chatId)) return;
-    this.states.set(chatId, { kind: 'interrupted' });
-    this.host.setInterruptedFact(chatId, true);
-    this.host.announce(chatId, { kind: 'interrupted' });
-    this.host.emitState(chatId);
-    this.host.logger.info({ chatId }, 'owed turn: cut off; the chat is interrupted');
-    if (this.host.isUnattendedChild(chatId)) void this.continue(chatId);
-  }
-
-  /** A start-up that finds a chat already flagged interrupted by an earlier host. */
-  restoreInterrupted(chatId: string): void {
-    this.states.set(chatId, { kind: 'interrupted' });
-    this.host.emitState(chatId);
-  }
-
-  clearInterrupted(chatId: string): void {
-    if (!this.isInterrupted(chatId)) return;
-    this.states.delete(chatId);
-    this.host.setInterruptedFact(chatId, false);
-  }
+  // -- Continue -----------------------------------------------------------------
 
   /**
-   * Continue (`chat.continue_request`): the one way a cut-off or failed turn carries
-   * on, as one visible message through `settle`. The caller says the chat is
-   * eligible. Taking it ends the cut-off state in the same step it starts the send,
-   * so any other Continue (pressed, or automatic) finds the chat already carrying
-   * on and does nothing. Not awaited: a send settles when the whole turn does.
+   * Continue (`chat.continue_request`): the one way a failed turn carries on, as one
+   * visible message through `settle`. The caller says the chat is eligible; a second
+   * press finds the chat already carrying on and does nothing. Not awaited: a send
+   * settles when the whole turn does.
    */
   continue(chatId: string): Promise<boolean> {
     if (this.isSending(chatId)) {
       this.host.logger.info({ chatId }, 'continue: already carrying on; ignored');
       return Promise.resolve(false);
     }
-    this.clearInterrupted(chatId);
     void this.settle(chatId, { prompt: CONTINUE_TEXT, localId: randomUUID() })?.catch(
       (err: unknown) => {
         const reason = err instanceof Error ? err.message : String(err);

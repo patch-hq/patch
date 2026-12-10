@@ -1467,7 +1467,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   // `resumed: false` means nothing was parked, so the caller can say so.
   chatRoute<undefined>('resume-now', async (c, id) => ({ ok: true, resumed: c.resumeNow(id) }));
 
-  // `continued: false` means the chat was not interrupted or failed.
+  // `continued: false` means the chat had not failed.
   chatRoute<undefined>('continue-turn', async (c, id) => ({
     ok: true,
     continued: await c.continueTurn(id),

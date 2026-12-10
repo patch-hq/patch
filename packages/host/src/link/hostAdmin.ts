@@ -39,7 +39,7 @@ export interface HostAdminDeps {
   harness: Pick<Harness, 'apply' | 'refreshMcpTools' | 'ignoreClaudeMdOff'>;
   sleepGuard: Pick<SleepGuard, 'holdWhilePluggedIn' | 'releasePluggedInHold'>;
   codexAccounts: Pick<CodexAccounts, 'runtime' | 'add' | 'refresh' | 'report'>;
-  claudeAccounts: Pick<ClaudeAccounts, 'refreshAndResume' | 'buildReport'>;
+  claudeAccounts: Pick<ClaudeAccounts, 'refreshAndOfferContinue' | 'buildReport'>;
   claude: Pick<ClaudeProvision, 'installOnRequest'>;
   components: Pick<ComponentManager, 'install' | 'remove'>;
   hostOps: HostOps;
@@ -212,7 +212,7 @@ export function createHostAdmin(deps: HostAdminDeps): FrameTable {
       if (refuseUnknownBackend(event.type, event.backendId, send)) return;
       // A person pressing Refresh asserts the situation changed, so a reading that
       // comes back spendable on a spent account is acted on at once.
-      await deps.claudeAccounts.refreshAndResume();
+      await deps.claudeAccounts.refreshAndOfferContinue();
       send(deps.claudeAccounts.buildReport());
     },
     ...rows(['host.component_install', 'host.component_remove'], (event, send) => {

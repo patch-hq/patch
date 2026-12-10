@@ -177,14 +177,14 @@ describe('a restart mid-wait does not lose the turn', () => {
   });
 });
 
-describe('a session the SDK aborted unasked is never re-sent', () => {
+describe('a session the SDK aborted unasked is reported stopped and never re-sent', () => {
   function abortErr(): Error {
     const e = new Error('Request was aborted');
     e.name = 'AbortError';
     return e;
   }
 
-  it('the original prompt is not sent again, and the chat waits for Continue', async () => {
+  it('the original prompt is not sent again, and the chat settles errored as turn_stopped', async () => {
     const prompts: string[] = [];
     const backend: SdkBackend = {
       async *run(opts: { prompt: unknown }) {
@@ -196,7 +196,8 @@ describe('a session the SDK aborted unasked is never re-sent', () => {
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'hung scan' });
     await new Promise((r) => setTimeout(r, 150));
     expect(prompts.filter((p) => p === 'hung scan')).toHaveLength(1);
-    expect(daemon.recovery.isInterrupted(chatId)).toBe(true);
+    expect(daemon.chatState.get(chatId)?.lastError?.code).toBe('turn_stopped');
+    expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
     daemon.shutdown();
   });
 });

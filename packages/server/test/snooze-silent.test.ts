@@ -93,7 +93,6 @@ function everything(link: InProcessHostLink, chatId: string, over: Record<string
   link.emit(
     state(chatId, {
       activity: 'errored',
-      turnRetrying: false,
       lastError: { code: 'unknown', message: 'API Error: 500', at: 1 },
       ...over,
     }),

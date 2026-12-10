@@ -164,7 +164,7 @@ export interface ChatRoutesDeps {
   registry: Registry;
   hostLink: HostLink;
   chatRegistry: ChatRegistry;
-  /** Continue an interrupted chat: the one gate every surface's Continue goes through (`WsHub.forwardContinue`). */
+  /** Continue a failed chat: the one gate every surface's Continue goes through (`WsHub.forwardContinue`). */
   continueChat: (chatId: string, surfaceId: string) => boolean;
   /**
    * Server-owned composer drafts (spec/14 § Composer): a deleted chat's draft
@@ -2085,8 +2085,8 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
   );
 
   // ---- POST /api/chats/:id/continue-turn ----
-  // Continue an interrupted chat (spec/12 § Continue): the same request a
-  // surface's button sends, `continued: false` when the chat is not interrupted.
+  // Continue a failed chat (spec/12 § Continue): the same request a
+  // surface's button sends, `continued: false` when the chat has not failed.
   app.post(
     '/api/chats/:id/continue-turn',
     authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {

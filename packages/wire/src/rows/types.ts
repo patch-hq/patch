@@ -91,8 +91,6 @@ export interface ChatFacts {
   /** `lastUpdated` of the newest `chat.state` applied: an older one is a replay, not news. */
   lastUpdated: number;
   chatStatus?: ChatStatusInfo | undefined;
-  /** The host is re-running a turn it had marked failed. */
-  turnRetrying?: boolean | undefined;
   snoozeRecords?: readonly SnoozeRecord[] | undefined;
   /** The track the main transcript draws; a side branch's own question is not in it. */
   activeBranchId?: string | undefined;

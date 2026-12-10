@@ -24,12 +24,7 @@ vi.mock('../src/chatRunner.js', async (importOriginal) => {
       const inFlight = new Map<string, string>();
       const free = (f: HostChatFacts | undefined): boolean =>
         f === undefined ||
-        (f.turns.length === 0 &&
-          f.requests.length === 0 &&
-          f.pending === 0 &&
-          f.owed === null &&
-          !f.retrying &&
-          !f.interrupted);
+        (f.turns.length === 0 && f.requests.length === 0 && f.pending === 0 && f.owed === null);
       let self: actual.Daemon | undefined;
 
       const release = (chatId: string): void => {

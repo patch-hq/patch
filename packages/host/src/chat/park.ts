@@ -8,7 +8,7 @@ const RESUME_ADMIT_TIMEOUT_MS = 30_000;
 
 export type ParkHost = ChatPart<
   'recovery' | 'accounts' | 'runs' | 'refusals' | 'startup',
-  'accountService' | 'resumeAdmitTimeoutMs'
+  'resumeAdmitTimeoutMs'
 >;
 
 export interface ParkRequest {
@@ -55,27 +55,6 @@ export class ParkRegistry {
     return this.host.recovery.parkedOnCredit(chatId) || this.armed.has(chatId);
   }
 
-  /** The soonest reset still ahead among the credit parks' stated resets. */
-  nextStatedReset(): number | undefined {
-    const now = this.host.now();
-    const ahead = this.host.recovery
-      .creditParks()
-      .map((id) => this.host.recovery.parked(id)?.limit?.resetsAt)
-      .filter((t): t is number => t !== undefined && t > now);
-    return ahead.length > 0 ? Math.min(...ahead) : undefined;
-  }
-
-  hasCreditParks(): boolean {
-    return this.host.recovery.creditParks().length > 0;
-  }
-
-  /** Parked on credit with no reset timer armed and nothing running: after a restart, every credit park. */
-  hasOrphanedCreditParks(): boolean {
-    return this.host.recovery
-      .creditParks()
-      .some((id) => !this.armed.has(id) && !this.host.runs.has(id));
-  }
-
   // -- parking ---------------------------------------------------------------
 
   /** Record a turn as owed while it waits, and write that to disk. */
@@ -101,9 +80,7 @@ export class ParkRegistry {
   /** Release a credit park through the resume line when its reset arrives. */
   armReset(chatId: string, at: number): void {
     this.host.recovery.setResumeAt(chatId, at);
-    this.arm(chatId, at - this.host.now(), () =>
-      this.enqueue(chatId, () => this.release(chatId, 'rl')),
-    );
+    this.arm(chatId, at - this.host.now(), () => this.enqueue(chatId, () => this.release(chatId)));
   }
 
   // -- ending a wait ----------------------------------------------------------
@@ -167,7 +144,6 @@ export class ParkRegistry {
     if (pending) this.host.recovery.markSending(chatId);
     this.host.emitState(chatId);
     if (!pending) return true;
-    this.host.recovery.announce(chatId, { kind: 'retrying', reason: 'manual' });
     this.host.startup.refuseVisibly(
       chatId,
       this.host.recovery.resend(chatId, pending, this.resumeLocalId('manual', chatId)),
@@ -175,22 +151,19 @@ export class ParkRegistry {
     return true;
   }
 
-  private release(chatId: string, kind: 'acct' | 'rl'): Promise<void> | undefined {
+  private release(chatId: string): Promise<void> | undefined {
     const pending = this.host.recovery.parkedOnCredit(chatId)
       ? this.host.recovery.parked(chatId)
       : undefined;
     if (!pending) return undefined;
     this.disarm(chatId);
     this.host.recovery.unpark(chatId);
-    // When credit came back somewhere, the accounts this chat already tried are a record of a situation that has ended.
-    if (kind === 'acct') this.host.accounts.forgetTried(chatId);
     this.host.recovery.markSending(chatId);
     this.host.emitState(chatId);
-    this.host.recovery.announce(chatId, { kind: 'retrying', reason: 'limit_lifted' });
-    return this.host.recovery.resend(chatId, pending, this.resumeLocalId(kind, chatId));
+    return this.host.recovery.resend(chatId, pending, this.resumeLocalId('rl', chatId));
   }
 
-  private resumeLocalId(kind: 'manual' | 'acct' | 'rl', chatId: string): string {
+  private resumeLocalId(kind: 'manual' | 'rl', chatId: string): string {
     return `${kind}-resume-${chatId}-${this.host.now()}`;
   }
 
@@ -200,30 +173,23 @@ export class ParkRegistry {
   }
 
   /**
-   * Credit is back somewhere (spec/10 § Limits): `resume_at_reset` and
-   * `other_account` parks are released; `ask` is offered Continue; `switch_provider`
-   * is the user's choice. Returns how many chats are owed a turn and now in the line.
+   * Credit is seen somewhere (spec/10 § Limits): every chat stopped for credit is told and
+   * shows Continue. Nothing is started. Returns how many chats were newly told.
    */
-  releaseAll(): number {
-    let owed = 0;
+  offerCredit(): number {
+    let offered = 0;
     for (const chatId of this.host.recovery.creditParks()) {
       if (!harnessTraitsForModel(this.host.chatState.get(chatId)?.model).rateLimitSweeps) continue;
-      const next = this.limitNextOf(chatId);
-      if (next === 'ask') {
-        if (this.host.recovery.offerCredit(chatId)) this.host.emitState(chatId);
-        continue;
-      }
-      if (next === 'switch_provider') continue;
-      owed += 1;
-      this.enqueue(chatId, () => this.release(chatId, 'acct'));
+      if (!this.host.recovery.offerCredit(chatId)) continue;
+      this.host.emitState(chatId);
+      offered += 1;
     }
-    return owed;
+    return offered;
   }
 
   /**
-   * After a restart, once the accounts are known: each park nothing would
-   * otherwise wake is released when its behaviour lets the host and it may run
-   * now; a park whose reset is still ahead has its reset re-armed.
+   * After a restart: a park whose stated reset has passed is released, and one whose reset is
+   * still ahead has its reset re-armed. A park with no stated reset waits for the user.
    */
   releaseRestored(): { released: string[]; armed: string[] } {
     const released: string[] = [];
@@ -234,15 +200,11 @@ export class ParkRegistry {
       const next = this.limitNextOf(chatId);
       if (next === 'ask' || next === 'switch_provider') continue;
       const resetsAt = this.host.recovery.parked(chatId)?.limit?.resetsAt;
-      // Where the host can say whether any account it may use has credit it is
-      // asked; where it cannot, the provider is: a refusal parks the turn again.
-      const hasCredit =
-        !harnessTraitsForModel(this.host.chatState.get(chatId)?.model).hostCreditAggregate ||
-        this.host.opts.accountService.hostOutOfCredit(chatId) !== true;
-      if ((resetsAt !== undefined && resetsAt <= now) || hasCredit) {
+      if (resetsAt === undefined) continue;
+      if (resetsAt <= now) {
         released.push(chatId);
-        this.enqueue(chatId, () => this.release(chatId, 'acct'));
-      } else if (resetsAt !== undefined) {
+        this.enqueue(chatId, () => this.release(chatId));
+      } else {
         armed.push(chatId);
         this.armReset(chatId, resetsAt);
         this.host.emitState(chatId);
@@ -251,7 +213,7 @@ export class ParkRegistry {
     if (released.length + armed.length > 0) {
       this.host.logger.info(
         { released, armed },
-        'resume: parks carried over a restart — released where they may run, reset re-armed where it is ahead',
+        'resume: parks carried over a restart — released where the stated reset has passed, re-armed where it is ahead',
       );
     }
     return { released, armed };

@@ -238,12 +238,6 @@ describe('ChatRegistry: a turn owed on a limit', () => {
     expect(reg.get('c1')?.chatStatus?.state).toBe('idle');
   });
 
-  test('an overload backoff is a transient retry: running, not paused', () => {
-    const { reg } = make();
-    reg.observe(snapshot({ retrying: {}, failed: { code: 'overloaded', message: 'busy' } }));
-    expect(reg.get('c1')?.chatStatus?.state).toBe('running');
-  });
-
   test('paused before a host restart stays paused through it, never idle or failed on the way', () => {
     const { reg, seen } = make();
     reg.observe(snapshot({ owed: hold }));

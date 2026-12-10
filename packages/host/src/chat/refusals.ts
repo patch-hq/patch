@@ -56,9 +56,14 @@ export class TurnRefusals {
    * can explicitly start fresh.
    */
   fail(chatId: string, code: ChatErrorCode, message: string): void {
+    this.record(chatId, { code, message });
+    this.errored(chatId, code, message);
+  }
+
+  /** The chat's last turn failed with `code`, a turn whose end the log already holds: said once and left errored. */
+  errored(chatId: string, code: ChatErrorCode, message: string): void {
     const { host } = this;
     const at = host.now();
-    this.record(chatId, { code, message });
     host.events.emit({
       type: 'chat.error',
       chatId,

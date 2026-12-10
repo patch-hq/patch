@@ -4,13 +4,7 @@
 
 import type { ChatStatusInfo } from './events.js';
 
-export type ChatStatusLabelKind =
-  | 'offline'
-  | 'updating'
-  | 'waiting'
-  | 'retrying'
-  | 'failed'
-  | 'not_sent';
+export type ChatStatusLabelKind = 'offline' | 'updating' | 'waiting' | 'failed' | 'not_sent';
 
 export interface ChatStatusLabel {
   kind: ChatStatusLabelKind;
@@ -25,8 +19,6 @@ export function chatStatusLabel(status: ChatStatusInfo | null | undefined): Chat
     return { kind: 'updating', text: `${status.hostName} is updating` };
   }
   switch (status?.state) {
-    case 'running':
-      return status.reason === 'retrying' ? { kind: 'retrying', text: 'Retrying' } : null;
     case 'failed':
       return status.reason === 'held_message_expired'
         ? { kind: 'not_sent', text: 'Not sent' }

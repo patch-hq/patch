@@ -118,9 +118,13 @@ async function cutTurn(scripts: Script[]) {
 
 describe('an owed turn resumed after a usage limit', () => {
   it('continues with one visible message when the provider already took it', async () => {
-    const { daemon, runs, events } = await cutTurn([FIRST, CUT_MID_TURN, { out: [], end: 'ok' }]);
+    const { daemon, runs, events, chatId } = await cutTurn([
+      FIRST,
+      CUT_MID_TURN,
+      { out: [], end: 'ok' },
+    ]);
     await settle();
-    expect(daemon.parks.releaseAll()).toBe(1);
+    expect(daemon.parks.resumeNow(chatId)).toBe(true);
     await settle();
 
     const continued = CONTINUE;
@@ -134,13 +138,13 @@ describe('an owed turn resumed after a usage limit', () => {
   });
 
   it('delivers the original once more when the provider refused it before taking it, without recording it again', async () => {
-    const { daemon, runs, events } = await cutTurn([
+    const { daemon, runs, events, chatId } = await cutTurn([
       FIRST,
       { out: [], end: 'limit' },
       { out: [], end: 'ok' },
     ]);
     await settle();
-    daemon.parks.releaseAll();
+    daemon.parks.resumeNow(chatId);
     await settle();
 
     expect(sentToModel(runs)).toEqual(['hi', PROMPT, PROMPT]);
@@ -149,14 +153,14 @@ describe('an owed turn resumed after a usage limit', () => {
   });
 
   it('a continue that lands on a session the provider has lost says so and sends nothing more', async () => {
-    const { daemon, runs, events } = await cutTurn([
+    const { daemon, runs, events, chatId } = await cutTurn([
       FIRST,
       CUT_MID_TURN,
       { out: [], end: 'lost' },
       { out: [], end: 'ok' },
     ]);
     await settle();
-    daemon.parks.releaseAll();
+    daemon.parks.resumeNow(chatId);
     await settle(500);
 
     // The original prompt is not handed to a fresh session behind the user's back.
@@ -206,7 +210,7 @@ describe('an owed turn after a host restart', () => {
     return { runs, events, make };
   }
 
-  it('a turn the restart cut off is not sent again: the chat is left Interrupted', async () => {
+  it('a turn the restart cut off is not sent again: it is reported stopped', async () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-owed-cut-'));
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-owed-cut-f-')));
     const { runs, events, make } = hostsOn(home, [FIRST, { out: CUT_MID_TURN.out, end: 'hang' }]);

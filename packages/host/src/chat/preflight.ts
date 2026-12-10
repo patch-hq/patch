@@ -317,7 +317,6 @@ export class Preflight {
     state.turnSummary = null;
     run.assistantSeqBefore = lastAssistantMessage(state)?.seq ?? -1;
 
-    host.recovery.clearInterrupted(chatId);
     host.chatState.setActivity(chatId, 'running');
     host.goals.turnStarted(chatId);
     host.emitState(chatId);

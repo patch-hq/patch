@@ -254,7 +254,7 @@ export class WsHub {
     this.parts.chatState.broadcast(event);
   }
 
-  /** Relay a Continue to the chat's host, for a chat the server reads as Interrupted or Failed. */
+  /** Relay a Continue to the chat's host, for a chat the server reads as Failed. */
   forwardContinue(chatId: string, surfaceId: string): boolean {
     return this.parts.chatState.forwardContinue(chatId, surfaceId);
   }

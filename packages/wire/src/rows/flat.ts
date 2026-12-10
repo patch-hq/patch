@@ -121,7 +121,7 @@ export function editTimeline(
 /** What a chat's row says that its log does not, handed to the rows with every batch. */
 export function factsOf(
   before: RowsState,
-  row: Pick<ChatFacts, 'lastUpdated' | 'chatStatus' | 'snoozeRecords' | 'turnRetrying'> | undefined,
+  row: Pick<ChatFacts, 'lastUpdated' | 'chatStatus' | 'snoozeRecords'> | undefined,
   activeBranchId: string | undefined,
 ): ChatFacts {
   return {
@@ -129,7 +129,6 @@ export function factsOf(
     lastUpdated: row?.lastUpdated ?? 0,
     chatStatus: row?.chatStatus,
     snoozeRecords: row?.snoozeRecords,
-    turnRetrying: row?.turnRetrying ?? before.facts.turnRetrying,
     activeBranchId,
   };
 }

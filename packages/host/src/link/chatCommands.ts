@@ -45,7 +45,7 @@ export function createChatCommands(
       logger.info({ chatId, resumed }, 'manual resume from a usage-limit pause');
       return resumed;
     },
-    /** True when the chat had an interrupted or failed turn to continue. */
+    /** True when the chat had a failed turn to continue. */
     continueTurn: (id: string): Promise<boolean> => daemon.continueChat(target(id)),
     resume: (id: string) => daemon.resumeChat(target(id)),
     promote: (id: string) => daemon.promoteInput(target(id)),

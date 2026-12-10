@@ -233,7 +233,7 @@ describe('resuming a turn that outlived the host', () => {
       expect(seen).toHaveLength(0);
       expect(existsSync(dir)).toBe(false);
       expect(second.metaStore.read(chatId)?.pendingTurn).toBeUndefined();
-      expect(second.metaStore.read(chatId)?.interrupted).toBeUndefined();
+      expect(second.metaStore.read(chatId)?.lastError).toBeUndefined();
     },
   );
 

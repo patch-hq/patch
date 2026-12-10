@@ -25,7 +25,7 @@ function make(
     watch: { count: () => o.watches },
     wake: { peek: () => o.wake as WakeRecord | null },
     delegates: { running: () => (o.delegates ? [{}] : []) },
-    recovery: { isOwed: () => o.owed, isInterrupted: () => false, retrying: () => false },
+    recovery: { isOwed: () => o.owed },
     turnControl: { isRunning: () => false },
     stateEvent: { aggregateActivity: () => o.activity as 'idle' | 'running' },
     chatState: { get: () => (o.goal ? { goal: 'g' } : { goal: null }) },
