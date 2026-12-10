@@ -236,12 +236,11 @@ The list is an inbox: badges are read/unread, not done/in-progress. A badge draw
 | Static grey clock                             | `monitoring`    | No turn is in flight; the agent has a self-wake (`patch_wake_me`) armed and will check back on its own.                                                         |
 | Darker ✓ tick                                 | `read`          | You've visited since the last activity. Row name + preview subtly greyed so the eye finds active stuff first.                                                   |
 | Danger-red triangle                           | `failed`        | The chat's status is failed; the reason shows on hover and in the chat.                                                                                         |
-| Orange hollow pause glyph                     | `interrupted`   | The turn was cut off; the chat offers Continue (§ Main chat panel — Running-turn controls).                                                                     |
 | Indigo key glyph                              | `sign-in`       | Waiting for sign-in: the chat cannot run until its provider account is signed in.                                                                               |
 | Static grey hourglass                         | `paused`        | Paused until a reset; the reset time shows on hover.                                                                                                            |
 | Static grey unplugged glyph                   | `host away`     | Host offline; a refresh glyph (amber) while it is updating and a clock while a message waits for it. The row says it in words (`05-surfaces.md` § Chat status). |
 
-`failed`, `interrupted` and `sign-in` rank with `permission` above everything else; `failed` answers the `Failed` filter and the other two answer `Waiting on you`. `host away` ranks with them, above the unread `done` dot: a state the user is waiting out outranks an unread mark. `paused` ranks below `done` with `background`. Both answer the `Working` filter, since the work is held rather than finished.
+`failed` and `sign-in` rank with `permission` above everything else; `failed` answers the `Failed` filter and `sign-in` answers `Waiting on you`. `host away` ranks with them, above the unread `done` dot: a state the user is waiting out outranks an unread mark. `paused` ranks below `done` with `background`. Both answer the `Working` filter, since the work is held rather than finished.
 
 The unread `done` dot is a solid accent (green) dot with a soft `accent-tint` halo. The `read` tick is rendered larger and in the darker `ink-3` so it's legible at sidebar size.
 
@@ -1251,8 +1250,6 @@ setting that applies on every host (`01-server.md` § Settings).
 - Limits — what a turn does when it meets a temporary limit: resume at reset,
   another account of the same provider, or switch provider (`10-auth.md`
   § Limits).
-- Automatic continue — off by default. Continues each interrupted turn as soon
-  as its host is back (`12-error-and-offline.md` § Continue).
 - Provider-level context — `providerContextVerbosity` (`02-host.md` §
   Provider-level context); a three-step control (Off / Summary / Full)
   setting the default expand state of the provider-level context panel.

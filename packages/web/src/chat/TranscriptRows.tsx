@@ -111,10 +111,7 @@ export function renderRows(rows: readonly Row[], v: TranscriptView): JSX.Element
               : {})}
             onRetryDelivery={a.handleRetryDelivery}
             onRetryTurn={t.handleRetryTurn}
-            onContinueTurn={a.handleContinueTurn}
-            {...(model.interruptedLineSeq !== undefined && entry.seq === model.interruptedLineSeq
-              ? { onContinueInterrupted: a.handleContinueInterrupted }
-              : {})}
+            {...(entry.seq === model.failedTurnSeq ? { onContinueTurn: a.handleContinueTurn } : {})}
             onEditTurn={t.handleEditTurn}
             branchPoint={t.branchPoints.get(entry.seq)}
             {...(t.turnEdit?.seq === entry.seq && !entry.queued ? { editAnchor: true } : {})}

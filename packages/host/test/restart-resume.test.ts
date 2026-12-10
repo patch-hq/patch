@@ -200,7 +200,8 @@ describe('resuming turns a host restart interrupted', () => {
     await tick();
 
     expect(g2.prompts).toEqual([]);
-    expect(lastFacts(second.events, chatId)).toMatchObject({ interrupted: true, turns: [] });
+    expect(second.metaStore.read(chatId)?.interrupted).toBe(true);
+    expect(lastFacts(second.events, chatId)).toMatchObject({ turns: [] });
   });
 
   // The fault: the host dies after a turn's end is in the log and before the record that
@@ -247,7 +248,6 @@ describe('resuming turns a host restart interrupted', () => {
       expect(g2.prompts).toEqual([]);
       expect(second.metaStore.read(chatId)?.pendingTurn).toBeUndefined();
       expect(second.metaStore.read(chatId)?.interrupted).toBeUndefined();
-      expect(lastFacts(second.events, chatId)?.interrupted).not.toBe(true);
       const replayed = readBack(second.daemon, chatId, { fromSeq: 0 });
       expect(
         replayed.filter((e) => e.type === 'chat.message' && /interrupted/i.test(String(e.content))),
@@ -404,7 +404,7 @@ describe('resuming turns a host restart interrupted', () => {
     third.daemon.startup.hydrate();
     await tick();
     expect(g3.prompts).toEqual([]);
-    expect(lastFacts(third.events, chatId)).toMatchObject({ interrupted: true });
+    expect(third.metaStore.read(chatId)?.interrupted).toBe(true);
     // The line in the chat is said once, not once per restart.
     const lines = (h: typeof second): number =>
       h.events.filter(
@@ -601,8 +601,7 @@ describe('resuming turns a host restart interrupted', () => {
     await tick();
 
     expect(g2.prompts).toEqual([]);
-    const factsOf = () => lastFacts(second.events, chatId);
-    expect(factsOf()).toMatchObject({ interrupted: true });
+    expect(second.metaStore.read(chatId)?.interrupted).toBe(true);
     expect(
       second.events.filter((e) => e.type === 'chat.message' && e.role === 'user'),
     ).toHaveLength(0);
@@ -622,7 +621,6 @@ describe('resuming turns a host restart interrupted', () => {
     expect(sent[0]!.retryOfSeq).toBeUndefined();
     // The Continue started a real turn: the server reads the chat as running.
     expect(asServerSees(second.events).at(-1)).toMatchObject({ activity: 'running' });
-    expect(factsOf()).toMatchObject({ interrupted: false });
     expect(second.metaStore.read(chatId)?.interrupted).toBeUndefined();
 
     // A second Continue (another surface pressed it too) does nothing.
@@ -700,7 +698,7 @@ describe('resuming turns a host restart interrupted', () => {
     await tick();
 
     expect(g2.prompts).toEqual([]);
-    expect(lastFacts(second.events, chatId)).toMatchObject({ interrupted: true });
+    expect(second.metaStore.read(chatId)?.interrupted).toBe(true);
     expect(second.metaStore.read(chatId)?.lastError ?? null).toBeNull();
   });
 
@@ -761,7 +759,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
     // hidden text: the user continues, and the agent is told in a visible
     // message like any other.
     expect(g2.prompts).toEqual([]);
-    expect(lastFacts(second.events, chatId)).toMatchObject({ interrupted: true });
+    expect(second.metaStore.read(chatId)?.interrupted).toBe(true);
     // The answer died with the process; a stale record would only mislead a later restart.
     expect(existsSync(decisionsFile)).toBe(false);
     // The server holds a request open until its host resolves it, so the

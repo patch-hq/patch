@@ -53,7 +53,7 @@ Surfaces read only from the server's record (`01-server.md`). Opening a chat nev
 
 The server decides each chat's status; the statuses and their allowed transitions are listed in `12-error-and-offline.md` § Chat status. A surface displays the status the server sends and stores it with its copy of the chat. It never derives a status from transcript events, connection state, timers or its own sends, and never shows an assumed one before the server's arrives. Snoozed, archived, pinned and read are user flags, drawn beside the status and never mixed into it.
 
-- Interrupted carries a Continue action (`12-error-and-offline.md` § Continue).
+- Failed carries Continue and Retry on its newest turn (`12-error-and-offline.md` § A turn that did not finish).
 - Waiting for sign-in carries a Sign in action, which works from every surface, including the device-code flow (`10-auth.md` § Signing in).
 - Paused until a reset names the reset time and the behaviour the user chose for limits (`10-auth.md` § Limits).
 - Failed shows its reason.

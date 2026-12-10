@@ -410,7 +410,7 @@ function ChatRowView({ row, to, matchLine, onOpened }: Props): React.ReactElemen
                   ...typography.meta,
                   marginTop: 2,
                   color:
-                    statusLabel.kind === 'updating' || statusLabel.kind === 'interrupted'
+                    statusLabel.kind === 'updating'
                       ? colors.waiting
                       : statusLabel.kind === 'failed' || statusLabel.kind === 'not_sent'
                         ? colors.red

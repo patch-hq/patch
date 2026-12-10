@@ -1985,39 +1985,6 @@ describe('ChatRoute regression', () => {
     expect(send).toHaveBeenCalledWith({ type: 'chat.stop_request', chatId: 'c-stop' });
   });
 
-  // spec/12 § Continue — the interruption line carries Continue while the server
-  // says the chat is Interrupted, and the click is a chat.continue_request.
-  it('the interrupted line has a Continue that sends chat.continue_request, only while Interrupted', () => {
-    const send = vi.fn();
-    seedChat('c-cut', [
-      { seq: 1, kind: 'message', role: 'user', content: 'go' },
-      { seq: 2, kind: 'message', role: 'system', content: 'Turn interrupted by restart' },
-    ]);
-    const setStatus = (state: string): void =>
-      useChatStore.setState((s) => ({
-        chats: {
-          ...s.chats,
-          ['c-cut']: {
-            ...s.chats['c-cut']!,
-            chatStatus: { state, since: 1 } as never,
-          },
-        },
-      }));
-    setStatus('interrupted');
-    const { unmount } = renderChat('c-cut', { send, requestHistory() {} } as unknown as Parameters<
-      typeof ChatRoute
-    >[0]['ws']);
-    expect(screen.getByTestId('turn-cut-off')).toHaveTextContent('Turn interrupted');
-    fireEvent.click(screen.getByTestId('turn-cut-off-continue'));
-    expect(send).toHaveBeenCalledWith({ type: 'chat.continue_request', chatId: 'c-cut' });
-    unmount();
-
-    setStatus('running');
-    renderChat('c-cut');
-    expect(screen.getByTestId('turn-cut-off')).toBeInTheDocument();
-    expect(screen.queryByTestId('turn-cut-off-continue')).not.toBeInTheDocument();
-  });
-
   it('Stop with no connected ws surfaces "not connected"', () => {
     seedChat('c-stop-nows', [{ seq: 1, kind: 'message', role: 'user', content: 'go' }]);
     useChatStore.setState((s) => ({
@@ -2569,71 +2536,56 @@ describe('ChatRoute regression', () => {
     expect(screen.queryByTestId('delivery-retry')).not.toBeInTheDocument();
   });
 
-  it('a turnFailed message (sdk_error, spec/12) renders the same failed treatment as an undelivered one, with no bare error-code row', () => {
-    seedChat('c-turn-failed', [
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'user',
-        content: 'do the thing',
-        localId: 'L-turn',
-        turnFailed: true,
-        turnErrorMessage: 'something broke',
-        turnFailedSeq: 5,
-      },
-    ]);
+  const failed = (seq: number, failure: Record<string, unknown>) => ({
+    seq,
+    kind: 'message' as const,
+    role: 'user' as const,
+    content: 'do the thing',
+    localId: `L-${seq}`,
+    turnFailure: { seq: 5, code: 'sdk_error', message: '', ...failure },
+  });
+
+  it('a failed turn says so in one headline, with the provider’s text behind Details', () => {
+    const provider = {
+      name: 'claude',
+      status: 400,
+      type: 'invalid_request_error',
+      text: 'prompt is too long: 250000 tokens > 200000 maximum',
+    };
+    seedChat('c-turn-failed', [failed(1, { provider })]);
     renderChat('c-turn-failed');
-    expect(screen.getByTestId('turn-failed')).toBeInTheDocument();
-    expect(screen.getByTestId('turn-failed')).toHaveTextContent('Turn failed.');
-    // The host's text is behind the Details disclosure, not a standalone row.
-    expect(screen.getByTestId('turn-failed-detail')).toHaveTextContent('something broke');
-    expect(screen.queryByTestId('turn-failed-reason')).not.toBeInTheDocument();
+    expect(screen.getByTestId('turn-failure-head')).toHaveTextContent('Claude returned an error');
+    expect(screen.getByTestId('turn-failure-details')).toHaveTextContent(
+      '400 · invalid_request_error',
+    );
+    expect(screen.getByTestId('turn-failure-details')).toHaveTextContent('prompt is too long');
     expect(screen.queryByTestId('delivery-failed')).not.toBeInTheDocument();
   });
 
-  it('a context-length turn failure says the input is too large and that an unchanged retry will fail', () => {
-    seedChat('c-turn-ctx', [
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'user',
-        content: 'do the thing',
-        localId: 'L-turn-ctx',
-        turnFailed: true,
-        turnErrorMessage:
-          '400 context_length_exceeded: Your input exceeds the context window of this model.',
-        turnFailedSeq: 5,
-      },
-    ]);
-    renderChat('c-turn-ctx');
-    expect(screen.getByTestId('turn-failed')).toHaveAttribute(
-      'data-failure-kind',
-      'context_length',
-    );
-    expect(screen.getByTestId('turn-failed-reason')).toHaveTextContent(/too large/i);
-    expect(screen.getByTestId('turn-failed-reason')).toHaveTextContent(/fail again/);
-    expect(screen.getByTestId('turn-retry')).toHaveTextContent('Retry anyway');
-    expect(screen.getByTestId('turn-failed-detail')).toHaveTextContent('context_length_exceeded');
+  it('a failure from a host that sends no provider shows its message verbatim', () => {
+    seedChat('c-turn-old', [failed(1, { message: 'something broke' })]);
+    renderChat('c-turn-old');
+    expect(screen.getByTestId('turn-failure-head')).toHaveTextContent('The turn failed');
+    expect(screen.getByTestId('turn-failure-details')).toHaveTextContent('something broke');
   });
 
-  it('tapping "retry" on a turnFailed message re-runs it IN PLACE: a fresh localId naming the original seq, and no second bubble', () => {
+  it('a turn that stopped without a result is one plain line with no Details', () => {
+    seedChat('c-turn-stopped-plain', [failed(1, { code: 'turn_stopped' })]);
+    renderChat('c-turn-stopped-plain');
+    expect(screen.getByTestId('turn-failure-head')).toHaveTextContent('stopped mid-reply');
+    expect(screen.getByTestId('turn-failure')).toHaveTextContent(
+      'The reply above may be incomplete.',
+    );
+    expect(screen.queryByTestId('turn-failure-details')).not.toBeInTheDocument();
+  });
+
+  it('tapping "retry" on a failed turn re-runs it IN PLACE: a fresh localId naming the original seq, and no second bubble', () => {
     const send = vi.fn();
-    seedChat('c-turn-retry', [
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'user',
-        content: 'do the thing',
-        localId: 'L-turn-old',
-        turnFailed: true,
-        turnErrorMessage: 'something broke',
-        turnFailedSeq: 5,
-      },
-    ]);
+    seedChat('c-turn-retry', [failed(1, { message: 'something broke' })]);
     renderChat('c-turn-retry', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
-    fireEvent.click(screen.getByTestId('turn-retry'));
+    fireEvent.click(screen.getByTestId('turn-failure-retry'));
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'chat.input',
@@ -2644,35 +2596,23 @@ describe('ChatRoute regression', () => {
     );
     const sentLocalId = send.mock.calls[0]?.[0]?.localId;
     expect(sentLocalId).toBeDefined();
-    expect(sentLocalId).not.toBe('L-turn-old');
+    expect(sentLocalId).not.toBe('L-1');
     // Nothing new is drawn: the host's re-sent turn folds into this bubble.
     const tl = useChatStore.getState().timelines['c-turn-retry'] ?? [];
     expect(tl.filter((e) => e.kind === 'message' && e.role === 'user')).toHaveLength(1);
     expect(tl.some((e) => e.localId === sentLocalId)).toBe(false);
   });
 
-  // spec/12 § Retry vs Continue — a turn that failed partway (e.g. out of usage
-  // an hour in) offers both: Retry restarts from the message, Continue keeps the
-  // work done so far and nudges the agent on.
-  it('a turnFailed message offers Continue, which sends a fresh nudge turn and keeps the failed bubble', () => {
+  // spec/12 § Retry vs Continue — Retry restarts from the message, Continue
+  // keeps the work done so far and nudges the agent on.
+  it('a failed turn offers Continue, which sends a fresh nudge turn and keeps the failed bubble', () => {
     const send = vi.fn();
-    seedChat('c-turn-fail-continue', [
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'user',
-        content: 'do the long thing',
-        localId: 'L-fail-old',
-        turnFailed: true,
-        turnErrorMessage: 'something broke',
-        turnFailedSeq: 5,
-      },
-    ]);
+    seedChat('c-turn-fail-continue', [failed(1, { message: 'something broke' })]);
     renderChat('c-turn-fail-continue', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
-    expect(screen.getByTestId('turn-retry')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('turn-failed-continue'));
+    expect(screen.getByTestId('turn-failure-retry')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('turn-failure-continue'));
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'chat.input',
@@ -2683,21 +2623,16 @@ describe('ChatRoute regression', () => {
     expect(send.mock.calls[0]?.[0]?.retryOfSeq).toBeUndefined();
   });
 
-  it('a permanent turn failure (context too large) offers no Continue', () => {
-    seedChat('c-turn-fail-perm', [
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'user',
-        content: 'x',
-        localId: 'L-perm',
-        turnFailed: true,
-        turnErrorMessage: '400 context_length_exceeded: Your input exceeds the context window.',
-        turnFailedSeq: 5,
-      },
+  it('only the newest failed turn offers actions; an earlier one is the quiet line', () => {
+    seedChat('c-turn-fail-past', [
+      failed(1, { message: 'first' }),
+      { seq: 2, kind: 'message', role: 'assistant', content: 'carried on' },
+      { ...failed(3, { message: 'second' }), localId: 'L-3b' },
     ]);
-    renderChat('c-turn-fail-perm');
-    expect(screen.queryByTestId('turn-failed-continue')).not.toBeInTheDocument();
+    renderChat('c-turn-fail-past');
+    expect(screen.getAllByTestId('turn-failure')).toHaveLength(2);
+    expect(screen.getAllByTestId('turn-failure-retry')).toHaveLength(1);
+    expect(screen.getAllByTestId('turn-failure-continue')).toHaveLength(1);
   });
 
   // spec/14 § Running-turn controls — the server states how the last turn ended
@@ -2713,7 +2648,7 @@ describe('ChatRoute regression', () => {
     const line = screen.getByTestId('turn-stopped');
     expect(line).toHaveTextContent('Stopped');
     expect(screen.getByTestId('turn-stopped-continue')).toHaveTextContent('Continue');
-    expect(screen.queryByTestId('turn-failed')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('turn-failure')).not.toBeInTheDocument();
     expect(screen.queryByTestId('delivery-failed')).not.toBeInTheDocument();
   });
 
@@ -6025,32 +5960,6 @@ describe('ChatRoute — read watermark follows real visibility, not just mount',
       document.dispatchEvent(new Event('visibilitychange'));
     });
     expect(useChatStore.getState().chats['c-vis']!.lastReadSeq).toBe(1);
-  });
-});
-
-describe('ChatRoute — the recovery line', () => {
-  it('words a typed retry from its field, and a typed interruption offers Continue', () => {
-    seedChat('c-recovery', [
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'system',
-        content: '',
-        recovery: { kind: 'retrying', reason: 'error', attempt: 1, of: 3 },
-      },
-      {
-        seq: 2,
-        kind: 'message',
-        role: 'system',
-        content: '',
-        recovery: { kind: 'interrupted' },
-      },
-    ]);
-    renderChat('c-recovery');
-    expect(screen.getByTestId('recovery-line')).toHaveTextContent(
-      'Provider error, retrying (attempt 1 of 3)',
-    );
-    expect(screen.getByTestId('turn-cut-off')).toBeInTheDocument();
   });
 });
 

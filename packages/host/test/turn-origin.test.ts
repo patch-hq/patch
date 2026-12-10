@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent, TurnOrigin } from '@patch/wire';
-import { asServerSees, lastFacts } from './serverView.js';
+import { asServerSees } from './serverView.js';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
@@ -489,6 +489,5 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
     // A turn cut off is not re-run behind anyone's back (spec/12 § Continue):
     // nothing settles, and the chat waits as Interrupted for Continue.
     expect(settledOrigins(events, chatId)).toEqual([]);
-    expect(lastFacts(events, chatId)).toMatchObject({ interrupted: true });
   });
 });

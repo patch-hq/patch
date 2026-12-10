@@ -229,11 +229,6 @@ export interface WsHubDeps {
   /** Timings of a host going away and returning (tests shorten them). */
   hostAway?: Partial<HostAwayTimers>;
   /**
-   * Whether an interrupted turn continues by itself as soon as its host is
-   * back (Settings → Agent behavior, off by default; spec/12 § Continue).
-   */
-  autoContinueInterrupted?: () => boolean;
-  /**
    * How long a host that is announced offline may take to come back before the
    * PTY terminal sessions on it are reported lost (spec/02 § Terminal sessions —
    * Surviving a host restart; spec/12 § Chat status). Default 120000.
@@ -866,17 +861,6 @@ export class WsHub {
   }
 
   /**
-   * spec/12 § Continue: with automatic continue on, the server asks the host to
-   * continue the moment a chat reads Interrupted. The host answers from its own
-   * state, so asking again is harmless.
-   */
-  private noteStatus(chatId: string, state: string | undefined): void {
-    if (state === 'interrupted' && this.deps.autoContinueInterrupted?.() === true) {
-      this.forwardContinue(chatId, this.serverSurfaceId);
-    }
-  }
-
-  /**
    * Start watching a chat and send its history, together: once the chat's
    * record is held in memory (`ChatLogStore.warm`, read off the event loop),
    * the watch and the history page start in the same tick, so every entry is
@@ -899,7 +883,6 @@ export class WsHub {
 
   /** Send a `chat.state` the server itself produced to every surface. */
   broadcastChatState(event: Extract<WireEvent, { type: 'chat.state' }>): void {
-    this.noteStatus(event.chatId, event.chatStatus?.state);
     const wire = encode(event);
     for (const conn of this.allConns()) conn.socket.send(wire);
   }
@@ -909,14 +892,14 @@ export class WsHub {
 
   /**
    * Relay a Continue to the chat's host: only for a chat the server reads as
-   * Interrupted (or Failed, for the error row's Continue). The host decides
+   * Failed (the failure row's Continue). The host decides
    * from its own state; the server keeps no record of having asked.
    */
   forwardContinue(chatId: string, surfaceId: string): boolean {
     const row = this.deps.chatRegistry.get(chatId);
     const state = row?.chatStatus?.state;
-    if (state !== 'interrupted' && state !== 'failed') {
-      this.deps.logger.info({ chatId, state }, 'continue: the chat is not interrupted; dropped');
+    if (state !== 'failed') {
+      this.deps.logger.info({ chatId, state }, 'continue: the chat has not failed; dropped');
       return false;
     }
     const event = { type: 'chat.continue_request', chatId } as const;
@@ -2743,7 +2726,6 @@ export class WsHub {
       // Server-owned links (spec/04 § Provider switches): a host never sends them.
       if (row?.continuedFrom !== undefined) event = { ...event, continuedFrom: row.continuedFrom };
       if (row?.continuedIn !== undefined) event = { ...event, continuedIn: row.continuedIn };
-      this.noteStatus(event.chatId, chatStatus?.state);
     }
     // So the first page of a chat's history carries what is running (spec/03 § Chat history).
     if (event.type === 'chat.running') {

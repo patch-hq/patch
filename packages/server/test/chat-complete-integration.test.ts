@@ -169,7 +169,7 @@ describe('chat completion — real server, real desktop socket', () => {
     ws.send(
       encode({
         type: 'hello',
-        protocol: 4,
+        protocol: 5,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',

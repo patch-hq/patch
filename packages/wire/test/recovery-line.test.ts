@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isInterruption, RecoveryLine, recoveryLabel } from '../src/index.js';
+import { isRecoveryNotice, RecoveryLine, recoveryLabel } from '../src/index.js';
 
 describe('recovery lines', () => {
   it('word every line from one place', () => {
@@ -17,12 +17,10 @@ describe('recovery lines', () => {
     expect(words({ kind: 'retrying', reason: 'restart' })).toBe('Host restarted, retrying');
   });
 
-  it('read an interruption from its typed form, and from the words older records hold', () => {
-    expect(isInterruption({ recovery: { kind: 'interrupted' } })).toBe(true);
-    expect(isInterruption({ content: 'Turn interrupted by restart' })).toBe(true);
-    expect(
-      isInterruption({ content: 'Retrying now', recovery: { kind: 'retrying', reason: 'manual' } }),
-    ).toBe(false);
+  it('read a retired line from its typed form, and from the words older records hold', () => {
+    expect(isRecoveryNotice({ recovery: { kind: 'interrupted' } })).toBe(true);
+    expect(isRecoveryNotice({ content: 'Turn interrupted by restart' })).toBe(true);
+    expect(isRecoveryNotice({ content: 'Hello' })).toBe(false);
   });
 
   it('reject a retrying line with an unknown reason', () => {

@@ -238,17 +238,40 @@ describe('errors and notices', () => {
     ]);
   });
 
-  it('mark a generic failure on the turn, and unmark it when the host runs it again', () => {
+  it('mark a turn failure on the turn and keep it when the chat runs again', () => {
     const a = build([user(1), failure(2, 'bad', 'sdk_error', { causeSeq: 1 })]);
     expect(rowsOf(a.state)).toMatchObject([
-      { entry: { turnFailed: true, turnErrorMessage: 'bad' } },
+      { entry: { turnFailure: { code: 'sdk_error', message: 'bad' } } },
     ]);
     const b = applyEvents(a.state, [chatState(1, { state: 'running' })], FACTS);
     expect(rowsOf(b.state)).toMatchObject([
-      { key: 'm1' },
-      { entry: { kind: 'error', content: 'bad' } },
+      { entry: { turnFailure: { code: 'sdk_error', message: 'bad' } } },
     ]);
-    expect(rowsOf(b.state)[0]).not.toHaveProperty('entry.turnFailed');
+  });
+
+  it('draw nothing for the retired recovery lines', () => {
+    const { state } = build([
+      user(1),
+      user(2, 'Turn interrupted by restart', { role: 'system', recovery: { kind: 'interrupted' } }),
+    ]);
+    expect(keys(state)).toEqual(['m1']);
+  });
+
+  it('carry the provider text on the failure, and move it to the attempt when the turn is retried', () => {
+    const provider = { name: 'claude', status: 529, type: 'overloaded_error', text: 'Overloaded' };
+    const a = build([
+      user(1),
+      failure(2, '', 'sdk_error', {
+        causeSeq: 1,
+        error: { code: 'sdk_error', message: '', provider },
+      }),
+    ]);
+    expect(rowsOf(a.state)).toMatchObject([{ entry: { turnFailure: { provider } } }]);
+    const b = applyEvents(a.state, [user(3, 'u1', { retryOfSeq: 1 })], FACTS);
+    expect(rowsOf(b.state)[0]).not.toHaveProperty('entry.turnFailure');
+    expect(rowsOf(b.state)).toMatchObject([
+      { entry: { attempts: [{ seq: 1, failure: { provider } }, { seq: 3 }], pageable: true } },
+    ]);
   });
 
   it('clear a transient error once the host is heard again', () => {

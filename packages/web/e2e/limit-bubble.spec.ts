@@ -190,9 +190,7 @@ test.describe('the limit bubble', () => {
     }
   });
 
-  test('is one state: the interrupted line and red failure are not drawn under the card', async ({
-    page,
-  }) => {
+  test('is one state: the notices under the card are not drawn', async ({ page }) => {
     await page.goto(HARNESS);
     await page.evaluate(() => {
       const w = window as unknown as {
@@ -228,15 +226,15 @@ test.describe('the limit bubble', () => {
     });
     // Before the card is up, both are shown — this is the three-things state.
     await expect(page.getByTestId('synthetic-notice')).toHaveCount(1);
-    await expect(page.getByTestId('turn-failed')).toHaveCount(1);
-    await expect(page.getByTestId('turn-error')).toHaveCount(1);
+    await expect(page.getByTestId('turn-failure')).toHaveCount(1);
+    await expect(page.getByTestId('host-connection-lost')).toHaveCount(1);
 
     await park(page, { scope: 'session' });
     await expect(page.getByTestId('rate-limit-bar')).toBeVisible();
     await expect(page.getByTestId('synthetic-notice')).toHaveCount(0);
-    await expect(page.getByTestId('turn-error')).toHaveCount(0);
-    // The bubble's own retry mark stays (limit-notice-unparked.spec).
-    await expect(page.getByTestId('turn-failed')).toHaveCount(1);
+    await expect(page.getByTestId('host-connection-lost')).toHaveCount(0);
+    // The bubble's own failure stays (limit-notice-unparked.spec).
+    await expect(page.getByTestId('turn-failure')).toHaveCount(1);
   });
 
   test('Extra usage links out while off and is greyed, not hidden, once on', async ({ page }) => {

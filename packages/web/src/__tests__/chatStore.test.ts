@@ -3118,9 +3118,7 @@ describe('chat.error reducer (spec/12 § Guaranteed input delivery)', () => {
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl).toHaveLength(1); // no separate error row
-    expect(tl[0]?.turnFailed).toBe(true);
-    expect(tl[0]?.turnErrorMessage).toBe('boom');
-    expect(tl[0]?.turnFailedSeq).toBe(1);
+    expect(tl[0]?.turnFailure).toEqual({ seq: 1, code: 'sdk_error', message: 'boom' });
   });
 
   it('sdk_error with no causeSeq (older host) falls back to the newest un-failed user message', () => {
@@ -3148,8 +3146,8 @@ describe('chat.error reducer (spec/12 § Guaranteed input delivery)', () => {
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     const second = tl.find((e) => e.content === 'second');
     const first = tl.find((e) => e.content === 'first');
-    expect(second?.turnFailed).toBe(true);
-    expect(first?.turnFailed).toBeUndefined();
+    expect(second?.turnFailure?.message).toBe('boom again');
+    expect(first?.turnFailure).toBeUndefined();
     expect(tl.some((e) => e.kind === 'error')).toBe(false);
   });
 
@@ -3200,7 +3198,7 @@ describe('chat.error reducer (spec/12 § Guaranteed input delivery)', () => {
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl).toHaveLength(2);
-    expect(tl.find((e) => e.kind === 'message')?.turnFailed).toBeUndefined();
+    expect(tl.find((e) => e.kind === 'message')?.turnFailure).toBeUndefined();
     expect(tl.find((e) => e.kind === 'error')?.errorCode).toBe('daemon_unavailable');
   });
 

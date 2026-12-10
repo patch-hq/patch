@@ -8,6 +8,7 @@ import { MessageAttachments } from './MessageAttachments';
 import { MessageLongPress } from '../../MessageActions';
 import { Pressable, Text, View } from 'react-native';
 import { SideThreadMarkers } from './SideThreadMarkers';
+import { TurnFailure } from './TurnFailure';
 import { copyableText } from '../../../lib/messageText';
 import { deliveryTracker } from '../../../lib/deliveryTracker';
 import {
@@ -312,6 +313,9 @@ export function MessageBubble({
             {hostOnline ? 'Sending…' : WAITING_BUBBLE_TEXT}
           </Text>
         </View>
+      ) : null}
+      {entry.turnFailure ? (
+        <TurnFailure chatId={chatId} failure={entry.turnFailure} turn={entry} />
       ) : null}
       {/* LEGACY records only: notes that rode on the message before they were their own entries. */}
       {entry.systemContext && entry.systemContext.length > 0 ? (

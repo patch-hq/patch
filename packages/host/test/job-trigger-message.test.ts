@@ -16,7 +16,6 @@ import { Daemon } from '../src/chatRunner.js';
 import { chatInputToSendOptions } from '../src/sendOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
-import { lastFacts } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
@@ -193,7 +192,6 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
     // Nothing is re-sent, with a hidden reminder or otherwise (spec/12 §
     // Continue): the cut-off tick is reported as a fact and waits for Continue.
     expect(userMessages(events, chatId)).toHaveLength(0);
-    expect(lastFacts(events, chatId)).toMatchObject({ interrupted: true });
   });
 });
 
