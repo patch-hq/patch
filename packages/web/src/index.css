@@ -21386,7 +21386,7 @@ button.set-row-open.vs-more-btn {
   cursor: pointer;
 }
 .task-tick:hover, .task-row.is-hover .task-tick { border-color: var(--accent); color: var(--accent); }
-.task.is-done .task-tick { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); }
+.task.is-done .task-tick { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .task.is-done .task-row .name { color: var(--ink-3); text-decoration: line-through; font-weight: 400; }
 .task.is-done .task-chats .sb-row { opacity: .45; }
 .undo-chip {
