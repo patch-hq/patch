@@ -30,6 +30,7 @@ import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.nio.LongBuffer
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 
@@ -44,7 +45,10 @@ import java.util.concurrent.Executors
  *   engine's 24 kHz PCM, each resolving when the piece has finished playing;
  * - end of turn: Smart Turn, the same model and features as the host, run by
  *   onnxruntime-android. The model is downloaded once from the Patch server
- *   and checked against its pinned checksum before it loads.
+ *   and checked against its pinned checksum before it loads;
+ * - who is speaking: Silero VAD, the same model the host runs, judged one
+ *   512-sample window at a time and fetched like Smart Turn's. It has its own
+ *   thread, so a Smart Turn check never holds up the next window.
  *
  * NO FALLBACK: an engine that is missing or fails rejects with the reason.
  */
@@ -53,6 +57,9 @@ class PatchDirectCallModule(private val ctx: ReactApplicationContext) :
 
   companion object {
     const val TAG = "patch-voice"
+    const val VAD_WINDOW = 512
+    const val VAD_CONTEXT = 64
+    const val VAD_STATE_SIZE = 2 * 128
   }
 
   private val main = Handler(Looper.getMainLooper())
@@ -430,34 +437,36 @@ class PatchDirectCallModule(private val ctx: ReactApplicationContext) :
       "%02x".format(it)
     }
 
+  /** The model the Patch server serves with the app: downloaded once, and checked against its pinned checksum. */
+  private fun modelFile(url: String, sha256: String, name: String, what: String): File {
+    val file = File(ctx.filesDir, name)
+    if (!file.exists() || sha256(file) != sha256) {
+      val tmp = File(ctx.filesDir, "$name.download")
+      val conn = URL(url).openConnection() as HttpURLConnection
+      try {
+        if (conn.responseCode != 200) {
+          throw IllegalStateException("the server has no $what model ($url: HTTP ${conn.responseCode})")
+        }
+        conn.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+      } finally {
+        conn.disconnect()
+      }
+      if (sha256(tmp) != sha256) {
+        tmp.delete()
+        throw IllegalStateException("the server's $what model does not match its pinned checksum")
+      }
+      if (!tmp.renameTo(file)) throw IllegalStateException("could not keep the model")
+    }
+    return file
+  }
+
   /** Download (once) and load the model the Patch server serves with the app. */
   @ReactMethod
   fun loadSmartTurn(url: String, sha256: String, promise: Promise) {
     worker.execute {
       try {
         if (session == null) {
-          val file = File(ctx.filesDir, "smart_turn.onnx")
-          if (!file.exists() || sha256(file) != sha256) {
-            val tmp = File(ctx.filesDir, "smart_turn.onnx.download")
-            val conn = URL(url).openConnection() as HttpURLConnection
-            try {
-              if (conn.responseCode != 200) {
-                throw IllegalStateException(
-                  "the server has no Smart Turn model ($url: HTTP ${conn.responseCode})",
-                )
-              }
-              conn.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
-            } finally {
-              conn.disconnect()
-            }
-            if (sha256(tmp) != sha256) {
-              tmp.delete()
-              throw IllegalStateException(
-                "the server's Smart Turn model does not match its pinned checksum",
-              )
-            }
-            if (!tmp.renameTo(file)) throw IllegalStateException("could not keep the model")
-          }
+          val file = modelFile(url, sha256, "smart_turn.onnx", "Smart Turn")
           val e = OrtEnvironment.getEnvironment()
           env = e
           session = e.createSession(file.absolutePath, OrtSession.SessionOptions())
@@ -504,6 +513,81 @@ class PatchDirectCallModule(private val ctx: ReactApplicationContext) :
     }
   }
 
+  // ---- Silero VAD ----
+
+  private val vadWorker = Executors.newSingleThreadExecutor()
+  private var vadSession: OrtSession? = null
+  private var vadState = FloatArray(VAD_STATE_SIZE)
+  private var vadContext = FloatArray(VAD_CONTEXT)
+
+  /** Download (once) and load the Silero VAD model the Patch server serves with the app. */
+  @ReactMethod
+  fun loadSileroVad(url: String, sha256: String, promise: Promise) {
+    vadWorker.execute {
+      try {
+        if (vadSession == null) {
+          val file = modelFile(url, sha256, "silero_vad.onnx", "Silero VAD")
+          val e = OrtEnvironment.getEnvironment()
+          env = e
+          vadSession = e.createSession(file.absolutePath, OrtSession.SessionOptions())
+        }
+        promise.resolve(null)
+      } catch (e: Exception) {
+        promise.reject("silero_vad_unavailable", e.message, e)
+      }
+    }
+  }
+
+  /** Forget the stream so far: the recurrent state and the 64-sample context. */
+  @ReactMethod
+  fun vadReset(promise: Promise) {
+    vadWorker.execute {
+      vadState = FloatArray(VAD_STATE_SIZE)
+      vadContext = FloatArray(VAD_CONTEXT)
+      promise.resolve(null)
+    }
+  }
+
+  /** The speech probability of the next 512-sample window (16 kHz PCM16) of the stream. */
+  @ReactMethod
+  fun vadProbability(pcmBase64: String, promise: Promise) {
+    vadWorker.execute {
+      try {
+        val s = vadSession ?: throw IllegalStateException("the model is not loaded")
+        val bytes = Base64.decode(pcmBase64, Base64.NO_WRAP)
+        val pcm = ShortArray(bytes.size / 2)
+        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
+        if (pcm.size != VAD_WINDOW) {
+          throw IllegalStateException("Silero VAD takes $VAD_WINDOW samples at a time, not ${pcm.size}")
+        }
+        val e = env!!
+        val input = FloatArray(VAD_CONTEXT + VAD_WINDOW)
+        vadContext.copyInto(input)
+        for (i in 0 until VAD_WINDOW) input[VAD_CONTEXT + i] = pcm[i] / 32768f
+        OnnxTensor.createTensor(e, FloatBuffer.wrap(input), longArrayOf(1, input.size.toLong()))
+          .use { inputT ->
+            OnnxTensor.createTensor(e, FloatBuffer.wrap(vadState), longArrayOf(2, 1, 128)).use {
+              stateT ->
+              OnnxTensor.createTensor(e, LongBuffer.wrap(longArrayOf(16000L)), longArrayOf()).use {
+                srT ->
+                s.run(mapOf("input" to inputT, "state" to stateT, "sr" to srT)).use { out ->
+                  val p = (out.get("output").get() as OnnxTensor).floatBuffer.get(0)
+                  val next = FloatArray(VAD_STATE_SIZE)
+                  (out.get("stateN").get() as OnnxTensor).floatBuffer.get(next)
+                  if (!p.isFinite()) throw IllegalStateException("the model returned no probability")
+                  vadState = next
+                  vadContext = input.copyOfRange(VAD_WINDOW, input.size)
+                  promise.resolve(p.coerceIn(0f, 1f).toDouble())
+                }
+              }
+            }
+          }
+      } catch (e: Exception) {
+        promise.reject("silero_vad_failed", e.message, e)
+      }
+    }
+  }
+
   override fun invalidate() {
     main.post {
       finishPlayback()
@@ -511,7 +595,9 @@ class PatchDirectCallModule(private val ctx: ReactApplicationContext) :
       tts = null
     }
     session?.close()
+    vadSession?.close()
     worker.shutdown()
+    vadWorker.shutdown()
     super.invalidate()
   }
 }

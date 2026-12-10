@@ -305,6 +305,8 @@ const SETTING_KEYS: Record<string, string> = {
   'elevenlabs-speech-model': 'elevenLabsSpeechModel',
   'dictation-pause': 'dictationPauseSeconds',
   'turn-detection': 'dictationTurnDetection',
+  'direct-call-vad-threshold': 'directCallVadThreshold',
+  'direct-call-min-speech': 'directCallMinSpeechMs',
   memory: 'harnessMemoryEnabled',
   'small-job-models': 'smallJobModels',
   'call-mode': 'callMode',

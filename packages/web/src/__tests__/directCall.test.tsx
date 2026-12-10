@@ -86,6 +86,12 @@ const PREFS = {
   },
 };
 
+/** A fake Silero: a window with any sound in it is speech. */
+const fakeVad = async () => ({
+  label: 'Silero VAD',
+  probability: async (w: Int16Array) => (w.some((x) => x !== 0) ? 0.9 : 0.01),
+  reset: () => undefined,
+});
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 5; i++) await act(async () => {});
 };
@@ -150,6 +156,7 @@ describe('direct call', () => {
     const post = vi.fn(async () => ({ ok: true })) as never;
     await startDirectCall('c1', {
       recorder: async () => mic.rec,
+      vad: fakeVad,
       turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
       post,
       stream: speakStream((_, body) => spoken.push((body as { text: string }).text)),
@@ -200,6 +207,7 @@ describe('direct call', () => {
     }) as never;
     await startDirectCall('c1', {
       recorder: async () => mic.rec,
+      vad: fakeVad,
       turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
       post,
       stream: speakStream((path, body) => posts.push([path, body as Record<string, unknown>])),
@@ -288,6 +296,7 @@ describe('direct call', () => {
     const mic = fakeRecorder();
     await startDirectCall('c1', {
       recorder: async () => mic.rec,
+      vad: fakeVad,
       turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
       post: (async (path: string) => {
         if (path.endsWith('/transcribe')) throw new Error('The account has no Groq key');
@@ -318,6 +327,7 @@ describe('direct call', () => {
     });
     await startDirectCall('c1', {
       recorder: async () => mic.rec,
+      vad: fakeVad,
       turn: async () => {
         throw new Error("the server's Smart Turn model does not match its pinned checksum");
       },
@@ -342,6 +352,37 @@ describe('direct call', () => {
     mic.speak(1400, false);
     await flush();
     expect(sent).toEqual(['hello out there']);
+  });
+});
+
+describe('direct call speech detection', () => {
+  it('a Silero VAD model that will not load is named, and nothing is sent', async () => {
+    const mic = fakeRecorder();
+    const sent: string[] = [];
+    usePreferencesStore.setState({ preferences: { ...PREFS, dictationPauseSeconds: 2 } });
+    await startDirectCall('c1', {
+      recorder: async () => mic.rec,
+      vad: async () => {
+        throw new Error("the server's Silero VAD model does not match its pinned checksum");
+      },
+      turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
+      post: (async (path: string, body: { text?: string }) => {
+        if (path.endsWith('/transcribe')) return { transcript: 'hello out there' };
+        if (path.endsWith('/turn')) sent.push(body.text ?? '');
+        return {};
+      }) as never,
+      player: () => ({
+        prepare: () => ({ play: async () => {}, stop: () => {} }),
+        close: () => {},
+      }),
+    });
+    mic.speak(1500, true);
+    mic.speak(3000, false);
+    await flush();
+    expect(useVoiceStore.getState().call?.direct?.status.failure).toMatch(
+      /^Silero VAD failed — .*pinned checksum/,
+    );
+    expect(sent).toEqual([]);
   });
 });
 
@@ -404,6 +445,7 @@ describe('pausing a direct call', () => {
         opened.push(mic);
         return mic.rec;
       },
+      vad: fakeVad,
       turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
       post: (async () => ({})) as never,
       player: () => ({

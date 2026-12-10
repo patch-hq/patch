@@ -18,6 +18,10 @@ const mod: PatchDirectCallModule = {
   playPcm: async () => {},
   stopPcm: async () => {},
   loadSmartTurn: async () => {},
+  loadSileroVad: async () => {},
+  vadReset: async () => {},
+  // Silent audio is all zero bytes, which base64 writes as only A and =.
+  vadProbability: async (b64: string) => (b64.replace(/[A=]/g, '') === '' ? 0.01 : 0.9),
   turnProbability: async () => 0.9,
 };
 const flush = async () => {

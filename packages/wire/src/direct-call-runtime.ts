@@ -15,12 +15,9 @@
 // NO FALLBACK: an engine that fails is reported naming it, the call stays open,
 // and nothing is answered by another engine.
 
-import {
-  createUtteranceSegmenter,
-  isPhantomTranscript,
-  speechMs,
-  type UtteranceSegmenterOptions,
-} from './utterance-segmenter.js';
+import { isPhantomTranscript } from './utterance-segmenter.js';
+import { createVadSegmenter, type Utterance } from './vad-segmenter.js';
+import { DEFAULT_MIN_SPEECH_MS, DEFAULT_VAD_THRESHOLD, SILERO_WINDOW } from './silero-vad.js';
 import {
   completeSentencesEnd,
   speakablePieces,
@@ -66,10 +63,20 @@ export interface DirectTurnDetector {
   probability(pcm: Int16Array): Promise<number>;
 }
 
+/** Silero VAD run on the device: whether each 512-sample window of the microphone is speech. */
+export interface DirectVad {
+  readonly label: string;
+  /** The speech probability of the next window (512 samples, 16 kHz mono PCM16) of the stream. */
+  probability(window: Int16Array): Promise<number>;
+  /** Forget the stream so far. */
+  reset(): void;
+}
+
 export interface DirectCallEngines {
   stt: DirectSpeechToText;
   tts: DirectTextToSpeech;
   turn: DirectTurnDetector;
+  vad: DirectVad;
 }
 
 export interface DirectCallOptions {
@@ -79,7 +86,10 @@ export interface DirectCallOptions {
   longPauseMs: number;
   /** Ask Smart Turn at each short pause (`dictationTurnDetection`); off: the long pause alone decides. */
   detectTurns: boolean;
-  segmenter?: Omit<UtteranceSegmenterOptions, 'sampleRate' | 'silenceMs' | 'pauseMs' | 'onPause'>;
+  /** Silero's speech probability at or above which the microphone is speech (`directCallVadThreshold`). */
+  vadThreshold?: number;
+  /** Speech shorter than this is not an utterance (`directCallMinSpeechMs`). */
+  minSpeechMs?: number;
   /** Clock for the agent-working timer (tests). */
   now?: () => number;
   /**
@@ -138,9 +148,9 @@ export function startDirectCall(
   /** Its reply's first text, once it has arrived. */
   let replyTextAt: number | null = null;
 
-  const segmenter = createUtteranceSegmenter({
-    ...opts.segmenter,
-    sampleRate: DIRECT_CALL_SAMPLE_RATE,
+  const segmenter = createVadSegmenter({
+    threshold: opts.vadThreshold ?? DEFAULT_VAD_THRESHOLD,
+    minSpeechMs: opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS,
     silenceMs: opts.longPauseMs,
     ...(opts.detectTurns
       ? {
@@ -199,7 +209,7 @@ export function startDirectCall(
   }
 
   // ---- speech in: utterance → words → the user's turn, strictly in order ----
-  function deliver(pcm: Int16Array): void {
+  function deliver({ pcm, speechMs }: Utterance): void {
     pending++;
     emit();
     const cutAt = now();
@@ -220,7 +230,7 @@ export function startDirectCall(
       try {
         const text = await read;
         if (ended || !text) return;
-        if (isPhantomTranscript(text, speechMs(pcm, DIRECT_CALL_SAMPLE_RATE))) return;
+        if (isPhantomTranscript(text, speechMs)) return;
         const sendAt = now();
         await opts.sendTurn(text);
         sentAt = now();
@@ -376,14 +386,47 @@ export function startDirectCall(
     void pump();
   }
 
-  return {
-    pushPcm(pcm) {
-      if (ended || muted) return;
+  // ---- the microphone: 512-sample windows, each judged by Silero in order ----
+  let carry = new Int16Array(0);
+  let vadChain: Promise<void> = Promise.resolve();
+  /** Bumped when the stream restarts, so a window judged before that is not applied after it. */
+  let streamId = 0;
+  engines.vad.reset();
+
+  function judge(window: Int16Array): void {
+    const id = streamId;
+    vadChain = vadChain.then(async () => {
+      if (ended || id !== streamId) return;
+      let p: number;
+      try {
+        p = await engines.vad.probability(window);
+      } catch (e) {
+        fail(engines.vad.label, e as Error);
+        return;
+      }
+      if (ended || id !== streamId) return;
+      succeeded(engines.vad.label);
       const wasSpeaking = segmenter.speaking;
-      const utterance = segmenter.push(pcm);
+      const utterance = segmenter.push(window, p);
       if (!wasSpeaking && segmenter.speaking && speaking) stopReading();
       if (utterance) deliver(utterance);
       if (wasSpeaking !== segmenter.speaking) emit();
+    });
+  }
+
+  return {
+    pushPcm(pcm) {
+      if (ended || muted) return;
+      let buf = pcm;
+      if (carry.length > 0) {
+        buf = new Int16Array(carry.length + pcm.length);
+        buf.set(carry, 0);
+        buf.set(pcm, carry.length);
+      }
+      let at = 0;
+      for (; at + SILERO_WINDOW <= buf.length; at += SILERO_WINDOW)
+        judge(buf.slice(at, at + SILERO_WINDOW));
+      carry = buf.slice(at);
     },
     setAgentWorking(working, since) {
       const next = working ? (workingSince ?? since ?? now()) : null;
@@ -394,7 +437,13 @@ export function startDirectCall(
     agentText,
     setMuted(m) {
       muted = m;
-      if (m) segmenter.flush();
+      if (m) {
+        // What was heard before the mute is dropped, and the model starts the stream afresh.
+        streamId++;
+        carry = new Int16Array(0);
+        segmenter.flush();
+        engines.vad.reset();
+      }
       emit();
     },
     status,

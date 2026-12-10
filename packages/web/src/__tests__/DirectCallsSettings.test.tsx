@@ -129,6 +129,8 @@ describe('Direct calls', () => {
       'Speech to text',
       'Agent',
       'Text to speech',
+      'Speech sensitivity threshold',
+      'Shortest speech that counts',
       'How the agent answers on a call',
       'Pause when quiet for',
     ]);
@@ -243,6 +245,20 @@ describe('Direct calls', () => {
     fireEvent.click(await screen.findByTestId('direct-stt-device'));
     await waitFor(() => expect(server.writes).toHaveLength(1));
     expect(server.writes[0]).toEqual({ directCall: { stt: { engine: 'device' } } });
+  });
+
+  it('speech detection: Silero’s defaults show until picked, and each pick is written', async () => {
+    const server = setup();
+    renderSettings('/settings/voice');
+    expect(await screen.findByTestId('direct-vad-threshold-0.5')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByTestId('direct-vad-min-speech-250')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('direct-vad-threshold-0.7'));
+    await waitFor(() => expect(server.writes).toContainEqual({ directCallVadThreshold: 0.7 }));
+    fireEvent.click(screen.getByTestId('direct-vad-min-speech-400'));
+    await waitFor(() => expect(server.writes).toContainEqual({ directCallMinSpeechMs: 400 }));
   });
 
   it('a cloud engine: its model, voice and sound — ElevenLabs shows tone, stability, similarity, style and speed', async () => {

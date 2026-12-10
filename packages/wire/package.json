@@ -62,6 +62,16 @@
       "import": "./dist/app-csp.js",
       "default": "./dist/app-csp.js"
     },
+    "./silero-vad": {
+      "types": "./dist/silero-vad.d.ts",
+      "import": "./dist/silero-vad.js",
+      "default": "./dist/silero-vad.js"
+    },
+    "./vad-segmenter": {
+      "types": "./dist/vad-segmenter.d.ts",
+      "import": "./dist/vad-segmenter.js",
+      "default": "./dist/vad-segmenter.js"
+    },
     "./smart-turn": {
       "types": "./dist/smart-turn.d.ts",
       "import": "./dist/smart-turn.js",

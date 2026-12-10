@@ -4,6 +4,7 @@ import {
   replyStartSeq,
   startDirectCall,
   type DirectCallEngines,
+  type DirectVad,
   type DirectCallStatus,
   type PreparedSpeech,
 } from '../src/direct-call-runtime.js';
@@ -18,6 +19,18 @@ function frames(ms: number, loud: boolean): Int16Array[] {
     out.push(f);
   }
   return out;
+}
+/** A fake Silero: a window with any sound in it is speech, a silent one is not. */
+function fakeVad(): DirectVad & { resets: number } {
+  const vad = {
+    label: 'Silero VAD',
+    resets: 0,
+    probability: async (w: Int16Array) => (w.some((x) => x !== 0) ? 0.9 : 0.01),
+    reset() {
+      vad.resets++;
+    },
+  };
+  return vad;
 }
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -48,6 +61,7 @@ function harness(over: Partial<DirectCallEngines> = {}, detectTurns = true) {
       }),
     },
     turn: { label: 'Smart Turn', probability: vi.fn(async () => 0.9) },
+    vad: fakeVad(),
     ...over,
   };
   const call = startDirectCall(
@@ -346,6 +360,50 @@ describe('direct call runtime', () => {
     expect(h.call.status().failure).toBe(
       'ElevenLabs failed — no ElevenLabs key is set on this host',
     );
+  });
+
+  it('loud noise the model does not call speech is never read or sent', async () => {
+    const vad = { ...fakeVad(), probability: async () => 0.1 };
+    const h = harness({ vad });
+    h.say(5000);
+    h.quiet(4000);
+    await flush();
+    expect(h.engines.stt.transcribe).not.toHaveBeenCalled();
+    expect(h.sent).toEqual([]);
+    expect(h.call.status().line).toBe('listening');
+  });
+
+  it('a Silero VAD that fails is named, the call stays open, and nothing else decides', async () => {
+    const vad = {
+      ...fakeVad(),
+      probability: async () => {
+        throw new Error('the server has no Silero VAD model');
+      },
+    };
+    const h = harness({ vad });
+    h.say(1500);
+    h.quiet(4000);
+    await flush();
+    expect(h.call.status().failure).toBe('Silero VAD failed — the server has no Silero VAD model');
+    expect(h.engines.stt.transcribe).not.toHaveBeenCalled();
+  });
+
+  it('a click shorter than the minimum speech does not stop a reply being read', async () => {
+    const h = harness();
+    h.call.agentText(
+      1,
+      'This first sentence is long enough to be spoken on its own. And here is the second one.',
+      true,
+    );
+    await flush();
+    await flush();
+    h.quiet(100);
+    h.say(100);
+    h.quiet(300);
+    await flush();
+    await flush();
+    expect(h.stopped).toEqual([]);
+    expect(h.call.status().line).toBe('speaking');
   });
 
   it('muted or ended, nothing is heard or sent', async () => {
