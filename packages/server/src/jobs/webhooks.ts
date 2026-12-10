@@ -17,6 +17,7 @@
 // maybe it's a none trigger"). Failures land in webhooks.jsonl.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { clientIp } from '../client-ip.js';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { evaluateFilter, filterContext, FilterError } from './filter.js';
@@ -223,7 +224,7 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
         // (GET /api/jobs/:id/webhooks 404s on an unknown job). The refusal is
         // audited on the server logger instead, and the 404 is unchanged.
         deps.logger.warn(
-          { jobId, ip: req.ip },
+          { jobId, ip: clientIp(req) },
           'webhook: refused — no such job (or not a webhook trigger)',
         );
         return reply.code(404).send({ error: 'job not found' });
