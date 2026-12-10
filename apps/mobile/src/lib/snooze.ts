@@ -1,117 +1,10 @@
-// Snooze primitives (spec/04 § Snooze) — shared by the row-actions sheet, the
-// Snoozed section and the chat-detail banner.
-//
-// Most presets are a DELTA (e.g. "30 minutes"); two ("5pm", "Tomorrow 8am")
-// are wall-clock targets. Both kinds resolve here, against the clock at the
-// moment of choosing, to the SAME absolute timestamp the host stores: a
-// delta sent as-is would drift by however long the request spends in flight,
-// so "30 minutes" would mean something different at each end.
-//
-// Custom is typed as `YYYY-MM-DD HH:mm` (parseCustomSnooze) — no native date
-// picker, which would need a new APK (spec/15 § Row tools).
+// Phone-side snooze formats (spec/04 § Snooze). The sheet's rows and the apply path are in
+// `@patch/wire`; Custom is typed as `YYYY-MM-DD HH:mm` (no native date picker, which would
+// need a new APK, spec/15 § Row tools).
 
-import {
-  DEFAULT_SHARED_SETTINGS,
-  SNOOZE_UNTIL_COMPLETE,
-  formatWakeAt,
-  isSnoozeUntilComplete,
-} from '@patch/wire';
+import { formatWakeAt, isSnoozeUntilComplete } from '@patch/wire';
 
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-
-export interface SnoozePreset {
-  id: string;
-  label: string;
-  resolve: () => number;
-}
-
-// Same "today at hour unless past, else tomorrow" / "tomorrow at hour,
-// unconditionally" logic as packages/web/src/components/SnoozeMenu.tsx —
-// duplicated rather than shared because web and mobile are separate
-// packages with no existing shared util for this.
-function resolveTodayAt(hour: number): number {
-  const now = new Date(Date.now());
-  const at = new Date(now);
-  at.setHours(hour, 0, 0, 0);
-  if (at.getTime() <= now.getTime()) at.setDate(at.getDate() + 1);
-  return at.getTime();
-}
-
-function resolveTomorrowAt(hour: number): number {
-  const at = new Date(Date.now());
-  at.setDate(at.getDate() + 1);
-  at.setHours(hour, 0, 0, 0);
-  return at.getTime();
-}
-
-/** The coming Monday at `hour`:00 local time — a Monday today means the one a week out. */
-function resolveNextMondayAt(hour: number): number {
-  const at = new Date(Date.now());
-  at.setDate(at.getDate() + ((8 - at.getDay()) % 7 || 7));
-  at.setHours(hour, 0, 0, 0);
-  return at.getTime();
-}
-
-/** The hours the wall-clock presets wake at — the account's snooze defaults (Settings → Chats). */
-export interface SnoozeHours {
-  morningHour: number;
-  eveningHour: number;
-}
-
-export const DEFAULT_SNOOZE_HOURS: SnoozeHours = {
-  morningHour: DEFAULT_SHARED_SETTINGS.snoozeMorningHour,
-  eveningHour: DEFAULT_SHARED_SETTINGS.snoozeEveningHour,
-};
-
-/** `9` → "9am", `17` → "5pm". */
-export function hourLabel(hour: number): string {
-  return `${hour % 12 || 12}${hour < 12 ? 'am' : 'pm'}`;
-}
-
-/** The Gmail-shaped presets, in menu order, with the wall-clock ones at the given hours. */
-export function snoozePresets({ morningHour, eveningHour }: SnoozeHours): SnoozePreset[] {
-  return [
-    { id: '30-minutes', label: '30 minutes', resolve: () => Date.now() + 30 * MINUTE },
-    { id: '1-hour', label: '1 hour', resolve: () => Date.now() + HOUR },
-    { id: 'evening', label: hourLabel(eveningHour), resolve: () => resolveTodayAt(eveningHour) },
-    {
-      id: 'tomorrow-morning',
-      label: `Tomorrow ${hourLabel(morningHour)}`,
-      resolve: () => resolveTomorrowAt(morningHour),
-    },
-    { id: '1-day', label: '1 day', resolve: () => Date.now() + DAY },
-    {
-      id: 'next-monday',
-      label: 'Next Monday',
-      resolve: () => resolveNextMondayAt(morningHour),
-    },
-  ];
-}
-
-/** The presets at the default hours (spec/14 § Chat panel header). */
-export const SNOOZE_PRESETS: ReadonlyArray<SnoozePreset> = snoozePresets(DEFAULT_SNOOZE_HOURS);
-
-/** Presets closer than this to an earlier one say the same thing (Next Monday on a Sunday is Tomorrow morning). */
-const SAME_MOMENT = 15 * MINUTE;
-
-/** The presets worth showing right now: any that resolves to within 15 minutes of an earlier one is dropped. */
-export function distinctPresets(presets: ReadonlyArray<SnoozePreset>): SnoozePreset[] {
-  const kept: Array<{ preset: SnoozePreset; at: number }> = [];
-  for (const preset of presets) {
-    const at = preset.resolve();
-    if (kept.every((k) => Math.abs(k.at - at) >= SAME_MOMENT)) kept.push({ preset, at });
-  }
-  return kept.map((k) => k.preset);
-}
-
-/** "Until complete": wakes when the chat's work is done, not at a time. Offered on every chat; one with no goal is drafted one first. */
-export const UNTIL_COMPLETE_PRESET: SnoozePreset = {
-  id: 'until-complete',
-  label: 'Until complete',
-  resolve: () => SNOOZE_UNTIL_COMPLETE,
-};
+const DAY = 24 * 60 * 60_000;
 
 /** Parses a typed local `YYYY-MM-DD HH:mm`; throws on malformed or past input (no fallback). */
 export function parseCustomSnooze(text: string, now: number = Date.now()): number {
@@ -124,21 +17,6 @@ export function parseCustomSnooze(text: string, now: number = Date.now()): numbe
   }
   if (at.getTime() <= now) throw new Error('snooze: pick a time in the future');
   return at.getTime();
-}
-
-/** Resolves a preset to the absolute ms-epoch `snoozedUntil` the host stores. */
-export function resolvePreset(preset: SnoozePreset): number {
-  return preset.resolve();
-}
-
-/**
- * A wake time where a surface names one outside the sheet — the banner on an
- * open snoozed chat, a row's accessibility label. The same wording as the
- * sheet (spec/04 § Snooze): `HH:MM` today, `Fri 08:00` within six days,
- * `Thu 22 Oct` beyond, always 24-hour; "done" for a snooze until complete.
- */
-export function formatWakeTime(at: number, goalSet = false): string {
-  return formatWakeAt(at, Date.now(), goalSet);
 }
 
 /**

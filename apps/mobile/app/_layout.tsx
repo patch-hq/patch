@@ -46,7 +46,6 @@ import { SignInApprovalSheet } from '../src/components/SignInApprovalSheet';
 import { ChatLongPressSheet } from '../src/components/ChatLongPressSheet';
 import { NotificationsDrawer } from '../src/components/NotificationsDrawer';
 import { SnoozeSheet } from '../src/components/SnoozeSheet';
-import { SnoozeGoalDraft } from '../src/components/SnoozeGoalDraft';
 import { ConnectionDiagnosticsGate } from '../src/components/ConnectionDiagnostics';
 import { SignedOutRedirect } from '../src/components/SignedOutRedirect';
 import { TimeZoneOffer } from '../src/components/TimeZoneOffer';
@@ -422,7 +421,6 @@ export default function RootLayout(): React.ReactElement | null {
           <VoiceNoteOverlay />
           <ChatLongPressSheet />
           <SnoozeSheet />
-          <SnoozeGoalDraft />
           <NotificationsDrawer />
           <ConnectionDiagnosticsGate />
           {/* A credential the server REFUSED is terminal, not a link that might

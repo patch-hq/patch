@@ -84,6 +84,8 @@ export interface ChatRow {
   snoozedUntil: number | null;
   /** What each snooze of the chat was and what happened in it (spec/04 § Snooze), oldest first. */
   snoozeRecords?: SnoozeRecord[];
+  /** A snoozed chat that needs the user is drawn in the live list until that is dealt with (spec/04 § Snooze). */
+  snoozeShown?: boolean;
   /** ms epoch the chat's current run began; absent or `null` when not running. */
   runningSince?: number | null;
   /**
