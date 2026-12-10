@@ -2258,6 +2258,14 @@ export const ChatStateEvent = z
      */
     snoozeRecords: z.array(SnoozeRecord).optional(),
     /**
+     * A snoozed chat that needs the user (a permission, a question, an error
+     * it has stopped retrying) is shown in the active list until that is dealt
+     * with, then drops back into its snooze (spec/04 § Snooze). The host
+     * derives it; surfaces read it. ABSENT ⇒ unchanged; a host predating the
+     * field never sends it, which surfaces read as not shown.
+     */
+    snoozeShown: z.boolean().optional(),
+    /**
      * ms epoch the chat's current run began, or `null` when it is not running.
      * Shown as the elapsed time in the snooze sheet. ABSENT ⇒ unchanged.
      */
