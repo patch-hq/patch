@@ -8,12 +8,11 @@ export function sameRow(a: Row<Entry>, b: Row<Entry>): boolean {
   switch (a.kind) {
     case 'entry': {
       const o = b as typeof a;
-      return (
-        a.entry === o.entry &&
-        a.handoff === o.handoff &&
-        a.span?.first === o.span?.first &&
-        a.span?.last === o.span?.last
-      );
+      return a.entry === o.entry && a.handoff === o.handoff;
+    }
+    case 'lines': {
+      const o = b as typeof a;
+      return a.entries.length === o.entries.length && a.entries.every((e, i) => e === o.entries[i]);
     }
     case 'tool':
       return a.call === (b as typeof a).call && a.result === (b as typeof a).result;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatStatusLabel, hostBanner, hostOfflineSpan, isHostAway } from '../src/index.js';
+import { chatStatusLabel, hostBanner, isHostAway } from '../src/index.js';
 
 const clock = (ms: number) => `t${ms}`;
 
@@ -67,18 +67,5 @@ describe('host banner and lines', () => {
       )?.detail,
     ).toBe('Back in about a minute');
     expect(hostBanner({ state: 'idle', since: 0 }, clock)).toBeNull();
-  });
-  it('reads the record line from its typed field, and from the text form older records hold', () => {
-    expect(hostOfflineSpan({ hostOffline: { hostName: 'Mac', from: 1, to: 2 } }, clock)).toEqual({
-      hostName: 'Mac',
-      from: 't1',
-      to: 't2',
-    });
-    expect(hostOfflineSpan({ content: 'Mac was offline 16:41 to 17:02' }, clock)).toEqual({
-      hostName: 'Mac',
-      from: '16:41',
-      to: '17:02',
-    });
-    expect(hostOfflineSpan({ content: 'Turn interrupted by restart' }, clock)).toBeNull();
   });
 });

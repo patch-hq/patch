@@ -219,14 +219,24 @@ describe('errors and notices', () => {
     expect(keys(state)).toEqual(['e1:x:boom', 'e3:x:other']);
   });
 
-  it('merge consecutive offline lines for one host into one row that grows', () => {
+  it('group consecutive lines into one row that grows, keeping its key', () => {
     const a = build([offline(1, 'Mac', 10, 20)]);
     const b = applyEvents(a.state, [offline(2, 'Mac', 30, 40)], FACTS);
-    expect(keys(b.state)).toEqual([keys(a.state)[0]]);
-    const [row] = rowsOf(b.state);
-    expect(row).toMatchObject({
-      span: { first: { hostOffline: { from: 10 } }, last: { hostOffline: { to: 40 } } },
-    });
+    expect(keys(b.state)).toEqual(keys(a.state));
+    expect(rowsOf(b.state)).toMatchObject([
+      {
+        kind: 'lines',
+        entries: [
+          { line: { type: 'host_offline', from: 10 } },
+          { line: { type: 'host_offline', to: 40 } },
+        ],
+      },
+    ]);
+  });
+
+  it('keep a message between two lines from joining them', () => {
+    const { state } = build([offline(1, 'Mac', 10, 20), user(2), offline(3, 'Mac', 30, 40)]);
+    expect(kinds(state)).toEqual(['lines', 'entry', 'lines']);
   });
 
   it('keep an out-of-band error where it arrived', () => {
@@ -466,9 +476,12 @@ describe('what an event adds to an entry', () => {
         seq: 2,
         role: 'system',
         content: 'c',
-        compaction: { before: 1, after: 1 },
+        compaction: { trigger: 'auto', preTokens: 9 },
       } as never,
     ]);
-    expect(rowsOf(state)[1]).toMatchObject({ entry: { kind: 'compaction' } });
+    expect(rowsOf(state)[1]).toMatchObject({
+      kind: 'lines',
+      entries: [{ line: { type: 'compaction', preTokens: 9 } }],
+    });
   });
 });

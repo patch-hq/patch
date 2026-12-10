@@ -13,6 +13,8 @@ import { openEnum } from './openEnum.js';
 import { HostUpdateStuck } from './host-update-stuck.js';
 import { HostUpdateStatus, SandboxState, UserEnvState } from './host-update-status.js';
 import { RecoveryLine } from './recovery-line.js';
+import { PermissionMode } from './permission-mode.js';
+import { SystemLine } from './line.js';
 import { isValidTimeZone } from './cron-tz.js';
 import {
   CatalogProvider,
@@ -647,22 +649,7 @@ const hostIdField = { hostId: HostId };
  */
 const hostIdOptionalField = { hostId: HostId.optional() };
 
-/**
- * The Claude Code permission modes Patch offers, taken as-is (spec/02 §
- * Permission mode). Patch adds no mode of its own — a value outside this set is
- * a validation failure naming the offending value, never coerced to the
- * default. `dontAsk` is deliberately absent: with no interactive prompt channel
- * it is indistinguishable from `default`, so offering both would be a choice
- * without a consequence.
- */
-export const PermissionMode = z.enum([
-  'auto',
-  'default',
-  'acceptEdits',
-  'bypassPermissions',
-  'plan',
-]);
-export type PermissionMode = z.infer<typeof PermissionMode>;
+export { PermissionMode };
 
 /**
  * Claude's thinking-effort levels (spec/02 § Agent backends, spec/04 §
@@ -969,6 +956,17 @@ export const ChatMessageEvent = z
      * know it shows `content` alone.
      */
     unspoken: z.string().min(1).optional(),
+    /**
+     * What this message is, when it is transcript furniture rather than a person's message or the
+     * agent's reply (spec/03 § System lines): one typed fact a surface words with `describeLine`.
+     * The fields below it that say the same thing (`compaction`, `permissionModeChange`,
+     * `accountSwitch`, `hostOffline`, `recovery`, `sessionGone`, `handoffLink`, `sessionChange`,
+     * `jobTrigger`, `hookTrigger`, `goalTrigger`, `error`) are what records written before this
+     * field hold, and are still written beside it for builds that predate it. Additive/optional for
+     * the same reason as `compaction`. A `line` this build cannot read (a type added after it) is
+     * dropped on parse, so the message still arrives and a surface draws its `content`.
+     */
+    line: SystemLine.optional().catch(undefined),
     /**
      * Present ONLY on the `system` message marking a context compression
      * (spec/02 § Context compression). Additive/optional for the same reason as

@@ -1,0 +1,129 @@
+// Records written before `ChatMessageEvent.line`: the facts live in separate
+// fields, or only in the message text. This is the one place that reads either,
+// and only `lineOf` calls it. Nothing that draws a line may import this file
+// (test/line-imports.test.ts); when the minimum protocol passes the build that
+// wrote the last such record, this file and the fields it reads are deleted.
+
+import type { ChatMessageEvent } from '../events.js';
+import { callNoteLine, type SystemLine, type TriggerSource } from '../line.js';
+import { parseAgentReturn } from '../agent-return.js';
+import {
+  hasTaskNotification,
+  parseBackgroundTaskNotice,
+  taskNotificationSummary,
+} from '../background-task.js';
+import { parseGoalAppeal, parseGoalOutcome } from '../goal-outcome.js';
+import { isRecoveryNotice } from '../recovery-line.js';
+import { firstLine } from './lineText.js';
+
+const CALL_PREFIX = '[call] ';
+
+const TAGGED: readonly [prefix: string, source: TriggerSource][] = [
+  ['[wake]', 'wake'],
+  ['[watch]', 'watch'],
+  ['[todo]', 'todo'],
+  ['The user says they have done this:', 'user_done'],
+  ['Rejected: ', 'user_rejected'],
+];
+const FINISHED = /^[^\n]+ finished(?: in the last [^\n.]+)?\.$/;
+
+/** A turn Patch started itself, named by the tag its own wording starts with. */
+function triggerFromText(content: string, fallback: TriggerSource): SystemLine {
+  const text = content.trimStart();
+  const body = content;
+  for (const [prefix, source] of TAGGED) {
+    if (text.startsWith(prefix)) {
+      return { type: 'trigger', source, detail: firstLine(text.slice(prefix.length)), body };
+    }
+  }
+  const pad = /^\[Pad\][^\n]*/.exec(text)?.[0];
+  if (pad) return { type: 'trigger', source: 'pad', detail: pad.slice('[Pad]'.length), body };
+  const finished = FINISHED.exec(text.trim())?.[0];
+  if (finished) return { type: 'trigger', source: 'finished_chats', detail: finished, body };
+  return { type: 'trigger', source: fallback, detail: firstLine(text), body };
+}
+
+function backgroundTask(summary: string): SystemLine | null {
+  const n = parseBackgroundTaskNotice(summary);
+  if (!n) return null;
+  return {
+    type: 'background_task',
+    task: n.kind,
+    description: n.description,
+    status: n.status,
+    exitCode: n.exitCode,
+  };
+}
+
+function fromTypedFields(e: ChatMessageEvent): SystemLine | null {
+  if (e.permissionModeChange !== undefined) {
+    return {
+      type: 'approval_mode',
+      mode: e.permissionModeChange,
+      ...(e.permissionModeChangeAutomatic ? { automatic: true as const } : {}),
+    };
+  }
+  if (e.compaction) return { type: 'compaction', ...e.compaction };
+  if (e.hostOffline) return { type: 'host_offline', ...e.hostOffline };
+  if (e.accountSwitch) return { type: 'account_switch', ...e.accountSwitch };
+  if (e.sessionGone) return { type: 'session_gone' };
+  if (e.handoffLink) return { type: 'linked_chat', chatId: e.handoffLink.chatId };
+  if (e.sessionChange) {
+    const { harness, model, seededMessages } = e.sessionChange;
+    return { type: 'provider_switch', harness, model, seededMessages };
+  }
+  if (e.hookTrigger) {
+    const names = e.hookTrigger.hooks.map((h) => h.hookName).join(', ');
+    return { type: 'trigger', source: 'hook', detail: names, body: e.content };
+  }
+  if (e.goalTrigger) {
+    return { type: 'trigger', source: 'goal', detail: e.goalTrigger.reason, body: e.content };
+  }
+  return null;
+}
+
+function fromSystemText(content: string): SystemLine {
+  if (content.startsWith(CALL_PREFIX)) {
+    const text = content.slice(CALL_PREFIX.length);
+    return callNoteLine(text);
+  }
+  const task = backgroundTask(content);
+  if (task) return task;
+  const outcome = parseGoalOutcome(content);
+  if (outcome) return { type: 'goal_outcome', ...outcome };
+  const appeal = parseGoalAppeal(content);
+  if (appeal) return { type: 'goal_appeal', ...appeal };
+  return { type: 'notice', text: content };
+}
+
+function fromUserText(e: ChatMessageEvent): SystemLine | null {
+  const { content } = e;
+  if (hasTaskNotification(content)) {
+    const summary = taskNotificationSummary(content);
+    return (
+      (summary !== null ? backgroundTask(summary) : null) ?? {
+        type: 'trigger',
+        source: 'automated',
+        detail: summary ?? 'Background task',
+        body: content,
+      }
+    );
+  }
+  const returned = parseAgentReturn(content);
+  if (returned) return { type: 'agent_returned', ...returned };
+  if (e.jobTrigger) return triggerFromText(content, 'job');
+  if (e.origin === 'machine') return triggerFromText(content, 'automated');
+  return null;
+}
+
+/** The line an older record is, or null for a person's message or the agent's reply. */
+export function legacyLine(e: ChatMessageEvent): SystemLine | null {
+  // A failure is an error row and the retired recovery lines draw nothing: neither is a line.
+  if (e.error || isRecoveryNotice(e)) return null;
+  const typed = fromTypedFields(e);
+  if (typed) return typed;
+  // A side thread's conclusion is a card, not a line.
+  if (e.role === 'system') return e.branchSendBack ? null : fromSystemText(e.content);
+  if (e.role === 'user') return fromUserText(e);
+  return null;
+}
