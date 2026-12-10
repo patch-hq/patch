@@ -44,7 +44,7 @@ describe('hasSpeechEnergy', () => {
 describe('GroqWhisperBackend confidence filter', () => {
   function backend(reply: unknown, warnings: string[]) {
     const logger = pino({ level: 'silent' });
-    logger.warn = ((_o: unknown, m: string) => warnings.push(m)) as typeof logger.warn;
+    logger.warn = ((_o: unknown, m: string) => warnings.push(m)) as unknown as typeof logger.warn;
     return new GroqWhisperBackend({
       backend: 'groq',
       logger,
