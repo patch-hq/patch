@@ -92,9 +92,17 @@ beforeEach(() => {
 
 type R = ReturnType<typeof renderOnce>;
 const mounted: R[] = [];
-function renderRN(el: React.ReactElement): R {
+function renderUnlaid(el: React.ReactElement): R {
   const r = renderOnce(el);
   mounted.push(r);
+  return r;
+}
+/** Render, then lay the input out — the point Fabric has mounted its native view. */
+function renderRN(el: React.ReactElement): R {
+  const r = renderUnlaid(el);
+  findHost(r.root, byType('TextInput')).props['onLayout']?.({
+    nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 44 } },
+  });
   return r;
 }
 afterEach(() => {
@@ -115,6 +123,20 @@ async function paste(payload: unknown): Promise<void> {
 }
 
 describe('Composer — image paste', () => {
+  it('waits for the input to lay out before attaching (New Architecture mounts after effects)', async () => {
+    const r = renderUnlaid(<Composer chatId="c1" folder="work" />);
+    await actAsync(flush);
+    expect(attach).not.toHaveBeenCalled();
+    expect(errors()).toEqual([]);
+    await actAsync(async () => {
+      findHost(r.root, byType('TextInput')).props['onLayout']?.({
+        nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 44 } },
+      });
+      await flush();
+    });
+    expect(attach).toHaveBeenCalledTimes(1);
+  });
+
   it('attaches the input on mount and a pasted image lands as an image attachment', async () => {
     renderRN(<Composer chatId="c1" folder="work" />);
     await actAsync(flush);
