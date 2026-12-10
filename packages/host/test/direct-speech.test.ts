@@ -13,6 +13,8 @@ import { directTtsUsd } from '../src/audio/voiceCost.js';
 import {
   audioTags,
   directSpeak,
+  cancelDirectSpeak,
+  directSpeakStream,
   directTranscribe,
   elevenLabsVoiceSettings,
   handleDirectSpeak,
@@ -83,7 +85,7 @@ describe('directSpeak', () => {
     );
     expect([...pcm]).toEqual([1, 2, 3, 4]);
     const [url, init] = f.calls[0]!;
-    expect(url).toContain('/v1/text-to-speech/voice%20id?output_format=pcm_24000');
+    expect(url).toContain('/v1/text-to-speech/voice%20id/stream?output_format=pcm_24000');
     expect(JSON.parse(init.body as string)).toEqual({
       text: '[whispers] Done.',
       model_id: 'eleven_v3',
@@ -399,5 +401,148 @@ describe('directTranscribe with OpenAI', () => {
     expect(directSttUsd('openai', 'gpt-4o-transcribe', 60)).toBeCloseTo(0.006, 9);
     expect(directSttUsd('openai', 'whisper-1', 60)).toBeCloseTo(0.006, 9);
     expect(directSttUsd('openai', 'something-new', 60)).toBeNull();
+  });
+});
+
+describe('a direct call streamed to the device', () => {
+  const sentEvent = (over: object = {}) => ({
+    type: 'patch.voice.direct_speak_request' as const,
+    requestId: 'r-1',
+    chatId: 'c',
+    engine: 'elevenlabs' as const,
+    model: 'eleven_flash_v2_5',
+    voice: 'v',
+    sound: {},
+    text: 'Done.',
+    stream: true,
+    ...over,
+  });
+  /** A response whose body arrives in the given pieces, one at a time. */
+  const pieces = (parts: number[][]) =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          for (const p of parts) c.enqueue(new Uint8Array(p));
+          c.close();
+        },
+      }),
+    );
+
+  it('sends each chunk as it arrives, then the answer with the price and no audio', async () => {
+    const f = fakeFetch(
+      pieces([
+        [1, 0, 2, 0],
+        [3, 0],
+      ]),
+    );
+    const sent: WireEvent[] = [];
+    await handleDirectSpeak(
+      sentEvent(),
+      { key: keys({ elevenlabs: 'e' }), fetchImpl: f.fetch, logger },
+      (e) => sent.push(e),
+    );
+    expect(sent.map((e) => e.type)).toEqual([
+      'patch.voice.direct_speak_chunk',
+      'patch.voice.direct_speak_chunk',
+      'patch.voice.direct_speak_response',
+    ]);
+    expect(sent[0]).toMatchObject({ requestId: 'r-1', seq: 0, pcmBase64: 'AQACAA==' });
+    expect(sent[1]).toMatchObject({ seq: 1, pcmBase64: 'AwA=' });
+    const last = sent[2] as { ok: boolean; pcmBase64?: string; costUsd: number | null };
+    expect(last.ok).toBe(true);
+    expect(last.pcmBase64).toBeUndefined();
+    expect(last.costUsd).toBe(directTtsUsd('elevenlabs', 'eleven_flash_v2_5', 5, 6 / 48_000));
+  });
+
+  it('keeps a sample whole when the network splits it between two reads', async () => {
+    const f = fakeFetch(
+      pieces([
+        [1, 0, 2],
+        [0, 3, 0],
+      ]),
+    );
+    const out: number[][] = [];
+    for await (const b of directSpeakStream(
+      { engine: 'elevenlabs', model: 'm', voice: 'v', sound: {}, text: 'x' },
+      { key: keys({ elevenlabs: 'e' }), fetchImpl: f.fetch, logger },
+    ))
+      out.push([...b]);
+    expect(out).toEqual([
+      [1, 0],
+      [2, 0, 3, 0],
+    ]);
+  });
+
+  it('without `stream` answers once with the whole clip, as before', async () => {
+    const f = fakeFetch(
+      pieces([
+        [1, 0],
+        [2, 0],
+      ]),
+    );
+    const sent: WireEvent[] = [];
+    await handleDirectSpeak(
+      sentEvent({ stream: undefined }),
+      { key: keys({ elevenlabs: 'e' }), fetchImpl: f.fetch, logger },
+      (e) => sent.push(e),
+    );
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ ok: true, pcmBase64: 'AQACAA==' });
+  });
+
+  it('streams a host engine’s chunks and cancels the engine when the device hangs up', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const cancel = vi.fn(async () => undefined);
+    const backend = {
+      synthesize: async () => ({
+        iterator: (async function* () {
+          yield { pcm: Int16Array.from([1, 2]), first: true };
+          await gate;
+          yield { pcm: Int16Array.from([3, 4]), first: false };
+        })(),
+        cancel,
+      }),
+    } as unknown as TtsBackend;
+    const sent: WireEvent[] = [];
+    const done = handleDirectSpeak(
+      sentEvent({ engine: 'cartesia', model: HOST_TTS_MODEL.cartesia }),
+      { key: keys({}), ttsBackend: () => backend, logger },
+      (e) => sent.push(e),
+    );
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ type: 'patch.voice.direct_speak_chunk', seq: 0 });
+    cancelDirectSpeak('r-1');
+    expect(cancel).toHaveBeenCalled();
+    release();
+    await done;
+    // Nobody is waiting any more: no further chunk and no answer.
+    expect(sent).toHaveLength(1);
+  });
+
+  it('a stream that dies part-way answers with the reason after the chunks it sent', async () => {
+    const backend = {
+      synthesize: async () => ({
+        iterator: (async function* () {
+          yield { pcm: Int16Array.from([1, 2]), first: true };
+          throw new Error('connection reset');
+        })(),
+        cancel: async () => undefined,
+      }),
+    } as unknown as TtsBackend;
+    const sent: WireEvent[] = [];
+    await handleDirectSpeak(
+      sentEvent({ engine: 'cartesia', model: HOST_TTS_MODEL.cartesia }),
+      { key: keys({}), ttsBackend: () => backend, logger },
+      (e) => sent.push(e),
+    );
+    expect(sent.map((e) => e.type)).toEqual([
+      'patch.voice.direct_speak_chunk',
+      'patch.voice.direct_speak_response',
+    ]);
+    expect(sent[1]).toMatchObject({
+      ok: false,
+      error: { code: 'engine_failed', message: 'connection reset' },
+    });
   });
 });

@@ -21,6 +21,7 @@ import {
   cloudTextToSpeech,
   type DirectCallMeter,
   type DirectCallPost,
+  type DirectCallStreamPost,
   type DirectSpeechToText,
   type DirectTextToSpeech,
 } from '@patch/wire/direct-call-runtime';
@@ -70,6 +71,8 @@ export async function currentSpeechEngines(): Promise<SpeechEngineReport> {
 interface BuildContext {
   chatId: string;
   post: DirectCallPost;
+  /** The streamed POST the reply's audio arrives on. */
+  stream: DirectCallStreamPost;
   /** What the call's cloud engines were sent, for its cost. */
   meter: DirectCallMeter;
   player: PcmPlayer;
@@ -113,7 +116,7 @@ export function buildTextToSpeech(call: ResolvedDirectCall, ctx: BuildContext): 
       voice: voice!,
       sound,
       meter: ctx.meter,
-      play: (pcm, rate) => ctx.player.prepare(pcm, rate),
+      stream: { post: ctx.stream, player: ctx.player },
     });
   }
   const tts = ctx.bridge?.localTts;

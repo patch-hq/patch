@@ -10704,6 +10704,13 @@ export const PatchVoiceDirectSpeakRequestEvent = z
     voice: z.string().min(1),
     sound: DirectTtsSound,
     text: z.string().min(1).max(5000),
+    /**
+     * Answer with `patch.voice.direct_speak_chunk` frames as the engine's audio
+     * arrives, then a `direct_speak_response` with no `pcmBase64` (spec/07 §
+     * Direct calls). A host that predates this ignores it and answers with the
+     * whole clip in the response, which the server accepts as one chunk.
+     */
+    stream: z.boolean().optional(),
   })
   .strict();
 export type PatchVoiceDirectSpeakRequestEvent = z.infer<typeof PatchVoiceDirectSpeakRequestEvent>;
@@ -10721,6 +10728,36 @@ export const PatchVoiceDirectSpeakResponseEvent = z
   })
   .strict();
 export type PatchVoiceDirectSpeakResponseEvent = z.infer<typeof PatchVoiceDirectSpeakResponseEvent>;
+
+/**
+ * One piece of a streamed direct-call reply's audio (spec/07 § Direct calls).
+ * Host → server, in `seq` order from 0, answering a speak request that set
+ * `stream`; the stream ends with that request's `direct_speak_response`.
+ */
+export const PatchVoiceDirectSpeakChunkEvent = z
+  .object({
+    type: z.literal('patch.voice.direct_speak_chunk'),
+    requestId: z.string().min(1),
+    seq: z.number().int().nonnegative(),
+    /** 24 kHz mono PCM16, base64, a whole number of samples. */
+    pcmBase64: z.string().min(1),
+  })
+  .strict();
+export type PatchVoiceDirectSpeakChunkEvent = z.infer<typeof PatchVoiceDirectSpeakChunkEvent>;
+
+/**
+ * The device stopped listening to a streamed speak request (barge-in, hang-up):
+ * the host stops the engine. Server → host, routed by `chatId`. A host that
+ * predates it drops the frame and lets the engine finish.
+ */
+export const PatchVoiceDirectSpeakCancelEvent = z
+  .object({
+    type: z.literal('patch.voice.direct_speak_cancel'),
+    requestId: z.string().min(1),
+    chatId: z.string().min(1),
+  })
+  .strict();
+export type PatchVoiceDirectSpeakCancelEvent = z.infer<typeof PatchVoiceDirectSpeakCancelEvent>;
 
 /**
  * A direct call has ended (spec/07 § Call cost). Server → host, routed by
@@ -12146,6 +12183,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchVoiceDirectTranscribeResponseEvent,
   PatchVoiceDirectSpeakRequestEvent,
   PatchVoiceDirectSpeakResponseEvent,
+  PatchVoiceDirectSpeakChunkEvent,
+  PatchVoiceDirectSpeakCancelEvent,
   PatchVoiceDirectCallStartEvent,
   PatchVoiceDirectCallEndEvent,
   // Composer attachment store
@@ -12504,6 +12543,8 @@ export const EVENT_SCHEMAS = {
   'patch.voice.direct_transcribe_response': PatchVoiceDirectTranscribeResponseEvent,
   'patch.voice.direct_speak_request': PatchVoiceDirectSpeakRequestEvent,
   'patch.voice.direct_speak_response': PatchVoiceDirectSpeakResponseEvent,
+  'patch.voice.direct_speak_chunk': PatchVoiceDirectSpeakChunkEvent,
+  'patch.voice.direct_speak_cancel': PatchVoiceDirectSpeakCancelEvent,
   'patch.voice.direct_call_start': PatchVoiceDirectCallStartEvent,
   'patch.voice.direct_call_end': PatchVoiceDirectCallEndEvent,
   'patch.attachment.store_request': PatchAttachmentStoreRequestEvent,

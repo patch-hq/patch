@@ -35,9 +35,11 @@ import {
   type DirectCall,
   type DirectCallMeter,
   type DirectCallPost,
+  type DirectCallStreamPost,
   type DirectSpeechToText,
   type DirectTextToSpeech,
   type DirectTurnDetector,
+  type PcmStreamPlayer,
   type PreparedSpeech,
 } from '@patch/wire/direct-call-runtime';
 import { SMART_TURN_MODEL } from '@patch/wire/smart-turn';
@@ -63,6 +65,14 @@ export interface PatchDirectCallModule {
   stopSpeaking(): Promise<void>;
   playPcm(pcmBase64: string, sampleRate: number): Promise<void>;
   stopPcm(): Promise<void>;
+  /**
+   * Play a reply piece as its audio arrives: open, append each chunk, finish
+   * (resolves once everything appended has played). `stopPcm` ends it. An APK
+   * built before these exist lacks them, and its pieces are played whole.
+   */
+  openPcmStream?(sampleRate: number): Promise<void>;
+  appendPcm?(pcmBase64: string): void;
+  finishPcmStream?(): Promise<void>;
   loadSmartTurn(url: string, sha256: string): Promise<void>;
   turnProbability(pcmBase64: string): Promise<number>;
 }
@@ -144,9 +154,49 @@ function nativePlayer(mod: PatchDirectCallModule) {
   };
 }
 
+/** The phone's streaming player, when this build's native module has one. */
+function nativeStreamPlayer(mod: PatchDirectCallModule): PcmStreamPlayer | null {
+  const { openPcmStream, appendPcm, finishPcmStream } = mod;
+  if (!openPcmStream || !appendPcm || !finishPcmStream) return null;
+  return {
+    open(sampleRate) {
+      let stopped = false;
+      let opened = false;
+      // Native calls go one after another: open, then each chunk, then finish.
+      let queue: Promise<void> = openPcmStream.call(mod, sampleRate).then(() => {
+        opened = true;
+      });
+      // A failure is raised by `finish`; this only keeps an unfinished stream from warning.
+      queue.catch(() => undefined);
+      const then = (f: () => void | Promise<void>): Promise<void> =>
+        (queue = queue.then(() => (stopped ? undefined : f())));
+      return {
+        write(pcm) {
+          const b64 = pcmToBase64(pcm);
+          void then(() => appendPcm.call(mod, b64)).catch(() => undefined);
+        },
+        finish: () => then(() => finishPcmStream.call(mod)),
+        stop() {
+          if (stopped) return;
+          stopped = true;
+          if (opened) void mod.stopPcm();
+          // Still opening: the track appears when it resolves, and is stopped then.
+          else
+            void queue.then(
+              () => mod.stopPcm(),
+              () => undefined,
+            );
+        },
+      };
+    },
+  };
+}
+
 interface BuildContext {
   chatId: string;
   post: DirectCallPost;
+  /** The streamed POST the reply's audio arrives on. */
+  stream?: DirectCallStreamPost;
   mod: PatchDirectCallModule;
   /** What the call's cloud engines were sent, for its cost. */
   meter: DirectCallMeter;
@@ -174,6 +224,13 @@ export function buildSpeechToText(call: ResolvedDirectCall, ctx: BuildContext): 
 
 let speechId = 0;
 
+function streamingTts(ctx: BuildContext) {
+  const player = ctx.stream ? nativeStreamPlayer(ctx.mod) : null;
+  return ctx.stream && player
+    ? { stream: { post: ctx.stream, player } }
+    : { play: nativePlayer(ctx.mod) };
+}
+
 export function buildTextToSpeech(call: ResolvedDirectCall, ctx: BuildContext): DirectTextToSpeech {
   const { engine, model, voice, sound } = call.tts;
   if ((CLOUD_TTS_ENGINES as readonly string[]).includes(engine)) {
@@ -185,7 +242,9 @@ export function buildTextToSpeech(call: ResolvedDirectCall, ctx: BuildContext): 
       voice: voice!,
       sound,
       meter: ctx.meter,
-      play: nativePlayer(ctx.mod),
+      // Chosen by what this build can do, not by what went wrong: an APK whose
+      // native module cannot play a stream plays each piece whole.
+      ...streamingTts(ctx),
     });
   }
   if (engine === 'android') {
@@ -227,6 +286,7 @@ function nativeTurnDetector(mod: PatchDirectCallModule): DirectTurnDetector {
 export interface DirectCallDeps {
   mod?: PatchDirectCallModule;
   post?: DirectCallPost;
+  stream?: DirectCallStreamPost;
   mic?: {
     start(onFrame: (pcm: Int16Array) => void, onError: (m: string) => void): Promise<void>;
     stop(): Promise<void>;
@@ -340,7 +400,13 @@ async function openLine(spec: Spec): Promise<void> {
   try {
     const mod = deps.mod ?? directCallModule();
     if (!mod) throw new Error('direct calls run on Android');
-    const ctx = { chatId, post: deps.post ?? api.voiceDirect, mod, meter: spec.meter };
+    const ctx = {
+      chatId,
+      post: deps.post ?? api.voiceDirect,
+      stream: deps.stream ?? api.voiceDirectStream,
+      mod,
+      meter: spec.meter,
+    };
     runtime = startRuntime(
       {
         stt: buildSpeechToText(resolved, ctx),
