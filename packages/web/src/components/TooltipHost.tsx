@@ -22,7 +22,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
-import { fitTooltipText } from '../lib/tooltipText.js';
+import { fitTooltipText, tooltipRepeatsVisibleText } from '../lib/tooltipText.js';
 import {
   computeTooltipPosition,
   pickLineRect,
@@ -149,6 +149,9 @@ export function TooltipHost(): JSX.Element | null {
           ancestors.push(anc);
         }
         suppressed.set(source, ancestors);
+        // The text is already on screen in full (a toast's detail line): the
+        // native bubble is still blanked above, but drawing ours would say it twice.
+        if (tooltipRepeatsVisibleText(source, text)) return;
         setShown({ el: source, text, full: source.hasAttribute('data-tooltip-full') });
       }, delay);
     }
