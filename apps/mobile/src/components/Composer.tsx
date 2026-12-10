@@ -1623,15 +1623,24 @@ export function Composer({
   // or a keyboard's image insertion, lands here through the PatchPaste native
   // listener on the input and is attached like a picked image. Text paste
   // never reaches this — the input pastes it as plain text itself.
+  //
+  // Attached only once the input has laid out. On the New Architecture a
+  // component's effects run before Fabric has mounted its native view, so
+  // asking the native module for the EditText from the first effect found
+  // nothing ("no mounted view for tag") and every screen with a composer
+  // showed a Paste failed toast. A layout event means the view exists.
+  const [inputLaidOut, setInputLaidOut] = React.useState(false);
   React.useEffect(
     () =>
-      receiveImagePaste(inputRef.current, {
-        onImages: (files) => addAttachments(files),
-        onError: (message) =>
-          useUiStore.getState().pushError(errorCopy.failed('paste'), { detail: message }),
-      }),
+      inputLaidOut
+        ? receiveImagePaste(inputRef.current, {
+            onImages: (files) => addAttachments(files),
+            onError: (message) =>
+              useUiStore.getState().pushError(errorCopy.failed('paste'), { detail: message }),
+          })
+        : undefined,
     // addAttachments closes over chatId/attachmentTarget only.
-    [chatId, isNewChatDraft],
+    [chatId, isNewChatDraft, inputLaidOut],
   );
 
   // Build the outgoing-message shape for one already-known attachment —
@@ -2343,6 +2352,7 @@ export function Composer({
       <View testID="composer-input-row" style={{ position: 'relative' }}>
         <TextInput
           ref={inputRef}
+          onLayout={() => setInputLaidOut(true)}
           autoFocus={(autoFocus ?? isNewChatDraft) || edit !== undefined}
           {...(edit ? { testID: 'queued-edit-input' } : {})}
           value={body}

@@ -4,7 +4,8 @@ import { CallStrip } from '../src/components/CallStrip';
 import { CallCamera } from '../src/components/CallCamera';
 import { RemoteCallPill } from '../src/components/RemoteCallPill';
 import React from 'react';
-import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { rootBottomInset, useAndroidKeyboardHeight } from '../src/lib/keyboardInset';
 import { Stack, useRootNavigationState, useRouter, type ErrorBoundaryProps } from 'expo-router';
 import { AppErrorScreen } from '../src/components/AppErrorScreen';
 import { StatusBar } from 'expo-status-bar';
@@ -379,11 +380,10 @@ export default function RootLayout(): React.ReactElement | null {
           face was measured in it, and Android does not re-measure when the face
           changes under unchanged props — so narrow boxes clipped Inter ("Pinne",
           "Idl/e"). Remounting re-measures everything. */}
-        <SafeAreaView
-          key={fontsLoaded ? 'fonts' : 'fallback'}
-          edges={['top', 'bottom']}
-          style={{ flex: 1, backgroundColor: colors.paper }}
-        >
+        {/* The bottom inset also grows to the keyboard's height on Android: an
+          edge-to-edge window is never resized for the keyboard, so this is what
+          keeps the field being typed in above it (lib/keyboardInset.ts). */}
+        <RootFrame key={fontsLoaded ? 'fonts' : 'fallback'} background={colors.paper}>
           {/* System bars adapt to the scheme: light glyphs on the dark paper,
             dark glyphs on the light paper (spec/15 § Dark mode). */}
           {/* Edge-to-edge: the strip paints the status-bar area, the style picks the glyphs. */}
@@ -436,9 +436,33 @@ export default function RootLayout(): React.ReactElement | null {
           <DictationPill />
           <ErrorToasts />
           <PermissionExplainerModal />
-        </SafeAreaView>
+        </RootFrame>
       </View>
     </SafeAreaProvider>
+  );
+}
+
+/** The app's one safe-area frame: status bar on top, nav bar or keyboard below. */
+function RootFrame({
+  background,
+  children,
+}: {
+  background: string;
+  children: React.ReactNode;
+}): React.ReactElement {
+  const insets = useSafeAreaInsets();
+  const keyboard = useAndroidKeyboardHeight();
+  return (
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: background,
+        paddingTop: insets.top,
+        paddingBottom: rootBottomInset(insets.bottom, keyboard),
+      }}
+    >
+      {children}
+    </View>
   );
 }
 
