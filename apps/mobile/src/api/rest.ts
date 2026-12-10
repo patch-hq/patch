@@ -8,6 +8,7 @@ import {
   type SignInContext,
   type TimerRequest,
 } from '@patch/wire';
+import { ndjsonLines } from '@patch/wire/direct-call-runtime';
 import { multipartBody } from '../lib/multipart';
 import type { GoalPlan } from '../stores/types';
 import type {
@@ -846,6 +847,40 @@ export const api = {
       throw e;
     }
   },
+  // POST /api/voice/direct/speak with `stream` — the reply's audio as newline-delimited
+  // JSON lines, yielded as they arrive. React Native's own fetch buffers the whole
+  // answer, so this one is Expo's, which hands the body over as it comes.
+  // Hanging up (`signal`) stops the engine.
+  voiceDirectStream: async function* (
+    path: string,
+    body: object,
+    signal: AbortSignal,
+  ): AsyncGenerator<unknown> {
+    const { fetch: streamFetch } = await import('expo/fetch');
+    const headers = new Headers({ 'content-type': 'application/json' });
+    const cred = loadCredential();
+    if (cred) headers.set('authorization', `Bearer ${cred}`);
+    const res = await streamFetch(apiUrl(path), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!res.ok) {
+      const text = await res.text();
+      let message = `HTTP ${res.status}`;
+      try {
+        const b = JSON.parse(text) as { message?: unknown; error?: unknown };
+        if (typeof b.message === 'string') message = b.message;
+        else if (typeof b.error === 'string') message = b.error;
+      } catch {
+        // not JSON: the status stands
+      }
+      throw new Error(message);
+    }
+    if (!res.body) throw new Error('this phone cannot read a streamed answer');
+    yield* ndjsonLines(res.body);
+  },
   voiceTurnCheck: async (fileUri: string): Promise<{ ok: true; probability: number }> => {
     const cred = loadCredential();
     const headers = new Headers();
@@ -1343,6 +1378,7 @@ export const api = {
     request<BatchResponse>(`/api/batch/members/${encodeURIComponent(chatId)}`, {
       method: 'DELETE',
     }),
+  endBatch: () => request<BatchResponse>('/api/batch/end', { method: 'POST' }),
   checkInBatchNow: () => request<BatchResponse>('/api/batch/check-in-now', { method: 'POST' }),
   markBatchOpened: (chatId: string) =>
     request<BatchResponse>('/api/batch/opened', { method: 'POST', body: { chatId } }),

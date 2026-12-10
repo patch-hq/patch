@@ -57,6 +57,8 @@ export const FSYNC_BATCH_MS = 1000;
 /** One sparse-index entry per this many records. */
 const INDEX_STRIDE = 256;
 const READ_CHUNK = 64 * 1024;
+/** A synchronous pass over a chat's log longer than this is named in the host log: it freezes the event loop. */
+const SLOW_SCAN_MS = 250;
 const PREVIEW_CHARS = 200;
 
 export type ChatLogFs = Pick<
@@ -204,6 +206,7 @@ export class ChatLog {
     }
     const state = this.freshState(chatId, floor);
     this.chats.set(chatId, state);
+    const hydrateStartedAt = performance.now();
     let repaired: HydrateResult['repaired'] = null;
     let openTurns: { turnId: string; branchId: string }[] = [];
     if (this.fs.existsSync(state.path)) {
@@ -240,6 +243,13 @@ export class ChatLog {
         state.open.set(open.turnId, open.branchId);
         state.inherited.add(open.turnId);
       }
+    }
+    const hydrateMs = Math.round(performance.now() - hydrateStartedAt);
+    if (hydrateMs > SLOW_SCAN_MS) {
+      this.opts.logger.warn(
+        { chatId, tookMs: hydrateMs },
+        'history log: hydrate blocked the event loop',
+      );
     }
     return { nextSeq: state.nextSeq, repaired };
   }
@@ -1043,6 +1053,7 @@ export class ChatLog {
     let hw = -1;
     let records = 0;
     let size = 0;
+    const startedAt = performance.now();
     this.forEachLine(chatId, state.path, 0, (line, offset) => {
       size = offset + Buffer.byteLength(line, 'utf8') + 1;
       const rec = this.parseOrSkip(chatId, line);
@@ -1055,6 +1066,13 @@ export class ChatLog {
     state.indexHw = hw;
     state.records = records;
     if (state.fd === undefined) state.size = size;
+    const tookMs = Math.round(performance.now() - startedAt);
+    if (tookMs > SLOW_SCAN_MS) {
+      this.opts.logger.warn(
+        { chatId, tookMs, records, bytes: size },
+        'history log: full scan blocked the event loop',
+      );
+    }
   }
 
   private forEachLine(

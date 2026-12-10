@@ -44,6 +44,12 @@ describe('batch REST routes', () => {
       hostLink,
       nowMs: () => now,
     });
+    await built.app.inject({
+      method: 'PATCH',
+      url: '/api/settings/shared',
+      headers: { authorization: `Bearer ${jwt}` },
+      payload: { experimentalBatch: true },
+    });
     return { jwt, built };
   }
 
@@ -197,6 +203,49 @@ describe('batch REST routes', () => {
         payload: { checkIn: { type: 'time', minutes: 45 } },
       });
       expect(res.statusCode).toBe(400);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('POST /api/batch/end ends the batch and drops carry-over', async () => {
+    const { jwt, built } = await bootstrap();
+    try {
+      const headers = { authorization: `Bearer ${jwt}` };
+      await built.app.inject({
+        method: 'POST',
+        url: '/api/batch/start',
+        headers,
+        payload: { checkIn: { type: 'time', minutes: 20 } },
+      });
+      const res = await built.app.inject({ method: 'POST', url: '/api/batch/end', headers });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ batch: null, carryover: [] });
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('start is refused while the switch is off, and switching off ends a running batch', async () => {
+    const { jwt, built } = await bootstrap();
+    try {
+      const headers = { authorization: `Bearer ${jwt}` };
+      const start = () =>
+        built.app.inject({
+          method: 'POST',
+          url: '/api/batch/start',
+          headers,
+          payload: { checkIn: { type: 'time', minutes: 20 } },
+        });
+      expect((await start()).statusCode).toBe(200);
+      await built.app.inject({
+        method: 'PATCH',
+        url: '/api/settings/shared',
+        headers,
+        payload: { experimentalBatch: false },
+      });
+      expect(built.batchStore.current()).toBeNull();
+      expect((await start()).statusCode).toBe(409);
     } finally {
       await built.app.close();
     }

@@ -74,6 +74,7 @@ export function buildNotificationsArea(
 
   const batchStore = new BatchStore({
     dataDir: accountDir,
+    enabled: () => settings.current().experimentalBatch,
     logger: log.child({ component: 'batch-store' }),
     nowMs: now,
   });
@@ -85,6 +86,7 @@ export function buildNotificationsArea(
     now,
   });
   hostLink.onEvent((event) => batchNotifier.observe(event));
+  settings.onChanged(() => batchNotifier.recomputeTriggers());
   batchNotifier.start();
   registerBatchRoutes(app, { registry, store: batchStore, notifier: batchNotifier });
 

@@ -804,6 +804,19 @@ export class SharedSettingsService {
     return undefined;
   }
 
+  private readonly changeListeners = new Set<() => void>();
+
+  /** Hear every time the settings change, after surfaces have been told. */
+  onChanged(listener: () => void): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
+  private broadcastChanged(): void {
+    this.opts.broadcast(this.changedEvent());
+    for (const listener of this.changeListeners) listener();
+  }
+
   private readonly accountStateListeners = new Set<() => void>();
 
   /** Hear when a fact behind any account's state moved, so what rests on it is worked out again. */
@@ -819,7 +832,7 @@ export class SharedSettingsService {
       next.size === this.sentStates.size &&
       [...next].every(([id, state]) => this.sentStates.get(id) === state);
     this.sentStates = next;
-    if (!same) this.opts.broadcast(this.changedEvent());
+    if (!same) this.broadcastChanged();
     for (const listener of this.accountStateListeners) {
       try {
         listener();
@@ -919,7 +932,7 @@ export class SharedSettingsService {
         this.opts.logger?.warn({ id, status: check.status }, 'Provider key check failed');
       }
     }
-    this.opts.broadcast(this.changedEvent());
+    this.broadcastChanged();
     return check;
   }
 
@@ -973,7 +986,7 @@ export class SharedSettingsService {
         if (this.mcpOAuthErrors.get(url) !== message) {
           this.mcpOAuthErrors.set(url, message);
           this.opts.logger?.warn({ url, err: message }, 'MCP sign-in renewal failed');
-          this.opts.broadcast(this.changedEvent());
+          this.broadcastChanged();
         }
       }
     }
@@ -1007,7 +1020,7 @@ export class SharedSettingsService {
         this.renewalErrors.set(account.id, (error as Error).message);
         this.opts.logger?.warn({ accountId: account.id }, 'Provider sign-in renewal failed');
         this.sentStates = this.stateKeys();
-        this.opts.broadcast(this.changedEvent());
+        this.broadcastChanged();
       }
     }
   }
@@ -1054,7 +1067,7 @@ export class SharedSettingsService {
         this.opts.sendToHost(hostId, this.snapshotFor(hostId));
       }
     }
-    this.opts.broadcast(this.changedEvent());
+    this.broadcastChanged();
   }
 
   /**
@@ -1082,7 +1095,7 @@ export class SharedSettingsService {
           'shared settings: import from host failed — it keeps its own settings until one succeeds',
         );
         this.applied.set(hostId, { error: `import failed: ${err.message}` });
-        this.opts.broadcast(this.changedEvent());
+        this.broadcastChanged();
       })
       .finally(() => this.importing.delete(hostId));
   }
@@ -1188,7 +1201,7 @@ export class SharedSettingsService {
             'shared settings: a host could not apply the snapshot',
           );
         }
-        this.opts.broadcast(this.changedEvent());
+        this.broadcastChanged();
         return;
       case 'settings.adopt.response': {
         const p = this.pending.get(event.requestId);

@@ -4,6 +4,7 @@ import {
   replyStartSeq,
   startDirectCall,
   type DirectCallEngines,
+  type DirectVad,
   type DirectCallStatus,
   type PreparedSpeech,
 } from '../src/direct-call-runtime.js';
@@ -19,9 +20,25 @@ function frames(ms: number, loud: boolean): Int16Array[] {
   }
   return out;
 }
+/** A fake Silero: a window with any sound in it is speech, a silent one is not. */
+function fakeVad(): DirectVad & { resets: number } {
+  const vad = {
+    label: 'Silero VAD',
+    resets: 0,
+    probability: async (w: Int16Array) => (w.some((x) => x !== 0) ? 0.9 : 0.01),
+    reset() {
+      vad.resets++;
+    },
+  };
+  return vad;
+}
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-function harness(over: Partial<DirectCallEngines> = {}, detectTurns = true) {
+function harness(
+  over: Partial<DirectCallEngines> = {},
+  detectTurns = true,
+  extra: { turnComplete?: number } = {},
+) {
   const sent: string[] = [];
   const statuses: DirectCallStatus[] = [];
   const played: string[] = [];
@@ -48,14 +65,15 @@ function harness(over: Partial<DirectCallEngines> = {}, detectTurns = true) {
       }),
     },
     turn: { label: 'Smart Turn', probability: vi.fn(async () => 0.9) },
+    vad: fakeVad(),
     ...over,
   };
   const call = startDirectCall(
     engines,
     {
       sendTurn: async (t) => void sent.push(t),
-      longPauseMs: 3000,
       detectTurns,
+      ...extra,
       now: () => 1000,
     },
     (s) => statuses.push(s),
@@ -77,31 +95,67 @@ describe('direct call runtime', () => {
     expect(h.sent).toEqual(['hello there friend']);
   });
 
-  it('an unfinished verdict keeps listening; the long pause ends it anyway', async () => {
-    const h = harness({ turn: { label: 'Smart Turn', probability: async () => 0.1 } });
+  it('Smart Turn is asked at Silero’s stop of speech, with no fixed wait', async () => {
+    const h = harness();
     h.quiet(200);
     h.say(1500);
-    h.quiet(800);
-    await flush();
-    expect(h.sent).toEqual([]);
-    h.quiet(2500);
+    h.quiet(160); // barely more than Silero's 100 ms
     await flush();
     await flush();
+    expect(h.engines.turn.probability).toHaveBeenCalledTimes(1);
     expect(h.sent).toEqual(['hello there friend']);
   });
 
-  it('with detection off only the long pause decides', async () => {
-    const h = harness({}, false);
+  it('an unfinished verdict keeps listening, however long the quiet; the next stop asks again', async () => {
+    const answers = [0.1, 0.9];
+    const probability = vi.fn(async () => answers.shift() ?? 0.9);
+    const h = harness({ turn: { label: 'Smart Turn', probability } });
     h.quiet(200);
     h.say(1500);
-    h.quiet(1000);
+    h.quiet(60_000);
     await flush();
-    expect(h.engines.turn.probability).not.toHaveBeenCalled();
+    expect(probability).toHaveBeenCalledTimes(1);
     expect(h.sent).toEqual([]);
-    h.quiet(2200);
+    h.say(1000);
+    h.quiet(300);
     await flush();
     await flush();
+    expect(probability).toHaveBeenCalledTimes(2);
     expect(h.sent).toEqual(['hello there friend']);
+    // Both stretches of speech were in the one utterance that was read.
+    const read = (h.engines.stt.transcribe as ReturnType<typeof vi.fn>).mock
+      .calls[0]![0] as Int16Array;
+    expect(read.length).toBeGreaterThan(RATE * 2.5);
+  });
+
+  it('an utterance is not cut at two minutes', async () => {
+    const h = harness({ turn: { label: 'Smart Turn', probability: async () => 0.1 } });
+    h.quiet(200);
+    for (let i = 0; i < 13; i++) h.say(10_000);
+    h.quiet(300);
+    await flush();
+    expect(h.sent).toEqual([]);
+    expect(h.engines.stt.transcribe).not.toHaveBeenCalled();
+  });
+
+  it('the finished threshold is the setting: 0.6 finishes at a threshold of 0.5 and not 0.7', async () => {
+    const at = async (turnComplete: number) => {
+      const h = harness({ turn: { label: 'Smart Turn', probability: async () => 0.6 } }, true, {
+        turnComplete,
+      });
+      h.quiet(200);
+      h.say(1000);
+      h.quiet(300);
+      await flush();
+      await flush();
+      return h.sent;
+    };
+    expect(await at(0.5)).toEqual(['hello there friend']);
+    expect(await at(0.7)).toEqual([]);
+  });
+
+  it('with Smart Turn off a call does not start, and says why', () => {
+    expect(() => harness({}, false)).toThrow(/Smart Turn is switched off/);
   });
 
   it('utterances are sent in the order spoken even when reads finish out of order', async () => {
@@ -179,6 +233,58 @@ describe('direct call runtime', () => {
     await flush();
     await flush();
     expect(h.call.status().line).toBe('listening');
+  });
+
+  it('times each stage of a turn, from the words read to the first sound of the reply', async () => {
+    let clock = 0;
+    const lines: string[] = [];
+    const engines: DirectCallEngines = {
+      stt: {
+        label: 'Groq Whisper',
+        transcribe: async () => {
+          clock += 400;
+          return 'what time is it';
+        },
+      },
+      tts: {
+        label: 'Chatterbox',
+        prepare: async () => {
+          clock += 900;
+          return { play: () => new Promise<void>(() => {}), stop: () => {} };
+        },
+      },
+      turn: { label: 'Smart Turn', probability: async () => 0.9 },
+      vad: fakeVad(),
+    };
+    const call = startDirectCall(
+      engines,
+      {
+        sendTurn: async () => {
+          clock += 100;
+        },
+        detectTurns: true,
+        now: () => clock,
+        onTiming: (l) => lines.push(l),
+      },
+      () => {},
+    );
+    frames(200, false).forEach((f) => call.pushPcm(f));
+    frames(1000, true).forEach((f) => call.pushPcm(f));
+    frames(800, false).forEach((f) => call.pushPcm(f));
+    for (let i = 0; i < 5; i++) await flush();
+    clock += 3000;
+    call.agentText(1, 'It is', false);
+    clock += 500;
+    call.agentText(1, 'It is three o’clock in the afternoon right now. More', false);
+    for (let i = 0; i < 5; i++) await flush();
+    expect(lines).toEqual([
+      expect.stringMatching(/^transcribe 400ms for \d\.\ds of audio$/),
+      'send 100ms; 500ms from the end of speech',
+      'reply text 3000ms after the turn was sent',
+      "first sentence 500ms after the reply's first text",
+      'speak 900ms to first audio for 47 characters',
+      'first sound 4400ms after the turn was sent',
+    ]);
   });
 
   it('barge-in: speech while reading stops it and the rest is not read', async () => {
@@ -294,6 +400,50 @@ describe('direct call runtime', () => {
     expect(h.call.status().failure).toBe(
       'ElevenLabs failed — no ElevenLabs key is set on this host',
     );
+  });
+
+  it('loud noise the model does not call speech is never read or sent', async () => {
+    const vad = { ...fakeVad(), probability: async () => 0.1 };
+    const h = harness({ vad });
+    h.say(5000);
+    h.quiet(4000);
+    await flush();
+    expect(h.engines.stt.transcribe).not.toHaveBeenCalled();
+    expect(h.sent).toEqual([]);
+    expect(h.call.status().line).toBe('listening');
+  });
+
+  it('a Silero VAD that fails is named, the call stays open, and nothing else decides', async () => {
+    const vad = {
+      ...fakeVad(),
+      probability: async () => {
+        throw new Error('the server has no Silero VAD model');
+      },
+    };
+    const h = harness({ vad });
+    h.say(1500);
+    h.quiet(4000);
+    await flush();
+    expect(h.call.status().failure).toBe('Silero VAD failed — the server has no Silero VAD model');
+    expect(h.engines.stt.transcribe).not.toHaveBeenCalled();
+  });
+
+  it('a click shorter than the minimum speech does not stop a reply being read', async () => {
+    const h = harness();
+    h.call.agentText(
+      1,
+      'This first sentence is long enough to be spoken on its own. And here is the second one.',
+      true,
+    );
+    await flush();
+    await flush();
+    h.quiet(100);
+    h.say(100);
+    h.quiet(300);
+    await flush();
+    await flush();
+    expect(h.stopped).toEqual([]);
+    expect(h.call.status().line).toBe('speaking');
   });
 
   it('muted or ended, nothing is heard or sent', async () => {
@@ -557,5 +707,244 @@ describe('replyStartSeq', () => {
   it('an empty chat starts at zero', () => {
     expect(replyStartSeq([], true)).toBe(0);
     expect(replyStartSeq(undefined, false)).toBe(0);
+  });
+});
+
+describe('cloud speech streamed to the device', () => {
+  type Line = Record<string, unknown>;
+  const chunk = (...samples: number[]): Line => ({
+    pcmBase64: Buffer.from(Int16Array.from(samples).buffer).toString('base64'),
+    sampleRate: 24000,
+  });
+  /** A streamed answer the test feeds a line at a time. */
+  function feed() {
+    const queue: Array<Line | Error> = [];
+    let wake: (() => void) | null = null;
+    const signalRef: { signal?: AbortSignal } = {};
+    const post = (_path: string, body: object, signal: AbortSignal) => {
+      signalRef.signal = signal;
+      void body;
+      return (async function* () {
+        for (;;) {
+          while (queue.length === 0) {
+            await new Promise<void>((r, rej) => {
+              wake = r;
+              signal.addEventListener('abort', () => rej(new Error('aborted')), { once: true });
+            });
+          }
+          const next = queue.shift()!;
+          if (next instanceof Error) throw next;
+          yield next;
+          if (next['done'] === true) return;
+        }
+      })();
+    };
+    return {
+      post,
+      push(...l: Array<Line | Error>) {
+        queue.push(...l);
+        wake?.();
+      },
+      signal: () => signalRef.signal!,
+    };
+  }
+  function player() {
+    const log: string[] = [];
+    let finish: (() => void) | null = null;
+    return {
+      log,
+      endPlayback: () => finish?.(),
+      stream: {
+        open: (rate: number) => {
+          log.push(`open ${rate}`);
+          return {
+            write: (pcm: Int16Array) => void log.push(`write ${[...pcm].join(',')}`),
+            finish: () =>
+              new Promise<void>((r) => {
+                log.push('finish');
+                finish = r;
+              }),
+            stop: () => {
+              log.push('stop');
+              finish?.();
+            },
+          };
+        },
+      },
+    };
+  }
+  async function make() {
+    const { cloudTextToSpeech, newDirectCallMeter } = await import('../src/direct-call-runtime.js');
+    const f = feed();
+    const p = player();
+    const meter = newDirectCallMeter();
+    const tts = cloudTextToSpeech({
+      post: (async () => ({})) as never,
+      chatId: 'c1',
+      engine: 'openai',
+      model: 'tts-1',
+      voice: 'alloy',
+      sound: {},
+      meter,
+      stream: { post: f.post, player: p.stream },
+    });
+    return { tts, f, p, meter };
+  }
+
+  it('a piece is ready at its first chunk and plays the rest as it arrives', async () => {
+    const { tts, f, p, meter } = await make();
+    f.push(chunk(1, 2));
+    const piece = await tts.prepare('Hello.');
+    expect(meter).toMatchObject({ ttsRequests: 1, ttsCharacters: 6 });
+    const playing = piece.play();
+    await flush();
+    expect(p.log).toEqual(['open 24000', 'write 1,2']);
+    f.push(chunk(3));
+    await flush();
+    expect(p.log).toContain('write 3');
+    f.push({ done: true, costUsd: 0.01 });
+    await flush();
+    expect(p.log.at(-1)).toBe('finish');
+    p.endPlayback();
+    await playing;
+    expect(meter.costUsd).toBe(0.01);
+    expect(meter.unpriced).toBe(false);
+    expect(meter.ttsAudioSeconds).toBeCloseTo(3 / 24000);
+  });
+
+  it('a prefetched piece buffers its chunks until its turn, then plays them in order', async () => {
+    const { tts, f, p } = await make();
+    f.push(chunk(1), chunk(2), { done: true, costUsd: null });
+    const piece = await tts.prepare('Later.');
+    await flush();
+    expect(p.log).toEqual([]);
+    const playing = piece.play();
+    await flush();
+    expect(p.log).toEqual(['open 24000', 'write 1', 'write 2', 'finish']);
+    p.endPlayback();
+    await playing;
+  });
+
+  it('stopping hangs up on the stream, stops the player and leaves the price unknown', async () => {
+    const { tts, f, p, meter } = await make();
+    f.push(chunk(1));
+    const piece = await tts.prepare('Hello.');
+    const playing = piece.play();
+    await flush();
+    piece.stop();
+    await playing;
+    expect(f.signal().aborted).toBe(true);
+    expect(p.log).toContain('stop');
+    expect(meter.unpriced).toBe(true);
+    piece.stop();
+  });
+
+  it('a stream that dies part-way fails play with the reason', async () => {
+    const { tts, f } = await make();
+    f.push(chunk(1));
+    const piece = await tts.prepare('Hello.');
+    const playing = piece.play();
+    await flush();
+    f.push({ error: { code: 'engine_failed', message: 'connection reset' } });
+    await expect(playing).rejects.toThrow('connection reset');
+  });
+
+  it('a stream that died before its turn fails when played, not before', async () => {
+    const { tts, f } = await make();
+    f.push(chunk(1), new Error('socket closed'));
+    const piece = await tts.prepare('Hello.');
+    await flush();
+    await expect(piece.play()).rejects.toThrow('socket closed');
+  });
+
+  it('an engine that fails before any audio fails prepare', async () => {
+    const { tts, f } = await make();
+    f.push({ error: { code: 'key_missing', message: 'The account has no OpenAI key' } });
+    await expect(tts.prepare('Hello.')).rejects.toThrow('no OpenAI key');
+    const { tts: empty, f: f2 } = await make();
+    f2.push({ done: true, costUsd: null });
+    await expect(empty.prepare('Hello.')).rejects.toThrow('no audio');
+  });
+
+  it('asks the server to stream, and a call names the engine when its stream dies', async () => {
+    const { cloudTextToSpeech, newDirectCallMeter } = await import('../src/direct-call-runtime.js');
+    const bodies: object[] = [];
+    const meter = newDirectCallMeter();
+    const tts = cloudTextToSpeech({
+      post: (async () => ({})) as never,
+      chatId: 'c1',
+      engine: 'openai',
+      model: 'tts-1',
+      voice: 'alloy',
+      sound: {},
+      meter,
+      stream: {
+        post: (_p, body) => {
+          bodies.push(body);
+          return (async function* () {
+            yield chunk(1);
+            throw new Error('the audio stream ended without finishing');
+          })();
+        },
+        player: player().stream,
+      },
+    });
+    const h = harness({ tts });
+    h.call.agentText(0, 'Hello there.', true);
+    await flush();
+    await flush();
+    expect(bodies[0]).toMatchObject({ stream: true, engine: 'openai', text: 'Hello there.' });
+    expect(h.statuses.at(-1)?.failure).toMatch(/^OpenAI failed — the audio stream ended/);
+  });
+
+  it('reports a streamed piece’s time to first audio and then to all of it', async () => {
+    const { cloudTextToSpeech, newDirectCallMeter } = await import('../src/direct-call-runtime.js');
+    let clock = 0;
+    const f = feed();
+    const tts = cloudTextToSpeech({
+      post: (async () => ({})) as never,
+      chatId: 'c1',
+      engine: 'openai',
+      model: 'tts-1',
+      voice: 'alloy',
+      sound: {},
+      meter: newDirectCallMeter(),
+      stream: { post: f.post, player: player().stream },
+    });
+    const lines: string[] = [];
+    const call = startDirectCall(
+      { ...harness().engines, tts },
+      {
+        sendTurn: async () => {},
+        detectTurns: true,
+        now: () => clock,
+        onTiming: (l) => lines.push(l),
+      },
+      () => {},
+    );
+    call.agentText(1, 'The build is green and every check has passed.', true);
+    clock = 300;
+    f.push(chunk(1));
+    await flush();
+    await flush();
+    clock = 1200;
+    f.push(chunk(2), { done: true, costUsd: null });
+    await flush();
+    await flush();
+    expect(lines).toContain('speak 300ms to first audio for 46 characters');
+    expect(lines).toContain('speak 1200ms to all audio');
+    call.end();
+  });
+
+  it('reads newline-delimited JSON split anywhere across network reads', async () => {
+    const { ndjsonLines } = await import('../src/direct-call-runtime.js');
+    const enc = new TextEncoder();
+    const parts = ['{"a":1}\n{"b"', ':2}\n', '{"c":3}'].map((s) => enc.encode(s));
+    const body = (async function* () {
+      yield* parts;
+    })();
+    const out: unknown[] = [];
+    for await (const l of ndjsonLines(body)) out.push(l);
+    expect(out).toEqual([{ a: 1 }, { b: 2 }, { c: 3 }]);
   });
 });

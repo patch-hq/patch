@@ -167,13 +167,17 @@ export function elevenLabsVoiceSettings(sound: DirectTtsSound): Record<string, n
   return out;
 }
 
+type SpeakReq = Pick<
+  PatchVoiceDirectSpeakRequestEvent,
+  'engine' | 'model' | 'voice' | 'sound' | 'text'
+>;
+
 /** One piece spoken by one of the host's own engines, which holds its key and voice list. */
-async function hostSpeak(
-  req: Pick<PatchVoiceDirectSpeakRequestEvent, 'model' | 'voice' | 'text'> & {
-    engine: HostTtsEngine;
-  },
+async function* hostSpeak(
+  req: SpeakReq & { engine: HostTtsEngine },
   deps: DirectSpeechDeps,
-): Promise<Buffer> {
+  signal: AbortSignal,
+): AsyncGenerator<Buffer> {
   if (!deps.ttsBackend) {
     throw new DirectSpeechError('internal', 'this host has no speech engines running');
   }
@@ -184,31 +188,60 @@ async function hostSpeak(
     );
   }
   const synth = await deps.ttsBackend(req.engine).synthesize(withoutSymbols(req.text), req.voice);
-  const parts: Buffer[] = [];
+  // A stop reaches the engine at once, whether it is between chunks or waiting on one.
+  const onAbort = (): void => void synth.cancel().catch(() => undefined);
+  if (signal.aborted) onAbort();
+  else signal.addEventListener('abort', onAbort, { once: true });
   try {
     for await (const chunk of synth.iterator) {
-      parts.push(Buffer.from(chunk.pcm.buffer, chunk.pcm.byteOffset, chunk.pcm.byteLength));
+      if (signal.aborted) return;
+      yield Buffer.from(chunk.pcm.buffer, chunk.pcm.byteOffset, chunk.pcm.byteLength);
     }
   } catch (err) {
+    if (signal.aborted) return;
     await synth.cancel().catch(() => undefined);
     throw new DirectSpeechError('engine_failed', (err as Error).message);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
   }
-  return Buffer.concat(parts);
 }
 
-/** Speak one piece of a reply with the chosen cloud engine: 24 kHz mono PCM16. */
-export async function directSpeak(
-  req: Pick<PatchVoiceDirectSpeakRequestEvent, 'engine' | 'model' | 'voice' | 'sound' | 'text'>,
+/** A response body's bytes as they arrive; a stop cancels the request itself. */
+async function* bodyChunks(res: Response): AsyncGenerator<Buffer> {
+  if (!res.body) throw new DirectSpeechError('engine_failed', 'the answer had no audio');
+  try {
+    for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
+      yield Buffer.from(part.buffer, part.byteOffset, part.byteLength);
+    }
+  } catch (err) {
+    if (err instanceof DirectSpeechError) throw err;
+    throw new DirectSpeechError(
+      'engine_failed',
+      `the audio stream broke — ${(err as Error).message}`,
+    );
+  }
+}
+
+/**
+ * Speak one piece of a reply with the chosen cloud engine, as 24 kHz mono PCM16
+ * chunks in the order the engine makes them. `signal` stops the engine; a
+ * stopped speak just ends. Every chunk is a whole number of samples.
+ */
+export async function* directSpeakStream(
+  req: SpeakReq,
   deps: DirectSpeechDeps,
-): Promise<Buffer> {
+  signal: AbortSignal = new AbortController().signal,
+): AsyncGenerator<Buffer> {
   const f = deps.fetchImpl ?? fetch;
-  if (isHostTtsEngine(req.engine)) return hostSpeak({ ...req, engine: req.engine }, deps);
-  if (req.engine === 'elevenlabs') {
+  let raw: AsyncGenerator<Buffer>;
+  if (isHostTtsEngine(req.engine)) {
+    raw = hostSpeak({ ...req, engine: req.engine }, deps, signal);
+  } else if (req.engine === 'elevenlabs') {
     const key = needKey(deps, 'elevenlabs');
     const tags = req.model.startsWith('eleven_v3') ? audioTags(req.sound.tone) : '';
     const settings = elevenLabsVoiceSettings(req.sound);
     const res = await f(
-      `${ELEVENLABS_URL}/v1/text-to-speech/${encodeURIComponent(req.voice)}?output_format=pcm_24000`,
+      `${ELEVENLABS_URL}/v1/text-to-speech/${encodeURIComponent(req.voice)}/stream?output_format=pcm_24000`,
       {
         method: 'POST',
         headers: { 'xi-api-key': key, 'content-type': 'application/json' },
@@ -217,27 +250,56 @@ export async function directSpeak(
           model_id: req.model,
           ...(Object.keys(settings).length > 0 ? { voice_settings: settings } : {}),
         }),
+        signal,
       },
     );
     if (!res.ok) throw await failure(res);
-    return Buffer.from(await res.arrayBuffer());
+    raw = bodyChunks(res);
+  } else {
+    const key = needKey(deps, 'openai');
+    const res = await f(OPENAI_SPEECH_URL, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: req.model,
+        voice: req.voice,
+        input: req.text,
+        response_format: 'pcm',
+        ...(req.sound.speed !== undefined ? { speed: req.sound.speed } : {}),
+        // Only the gpt-4o TTS models take instructions; tone is sent as written.
+        ...(req.sound.tone && !req.model.startsWith('tts-')
+          ? { instructions: req.sound.tone }
+          : {}),
+      }),
+      signal,
+    });
+    if (!res.ok) throw await failure(res);
+    raw = bodyChunks(res);
   }
-  const key = needKey(deps, 'openai');
-  const res = await f(OPENAI_SPEECH_URL, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      model: req.model,
-      voice: req.voice,
-      input: req.text,
-      response_format: 'pcm',
-      ...(req.sound.speed !== undefined ? { speed: req.sound.speed } : {}),
-      // Only the gpt-4o TTS models take instructions; tone is sent as written.
-      ...(req.sound.tone && !req.model.startsWith('tts-') ? { instructions: req.sound.tone } : {}),
-    }),
-  });
-  if (!res.ok) throw await failure(res);
-  return Buffer.from(await res.arrayBuffer());
+  // A network read can end mid-sample: carry the odd byte into the next chunk.
+  let carry: Buffer | null = null;
+  try {
+    for await (const part of raw) {
+      if (signal.aborted) return;
+      const buf: Buffer = carry ? Buffer.concat([carry, part]) : part;
+      const whole = buf.byteLength - (buf.byteLength % 2);
+      carry = whole < buf.byteLength ? buf.subarray(whole) : null;
+      if (whole > 0) yield buf.subarray(0, whole);
+    }
+  } catch (err) {
+    if (signal.aborted) return;
+    throw err;
+  }
+  if (carry && !signal.aborted) {
+    throw new DirectSpeechError('engine_failed', 'the audio ended part-way through a sample');
+  }
+}
+
+/** Speak one piece with the chosen cloud engine and return all of it: 24 kHz mono PCM16. */
+export async function directSpeak(req: SpeakReq, deps: DirectSpeechDeps): Promise<Buffer> {
+  const parts: Buffer[] = [];
+  for await (const part of directSpeakStream(req, deps)) parts.push(part);
+  return Buffer.concat(parts);
 }
 
 const defaultSttModel = (engine: 'groq' | 'elevenlabs' | 'deepgram' | 'openai'): string =>
@@ -291,25 +353,52 @@ export async function handleDirectTranscribe(
   }
 }
 
+/** Streamed speaks in flight, by request id, so a cancel can stop the engine. */
+const inflightSpeaks = new Map<string, AbortController>();
+
+/** The device stopped listening to a streamed speak (`patch.voice.direct_speak_cancel`). */
+export function cancelDirectSpeak(requestId: string): void {
+  inflightSpeaks.get(requestId)?.abort();
+}
+
 /** Answer a `patch.voice.direct_speak_request`; every failure is answered with its reason. */
 export async function handleDirectSpeak(
   event: PatchVoiceDirectSpeakRequestEvent,
   deps: DirectSpeechDeps,
   sender: (e: WireEvent) => void,
 ): Promise<void> {
+  const abort = new AbortController();
+  const streaming = event.stream === true;
+  if (streaming) inflightSpeaks.set(event.requestId, abort);
   try {
-    const pcm = await directSpeak(event, deps);
-    if (pcm.byteLength === 0) {
-      throw new DirectSpeechError('engine_failed', 'it returned no audio');
+    let bytes = 0;
+    const whole: Buffer[] = [];
+    let seq = 0;
+    for await (const part of directSpeakStream(event, deps, abort.signal)) {
+      bytes += part.byteLength;
+      if (streaming) {
+        sender({
+          type: 'patch.voice.direct_speak_chunk',
+          requestId: event.requestId,
+          seq: seq++,
+          pcmBase64: part.toString('base64'),
+        });
+      } else {
+        whole.push(part);
+      }
     }
+    // The device left: nobody is waiting for an answer, and nothing more is sent.
+    if (abort.signal.aborted) return;
+    if (bytes === 0) throw new DirectSpeechError('engine_failed', 'it returned no audio');
     sender({
       type: 'patch.voice.direct_speak_response',
       requestId: event.requestId,
       ok: true,
-      pcmBase64: pcm.toString('base64'),
-      costUsd: directTtsUsd(event.engine, event.model, event.text.length, pcm.byteLength / 48_000),
+      ...(streaming ? {} : { pcmBase64: Buffer.concat(whole).toString('base64') }),
+      costUsd: directTtsUsd(event.engine, event.model, event.text.length, bytes / 48_000),
     });
   } catch (err) {
+    if (abort.signal.aborted) return;
     const error = errorOf(err);
     deps.logger.warn({ ...error, engine: event.engine }, 'direct call: speech failed');
     sender({
@@ -318,5 +407,7 @@ export async function handleDirectSpeak(
       ok: false,
       error,
     });
+  } finally {
+    inflightSpeaks.delete(event.requestId);
   }
 }

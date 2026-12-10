@@ -16,6 +16,7 @@ import { expandHome } from './expandHome.js';
 import type { SdkBackend } from './sdkBackend.js';
 import { oneShotText } from './oneShotText.js';
 import type { OAuthCheckResult } from './hostOptions.js';
+import { plural } from '@patch/wire';
 
 /** Keep stdout/stderr from growing unbounded in the reply. */
 const OUTPUT_TAIL_LIMIT = 4000;
@@ -169,10 +170,7 @@ function buildPromptHookQuery(event: HookCheckRequestEvent): string {
       ? ['', `Tool calls this turn: ${event.context.toolCallsSummary}`]
       : []),
     ...(images > 0
-      ? [
-          '',
-          `The message came with ${images} attached image${images === 1 ? '' : 's'}, shown above.`,
-        ]
+      ? ['', `The message came with ${images} attached ${plural(images, 'image')}, shown above.`]
       : []),
     '',
     'Reply with ONLY a JSON object of the shape ' +

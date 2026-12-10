@@ -582,6 +582,32 @@ describe('voiceController', () => {
     }
   });
 
+  it('the agent-working cue plays while the agent works and stops the moment it speaks', async () => {
+    await startVoiceCall('c1');
+    lastCallbacks?.onState?.('listening', 'sess-1');
+    useVoiceStore.setState((s) => ({
+      call: s.call && {
+        ...s.call,
+        direct: {
+          setup: 'x',
+          status: { line: 'listening', workingSince: null, failure: null, pending: 0 },
+        },
+      },
+    }));
+    const status = (line: 'working' | 'speaking', workingSince: number | null) =>
+      useVoiceStore.getState().setDirectStatus({ line, workingSince, failure: null, pending: 0 });
+    status('working', 1000);
+    expect(looping('agent-working')).toBe(true);
+    // The voice starts reading the reply while the chat's work is still on.
+    status('speaking', 1000);
+    expect(looping('agent-working')).toBe(false);
+    status('working', 1000);
+    expect(looping('agent-working')).toBe(true);
+    status('working', null);
+    expect(looping('agent-working')).toBe(false);
+    endVoiceCall();
+  });
+
   it('a dropped call plays reconnecting while it redials, then reconnected', async () => {
     vi.useFakeTimers();
     try {

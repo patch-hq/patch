@@ -251,17 +251,17 @@ describe('chat completion — real server, real desktop socket', () => {
     expect(pushed).toHaveLength(0);
   });
 
-  it('pushes the phone when the Mac is connected but nobody has touched it for ten minutes', async () => {
+  it('pushes the phone, and still toasts the Mac, when nobody has touched it for ten minutes', async () => {
     const log = await connectDesktop(10 * 60_000);
     completeATurn('c9');
     for (let i = 0; i < 50 && pushed.length === 0; i++) {
       await new Promise((r) => setTimeout(r, 20));
     }
     expect(pushed).toHaveLength(1);
-    expect(log.count('notify')).toBe(0);
+    expect(log.count('notify')).toBe(1);
   });
 
-  it('pushes the phone, and does not toast, once the computer surface goes quiet', async () => {
+  it('pushes the phone as well as toasting once the computer surface goes quiet', async () => {
     const log = await connectDesktop();
     // The socket is still up, but the last input report is five minutes old —
     // nobody is at the host.
@@ -272,7 +272,7 @@ describe('chat completion — real server, real desktop socket', () => {
       await new Promise((r) => setTimeout(r, 20));
     }
     expect(pushed).toHaveLength(1);
-    expect(log.count('notify')).toBe(0);
+    expect(log.count('notify')).toBe(1);
     expect(pushed[0]?.tokens).toEqual(['tok-phone']);
     expect(pushed[0]?.payload.body).toBe('bed planner finished: planted the beds');
   });

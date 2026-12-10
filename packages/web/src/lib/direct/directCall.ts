@@ -21,8 +21,12 @@ import {
   type DirectCall,
   type DirectCallMeter,
   type DirectCallPost,
+  type DirectCallStreamPost,
   type DirectTurnDetector,
+  type DirectVad,
 } from '@patch/wire/direct-call-runtime';
+import { directCallVadSettings, SILERO_VAD_LABEL } from '@patch/wire/silero-vad';
+import { directCallTurnComplete } from '@patch/wire/smart-turn';
 import { api } from '../../api/rest.js';
 import { useChatStore } from '../../stores/chatStore.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
@@ -35,6 +39,7 @@ import { startRecording, type VoiceRecording } from '../voiceRecorder.js';
 import { buildSpeechToText, buildTextToSpeech, currentSpeechEngines } from './engines.js';
 import { createPcmPlayer, type PcmPlayer } from './pcmPlayer.js';
 import { loadSmartTurn, SMART_TURN_LABEL } from './smartTurn.js';
+import { loadSileroVad } from './sileroVad.js';
 import { playCallSound } from '../callSound.js';
 import { useReadAloud } from '../readAloud.js';
 import { errorCopy } from '@patch/wire';
@@ -43,7 +48,9 @@ export interface DirectCallDeps {
   recorder?: () => Promise<VoiceRecording>;
   player?: () => PcmPlayer;
   turn?: () => Promise<DirectTurnDetector>;
+  vad?: () => Promise<DirectVad>;
   post?: DirectCallPost;
+  stream?: DirectCallStreamPost;
 }
 
 interface Active {
@@ -144,6 +151,16 @@ interface DirectCallSpec {
 }
 let call: DirectCallSpec | null = null;
 
+/**
+ * A turn's stage timings go to the console and, in the desktop app, its log
+ * (`~/.patch/logs/ui.log`), so a slow call shows where its time went.
+ */
+function logTiming(line: string): void {
+  console.info(`direct call timing: ${line}`);
+  const bridge = (window as { patch?: { logCallAudio?: (detail: string) => void } }).patch;
+  bridge?.logCallAudio?.(`timing ${line}`);
+}
+
 /** Open the line: the microphone, the engines and the chat, for a new or resumed call. */
 async function openLine(spec: DirectCallSpec): Promise<void> {
   const { chatId, resolved, deps } = spec;
@@ -152,6 +169,7 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
   const ctx = {
     chatId,
     post: deps.post ?? api.voiceDirect,
+    stream: deps.stream ?? api.voiceDirectStream,
     meter: spec.meter,
     player,
     bridge: getDesktopBridge(),
@@ -165,16 +183,34 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
     label: SMART_TURN_LABEL,
     probability: async (pcm) => (await turnLoad).probability(pcm),
   };
+  // Silero VAD decides what is speech, so until it has loaded every window waits
+  // on the load itself: a model that will not load is reported naming Silero VAD
+  // and nothing else decides what was said.
+  const vadLoad = (deps.vad ?? loadSileroVad)();
+  vadLoad.catch(() => undefined);
+  const vad: DirectVad = {
+    label: SILERO_VAD_LABEL,
+    probability: async (window) => (await vadLoad).probability(window),
+    reset: () =>
+      void vadLoad.then(
+        (v) => v.reset(),
+        () => undefined,
+      ),
+  };
+  const speech = directCallVadSettings(prefs);
   let runtime: DirectCall;
   try {
     runtime = startRuntime(
-      { stt: buildSpeechToText(resolved, ctx), tts: buildTextToSpeech(resolved, ctx), turn },
+      { stt: buildSpeechToText(resolved, ctx), tts: buildTextToSpeech(resolved, ctx), turn, vad },
       {
         sendTurn: async (text) => {
           await ctx.post('/api/voice/direct/turn', { chatId, text });
         },
-        longPauseMs: prefs.dictationPauseSeconds * 1000,
         detectTurns: prefs.dictationTurnDetection,
+        turnComplete: directCallTurnComplete(prefs),
+        onTiming: logTiming,
+        vadThreshold: speech.threshold,
+        minSpeechMs: speech.minSpeechMs,
       },
       // The agent-working sound follows this status (voiceController's call-sound loops).
       (status) => useVoiceStore.getState().setDirectStatus(status),

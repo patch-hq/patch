@@ -30,7 +30,7 @@ import {
   terminalRoute,
 } from '../../../src/lib/hostFiles';
 import { useFolderStore } from '../../../src/stores/folderStore';
-import { usePresenceStore } from '../../../src/stores/presenceStore';
+import { usePresenceStore, hostNameOf } from '../../../src/stores/presenceStore';
 import { fonts, space, textMin, typography, useTheme } from '../../../src/lib/theme';
 
 interface Listing {
@@ -44,7 +44,7 @@ export default function HostFiles(): React.ReactElement {
   const router = useRouter();
   const { hostId, path } = useLocalSearchParams<{ hostId: string; path?: string }>();
   const goBack = useGoBack(`/hosts/${hostId}`);
-  const hostName = usePresenceStore((s) => s.hosts[hostId]?.host?.hostName ?? hostId);
+  const hostName = usePresenceStore((s) => hostNameOf(s.hosts[hostId], hostId));
   const hostFolders = useFolderStore((s) => s.byHost[hostId]);
   const places = startFolders(hostFolders?.roots ?? [], hostFolders?.recent ?? []);
 

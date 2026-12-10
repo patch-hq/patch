@@ -46,11 +46,10 @@ export const EMPTY_STATES = {
     title: 'Nothing snoozed',
     body: 'Snoozed chats wait here until their wake time.',
   },
-  // The Batch view with no batch running (spec/15 § Batch view) — names the
-  // way in rather than leaving a bare screen with no route out of it.
+  // The Batch view with no batch running (spec/15 § Batch view): the start picker below it.
   batch: {
-    title: 'Nothing batched',
-    body: 'Press Batch to start one.',
+    title: 'Start a batch',
+    body: 'Pick when it checks in.',
   },
   // The Chats tab's needs-attention filter with nothing left in the queue.
   attentionEmpty: {

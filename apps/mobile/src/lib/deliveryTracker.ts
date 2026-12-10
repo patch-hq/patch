@@ -13,6 +13,7 @@ import { isTransientChatError, type AttachmentRef, type WireEvent } from '@patch
 import { useChatStore } from '../stores/chatStore';
 import { usePresenceStore } from '../stores/presenceStore';
 import { getWs } from '../api/ws';
+import { forgetTurn } from './outbox';
 
 export const DELIVERY_TIMEOUT_MS = 8_000;
 export const DELIVERY_MAX_ATTEMPTS = 3;
@@ -176,6 +177,7 @@ export class DeliveryTracker {
     if (!entry) return;
     if (entry.timer) clearTimeout(entry.timer);
     this.pending.delete(key);
+    forgetTurn(chatId, localId);
     useChatStore.getState().clearDelivery(chatId, localId);
   }
 

@@ -85,6 +85,7 @@ import { useStatusIndicators } from './lib/statusIndicators.js';
 import { useSelectionStore } from './stores/selectionStore.js';
 import { stepVisibleChat } from './lib/chatGroups.js';
 import { useUiStore, SIDEBAR_MINI_WIDTH } from './stores/uiStore.js';
+import { useBatchView } from './stores/batchStore.js';
 import { useMeetingStore } from './stores/meetingStore.js';
 import { endMeeting } from './lib/meetingControl.js';
 import { usePreferencesStore } from './stores/preferencesStore.js';
@@ -143,7 +144,9 @@ export function AppShell(): JSX.Element {
   // A provider's CLI goes onto a host once the user has connected that provider.
   useInstallPickedProviders();
   const wsRef = useRef<PatchWs | null>(null);
-  const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
+  const { running: batchRunning } = useBatchView();
+  // A running batch keeps the sidebar on screen: collapsing it is remembered, not obeyed, until the batch ends.
+  const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed) && !batchRunning;
   const setSidebarCollapsed = useUiStore((s) => s.setSidebarCollapsed);
   const sidebarWidth = useUiStore((s) => s.sidebarWidth);
   const sidebarMini = useUiStore((s) => s.sidebarMini);
@@ -577,7 +580,6 @@ export function AppShell(): JSX.Element {
           void pad
             .toggle()
             .then((r) => {
-              if (r === 'started') useUiStore.getState().pushNotice('Dictation started');
               if (r === 'no-box') useUiStore.getState().pushError(errorCopy.title('padNoNoteBox'));
             })
             .catch((err: unknown) =>
@@ -587,7 +589,6 @@ export function AppShell(): JSX.Element {
             );
           return;
         }
-        useUiStore.getState().pushNotice('Dictation started');
         if (composerHotkeyDown(activeChatId ?? 'new', at)) return;
         const target =
           activeChatId ?? useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager]?.chatId;

@@ -2,13 +2,15 @@
 // sidebar). It takes over from the full sidebar when that is dragged narrower
 // than its minimum, so the user can move up and down the chats while the rest
 // of the screen is given to something else. A row is just its badge, named by
-// its tooltip; the expand control at the top restores the full sidebar.
+// its tooltip; the expand control at the top restores the full sidebar. While a
+// batch runs the rail shows only the batch item (spec/14 § Batch mode).
 
 import { useMemo, type JSX } from 'react';
 import { useLocation } from 'react-router-dom';
-import { ChevronRight, Compass } from 'lucide-react';
+import { ChevronRight, Compass, Layers } from 'lucide-react';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { useBatchView } from '../stores/batchStore.js';
 import { groupChats } from '../lib/chatGroups.js';
 import type { ChatRow } from '../stores/types.js';
 import { OpenableLink } from './OpenableLink.js';
@@ -21,6 +23,7 @@ export function MiniSidebar(): JSX.Element {
   const activeChatId = useChatStore((s) => s.activeChatId);
   const setSidebarMini = useUiStore((s) => s.setSidebarMini);
   const location = useLocation();
+  const { running: batchRunning } = useBatchView();
   const highlighted = location.pathname.startsWith('/chats/') ? activeChatId : null;
 
   const experimental = useExperimental('experimentalManager');
@@ -33,11 +36,13 @@ export function MiniSidebar(): JSX.Element {
   );
   // Same order as the full sidebar: Manager, pinned, then each project's rows,
   // with a hairline between projects.
-  const groups: ChatRow[][] = [
-    ...(experimental && grouped.manager ? [[grouped.manager]] : []),
-    ...(grouped.pinned.length > 0 ? [grouped.pinned] : []),
-    ...grouped.folders.map((f) => f.rows),
-  ];
+  const groups: ChatRow[][] = batchRunning
+    ? []
+    : [
+        ...(experimental && grouped.manager ? [[grouped.manager]] : []),
+        ...(grouped.pinned.length > 0 ? [grouped.pinned] : []),
+        ...grouped.folders.map((f) => f.rows),
+      ];
 
   return (
     <aside className="sb-mini" data-testid="mini-sidebar">
@@ -51,6 +56,18 @@ export function MiniSidebar(): JSX.Element {
       >
         <ChevronRight size={16} aria-hidden />
       </button>
+      {batchRunning ? (
+        <button
+          type="button"
+          className="mini-row mini-batch"
+          data-testid="mini-batch"
+          aria-label="Batch running"
+          title="Batch running"
+          onClick={() => setSidebarMini(false)}
+        >
+          <Layers size={16} aria-hidden />
+        </button>
+      ) : null}
       <div className="mini-list">
         {groups.map((rows, i) => (
           <div className="mini-group" key={i}>

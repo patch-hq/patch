@@ -327,7 +327,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
           ref={frameRef}
           className="pad-frame"
           data-testid="pad-frame"
-          title={pad.name}
+          aria-label={pad.name}
           src={pad.frameUrl}
         />
       )}

@@ -229,6 +229,8 @@ function makeFetch(chats: ChatRow[] = []): ReturnType<typeof vi.fn> {
     }
     if (u.endsWith('/artifacts')) return json({ artifacts: [] });
     if (u === '/api/notifications') return json({ items: [], unread: 0 });
+    // No batch running — a running batch owns the sidebar, so the catch-all `{}` must not stand in for one.
+    if (u === '/api/batch') return json({ batch: null, carryover: [] });
     if (u.includes('/archive')) return json({ ok: true });
     // One chat by id (spec/01 § HTTP API) — the chat panel asks for this when
     // the route names a chat the roster didn't carry. These fixtures serve only
@@ -1748,7 +1750,7 @@ describe('AppShell — device copy of the chat list', () => {
     usePresenceStore.setState({ connection: 'offline', hostOnline: false });
   });
 
-  it('draws the held list with no network answer, and says it is catching up', async () => {
+  it('draws the held list with no network answer', async () => {
     await chatListCache.saveChatList([makeRow('held-1'), makeRow('held-2')]);
     // The list request never answers: nothing but the device copy can be drawn.
     const base = makeFetch([]);
@@ -1758,14 +1760,13 @@ describe('AppShell — device copy of the chat list', () => {
     await renderShell('/jobs', [], hung);
     expect(await screen.findByTestId('chat-row-held-1')).toBeInTheDocument();
     expect(screen.getByTestId('chat-row-held-2')).toBeInTheDocument();
-    expect(screen.getByTestId('sidebar-catching-up')).toBeInTheDocument();
     expect(screen.queryByTestId('sidebar-skeleton')).toBeNull();
   });
 
   it('is replaced by the server list: a chat gone elsewhere goes, the copy is rewritten', async () => {
     await chatListCache.saveChatList([makeRow('kept'), makeRow('deleted-elsewhere')]);
     await renderShell('/jobs', [makeRow('kept'), makeRow('new-one')]);
-    await waitFor(() => expect(screen.queryByTestId('sidebar-catching-up')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('chat-row-new-one')).toBeInTheDocument());
     expect(screen.queryByTestId('chat-row-deleted-elsewhere')).toBeNull();
     expect(screen.getByTestId('chat-row-new-one')).toBeInTheDocument();
     await waitFor(

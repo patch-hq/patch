@@ -64,7 +64,7 @@ import { useChatStore } from '../stores/chatStore.js';
 import { clearComposerDraft } from '../stores/composerDraftStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useBatchStore } from '../stores/batchStore.js';
+import { useBatchView } from '../stores/batchStore.js';
 import {
   useExperimental,
   useExperimentalInbox,
@@ -134,6 +134,7 @@ import { useChatBadge } from './ChatStatusBadge.js';
 import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
 import { NewChatSplit } from './NewChatSplit.js';
 import { isRunning } from '../stores/types.js';
+import { count, plural } from '@patch/wire';
 
 // How long a row's badge must be QUIET before we show its new value.
 const BADGE_SETTLE_MS = 250;
@@ -180,7 +181,6 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
   const collapseGlyphs = useActionGlyphs('toggleSidebar');
   const chats = useChatStore((s) => s.chats);
   const hydrated = useChatStore((s) => s.hydrated);
-  const deviceCopy = useChatStore((s) => s.deviceCopy);
   // Before the cold-start `GET /api/chats` lands (or a live reload — every
   // deploy reloads the SPA, see liveUpdate.ts), `chats` is genuinely empty —
   // not because there are no chats, but because none have arrived yet. A
@@ -241,8 +241,7 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
   // Manager and Batch are experimental: absent unless Settings → Experimental
   // features is on, whatever mode the batch store last persisted.
   const managerOn = useExperimental('experimentalManager');
-  const batchOn = useExperimental('experimentalBatch');
-  const batchMode = useBatchStore((s) => s.mode) === 'batch' && batchOn;
+  const { running: batchRunning, shown: batchMode } = useBatchView();
   const navigate = useNavigate();
 
   // The folder roster seeds Recent projects with folders whose chats are all
@@ -475,9 +474,11 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
       {/* The sidebar's one view dropdown (spec/14 § Sidebar §1b). */}
       {batchMode ? (
         <>
-          <div className="sidebar-controls">
-            <SidebarViewMenu />
-          </div>
+          {batchRunning ? null : (
+            <div className="sidebar-controls">
+              <SidebarViewMenu />
+            </div>
+          )}
           {/* Manager stays reachable from its top slot even in batch view. */}
           {managerOn ? <ManagerRow row={grouped.manager} active={highlightedChatId} /> : null}
           <div className="sb-scroll" data-testid="sb-scroll">
@@ -488,7 +489,6 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
       ) : (
         <RegularSidebar
           showSidebarSkeleton={showSidebarSkeleton}
-          showCatchingUp={deviceCopy}
           view={view}
           grouped={grouped}
           onListEnter={() => setFrozenOrder(captureOrder(freshRef.current))}
@@ -565,7 +565,6 @@ function useBandsScrolling(asideRef: { current: HTMLElement | null }): boolean {
  */
 function RegularSidebar({
   showSidebarSkeleton,
-  showCatchingUp,
   view,
   grouped,
   onListEnter,
@@ -593,7 +592,6 @@ function RegularSidebar({
   sectionCounts,
 }: {
   showSidebarSkeleton: boolean;
-  showCatchingUp: boolean;
   onListEnter: () => void;
   onListLeave: () => void;
   view: Grouped;
@@ -842,13 +840,6 @@ function RegularSidebar({
           reloads itself on the new bundle hash (liveUpdate.ts), which re-runs
           this fetch from cold on an otherwise-populated sidebar. */}
             {showSidebarSkeleton ? <SidebarSkeleton /> : null}
-            {/* The rows above came from this device's copy; the server's list
-                replaces them (spec/05 § Loading). Say so until it does. */}
-            {showCatchingUp ? (
-              <div className="catching-up" data-testid="sidebar-catching-up" aria-live="polite">
-                Catching up…
-              </div>
-            ) : null}
 
             {/* Nothing yet: a new install has no chats, and a blank list reads
                 as broken. With no AI connected the next step is connecting one. */}
@@ -3176,7 +3167,7 @@ function archiveSelected(chatIds: string[], navigate: (to: string) => void): voi
   void ui
     .confirm({
       title: 'Archive chats',
-      message: `Archive ${chatIds.length} selected chat${chatIds.length === 1 ? '' : 's'}? They move to Archived (restore any of them individually).`,
+      message: `Archive ${chatIds.length} selected ${plural(chatIds.length, 'chat')}? ${plural(chatIds.length, 'It moves', 'They move')} to Archived (restore ${plural(chatIds.length, 'it', 'any of them')} individually).`,
       confirmLabel: 'Archive',
     })
     .then((ok) => {
@@ -3205,7 +3196,7 @@ function deleteSelected(chatIds: string[]): void {
   void ui
     .confirm({
       title: 'Delete chats',
-      message: `Delete ${chatIds.length} selected chat${chatIds.length === 1 ? '' : 's'}? They move to Deleted and can be restored.`,
+      message: `Delete ${chatIds.length} selected ${plural(chatIds.length, 'chat')}? ${plural(chatIds.length, 'It moves', 'They move')} to Deleted and can be restored.`,
       confirmLabel: 'Delete',
       danger: true,
     })
@@ -3233,7 +3224,7 @@ function archiveProject(name: string, rows: ChatRow[], navigate: (to: string) =>
   void ui
     .confirm({
       title: 'Archive project',
-      message: `Archive the "${name}" project? Its ${rows.length} chat${rows.length === 1 ? '' : 's'} move to Archived (restore any of them individually).`,
+      message: `Archive the "${name}" project? ${plural(rows.length, 'Its 1 chat moves', `Its ${rows.length} chats move`)} to Archived (restore ${plural(rows.length, 'it', 'any of them')} individually).`,
       confirmLabel: 'Archive',
     })
     .then((ok) => {
@@ -3271,7 +3262,7 @@ function archiveAllInProject(
   void ui
     .confirm({
       title: 'Archive all in project',
-      message: `Archive ALL ${rows.length} chat${rows.length === 1 ? '' : 's'} in "${name}", including any pinned and snoozed ones? They move to Archived (restore any of them individually).`,
+      message: `Archive ALL ${count(rows.length, 'chat')} in "${name}", including any pinned and snoozed ones? ${plural(rows.length, 'It moves', 'They move')} to Archived (restore ${plural(rows.length, 'it', 'any of them')} individually).`,
       confirmLabel: 'Archive all',
     })
     .then((ok) => {

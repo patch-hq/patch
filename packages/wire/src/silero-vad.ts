@@ -1,0 +1,84 @@
+// Silero VAD for a direct call (spec/07 § Direct calls → who is speaking). The
+// model is run by the surface (onnxruntime-web on web and desktop, onnxruntime on
+// Android); what is shared is the model's pin and the window/state handling, so
+// every surface feeds it the same way the host does (`packages/host/src/audio/vad.ts`).
+
+/**
+ * The model every surface runs for a direct call, served with the SPA by the
+ * Patch server (the release fetches it, pinned, with `scripts/fetch-vendor.mjs`).
+ * A surface checks the bytes against this before loading them.
+ */
+export const SILERO_VAD_MODEL = {
+  path: '/app/models/silero_vad.onnx',
+  sha256: '1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3',
+} as const;
+
+export const SILERO_VAD_LABEL = 'Silero VAD';
+export const SILERO_SAMPLE_RATE = 16000;
+/** The model takes exactly this many 16 kHz samples per step. */
+export const SILERO_WINDOW = 512;
+/** Each step is prefixed with the last this-many samples of the previous one; without them the model sees no onsets. */
+export const SILERO_CONTEXT = 64;
+/** The model's recurrent state is [2, 1, 128]. */
+export const SILERO_STATE_SIZE = 2 * 128;
+export const SILERO_WINDOW_MS = (SILERO_WINDOW / SILERO_SAMPLE_RATE) * 1000;
+
+/** Silero's own defaults (silero-vad `get_speech_timestamps`). */
+export const DEFAULT_VAD_THRESHOLD = 0.5;
+export const DEFAULT_MIN_SPEECH_MS = 250;
+/** Silero's `neg_threshold` sits this far under the speech threshold. */
+export const VAD_NEGATIVE_MARGIN = 0.15;
+
+/** One model step: `input` is [context ++ window] (576 floats), `state` the recurrent state (256 floats). */
+export type SileroRun = (
+  input: Float32Array,
+  state: Float32Array,
+) => Promise<{ probability: number; state: Float32Array }>;
+
+export interface SileroStepper {
+  /** The speech probability of the next 512-sample window of the stream. */
+  probability(window: Int16Array): Promise<number>;
+  /** Forget the stream so far (a new call, or after the mic was off). */
+  reset(): void;
+}
+
+/** Carries Silero's context and recurrent state between windows around a surface's model run. */
+export function createSileroStepper(run: SileroRun): SileroStepper {
+  let context = new Float32Array(SILERO_CONTEXT);
+  let state = new Float32Array(SILERO_STATE_SIZE);
+  return {
+    async probability(window) {
+      if (window.length !== SILERO_WINDOW)
+        throw new Error(
+          `Silero VAD takes ${SILERO_WINDOW} samples at a time, not ${window.length}`,
+        );
+      const input = new Float32Array(SILERO_CONTEXT + SILERO_WINDOW);
+      input.set(context, 0);
+      for (let i = 0; i < SILERO_WINDOW; i++) input[SILERO_CONTEXT + i] = (window[i] ?? 0) / 32768;
+      const out = await run(input, state);
+      if (!Number.isFinite(out.probability)) throw new Error('the model returned no probability');
+      state = out.state;
+      context = input.slice(SILERO_WINDOW);
+      return out.probability;
+    },
+    reset() {
+      context = new Float32Array(SILERO_CONTEXT);
+      state = new Float32Array(SILERO_STATE_SIZE);
+    },
+  };
+}
+
+/** What Settings → Voice calls → Direct calls offers; the CLI may set any value in the preference's range. */
+export const VAD_THRESHOLD_CHOICES = ['0.3', '0.4', '0.5', '0.6', '0.7', '0.8'] as const;
+export const MIN_SPEECH_MS_CHOICES = ['100', '250', '400', '600'] as const;
+
+/** The two direct-call speech settings, an absent one at Silero's default. */
+export function directCallVadSettings(prefs: {
+  directCallVadThreshold?: number | undefined;
+  directCallMinSpeechMs?: number | undefined;
+}): { threshold: number; minSpeechMs: number } {
+  return {
+    threshold: prefs.directCallVadThreshold ?? DEFAULT_VAD_THRESHOLD,
+    minSpeechMs: prefs.directCallMinSpeechMs ?? DEFAULT_MIN_SPEECH_MS,
+  };
+}

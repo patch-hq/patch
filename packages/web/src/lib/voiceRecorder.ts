@@ -29,7 +29,10 @@ export interface VoiceRecording {
   /**
    * Register a callback for each captured buffer as 16 kHz PCM16. This is a TEE
    * off the same capture, not a second one: it is what lets the live-preview
-   * session show interim words without opening a second microphone.
+   * session show interim words without opening a second microphone. Audio
+   * captured before the callback was registered (the caller was still resolving
+   * a chat id, say) is replayed to it first, so the first words are not lost to
+   * the preview while they are in the clip.
    */
   onPcm(cb: (pcm: Int16Array) => void): void;
   /** Stop capture and return the recorded clip as a WAV blob. */
@@ -44,6 +47,8 @@ export async function startRecording(deps: VoiceRecorderDeps = {}): Promise<Voic
   const chunks: Int16Array[] = [];
   let levelCb: ((level: number) => void) | null = null;
   let pcmCb: ((pcm: Int16Array) => void) | null = null;
+  /** Frames captured before `onPcm` was registered; handed over, then dropped. */
+  let backlog: Int16Array[] | null = [];
   let stopped = false;
 
   const release = holdAudio();
@@ -54,7 +59,8 @@ export async function startRecording(deps: VoiceRecorderDeps = {}): Promise<Voic
         if (stopped) return;
         levelCb?.(level);
         if (keepClip) chunks.push(pcm);
-        pcmCb?.(pcm);
+        if (pcmCb) pcmCb(pcm);
+        else backlog?.push(pcm);
       },
       onError: (err) => console.error('[patch-voice] recording lost the microphone', err),
     });
@@ -76,6 +82,9 @@ export async function startRecording(deps: VoiceRecorderDeps = {}): Promise<Voic
     },
     onPcm(cb): void {
       pcmCb = cb;
+      const early = backlog ?? [];
+      backlog = null;
+      for (const pcm of early) cb(pcm);
     },
     async stop(): Promise<Blob> {
       teardown();

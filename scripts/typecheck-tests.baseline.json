@@ -99,7 +99,7 @@
     "test/elevenlabs-agent-session.test.ts TS2554 Expected 1 arguments, but got 0.": 7,
     "test/files-recursive.test.ts TS2345 Argument of type '_' is not assignable to parameter of type '_'.": 12,
     "test/folders.test.ts TS2322 Type '_' is not assignable to type '_'.": 1,
-    "test/gemini-live-session.test.ts TS2554 Expected 1 arguments, but got 0.": 12,
+    "test/gemini-live-session.test.ts TS2554 Expected 1 arguments, but got 0.": 10,
     "test/goal-evaluation.test.ts TS2322 Type '_' is not assignable to type 'EvaluateGoal'.": 3,
     "test/goal-evaluation.test.ts TS2322 Type '_' is not assignable to type '_'.": 1,
     "test/goal-evaluation.test.ts TS2339 Property 'reviewImpossible' does not exist on type '_'.": 3,

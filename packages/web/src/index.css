@@ -1405,6 +1405,13 @@ body {
 .mini-row:hover {
   background: var(--bg-soft);
 }
+.mini-batch {
+  width: calc(100% - 12px);
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+}
 .mini-row.active {
   background: var(--accent-tint, var(--bg-soft));
   box-shadow: inset 0 0 0 1px var(--accent);
@@ -2163,9 +2170,17 @@ body {
   font-size: var(--text-min);
   color: var(--ink-2);
 }
-.batch-checkin-now-btn {
-  align-self: flex-start;
-  margin: 4px 0 6px calc(var(--sb-inset) + 8px);
+.batch-running {
+  margin: 4px var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 0 8px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.batch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px var(--sb-inset-right) 8px calc(var(--sb-inset) + 8px);
 }
 .batch-waiting {
   flex: 0 0 auto;
@@ -14493,15 +14508,32 @@ input.browse-filter {
    window like the title bar it replaces — with its buttons punched back out. */
 .overlay-titlebar .voice-bar {
   padding-left: var(--overlay-titlebar-inset);
-  /* The bar's first row sits on the lights' centre-line, like the brand row:
-     a 28px row whose top is 14px above that line. */
-  padding-top: calc(var(--overlay-titlebar-lights-centre) - 14px);
+  /* The bar is as tall as the lights need and no taller: its one row is 22px and
+     centred on the lights' centre-line, so its top is 11px above that line, and
+     nothing is below the row. */
+  padding-top: calc(var(--overlay-titlebar-lights-centre) - 11px);
+  padding-bottom: 0;
+  gap: 0;
   min-height: calc(var(--overlay-titlebar-lights-bottom) + 3px);
   justify-content: flex-start;
   -webkit-app-region: drag;
 }
 .overlay-titlebar .voice-bar > .vb-row:first-child {
-  min-height: 28px;
+  min-height: 22px;
+}
+.overlay-titlebar .voice-bar .vb-action {
+  width: 22px;
+  height: 22px;
+}
+.overlay-titlebar .voice-bar .vb-wave {
+  height: 14px;
+}
+.overlay-titlebar .voice-bar .vb-line {
+  align-items: center;
+}
+/* A note under the row (a warning, the hands-free word) keeps its own breathing room. */
+.overlay-titlebar .voice-bar .vb-note {
+  padding: 2px 0 6px;
 }
 .overlay-titlebar .voice-bar button {
   -webkit-app-region: no-drag;
@@ -14526,8 +14558,19 @@ input.browse-filter {
 .vb-timer,
 .vb-cost {
   font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
   color: #cfc8b8;
   flex: 0 0 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Fixed slots: ticking digits and a growing cost never move what is to their right. */
+.vb-timer {
+  width: 7ch; /* h:mm:ss */
+}
+.vb-cost {
+  width: 10ch; /* ≈ $12.3456, or "cost unknown" clipped */
 }
 .vb-setup {
   color: #cfc8b8;
@@ -20193,13 +20236,6 @@ a.drop-target,
 }
 .set-optional > summary::-webkit-details-marker {
   display: none;
-}
-/* A list or transcript drawn from the device's copy while the server's newer
-   entries are on their way (spec/05 § Loading). Quiet: text only. */
-.catching-up {
-  padding: 8px 14px;
-  font-size: 14px;
-  color: var(--ink-3);
 }
 
 /* Getting started: the sidebar card and the panel it opens. */

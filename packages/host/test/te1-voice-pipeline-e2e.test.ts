@@ -177,7 +177,7 @@ function start(
 }
 
 /** Send a PCM control frame + a binary frame (drives one VAD step). */
-function sendPcm(ws: WebSocket, samples = 480): void {
+function sendPcm(ws: WebSocket, samples = 3840): void {
   ws.send(encodeAudio({ type: 'audio.pcm16', ts: Date.now(), sampleRate: 16000, samples }));
   // 16-bit speech-shaped payload (non-zero so the real VAD path is exercised
   // when a ScriptedVad isn't in use).

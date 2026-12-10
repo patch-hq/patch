@@ -50,7 +50,7 @@ test.describe('sidebar empty-state inset', () => {
     }
   });
 
-  test('"Nothing batched" lines up with the batch rows', async ({ page }) => {
+  test('"Start a batch" lines up with the batch rows', async ({ page }) => {
     await page.goto(HARNESS);
     const rowBox = (await page.locator('.sb-row').first().boundingBox())!;
 
@@ -61,7 +61,7 @@ test.describe('sidebar empty-state inset', () => {
     // This test owns the ALIGNMENT, not the wording — batch-empty-affordance
     // spec.ts is what pins the copy. Assert only enough to prove the right
     // element was measured.
-    await expect(empty).toContainText('Nothing batched');
+    await expect(empty).toContainText('Start a batch');
 
     const emptyBox = (await empty.boundingBox())!;
     expect(emptyBox.x).toBeGreaterThan(4);

@@ -2868,6 +2868,12 @@ const TimeOfDay = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const VOICE_START_MESSAGES_MIN = 1;
 export const VOICE_START_MESSAGES_MAX = 100;
 export const DEFAULT_VOICE_START_MESSAGES = 10;
+export const DIRECT_CALL_VAD_THRESHOLD_MIN = 0.1;
+export const DIRECT_CALL_VAD_THRESHOLD_MAX = 0.9;
+export const DIRECT_CALL_TURN_COMPLETE_MIN = 0.1;
+export const DIRECT_CALL_TURN_COMPLETE_MAX = 0.9;
+export const DIRECT_CALL_MIN_SPEECH_MS_MIN = 50;
+export const DIRECT_CALL_MIN_SPEECH_MS_MAX = 1000;
 export const DICTATION_PAUSE_SECONDS_MIN = 1;
 export const DICTATION_PAUSE_SECONDS_MAX = 30;
 /** The pauses Settings offers; any value in range can be set through the CLI. */
@@ -3146,6 +3152,34 @@ export const SharedSettings = z
       .max(DICTATION_PAUSE_SECONDS_MAX),
     /** Dictation mode asks Smart Turn at each short pause whether the speaker has finished. */
     dictationTurnDetection: z.boolean(),
+    /**
+     * Direct calls: Silero's speech probability at or above which the microphone
+     * is speech (spec/07 § Direct calls). Absent is Silero's default, 0.5; absent
+     * rather than defaulted so a build from before it existed still reads settings.
+     */
+    directCallVadThreshold: z
+      .number()
+      .min(DIRECT_CALL_VAD_THRESHOLD_MIN)
+      .max(DIRECT_CALL_VAD_THRESHOLD_MAX)
+      .optional(),
+    /** Direct calls: speech shorter than this many ms is not an utterance and does not cut a reply being read. Absent is Silero's default, 250. */
+    directCallMinSpeechMs: z
+      .number()
+      .int()
+      .min(DIRECT_CALL_MIN_SPEECH_MS_MIN)
+      .max(DIRECT_CALL_MIN_SPEECH_MS_MAX)
+      .optional(),
+    /**
+     * Direct calls: Smart Turn's probability at or above which the speaker has
+     * finished and what was said is sent (spec/07 § Direct calls). Absent is
+     * Smart Turn's own default, 0.5; absent so a build from before it existed
+     * still reads settings.
+     */
+    directCallTurnComplete: z
+      .number()
+      .min(DIRECT_CALL_TURN_COMPLETE_MIN)
+      .max(DIRECT_CALL_TURN_COMPLETE_MAX)
+      .optional(),
     /** Absent until one is chosen: each host then uses its Kokoro default. */
     kokoroVoice: z.string().min(1).optional(),
     /** Which engine speaks: absent is Kokoro. */
@@ -10704,6 +10738,13 @@ export const PatchVoiceDirectSpeakRequestEvent = z
     voice: z.string().min(1),
     sound: DirectTtsSound,
     text: z.string().min(1).max(5000),
+    /**
+     * Answer with `patch.voice.direct_speak_chunk` frames as the engine's audio
+     * arrives, then a `direct_speak_response` with no `pcmBase64` (spec/07 §
+     * Direct calls). A host that predates this ignores it and answers with the
+     * whole clip in the response, which the server accepts as one chunk.
+     */
+    stream: z.boolean().optional(),
   })
   .strict();
 export type PatchVoiceDirectSpeakRequestEvent = z.infer<typeof PatchVoiceDirectSpeakRequestEvent>;
@@ -10721,6 +10762,36 @@ export const PatchVoiceDirectSpeakResponseEvent = z
   })
   .strict();
 export type PatchVoiceDirectSpeakResponseEvent = z.infer<typeof PatchVoiceDirectSpeakResponseEvent>;
+
+/**
+ * One piece of a streamed direct-call reply's audio (spec/07 § Direct calls).
+ * Host → server, in `seq` order from 0, answering a speak request that set
+ * `stream`; the stream ends with that request's `direct_speak_response`.
+ */
+export const PatchVoiceDirectSpeakChunkEvent = z
+  .object({
+    type: z.literal('patch.voice.direct_speak_chunk'),
+    requestId: z.string().min(1),
+    seq: z.number().int().nonnegative(),
+    /** 24 kHz mono PCM16, base64, a whole number of samples. */
+    pcmBase64: z.string().min(1),
+  })
+  .strict();
+export type PatchVoiceDirectSpeakChunkEvent = z.infer<typeof PatchVoiceDirectSpeakChunkEvent>;
+
+/**
+ * The device stopped listening to a streamed speak request (barge-in, hang-up):
+ * the host stops the engine. Server → host, routed by `chatId`. A host that
+ * predates it drops the frame and lets the engine finish.
+ */
+export const PatchVoiceDirectSpeakCancelEvent = z
+  .object({
+    type: z.literal('patch.voice.direct_speak_cancel'),
+    requestId: z.string().min(1),
+    chatId: z.string().min(1),
+  })
+  .strict();
+export type PatchVoiceDirectSpeakCancelEvent = z.infer<typeof PatchVoiceDirectSpeakCancelEvent>;
 
 /**
  * A direct call has ended (spec/07 § Call cost). Server → host, routed by
@@ -11246,9 +11317,8 @@ export const NotifyEvent = z
     chatId: z.string().min(1),
     /**
      * Where it went. Absent means the agent did not pick and the server routes
-     * it — desktop when he is at a computer, phone when he is not. Which surface
-     * a message reaches is a fact about where the user is, and the server is the
-     * only thing that knows it.
+     * it — every computer, and the phones too when the user is away from their
+     * computer. Whether the user is away is a fact only the server knows.
      */
     channel: NotifyChannel.optional(),
     message: z.string(),
@@ -12147,6 +12217,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchVoiceDirectTranscribeResponseEvent,
   PatchVoiceDirectSpeakRequestEvent,
   PatchVoiceDirectSpeakResponseEvent,
+  PatchVoiceDirectSpeakChunkEvent,
+  PatchVoiceDirectSpeakCancelEvent,
   PatchVoiceDirectCallStartEvent,
   PatchVoiceDirectCallEndEvent,
   // Composer attachment store
@@ -12505,6 +12577,8 @@ export const EVENT_SCHEMAS = {
   'patch.voice.direct_transcribe_response': PatchVoiceDirectTranscribeResponseEvent,
   'patch.voice.direct_speak_request': PatchVoiceDirectSpeakRequestEvent,
   'patch.voice.direct_speak_response': PatchVoiceDirectSpeakResponseEvent,
+  'patch.voice.direct_speak_chunk': PatchVoiceDirectSpeakChunkEvent,
+  'patch.voice.direct_speak_cancel': PatchVoiceDirectSpeakCancelEvent,
   'patch.voice.direct_call_start': PatchVoiceDirectCallStartEvent,
   'patch.voice.direct_call_end': PatchVoiceDirectCallEndEvent,
   'patch.attachment.store_request': PatchAttachmentStoreRequestEvent,

@@ -179,7 +179,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
 
   function uds<T>(req: UdsRequestOptions): Promise<T> {
     const localKey = typeof opts.localKey === 'function' ? opts.localKey() : opts.localKey;
-    return udsRequest<T>(opts.hostSocketPath, { ...req, localKey });
+    return withRetry(() => udsRequest<T>(opts.hostSocketPath, { ...req, localKey }));
   }
 
   function toolResult(payload: unknown): { content: { type: 'text'; text: string }[] } {
@@ -1867,7 +1867,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     'patch_notify',
     {
       description:
-        "Tell the user something they did not ask for right now — a build finished, a watched condition tripped, they are still up at 1am. NOT for replying to a turn they just sent. You choose two things and only two: what to say, and how much it matters. Where it lands is not yours to pick — Patch sends it to the desktop when they are at a computer and to the phone when they are not, because only Patch knows where they are. importance: 'silent' makes no sound and asks for nothing now, it is simply there next time they look (a daily summary, a watcher's line); 'normal' is an ordinary notification, skipped on a device that is already showing this chat; 'urgent' goes to every device with a more urgent sound and is never skipped — use it when you can say what is lost by waiting an hour. Tapping it opens this chat, unless deepLink names somewhere better to land (an installed app's custom-scheme or https URI, e.g. the task the notification is about). Your message must NAME where that link goes — say the app or the thing, e.g. 'open it in Citymapper' — because a link the message does not mention is refused and the tap opens this chat instead. quickReplies is at most 2 short strings (e.g. 'Yes', 'Snooze 10 min'); each renders as its own button on the notification that, tapped, sends that exact text back into this chat as the user's reply — use it when you can predict the answer, not as a substitute for asking a real question. spoken (urgent only, max 200 characters) is a short line Patch reads aloud automatically on the user's device when the alert arrives, so they hear it without looking — write it as one plain sentence meant to be heard (no links or formatting), and do not assume they will also read the notification text. If the chat is snoozed the user is not watching its output, but this is still delivered, and the result says {snoozed:true} — so alert them with this for anything they need to see.",
+        "Tell the user something they did not ask for right now — a build finished, a watched condition tripped, they are still up at 1am. NOT for replying to a turn they just sent. You choose two things and only two: what to say, and how much it matters. Where it lands is not yours to pick — Patch sends it to every computer, and to the phone as well when they are away from their computer, because only Patch knows where they are. importance: 'silent' makes no sound and asks for nothing now, it is simply there next time they look (a daily summary, a watcher's line); 'normal' is an ordinary notification, skipped on a device that is already showing this chat; 'urgent' goes to every device with a more urgent sound and is never skipped — use it when you can say what is lost by waiting an hour. Tapping it opens this chat, unless deepLink names somewhere better to land (an installed app's custom-scheme or https URI, e.g. the task the notification is about). Your message must NAME where that link goes — say the app or the thing, e.g. 'open it in Citymapper' — because a link the message does not mention is refused and the tap opens this chat instead. quickReplies is at most 2 short strings (e.g. 'Yes', 'Snooze 10 min'); each renders as its own button on the notification that, tapped, sends that exact text back into this chat as the user's reply — use it when you can predict the answer, not as a substitute for asking a real question. spoken (urgent only, max 200 characters) is a short line Patch reads aloud automatically on the user's device when the alert arrives, so they hear it without looking — write it as one plain sentence meant to be heard (no links or formatting), and do not assume they will also read the notification text. If the chat is snoozed the user is not watching its output, but this is still delivered, and the result says {snoozed:true} — so alert them with this for anything they need to see.",
       inputSchema: {
         message: z.string().min(1),
         importance: z.enum(['silent', 'normal', 'urgent']),
@@ -2241,6 +2241,93 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   return server;
 }
 
+/** A non-2xx answer from the host; carries the status so retry can tell kinds apart. */
+export class HostHttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: string,
+  ) {
+    super(`patch-tools-server: host HTTP ${status}: ${body}`);
+    this.name = 'HostHttpError';
+  }
+}
+
+/** Socket errors that mean the host was not reached or is restarting. */
+const TRANSIENT_SOCKET_CODES = new Set(['ECONNREFUSED', 'ENOENT', 'ECONNRESET', 'EPIPE']);
+
+export interface RetryPolicy {
+  /** Retries for transient errors (network, 5xx). */
+  maxRetries: number;
+  /** Longest total wait for the host link to come back. */
+  linkOfflineBudgetMs: number;
+  baseDelayMs: number;
+  maxDelayMs: number;
+  sleep: (ms: number) => Promise<void>;
+}
+
+const DEFAULT_RETRY: RetryPolicy = {
+  maxRetries: 3,
+  linkOfflineBudgetMs: 10 * 60_000,
+  baseDelayMs: 500,
+  maxDelayMs: 15_000,
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+};
+
+type RetryKind = 'link_offline' | 'transient' | 'none';
+
+function classifyError(err: unknown): RetryKind {
+  if (err instanceof HostHttpError) {
+    if (err.status === 503) {
+      try {
+        if ((JSON.parse(err.body) as { error?: unknown }).error === 'link_offline') {
+          return 'link_offline';
+        }
+      } catch {
+        // not JSON: an ordinary 503
+      }
+      return 'transient';
+    }
+    // 504 is the host's own timeout on a call that may have run; retrying could repeat it.
+    if (err.status >= 500 && err.status !== 504) return 'transient';
+    return 'none';
+  }
+  const code = (err as NodeJS.ErrnoException | undefined)?.code;
+  return code !== undefined && TRANSIENT_SOCKET_CODES.has(code) ? 'transient' : 'none';
+}
+
+/**
+ * Link offline: wait for it to return (up to a budget), then retry. Transient
+ * network / 5xx: up to `maxRetries` retries with backoff. 4xx and anything
+ * else: fail at once. The final error is the real one, never swallowed.
+ */
+export async function withRetry<T>(
+  call: () => Promise<T>,
+  policy: Partial<RetryPolicy> = {},
+): Promise<T> {
+  const p = { ...DEFAULT_RETRY, ...policy };
+  let transientRetries = 0;
+  let offlineWaitedMs = 0;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await call();
+    } catch (err) {
+      const kind = classifyError(err);
+      const delay = Math.min(p.maxDelayMs, p.baseDelayMs * 2 ** attempt);
+      if (kind === 'link_offline' && offlineWaitedMs + delay <= p.linkOfflineBudgetMs) {
+        offlineWaitedMs += delay;
+        await p.sleep(delay);
+        continue;
+      }
+      if (kind === 'transient' && transientRetries < p.maxRetries) {
+        transientRetries++;
+        await p.sleep(delay);
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
 /** Internal: HTTP request via UDS, JSON in / JSON out. NO FALLBACK on errors. */
 export function udsRequest<T>(socketPath: string, opts: UdsRequestOptions): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -2262,7 +2349,7 @@ export function udsRequest<T>(socketPath: string, opts: UdsRequestOptions): Prom
         res.on('end', () => {
           const text = Buffer.concat(chunks).toString('utf8');
           if (!res.statusCode || res.statusCode >= 400) {
-            reject(new Error(`patch-tools-server: host HTTP ${res.statusCode}: ${text}`));
+            reject(new HostHttpError(res.statusCode ?? 0, text));
             return;
           }
           if (text.length === 0) {

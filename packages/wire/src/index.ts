@@ -251,6 +251,7 @@ export * from './goal-outcome.js';
 // The Manager's Threads list — which chats it shows, needs-you first (spec/14
 // § Manager view). Shared by the desktop strip and the phone's Chats tab.
 export * from './snooze.js';
+export * from './plural.js';
 export * from './tool-runs.js';
 export * from './tool-source.js';
 export * from './chat-move.js';

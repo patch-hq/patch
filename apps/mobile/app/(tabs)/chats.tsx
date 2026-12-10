@@ -36,7 +36,7 @@ import { EmptyState } from '../../src/components/EmptyState';
 import { EMPTY_STATES } from '../../src/lib/emptyStates';
 import { needsAttention, sortAttentionQueue } from '../../src/lib/attentionQueue';
 import { matchesStateFilter, type ChatStateFilter } from '../../src/lib/stateFilter';
-import { useBatchStore } from '../../src/stores/batchStore';
+import { useBatchStore, useBatchView } from '../../src/stores/batchStore';
 import { useExperimental } from '../../src/stores/settingsStore';
 import { useUiStore } from '../../src/stores/uiStore';
 import { OptionPicker } from '../../src/components/OptionPicker';
@@ -424,14 +424,12 @@ function ChatsHeader({
 // `SidebarViewMenu`, `14-design-web.md` § Sidebar §1b). Replaces the old
 // Chats/Batch switch and the Needs attention chip below it — three controls'
 // worth of "what does the list show" collapsed into one pill + list
-// (`OptionPicker`, the same shape as every other dropdown in this app). The
-// Batch option carries the same non-zero member count web's dropdown shows —
-// the server's own membership count, the same the batch view lists.
+// (`OptionPicker`, the same shape as every other dropdown in this app). It is
+// absent while a batch runs: the batch view owns the column until it ends.
 function SidebarViewMenu(): React.ReactElement {
   const experimental = useExperimental('experimentalBatch');
-  const mode = useBatchStore((s) => s.mode);
+  const { shown: batchShown } = useBatchView();
   const setMode = useBatchStore((s) => s.setMode);
-  const batchCount = useBatchStore((s) => s.batch?.members.length ?? 0);
 
   const attentionOnly = useUiStore((s) => s.attentionOnly);
   const setAttentionOnly = useUiStore((s) => s.setAttentionOnly);
@@ -441,7 +439,7 @@ function SidebarViewMenu(): React.ReactElement {
   const grouping = useUiStore((s) => s.grouping);
   const setGrouping = useUiStore((s) => s.setGrouping);
 
-  const view = sidebarViewFrom(mode === 'batch' && experimental, attentionOnly, stateFilter);
+  const view = sidebarViewFrom(batchShown, attentionOnly, stateFilter);
 
   return (
     <View
@@ -459,10 +457,7 @@ function SidebarViewMenu(): React.ReactElement {
         selectedLabel={sidebarViewTriggerLabel(view)}
         emptyText="No views"
         options={SIDEBAR_VIEW_OPTIONS.filter((o) => experimental || o.value !== 'batch').map(
-          (o) => ({
-            id: o.value,
-            label: o.value === 'batch' && batchCount > 0 ? `${o.label} · ${batchCount}` : o.label,
-          }),
+          (o) => ({ id: o.value, label: o.label }),
         )}
         onSelect={(id) =>
           applySidebarView(id as SidebarView, {
@@ -749,7 +744,7 @@ function SearchResults({ query }: { query: string }): React.ReactElement {
   // the Hosts section's label), then by what the server said, then its id.
   const presence = usePresenceStore((s) => s.hosts);
   const hostName = (hostId: string, fromServer: string | null): string =>
-    presence[hostId]?.host?.hostName ?? fromServer ?? hostId;
+    presence[hostId]?.host?.hostName ?? presence[hostId]?.registeredName ?? fromServer ?? hostId;
   const serverNames = new Map(search.hosts.map((h) => [h.hostId, h.hostName]));
   const waiting = search.status === 'waiting';
   const local = React.useMemo(
@@ -880,8 +875,7 @@ export default function ChatsScreen(): React.ReactElement {
   // for BatchView, which owns its own scroll region — the Chats tab's own
   // FlatList/search is simply not rendered while it is active.
   const managerOn = useExperimental('experimentalManager');
-  const batchOn = useExperimental('experimentalBatch');
-  const batchMode = useBatchStore((s) => s.mode) === 'batch' && batchOn;
+  const { running: batchRunning, shown: batchMode } = useBatchView();
 
   // Needs-attention mode (spec/15 § Needs attention). Opening a row marks it
   // read, which would ordinarily drop it out of the filter the instant you
@@ -1105,7 +1099,7 @@ export default function ChatsScreen(): React.ReactElement {
         onCloseSearch={closeSearch}
         onShowArchived={showArchived}
       />
-      <SidebarViewMenu />
+      {batchRunning ? null : <SidebarViewMenu />}
       <OfflineBanner />
       <AppUpdateBanner />
       <HostUpdateStuckBanner />

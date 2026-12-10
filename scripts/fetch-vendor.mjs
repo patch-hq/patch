@@ -18,7 +18,7 @@
 // a target with no prebuild stops with the reason. Nothing is guessed at.
 //
 //   node scripts/fetch-vendor.mjs --out=DIR [--targets=darwin-arm64,linux-x64,linux-arm64]
-//   node scripts/fetch-vendor.mjs --smart-turn-only --out=packages/web/public
+//   node scripts/fetch-vendor.mjs --web-models --out=packages/web/public
 //
 // Then:  PATCH_BUILD_VENDOR=DIR node scripts/build-host.mjs
 
@@ -146,7 +146,7 @@ function fetchOnnx(out, targets) {
   }
 }
 
-async function fetchSilero(out) {
+export async function fetchSilero(out) {
   const file = join(out, 'models', 'silero_vad.onnx');
   if (existsSync(file) && sha256(readFileSync(file)) === SILERO.sha256)
     return console.log('silero_vad.onnx: present');
@@ -175,10 +175,12 @@ async function main() {
   const val = (n) => args.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3);
   const out = val('out');
   if (!out) throw new Error('--out=DIR is required');
-  // The SPA carries the same model for a direct call's end of turn on the
-  // device (spec/07 § Direct calls): `--smart-turn-only --out=packages/web/public`.
-  if (args.includes('--smart-turn-only')) {
+  // The SPA carries the models a direct call runs on the device (spec/07 § Direct
+  // calls): Smart Turn for the end of a turn and Silero VAD for who is speaking.
+  // `--web-models --out=packages/web/public`.
+  if (args.includes('--web-models')) {
     await fetchSmartTurn(resolve(out));
+    await fetchSilero(resolve(out));
     return;
   }
   const targets = (val('targets') ?? Object.keys(TARGETS).join(',')).split(',');

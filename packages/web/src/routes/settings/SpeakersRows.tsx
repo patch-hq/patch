@@ -29,6 +29,7 @@ import { recordVoiceSample, VOICE_SAMPLE_SECONDS } from '../../lib/voiceSample.j
 import { patchShared, problemText } from './sharedWrite.js';
 import { Disclosure, Note, Pills, Row } from './ui.js';
 import { PromptRow } from './PromptRow.js';
+import { count } from '@patch/wire';
 
 const ACCESS: readonly VoiceProfileAccess[] = ['owner', 'household', 'guest'];
 const ACCESS_LABELS: Record<VoiceProfileAccess, string> = {
@@ -305,9 +306,7 @@ function ProfileCard({
       <Row
         title={profile.name}
         sub={
-          profile.samples === 0
-            ? 'No voice recorded yet'
-            : `${profile.samples} sample${profile.samples === 1 ? '' : 's'}`
+          profile.samples === 0 ? 'No voice recorded yet' : `${count(profile.samples, 'sample')}`
         }
       >
         <Pills

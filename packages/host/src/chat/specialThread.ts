@@ -13,6 +13,7 @@ import { noteBlock } from '../notes.js';
 import { readTrack } from '../readTrack.js';
 import { ChatNotFoundError } from './errors.js';
 import type { ChatPart } from './context.js';
+import { count } from '@patch/wire';
 
 /** Longest stretch of one message a handover note carries. */
 const HANDOVER_MESSAGE_CHARS = 4_000;
@@ -31,7 +32,7 @@ export function carriedMessages(window: number): number {
 
 /** `1 message`, `2 messages`. */
 function carriedWords(n: number): string {
-  return `${n} message${n === 1 ? '' : 's'}`;
+  return count(n, 'message');
 }
 
 /** A batch interval as the finished-chats line says it. */

@@ -8,7 +8,7 @@ interface Slice {
 }
 
 export interface HistoryState {
-  /** Chats whose transcript has been asked for and not yet fully delivered. */
+  /** Chats whose first page of history the server has not yet answered. */
   replaying: Record<string, true>;
   setReplaying(chatId: string, on: boolean): void;
   /** Nothing in flight any more: the socket that carried the asks is gone. */

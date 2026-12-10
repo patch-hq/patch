@@ -42,7 +42,7 @@ Two distinct concepts:
 
 They overlap (your phone hosts both the mobile-app surface and the phone-push channel) but they're different concepts.
 
-`patch_notify` takes no channel. The agent says how much a message matters and the server picks the channel from where the user is (§ Presence heuristic).
+`patch_notify` takes no channel. The agent says how much a message matters and the server routes it: every computer, and the phone too when the user is away from their computer (§ Reaching the user).
 
 ## The `patch_notify` tool
 
@@ -58,7 +58,7 @@ patch_notify({
 })
 ```
 
-**An agent knows two things: what it has to say, and how much it matters.** It does not choose a channel, and there is no channel argument. Which surface a notification reaches is a fact about where the user is standing, and the server is the only thing that knows it: **desktop when he is at a computer, phone when he is not.** Every rung goes by the same rule, except `urgent`, which goes to every device — every computer and every phone — whatever the user is doing, with a more urgent sound.
+**An agent knows two things: what it has to say, and how much it matters.** It does not choose a channel, and there is no channel argument. Whether the phone is also sent one is a fact about where the user is standing, and the server is the only thing that knows it: **every computer always, and the phone as well when he is away from his computer.** Every rung goes by the same rule, except `urgent`, which goes to every device — every computer and every phone — whatever the user is doing, with a more urgent sound.
 
 Speaking out loud is a different act, not a delivery option, so it is its own tool:
 
@@ -138,7 +138,9 @@ Under `notify` an agent has four rungs and picks the lowest one that fits:
 | high alert | `patch_notify` at `importance: 'urgent'` | a notification on every device, with a more urgent sound    |
 | ring       | `patch_call`                             | the user's attention now — it rings, and they accept or not |
 
-Normal and silent notifications go to wherever the user is: the computer when they are active at one (§ Presence heuristic), otherwise the phone. Urgent notifications, call rings and `patch_ask_human` go to every device, always, and no device drops an urgent one or a ring. Each device drops a normal or silent notification for the chat it is showing in front of the user — the window focused with the chat visible, or the phone in the foreground with the chat on screen — and nothing is sent again elsewhere.
+Normal and silent notifications go to every computer (the desktop app and each allowed browser tab), and also to the phone when the user is away from their computer (§ Presence heuristic). Presence decides only whether the phone is sent one. Urgent notifications, call rings and `patch_ask_human` go to every device, always, and no device drops an urgent one or a ring.
+
+Each device decides for itself whether the user is in the chat, and drops a normal or silent notification only then. A computer drops it when its window is visible and focused, the chat is in the pane the user is working in (not merely visible in another pane), and there has been input on that computer within the last minute. A locked or sleeping computer, a hidden or minimised window, a chat in another pane and a computer left idle all show it. The phone drops it when the app is in the foreground with that chat on screen. Every device also applies its own level (Settings → Notifications).
 
 An aside is the same routing with no sound: on the phone its own quiet channel, with no vibration and no heads-up; on the desktop a soundless pop-up. It asks for nothing now, so its value is being there the next time the user looks. It is the rung for a watcher's daily line, an evening summary, anything worth knowing and not worth interrupting for.
 
@@ -191,7 +193,7 @@ Every action answers the SAME request the full app would: a Reply's text is an o
 
 Routed via Expo's push API to the user's registered Android phone. The server holds no push credential of its own — it posts the message and the phone's registered Expo push token to Expo, which delivers it on to the device. Goes straight to the OS — no thread record needed; there's no agent that processes the user's tap. Tapping the push opens the source chat in the patch app, unless the call carried a `deepLink` the notification's own text names (`15-design-mobile.md` § Push notifications), in which case the tap opens that URI instead — standard Android intent resolution (the installed app if its scheme/link is registered, otherwise whatever the OS falls back to), not something the host or server picks between. `deepLink` only changes what a _push tap_ does; the chat itself still opens normally from the sidebar or by tapping the `patch_notify` row in its transcript.
 
-Drop rule: the phone drops a normal or silent push for the chat it is showing — the app in the foreground with that chat on screen (`chat.focus_change`; it clears when the app is backgrounded). The push carries `priority` in its data so the phone can apply this; an urgent push, and a `patch_call` ring, always show. The server does not hold a push back because the phone is open: a push is sent only when the user is not at a computer, or when the notification is urgent.
+Drop rule: the phone drops a normal or silent push for the chat it is showing — the app in the foreground with that chat on screen (`chat.focus_change`; it clears when the app is backgrounded). The push carries `priority` in its data so the phone can apply this; an urgent push, and a `patch_call` ring, always show. The server does not hold a push back because the phone is open: a normal or silent push is sent only when the user is not at a computer, and an urgent one always is.
 
 Every push is sent at FCM **high priority**, whatever the rung. Normal priority is deferred while an idle Android phone is in Doze, and a phone idle in a pocket is the very case push exists for; the rung is carried by the channel, not by message priority.
 
@@ -201,7 +203,7 @@ A push from an **archived** chat un-archives it, one-way, exactly as blocking on
 
 ### `desktop`
 
-Routed to the desktop notifier process. Direct OS toast — no thread record. A `patch_notify` reaches it when the user is at a computer (§ Presence heuristic); the notifications the server raises itself follow § Chat completion.
+Routed to the desktop notifier process. Direct OS toast — no thread record. Every notification reaches every computer, whether or not the user is at it, and the computer drops a normal or silent one only when the user is in that chat on it (§ Reaching the user).
 
 A browser tab is a computer surface too: it receives the same frame and raises a web Notification, once the user has allowed them in Settings → Notifications. A tab that has not been allowed reports that in an error rather than dropping the notification silently.
 
@@ -270,10 +272,10 @@ Broadcast text sent with a turn is capped at 10k chars; the server returns the n
 
 When a chat's turn settles — its status goes from running to idle — the server notifies the user without any agent asking it to. This, § A turn that failed, § Waiting on you and § Batch check-in are the four notifications Patch raises on its own; everything else on this page starts with a `patch_notify` call.
 
-- It is one normal notification, routed to where the user is (§ Reaching the user): a toast at the computer they are active at, otherwise a push. A surface already showing this exact chat drops it; a window that is not focused (another app in front, minimised, another tab in front) is not showing it.
+- It is one normal notification, routed as any other (§ Reaching the user): a toast on every computer, and a push too when the user is away from their computer. A device where the user is in this exact chat drops it; a window that is not focused or is hidden, or has the chat in a pane the user is not working in, is not showing it.
 - Archived and deleted chats are skipped (and the reason logged), snoozed ones are silent (§ Snoozed chats), as are the special threads — Manager and Speakers each already reach the user through their own channel, and a Manager turn answering finished chats is caused by other chats finishing rather than being news of its own.
 - A chat a job created is skipped when that job's action sets `notifyOnComplete: false` (`08-triggers-and-jobs.md` § Action). Absent — the default — the job's chats notify like any other.
-- A chat that is a member of the currently-running batch (`14-design-web.md` § Batch mode) is skipped, and so is § A turn that failed below for the same chat — that is the suppression the feature is for. It applies for as long as the batch is running, check-in included: the one check-in notification already said what there was to say, and a member finishing afterwards must not go back to pinging one at a time. § Waiting on you is unaffected — a permission ask is not a finish, and stays live.
+- A chat that is a member of the currently-running batch (`14-design-web.md` § Batch mode) is skipped — only while the account's `Batch view` switch is on, and never a hidden or snoozed chat, which is not a member — and so is § A turn that failed below for the same chat — that is the suppression the feature is for. It applies for as long as the batch is running, check-in included: the one check-in notification already said what there was to say, and a member finishing afterwards must not go back to pinging one at a time. § Waiting on you is unaffected — a permission ask is not a finish, and stays live.
 
 It goes out at normal priority, so overnight silence is Do Not Disturb's job as it is for every other notification here.
 
@@ -345,7 +347,7 @@ A chat retrying a transient error stays running (`12-error-and-offline.md` § Tr
 
 A turn that stops rather than finishes is the other thing the server notifies on unasked. When a chat's status goes from running to waiting for the user — a permission decision, or a question asked with `AskUserQuestion` (`02-host.md` § Permission mode) — the turn is parked until a person answers it, and never reaches idle, so § Chat completion never covers it.
 
-Delivery is identical to chat completion: one normal notification, routed to where the user is.
+Delivery is identical to chat completion: one normal notification, routed as any other (§ Reaching the user).
 
 It fires on the transition into waiting for the user, so a re-sent state frame is silent while a chat that blocks a second time in the same turn rings again. Deleted and snoozed chats are skipped, as are the special threads. Archived is not a case that arises: a chat blocking on the user leaves Archived as it does so (`04-chats-and-folders.md` § Chat model).
 
@@ -359,15 +361,15 @@ While a chat is snoozed (`snoozedUntil > now`, `04-chats-and-folders.md` § Snoo
 
 ## Batch check-in
 
-A running batch's check-in (`14-design-web.md` § Batch mode) fires exactly one notification, `Batch ready: N done, M still running`, on the time elapsing or (for `When all done`) every member finishing — whichever comes first. Delivery is the same as § Chat completion, and it opens the batch view rather than a chat. Pressing `Check in now` reaches the same checked-in state without firing it — the user is already looking at the view.
+A running batch's check-in (`14-design-web.md` § Batch mode) fires exactly one notification, `Batch ready: N done, M still running`, on the time elapsing or (for `When all done`) every member finishing — whichever comes first. Delivery is the same as § Chat completion, and it opens the batch view rather than a chat. Pressing `Check in now` reaches the same checked-in state without firing it — the user is already looking at the view. `End batch` ends the batch with no notification at all.
 
 ## Account sign-in expired
 
-When a host pauses an AI account because its sign-in expired, the server notifies once (`kind: 'sign-in'`, normal, routed to where the user is). It has no chat: a tap opens Settings → Usage on desktop and the Settings tab on the phone, never a chat lookup.
+When a host pauses an AI account because its sign-in expired, the server notifies once (`kind: 'sign-in'`, normal, routed as any other). It has no chat: a tap opens Settings → Usage on desktop and the Settings tab on the phone, never a chat lookup.
 
 ## A host's update is stuck
 
-When a host reports `updateStuck` (`02-host.md` § A stuck update is said out loud) the server notifies once (`kind: 'host-health'`, normal, routed by presence like any notification: a desktop toast at a computer, a push away from one). The text names the host, the version it is stuck on against the newest, and why: `Mac can’t update to 1.0.9: still on 1.0.1, held by a call that has not ended`, or `…install failed: <error>`. It has no chat but carries `hostId`: a tap opens that host in Settings → Hosts on web and desktop (`/settings/hosts?host=<id>`) and its page on the phone. The same text is an entry in the bell, which opens the same place. It is told once per cause: a repeated report says nothing more, a changed cause or a newer published build is told again, and so is a recurrence after the host has reported it clear. A server that restarts and hears the same stuck host again does not repeat it, because the bell already holds the entry. Nothing is sent when it clears; the banner simply goes (`14-design-web.md` § Hosts & devices).
+When a host reports `updateStuck` (`02-host.md` § A stuck update is said out loud) the server notifies once (`kind: 'host-health'`, normal, routed like any notification: a toast on every computer, and a push too away from one). The text names the host, the version it is stuck on against the newest, and why: `Mac can’t update to 1.0.9: still on 1.0.1, held by a call that has not ended`, or `…install failed: <error>`. It has no chat but carries `hostId`: a tap opens that host in Settings → Hosts on web and desktop (`/settings/hosts?host=<id>`) and its page on the phone. The same text is an entry in the bell, which opens the same place. It is told once per cause: a repeated report says nothing more, a changed cause or a newer published build is told again, and so is a recurrence after the host has reported it clear. A server that restarts and hears the same stuck host again does not repeat it, because the bell already holds the entry. Nothing is sent when it clears; the banner simply goes (`14-design-web.md` § Hosts & devices).
 
 ## Presence heuristic
 
@@ -379,7 +381,8 @@ Implemented in the server (see `01-server.md`). The question is whether the user
 - A computer is active when it reported within the last 45s, did not report `away`, and its `idleMs` is under the away threshold. The threshold is the account setting `Send to my phone after` (`01-server.md` § Settings): 1 minute (the default), 5 minutes, or `Only when I lock`, which never lets idle time alone make a computer inactive. Page-scope evidence uses 5 minutes whenever the setting is 1 minute, because time away from one browser tab is not time away from the host.
 - `isComputerActive(account)`: any web or desktop surface is active. For routing a particular notification, a computer whose own level (Settings → Notifications) would not show it does not count: being at a muted computer is no reason to keep the phone quiet. A terminal surface never reports.
 - Phones use `surface.heartbeat`, sent every 10s while the app is in the foreground; it does not decide where a notification goes.
-- Routing reads `isComputerActive` for the particular notification: at the computer, a normal or silent notification is a desktop toast and the phone stays quiet; away from it, it is a push with its own message and deep link. Urgent notifications and call rings ignore presence and go to both. A notification shown on a computer counts as seen: there is no catching up, bundling or second delivery when the user later leaves.
+- Routing reads `isComputerActive` for the particular notification only to decide the phone: at the computer, a normal or silent notification is a toast on every computer and the phone stays quiet; away from it, the phone is sent a push with its own message and deep link as well. Urgent notifications and call rings ignore presence and go to both. A notification shown on a computer counts as seen: there is no catching up, bundling or second delivery when the user later leaves.
+- The computer's own check that the user is in a chat is separate and local: the same idle signal the report is built from, against one fixed window of one minute (page-scope input counts, since input on the page is exactly the evidence wanted), and unaffected by `Send to my phone after`, which is only about when the phone takes over.
 - Every routing decision is logged with the evidence it rested on (which computer, `away`, or how long idle), and Settings → Hosts & devices shows each computer's current presence: active with the time since input, away and why, or not reporting.
 
 ## Delivery failure

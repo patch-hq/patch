@@ -8,7 +8,7 @@ import { Modal, Pressable, Text, View } from 'react-native';
 import { folderName, isReservedSpecialThread } from '@patch/wire';
 import { fixed, radii, space, typography, useTheme } from '../../lib/theme';
 import { goHome } from '../../lib/goBack';
-import { usePresenceStore } from '../../stores/presenceStore';
+import { usePresenceStore, hostNameOf } from '../../stores/presenceStore';
 
 /** The chat screen's top bar: back, folder · host crumb over the title, find and the actions menu; plus the full-title modal. */
 export function ChatHeader({
@@ -28,7 +28,7 @@ export function ChatHeader({
   const router = useRouter();
   const [titleModalOpen, setTitleModalOpen] = React.useState(false);
   const hostLabel = usePresenceStore((s) =>
-    row?.hostId ? (s.hosts[row.hostId]?.host?.hostName ?? row.hostId).trim() : '',
+    row?.hostId ? hostNameOf(s.hosts[row.hostId], row.hostId).trim() : '',
   );
   return (
     <>

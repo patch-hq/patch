@@ -4,6 +4,9 @@
 //   - Barge-in : during 'speaking', a fresh utterance_start cancels TTS
 
 import { describe, test, expect, vi } from 'vitest';
+
+/** A mic frame with real speech energy: 240 ms at a steady level, enough to be sent to STT. */
+const speechFrame = (samples = 3840): Int16Array => new Int16Array(samples).fill(3000);
 import pino from 'pino';
 import type { Vad, VadFrameResult } from '../src/audio/vad.js';
 import type { WhisperBackend } from '../src/audio/whisper.js';
@@ -178,9 +181,9 @@ describe('VoiceSession', () => {
     session.onSessionStart();
     expect(session.getState()).toBe('listening');
     // Drive 3 mic frames (480 samples each) through the scripted VAD.
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     await session.waitForSpeakDone();
     // After utterance_end the orchestrator runs STT → SDK → TTS.
     expect(submittedChatId).toBe('chat1');
@@ -231,10 +234,10 @@ describe('VoiceSession', () => {
       }),
     );
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(16000));
+    await session.onMicFrame(speechFrame(16000));
     emit('hello wor');
-    await session.onMicFrame(new Int16Array(16000));
-    await session.onMicFrame(new Int16Array(16000));
+    await session.onMicFrame(speechFrame(16000));
+    await session.onMicFrame(speechFrame(16000));
     await session.waitForSpeakDone();
     expect(audio.find((e) => e.type === 'audio.transcript_partial')).toMatchObject({
       text: 'hello wor',
@@ -262,8 +265,8 @@ describe('VoiceSession', () => {
       }),
     );
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     await session.waitForSpeakDone();
     expect(captured).toEqual({ kind: 'voice-app', surfaceKind: 'web', sessionId: 'sess1' });
   });
@@ -295,8 +298,8 @@ describe('VoiceSession', () => {
       }),
     );
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     await session.waitForSpeakDone();
     expect(captured).toEqual({ kind: 'voice-device', deviceId: 'kitchen' });
   });
@@ -321,8 +324,8 @@ describe('VoiceSession', () => {
     );
     session.onSessionStart();
     session.setFocus('chat-other');
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     await session.waitForSpeakDone();
     expect(submittedChatId).toBe('chat-other');
   });
@@ -351,8 +354,8 @@ describe('VoiceSession', () => {
     );
     session.onSessionStart();
     // Two mic frames: start + end → STT → SDK → TTS begins (state=speaking).
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     // Spin briefly until the orchestrator transitions to 'speaking'.
     for (let i = 0; i < 50; i++) {
       if (session.getState() === 'speaking') break;
@@ -360,7 +363,7 @@ describe('VoiceSession', () => {
     }
     expect(session.getState()).toBe('speaking');
     // Inject a mic frame whose VAD fires utterance_start.
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
     // Allow speak() to wind down.
     await session.waitForSpeakDone();
     expect(cancelled).toBe(true);
@@ -394,8 +397,8 @@ describe('VoiceSession', () => {
     );
     session.onSessionStart();
     // Two mic frames: start + end → STT → SDK → TTS begins (state=speaking).
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     // Spin briefly until the orchestrator transitions to 'speaking'.
     for (let i = 0; i < 50; i++) {
       if (session.getState() === 'speaking') break;
@@ -403,7 +406,7 @@ describe('VoiceSession', () => {
     }
     expect(session.getState()).toBe('speaking');
     // Inject a mic frame whose VAD fires utterance_start.
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
     // Allow speak() to wind down.
     await session.waitForSpeakDone();
     expect(cancelled).toBe(true);
@@ -413,32 +416,45 @@ describe('VoiceSession', () => {
     expect(bargedTtsEnd).toBeDefined();
   });
 
-  test("a transcript that is the agent's own speech heard back is dropped, not sent as a turn", async () => {
-    const audio: AudioEvent[] = [];
+  test('an utterance with no real speech energy is never sent to STT, and the drop is logged', async () => {
+    let transcribed = 0;
     let submitted = 0;
-    const session = new VoiceSession(
-      initBase,
-      depsForTest({
-        whisper: mockWhisper('unused'),
-        tts: mockKokoro({ chunks: 1 }),
-        vad: new ScriptedVad([]),
-        capturedAudio: audio,
-        binaryFrames: [],
-        reply: 'I can hear you fine, go ahead.',
-        onSubmit: () => {
-          submitted += 1;
+    const audio: AudioEvent[] = [];
+    const warnings: string[] = [];
+    const deps = depsForTest({
+      whisper: {
+        supportsLivePartials: false,
+        async transcribe() {
+          transcribed += 1;
+          return 'Thank you. Thank you.';
         },
-      }),
-    );
+        async transcribeClip() {
+          return '';
+        },
+        async close() {},
+      },
+      tts: mockKokoro({ chunks: 1 }),
+      vad: new ScriptedVad(['utterance_start', 'utterance_end']),
+      capturedAudio: audio,
+      binaryFrames: [],
+      reply: 'ok',
+      onSubmit: () => {
+        submitted += 1;
+      },
+    });
+    deps.logger = {
+      ...deps.logger,
+      warn: (_o: unknown, m: string) => warnings.push(m),
+    } as unknown as typeof deps.logger;
+    const session = new VoiceSession(initBase, deps);
     session.onSessionStart();
-    await session.injectTranscript('is anyone there');
+    // A second of near-silence: below the speech level, VAD still opened an utterance.
+    await session.onMicFrame(new Int16Array(16000).fill(20));
+    await session.onMicFrame(new Int16Array(16000).fill(20));
     await session.waitForSpeakDone();
-    expect(submitted).toBe(1);
-    await session.injectTranscript('I can hear you fine');
-    await session.waitForSpeakDone();
-    expect(submitted).toBe(1);
-    const finals = audio.filter((e) => e.type === 'audio.transcript_final');
-    expect(finals.at(-1)).toMatchObject({ text: '' });
+    expect(transcribed).toBe(0);
+    expect(submitted).toBe(0);
+    expect(warnings.some((m) => m.includes('no real speech energy'))).toBe(true);
   });
 
   test('injectTranscript routes to the CURRENT focus chat (spec/07 focus-follow)', async () => {
@@ -584,8 +600,8 @@ describe('VoiceSession', () => {
       }),
     );
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     for (let i = 0; i < 50; i++) {
       if (session.getState() === 'speaking') break;
       await new Promise((r) => setTimeout(r, 5));
@@ -629,8 +645,8 @@ describe('VoiceSession', () => {
       }),
     );
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     await session.waitForSpeakDone();
     // The physical device speaker bus is 48 kHz (spec/16): the host collects
     // the whole 24 kHz Kokoro utterance and resamples it ONCE to 48 kHz (clean
@@ -660,8 +676,8 @@ describe('VoiceSession', () => {
       }),
     );
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     await session.waitForSpeakDone();
     // Untouched: 5 × 240 = 1200 samples at the native 24 kHz rate.
     const totalOut = binary.reduce((n, f) => n + f.length, 0);
@@ -706,8 +722,8 @@ describe('VoiceSession', () => {
       }),
     );
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     await session.waitForSpeakDone();
     const flat: number[] = [];
     for (const f of binary) for (const v of f) flat.push(v);
@@ -757,9 +773,9 @@ describe('VoiceSession — voice-note gesture semantics (spec/07 mode 1, G5-d3)'
       }),
     );
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     await session.waitForSpeakDone();
     expect(submits).toBe(0);
     expect(session.getState()).toBe('listening');
@@ -946,8 +962,8 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
       }),
     );
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     const err = audio.find((e) => e.type === 'audio.error');
     expect(err).toBeDefined();
     if (err?.type === 'audio.error') {
@@ -976,8 +992,8 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
       }),
     );
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     expect(submits).toBe(0);
     expect(session.getState()).toBe('listening');
     const final = audio.find((e) => e.type === 'audio.transcript_final');
@@ -1001,8 +1017,8 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
     };
     const session = new VoiceSession(initBase, deps);
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     const err = audio.find((e) => e.type === 'audio.error');
     expect(err).toBeDefined();
     if (err?.type === 'audio.error') {
@@ -1035,8 +1051,8 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
       }),
     );
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     await session.waitForSpeakDone();
     const err = audio.find((e) => e.type === 'audio.error');
     expect(err).toBeDefined();
@@ -1071,8 +1087,8 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
     deps.logger = spyLogger;
     const session = new VoiceSession(initBase, deps);
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     await session.waitForSpeakDone();
     expect(errorSpy).toHaveBeenCalledWith(
       expect.objectContaining({ err: 'stream broke' }),
@@ -1121,9 +1137,9 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
     };
     const session = new VoiceSession(initBase, deps);
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     await session.waitForSpeakDone();
 
     // Each sentence synthesised individually, markdown/emoji stripped.
@@ -1286,7 +1302,7 @@ describe('VoiceSession — utterance ring-buffer overflow (group 14 M3)', () => 
     // UTTERANCE_CAP_SAMPLES = 30 * 16000 = 480,000. 480-sample frames: the
     // 1000th call exactly fills the buffer (simple append); the 1001st
     // overflows and must slide the window, keeping the tail.
-    const frame = new Int16Array(480);
+    const frame = new Int16Array(480).fill(3000);
     for (let i = 0; i < 1001; i++) {
       await session.onMicFrame(frame);
     }
@@ -1316,7 +1332,7 @@ describe('VoiceSession — utterance ring-buffer overflow (group 14 M3)', () => 
       }),
     );
     session.onSessionStart();
-    const huge = new Int16Array(500_000); // > UTTERANCE_CAP_SAMPLES (480,000)
+    const huge = new Int16Array(500_000).fill(3000); // > UTTERANCE_CAP_SAMPLES (480,000)
     await session.onMicFrame(huge);
     await session.runTurn();
     expect(transcribedSamples).toBe(480_000);
@@ -1376,10 +1392,10 @@ describe('VoiceSession — finalizeNote driven by buffered mic audio (not the in
     // Buffer some mic audio the gesture captured — no injectTranscript, so
     // `pendingNoteTranscript` stays undefined and finalizeNote must fall
     // through to the `utteranceLen > 0 → runTurn()` branch.
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
     const ran = await session.finalizeNote();
     expect(ran).toBe(true);
-    expect(transcribedSamples).toBe(480);
+    expect(transcribedSamples).toBe(3840);
     expect(lastMsg).toBe('buffered gesture audio');
   });
 });
@@ -1475,9 +1491,9 @@ describe('VoiceSession.close() mid-reply', () => {
     const session = new VoiceSession(initBase, deps);
     session.onSessionStart();
     const frames = (async () => {
-      await session.onMicFrame(new Int16Array(480));
-      await session.onMicFrame(new Int16Array(480));
-      await session.onMicFrame(new Int16Array(480));
+      await session.onMicFrame(speechFrame(3840));
+      await session.onMicFrame(speechFrame(3840));
+      await session.onMicFrame(speechFrame(3840));
     })();
     await vi.waitFor(() => expect(synthTexts).toEqual(['First sentence.']));
     await session.close();
@@ -1505,7 +1521,7 @@ describe('VoiceSession — pre-"listening" no-op guards (state === "connecting")
       }),
     );
     expect(session.getState()).toBe('connecting');
-    await expect(session.onMicFrame(new Int16Array(480))).resolves.toBeUndefined();
+    await expect(session.onMicFrame(speechFrame(3840))).resolves.toBeUndefined();
     expect(session.getState()).toBe('connecting');
   });
 
@@ -1566,7 +1582,7 @@ describe('VoiceSession — pre-"listening" no-op guards (state === "connecting")
       }),
     );
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480)); // buffer some gesture audio
+    await session.onMicFrame(speechFrame(3840)); // buffer some gesture audio
     const turn = session.runTurn(); // synchronously flips state -> 'transcribing', then blocks on whisper
     expect(session.getState()).toBe('transcribing');
     const ranMidFlight = await session.finalizeNote();
@@ -1595,8 +1611,8 @@ describe('VoiceSession — SDK failure message sanitization edge case', () => {
     };
     const session = new VoiceSession(initBase, deps);
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     const err = audio.find((e) => e.type === 'audio.error');
     expect(err).toBeDefined();
     if (err?.type === 'audio.error') expect(err.message).toBe('turn failed: Error');
@@ -1638,8 +1654,8 @@ describe('VoiceSession — device TTS-chunk audio.tts_chunk firstFrameLatencyMs 
       }),
     );
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     await session.waitForSpeakDone();
     const chunkEvent = audio.find((e) => e.type === 'audio.tts_chunk');
     expect(chunkEvent).toBeDefined();
@@ -1695,7 +1711,7 @@ describe('VoiceSession — barge-in during the device-audio SEND loop (post-resa
         deps.vad = new OneShotStartVad();
         // Fire-and-forget: drives the barge-in branch concurrently with the
         // still-in-flight device-audio send loop below.
-        void session.onMicFrame(new Int16Array(480));
+        void session.onMicFrame(speechFrame(3840));
       }
     };
     session = new VoiceSession(
@@ -1709,8 +1725,8 @@ describe('VoiceSession — barge-in during the device-audio SEND loop (post-resa
       deps,
     );
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     await session.waitForSpeakDone();
 
     // 8 chunks x 2000 samples = 16,000 @ 24kHz -> 32,000 @ 48kHz -> 17 frames
@@ -1744,9 +1760,9 @@ describe('VoiceSession: getTtsVoice forwarding', () => {
       getTtsVoice: () => 'af_sky',
     });
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     await session.waitForSpeakDone();
     expect(capturedVoice).toHaveLength(1);
     expect(capturedVoice[0]).toBe('af_sky');
@@ -1770,9 +1786,9 @@ describe('VoiceSession: getTtsVoice forwarding', () => {
       }),
     );
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     await session.waitForSpeakDone();
     expect(capturedVoice).toHaveLength(1);
     expect(capturedVoice[0]).toBeUndefined();
@@ -1798,9 +1814,9 @@ describe('VoiceSession: getTtsVoice forwarding', () => {
       getTtsVoice: () => currentVoice,
     });
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     await session.waitForSpeakDone();
     // Change voice for the next utterance.
     currentVoice = 'am_adam';
@@ -1821,9 +1837,9 @@ describe('VoiceSession: getTtsVoice forwarding', () => {
       getTtsVoice: () => currentVoice,
     });
     session2.onSessionStart();
-    await session2.onMicFrame(new Int16Array(480));
-    await session2.onMicFrame(new Int16Array(480));
-    await session2.onMicFrame(new Int16Array(480));
+    await session2.onMicFrame(speechFrame(3840));
+    await session2.onMicFrame(speechFrame(3840));
+    await session2.onMicFrame(speechFrame(3840));
     await session2.waitForSpeakDone();
     expect(capturedVoice[0]).toBe('af_sky');
     expect(capturedVoice[1]).toBe('am_adam');
@@ -1873,9 +1889,9 @@ describe('VoiceSession — engine costing', () => {
       }),
     );
     session.onSessionStart();
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
-    await session.onMicFrame(new Int16Array(480));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
+    await session.onMicFrame(speechFrame(3840));
     await session.waitForSpeakDone();
     const c = session.engineCosting();
     expect(c.backend).toBe('local');

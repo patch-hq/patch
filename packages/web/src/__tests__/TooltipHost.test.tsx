@@ -349,4 +349,44 @@ describe('TooltipHost — detached trigger', () => {
     });
     expect(screen.getByTestId('app-tooltip').textContent?.endsWith('…')).toBe(true);
   });
+
+  it('draws no bubble when the title only repeats text the element already shows in full', () => {
+    render(
+      <>
+        <span data-testid="detail" title="It has already gone in">
+          It has already gone in
+        </span>
+        <TooltipHost />
+      </>,
+    );
+    const el = screen.getByTestId('detail');
+    fireEvent.mouseOver(el);
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(screen.queryByTestId('app-tooltip')).toBeNull();
+    // The native bubble stays suppressed while hovered, and the title comes back after.
+    expect(el.getAttribute('title')).toBeNull();
+    fireEvent.mouseOut(el);
+    expect(el.getAttribute('title')).toBe('It has already gone in');
+  });
+
+  it('still draws the bubble when the repeated text is clipped', () => {
+    render(
+      <>
+        <span data-testid="clip" title="A long line that is cut">
+          A long line that is cut
+        </span>
+        <TooltipHost />
+      </>,
+    );
+    const el = screen.getByTestId('clip');
+    Object.defineProperty(el, 'scrollWidth', { value: 200 });
+    Object.defineProperty(el, 'clientWidth', { value: 100 });
+    fireEvent.mouseOver(el);
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(screen.getByTestId('app-tooltip')).toBeTruthy();
+  });
 });

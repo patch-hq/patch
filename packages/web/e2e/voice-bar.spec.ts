@@ -26,6 +26,23 @@ test.describe('voice bar', () => {
     expect(barBox!.width).toBeGreaterThan(1000);
   });
 
+  test('on the desktop shell the bar is compact: one row centred on the traffic lights', async ({
+    page,
+  }) => {
+    await page.goto(CALL);
+    await page.evaluate(() => document.documentElement.classList.add('overlay-titlebar'));
+    const bar = (await page.getByTestId('voice-bar').boundingBox())!;
+    const row = (await page.locator('.voice-bar .vb-row').first().boundingBox())!;
+    const lightsCentre = 37;
+    expect(Math.abs(row.y + row.height / 2 - lightsCentre)).toBeLessThanOrEqual(1);
+    // Tall enough for the lights (bottom edge 43px) and no more than a few px past them.
+    expect(bar.height).toBeGreaterThanOrEqual(46);
+    expect(bar.height).toBeLessThanOrEqual(52);
+    // Every control is still there.
+    await expect(page.locator('.voice-bar .vb-action.end')).toBeVisible();
+    expect(await page.locator('.voice-bar .vb-action').count()).toBeGreaterThanOrEqual(3);
+  });
+
   test('the running cost sits beside the timer, and is marked when it is an estimate', async ({
     page,
   }) => {
@@ -40,6 +57,22 @@ test.describe('voice bar', () => {
     await expect(page.getByTestId('voice-bar-cost')).toHaveText('≈ $0.12');
     await page.goto(CALL);
     await expect(page.getByTestId('voice-bar-cost')).toHaveCount(0);
+  });
+
+  test('the timer and cost have fixed slots, so a growing cost moves nothing to their right', async ({
+    page,
+  }) => {
+    await page.goto(`${CALL}&voiceCost=0.0048`);
+    const line = page.getByTestId('voice-bar-line');
+    const before = (await line.boundingBox())!.x;
+    const timerBefore = (await page.getByTestId('voice-bar-timer').boundingBox())!.width;
+    await page.goto(`${CALL}&voiceCost=12.3456`);
+    expect((await line.boundingBox())!.x).toBe(before);
+    expect((await page.getByTestId('voice-bar-timer').boundingBox())!.width).toBe(timerBefore);
+    const nums = await page
+      .getByTestId('voice-bar-cost')
+      .evaluate((el) => getComputedStyle(el).fontVariantNumeric);
+    expect(nums).toContain('tabular-nums');
   });
 
   test('hands-free says the word that wakes it', async ({ page }) => {

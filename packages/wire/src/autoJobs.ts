@@ -5,6 +5,7 @@
 // their own (a goal is the user's own request; spoken alerts follow `reach`).
 
 import { z } from 'zod';
+import { plural } from './plural.js';
 
 /** The jobs that have a switch (Settings → Chats → Automatic AI jobs). */
 export const AUTO_JOB_SWITCHES = ['title', 'toolRunLabels', 'sendBackSummary'] as const;
@@ -134,7 +135,7 @@ function describePeriod(
   const total = sum(rows, runs);
   if (total === 0) return 'not run';
   const unit = job === 'paidSpeech' ? 'characters' : 'tokens';
-  const parts = [`${fmtInt(total)} ${total === 1 ? 'run' : 'runs'}`];
+  const parts = [`${fmtInt(total)} ${plural(total, 'run')}`];
   const fails = sum(rows, failed);
   if (fails > 0) parts.push(`${fmtInt(fails)} failed`);
   const tokenTotal = sum(rows, tokens);

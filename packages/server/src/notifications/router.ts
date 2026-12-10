@@ -5,7 +5,12 @@
 //   push      — Expo's push API to every registered phone. The phone drops a
 //               normal or silent one for the chat it is showing.
 //   desktop   — the `notify` wire event to every connected computer surface,
-//               which drops a normal or silent one for the chat it is showing.
+//               which drops a normal or silent one when the user is in that
+//               chat on it.
+//
+// An event with no channel of its own goes to every computer, and to the phones
+// too unless the user is at a computer (urgent, calls and asks always reach
+// both).
 //   speakers  — spoken on a connected voice device, or pushed when none is
 //               reachable.
 //
@@ -20,7 +25,7 @@ import type { NotificationLevel, NotifyChannel, NotifyEvent, WireEvent } from '@
 import type { PresenceTracker } from '../presence.js';
 import type { Registry } from '../registry.js';
 import type { SurfaceConnections } from '../areas/connections.js';
-import { channelsFor, deviceAllows, pushPayload, type PushPayload } from './policy.js';
+import { deviceAllows, pushPayload, reachesEveryDevice, type PushPayload } from './policy.js';
 
 export interface NotificationRouterDeps {
   logger: Logger;
@@ -93,7 +98,7 @@ export class NotificationRouter {
     this.deps = deps;
   }
 
-  /** Route a `notify` event: to its own channel if it names one, else to where the user is. */
+  /** Route a `notify` event: to its own channel if it names one, else to every computer and, when the user is away from them, the phones. */
   async route(event: NotifyEvent, opts: RouteOptions = {}): Promise<void> {
     if (opts.agentSent !== true && this.deps.isChatSnoozed?.(event.chatId)) {
       this.deps.logger.info(
@@ -102,7 +107,7 @@ export class NotificationRouter {
       );
       return;
     }
-    const channels = channelsFor(event, this.atComputer(event));
+    const channels = this.channelsFor(event);
     const account = this.deps.registry.getAccount();
     this.deps.logger.info(
       {
@@ -135,6 +140,11 @@ export class NotificationRouter {
     const allow = (surfaceId: string): boolean => this.allows(surfaceId, event);
     for (const kind of ['mobile', 'desktop'] as const)
       this.deps.connections.sendToKind(kind, wire, allow);
+  }
+
+  private channelsFor(event: NotifyEvent): NotifyChannel[] {
+    if (event.channel) return [event.channel];
+    return reachesEveryDevice(event) || !this.atComputer(event) ? ['desktop', 'push'] : ['desktop'];
   }
 
   /**

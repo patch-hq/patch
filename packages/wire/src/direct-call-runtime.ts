@@ -15,12 +15,9 @@
 // NO FALLBACK: an engine that fails is reported naming it, the call stays open,
 // and nothing is answered by another engine.
 
-import {
-  createUtteranceSegmenter,
-  isPhantomTranscript,
-  speechMs,
-  type UtteranceSegmenterOptions,
-} from './utterance-segmenter.js';
+import { isPhantomTranscript } from './utterance-segmenter.js';
+import { createVadSegmenter, type Utterance } from './vad-segmenter.js';
+import { DEFAULT_MIN_SPEECH_MS, DEFAULT_VAD_THRESHOLD, SILERO_WINDOW } from './silero-vad.js';
 import {
   completeSentencesEnd,
   speakablePieces,
@@ -32,7 +29,7 @@ import {
   type ResolvedDirectCall,
 } from './direct-call.js';
 import type { LiveCallCost } from './audio.js';
-import { TURN_CHECK_PAUSE_MS, TURN_COMPLETE } from './smart-turn.js';
+import { TURN_COMPLETE } from './smart-turn.js';
 
 export const DIRECT_CALL_SAMPLE_RATE = 16000;
 
@@ -49,6 +46,8 @@ export interface PreparedSpeech {
   play(): Promise<void>;
   /** Stops it now (barge-in, hang-up). Idempotent. */
   stop(): void;
+  /** A streamed piece: resolves when the last of its audio has arrived (never rejects), for timing. */
+  arrived?: Promise<void>;
 }
 
 /** Speaks text on the device. */
@@ -64,22 +63,49 @@ export interface DirectTurnDetector {
   probability(pcm: Int16Array): Promise<number>;
 }
 
+/** Silero VAD run on the device: whether each 512-sample window of the microphone is speech. */
+export interface DirectVad {
+  readonly label: string;
+  /** The speech probability of the next window (512 samples, 16 kHz mono PCM16) of the stream. */
+  probability(window: Int16Array): Promise<number>;
+  /** Forget the stream so far. */
+  reset(): void;
+}
+
 export interface DirectCallEngines {
   stt: DirectSpeechToText;
   tts: DirectTextToSpeech;
   turn: DirectTurnDetector;
+  vad: DirectVad;
 }
 
 export interface DirectCallOptions {
   /** Send the words as the user's turn, tagged voice; mid-turn it queues. */
   sendTurn(text: string): Promise<void>;
-  /** Quiet this long ends an utterance whatever Smart Turn says (`dictationPauseSeconds`). */
-  longPauseMs: number;
-  /** Ask Smart Turn at each short pause (`dictationTurnDetection`); off: the long pause alone decides. */
+  /**
+   * Smart Turn's probability at or above which the speaker has finished
+   * (`directCallTurnComplete`). Smart Turn alone ends a turn: it is asked each
+   * time Silero reports speech has stopped, and a lower answer keeps listening.
+   */
+  turnComplete?: number;
+  /**
+   * `dictationTurnDetection`. Smart Turn is the only thing that ends a turn on
+   * a call, so a call does not start with it off — it says so rather than
+   * ending turns by some other rule.
+   */
   detectTurns: boolean;
-  segmenter?: Omit<UtteranceSegmenterOptions, 'sampleRate' | 'silenceMs' | 'pauseMs' | 'onPause'>;
+  /** Silero's speech probability at or above which the microphone is speech (`directCallVadThreshold`). */
+  vadThreshold?: number;
+  /** Speech shorter than this is not an utterance (`directCallMinSpeechMs`). */
+  minSpeechMs?: number;
   /** Clock for the agent-working timer (tests). */
   now?: () => number;
+  /**
+   * One line per stage of a turn, with how long it took: reading the words,
+   * sending them, the reply's first text, each piece made, the first sound.
+   * For finding where a slow call spends its time.
+   */
+  onTiming?: (line: string) => void;
 }
 
 /** What the line is doing now, for the call bar. */
@@ -116,6 +142,10 @@ export function startDirectCall(
   opts: DirectCallOptions,
   onStatus: (s: DirectCallStatus) => void,
 ): DirectCall {
+  if (!opts.detectTurns)
+    throw new Error(
+      'Smart Turn is switched off (Settings → Dictation → Turn detection); a direct call needs it to know when you have finished',
+    );
   const now = opts.now ?? Date.now;
   let ended = false;
   let muted = false;
@@ -124,27 +154,26 @@ export function startDirectCall(
   let failure: { engine: string; message: string } | null = null;
   let speaking = false;
   let sendChain: Promise<void> = Promise.resolve();
+  const timing = opts.onTiming ?? ((): void => undefined);
+  /** When the last turn reached the chat, until its reply's first sound is timed. */
+  let sentAt: number | null = null;
+  /** Its reply's first text, once it has arrived. */
+  let replyTextAt: number | null = null;
 
-  const segmenter = createUtteranceSegmenter({
-    ...opts.segmenter,
-    sampleRate: DIRECT_CALL_SAMPLE_RATE,
-    silenceMs: opts.longPauseMs,
-    ...(opts.detectTurns
-      ? {
-          pauseMs: TURN_CHECK_PAUSE_MS,
-          onPause: (pcm: Int16Array, seq: number): void => {
-            engines.turn.probability(pcm).then(
-              (p) => {
-                succeeded(engines.turn.label);
-                if (ended || p < TURN_COMPLETE) return;
-                const utterance = segmenter.cut(seq);
-                if (utterance) deliver(utterance);
-              },
-              (e: Error) => fail(engines.turn.label, e),
-            );
-          },
-        }
-      : {}),
+  const segmenter = createVadSegmenter({
+    threshold: opts.vadThreshold ?? DEFAULT_VAD_THRESHOLD,
+    minSpeechMs: opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS,
+    onPause: (pcm, seq) => {
+      engines.turn.probability(pcm).then(
+        (p) => {
+          succeeded(engines.turn.label);
+          if (ended || p < (opts.turnComplete ?? TURN_COMPLETE)) return;
+          const utterance = segmenter.cut(seq);
+          if (utterance) deliver(utterance);
+        },
+        (e: Error) => fail(engines.turn.label, e),
+      );
+    },
   });
 
   function status(): DirectCallStatus {
@@ -186,11 +215,15 @@ export function startDirectCall(
   }
 
   // ---- speech in: utterance → words → the user's turn, strictly in order ----
-  function deliver(pcm: Int16Array): void {
+  function deliver({ pcm, speechMs }: Utterance): void {
     pending++;
     emit();
+    const cutAt = now();
     const read = engines.stt.transcribe(pcm).then(
       (t) => {
+        timing(
+          `transcribe ${now() - cutAt}ms for ${(pcm.length / DIRECT_CALL_SAMPLE_RATE).toFixed(1)}s of audio`,
+        );
         succeeded(engines.stt.label);
         return t.trim();
       },
@@ -203,8 +236,12 @@ export function startDirectCall(
       try {
         const text = await read;
         if (ended || !text) return;
-        if (isPhantomTranscript(text, speechMs(pcm, DIRECT_CALL_SAMPLE_RATE))) return;
+        if (isPhantomTranscript(text, speechMs)) return;
+        const sendAt = now();
         await opts.sendTurn(text);
+        sentAt = now();
+        replyTextAt = null;
+        timing(`send ${sentAt - sendAt}ms; ${sentAt - cutAt}ms from the end of speech`);
         succeeded('Sending');
       } catch (e) {
         fail('Sending', e as Error);
@@ -221,6 +258,8 @@ export function startDirectCall(
   interface Item {
     text: string;
     prepared: Promise<PreparedSpeech> | null;
+    /** The first piece read after a turn was sent: its first sound is timed. */
+    first: boolean;
   }
   let generation = 0;
   let current: PreparedSpeech | null = null;
@@ -235,7 +274,16 @@ export function startDirectCall(
   function prefetch(): void {
     for (const item of items.slice(0, LOOKAHEAD)) {
       if (item.prepared) continue;
+      const askedAt = now();
       item.prepared = engines.tts.prepare(item.text);
+      // A streamed piece is prepared at its first audio; the rest arrives while it waits or plays.
+      item.prepared.then(
+        (p) => {
+          timing(`speak ${now() - askedAt}ms to first audio for ${item.text.length} characters`);
+          void p.arrived?.then(() => timing(`speak ${now() - askedAt}ms to all audio`));
+        },
+        () => undefined,
+      );
       // A prepare that fails while an earlier piece plays is reported when it is reached.
       item.prepared.catch(() => undefined);
     }
@@ -290,6 +338,10 @@ export function startDirectCall(
         }
         items.shift();
         prefetch();
+        if (item.first && sentAt !== null) {
+          timing(`first sound ${now() - sentAt}ms after the turn was sent`);
+          sentAt = null;
+        }
         current = piece;
         try {
           await piece.play();
@@ -322,24 +374,64 @@ export function startDirectCall(
     const done = consumed.get(key) ?? 0;
     if (done >= text.length) return;
     const raw = text.slice(done);
+    if (sentAt !== null && replyTextAt === null) {
+      replyTextAt = now();
+      timing(`reply text ${replyTextAt - sentAt}ms after the turn was sent`);
+    }
     const cut = final ? raw.length : completeSentencesEnd(raw);
     if (cut === 0) return;
     consumed.set(key, done + cut);
     const pieces = speakablePieces(raw.slice(0, cut));
     if (pieces.length === 0) return;
-    items.push(...pieces.map((t) => ({ text: t, prepared: null })));
+    const timeFirst = sentAt !== null && !items.some((i) => i.first);
+    items.push(...pieces.map((t, i) => ({ text: t, prepared: null, first: timeFirst && i === 0 })));
+    if (timeFirst && replyTextAt !== null) {
+      timing(`first sentence ${now() - replyTextAt}ms after the reply's first text`);
+    }
     prefetch();
     void pump();
+  }
+
+  // ---- the microphone: 512-sample windows, each judged by Silero in order ----
+  let carry = new Int16Array(0);
+  let vadChain: Promise<void> = Promise.resolve();
+  /** Bumped when the stream restarts, so a window judged before that is not applied after it. */
+  let streamId = 0;
+  engines.vad.reset();
+
+  function judge(window: Int16Array): void {
+    const id = streamId;
+    vadChain = vadChain.then(async () => {
+      if (ended || id !== streamId) return;
+      let p: number;
+      try {
+        p = await engines.vad.probability(window);
+      } catch (e) {
+        fail(engines.vad.label, e as Error);
+        return;
+      }
+      if (ended || id !== streamId) return;
+      succeeded(engines.vad.label);
+      const wasSpeaking = segmenter.speaking;
+      segmenter.push(window, p);
+      if (!wasSpeaking && segmenter.speaking && speaking) stopReading();
+      if (wasSpeaking !== segmenter.speaking) emit();
+    });
   }
 
   return {
     pushPcm(pcm) {
       if (ended || muted) return;
-      const wasSpeaking = segmenter.speaking;
-      const utterance = segmenter.push(pcm);
-      if (!wasSpeaking && segmenter.speaking && speaking) stopReading();
-      if (utterance) deliver(utterance);
-      if (wasSpeaking !== segmenter.speaking) emit();
+      let buf = pcm;
+      if (carry.length > 0) {
+        buf = new Int16Array(carry.length + pcm.length);
+        buf.set(carry, 0);
+        buf.set(pcm, carry.length);
+      }
+      let at = 0;
+      for (; at + SILERO_WINDOW <= buf.length; at += SILERO_WINDOW)
+        judge(buf.slice(at, at + SILERO_WINDOW));
+      carry = buf.slice(at);
     },
     setAgentWorking(working, since) {
       const next = working ? (workingSince ?? since ?? now()) : null;
@@ -350,7 +442,13 @@ export function startDirectCall(
     agentText,
     setMuted(m) {
       muted = m;
-      if (m) segmenter.flush();
+      if (m) {
+        // What was heard before the mute is dropped, and the model starts the stream afresh.
+        streamId++;
+        carry = new Int16Array(0);
+        segmenter.flush();
+        engines.vad.reset();
+      }
       emit();
     },
     status,
@@ -546,6 +644,100 @@ export function cloudSpeechToText(args: {
   };
 }
 
+/**
+ * The surface's authenticated POST whose answer is newline-delimited JSON: each
+ * line is yielded parsed, as it arrives. Aborting `signal` hangs up, which makes
+ * the server stop the engine. Rejects with the server's message on a non-2xx.
+ */
+export type DirectCallStreamPost = (
+  path: string,
+  body: object,
+  signal: AbortSignal,
+) => AsyncIterable<unknown>;
+
+/** Newline-delimited JSON in a response body, one parsed value at a time. */
+export async function* ndjsonLines(
+  body: AsyncIterable<Uint8Array> | ReadableStream<Uint8Array>,
+): AsyncGenerator<unknown> {
+  const decoder = new TextDecoder();
+  let tail = '';
+  const parse = (line: string): unknown => {
+    try {
+      return JSON.parse(line);
+    } catch {
+      throw new Error(`the server sent a line that is not JSON: ${line.slice(0, 80)}`);
+    }
+  };
+  const chunks: AsyncIterable<Uint8Array> =
+    Symbol.asyncIterator in body
+      ? (body as AsyncIterable<Uint8Array>)
+      : readerIterable((body as ReadableStream<Uint8Array>).getReader());
+  for await (const part of chunks) {
+    tail += decoder.decode(part, { stream: true });
+    let nl = tail.indexOf('\n');
+    while (nl >= 0) {
+      const line = tail.slice(0, nl).trim();
+      tail = tail.slice(nl + 1);
+      if (line) yield parse(line);
+      nl = tail.indexOf('\n');
+    }
+  }
+  tail += decoder.decode();
+  if (tail.trim()) yield parse(tail.trim());
+}
+
+async function* readerIterable(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+): AsyncGenerator<Uint8Array> {
+  try {
+    for (;;) {
+      const r = await reader.read();
+      if (r.done) return;
+      yield r.value;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/** One reply piece being played as its audio arrives. */
+export interface PcmPlayback {
+  /** Queue more audio after what is already queued. */
+  write(pcm: Int16Array): void;
+  /** No more audio is coming; resolves when everything queued has played out (or it was stopped). */
+  finish(): Promise<void>;
+  /** Stops it now and drops what is queued. Idempotent. */
+  stop(): void;
+}
+
+/** A surface's player that can be appended to while it plays. */
+export interface PcmStreamPlayer {
+  open(sampleRate: number): PcmPlayback;
+}
+
+type SpeakLine =
+  | { kind: 'chunk'; pcm: Int16Array; sampleRate: number }
+  | { kind: 'done'; costUsd: number | null };
+
+/** Reads one line of a streamed speak answer; an engine's error line throws its message. */
+function speakLine(raw: unknown): SpeakLine {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const err = o['error'] as { message?: unknown } | undefined;
+  if (err) throw new Error(typeof err.message === 'string' ? err.message : 'speech failed');
+  if (o['done'] === true) {
+    const c = o['costUsd'];
+    return { kind: 'done', costUsd: typeof c === 'number' ? c : null };
+  }
+  if (typeof o['pcmBase64'] === 'string' && typeof o['sampleRate'] === 'number') {
+    return {
+      kind: 'chunk',
+      pcm: bytesToPcm16(base64ToBytes(o['pcmBase64'])),
+      sampleRate: o['sampleRate'],
+    };
+  }
+  throw new Error('the server sent audio the call cannot read');
+}
+
 export function cloudTextToSpeech(args: {
   post: DirectCallPost;
   chatId: string;
@@ -554,29 +746,155 @@ export function cloudTextToSpeech(args: {
   voice: string;
   sound: DirectTtsSound;
   meter: DirectCallMeter;
-  /** The surface's own player for 24 kHz PCM16. */
-  play: (pcm: Int16Array, sampleRate: number) => PreparedSpeech;
+  /**
+   * The surface's player for a whole clip of 24 kHz PCM16. Used when the
+   * surface cannot play a clip as it arrives (`stream` unset): the reply piece
+   * is then made whole before it plays.
+   */
+  play?: (pcm: Int16Array, sampleRate: number) => PreparedSpeech;
+  /**
+   * Stream the audio: each piece plays from its first chunk instead of when it
+   * is whole. Set only by a surface that can do it; a failure is never made up
+   * by the whole-clip path.
+   */
+  stream?: { post: DirectCallStreamPost; player: PcmStreamPlayer };
 }): DirectTextToSpeech {
+  const { play, stream } = args;
+  if (!stream && !play) throw new Error('a cloud voice needs a player');
+  const request = (text: string, streaming: boolean): object => ({
+    chatId: args.chatId,
+    engine: args.engine,
+    model: args.model,
+    voice: args.voice,
+    sound: args.sound,
+    text,
+    ...(streaming ? { stream: true } : {}),
+  });
   return {
     label: TTS_ENGINE_LABEL[args.engine],
     async prepare(text) {
-      const r = await args.post<{ pcmBase64: string; sampleRate: number; costUsd: number | null }>(
-        '/api/voice/direct/speak',
-        {
-          chatId: args.chatId,
-          engine: args.engine,
-          model: args.model,
-          voice: args.voice,
-          sound: args.sound,
-          text,
-        },
-      );
-      args.meter.ttsRequests += 1;
-      args.meter.ttsCharacters += text.length;
-      meterCost(args.meter, r.costUsd);
-      const pcm = bytesToPcm16(base64ToBytes(r.pcmBase64));
-      args.meter.ttsAudioSeconds += pcm.length / r.sampleRate;
-      return args.play(pcm, r.sampleRate);
+      if (!stream) {
+        const r = await args.post<{
+          pcmBase64: string;
+          sampleRate: number;
+          costUsd: number | null;
+        }>('/api/voice/direct/speak', request(text, false));
+        args.meter.ttsRequests += 1;
+        args.meter.ttsCharacters += text.length;
+        meterCost(args.meter, r.costUsd);
+        const pcm = bytesToPcm16(base64ToBytes(r.pcmBase64));
+        args.meter.ttsAudioSeconds += pcm.length / r.sampleRate;
+        return play!(pcm, r.sampleRate);
+      }
+      return prepareStreamed(args, stream, request(text, true), text.length);
+    },
+  };
+}
+
+/**
+ * One piece of a reply, made as a stream. Resolves with the piece as soon as
+ * its first audio chunk is in (an engine that fails before that rejects here);
+ * the rest keeps arriving into a buffer meanwhile, so a prefetched piece is
+ * ready the moment its turn comes. Playing it plays the buffer and then the
+ * live audio; a stream that dies part-way rejects `play()` with the reason.
+ */
+async function prepareStreamed(
+  args: { meter: DirectCallMeter },
+  stream: { post: DirectCallStreamPost; player: PcmStreamPlayer },
+  body: object,
+  characters: number,
+): Promise<PreparedSpeech> {
+  const abort = new AbortController();
+  const lines = stream.post('/api/voice/direct/speak', body, abort.signal)[Symbol.asyncIterator]();
+  const next = async (): Promise<SpeakLine> => {
+    const r = await lines.next();
+    if (r.done) throw new Error('the audio stream ended without finishing');
+    return speakLine(r.value);
+  };
+  let first: SpeakLine;
+  try {
+    first = await next();
+    if (first.kind === 'done') throw new Error('it returned no audio');
+  } catch (e) {
+    abort.abort();
+    throw e;
+  }
+  args.meter.ttsRequests += 1;
+  args.meter.ttsCharacters += characters;
+
+  const sampleRate = first.sampleRate;
+  const buffered: Int16Array[] = [];
+  // Changed from the reader and from the player's calls, so held on one object.
+  let allArrived!: () => void;
+  const arrived = new Promise<void>((r) => (allArrived = r));
+  const st = {
+    playback: null as PcmPlayback | null,
+    ended: false,
+    error: null as Error | null,
+    stopped: false,
+    settle: null as { resolve: () => void; reject: (e: Error) => void } | null,
+  };
+
+  const take = (pcm: Int16Array): void => {
+    args.meter.ttsAudioSeconds += pcm.length / sampleRate;
+    if (st.playback) st.playback.write(pcm);
+    else buffered.push(pcm);
+  };
+  take(first.pcm);
+
+  void (async () => {
+    try {
+      for (;;) {
+        const line = await next();
+        if (line.kind === 'done') {
+          meterCost(args.meter, line.costUsd);
+          break;
+        }
+        if (st.stopped) return;
+        take(line.pcm);
+      }
+      if (st.stopped) return;
+      st.ended = true;
+      allArrived();
+      if (st.playback && st.settle) {
+        const s = st.settle;
+        st.playback.finish().then(s.resolve, s.reject);
+      }
+    } catch (e) {
+      if (st.stopped) return;
+      st.error = e as Error;
+      st.playback?.stop();
+      st.settle?.reject(st.error);
+    }
+  })();
+
+  return {
+    arrived,
+    async play() {
+      if (st.stopped) return;
+      if (st.error) throw st.error;
+      const pb = stream.player.open(sampleRate);
+      st.playback = pb;
+      for (const b of buffered) pb.write(b);
+      buffered.length = 0;
+      if (st.ended) {
+        await pb.finish();
+        return;
+      }
+      await new Promise<void>((resolve, reject) => {
+        st.settle = { resolve, reject };
+      });
+    },
+    stop() {
+      if (st.stopped) return;
+      st.stopped = true;
+      // Hung up before the engine finished: the host stops it, and what it would have cost is not known.
+      if (!st.ended) {
+        abort.abort();
+        meterCost(args.meter, null);
+      }
+      st.playback?.stop();
+      st.settle?.resolve();
     },
   };
 }

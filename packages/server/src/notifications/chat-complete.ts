@@ -10,8 +10,8 @@
 // watching feeds the Manager agent, which then decides whether to interrupt,
 // while this is the unconditional doorbell.
 //
-// It is one normal notification, and the router sends it to where the user is:
-// the toast at a computer, the push when they have walked away.
+// It is one normal notification: the router sends it to every computer, and to
+// the phone when the user has walked away.
 
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';

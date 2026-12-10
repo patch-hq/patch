@@ -14,6 +14,7 @@ import { deriveChatTitle } from './chatTitle.js';
 import { stripMarkdown } from './stripMarkdown.js';
 import type { ChatRow } from '../stores/types.js';
 import { isRunning } from '../stores/types.js';
+import { count } from '@patch/wire';
 
 export function newSnoozeSetId(): string {
   return `set-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -23,7 +24,7 @@ export function newSnoozeSetId(): string {
 export function runningToastLine(running: number, isProject: boolean): string | null {
   if (running === 0) return null;
   if (!isProject) return 'Running in background';
-  return `${running} ${running === 1 ? 'chat' : 'chats'} running in background`;
+  return `${count(running, 'chat')} running in background`;
 }
 
 export function applySnooze(opts: {

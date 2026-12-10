@@ -99,25 +99,47 @@ describe('Sidebar batch mode', () => {
     expect(screen.queryByTestId('batch-toggle-c1')).toBeNull();
   });
 
-  it('picking Batch in the view dropdown shows the batch panel with the current members', () => {
+  const running = {
+    id: 'b1',
+    startedAt: 0,
+    checkIn: { type: 'time' as const, minutes: 20 as const },
+    checkInAt: 20 * 60_000,
+    members: ['c1'],
+    checkedIn: false,
+    openedMemberIds: [],
+  };
+
+  it('picking Batch with none running shows the start picker', () => {
     seedChat('c1', 'first chat');
-    useBatchStore.setState({
-      batch: {
-        id: 'b1',
-        startedAt: 0,
-        checkIn: { type: 'time', minutes: 20 },
-        checkInAt: 20 * 60_000,
-        members: ['c1'],
-        checkedIn: false,
-        openedMemberIds: [],
-      },
-      loaded: true,
-    });
     renderSidebar();
-    // Regular mode: the batch panel is not shown.
     expect(screen.queryByTestId('batch-panel')).toBeNull();
     selectBatch();
-    expect(screen.getByTestId('batch-panel')).toBeTruthy();
+    expect(screen.getByTestId('batch-start')).toBeTruthy();
+  });
+
+  it('a running batch replaces the chat list and the view dropdown, whatever was chosen', () => {
+    seedChat('c1', 'first chat');
+    seedChat('c2', 'other chat');
+    useBatchStore.setState({ batch: running, loaded: true });
+    renderSidebar();
+    expect(screen.getByTestId('batch-running')).toBeTruthy();
     expect(screen.getByTestId('batch-row-c1')).toBeTruthy();
+    expect(screen.queryByTestId('sidebar-view-menu')).toBeNull();
+    expect(screen.queryByText('other chat')).toBeNull();
+  });
+
+  it('a running batch is not shown when the switch is off', () => {
+    usePreferencesStore.setState({ preferences: { ...DEFAULT_PREFERENCES } });
+    seedChat('c1', 'first chat');
+    useBatchStore.setState({ batch: running, loaded: true });
+    renderSidebar();
+    expect(screen.queryByTestId('batch-panel')).toBeNull();
+  });
+
+  it('when the batch ends the store returns to the normal list, not the start picker', async () => {
+    useBatchStore.setState({ batch: running, mode: 'batch', loaded: true });
+    vi.spyOn(api, 'getBatch').mockResolvedValue({ batch: null, carryover: [] });
+    await useBatchStore.getState().refresh();
+    expect(useBatchStore.getState().mode).toBe('regular');
   });
 });

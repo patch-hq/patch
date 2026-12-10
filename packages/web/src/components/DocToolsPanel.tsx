@@ -9,6 +9,7 @@ import { formatDateTime } from '../lib/formatDateTime.js';
 import { useState } from 'react';
 import type { JSX } from 'react';
 import type { DocAction, DocMode, DocView } from '@patch/wire';
+import { plural } from '@patch/wire';
 
 export function DocModeSelect({
   mode,
@@ -44,7 +45,7 @@ export function SuggestionsPanel({ view, dispatch }: DocPanelProps): JSX.Element
     <div className="doc-panel" data-testid="doc-suggestions-panel">
       <div className="doc-panel-header">
         <span>
-          {pending.length} pending suggestion{pending.length === 1 ? '' : 's'}
+          {pending.length} pending {plural(pending.length, 'suggestion')}
         </span>
         {pending.length > 0 ? (
           <div className="doc-panel-header-actions">

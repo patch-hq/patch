@@ -31,8 +31,9 @@ import {
 } from '../lib/askUserQuestion.js';
 import { sendChordSpoken } from '../lib/sendChord.js';
 import { shortcutLabel } from '../lib/shortcuts.js';
-import { isSubmitChord } from '../lib/submitChord.js';
+import { isSubmitChord, isSubmitSnoozeChord } from '../lib/submitChord.js';
 import { useQuestionDraftStore } from '../stores/questionDraftStore.js';
+import { count } from '@patch/wire';
 
 /** The label of the free-text escape hatch Claude Code always offers. */
 const OTHER = 'Other';
@@ -129,7 +130,7 @@ function QuestionCountdown({
           ? `timer paused while you are in this chat, ${Math.round(expiry.windowMs / 1000)} seconds to answer once you leave`
           : remainingMs === 0
             ? 'question expired'
-            : `${secondsLeft} ${secondsLeft === 1 ? 'second' : 'seconds'} left to answer`
+            : `${count(secondsLeft, 'second')} left to answer`
       }
     >
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -323,6 +324,9 @@ function Footer({
           onClick={submitAndSnooze.onClick}
         >
           Send answer and snooze
+          <span className="btn-chord" data-testid="question-submit-snooze-chord" aria-hidden="true">
+            {shortcutLabel('⌘⇧↵')}
+          </span>
         </button>
       ) : null}
       <button type="button" data-testid="question-cancel" onClick={() => onCancel(requestId)}>
@@ -703,6 +707,13 @@ function QuestionForm({
                   // only `⌘↵` / `Ctrl↵` sends. A long answer is the normal case
                   // in this box, so the cheap key is the newline. IME
                   // composition is never hijacked.
+                  if (onAnswerAndSnooze && isSubmitSnoozeChord(e)) {
+                    // ⌘⇧↵ = Send answer and snooze, offered only when the
+                    // button is (the chat woke from a snooze to ask this).
+                    e.preventDefault();
+                    submit(onAnswerAndSnooze);
+                    return;
+                  }
                   if (!isSubmitChord(e)) return; // newline
                   // `⌘↵` is the send key, so it never leaves a stray newline
                   // behind either — prevented whether or not it can send.

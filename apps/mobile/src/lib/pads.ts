@@ -3,6 +3,7 @@
 // (`/pads/<id>`); it opens the Pad screen, never the artifact viewer.
 
 import type { PadView } from '../api/rest';
+import { count } from '@patch/wire';
 
 const PAD_URL = /^\/pads\/([^/?#]+)$/;
 
@@ -19,7 +20,7 @@ export function padRoute(padId: string): string {
 /** Working while a sent batch awaits the agent, else the pending count, else nothing. */
 export function padBadge(pad: Pick<PadView, 'working' | 'pending'>): string | null {
   if (pad.working) return 'Working';
-  if (pad.pending > 0) return `${pad.pending} ${pad.pending === 1 ? 'change' : 'changes'}`;
+  if (pad.pending > 0) return `${count(pad.pending, 'change')}`;
   return null;
 }
 

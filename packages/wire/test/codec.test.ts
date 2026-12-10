@@ -1855,6 +1855,17 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     ok: true,
     pcmBase64: 'AAA=',
   },
+  'patch.voice.direct_speak_chunk': {
+    type: 'patch.voice.direct_speak_chunk',
+    requestId: 'ds-1',
+    seq: 0,
+    pcmBase64: 'AAA=',
+  },
+  'patch.voice.direct_speak_cancel': {
+    type: 'patch.voice.direct_speak_cancel',
+    requestId: 'ds-1',
+    chatId: 'c1',
+  },
   'patch.voice.direct_call_start': { type: 'patch.voice.direct_call_start', chatId: 'c1' },
   'patch.voice.direct_call_end': {
     type: 'patch.voice.direct_call_end',

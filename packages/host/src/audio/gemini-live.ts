@@ -33,18 +33,7 @@
 // A call hands the mic straight to Gemini: its own activity detection hears
 // the user start and stop, ends the turn after `END_OF_SPEECH_SILENCE_MS` and
 // interrupts its own reply. The host adds no gate, VAD, utterance cap or
-// keepalive on that path.
-//
-// Hands-free's address gating: Gemini Live has no "transcribe but don't answer"
-// switch (OpenAI Realtime's `create_response: false`, which openai-realtime.ts
-// uses), so only there does the gate run BEFORE the audio reaches it
-// (address-gate.ts). When the audio server wires a gate (`deps.gate`, hands-free
-// only), Gemini's own activity detection is switched off and a local VAD +
-// transcriber decide which utterances are sent as `activityStart` / audio /
-// `activityEnd`; an unaddressed one never leaves the host. Detection is fixed
-// in the setup message, so a switch between call and hands-free moves the call
-// to a new session in the new mode (the same carry-over as a session limit).
-// Hands-free with no gate is refused at session start rather than pretended.
+// keepalive on that path, in a call or in hands-free.
 //
 // One conversation with the chat (spec/07 § Keeping voice and text as one
 // conversation): the instructions end with the chat's start context, pushes
@@ -64,7 +53,6 @@
 
 import { limitAudioError, providerLimitFrom } from './providerLimits.js';
 import { isRecoverableClose } from './providerClose.js';
-import { Keepalive } from './keepalive.js';
 import { providerLimitMessage, type HostVoiceLimit } from '@patch/wire';
 import type { Logger } from 'pino';
 import { WebSocket as WsImpl, type WebSocket as WsSocket } from 'ws';
@@ -76,10 +64,7 @@ import type {
   VideoSharpness,
   VoiceHandoff,
 } from '@patch/wire/audio';
-import type { Vad } from './vad.js';
-import type { WhisperBackend } from './whisper.js';
-import { AddressGate } from './address-gate.js';
-import { mergeConfig, modeRequiresAddress, VIDEO_SHARPNESS } from '@patch/wire/audio';
+import { mergeConfig, VIDEO_SHARPNESS } from '@patch/wire/audio';
 import type { SessionInit, SessionState } from './session.js';
 import type {
   VideoSession,
@@ -115,8 +100,6 @@ export const DEFAULT_GEMINI_LIVE_MODEL = 'models/gemini-2.5-flash-native-audio-p
  * v1alpha only when first added), and Gemini 2.5 Flash Live is the only model
  * that takes it: another model refuses the session, which is reported.
  */
-const SILENT_FRAME_B64 = Buffer.alloc(640).toString('base64');
-
 function bidiGenerateContentUrl(apiKey: string): string {
   return (
     'wss://generativelanguage.googleapis.com/ws/' +
@@ -128,8 +111,6 @@ export interface GeminiLiveDeps {
   logger: Logger;
   /** What the call is told beyond the voice instructions, before the tone: speaking aloud, the speaker's prompt (spec/07 § Voice instructions). */
   extra?: string[];
-  /** Hands-free only: local VAD + transcriber that decide which utterances reach Gemini (address-gate.ts). */
-  gate?: { makeVad: () => Vad; transcriber: WhisperBackend };
   sendAudio: (ev: AudioEvent) => void;
   sendBinary: (pcm: Int16Array) => void;
   /** Where this session's spoken exchanges are written into the chat. */
@@ -195,9 +176,10 @@ interface GeminiSetupMessage {
     systemInstruction: { parts: [{ text: string }] };
     tools?: [{ functionDeclarations: GeminiFunctionDeclaration[] }];
     realtimeInputConfig: {
-      automaticActivityDetection:
-        | { endOfSpeechSensitivity: 'END_SENSITIVITY_LOW'; silenceDurationMs: number }
-        | { disabled: true };
+      automaticActivityDetection: {
+        endOfSpeechSensitivity: 'END_SENSITIVITY_LOW';
+        silenceDurationMs: number;
+      };
     };
     inputAudioTranscription: Record<string, never>;
     outputAudioTranscription: Record<string, never>;
@@ -273,7 +255,6 @@ function buildSetupMessage(
   model: string,
   tools: GeminiFunctionDeclaration[],
   instructions: string,
-  manualActivity: boolean,
   voiceName: string | undefined,
   sound: Record<string, unknown>,
   sharpness: VideoSharpness,
@@ -291,12 +272,10 @@ function buildSetupMessage(
       systemInstruction: { parts: [{ text: instructions }] },
       ...(tools.length > 0 ? { tools: [{ functionDeclarations: tools }] } : {}),
       realtimeInputConfig: {
-        automaticActivityDetection: manualActivity
-          ? { disabled: true }
-          : {
-              endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
-              silenceDurationMs: END_OF_SPEECH_SILENCE_MS,
-            },
+        automaticActivityDetection: {
+          endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
+          silenceDurationMs: END_OF_SPEECH_SILENCE_MS,
+        },
       },
       inputAudioTranscription: {},
       outputAudioTranscription: {},
@@ -323,18 +302,7 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
   private closed = false;
   private fatal = false;
   /** Gemini has said it is ending the session at its limit: the close that follows is that. */
-  // Gemini closes a session after about two minutes with nothing from the client.
-  // 20 ms of digital silence every beat is audio to it, bills about half an audio
-  // token a beat (~60 tokens an idle hour), and is not speech, so it starts no turn.
-  // Only the hands-free gate leaves Gemini with nothing to hear; a call streams the mic.
-  private readonly keepalive = new Keepalive(() => {
-    if (this.setupDone) this.sendAudioChunk(SILENT_FRAME_B64);
-  });
   private setupCompleteWaiters: Array<() => void> = [];
-  private gate?: AddressGate;
-  /** Frames the gate produced before the WS handshake finished. */
-  private gateQueue: unknown[] = [];
-  private lastSpokeAt?: number;
   // --- what actually happened on this session, for the closing summary (mirrors VoiceSession.stats()) ---
   private micFrames = 0;
   private micSamples = 0;
@@ -391,74 +359,6 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
       ...(init.callReason !== undefined ? { callReason: init.callReason } : {}),
       ...(deps.carry ? { carry: deps.carry } : {}),
     });
-    if (deps.gate) {
-      this.gate = new AddressGate({
-        vad: deps.gate.makeVad(),
-        transcriber: deps.gate.transcriber,
-        addressWord: () => this.init.addressWord,
-        msSinceSpoke: () =>
-          this.state === 'speaking'
-            ? 0
-            : this.lastSpokeAt === undefined
-              ? undefined
-              : Date.now() - this.lastSpokeAt,
-        endSilenceMs: END_OF_SPEECH_SILENCE_MS,
-        activityStart: () => this.gateSend({ realtimeInput: { activityStart: {} } }),
-        audio: (pcm) =>
-          this.gateSend({
-            realtimeInput: {
-              audio: {
-                data: Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString('base64'),
-                mimeType: 'audio/pcm;rate=16000',
-              },
-            },
-          }),
-        activityEnd: () => this.gateSend({ realtimeInput: { activityEnd: {} } }),
-        unaddressed: (text) => {
-          this.deps.logger.debug(
-            { sessionId: this.init.sessionId },
-            'gemini-live: unaddressed utterance dropped',
-          );
-          this.deps.sendAudio({
-            type: 'audio.transcript_final',
-            sessionId: this.init.sessionId,
-            text,
-            addressed: false,
-          });
-        },
-        onError: (err) => {
-          this.deps.logger.error(
-            { sessionId: this.init.sessionId, err: err.message },
-            'gemini-live: address gate could not transcribe an utterance',
-          );
-          this.deps.sendAudio({
-            type: 'audio.error',
-            code: 'whisper_unavailable',
-            message: `hands-free could not check what you said: ${err.message}`,
-            sessionId: this.init.sessionId,
-          });
-        },
-      });
-    }
-  }
-
-  private gateSend(frame: unknown): void {
-    if (!this.setupDone || !this.ws) {
-      this.gateQueue.push(frame);
-      return;
-    }
-    this.sendRawFrame(frame);
-  }
-
-  private sendRawFrame(frame: unknown): void {
-    try {
-      this.ws?.send(JSON.stringify(frame));
-    } catch (err) {
-      this.deps.logger.warn(
-        { sessionId: this.init.sessionId, err: (err as Error).message },
-        'gemini-live: mic send failed',
-      );
-    }
   }
 
   getMode(): AudioSessionMode {
@@ -466,10 +366,8 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
   }
 
   /**
-   * spec/07 § Session modes — flip the open session's mode. Gemini fixes its
-   * activity detection in the setup message, and hands-free needs it off (the
-   * gate) where a call needs it on, so the flip moves the call to a new
-   * session opened in the new mode.
+   * spec/07 § Session modes — flip the open session's mode. Gemini hears a
+   * call and hands-free the same way, so the flip changes nothing on the wire.
    */
   setMode(next: AudioSessionMode): void {
     if (this.mode === next) return;
@@ -478,15 +376,6 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
       { sessionId: this.init.sessionId, mode: next },
       'gemini-live: mode changed',
     );
-    if (modeRequiresAddress(next) !== (this.gate !== undefined)) this.sessionEnded();
-  }
-
-  /** Hands-free with no gate would answer everything; say so rather than pretend. */
-  private refuseUngatedHandsFree(): void {
-    const message =
-      'hands-free is not available on this voice engine: it cannot check for the address word';
-    this.deps.logger.error({ sessionId: this.init.sessionId }, `gemini-live: ${message}`);
-    this.die(message);
   }
 
   getState(): SessionState {
@@ -520,7 +409,6 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
 
   private setState(next: SessionState): void {
     if (this.state === next) return;
-    if (this.state === 'speaking') this.lastSpokeAt = Date.now();
     this.state = next;
     this.deps.sendAudio({ type: 'audio.state', sessionId: this.init.sessionId, state: next });
   }
@@ -532,10 +420,6 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
         { sessionId: this.init.sessionId, state: this.state },
         'gemini-live: duplicate session_start',
       );
-      return;
-    }
-    if (!this.gate && modeRequiresAddress(this.mode)) {
-      this.refuseUngatedHandsFree();
       return;
     }
     void this.connect().catch((err: Error) => {
@@ -633,7 +517,6 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
           this.getEngineModel(),
           tools,
           instructions,
-          this.gate !== undefined,
           this.deps.voice,
           this.deps.soundConfig ?? {},
           this.deps.videoSharpness,
@@ -646,14 +529,10 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
     if (this.fatal) return;
     if (this.closed) return;
     this.setupDone = true;
-    if (this.gate) this.keepalive.start();
     this.setState('listening');
     const queued = this.micQueue;
     this.micQueue = [];
     for (const b64 of queued) this.sendAudioChunk(b64);
-    const gated = this.gateQueue;
-    this.gateQueue = [];
-    for (const f of gated) this.sendRawFrame(f);
     this.call.attach({
       speakAbout: (text) => {
         this.relaying = true;
@@ -696,11 +575,6 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
     // view (server.ts: sometimes a zero-copy slice of a pooled WS receive
     // buffer) that must not be retained past this call (same contract
     // VoiceSession.onMicFrame documents).
-    if (this.gate) {
-      // The gate copies the frame, and decides what Gemini is sent.
-      await this.gate.feed(pcm);
-      return;
-    }
     const b64 = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString('base64');
     if (!this.setupDone || !this.ws) {
       this.micQueue.push(b64);
@@ -1169,7 +1043,6 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
 
   private onWsClose(code?: number, reason?: Buffer | string): void {
     if (this.closed) return;
-    this.keepalive.stop();
     const why = typeof reason === 'string' ? reason : reason?.toString('utf8');
     this.deps.logger.warn({ sessionId: this.init.sessionId, code, why }, 'gemini-live: ws closed');
     // NO SILENT FAILURES: Gemini hanging up on an open call used to be only a
@@ -1250,8 +1123,6 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
     this.reply?.flush();
     this.lastReply?.flush();
     this.closed = true;
-    this.keepalive.stop();
-    void this.gate?.close();
     const waiters = this.setupCompleteWaiters;
     this.setupCompleteWaiters = [];
     for (const w of waiters) w();

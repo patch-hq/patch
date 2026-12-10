@@ -29,6 +29,7 @@ import { useToolsStore } from '../stores/toolsStore';
 import { useUiStore } from '../stores/uiStore';
 import { deliveryTracker } from './deliveryTracker';
 import { downscaleImage } from './imageResize';
+import { forgetTurn, rememberTurn, storedTurns } from './outbox';
 import { apiUrl } from '../config';
 import { errorCopy } from '@patch/wire';
 
@@ -95,6 +96,31 @@ export function sendMessage(
 ): string {
   counter += 1;
   const localId = `m-${Date.now()}-${counter}`;
+  place(chatId, localId, text, files, opts);
+  return localId;
+}
+
+/**
+ * Put every turn the last run left in the outbox back through the queue, in
+ * the order it was sent: a restart in the middle of an upload, or before the
+ * host took the turn, loses nothing. The host dedups by localId, so a turn it
+ * did get is not delivered twice. Call once, after the stores are up.
+ */
+export function restoreOutbox(): void {
+  for (const t of storedTurns()) {
+    if (chains.get(t.chatId)?.some((i) => i.localId === t.localId)) continue;
+    place(t.chatId, t.localId, t.text, t.files, {}, t.disabledTools);
+  }
+}
+
+function place(
+  chatId: string,
+  localId: string,
+  text: string,
+  files: OutgoingFile[],
+  opts: { hold?: boolean },
+  disabledTools?: string[],
+): void {
   // Step 3 of 3 (spec/14 & spec/15 § Composer → Attachments) — every file
   // already carries its ref when it was uploaded at ATTACH time: nothing to
   // upload, so skip the whole upload-staging dance and render exactly as an
@@ -105,7 +131,7 @@ export function sendMessage(
     localId,
     text,
     files,
-    disabledTools: useToolsStore.getState().disabledFor(chatId),
+    disabledTools: disabledTools ?? useToolsStore.getState().disabledFor(chatId),
     refs: files.length === 0 ? [] : allResolved ? files.map((f) => f.ref!) : null,
     held: opts.hold === true,
     cancelled: false,
@@ -130,8 +156,19 @@ export function sendMessage(
           })),
         },
   );
+  if (!item.held) remember(item);
   enqueue(item);
-  return localId;
+}
+
+function remember(item: Outgoing): void {
+  rememberTurn({
+    chatId: item.chatId,
+    localId: item.localId,
+    text: item.text,
+    // A promise cannot be stored; the file's ref or local copy is what a restart uses.
+    files: item.files.map(({ refPromise: _p, ...f }) => f),
+    disabledTools: item.disabledTools,
+  });
 }
 
 /**
@@ -231,6 +268,7 @@ export function releaseHeld(chatId: string, localId: string): void {
   const item = chains.get(chatId)?.find((i) => i.localId === localId);
   if (!item) return;
   item.held = false;
+  remember(item);
   drain(chatId);
 }
 
@@ -245,6 +283,7 @@ export function cancelHeld(chatId: string, localId: string): void {
   item.cancelled = true;
   chain.splice(chain.indexOf(item), 1);
   useChatStore.getState().removeLocalMessage(chatId, localId);
+  forgetTurn(chatId, localId);
   drain(chatId);
 }
 
@@ -268,6 +307,7 @@ export function retryUpload(chatId: string, localId: string): void {
 export function discardUpload(chatId: string, localId: string): void {
   failed.delete(key(chatId, localId));
   useChatStore.getState().removeLocalMessage(chatId, localId);
+  forgetTurn(chatId, localId);
 }
 
 function enqueue(item: Outgoing): void {

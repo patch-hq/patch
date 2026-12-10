@@ -26,7 +26,7 @@ import { api } from '../../../src/api/rest';
 import { HostToolHeader } from '../../../src/components/HostToolHeader';
 import { isHostOffline, isSaveConflict } from '../../../src/lib/hostFiles';
 import { useGoBack } from '../../../src/lib/goBack';
-import { usePresenceStore } from '../../../src/stores/presenceStore';
+import { usePresenceStore, hostNameOf } from '../../../src/stores/presenceStore';
 import { fonts, radii, space, textMin, useTheme } from '../../../src/lib/theme';
 
 interface Loaded {
@@ -39,7 +39,7 @@ export default function HostFileEditor(): React.ReactElement {
   const colors = useTheme();
   const { hostId, path } = useLocalSearchParams<{ hostId: string; path: string }>();
   const goBack = useGoBack(`/hosts/${hostId}`);
-  const hostName = usePresenceStore((s) => s.hosts[hostId]?.host?.hostName ?? hostId);
+  const hostName = usePresenceStore((s) => hostNameOf(s.hosts[hostId], hostId));
 
   const [loaded, setLoaded] = React.useState<Loaded | null>(null);
   const [text, setText] = React.useState('');

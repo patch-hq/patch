@@ -4,7 +4,12 @@
 // without a React Native renderer; the components read from here so the two
 // failure modes (WS-down vs daemon-down) never silently collapse into one.
 
-import type { ConnectionState, DaemonPresence, HostPresence } from '../stores/presenceStore';
+import {
+  hostNameOf,
+  type ConnectionState,
+  type DaemonPresence,
+  type HostPresence,
+} from '../stores/presenceStore';
 import type { ThemeColors } from './theme';
 
 // The Chats-tab header's connection dot (spec/15 ## Chats tab § Header)
@@ -43,8 +48,7 @@ export function hostsDownSummary(hosts: Record<string, HostPresence>): string | 
   if (down.length === 0) return null;
   return down
     .map((h) => {
-      const name =
-        h.host?.hostName ?? (h as { registeredName?: string | null }).registeredName ?? h.hostId;
+      const name = hostNameOf(h, h.hostId);
       const d = new Date(h.lastSeenAt as number);
       const hhmm = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
       return `${name}: offline, last seen ${hhmm}`;

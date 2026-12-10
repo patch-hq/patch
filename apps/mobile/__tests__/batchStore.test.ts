@@ -1,6 +1,6 @@
 // batchStore (spec/15 § Batch view). The batch itself is server-owned; this
-// store is a thin poll of GET /api/batch plus the purely-local "which view
-// the Chats column is showing" preference (`mode`), persisted via MMKV.
+// store is a thin poll of GET /api/batch plus the local "start picker open"
+// flag (`mode`).
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { vi } from 'vitest';
@@ -94,12 +94,13 @@ describe('batchStore', () => {
     expect(useBatchStore.getState().batch).toBeNull();
   });
 
-  it('mode persists across instances via MMKV', async () => {
+  it('a batch ending hands back the normal list, not the start picker', async () => {
     const { useBatchStore } = await import('../src/stores/batchStore');
     useBatchStore.getState()._reset();
+    useBatchStore.setState({ batch: running(), mode: 'batch', loaded: true });
+    getBatch.mockResolvedValueOnce({ batch: null, carryover: [] });
+    await useBatchStore.getState().refresh();
     expect(useBatchStore.getState().mode).toBe('regular');
-    useBatchStore.getState().setMode('batch');
-    expect(useBatchStore.getState().mode).toBe('batch');
   });
 
   it('a slow poll that started before a change does not overwrite the change when it lands', async () => {

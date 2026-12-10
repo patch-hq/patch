@@ -86,6 +86,12 @@ const PREFS = {
   },
 };
 
+/** A fake Silero: a window with any sound in it is speech. */
+const fakeVad = async () => ({
+  label: 'Silero VAD',
+  probability: async (w: Int16Array) => (w.some((x) => x !== 0) ? 0.9 : 0.01),
+  reset: () => undefined,
+});
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 5; i++) await act(async () => {});
 };
@@ -100,6 +106,16 @@ afterEach(() => {
   endVoiceCall({ silent: true });
   cleanup();
 });
+
+const silentPlayback = { write: () => {}, finish: async () => {}, stop: () => {} };
+
+/** A streamed speak that answers each piece with one audio chunk, telling `seen` what was asked. */
+const speakStream = (seen: (path: string, body: object) => void) =>
+  async function* (path: string, body: object): AsyncGenerator<unknown> {
+    seen(path, body);
+    yield { pcmBase64: 'AAAA', sampleRate: 24000 };
+    yield { done: true, costUsd: null };
+  };
 
 describe('direct call', () => {
   it('a browser with no keys has No speech engine and nothing starts', async () => {
@@ -137,16 +153,16 @@ describe('direct call', () => {
   it('reads the reply a sentence at a time as it streams in, and never a tool call', async () => {
     const mic = fakeRecorder();
     const spoken: string[] = [];
-    const post = vi.fn(async (path: string, body: object) => {
-      if (path.endsWith('/speak')) spoken.push((body as { text: string }).text);
-      return path.endsWith('/speak') ? { pcmBase64: 'AAAA', sampleRate: 24000 } : { ok: true };
-    }) as never;
+    const post = vi.fn(async () => ({ ok: true })) as never;
     await startDirectCall('c1', {
       recorder: async () => mic.rec,
+      vad: fakeVad,
       turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
       post,
+      stream: speakStream((_, body) => spoken.push((body as { text: string }).text)),
       player: () => ({
         prepare: (): PreparedSpeech => ({ play: async () => {}, stop: () => {} }),
+        open: () => silentPlayback,
         close: () => {},
       }),
     });
@@ -187,16 +203,22 @@ describe('direct call', () => {
     const post = vi.fn(async (path: string, body: object) => {
       posts.push([path, body as Record<string, unknown>]);
       if (path.endsWith('/transcribe')) return { transcript: 'what is the status' };
-      if (path.endsWith('/speak')) return { pcmBase64: 'AAAA', sampleRate: 24000 };
       return { ok: true };
     }) as never;
     await startDirectCall('c1', {
       recorder: async () => mic.rec,
+      vad: fakeVad,
       turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
       post,
+      stream: speakStream((path, body) => posts.push([path, body as Record<string, unknown>])),
       player: () => ({
         prepare: (): PreparedSpeech => ({
           play: async () => void played.push('piece'),
+          stop: () => {},
+        }),
+        open: () => ({
+          write: () => {},
+          finish: async () => void played.push('piece'),
           stop: () => {},
         }),
         close: () => {},
@@ -274,6 +296,7 @@ describe('direct call', () => {
     const mic = fakeRecorder();
     await startDirectCall('c1', {
       recorder: async () => mic.rec,
+      vad: fakeVad,
       turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
       post: (async (path: string) => {
         if (path.endsWith('/transcribe')) throw new Error('The account has no Groq key');
@@ -281,6 +304,7 @@ describe('direct call', () => {
       }) as never,
       player: () => ({
         prepare: () => ({ play: async () => {}, stop: () => {} }),
+        open: () => silentPlayback,
         close: () => {},
       }),
     });
@@ -295,7 +319,7 @@ describe('direct call', () => {
     expect(directCallActive()).toBe(true);
   });
 
-  it('a Smart Turn model that will not load is named, and the long pause still sends', async () => {
+  it('a Smart Turn model that will not load is named, and nothing is sent', async () => {
     const mic = fakeRecorder();
     const sent: string[] = [];
     usePreferencesStore.setState({
@@ -303,6 +327,7 @@ describe('direct call', () => {
     });
     await startDirectCall('c1', {
       recorder: async () => mic.rec,
+      vad: fakeVad,
       turn: async () => {
         throw new Error("the server's Smart Turn model does not match its pinned checksum");
       },
@@ -313,6 +338,7 @@ describe('direct call', () => {
       }) as never,
       player: () => ({
         prepare: () => ({ play: async () => {}, stop: () => {} }),
+        open: () => silentPlayback,
         close: () => {},
       }),
     });
@@ -323,9 +349,59 @@ describe('direct call', () => {
     expect(useVoiceStore.getState().call?.direct?.status.failure).toMatch(
       /^Smart Turn failed — .*pinned checksum/,
     );
-    mic.speak(1400, false);
+    mic.speak(5000, false);
     await flush();
-    expect(sent).toEqual(['hello out there']);
+    expect(sent).toEqual([]);
+  });
+
+  it('Smart Turn switched off: the call does not start and names it', async () => {
+    usePreferencesStore.setState({
+      preferences: { ...PREFS, dictationTurnDetection: false },
+    });
+    await startDirectCall('c1', {
+      recorder: async () => fakeRecorder().rec,
+      vad: fakeVad,
+      turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
+      player: () => ({
+        prepare: () => ({ play: async () => {}, stop: () => {} }),
+        open: () => silentPlayback,
+        close: () => {},
+      }),
+    });
+    expect(directCallActive()).toBe(false);
+    expect(useUiStore.getState().errors.at(-1)?.detail).toMatch(/Smart Turn is switched off/);
+  });
+});
+
+describe('direct call speech detection', () => {
+  it('a Silero VAD model that will not load is named, and nothing is sent', async () => {
+    const mic = fakeRecorder();
+    const sent: string[] = [];
+    usePreferencesStore.setState({ preferences: { ...PREFS, dictationPauseSeconds: 2 } });
+    await startDirectCall('c1', {
+      recorder: async () => mic.rec,
+      vad: async () => {
+        throw new Error("the server's Silero VAD model does not match its pinned checksum");
+      },
+      turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
+      post: (async (path: string, body: { text?: string }) => {
+        if (path.endsWith('/transcribe')) return { transcript: 'hello out there' };
+        if (path.endsWith('/turn')) sent.push(body.text ?? '');
+        return {};
+      }) as never,
+      player: () => ({
+        prepare: () => ({ play: async () => {}, stop: () => {} }),
+        open: () => silentPlayback,
+        close: () => {},
+      }),
+    });
+    mic.speak(1500, true);
+    mic.speak(3000, false);
+    await flush();
+    expect(useVoiceStore.getState().call?.direct?.status.failure).toMatch(
+      /^Silero VAD failed — .*pinned checksum/,
+    );
+    expect(sent).toEqual([]);
   });
 });
 
@@ -388,10 +464,12 @@ describe('pausing a direct call', () => {
         opened.push(mic);
         return mic.rec;
       },
+      vad: fakeVad,
       turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
       post: (async () => ({})) as never,
       player: () => ({
         prepare: () => ({ play: async () => {}, stop: () => {} }),
+        open: () => silentPlayback,
         close: () => {},
       }),
     });

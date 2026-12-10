@@ -13,8 +13,8 @@
 // existed, and the host builds it once from a full scan (logged). A list that
 // exists but cannot be read is an error, not a reason to scan quietly.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { writeFileAtomicSync } from './atomicWrite.js';
 import type { Logger } from 'pino';
 import { backRecord } from '@patch/wire';
 import type { ChatMeta } from './meta.js';
@@ -98,10 +98,7 @@ export class LiveChats {
     // Until the list is complete, a file holding only what happened since would
     // read as the whole list at the next start.
     if (!this.established) return;
-    mkdirSync(dirname(this.path), { recursive: true });
-    const tmp = `${this.path}.tmp.${process.pid}`;
-    writeFileSync(tmp, JSON.stringify({ chats: [...this.ids].sort() }), { mode: 0o600 });
-    renameSync(tmp, this.path);
+    writeFileAtomicSync(this.path, JSON.stringify({ chats: [...this.ids].sort() }), 0o600);
     this.logger.debug({ count: this.ids.size }, 'live-chats list written');
   }
 }

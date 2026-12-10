@@ -18,6 +18,12 @@ import {
   DirectSttChoice,
   DirectTtsChoice,
 } from '@patch/wire/direct-call';
+import {
+  MIN_SPEECH_MS_CHOICES,
+  VAD_THRESHOLD_CHOICES,
+  directCallVadSettings,
+} from '@patch/wire/silero-vad';
+import { directCallTurnComplete, TURN_COMPLETE_CHOICES } from '@patch/wire/smart-turn';
 import { CALL_ROW, CHATS_OWN_AGENT, type CatalogProvider } from '@patch/wire/audio';
 import { compactModelLabel } from '@patch/wire';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
@@ -295,6 +301,75 @@ export function DirectCallRows(): JSX.Element {
     );
   }
   return <Steps report={report} />;
+}
+
+/**
+ * How a direct call tells speech from noise (spec/07 § Direct calls): Silero VAD's
+ * speech probability threshold, and the least speech that counts. Absent is
+ * Silero's own default.
+ */
+export function DirectCallSpeechRows(): JSX.Element {
+  const prefs = usePreferencesStore((s) => s.preferences);
+  const loaded = usePreferencesStore((s) => s.loaded);
+  const { threshold, minSpeechMs } = directCallVadSettings(prefs);
+  const turnComplete = directCallTurnComplete(prefs);
+  return (
+    <>
+      <Row
+        title="Speech sensitivity threshold"
+        sub="Higher ignores more background noise but may miss quiet speech."
+        testid="direct-vad-threshold-row"
+        className="stack set-row-choices"
+      >
+        <Pills
+          label="Speech threshold"
+          options={VAD_THRESHOLD_CHOICES}
+          labels={Object.fromEntries(VAD_THRESHOLD_CHOICES.map((c) => [c, c]))}
+          value={String(threshold) as (typeof VAD_THRESHOLD_CHOICES)[number]}
+          disabled={!loaded}
+          testid="direct-vad-threshold"
+          onChange={(next) =>
+            void patchShared('speech threshold', { directCallVadThreshold: Number(next) })
+          }
+        />
+      </Row>
+      <Row
+        title="Shortest speech that counts"
+        testid="direct-vad-min-speech-row"
+        className="stack set-row-choices"
+      >
+        <Pills
+          label="Shortest speech"
+          options={MIN_SPEECH_MS_CHOICES}
+          labels={Object.fromEntries(MIN_SPEECH_MS_CHOICES.map((c) => [c, `${c} ms`]))}
+          value={String(minSpeechMs) as (typeof MIN_SPEECH_MS_CHOICES)[number]}
+          disabled={!loaded}
+          testid="direct-vad-min-speech"
+          onChange={(next) =>
+            void patchShared('shortest speech', { directCallMinSpeechMs: Number(next) })
+          }
+        />
+      </Row>
+      <Row
+        title="Finished-speaking threshold"
+        sub="Smart Turn's confidence that you have finished before what you said is sent. Higher waits longer."
+        testid="direct-turn-complete-row"
+        className="stack set-row-choices"
+      >
+        <Pills
+          label="Finished threshold"
+          options={TURN_COMPLETE_CHOICES}
+          labels={Object.fromEntries(TURN_COMPLETE_CHOICES.map((c) => [c, c]))}
+          value={String(turnComplete) as (typeof TURN_COMPLETE_CHOICES)[number]}
+          disabled={!loaded}
+          testid="direct-turn-complete"
+          onChange={(next) =>
+            void patchShared('finished threshold', { directCallTurnComplete: Number(next) })
+          }
+        />
+      </Row>
+    </>
+  );
 }
 
 /** What the chat's agent is told on each turn spoken on a direct call (spec/07 § Direct calls). */

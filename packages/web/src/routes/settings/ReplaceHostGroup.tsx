@@ -15,6 +15,7 @@ import { hostLabel, sortHosts } from './hostScope.js';
 import { serverSays } from './ManagerHomeGroup.js';
 import { Group, Row } from './ui.js';
 import { errorCopy } from '@patch/wire';
+import { count } from '@patch/wire';
 
 export function ReplaceHostGroup({ host }: { host: HostPresence }): JSX.Element {
   const pushError = useUiStore((s) => s.pushError);
@@ -81,7 +82,7 @@ export function ReplaceHostGroup({ host }: { host: HostPresence }): JSX.Element 
           <div className="set-row-head">
             <div className="set-row-text">
               <span className="set-row-title">
-                {plan.to.name} takes over {plan.chats} {plan.chats === 1 ? 'chat' : 'chats'}
+                {plan.to.name} takes over {count(plan.chats, 'chat')}
               </span>
               <span className="set-sub">Carry each folder and session store to the same path.</span>
             </div>

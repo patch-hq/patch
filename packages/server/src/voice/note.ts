@@ -23,6 +23,7 @@
 // NEVER silently dropped.
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { PassThrough } from 'node:stream';
 import { z } from 'zod';
 import { CLOUD_STT_ENGINES, CLOUD_TTS_ENGINES, DirectTtsSound } from '@patch/wire/direct-call';
 import type { Logger } from 'pino';
@@ -376,11 +377,28 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     string,
     { resolve: (ev: DirectResponse) => void; timeout: NodeJS.Timeout }
   >();
+  /** Streamed speaks waiting on their host: its audio chunks and then its answer. */
+  const pendingStream = new Map<
+    string,
+    {
+      chunk: (ev: Extract<WireEvent, { type: 'patch.voice.direct_speak_chunk' }>) => void;
+      final: (ev: DirectResponse) => void;
+    }
+  >();
   deps.hostLink.onEvent((event: WireEvent) => {
+    if (event.type === 'patch.voice.direct_speak_chunk') {
+      pendingStream.get(event.requestId)?.chunk(event);
+      return;
+    }
     if (
       event.type !== 'patch.voice.direct_transcribe_response' &&
       event.type !== 'patch.voice.direct_speak_response'
     ) {
+      return;
+    }
+    const streaming = pendingStream.get(event.requestId);
+    if (streaming) {
+      streaming.final(event);
       return;
     }
     const w = pendingDirect.get(event.requestId);
@@ -464,8 +482,140 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       voice: z.string().min(1),
       sound: DirectTtsSound,
       text: z.string().min(1).max(5000),
+      /** Answer as newline-delimited JSON as the audio arrives, rather than one body at the end. */
+      stream: z.boolean().optional(),
     })
     .strict();
+
+  /**
+   * A streamed speak (spec/07 § Direct calls): the reply is newline-delimited
+   * JSON, one `{pcmBase64, sampleRate}` per audio chunk as the host sends it,
+   * then `{done: true, costUsd}` — or `{error: {code, message}}` if the engine
+   * dies part-way. A failure before the first chunk is the ordinary JSON error
+   * with its status. The host is told to stop the engine if the device hangs up.
+   * A host that predates streaming answers with the whole clip, which is one chunk.
+   */
+  function streamSpeak(
+    surfaceId: string,
+    reply: FastifyReply,
+    data: z.infer<typeof SpeakBody>,
+  ): Promise<FastifyReply> {
+    const requestId = deps.idGenerator();
+    const timeoutMs = deps.directSpeechTimeoutMs ?? DIRECT_SPEECH_TIMEOUT_MS;
+    const out = new PassThrough();
+    return new Promise((resolve) => {
+      let started = false;
+      let finished = false;
+      let nextSeq = 0;
+      let timer: NodeJS.Timeout | undefined;
+      const line = (o: object): void => void out.write(`${JSON.stringify(o)}\n`);
+      const begin = (): void => {
+        if (started) return;
+        started = true;
+        reply
+          .code(200)
+          .header('content-type', 'application/x-ndjson')
+          .header('cache-control', 'no-cache')
+          .header('x-accel-buffering', 'no');
+        void reply.send(out);
+        resolve(reply);
+      };
+      const end = (): void => {
+        finished = true;
+        clearTimeout(timer);
+        pendingStream.delete(requestId);
+        out.end();
+      };
+      const fail = (code: string, message: string): void => {
+        if (finished) return;
+        if (started) {
+          line({ error: { code, message } });
+          end();
+          return;
+        }
+        finished = true;
+        clearTimeout(timer);
+        pendingStream.delete(requestId);
+        out.destroy();
+        deps.logger.warn(`voice: direct call speech failed — ${message}`);
+        resolve(
+          reply
+            .code(code === 'key_missing' ? 409 : code === 'daemon_timeout' ? 504 : 502)
+            .send({ error: code, message }),
+        );
+      };
+      const failFrom = (ev: DirectResponse): void =>
+        fail(ev.error?.code ?? 'internal', ev.error?.message ?? 'speech failed');
+      const arm = (): void => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          cancelHost();
+          fail(
+            'daemon_timeout',
+            "the chat's host did not answer the speech — it may be offline or need updating",
+          );
+        }, timeoutMs);
+      };
+      const cancelHost = (): void => {
+        deps.hostLink.send(surfaceId, {
+          type: 'patch.voice.direct_speak_cancel',
+          requestId,
+          chatId: data.chatId,
+        });
+      };
+      const chunk = (pcmBase64: string): void => {
+        begin();
+        line({ pcmBase64, sampleRate: 24000 });
+      };
+      pendingStream.set(requestId, {
+        chunk: (ev) => {
+          if (finished) return;
+          if (ev.seq !== nextSeq) {
+            cancelHost();
+            fail(
+              'internal',
+              `the host's audio arrived out of order (${ev.seq}, wanted ${nextSeq})`,
+            );
+            return;
+          }
+          nextSeq++;
+          arm();
+          chunk(ev.pcmBase64);
+        },
+        final: (ev) => {
+          if (finished) return;
+          if (!ev.ok) {
+            failFrom(ev);
+            return;
+          }
+          // An older host answers with the whole clip in the response.
+          if ('pcmBase64' in ev && ev.pcmBase64) chunk(ev.pcmBase64);
+          else if (!started) {
+            fail('engine_failed', 'it returned no audio');
+            return;
+          }
+          line({ done: true, costUsd: ev.costUsd ?? null });
+          end();
+        },
+      });
+      // The device hung up before the reply ended: the host stops the engine.
+      reply.raw.once('close', () => {
+        if (finished) return;
+        cancelHost();
+        finished = true;
+        clearTimeout(timer);
+        pendingStream.delete(requestId);
+        out.destroy();
+        resolve(reply);
+      });
+      arm();
+      deps.hostLink.send(surfaceId, {
+        type: 'patch.voice.direct_speak_request',
+        requestId,
+        ...data,
+      });
+    });
+  }
 
   app.post(
     '/api/voice/direct/speak',
@@ -475,6 +625,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       if (!deps.chatRegistry.get(body.data.chatId)) {
         return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
       }
+      if (body.data.stream === true) return streamSpeak(auth.surfaceId, reply, body.data);
       const result = await awaitDirect(auth.surfaceId, (requestId) => ({
         type: 'patch.voice.direct_speak_request',
         requestId,

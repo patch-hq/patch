@@ -2,7 +2,7 @@
 // the cloud speech routes carry one utterance or one reply piece to the chat's
 // host and back, the turn route lands the words as a voice turn, and each
 // surface's engine report is kept for Settings.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +16,8 @@ import { SpeechEngineStore } from '../src/speech-engines.js';
 class FakeDirectHost extends InProcessHostLink {
   sent: WireEvent[] = [];
   answer: 'ok' | 'key_missing' | 'silent' = 'ok';
+  /** How a streamed speak is answered: chunks then the answer, a host that predates streaming, or a death part-way. */
+  streaming: 'chunks' | 'old-host' | 'dies' | 'out-of-order' | 'hold' = 'chunks';
 
   override send(surfaceId: string, event: WireEvent): void {
     super.send(surfaceId, event);
@@ -38,6 +40,54 @@ class FakeDirectHost extends InProcessHostLink {
               error: { code: 'key_missing', message: 'no Groq key is set on this host' },
             },
       );
+    }
+    if (event.type === 'patch.voice.direct_speak_request' && event.stream === true) {
+      const chunk = (seq: number, pcmBase64: string) =>
+        this.emit({
+          type: 'patch.voice.direct_speak_chunk',
+          requestId: event.requestId,
+          seq,
+          pcmBase64,
+        });
+      if (this.answer === 'key_missing') {
+        this.emit({
+          type: 'patch.voice.direct_speak_response',
+          requestId: event.requestId,
+          ok: false,
+          error: { code: 'key_missing', message: 'no OpenAI key is set on this host' },
+        });
+      } else if (this.streaming === 'hold') {
+        chunk(0, 'AAEC');
+      } else if (this.streaming === 'old-host') {
+        this.emit({
+          type: 'patch.voice.direct_speak_response',
+          requestId: event.requestId,
+          ok: true,
+          pcmBase64: 'AAEC',
+          costUsd: 0.5,
+        });
+      } else if (this.streaming === 'out-of-order') {
+        chunk(1, 'AAEC');
+      } else {
+        chunk(0, 'AAEC');
+        chunk(1, 'AwQF');
+        this.emit(
+          this.streaming === 'dies'
+            ? {
+                type: 'patch.voice.direct_speak_response',
+                requestId: event.requestId,
+                ok: false,
+                error: { code: 'engine_failed', message: 'connection reset' },
+              }
+            : {
+                type: 'patch.voice.direct_speak_response',
+                requestId: event.requestId,
+                ok: true,
+                costUsd: 0.002,
+              },
+        );
+      }
+      return;
     }
     if (event.type === 'patch.voice.direct_speak_request') {
       this.emit(
@@ -183,6 +233,137 @@ describe('direct call routes', () => {
     } finally {
       await built.app.close();
     }
+  });
+
+  describe('a streamed speak', () => {
+    const body = {
+      chatId: 'c1',
+      engine: 'openai',
+      model: 'gpt-4o-mini-tts',
+      voice: 'coral',
+      sound: { speed: 1 },
+      text: 'All done.',
+      stream: true,
+    };
+    const lines = (text: string) =>
+      text
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l));
+    interface Injected {
+      statusCode: number;
+      body: string;
+      headers: Record<string, unknown>;
+      json(): { message: string };
+    }
+    const speak = (
+      built: { app: { inject: (o: object) => Promise<Injected> } },
+      auth: object,
+    ): Promise<Injected> =>
+      built.app.inject({
+        method: 'POST',
+        url: '/api/voice/direct/speak',
+        headers: auth,
+        payload: body,
+      });
+
+    it('relays each chunk as a line, in order, then the price', async () => {
+      const { built, hostLink, auth } = await makeApp();
+      try {
+        const res = await speak(built, auth);
+        expect(res.statusCode).toBe(200);
+        expect(res.headers['content-type']).toMatch(/application\/x-ndjson/);
+        expect(lines(res.body)).toEqual([
+          { pcmBase64: 'AAEC', sampleRate: 24000 },
+          { pcmBase64: 'AwQF', sampleRate: 24000 },
+          { done: true, costUsd: 0.002 },
+        ]);
+        const asked = hostLink.sent.find((e) => e.type === 'patch.voice.direct_speak_request');
+        expect(asked).toMatchObject({ stream: true });
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('a host that predates streaming answers whole, which is relayed as one chunk', async () => {
+      const { built, hostLink, auth } = await makeApp();
+      try {
+        hostLink.streaming = 'old-host';
+        const res = await speak(built, auth);
+        expect(lines(res.body)).toEqual([
+          { pcmBase64: 'AAEC', sampleRate: 24000 },
+          { done: true, costUsd: 0.5 },
+        ]);
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('a failure before any audio is the ordinary error; one part-way is a line naming it', async () => {
+      const { built, hostLink, auth } = await makeApp();
+      try {
+        hostLink.answer = 'key_missing';
+        const early = await speak(built, auth);
+        expect(early.statusCode).toBe(409);
+        expect(early.json().message).toMatch(/no OpenAI key/);
+        hostLink.answer = 'ok';
+        hostLink.streaming = 'dies';
+        const late = await speak(built, auth);
+        expect(late.statusCode).toBe(200);
+        expect(lines(late.body).at(-1)).toEqual({
+          error: { code: 'engine_failed', message: 'connection reset' },
+        });
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('audio out of order is refused loudly, and a silent host times out', async () => {
+      const { built, hostLink, auth } = await makeApp();
+      try {
+        hostLink.streaming = 'out-of-order';
+        const bad = await speak(built, auth);
+        expect(bad.statusCode).toBe(502);
+        expect(bad.json().message).toMatch(/out of order/);
+        hostLink.answer = 'silent';
+        expect((await speak(built, auth)).statusCode).toBe(504);
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('tells the host to stop the engine when the device hangs up', async () => {
+      const { built, hostLink, auth } = await makeApp();
+      try {
+        hostLink.streaming = 'hold';
+        await built.app.listen({ port: 0, host: '127.0.0.1' });
+        const port = (built.app.server.address() as { port: number }).port;
+        const abort = new AbortController();
+        const res = await fetch(`http://127.0.0.1:${port}/api/voice/direct/speak`, {
+          method: 'POST',
+          headers: { ...auth, 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: abort.signal,
+        });
+        const reader = res.body!.getReader();
+        const first = await reader.read();
+        expect(new TextDecoder().decode(first.value)).toContain('AAEC');
+        abort.abort();
+        await vi.waitFor(() =>
+          expect(hostLink.sent.some((e) => e.type === 'patch.voice.direct_speak_cancel')).toBe(
+            true,
+          ),
+        );
+        const asked = hostLink.sent.find((e) => e.type === 'patch.voice.direct_speak_request');
+        const cancel = hostLink.sent.find((e) => e.type === 'patch.voice.direct_speak_cancel');
+        expect(cancel).toMatchObject({
+          requestId: (asked as { requestId: string }).requestId,
+          chatId: 'c1',
+        });
+      } finally {
+        await built.app.close();
+      }
+    });
   });
 
   it('turn injects the words as a voice turn of the caller’s own kind', async () => {

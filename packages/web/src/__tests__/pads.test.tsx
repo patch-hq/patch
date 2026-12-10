@@ -200,6 +200,7 @@ describe('PadPane', () => {
     wrap(<PadPane padId="care" />);
     const frame = await screen.findByTestId('pad-frame');
     expect(frame).toHaveAttribute('src', '/api/padx/care/sig/');
+    expect(frame).not.toHaveAttribute('title');
     expect(screen.getByText('Dog Log')).toBeInTheDocument();
     expect(screen.getByText('Working')).toBeInTheDocument();
   });

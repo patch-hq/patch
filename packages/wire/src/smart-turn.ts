@@ -19,8 +19,17 @@ export const SMART_TURN_MODEL = {
 } as const;
 /** Smart Turn's own decision threshold: at or above this, the speaker has finished. */
 export const TURN_COMPLETE = 0.5;
-/** Quiet this long after speech asks Smart Turn whether the speaker has finished. */
+/** Dictation only: quiet this long after speech asks Smart Turn whether the speaker has finished. */
 export const TURN_CHECK_PAUSE_MS = 700;
+/** What Settings → Voice calls → Direct calls offers; the CLI may set any value in the preference's range. */
+export const TURN_COMPLETE_CHOICES = ['0.3', '0.4', '0.5', '0.6', '0.7', '0.8'] as const;
+
+/** The direct-call "finished" threshold, absent at Smart Turn's own default. */
+export function directCallTurnComplete(prefs: {
+  directCallTurnComplete?: number | undefined;
+}): number {
+  return prefs.directCallTurnComplete ?? TURN_COMPLETE;
+}
 
 export const SMART_TURN_SAMPLE_RATE = 16000;
 const N_SAMPLES = 8 * SMART_TURN_SAMPLE_RATE;

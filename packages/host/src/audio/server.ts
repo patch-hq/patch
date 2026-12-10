@@ -40,7 +40,6 @@ import {
   DEFAULT_VOICE_AGENT,
   VOICE_AGENT_ENGINES,
   DIRECT_PROVIDER_SURFACES,
-  modeRequiresAddress,
   soundConfig,
   toneFor,
   setupVoice,
@@ -71,7 +70,7 @@ import { startCallHeartbeat, type CallHeartbeat } from './call-heartbeat.js';
 import type { WhisperBackend } from './whisper.js';
 import type { TtsBackend, TtsSpeaker } from './tts.js';
 import type { TurnDetector } from './smartTurn.js';
-import { GeminiLiveSession, type GeminiLiveDeps } from './gemini-live.js';
+import { GeminiLiveSession } from './gemini-live.js';
 import { CascadeSession, optionalTurnDetector } from './cascade.js';
 import { chatModel } from './cascade-model.js';
 import { claudeSubscriptionModel, type ClaudeSubscriptionModelOptions } from './cascade-claude.js';
@@ -1551,18 +1550,9 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             ...managerDeps,
           };
           if (backend === 'gemini') {
-            // Only hands-free needs the host's address gate (spec/07 § Session
-            // modes). A call hands the mic straight to Gemini's own turn-taking.
-            let gate: GeminiLiveDeps['gate'];
-            if (modeRequiresAddress(init.mode ?? 'call')) {
-              const geminiVad = buildVad();
-              if (geminiVad === null) return null;
-              gate = { makeVad: (): Vad => geminiVad, transcriber: opts.whisper };
-            }
             return new GeminiLiveSession(init, {
               ...common,
               apiKey: readKey(opts.geminiApiKey)!,
-              ...(gate ? { gate } : {}),
               // refuseChoice() has refused a session with no model.
               model: setup!.model!,
               extra,

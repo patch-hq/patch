@@ -53,6 +53,8 @@ export interface HostPresence {
   online: boolean;
   lastSeenAt: number | null;
   host: Omit<HostInfoEvent, 'type'> | null;
+  /** The name the server registered the host under; names it before its own report arrives. */
+  registeredName?: string | null;
   accounts: Record<string, HostAccount>;
   /**
    * That host's Claude Code settings.json + memory entries
@@ -65,6 +67,14 @@ export interface HostPresence {
   offlineReason?: string | null;
   /** When it dropped off (ms), so a busy host can read as offline once it has been gone a while. */
   offlineAt?: number | null;
+}
+
+/** The name a host goes by on screen: its own report, else the registered name, else its id. */
+export function hostNameOf(
+  p: Pick<HostPresence, 'host' | 'registeredName'> | undefined,
+  hostId: string,
+): string {
+  return p?.host?.hostName ?? p?.registeredName ?? hostId;
 }
 
 /**
@@ -265,6 +275,7 @@ export const usePresenceStore = create<PresenceState>((set, get) => ({
         online: h.online,
         lastSeenAt: h.lastSeenAt,
         host: h.host,
+        registeredName: h.registeredName ?? null,
         accounts,
         // The greeting carries no settings snapshot; the server replays it as
         // a separate frame right after. Keep one already received.

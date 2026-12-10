@@ -87,7 +87,7 @@ export async function preloadCallSounds(): Promise<void> {
  */
 export const CUE_MS: Readonly<Record<CallCue, number>> = {
   connected: 500,
-  'passed-to-agent': 150,
+  'passed-to-agent': 650,
   reconnected: 500,
   paused: 600,
   ended: 750,

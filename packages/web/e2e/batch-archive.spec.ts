@@ -40,8 +40,6 @@ test.describe('removing a batch member', () => {
     });
 
     await page.goto(HARNESS);
-    await page.getByTestId('sidebar-view-trigger').click();
-    await page.getByTestId('sidebar-view-option-batch').click();
     await expect(page.getByTestId('batch-row-chat_bus')).toBeVisible();
 
     await page.getByTestId('batch-remove-chat_bus').click();
@@ -49,11 +47,8 @@ test.describe('removing a batch member', () => {
     // The route handler runs asynchronously after the click; poll rather than read once.
     await expect.poll(() => removed).toBe(true);
     await expect(page.getByTestId('batch-row-chat_bus')).toHaveCount(0);
-    await expect(page.getByTestId('batch-empty')).toBeVisible();
 
     // The chat itself is untouched — still a normal row in the regular list.
-    await page.getByTestId('sidebar-view-trigger').click();
-    await page.getByTestId('sidebar-view-option-all').click();
     await expect(page.getByTestId('chat-row-chat_bus')).toBeVisible();
   });
 });

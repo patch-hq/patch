@@ -29,8 +29,6 @@ test.describe('batch view before and at check-in', () => {
       }),
     );
     await page.goto(HARNESS);
-    await page.getByTestId('sidebar-view-trigger').click();
-    await page.getByTestId('sidebar-view-option-batch').click();
 
     const row = page.getByTestId('batch-row-chat_bus');
     await expect(row).toContainText('waiting');
@@ -57,8 +55,6 @@ test.describe('batch view before and at check-in', () => {
       });
     });
     await page.goto(HARNESS);
-    await page.getByTestId('sidebar-view-trigger').click();
-    await page.getByTestId('sidebar-view-option-batch').click();
 
     await page.getByTestId('batch-checkin-now').click();
     await expect.poll(() => checkedInNow).toBe(true);

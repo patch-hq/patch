@@ -56,6 +56,7 @@ import type { VoiceHandoff } from '@patch/wire/audio';
 import { spokenTime, VOICE_TOOL_SERVER } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 import type { McpVoiceSet, VoiceToolbox } from './voiceTools.js';
+import { count } from '@patch/wire';
 
 /** What a provider session does for its call. */
 export interface VoiceAgentEngine {
@@ -215,7 +216,7 @@ export class VoiceAgentCall {
       this.opts.sendAudio({
         type: 'audio.error',
         code: 'voice_mcp_unavailable',
-        message: `${server}: ${names.length} tool${names.length === 1 ? '' : 's'} left out on ${VOICE_PROVIDER_LABEL[opts.provider]}: ${names.join(', ')}`,
+        message: `${server}: ${count(names.length, 'tool')} left out on ${VOICE_PROVIDER_LABEL[opts.provider]}: ${names.join(', ')}`,
         sessionId: this.opts.sessionId,
       });
     }

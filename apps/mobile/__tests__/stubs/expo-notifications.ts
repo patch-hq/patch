@@ -42,8 +42,20 @@ let _expoPushError: Error | null = null;
 export function __setExpoPushTokenError(e: Error | null): void {
   _expoPushError = e;
 }
+let _nativeToken = 'native-token';
+/** Set the native device token reads return. */
+export function __setNativeToken(t: string): void {
+  _nativeToken = t;
+}
+/** Like the Android module: reading the native token also emits a token event, after resolving. */
+export async function getDevicePushTokenAsync(): Promise<{ type: string; data: string }> {
+  const t = { type: 'android', data: _nativeToken };
+  setTimeout(() => __emitPushToken(t), 0);
+  return t;
+}
 export async function getExpoPushTokenAsync(_opts?: {
   projectId?: string;
+  devicePushToken?: { data: string };
 }): Promise<{ data: string }> {
   if (_expoPushError) throw _expoPushError;
   return _expoPushToken;

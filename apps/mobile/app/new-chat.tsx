@@ -51,7 +51,12 @@ import { adoptNewChatDictation } from '../src/stores/dictationSessionStore';
 import { deriveChatTitle } from '../src/lib/labels';
 import { useFolderStore } from '../src/stores/folderStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { defaultHostId, hostDefaultModel, usePresenceStore } from '../src/stores/presenceStore';
+import {
+  defaultHostId,
+  hostDefaultModel,
+  usePresenceStore,
+  hostNameOf,
+} from '../src/stores/presenceStore';
 import { newChatRoute } from '../src/lib/newChat';
 import { startCall as startCallOnChat, startVoiceCall } from '../src/lib/voiceCall';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
@@ -210,7 +215,7 @@ export default function NewChat(): React.ReactElement {
     if (h && !h.online) {
       useUiStore
         .getState()
-        .pushError(errorCopy.title('hostOffline'), { detail: h.host?.hostName ?? id });
+        .pushError(errorCopy.title('hostOffline'), { detail: hostNameOf(h, id) });
       return;
     }
     if (id !== hostId) {
@@ -228,7 +233,11 @@ export default function NewChat(): React.ReactElement {
   // ── Create on first send ──────────────────────────────────────────────────
   // Once created, the send goes into the chat at once (its uploads follow it
   // there), so there is never a created chat left to retry into or discard.
+  // One chat per draft: a call pressed after a send (or a second call press)
+  // continues the chat this draft already made instead of creating another.
+  const createdChatId = React.useRef<string | null>(null);
   const createChat = async (): Promise<string | null> => {
+    if (createdChatId.current !== null) return createdChatId.current;
     const pushError = useUiStore.getState().pushError;
     if (hostId === null) {
       pushError(errorCopy.title('chooseHost'));
@@ -256,6 +265,7 @@ export default function NewChat(): React.ReactElement {
       if (effort !== null) {
         getWs().send({ type: 'chat.effort_request', chatId: res.chatId, effort });
       }
+      createdChatId.current = res.chatId;
       return res.chatId;
     } catch (e) {
       // The host's `chat.error` for a refused spawn may already have seeded
@@ -318,7 +328,7 @@ export default function NewChat(): React.ReactElement {
     router.replace(newChatRoute(chatId) as `/chats/${string}`);
   };
 
-  const hostLabel = (id: string): string => hosts[id]?.host?.hostName ?? id;
+  const hostLabel = (id: string): string => hostNameOf(hosts[id], id);
   const pickerHosts = Object.values(hosts)
     .map((h) => ({ hostId: h.hostId, name: hostLabel(h.hostId), online: h.online }))
     .sort((a, b) => a.name.localeCompare(b.name));

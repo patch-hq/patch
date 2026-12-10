@@ -3,7 +3,11 @@ import { handleVoiceprintRequest } from '../voiceprints.js';
 import { handleTtsRequest } from '../ttsClip.js';
 import { ProviderKeyStore } from '../providerKeys.js';
 import type { AudioServerHandle } from '../audio/server.js';
-import { handleDirectSpeak, handleDirectTranscribe } from '../audio/direct-speech.js';
+import {
+  cancelDirectSpeak,
+  handleDirectSpeak,
+  handleDirectTranscribe,
+} from '../audio/direct-speech.js';
 import type { HostTtsEngine } from '@patch/wire/direct-call';
 import { costDirectCall } from '../audio/voiceCost.js';
 import { CatalogProvider, dictationEngineFor, type DictationEngine } from '@patch/wire/audio';
@@ -61,6 +65,7 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
           }
         },
       ),
+      'patch.voice.direct_speak_cancel': (event) => cancelDirectSpeak(event.requestId),
       'patch.voice.direct_call_start': (event) => {
         // A direct call opened on its device.
         directCallChats.set(event.chatId, (directCallChats.get(event.chatId) ?? 0) + 1);

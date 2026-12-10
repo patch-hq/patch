@@ -1,8 +1,7 @@
 // What a notification is allowed to do (spec/09 § Reaching the user). Pure
-// functions of the event and of where the user is; the router does the
-// delivering.
+// functions of the event; the router does the delivering.
 
-import type { NotificationLevel, NotifyActions, NotifyChannel, NotifyEvent } from '@patch/wire';
+import type { NotificationLevel, NotifyActions, NotifyEvent } from '@patch/wire';
 import { stripMarkdown } from './stripMarkdown.js';
 
 export interface PushPayload {
@@ -42,16 +41,6 @@ export function reachesEveryDevice(event: NotifyEvent): boolean {
 /** Whether the device at `level` has asked to hear about `event`. */
 export function deviceAllows(level: NotificationLevel | undefined, event: NotifyEvent): boolean {
   return level === undefined || level === 'all' || (level === 'urgent' && needsYou(event));
-}
-
-/**
- * Where an event with no channel of its own goes: everywhere when it reaches
- * every device, otherwise only where the user is.
- */
-export function channelsFor(event: NotifyEvent, atComputer: boolean): NotifyChannel[] {
-  if (event.channel) return [event.channel];
-  if (reachesEveryDevice(event)) return ['desktop', 'push'];
-  return [atComputer ? 'desktop' : 'push'];
 }
 
 /**

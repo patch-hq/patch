@@ -18,7 +18,7 @@ import {
   VoiceInstructionsRow,
   VoiceRelayRows,
 } from './VoiceAgentGroup.js';
-import { DirectCallReplyRow, DirectCallRows } from './DirectCallsGroup.js';
+import { DirectCallReplyRow, DirectCallRows, DirectCallSpeechRows } from './DirectCallsGroup.js';
 import { Disclosure, Group, Pills, Row, SettingsPage } from './ui.js';
 import {
   PAUSE_WHEN_QUIET_CHOICES,
@@ -35,9 +35,10 @@ import {
   type TtsVoiceList,
 } from '@patch/wire';
 import { VIDEO_SHARPNESS, VideoSharpness, ttsVoiceChoices } from '@patch/wire/audio';
+import { count } from '@patch/wire';
 
 const fmtInt = (n: number): string => Math.round(n).toLocaleString('en-GB');
-const calls = (n: number): string => `${n} ${n === 1 ? 'call' : 'calls'}`;
+const calls = (n: number): string => `${count(n, 'call')}`;
 
 /** The sections that open into a card of their own. */
 type Section = 'devices' | 'speakers';
@@ -104,6 +105,7 @@ function CallGroup(): JSX.Element {
       ) : (
         <>
           <DirectCallRows />
+          <DirectCallSpeechRows />
           <DirectCallReplyRow />
         </>
       )}
@@ -247,7 +249,7 @@ function MoreGroup({
       {open.has('speakers') ? null : (
         <MoreRow
           title="Who is speaking"
-          summary={`${people} ${people === 1 ? 'person' : 'people'}`}
+          summary={`${count(people, 'person', 'people')}`}
           testid="voice-more-speakers"
           onOpen={() => onOpen('speakers')}
         />

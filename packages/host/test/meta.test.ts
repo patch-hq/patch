@@ -1,7 +1,14 @@
 // meta.json: atomic write, hydrate, monotonic seq guard.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, writeFileSync, readFileSync, statSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -78,6 +85,33 @@ describe('meta store', () => {
   let home: string;
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'patch-meta-'));
+  });
+
+  it('leaves no temp file behind when the rename fails', () => {
+    const store = createMetaStore(home);
+    mkdirSync(join(home, 'chats', 'c1', 'meta.json'), { recursive: true });
+    expect(() => store.write(makeMeta({ folder: home }))).toThrow();
+    expect(readdirSync(join(home, 'chats', 'c1'))).toEqual(['meta.json']);
+  });
+
+  it('a write replaces the temp file a crashed write left, so none accumulates', () => {
+    const store = createMetaStore(home);
+    store.write(makeMeta({ folder: home }));
+    const dir = join(home, 'chats', 'c1');
+    writeFileSync(join(dir, 'meta.json.patch-tmp'), 'half');
+    store.write(makeMeta({ folder: home, name: 'x' }));
+    expect(readdirSync(dir)).toEqual(['meta.json']);
+  });
+
+  it("clears an earlier build's leftovers the first time a chat is read", () => {
+    const store = createMetaStore(home);
+    store.write(makeMeta({ folder: home }));
+    const dir = join(home, 'chats', 'c1');
+    writeFileSync(join(dir, 'meta.json.tmp.123.1793577088338'), '{}');
+    writeFileSync(join(dir, 'seqindex.jsonl'), '{}\n');
+    writeFileSync(join(dir, 'events.jsonl'), '');
+    createMetaStore(home).read('c1');
+    expect(readdirSync(dir).sort()).toEqual(['events.jsonl', 'meta.json']);
   });
 
   it('round-trips a chat meta', () => {

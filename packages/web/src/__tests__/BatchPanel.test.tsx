@@ -10,6 +10,7 @@ import type { ChatRow } from '../stores/types.js';
 const startBatch = vi.fn<(checkIn: unknown) => Promise<BatchResponse>>();
 const removeBatchMember = vi.fn<(chatId: string) => Promise<BatchResponse>>();
 const checkInBatchNow = vi.fn<() => Promise<BatchResponse>>();
+const endBatch = vi.fn<() => Promise<BatchResponse>>();
 
 vi.mock('../api/rest.js', () => ({
   api: {
@@ -17,6 +18,7 @@ vi.mock('../api/rest.js', () => ({
     startBatch,
     removeBatchMember,
     checkInBatchNow,
+    endBatch,
     markBatchOpened: vi.fn(),
   },
 }));
@@ -163,5 +165,14 @@ describe('BatchPanel', () => {
     renderPanel();
     fireEvent.click(screen.getByTestId('batch-checkin-now'));
     expect(checkInBatchNow).toHaveBeenCalled();
+  });
+
+  it('says the batch is running and "End batch" ends it', () => {
+    endBatch.mockResolvedValue({ batch: null, carryover: [] });
+    useBatchStoreRef.setState({ batch: batch(), loaded: true });
+    renderPanel();
+    expect(screen.getByTestId('batch-running')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('batch-end'));
+    expect(endBatch).toHaveBeenCalled();
   });
 });

@@ -47,7 +47,7 @@ import { startComponentTaskSync } from './lib/componentTasks.js';
 import { startBackendTaskSync } from './lib/backendTasks.js';
 import { TooltipHost } from './components/TooltipHost.js';
 import { useBatchWatcher } from './lib/batchNotifier.js';
-import { useBatchStore } from './stores/batchStore.js';
+import { useBatchStore, useBatchView } from './stores/batchStore.js';
 import { useDesktopNavigation } from './lib/desktopNavigation.js';
 import { VoiceBar } from './components/VoiceBar.js';
 import { DictationPopup } from './components/DictationPopup.js';
@@ -4512,7 +4512,8 @@ function Harness(): JSX.Element {
   // against the real hook rather than a stand-in.
   useDocumentTitleSync();
   const zen = useZenMode();
-  const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
+  const { running: batchRunning } = useBatchView();
+  const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed) && !batchRunning;
   const sidebarWidth = useUiStore((s) => s.sidebarWidth);
   const sidebarMini = useUiStore((s) => s.sidebarMini);
   const setSidebarWidth = useUiStore((s) => s.setSidebarWidth);

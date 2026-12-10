@@ -290,8 +290,8 @@ describe('audio server — hosted backends on every app surface', () => {
     const s = await start({ dictation: { phone: 'whisper', computer: 'whisper', tidy: false } });
     const surface = await openSurface(s.port, 'd-whisper', 'voice-note');
     await until(() => expect(surface.events.some((e) => e.type === 'audio.state')).toBe(true));
-    surface.ws.send(Buffer.alloc(960), { binary: true });
-    surface.ws.send(Buffer.alloc(960), { binary: true });
+    surface.ws.send(Buffer.from(new Int16Array(3840).fill(3000).buffer), { binary: true });
+    surface.ws.send(Buffer.from(new Int16Array(3840).fill(3000).buffer), { binary: true });
     await new Promise((r) => setTimeout(r, 20));
     surface.ws.send(encodeAudio({ type: 'audio.session_end', reason: 'committed' }));
     await until(() => expect(submitted).toHaveLength(1));

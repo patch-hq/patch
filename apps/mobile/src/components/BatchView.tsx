@@ -37,6 +37,7 @@ export function BatchView(): React.ReactElement {
   const batch = useBatchStore((s) => s.batch);
   const removeMember = useBatchStore((s) => s.removeMember);
   const checkInNow = useBatchStore((s) => s.checkInNow);
+  const end = useBatchStore((s) => s.end);
   const start = useBatchStore((s) => s.start);
 
   const rows = React.useMemo(() => {
@@ -88,28 +89,33 @@ export function BatchView(): React.ReactElement {
 
   return (
     <ScrollView testID="batch-view" style={{ flex: 1 }}>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          paddingHorizontal: space.lg,
-          paddingVertical: space.md,
-        }}
-      >
+      <View style={{ paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.sm }}>
+        <Text testID="batch-running" style={{ ...typography.label, color: colors.ink }}>
+          Batch running
+        </Text>
         <Text testID="batch-checkin-time" style={{ ...typography.meta, color: colors.ink3 }}>
           {batch.checkedIn ? `Checked in — ${checkInLabel}` : checkInLabel}
         </Text>
-        {!batch.checkedIn ? (
+        <View style={{ flexDirection: 'row', gap: space.lg }}>
+          {!batch.checkedIn ? (
+            <Pressable
+              testID="batch-checkin-now"
+              accessibilityRole="button"
+              onPress={() => void checkInNow()}
+              hitSlop={10}
+            >
+              <Text style={{ ...typography.label, color: colors.leaf }}>Check in now</Text>
+            </Pressable>
+          ) : null}
           <Pressable
-            testID="batch-checkin-now"
+            testID="batch-end"
             accessibilityRole="button"
-            onPress={() => void checkInNow()}
+            onPress={() => void end()}
             hitSlop={10}
           >
-            <Text style={{ ...typography.label, color: colors.leaf }}>Check in now</Text>
+            <Text style={{ ...typography.label, color: colors.leaf }}>End batch</Text>
           </Pressable>
-        ) : null}
+        </View>
       </View>
       {rows.map(({ chatId, row }) => (
         <Pressable
