@@ -42,7 +42,7 @@ export interface MicSubscriber {
 }
 
 export interface MicCapture {
-  /** Resolves once frames are flowing; rejects if the mic cannot be opened. Returns the unsubscribe. */
+  /** Resolves once the first audio frame has arrived — the mic is really delivering sound, not just opened; rejects if it cannot be opened or never delivers. Returns the unsubscribe. */
   subscribe(sub: MicSubscriber): Promise<() => void>;
   /**
    * A clone of the open mic's track, for a WebRTC sender that needs the track
@@ -147,7 +147,11 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
     );
   }
 
-  async function pump(s: Session, reader: ReadableStreamDefaultReader<AudioData>): Promise<void> {
+  async function pump(
+    s: Session,
+    reader: ReadableStreamDefaultReader<AudioData>,
+    onFirstFrame: () => void,
+  ): Promise<void> {
     let rate = 0;
     let firstFrame = true;
     let down: (input: Float32Array) => Int16Array = () => new Int16Array(0);
@@ -162,6 +166,7 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
         firstFrame = false;
         s.timing.firstFrame = performance.now();
         console.info(`[patch-voice] mic open: ${describeTiming(s.timing)}`);
+        onFirstFrame();
       }
       const input = new Float32Array(value.numberOfFrames);
       value.copyTo(input, { planeIndex: 0, format: 'f32-planar' });
@@ -227,7 +232,24 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
       track.addEventListener('ended', () => reopen(s));
       s.reader = new Processor({ track, maxBufferSize: MIC_BUFFER_FRAMES }).readable.getReader();
       s.timing.readerReady = performance.now();
-      void pump(s, s.reader).catch((e: unknown) => fail(s, e as Error));
+      // `ready` waits for the first frame, so a subscriber is told the mic is
+      // open only when sound is arriving. A mic that fails before that rejects
+      // `ready` (the subscriber hears it from subscribe); after it, it is a
+      // failure of a mic everyone is already using.
+      await new Promise<void>((resolve, reject) => {
+        let heard = false;
+        void pump(s, s.reader!, () => {
+          heard = true;
+          resolve();
+        })
+          .then(() => {
+            if (!heard) reject(new Error('Microphone closed before it delivered any audio'));
+          })
+          .catch((e: unknown) => {
+            if (heard) fail(s, e as Error);
+            else reject(e as Error);
+          });
+      });
     })().catch((e: unknown) => {
       stopSession(s);
       throw e;
@@ -235,12 +257,31 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
     return s;
   }
 
-  function reconcile(): Promise<void> {
+  function reconcile(): Session {
     const call = wantsCall();
-    if (session && session.call === call) return session.ready;
+    if (session && session.call === call) return session;
     if (session) stopSession(session);
     session = open(call);
-    return session.ready;
+    return session;
+  }
+
+  /** Wait for the live session's first frame, following it if a subscriber with other needs replaced the session meanwhile. */
+  async function whenLive(): Promise<void> {
+    let s = reconcile();
+    for (;;) {
+      try {
+        await s.ready;
+      } catch (e) {
+        if (session && session !== s) {
+          s = session;
+          continue;
+        }
+        throw e;
+      }
+      if (session === s) return;
+      if (!session) throw new Error('Microphone closed before it delivered any audio');
+      s = session;
+    }
   }
 
   return {
@@ -253,11 +294,11 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
       clearTimeout(graceTimer);
       subs.add(sub);
       try {
-        await reconcile();
+        await whenLive();
       } catch (e) {
         subs.delete(sub);
         // The failed open replaced the session the others were reading: give it back to them.
-        if (subs.size > 0) reconcile().catch((err: unknown) => failAll(err as Error));
+        if (subs.size > 0) whenLive().catch((err: unknown) => failAll(err as Error));
         throw e;
       }
       let left = false;
@@ -270,11 +311,22 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
             if (session && subs.size === 0) stopSession(session);
           }, CLOSE_GRACE_MS);
         } else if (session && session.call !== wantsCall()) {
-          reconcile().catch((e: unknown) => failAll(e as Error));
+          whenLive().catch((e: unknown) => failAll(e as Error));
         }
       };
     },
   };
+}
+
+/**
+ * Bring the browser's audio-device service up without opening a microphone, so
+ * the first real open (the first press of a mic button) does not pay for it.
+ * `enumerateDevices` opens no input and shows no recording indicator.
+ */
+export async function warmMicDevices(
+  mediaDevices: Pick<MediaDevices, 'enumerateDevices'> = navigator.mediaDevices,
+): Promise<void> {
+  await mediaDevices.enumerateDevices();
 }
 
 let current: MicCapture = createMicCapture();

@@ -231,7 +231,7 @@ export function ComposerInput({
         />
         <button
           type="button"
-          className={`voice-note-btn ${noteActive || micState !== 'idle' || dictation.modeOn ? 'active' : ''}${micState === 'transcribing' ? ' busy' : ''}`}
+          className={`voice-note-btn ${(noteActive && !dictation.noteStarting) || micState === 'recording' || micState === 'transcribing' || (dictation.modeOn && !dictation.modeStarting) ? 'active' : ''}${micState === 'transcribing' ? ' busy' : ''}${dictation.noteStarting || micState === 'starting' || dictation.modeStarting ? ' starting' : ''}`}
           data-testid="voice-note-btn"
           aria-label="dictate into message"
           aria-pressed={noteActive || micState !== 'idle' || dictation.modeOn}
@@ -240,9 +240,11 @@ export function ComposerInput({
               ? 'Voice unavailable while the host is offline (audio can’t be queued)'
               : dictationNeedsSetup
                 ? 'Set up dictation'
-                : micState === 'transcribing'
-                  ? 'Transcribing…'
-                  : shortcutTitle('Dictate', chordGlyphs(dictateChord))
+                : micState === 'starting' || dictation.noteStarting || dictation.modeStarting
+                  ? 'Starting the microphone…'
+                  : micState === 'transcribing'
+                    ? 'Transcribing…'
+                    : shortcutTitle('Dictate', chordGlyphs(dictateChord))
           }
           // Only the primary button dictates: a right-click opens the mic
           // menu (onContextMenu), and its own mousedown must not also start
@@ -273,7 +275,7 @@ export function ComposerInput({
         >
           <Mic size={ICON_SIZE} aria-hidden />
         </button>
-        {micState === 'recording' ? (
+        {micState === 'recording' || micState === 'starting' ? (
           <button
             type="button"
             className="composer-dict-cancel"
@@ -295,17 +297,27 @@ export function ComposerInput({
 export function DictationStatus({ dictation }: { dictation: Input['dictation'] }): JSX.Element {
   return (
     <>
-      {dictation.micState === 'recording' || dictation.modeOn ? (
+      {dictation.micState === 'recording' || (dictation.modeOn && !dictation.modeStarting) ? (
         <LevelBar level={dictation.level} />
       ) : null}
       {dictation.modeOn ? (
         <div
           className="dictation-status"
           data-testid="dictation-mode-status"
-          data-state={dictation.modePending > 0 ? 'transcribing' : 'recording'}
+          data-state={
+            dictation.modeStarting
+              ? 'starting'
+              : dictation.modePending > 0
+                ? 'transcribing'
+                : 'recording'
+          }
           role="status"
         >
-          {dictation.modePending > 0 ? 'Dictating… sending' : 'Dictating…'}
+          {dictation.modeStarting
+            ? 'Starting…'
+            : dictation.modePending > 0
+              ? 'Dictating… sending'
+              : 'Dictating…'}
         </div>
       ) : null}
     </>

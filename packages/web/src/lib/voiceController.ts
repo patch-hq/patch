@@ -182,6 +182,7 @@ export async function startVoiceNote(
         rec.cancel();
         return;
       }
+      useVoiceStore.getState().setNoteListening();
       rec.onLevel((l) => useVoiceStore.getState().setNoteLevel(l));
       activeRecording = rec;
       startNotePreview(chatId, rec);
