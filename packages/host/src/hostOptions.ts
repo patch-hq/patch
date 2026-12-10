@@ -345,10 +345,6 @@ export interface HostOptions {
    * unaffected. Production wires this on.
    */
   autoAdvanceTodos?: boolean;
-  /** Test seam: how often unsettled subagents are checked for a dead session. */
-  delegateOrphanSweepMs?: number;
-  /** How long a subagent may sit idle on pending background work before its parent is told. */
-  delegateIdleNoticeMs?: number;
   /** How often a watch's output or an agent's activity is restated in the running list; default 15 s. */
   runningQuietMs?: number;
   /**
