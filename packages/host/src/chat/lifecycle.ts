@@ -215,10 +215,8 @@ export class ChatLifecycle {
   private announceArchiveStopped(chatId: string): void {
     const stopped = this.host.metaStore.read(chatId)?.archiveStopped;
     if (!stopped || stopped.length === 0) return;
-    this.host.events.notice(
-      chatId,
-      `Chat was archived · stopped: ${stopped.join(', ')}. No results will arrive from these.`,
-    );
+    const text = `Chat was archived · stopped: ${stopped.join(', ')}. No results will arrive from these.`;
+    this.host.events.notice(chatId, text, { type: 'notice', text });
   }
 
   /**

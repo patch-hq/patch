@@ -6,7 +6,7 @@ import type {
   TurnOutcome,
   WireEvent,
 } from '@patch/wire';
-import { recoveryLabel } from '@patch/wire';
+import { recoveryLabel, type SystemLine } from '@patch/wire';
 import type { ChatEvents, EmitContext } from './events.js';
 import type { ForkRun, TurnRequest } from './turnRequest.js';
 import type { TurnError } from '../providerError.js';
@@ -72,11 +72,11 @@ export class TurnEvents {
 
   /** A recovery line on this turn's track. */
   recovered(line: RecoveryLine): void {
-    this.notice(recoveryLabel(line), { recovery: line });
+    this.notice(recoveryLabel(line), null, { recovery: line });
   }
 
-  notice(content: string, extra: Partial<ChatMessageEvent> = {}): void {
-    this.events.notice(this.run.chatId, content, extra, this.run.ctx);
+  notice(content: string, line: SystemLine | null, extra: Partial<ChatMessageEvent> = {}): void {
+    this.events.notice(this.run.chatId, content, line, extra, this.run.ctx);
   }
 
   closeTurn(outcome: TurnOutcome, error: TurnError | undefined, stoppedBy?: StoppedBy): void {

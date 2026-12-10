@@ -211,10 +211,12 @@ export class GoalRunner {
     if (!ready.ok) return ready.refusal;
     const { condition, evaluator } = ready;
     const base = this.host.goalJudge.build(chatId, condition);
-    this.host.events.notice(
-      chatId,
-      `[goal appeal: appealed]\nThe agent argues for "${appeal.verdict}": ${appeal.argument}`,
-    );
+    const argued = `The agent argues for "${appeal.verdict}": ${appeal.argument}`;
+    this.host.events.notice(chatId, `[goal appeal: appealed]\n${argued}`, {
+      type: 'goal_appeal',
+      result: 'appealed',
+      reason: argued,
+    });
     const result = await evaluator({
       chatId,
       ...base,
@@ -227,10 +229,12 @@ export class GoalRunner {
       };
     }
     const accepted = result.verdict === appeal.verdict;
-    this.host.events.notice(
-      chatId,
-      `[goal appeal: ${accepted ? 'accepted' : 'rejected'}]\n${result.reason}`,
-    );
+    const ruled = accepted ? 'accepted' : 'rejected';
+    this.host.events.notice(chatId, `[goal appeal: ${ruled}]\n${result.reason}`, {
+      type: 'goal_appeal',
+      result: ruled,
+      reason: result.reason,
+    });
     if (!accepted) {
       return {
         accepted: false,
@@ -648,6 +652,7 @@ export class GoalRunner {
       chatId,
       role: 'system',
       content: `[goal: ${result.verdict}]\n${result.reason}`,
+      line: { type: 'goal_outcome', outcome: result.verdict, reason: result.reason },
       seq: this.host.events.nextSeq(chatId),
       createdAt: now,
     });
