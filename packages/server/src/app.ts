@@ -3,16 +3,15 @@
 
 import { AcpLogins } from './acp-logins.js';
 import { multipartByteRanges, parseByteRanges } from './byte-range.js';
-import { fileURLToPath } from 'node:url';
-import { dirname, join, resolve as resolvePath, sep } from 'node:path';
+import { join } from 'node:path';
 import { existsSync, readFileSync, createReadStream, statSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { createServer } from './http/create-server.js';
 import { buildCoreArea } from './areas/core.js';
 import { buildSettingsArea, SETTINGS_SURFACE } from './areas/settings.js';
-import staticPlugin from '@fastify/static';
-import helmetPlugin from '@fastify/helmet';
-import { APP_CSP } from '@patch/wire/app-csp';
+import { buildWebArea } from './areas/web.js';
+
+export { SCREEN_PAGE_CSP } from './areas/web.js';
 import {
   DEFAULT_SHARED_SETTINGS,
   HOST_OUTBOX_EVENT_TYPES,
@@ -296,28 +295,6 @@ export async function build(opts: BuildOptions = {}): Promise<FastifyInstance> {
   const built = await buildAll(opts);
   return built.app;
 }
-
-/**
- * The display page's own Content-Security-Policy (spec/16 § Screens). Pages an
- * agent puts on a screen run in a sandboxed frame (its own opaque origin, so it
- * cannot reach the display's token) that inherits this policy, so unlike the
- * app it lets a page run its own scripts and show images and fetch data from
- * anywhere on https.
- */
-export const SCREEN_PAGE_CSP = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
-  "style-src 'self' 'unsafe-inline'",
-  'img-src * data: blob:',
-  'media-src * data: blob:',
-  'font-src * data:',
-  "connect-src 'self' ws: wss: https:",
-  "frame-src 'self'",
-  "base-uri 'self'",
-  "form-action 'none'",
-  "object-src 'none'",
-  "frame-ancestors 'self'",
-].join('; ');
 
 export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const { app, logging } = await createServer(opts);
@@ -824,18 +801,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     },
   });
 
-  // Content hash of the served web bundle, filled in once the SPA is mounted
-  // below. Sent on auth.ok so surfaces live-reload after a deploy (spec/14 §
-  // Live updates). A holder because the SPA is read after WsHub is built.
-  let appBundleVersion: string | undefined;
-  // Set once the SPA mount exists; re-reads the served index.html from disk.
-  let readServedBundleVersion: (() => string | undefined) | undefined;
-  // Where the mounted SPA lives, filled at mount time. `GET /api/version` re-reads
-  // this dir on every request rather than caching at boot: a web deploy rsyncs
-  // into the mounted dir, so a cached-at-boot answer would keep reporting the
-  // PREVIOUS bundle — precisely the class of stale reporting this endpoint exists
-  // to eliminate.
-  let webRootPath: string | null = null;
+  const web = await buildWebArea(app, opts);
   // When this process came up. Compared against the SPA's deployedAt to expose a
   // server that was redeployed while the UI was left behind.
   const serverStartedAt = new Date().toISOString();
@@ -872,7 +838,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       composerAttachments,
       newChatAttachments,
       idGenerator,
-      getAppVersion: () => readServedBundleVersion?.() ?? appBundleVersion,
+      getAppVersion: web.bundleVersion,
       serverVersion: VERSION,
       autoUpdateHosts: () => updateControl.mayUpdate(),
       autoContinueInterrupted: () => settings.current().autoContinueInterrupted,
@@ -2032,7 +1998,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
         startedAt: serverStartedAt,
         serverSha: SERVER_SHA,
       },
-      web: webRootPath ? readWebLayer(webRootPath) : null,
+      web: web.root ? readWebLayer(web.root) : null,
       daemon: hostBuild
         ? {
             version: hostBuild.version,
@@ -2749,137 +2715,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     detachEventsBridge();
     if (jobs instanceof JobStore) await jobs.close();
     if (hooks instanceof HookStore) await hooks.close();
-  });
-
-  // ---- /app SPA mount ----
-  const here = dirname(fileURLToPath(import.meta.url));
-  // A configured SPA that is not there is a broken install, never "no SPA": the
-  // /app routes would silently not exist and every surface would get a JSON
-  // "route not found" (2026-09-30, while /api/healthz reported ok).
-  const configuredWeb = process.env.PATCH_WEB_DIST;
-  if (configuredWeb && !existsSync(join(configuredWeb, 'index.html'))) {
-    throw new Error(
-      `PATCH_WEB_DIST=${configuredWeb} has no index.html — refusing to start without the SPA`,
-    );
-  }
-  const candidates = [
-    opts.webDistDir,
-    process.env.PATCH_WEB_DIST,
-    join(here, '..', '..', 'web', 'dist'),
-    join(here, '..', '..', '..', 'web', 'dist'),
-    '/app/web/dist',
-  ].filter((p): p is string => Boolean(p));
-  const webRoot = candidates.find((p) => existsSync(p));
-  if (webRoot) {
-    webRootPath = webRoot;
-    const webRootAbs = resolvePath(webRoot);
-    const indexHtmlPath = join(webRoot, 'index.html');
-    // Read PER REQUEST, never once at boot. `deploy/web-dist` is a live
-    // bind-mount: `pnpm ship web` rsyncs a new build under a running server, so
-    // a shell cached here would keep pointing surfaces at the previous build's
-    // bundle — which the new dist no longer contains.
-    const readIndexHtml = (): string => {
-      const html = readFileSync(indexHtmlPath, 'utf8');
-      // The served bundle hash — surfaces compare it on auth.ok and live-reload
-      // when a deploy changed it (spec/14 § Live updates).
-      appBundleVersion = /assets\/index-[A-Za-z0-9_-]+\.js/.exec(html)?.[0];
-      return html;
-    };
-    readIndexHtml();
-    // The hash told to surfaces on auth.ok must come from disk at that moment.
-    // `/app/` and `/app/index.html` are served by the static plugin, not by
-    // readIndexHtml, so after a `ship web` rsync under a running server the
-    // cached hash stayed on the old bundle: every reload booted the new one,
-    // saw a "different" hash from the server, and offered Update Patch again.
-    readServedBundleVersion = () => {
-      readIndexHtml();
-      return appBundleVersion;
-    };
-    // Helmet + static plugin scoped to /app/* via a Fastify child context.
-    // Helmet on /api/* would CSP-block legitimate JSON tooling — we keep
-    // it tightly scoped here.
-    await app.register(async (scope) => {
-      await scope.register(helmetPlugin, {
-        contentSecurityPolicy: { useDefaults: false, directives: APP_CSP },
-        xContentTypeOptions: true,
-        // Same-origin framing only: Pads photograph a screen by loading it in an
-        // off-screen frame of the app itself (spec/14 § Pads).
-        frameguard: { action: 'sameorigin' },
-        referrerPolicy: { policy: 'no-referrer' },
-        // Don't enable COEP — would break Monaco editor (group 19).
-        crossOriginEmbedderPolicy: false,
-      });
-      await scope.register(staticPlugin, {
-        root: webRoot,
-        prefix: '/app/',
-        // `sendFile` on the reply is what the wildcard handler below uses to
-        // serve files that appeared AFTER this plugin snapshotted its routes.
-        decorateReply: true,
-        wildcard: false,
-        // Cache policy that makes a new deploy land on an ordinary reload
-        // (spec/11 § SPA cache headers): the content-hashed build assets are
-        // immutable (their name changes on rebuild, so cache them forever);
-        // index.html is NEVER cached, so every load fetches the current
-        // document and with it the current bundle.
-        cacheControl: false,
-        setHeaders: (res, servedPath) => {
-          if (servedPath.endsWith('.html')) {
-            res.setHeader('cache-control', 'no-store');
-            if (servedPath.endsWith('screen.html')) {
-              res.setHeader('content-security-policy', SCREEN_PAGE_CSP);
-            }
-          } else if (servedPath.includes('/assets/')) {
-            res.setHeader('cache-control', 'public, max-age=31536000, immutable');
-          }
-        },
-      });
-      scope.get('/app', async (_req, reply) => {
-        return reply
-          .code(200)
-          .header('cache-control', 'no-store')
-          .type('text/html; charset=utf-8')
-          .send(readIndexHtml());
-      });
-      scope.get('/app/*', async (req, reply) => {
-        // Unreachable: String#split always returns a non-empty array, so
-        // `[0]` is never undefined for any input (including '').
-        /* v8 ignore next */
-        const url = req.url.split('?')[0] ?? '';
-        const rel = decodeURIComponent(url.replace(/^\/app\//, ''));
-        // @fastify/static runs with `wildcard: false`, so it registered one
-        // route per file that existed at BOOT. A `ship web` rsync into the live
-        // mount adds new content-hashed files under a running server, and those
-        // reach this handler instead. Resolve against disk per request so they
-        // are served, rather than being reported as a client route.
-        const candidate = resolvePath(webRootAbs, rel);
-        const insideRoot = candidate === webRootAbs || candidate.startsWith(webRootAbs + sep);
-        if (rel && insideRoot && existsSync(candidate) && statSync(candidate).isFile()) {
-          return reply.sendFile(rel);
-        }
-        // A build asset that is NOT on disk means a broken or half-finished
-        // deploy — never a client route (the SPA router owns no path under
-        // /app/assets/). Serving the shell here answers a <script> request with
-        // 200 text/html: the browser silently renders nothing, and prod looks
-        // healthy while the app is a blank window. Fail loudly instead.
-        if (rel.startsWith('assets/') || rel.startsWith('models/')) {
-          return reply
-            .code(404)
-            .header('cache-control', 'no-store')
-            .type('text/plain; charset=utf-8')
-            .send(`patch: ${rel} is not present in the deployed build\n`);
-        }
-        // SPA fallback → the (never-cached) index.html for any client route.
-        return reply
-          .code(200)
-          .header('cache-control', 'no-store')
-          .type('text/html; charset=utf-8')
-          .send(readIndexHtml());
-      });
-    });
-  }
-
-  app.get('/', async (_req, reply) => {
-    return reply.code(302).header('location', '/app/').send();
   });
 
   app.addHook('onClose', async () => {

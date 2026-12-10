@@ -1,0 +1,141 @@
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, resolve as resolvePath, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { FastifyInstance } from 'fastify';
+import helmetPlugin from '@fastify/helmet';
+import staticPlugin from '@fastify/static';
+import { APP_CSP } from '@patch/wire/app-csp';
+import type { BuildOptions } from '../app.js';
+
+/**
+ * The display page's own Content-Security-Policy. Pages an agent puts on a
+ * screen run in a sandboxed frame (its own opaque origin, so it cannot reach
+ * the display's token) that inherits this policy, so unlike the app it lets a
+ * page run its own scripts and show images and fetch data from anywhere on https.
+ */
+export const SCREEN_PAGE_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  'img-src * data: blob:',
+  'media-src * data: blob:',
+  'font-src * data:',
+  "connect-src 'self' ws: wss: https:",
+  "frame-src 'self'",
+  "base-uri 'self'",
+  "form-action 'none'",
+  "object-src 'none'",
+  "frame-ancestors 'self'",
+].join('; ');
+
+export interface WebArea {
+  /** The mounted SPA's directory; null when this server serves none. */
+  root: string | null;
+  /** The served bundle's hash, read from disk at the moment it is asked for. */
+  bundleVersion(): string | undefined;
+}
+
+/**
+ * The SPA under /app, and the bundle hash surfaces compare on `auth.ok` to
+ * live-reload after a deploy. `deploy/web-dist` is a live bind-mount that
+ * `pnpm ship web` rsyncs a new build into under a running server, so nothing
+ * here is cached at boot: a cached shell would point surfaces at the previous
+ * build's bundle, which the new dist no longer contains.
+ */
+export async function buildWebArea(app: FastifyInstance, opts: BuildOptions): Promise<WebArea> {
+  app.get('/', async (_req, reply) => reply.code(302).header('location', '/app/').send());
+
+  const here = dirname(fileURLToPath(import.meta.url));
+  // A configured SPA that is not there is a broken install, never "no SPA": the
+  // /app routes would silently not exist and every surface would get a JSON
+  // "route not found" while /api/healthz reported ok.
+  const configuredWeb = process.env.PATCH_WEB_DIST;
+  if (configuredWeb && !existsSync(join(configuredWeb, 'index.html'))) {
+    throw new Error(
+      `PATCH_WEB_DIST=${configuredWeb} has no index.html — refusing to start without the SPA`,
+    );
+  }
+  const root =
+    [
+      opts.webDistDir,
+      configuredWeb,
+      join(here, '..', '..', '..', 'web', 'dist'),
+      join(here, '..', '..', '..', '..', 'web', 'dist'),
+      '/app/web/dist',
+    ].find((p): p is string => Boolean(p) && existsSync(p as string)) ?? null;
+  if (root === null) return { root, bundleVersion: () => undefined };
+
+  const rootAbs = resolvePath(root);
+  const readIndexHtml = (): string => readFileSync(join(root, 'index.html'), 'utf8');
+  const bundleVersion = (): string | undefined =>
+    /assets\/index-[A-Za-z0-9_-]+\.js/.exec(readIndexHtml())?.[0];
+  readIndexHtml();
+
+  // Helmet on /api/* would CSP-block legitimate JSON tooling, so it is scoped to /app/*.
+  await app.register(async (scope) => {
+    await scope.register(helmetPlugin, {
+      contentSecurityPolicy: { useDefaults: false, directives: APP_CSP },
+      xContentTypeOptions: true,
+      // Pads photograph a screen by loading it in an off-screen frame of the app itself.
+      frameguard: { action: 'sameorigin' },
+      referrerPolicy: { policy: 'no-referrer' },
+      // COEP would break the Monaco editor.
+      crossOriginEmbedderPolicy: false,
+    });
+    await scope.register(staticPlugin, {
+      root,
+      prefix: '/app/',
+      // The wildcard handler below serves, through `sendFile`, files that appeared after boot.
+      decorateReply: true,
+      wildcard: false,
+      // A new deploy must land on an ordinary reload: content-hashed assets
+      // are immutable (a rebuild renames them) and index.html is never cached.
+      cacheControl: false,
+      setHeaders: (res, servedPath) => {
+        if (servedPath.endsWith('.html')) {
+          res.setHeader('cache-control', 'no-store');
+          if (servedPath.endsWith('screen.html')) {
+            res.setHeader('content-security-policy', SCREEN_PAGE_CSP);
+          }
+        } else if (servedPath.includes('/assets/')) {
+          res.setHeader('cache-control', 'public, max-age=31536000, immutable');
+        }
+      },
+    });
+    scope.get('/app', async (_req, reply) =>
+      reply
+        .code(200)
+        .header('cache-control', 'no-store')
+        .type('text/html; charset=utf-8')
+        .send(readIndexHtml()),
+    );
+    scope.get('/app/*', async (req, reply) => {
+      /* v8 ignore next */
+      const url = req.url.split('?')[0] ?? '';
+      const rel = decodeURIComponent(url.replace(/^\/app\//, ''));
+      // `wildcard: false` registered one route per file present at boot; files
+      // an rsync added since reach this handler, so resolve against disk per request.
+      const candidate = resolvePath(rootAbs, rel);
+      const insideRoot = candidate === rootAbs || candidate.startsWith(rootAbs + sep);
+      if (rel && insideRoot && existsSync(candidate) && statSync(candidate).isFile()) {
+        return reply.sendFile(rel);
+      }
+      // A build asset that is not on disk is a broken or half-finished deploy,
+      // never a client route: serving the shell would answer a <script> request
+      // with 200 text/html and render a blank window while prod looks healthy.
+      if (rel.startsWith('assets/') || rel.startsWith('models/')) {
+        return reply
+          .code(404)
+          .header('cache-control', 'no-store')
+          .type('text/plain; charset=utf-8')
+          .send(`patch: ${rel} is not present in the deployed build\n`);
+      }
+      return reply
+        .code(200)
+        .header('cache-control', 'no-store')
+        .type('text/html; charset=utf-8')
+        .send(readIndexHtml());
+    });
+  });
+  return { root, bundleVersion };
+}
