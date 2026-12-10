@@ -1,8 +1,6 @@
 // What a surface does about the calls it is told of (spec/07 § A call is a
-// record). A surface holds no call state of its own: it applies the records the
-// host sends, and everything here — what its audio must do, how the line is
-// kept, what a button asks for — is the same on web and phone. A platform
-// supplies only its audio, its store and its sounds.
+// record), the same on web and phone: a platform supplies only its audio, its
+// store and its sounds.
 
 import type { LiveCallCost } from './audio.js';
 import type { CallRequest } from './call-command.js';
@@ -59,7 +57,7 @@ export class CallController {
   }
 }
 
-/** The facts of a call that follow its record, whichever shape a surface keeps its view in. */
+/** The facts of a call that follow its record, whatever shape a surface keeps its view in. */
 export function callFacts(
   held: CallRecord,
   reconnecting: boolean,
@@ -81,7 +79,7 @@ export interface IncomingCall {
   autoAnswer?: boolean;
 }
 
-/** What the shared call logic uses of a surface's voice store. */
+/** What a surface's voice store gives the shared logic. */
 export interface CallStore {
   calls: CallSet;
   incomingCall: IncomingCall | null;
@@ -92,14 +90,13 @@ export interface CallStore {
 }
 
 export interface CallSurfaceOptions {
-  /** The id the server knows this surface by: it is in the credential, so it survives a restart. */
   surfaceId(): string | null;
   surfaceKind(): string | null;
   store(): CallStore;
   commands: { request(request: CallRequest): void };
 }
 
-/** This surface's place among the calls: which it holds, what it rings for, what it asks of the host. */
+/** This surface's place among the calls: the one it holds, what rings for it, what it asks of the host. */
 export class CallSurface {
   private readonly declined = new Set<string>();
 
@@ -192,19 +189,14 @@ export interface QuietPauseOptions {
   clock: CallLineClock;
   /** The setting: minutes of silence before the call pauses; 0 is off. */
   minutes(): number;
-  /** Whether silence counts: a call is open, not paused, and not hands-free, which is left open on purpose. */
+  /** Whether silence counts: a call is open, not paused, and not hands-free (left open on purpose). */
   counts(): boolean;
   /** A reply still playing is not silence. */
   speaking(): boolean;
   pause(): void;
 }
 
-/**
- * Pause when quiet (spec/07 § Pause): a live call in which nothing has been said
- * by either side for that long pauses. Every word heard or spoken restarts the
- * clock, which runs on the call's own clock: a quiet call is usually one on a
- * locked phone or in a tab nobody is looking at.
- */
+/** Pause when quiet (spec/07 § Pause), on the call's own clock: a quiet call is usually on a locked phone or in a hidden tab. */
 export class QuietPause {
   private timer: unknown = null;
 
@@ -253,7 +245,7 @@ export interface AgentLineOptions {
   failed(reason: string): void;
 }
 
-/** The line for an agent call: attempts, redials and the resume window are `CallLine`'s; this is what a surface does at each step. */
+/** The line for an agent call: `CallLine` runs attempts, redials and the resume window; this is what a surface does at each step. */
 export function startAgentLine(
   record: CallRecord,
   first: { callReason?: string; onLive?: () => void },
@@ -279,7 +271,6 @@ export function startAgentLine(
           onLive?.();
           onLive = undefined;
         } else if (next === 'reconnecting') {
-          // Nothing said while the line is down is kept; the next attempt tries to resume the same call.
           store.setCallReconnecting(true);
           o.lineDown();
           store.setCallPhase('connecting');
@@ -292,7 +283,6 @@ export function startAgentLine(
           o.sound('failed');
         }
       },
-      // Silence on a line that is still open: the bar shows Lost contact until the host is heard again.
       contact: (heard) => {
         o.store().setCallReconnecting(!heard);
         if (heard) o.sound('reconnected');
