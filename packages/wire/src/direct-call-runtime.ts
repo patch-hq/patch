@@ -160,7 +160,12 @@ export function startDirectCall(
   const segmenter = createVadSegmenter({
     threshold: opts.vadThreshold ?? DEFAULT_VAD_THRESHOLD,
     minSpeechMs: opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS,
-    onPause: (pcm, seq) => {
+    onPause: (pcm, seq, final) => {
+      if (final) {
+        const utterance = segmenter.cut(seq);
+        if (utterance) deliver(utterance);
+        return;
+      }
       engines.turn.probability(pcm).then(
         (p) => {
           succeeded(engines.turn.label);

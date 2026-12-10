@@ -3154,7 +3154,7 @@ export const SharedSettings = z
     dictationTurnDetection: z.boolean(),
     /**
      * Direct calls: Silero's speech probability at or above which the microphone
-     * is speech (spec/07 § Direct calls). Absent is Silero's default, 0.5; absent
+     * is speech (spec/07 § Direct calls). Absent is Pipecat's default, 0.7; absent
      * rather than defaulted so a build from before it existed still reads settings.
      */
     directCallVadThreshold: z
@@ -3162,7 +3162,7 @@ export const SharedSettings = z
       .min(DIRECT_CALL_VAD_THRESHOLD_MIN)
       .max(DIRECT_CALL_VAD_THRESHOLD_MAX)
       .optional(),
-    /** Direct calls: speech shorter than this many ms is not an utterance and does not cut a reply being read. Absent is Silero's default, 250. */
+    /** Direct calls: speech shorter than this many ms is not an utterance and does not cut a reply being read. Absent is Pipecat's default, 200. */
     directCallMinSpeechMs: z
       .number()
       .int()
