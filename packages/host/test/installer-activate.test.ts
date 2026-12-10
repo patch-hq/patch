@@ -122,7 +122,7 @@ describe('an update', () => {
     const { res, steps } = await run({
       ops: {
         async register() {
-          throw new ServiceRegistrationError('launchctl bootstrap failed');
+          throw new ServiceRegistrationError('launchctl bootstrap', 'failed');
         },
       },
     });

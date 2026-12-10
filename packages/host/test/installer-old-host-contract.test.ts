@@ -98,6 +98,6 @@ it('the previous release’s update runs this installer to completion and leaves
   // And judges the new host by the file it wrote, which this installer does not touch.
   expect(readFileSync(join(patchHome, 'update-probation.json'), 'utf8')).toBe(probation);
   // The settings it carried are still the host's.
-  expect(defs[0]?.secretEnv['PATCH_INTERNAL_TOKEN']).toBe('tok');
+  expect(defs[0]?.secretEnv?.['PATCH_INTERNAL_TOKEN']).toBe('tok');
   expect(defs[0]?.env['PATCH_SERVER_URL']).toBe('http://s');
 });

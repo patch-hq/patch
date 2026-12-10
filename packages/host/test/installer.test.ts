@@ -643,7 +643,6 @@ describe('what the install puts on the host', () => {
         artifactDir: makeArtifact('darwin-arm64'),
         platform: 'darwin',
         arch: 'arm64',
-        loginShellPath: () => '/usr/bin',
       }),
     );
     const exe = join(runtime, 'Patch Host.app', 'Contents', 'MacOS', 'patch-host');
@@ -681,7 +680,6 @@ describe('what the install puts on the host', () => {
         artifactDir: makeArtifact('darwin-arm64'),
         platform: 'darwin',
         arch: 'arm64',
-        loginShellPath: () => '/usr/bin',
       }),
     );
     expect(res.code).not.toBe(0);

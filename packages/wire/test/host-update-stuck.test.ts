@@ -10,10 +10,7 @@ import {
 } from '../src/index.js';
 import type { HostInfoEvent } from '../src/index.js';
 
-const stuck = (
-  code: HostUpdateStatus['outcome'] extends infer O ? NonNullable<O>['code'] : never,
-  message = '',
-) =>
+const stuck = (code: NonNullable<NonNullable<HostUpdateStatus['outcome']>['code']>, message = '') =>
   ({
     wanted: '1.0.9',
     stuck: true,
