@@ -1358,12 +1358,12 @@ describe('src/index.ts main() — full host boot', () => {
         10_000,
       );
 
-      // One loud frame -> utterance_start; ~600ms of silence -> utterance_end
+      // Ten loud frames (the speech-energy gate needs 8) -> utterance_start; ~600ms of silence -> utterance_end
       // (MockVad's 500ms hangover) -> the host transcribes (mock whisper)
       // and calls submitUserTurn, which sends the utterance in as a real
       // chat.input (proving `chatExists` said yes) and streams the reply
       // back as TTS (mock kokoro).
-      sendFrame(true);
+      for (let i = 0; i < 10; i++) sendFrame(true);
       for (let i = 0; i < 25; i++) sendFrame(false);
 
       await waitFor(
