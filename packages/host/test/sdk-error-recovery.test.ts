@@ -16,7 +16,7 @@ import { SNOOZE_UNTIL_COMPLETE, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError, type SdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
-import { lastFacts, lastOwed } from './serverView.js';
+import { lastOwed } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
@@ -192,11 +192,11 @@ describe('a session the SDK aborted unasked is never re-sent', () => {
         throw abortErr();
       },
     };
-    const { daemon, folder, events } = makeHost(backend, 'abort1');
+    const { daemon, folder } = makeHost(backend, 'abort1');
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'hung scan' });
     await new Promise((r) => setTimeout(r, 150));
     expect(prompts.filter((p) => p === 'hung scan')).toHaveLength(1);
-    expect(lastFacts(events, chatId)).toMatchObject({ interrupted: true });
+    expect(daemon.recovery.isInterrupted(chatId)).toBe(true);
     daemon.shutdown();
   });
 });

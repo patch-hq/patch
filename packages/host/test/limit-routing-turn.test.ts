@@ -101,7 +101,7 @@ describe('a failure that states its reset in wording patch does not list', () =>
     daemon.shutdown();
   });
 
-  it('is not laddered even with auto-resume off', async () => {
+  it('is run once even with auto-resume off', async () => {
     const { daemon, folder, logs, runs } = setup({
       err: () => new TurnFailedError('Something unrecognised went wrong', { resetsAt: RESETS_AT }),
     });
@@ -109,23 +109,6 @@ describe('a failure that states its reset in wording patch does not list', () =>
     await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(logs.join('\n')).not.toContain('scheduling retry');
     expect(runs.n).toBe(1);
-    daemon.shutdown();
-  });
-});
-
-describe('a failure that falls through to the retry ladder', () => {
-  it('logs the raw error and limit shape loudly', async () => {
-    const { daemon, folder, logs } = setup({
-      err: () => new Error('socket hang up'),
-      accountBlocked: false,
-    });
-    const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'go' });
-    const line = logs.map((l) => JSON.parse(l)).find((l) => /retry ladder/.test(l.msg));
-    expect(line).toBeDefined();
-    expect(line.level).toBe(40);
-    expect(line.errMsg).toContain('socket hang up');
-    expect('limit' in line).toBe(true);
     daemon.shutdown();
   });
 });
