@@ -1329,7 +1329,9 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
       return;
     }
     if (appendBlocksSave) {
-      pushError('Append queueing needs the “continue” action.');
+      pushError(errorCopy.title('appendNeedsContinue'), {
+        detail: 'Append queueing needs the “continue” action.',
+      });
       return;
     }
     if (recurrenceBlocksSave) {
