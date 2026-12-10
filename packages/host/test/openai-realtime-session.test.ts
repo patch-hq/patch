@@ -464,6 +464,34 @@ describe('OpenAIRealtimeSession', () => {
     expect(session.getState()).toBe('listening');
   });
 
+  test('hands-free: the gate interrupting a reply cancels the response and cuts it like a barge-in', async () => {
+    const { deps, last, events, timeline } = makeDeps();
+    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const ws = await open(session, last);
+    ws.serverSend({ type: 'response.created' });
+    ws.serverSend({ type: 'response.output_audio_transcript.delta', delta: 'Once upon a time.' });
+    ws.serverSend({ ...audioDelta(48_000), item_id: 'a1' });
+    expect(session.getState()).toBe('speaking');
+    session.interruptReply();
+    expect(ws.ofType('response.cancel')).toHaveLength(1);
+    expect(events).toContainEqual(expect.objectContaining({ type: 'audio.barge_in' }));
+    expect(events).toContainEqual({ type: 'audio.tts_end', sessionId: 'sess-1', bargedIn: true });
+    expect(session.getState()).toBe('listening');
+    // What still streams of the cancelled reply is not written.
+    ws.serverSend({ type: 'response.output_audio_transcript.delta', delta: ' The end.' });
+    ws.serverSend({ type: 'response.done', response: { status: 'cancelled' } });
+    expect(timeline.log.filter((l) => l.startsWith('reply:')).join()).not.toContain('The end.');
+  });
+
+  test('hands-free: interrupting when nothing is being said does nothing', async () => {
+    const { deps, last, events } = makeDeps();
+    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const ws = await open(session, last);
+    session.interruptReply();
+    expect(ws.ofType('response.cancel')).toHaveLength(0);
+    expect(events.some((e) => e.type === 'audio.barge_in')).toBe(false);
+  });
+
   describe('fatal failures end the surface session (NO SILENT FALLBACK)', () => {
     test('the socket never opens', async () => {
       const { deps, last, events, onFatal } = makeDeps();

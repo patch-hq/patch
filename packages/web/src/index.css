@@ -14490,6 +14490,14 @@ input.browse-filter {
   gap: 8px;
   overflow: hidden;
 }
+.vb-follow-up {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  color: #a9d391;
+  font-variant-numeric: tabular-nums;
+}
 .vb-tag {
   font-size: var(--text-min);
   letter-spacing: 0.08em;

@@ -22,6 +22,7 @@ import { stripMarkdownForSpeech, extractSentences } from './speechText.js';
 import { isStockHallucination } from './partial-filter.js';
 import { hasSpeechEnergy } from './speech-energy.js';
 import type { VoiceSessionLike } from './voice-session-like.js';
+import { FollowUpWindow } from './follow-up.js';
 import { GROQ_MIN_BILLED_SECONDS, type EngineCosting, type SttUsage } from './voiceCost.js';
 import type { AudioSessionRole } from '@patch/wire/audio';
 
@@ -56,6 +57,10 @@ export interface SessionInit {
   addressWord?: string;
   /** Seconds after Patch speaks in which an utterance counts as addressed; undefined is 0, off. */
   followUpSeconds?: number;
+  /** Smart Turn's finished threshold, and Silero's, for a hands-free session's gate (spec/07 § Session modes). */
+  turnComplete?: number;
+  vadThreshold?: number;
+  minSpeechMs?: number;
   /**
    * Why an agent rang, on the call that answers its `patch_call` (spec/07 §
    * Agent-initiated voice). The voice opens the call by saying it.
@@ -186,8 +191,8 @@ export class VoiceSession implements VoiceSessionLike {
    * it mid-session with `audio.mode` and nothing is torn down.
    */
   private mode: AudioSessionMode;
-  /** When Patch last finished speaking, for the follow-up window. */
-  private lastSpokeAt?: number;
+  /** The follow-up window: when Patch last finished speaking, and the surface's countdown. */
+  private readonly followUp: FollowUpWindow;
   // --- what actually happened on this session, for the closing summary ---
   private micFrames = 0;
   private micSamples = 0;
@@ -257,6 +262,11 @@ export class VoiceSession implements VoiceSessionLike {
 
   constructor(init: SessionInit, deps: SessionDeps) {
     this.init = init;
+    this.followUp = new FollowUpWindow({
+      ms: (init.followUpSeconds ?? 0) * 1000,
+      send: (seconds) =>
+        deps.sendAudio({ type: 'audio.follow_up', sessionId: init.sessionId, seconds }),
+    });
     // spec/07 § Call cost — every STT request this session makes, partials
     // included, is counted on its way through.
     const whisper = deps.whisper;
@@ -374,8 +384,8 @@ export class VoiceSession implements VoiceSessionLike {
    */
   private setState(next: SessionState): void {
     if (this.state === next) return;
-    if (this.state === 'speaking') this.lastSpokeAt = Date.now();
     this.state = next;
+    this.followUp.setSpeaking(next === 'speaking');
     this.deps.sendAudio({ type: 'audio.state', sessionId: this.init.sessionId, state: next });
   }
 
@@ -387,8 +397,8 @@ export class VoiceSession implements VoiceSessionLike {
    * § Session modes).
    */
   private settleToListening(): void {
-    this.lastSpokeAt = Date.now();
     this.state = 'listening';
+    this.followUp.setSpeaking(false);
   }
 
   /** Surface emitted `chat.focus_change` — re-target the next utterance. */
@@ -877,8 +887,8 @@ export class VoiceSession implements VoiceSessionLike {
       isAddressed(
         transcript,
         this.init.addressWord ?? DEFAULT_ADDRESS_WORD,
-        this.lastSpokeAt === undefined ? undefined : Date.now() - this.lastSpokeAt,
-        (this.init.followUpSeconds ?? 0) * 1000,
+        this.followUp.sinceSpoke(),
+        this.followUp.ms,
       );
     this.deps.sendAudio({
       type: 'audio.transcript_final',
@@ -977,6 +987,12 @@ export class VoiceSession implements VoiceSessionLike {
   /** Wait for any in-flight TTS to drain (test helper). */
   async waitForSpeakDone(): Promise<void> {
     if (this.speakPromise) await this.speakPromise;
+  }
+
+  interruptReply(): void {
+    throw new Error(
+      'this session does its own voice detection and is not behind the hands-free gate',
+    );
   }
 
   /** Public so the permission-prompt path can also drive Kokoro. */
@@ -1333,6 +1349,7 @@ export class VoiceSession implements VoiceSessionLike {
 
   async close(): Promise<void> {
     this.closed = true;
+    this.followUp.close();
     // Ends the reply the way a barge-in does: the rest of the queue, the full-reply
     // fallback and the turn's closing frames all stand down.
     this.bargedIn = true;

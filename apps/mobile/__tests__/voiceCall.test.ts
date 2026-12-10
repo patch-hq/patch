@@ -627,6 +627,15 @@ describe('audio WS message dispatch', () => {
     expect(flushCallPlaybackMock).not.toHaveBeenCalled();
   });
 
+  it('audio.follow_up keeps when the window closes, and a close clears it', async () => {
+    const sock = await openCall();
+    const t = Date.now();
+    sock.emitMessage(JSON.stringify({ type: 'audio.follow_up', sessionId: 'sess-1', seconds: 30 }));
+    expect(useVoiceStore.getState().callFollowUpUntil).toBeGreaterThanOrEqual(t + 30_000);
+    sock.emitMessage(JSON.stringify({ type: 'audio.follow_up', sessionId: 'sess-1', seconds: 0 }));
+    expect(useVoiceStore.getState().callFollowUpUntil).toBeNull();
+  });
+
   it('user speech after tts_end flushes the TTS audio still queued on the phone', async () => {
     const sock = await openCall();
     sock.emitMessage(JSON.stringify({ type: 'audio.tts_end', sessionId: 'sess-1' }));

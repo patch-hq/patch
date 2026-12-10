@@ -67,6 +67,7 @@ vi.mock('../src/lib/preferences', () => ({
   callModeOrNull: () => null,
   pauseWhenQuietMinutes: () => prefs.pauseWhenQuietMinutes,
   handsFreeFollowUpSeconds: () => 0,
+  handsFreeSpeech: () => ({}),
 }));
 
 import { CALL_ACK_TIMEOUT_MS, CALL_RESUME_DELAYS_MS } from '@patch/wire/call-line';

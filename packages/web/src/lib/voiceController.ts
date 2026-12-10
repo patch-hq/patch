@@ -12,6 +12,7 @@ import { startCallVideo, stopCallVideo } from './callVideo.js';
 import { playCallSound, syncCallSoundLoop } from './callSound.js';
 import { CallLine, type CallLinePhase } from '@patch/wire/call-line';
 import { openAudioSession, type AudioSessionDeps } from './audioSession.js';
+import { handsFreeSpeechSettings } from '@patch/wire/smart-turn';
 import { modeRequiresAddress, videoSupport, type AudioSessionMode } from '@patch/wire/audio';
 import { startDictationPreview, type DictationPreview } from './dictationPreview.js';
 import { startRecording, type VoiceRecording, type VoiceRecorderDeps } from './voiceRecorder.js';
@@ -534,7 +535,8 @@ async function openCallSession(
   opts: { takeOver: boolean; resumes: string | null; callReason?: string },
 ): Promise<void> {
   const addressWord = addressWordOrNull();
-  const followUpSeconds = usePreferencesStore.getState().preferences.handsFreeFollowUpSeconds;
+  const prefs = usePreferencesStore.getState().preferences;
+  const followUpSeconds = prefs.handsFreeFollowUpSeconds;
   const current = (): boolean => line === l && l.isCurrent(attempt);
   try {
     const session = await openImpl({
@@ -543,6 +545,7 @@ async function openCallSession(
       mode: useVoiceStore.getState().call?.mode ?? 'call',
       ...(addressWord !== null ? { addressWord } : {}),
       ...(followUpSeconds > 0 ? { followUpSeconds } : {}),
+      speech: handsFreeSpeechSettings(prefs),
       ...(opts.takeOver ? { takeOver: true } : {}),
       ...(opts.resumes !== null ? { resumes: opts.resumes } : {}),
       ...(opts.callReason !== undefined ? { callReason: opts.callReason } : {}),
@@ -603,6 +606,12 @@ async function openCallSession(
           const s = useVoiceStore.getState();
           s.setCallSpeaking(false);
           s.setCallLine('YOU', '');
+        },
+        onFollowUp: (seconds) => {
+          if (!current()) return;
+          useVoiceStore
+            .getState()
+            .setCallFollowUp(seconds > 0 ? Date.now() + seconds * 1000 : null);
         },
         onLevel: (lv) => useVoiceStore.getState().setCallLevel(lv),
         onNotice: (m) =>

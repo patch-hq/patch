@@ -326,6 +326,8 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
   private turnHadAudioOut = false;
   /** The user spoke over the model this turn: the reply it was cut off from is not lost. */
   private turnInterrupted = false;
+  /** The gate cut the reply: what Gemini still says of that turn is not played or written. */
+  private droppingReply = false;
   private inputTranscriptBuf = '';
   // --- the chat timeline (spec/07 § Keeping voice and text as one conversation) ---
   /** The current utterance has been written into the chat. */
@@ -741,6 +743,7 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
       // Gemini's server-side VAD does this for us; there is no local VAD to
       // drive on the native tier).
       this.bargeIn();
+      this.droppingReply = false;
       this.turnHadAudioOut = false;
       this.turnInterrupted = true;
     }
@@ -762,12 +765,12 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
     // Everything the voice says is written into the chat, including its words about an
     // agent's answer: the answer is already there as the agent's own message, and what the
     // voice made of it is a separate thing the user heard and should be able to read.
-    if (outText) {
+    if (outText && !this.droppingReply) {
       this.spokenReply().append(outText);
     }
     for (const part of parts) {
       const inline = part.inlineData;
-      if (!inline?.data) continue;
+      if (!inline?.data || this.droppingReply) continue;
       // Native tier only ever backs web/desktop/mobile (audio/server.ts scopes
       // it away from `surfaceKind: 'device'`), which decode native 24 kHz PCM
       // directly — same rate Kokoro emits, so no resample is needed here
@@ -875,6 +878,7 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
     this.turnHadInput = false;
     this.turnHadAudioOut = false;
     this.turnInterrupted = false;
+    this.droppingReply = false;
     this.userWritten = false;
     this.userTurn = undefined;
     this.turnStartedAt = 0;
@@ -919,6 +923,18 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
     this.deps.sendAudio({ type: 'audio.tts_end', sessionId: this.init.sessionId, bargedIn: true });
     this.cutReply();
     this.setState('listening');
+  }
+
+  /**
+   * Hands-free: the shared gate heard the user speak over the reply (Gemini hears no
+   * mic there). Gemini Live has no message that cancels a reply in progress, so the
+   * rest of it is dropped here until its turn ends or is interrupted.
+   */
+  interruptReply(): void {
+    if (this.state !== 'speaking' && this.lastReply?.playing() !== true) return;
+    this.bargeIn();
+    this.turnInterrupted = true;
+    this.droppingReply = true;
   }
 
   /** The user spoke over the reply: the chat keeps what they heard of it. */

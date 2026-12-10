@@ -86,6 +86,7 @@ import {
 import {
   addressWordOrNull,
   handsFreeFollowUpSeconds,
+  handsFreeSpeech,
   pauseWhenQuietMinutes,
   voiceAgentOrNull,
 } from './preferences';
@@ -470,6 +471,7 @@ async function openAttempt(
       ...(handsFreeFollowUpSeconds() > 0
         ? { followUpSeconds: handsFreeFollowUpSeconds() as HandsFreeFollowUpSeconds }
         : {}),
+      ...handsFreeSpeech(),
       ...(opts.takeOver ? { takeOver: true } : {}),
       ...(opts.resumes !== null ? { resumes: opts.resumes } : {}),
       ...(opts.callReason !== undefined ? { callReason: opts.callReason } : {}),
@@ -628,6 +630,11 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
       _replyPlaysUntil = 0;
       line.replyStopped();
       useVoiceStore.getState().setCallPhase('listening');
+      break;
+    case 'audio.follow_up':
+      useVoiceStore
+        .getState()
+        .setCallFollowUp(frame.seconds > 0 ? Date.now() + frame.seconds * 1000 : null);
       break;
     case 'audio.call_switched':
       void playCallSound('switched');
@@ -899,6 +906,7 @@ export function pauseVoiceCall(reason: PauseReason = 'button'): void {
   store.setCallPaused(reason);
   store.setCallReconnecting(false);
   store.setCallUnaddressed(null);
+  store.setCallFollowUp(null);
   store.setError(null);
   console.log(`[patch-voice] call paused (${reason})`);
   void playCallSound('paused');

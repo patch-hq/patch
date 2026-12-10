@@ -95,6 +95,12 @@ export interface VoiceCallState {
    */
   unaddressed: string | null;
   /**
+   * When the hands-free follow-up window closes (ms since the epoch), while it is
+   * open: Patch has finished speaking and an utterance needs no address word until
+   * then. The host opens it (`audio.follow_up`); the bar counts down to it.
+   */
+  followUpUntil: number | null;
+  /**
    * Live turn-cycle phase, driven by the host's `audio.state` frames. The
    * hands-free bar reads it to say what the line is doing right now
    * (listening / transcribing / thinking / speaking) instead of looking dead
@@ -218,6 +224,7 @@ interface VoiceState {
   setDirectStatus(status: DirectCallStatus): void;
   setCallMode(mode: AudioSessionMode): void;
   setCallUnaddressed(text: string | null): void;
+  setCallFollowUp(until: number | null): void;
   setCallPhase(phase: AudioSessionStateName): void;
   setCallReconnecting(reconnecting: boolean): void;
   setCallCost(cost: LiveCallCost): void;
@@ -309,6 +316,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
         level: 0,
         mode,
         unaddressed: null,
+        followUpUntil: null,
         phase: 'connecting',
         reconnecting: false,
         paused: null,
@@ -336,6 +344,9 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   },
   setCallUnaddressed(text) {
     set((s) => (s.call ? { call: { ...s.call, unaddressed: text } } : {}));
+  },
+  setCallFollowUp(until) {
+    set((s) => (s.call ? { call: { ...s.call, followUpUntil: until } } : {}));
   },
   setCallPhase(phase) {
     set((s) => (s.call ? { call: { ...s.call, phase } } : {}));
