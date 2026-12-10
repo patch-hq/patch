@@ -5,50 +5,33 @@ import { watchHost } from './host-watchdog';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe('watchHost', () => {
-  it('restarts only after consecutive misses, then waits out the grace period', async () => {
-    let restarts = 0;
-    const events: boolean[] = [];
+  it('reports only changes in whether the host answers, and restarts nothing', async () => {
+    const replies = [true, true, false, false, true];
+    const seen: boolean[] = [];
     const stop = watchHost({
-      answers: async () => false,
-      restart: async () => void restarts++,
-      onRestart: (ok) => events.push(ok),
+      answers: async () => replies.shift() ?? true,
+      onChange: (r) => seen.push(r),
+      onError: () => assert.fail('no error expected'),
       intervalMs: 5,
-      strikes: 3,
-      graceMs: 10_000,
-    });
-    await sleep(120);
-    stop();
-    assert.equal(restarts, 1);
-    assert.deepEqual(events, [true]);
-  });
-  it('an answer resets the count', async () => {
-    let n = 0;
-    let restarts = 0;
-    const stop = watchHost({
-      answers: async () => ++n % 3 === 0,
-      restart: async () => void restarts++,
-      onRestart: () => {},
-      intervalMs: 5,
-      strikes: 3,
     });
     await sleep(100);
     stop();
-    assert.equal(restarts, 0);
+    assert.deepEqual(seen, [true, false, true]);
   });
-  it('reports a restart that failed, e.g. a host turned off', async () => {
-    const events: Array<[boolean, string]> = [];
+  it('says so when it cannot judge, rather than calling the host healthy', async () => {
+    const errors: string[] = [];
+    const seen: boolean[] = [];
     const stop = watchHost({
-      answers: async () => false,
-      restart: async () => {
-        throw new Error('Could not find service');
+      answers: async () => {
+        throw new Error('no key file');
       },
-      onRestart: (ok, d) => events.push([ok, d]),
+      onChange: (r) => seen.push(r),
+      onError: (e) => errors.push(e.message),
       intervalMs: 5,
-      strikes: 2,
-      graceMs: 10_000,
     });
-    await sleep(80);
+    await sleep(30);
     stop();
-    assert.deepEqual(events, [[false, 'Could not find service']]);
+    assert.deepEqual(seen, []);
+    assert.equal(errors[0], 'no key file');
   });
 });

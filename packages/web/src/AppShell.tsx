@@ -29,6 +29,7 @@ import { TimersBar } from './components/TimersBar.js';
 import { CardsBar } from './components/CardsBar.js';
 import { initDesktopTimers } from './lib/desktopTimers.js';
 import { HostOfflineBanner } from './components/HostOfflineBanner.js';
+import { HostNotRespondingBanner } from './components/HostNotRespondingBanner.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
 import { HostUpdateStuckBanner } from './components/HostUpdateStuckBanner.js';
 import { MeetingDetectionBanner } from './components/MeetingDetectionBanner.js';
@@ -750,6 +751,7 @@ export function AppShell(): JSX.Element {
           connected on main screen"). Rendering it once here, instead of inside
           ChatRoute, means it is never missing on the screens that aren't a
           chat, and never doubled on the ones that are. */}
+      <HostNotRespondingBanner />
       {/* A chat on an away host says so in its own banner; this one speaks only where none does. */}
       {/^\/chats\/(?!new$)[^/]+/.test(location.pathname) ? null : (
         <HostOfflineBanner newChat={location.pathname === '/chats/new'} />

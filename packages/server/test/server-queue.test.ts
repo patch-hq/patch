@@ -3,7 +3,7 @@
 // reaches the agent.
 
 import { markAway } from './helpers/hostAway.js';
-import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -76,6 +76,9 @@ describe('ServerQueue', () => {
     for (const e of hostFacts(event)) gated = queue.gate(chats.gate(e));
     return gated;
   };
+
+  const goesAway = (queue: ServerQueue): WireEvent | null =>
+    queue.gate({ type: 'host.offline', hostId: 'd1' } as WireEvent);
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'patch-sq-'));
@@ -188,22 +191,40 @@ describe('ServerQueue', () => {
       let now = 1_000;
       const q = make({
         now: () => now,
-        stallSweepMs: 10,
         expired: (chatId, event, heldAt) => expired.push([chatId, event.localId, heldAt]),
       });
       hostFrame(q, state('idle'));
       online = false;
       q.enqueue('srf-1', input('L1'));
       now += HELD_INPUT_MAX_AGE_MS + 1;
-      vi.useFakeTimers();
-      try {
-        (q as unknown as { stalled(): void }).stalled();
-      } finally {
-        vi.useRealTimers();
-      }
+      goesAway(q);
       expect(expired).toEqual([['c1', 'L1', 1_000]]);
       expect(q.hasWaiting('c1')).toBe(false);
       expect(injected.at(-1)).toMatchObject({ type: 'chat.dequeued', localId: 'L1' });
+    });
+
+    test('drops what waited too long when the host comes back, instead of delivering it', () => {
+      const expired = expiredWith();
+      let now = 1_000;
+      const q = make({ now: () => now, expired: (c, e, h) => expired.push([c, e.message, h]) });
+      hostFrame(q, state('idle'));
+      online = false;
+      q.enqueue('srf-1', input('L1'));
+      now += HELD_INPUT_MAX_AGE_MS + 1;
+      online = true;
+      q.gate({ type: 'host.online', hostId: 'd1' } as WireEvent);
+      expect(expired).toEqual([['c1', 'text L1', 1_000]]);
+      expect(ids()).toEqual([]);
+    });
+
+    test('hands a waiting message over when its host comes back', () => {
+      const q = make();
+      hostFrame(q, state('idle'));
+      online = false;
+      q.enqueue('srf-1', input('L1'));
+      online = true;
+      q.gate({ type: 'host.online', hostId: 'd1' } as WireEvent);
+      expect(ids()).toEqual(['L1']);
     });
 
     test('keeps a message that has not waited long enough', () => {
@@ -214,10 +235,9 @@ describe('ServerQueue', () => {
       online = false;
       q.enqueue('srf-1', input('L1'));
       now += HELD_INPUT_MAX_AGE_MS - 1;
-      (q as unknown as { stalled(): void }).stalled();
+      goesAway(q);
       expect(expired).toEqual([]);
       expect(q.hasWaiting('c1')).toBe(true);
-      q.stop();
     });
 
     test('holds an edit or a side thread for the host and sends it when the host is back', () => {
@@ -261,10 +281,9 @@ describe('ServerQueue', () => {
         localId: 'E1',
       } as never);
       now += HELD_INPUT_MAX_AGE_MS + 1;
-      (q as unknown as { stalled(): void }).stalled();
+      goesAway(q);
       expect(expired).toEqual([['c1', 'edited', 1_000]]);
       expect(q.owes('c1')).toBe(false);
-      q.stop();
     });
 
     test('forgets what waited for a host that left the account', () => {
@@ -499,27 +518,6 @@ describe('ServerQueue', () => {
     expect(ids()).toEqual(['L1']);
   });
 
-  test('stops a turn stuck on one tool call once the message and the call have both waited too long', () => {
-    let clock = 1_000;
-    const q = make({ now: () => clock, stallMs: 500, stallSweepMs: 5 });
-    const facts = (toolSince: number | null): void => {
-      q.gate(
-        chats.gate(
-          hostSnapshot('c1', { turns: [{ turnId: 't', branchId: 'main' }], toolSince }, 'd1'),
-        ),
-      );
-    };
-    facts(1_000);
-    q.enqueue('srf-1', input('L1'));
-    clock = 1_300;
-    (q as unknown as { stalled(): void }).stalled();
-    expect(sent).toEqual([]);
-    clock = 1_700;
-    (q as unknown as { stalled(): void }).stalled();
-    expect(sent.at(-1)?.event).toMatchObject({ type: 'chat.promote_request', localId: 'L1' });
-    q.stop();
-  });
-
   test('tells the notifier a person is waiting when it takes their message', () => {
     const waiting: string[] = [];
     const q = make({ userWaiting: (chatId) => waiting.push(chatId) });
@@ -743,62 +741,6 @@ describe('ServerQueue', () => {
       const tracker = new QueueTracker(chats);
       for (const e of injected) tracker.observe(e);
       expect(tracker.snapshot('c1')[0]?.delivery).toMatchObject({ when: 'tool' });
-    });
-
-    test('a message waiting with no turn running and nothing waited on is stuck past the threshold: handed over again, and reported while it stays', () => {
-      let clock = 1_000;
-      let failing = true;
-      const q = make({ now: () => clock, stuckMs: 500, stallSweepMs: 5 });
-      // The host cannot be reached at hand-over: the message stays waiting.
-      (q as unknown as { deps: ServerQueueDeps }).deps.sendTo = (h, s, e) => {
-        if (failing) throw new Error('socket closed');
-        sent.push({ hostId: h, surfaceId: s, event: e });
-      };
-      facts(q, {});
-      q.enqueue('srf-1', input('L1'));
-      expect(lastQueued('L1')?.delivery).toMatchObject({ when: 'turn' });
-      clock = 1_400;
-      (q as unknown as { stalled(): void }).stalled();
-      expect(lastQueued('L1')?.delivery).toMatchObject({ when: 'turn' });
-      clock = 1_600;
-      (q as unknown as { stalled(): void }).stalled();
-      expect(lastQueued('L1')?.delivery).toEqual({ when: 'stuck', since: 1_600 });
-      failing = false;
-      clock = 1_700;
-      (q as unknown as { stalled(): void }).stalled();
-      expect(ids()).toEqual(['L1']);
-      q.stop();
-    });
-
-    test('a message handed over that the host never acknowledged or holds is sent again by the sweep', () => {
-      let clock = 1_000;
-      const q = make({ now: () => clock, stuckMs: 500, stallSweepMs: 5 });
-      facts(q, {});
-      q.enqueue('srf-1', input('L1'));
-      expect(ids()).toEqual(['L1']);
-      clock = 1_700;
-      // The host's snapshot says it holds nothing for the chat: it was dropped on the way.
-      chats.observe(hostSnapshot('c1', {}, 'd1'));
-      (q as unknown as { stalled(): void }).stalled();
-      expect(ids().length).toBeGreaterThanOrEqual(2);
-      q.stop();
-    });
-
-    test('a question or hand-off still holding a message past the tool-call window stops the turn', () => {
-      let clock = 1_000;
-      const q = make({ now: () => clock, stallMs: 500, stuckMs: 100_000, stallSweepMs: 5 });
-      facts(q, { turns: [turn], toolSince: 1_000 });
-      q.enqueue('srf-1', input('L1'));
-      // An approval is the person's pause, so the sweep leaves it.
-      facts(q, {
-        turns: [turn],
-        toolSince: 1_000,
-        requests: [{ id: 'p', question: false, kind: 'permission' }],
-      });
-      clock = 2_000;
-      (q as unknown as { stalled(): void }).stalled();
-      expect(sent.some((s) => s.event.type === 'chat.promote_request')).toBe(false);
-      q.stop();
     });
   });
 
