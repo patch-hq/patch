@@ -1,0 +1,38 @@
+diff --git a/android/src/main/java/expo/modules/updates/EnabledUpdatesController.kt b/android/src/main/java/expo/modules/updates/EnabledUpdatesController.kt
+index 3b3e503c976c3d130b41da7efb8c48fdeec706d8..557c09d328da891033181125da39dbc4e861cb17 100644
+--- a/android/src/main/java/expo/modules/updates/EnabledUpdatesController.kt
++++ b/android/src/main/java/expo/modules/updates/EnabledUpdatesController.kt
+@@ -229,23 +229,18 @@ class EnabledUpdatesController(
+   }
+ 
+   override suspend fun relaunchReactApplicationForModule() = suspendCancellableCoroutine { continuation ->
+-    val canRelaunch = launchedUpdate != null
+-    if (!canRelaunch) {
+-      continuation.resumeWithException(object : CodedException("ERR_UPDATES_RELOAD", "Cannot relaunch without a launched update.", null) {})
+-    } else {
+-      relaunchReactApplication(
+-        shouldRunReaper = true,
+-        object : LauncherCallback {
+-          override fun onFailure(e: Exception) {
+-            continuation.resumeWithException(e.toCodedException())
+-          }
++    relaunchReactApplication(
++      shouldRunReaper = true,
++      object : LauncherCallback {
++        override fun onFailure(e: Exception) {
++          continuation.resumeWithException(e.toCodedException())
++        }
+ 
+-          override fun onSuccess() {
+-            continuation.resume(Unit)
+-          }
++        override fun onSuccess() {
++          continuation.resume(Unit)
+         }
+-      )
+-    }
++      }
++    )
+   }
+ 
+   override suspend fun checkForUpdate() = suspendCancellableCoroutine { continuation ->

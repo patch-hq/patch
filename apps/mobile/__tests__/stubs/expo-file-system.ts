@@ -72,3 +72,17 @@ export async function moveAsync(opts: { from: string; to: string }): Promise<voi
   present.delete(opts.from);
   present.add(opts.to);
 }
+
+// The current expo-file-system API (src/lib/fileBytes.ts).
+const bytesByUri = new Map<string, Uint8Array>();
+export function __setFileBytes(uri: string, bytes: Uint8Array): void {
+  bytesByUri.set(uri, bytes);
+}
+export class File {
+  constructor(private readonly uri: string) {}
+  async bytes(): Promise<Uint8Array> {
+    const bytes = bytesByUri.get(this.uri);
+    if (!bytes) throw new Error(`no such file: ${this.uri}`);
+    return bytes;
+  }
+}

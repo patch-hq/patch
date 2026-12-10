@@ -75,7 +75,12 @@ beforeEach(() => {
   useUiStore.setState({ errors: [] });
   Platform.OS = 'android';
   attach = vi.fn(async () => {});
-  NativeModules['PatchPaste'] = { attach, addListener: vi.fn(), removeListeners: vi.fn() };
+  NativeModules['PatchPaste'] = {
+    attach,
+    detach: vi.fn(),
+    addListener: vi.fn(),
+    removeListeners: vi.fn(),
+  };
   listeners.length = 0;
   NativeEventEmitter.prototype.addListener = function (event: string, cb: Cb) {
     const entry = { event, cb };

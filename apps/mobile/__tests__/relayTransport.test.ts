@@ -155,33 +155,6 @@ describe('fetch', () => {
     expect(text).toContain('file-bytes');
   });
 
-  it('sends React Native form data: parts with a uri are read off the device', async () => {
-    const { apiUrl } = await install().then(async (t) => ({
-      ...t,
-      ...(await import('../src/config')),
-    }));
-    nativeFetch.mockImplementation(async (u: string, init?: RequestInit) =>
-      u === 'file:///audio.m4a' ? new Response(new Uint8Array([1, 2, 3])) : realFetch(u, init),
-    );
-    const parts = [
-      { fieldName: 'note', string: 'hello', headers: {} },
-      {
-        fieldName: 'audio',
-        uri: 'file:///audio.m4a',
-        name: 'audio.m4a',
-        type: 'audio/mp4',
-        headers: {},
-      },
-    ];
-    const rnForm = { getParts: () => parts } as unknown as FormData;
-    const res = await fetch(apiUrl('/upload'), { method: 'POST', body: rnForm });
-    const sent = Buffer.from(await res.arrayBuffer());
-    expect(sent.toString('latin1')).toContain('name="note"');
-    expect(sent.toString('latin1')).toContain('filename="audio.m4a"');
-    expect(sent.includes(Buffer.from([1, 2, 3]))).toBe(true);
-    expect(nativeFetch).toHaveBeenCalledWith('file:///audio.m4a');
-  });
-
   it('takes a Request as well as a url', async () => {
     await install();
     const { apiUrl } = await import('../src/config');

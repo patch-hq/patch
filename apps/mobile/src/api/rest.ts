@@ -8,6 +8,7 @@ import {
   type SignInContext,
   type TimerRequest,
 } from '@patch/wire';
+import { multipartBody } from '../lib/multipart';
 import type { GoalPlan } from '../stores/types';
 import type {
   SnoozeRecord,
@@ -157,9 +158,7 @@ export interface CrashReport {
 }
 
 /** Shared multipart POST for both attachment-upload endpoints (composer draft
- *  and new-chat draft) — `request` above is JSON-only, so this builds the
- *  FormData itself (RN accepts a `{uri,name,type}` object as the file part,
- *  the same shape voiceNote uses). */
+ *  and new-chat draft) — `request` above is JSON-only. */
 async function uploadMultipart(
   path: string,
   file: { uri: string; name: string; mimeType: string },
@@ -167,13 +166,9 @@ async function uploadMultipart(
   const cred = loadCredential();
   const headers = new Headers();
   if (cred) headers.set('authorization', `Bearer ${cred}`);
-  const form = new FormData();
-  form.append('file', { uri: file.uri, name: file.name, type: file.mimeType } as unknown as Blob);
-  const res = await fetch(apiUrl(path), {
-    method: 'POST',
-    headers,
-    body: form as unknown as BodyInit,
-  });
+  const { body, contentType } = await multipartBody({}, { field: 'file', ...file });
+  headers.set('content-type', contentType);
+  const res = await fetch(apiUrl(path), { method: 'POST', headers, body: body as BodyInit });
   const text = await res.text();
   let parsed: unknown = null;
   if (text.length > 0) {
@@ -762,18 +757,15 @@ export const api = {
     const cred = loadCredential();
     const headers = new Headers();
     if (cred) headers.set('authorization', `Bearer ${cred}`);
-    const form = new FormData();
-    form.append('chatId', chatId);
-    // RN FormData accepts {uri,name,type} object — typed as any here.
-    form.append('audio', {
-      uri: fileUri,
-      name: 'voice-note.m4a',
-      type: 'audio/m4a',
-    } as unknown as Blob);
+    const { body, contentType } = await multipartBody(
+      { chatId },
+      { field: 'audio', uri: fileUri, name: 'voice-note.m4a', mimeType: 'audio/m4a' },
+    );
+    headers.set('content-type', contentType);
     const res = await fetch(apiUrl('/api/voice/note'), {
       method: 'POST',
       headers,
-      body: form as unknown as BodyInit,
+      body: body as BodyInit,
     });
     const text = await res.text();
     let parsed: unknown = null;
@@ -809,19 +801,18 @@ export const api = {
     const cred = loadCredential();
     const headers = new Headers();
     if (cred) headers.set('authorization', `Bearer ${cred}`);
-    const form = new FormData();
-    // RN FormData accepts {uri,name,type} object — typed as any here.
-    form.append('audio', {
+    // The phone recogniser's tidy-up asks for Whisper whatever the dictation engine.
+    const { body, contentType } = await multipartBody(opts?.engine ? { engine: opts.engine } : {}, {
+      field: 'audio',
       uri: fileUri,
       name: 'dictation.wav',
-      type: 'audio/wav',
-    } as unknown as Blob);
-    // The phone recogniser's tidy-up asks for Whisper whatever the dictation engine.
-    if (opts?.engine) form.append('engine', opts.engine);
+      mimeType: 'audio/wav',
+    });
+    headers.set('content-type', contentType);
     const res = await fetch(apiUrl('/api/voice/transcribe'), {
       method: 'POST',
       headers,
-      body: form as unknown as BodyInit,
+      body: body as BodyInit,
     });
     const text = await res.text();
     let parsed: unknown = null;
@@ -859,12 +850,15 @@ export const api = {
     const cred = loadCredential();
     const headers = new Headers();
     if (cred) headers.set('authorization', `Bearer ${cred}`);
-    const form = new FormData();
-    form.append('audio', { uri: fileUri, name: 'turn.wav', type: 'audio/wav' } as unknown as Blob);
+    const { body, contentType } = await multipartBody(
+      {},
+      { field: 'audio', uri: fileUri, name: 'turn.wav', mimeType: 'audio/wav' },
+    );
+    headers.set('content-type', contentType);
     const res = await fetch(apiUrl('/api/voice/turn-check'), {
       method: 'POST',
       headers,
-      body: form as unknown as BodyInit,
+      body: body as BodyInit,
     });
     const text = await res.text();
     let parsed: unknown = null;

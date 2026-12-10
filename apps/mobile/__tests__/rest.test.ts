@@ -1,7 +1,7 @@
 // api/rest.ts — the REST client. NO FALLBACK: any non-2xx throws ApiError.
 // `request()` (auth header, JSON body, JSON/plain-text response parsing,
 // error-body shape) backs every `api.*` method except voiceNote/
-// uploadAttachment, which build their own multipart FormData — those two are
+// uploadAttachment, which build their own multipart body — those two are
 // exercised directly. Every method call is asserted for its
 // URL/method/body shape (100% function coverage), and the shared `request()`
 // helper's branches are covered via a couple of representative calls.
@@ -10,6 +10,15 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { api, ApiError } from '../src/api/rest';
 import { saveCredential, clearCredential } from '../src/lib/credential';
 import { TEST_SERVER_URL as SERVER_URL } from './stubs/mmkv';
+import * as FileSystem from 'expo-file-system';
+
+const setBytes = (FileSystem as unknown as { __setFileBytes: (u: string, b: Uint8Array) => void })
+  .__setFileBytes;
+async function sentForm(init: RequestInit): Promise<FormData> {
+  return new Response(init.body as BodyInit, {
+    headers: { 'content-type': (init.headers as Headers).get('content-type') ?? '' },
+  }).formData();
+}
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -23,6 +32,8 @@ beforeEach(() => {
   fetchMock = vi.fn();
   vi.stubGlobal('fetch', fetchMock);
   clearCredential();
+  for (const uri of ['file:///tmp/clip.m4a', 'file:///tmp/x.png', 'x'])
+    setBytes(uri, new Uint8Array([1, 2, 3]));
 });
 
 function lastCall(): [string, RequestInit] {
@@ -364,7 +375,11 @@ describe('api.voiceNote — multipart upload (spec/07)', () => {
     const [url, init] = lastCall();
     expect(url).toBe(`${SERVER_URL}/api/voice/note`);
     expect(init.method).toBe('POST');
-    expect(init.body).toBeInstanceOf(FormData);
+    const form = await sentForm(init);
+    expect(form.get('chatId')).toBe('c1');
+    const audio = form.get('audio') as File;
+    expect(audio.name).toBe('voice-note.m4a');
+    expect(new Uint8Array(await audio.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
   });
 
   it('includes the authorization header when credentialed', async () => {
@@ -408,7 +423,10 @@ describe('api.uploadAttachment — multipart upload (spec/15 § Composer)', () =
     expect(result.ref.id).toBe('a1');
     const [url, init] = lastCall();
     expect(url).toBe(`${SERVER_URL}/api/chats/c1/attachment`);
-    expect(init.body).toBeInstanceOf(FormData);
+    const file = (await sentForm(init)).get('file') as File;
+    expect(file.name).toBe('x.png');
+    expect(file.type).toBe('image/png');
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
   });
 
   it('includes the authorization header when credentialed', async () => {

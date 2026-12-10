@@ -34,11 +34,18 @@ afterEach(() => {
   Platform.OS = 'test';
 });
 
+const detach = vi.fn();
 function install(
   attach: (tag: number) => Promise<void> = async () => {},
 ): ReturnType<typeof vi.fn> {
   const fn = vi.fn(attach);
-  NativeModules['PatchPaste'] = { attach: fn, addListener: vi.fn(), removeListeners: vi.fn() };
+  detach.mockClear();
+  NativeModules['PatchPaste'] = {
+    attach: fn,
+    detach,
+    addListener: vi.fn(),
+    removeListeners: vi.fn(),
+  };
   return fn;
 }
 function handlers() {
@@ -130,5 +137,20 @@ describe('nativePaste', () => {
         'image paste unavailable: view 7 is a ReactViewGroup, not an EditText',
       ),
     );
+  });
+
+  it('stops the native wait for a view that has not mounted when the input goes away', async () => {
+    Platform.OS = 'android';
+    let reject!: (e: Error) => void;
+    const attach = install(() => new Promise<void>((_, r) => (reject = r)));
+    const h = handlers();
+    const off = receiveImagePaste(input, h);
+    const tag = attach.mock.calls[0]![0] as number;
+    off();
+    expect(detach).toHaveBeenCalledWith(tag);
+    reject(new Error('input was unmounted before it mounted'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(h.onError).not.toHaveBeenCalled();
   });
 });
