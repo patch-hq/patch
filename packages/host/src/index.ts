@@ -6,7 +6,7 @@ import { startRelayBridgeFromEnv } from './relayBridge.js';
 import { acquireHomeLock, type HomeLock } from './homeLock.js';
 import { createLifecycle } from './hostLifecycle.js';
 import type { StepReport } from './shutdownSteps.js';
-import { mkdirSync, realpathSync, readlinkSync } from 'node:fs';
+import { mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { startBootInfra, pairHost } from './bootInfra.js';
@@ -16,14 +16,22 @@ import { assembleControl } from './assemble/control.js';
 import { createServerAsk } from './serverAsk.js';
 import type { LinkPort } from './linkPort.js';
 import { QueuePullClient } from './queuePull.js';
-import { type AutoJobUsageRow } from '@patch/wire';
+import { type AutoJobUsageRow, type SandboxState } from '@patch/wire';
 import { createMetaStore } from './meta.js';
 import { createAutoJobLog } from './autoJobUsage.js';
 import type { MeetingManager } from './meeting.js';
 import { createMeetings } from './meetingSetup.js';
 import { BUILD_TARGET, BUILT_AT, GIT_SHA, VERSION } from './version.js';
-import { WATCHDOG_FLAG, currentVersionOf, runWatchdog } from './updateProbation.js';
-import { SelfUpdateService } from './selfUpdateService.js';
+import { HostEnv } from './hostEnv.js';
+import { checkSandbox } from './sandboxState.js';
+import { flipCurrent } from './update/current.js';
+import { UpdateService } from './update/service.js';
+import { WATCHDOG_FLAG, runWatchdog } from './update/watchdog.js';
+
+/** Makes host.mjs load itself and exit, for the installer's check of a build before it is switched to. */
+const SELF_CHECK_FLAG = '--self-check';
+import { serviceManagerFor } from './installer/artifact.js';
+import { opsFor } from './installer/service/index.js';
 import { ClaudeProvision } from './claudeProvision.js';
 import { createServerLink } from './serverLink.js';
 import { createRecordImports } from './recordImport.js';
@@ -225,13 +233,12 @@ async function startHost(
     folderOf: (chatId) => daemon.chatState.get(chatId)?.folder,
     connect: mcpAppConnector(logger, (key) => secretsStore.get(key)),
   });
-  const selfUpdate = new SelfUpdateService({
+  const selfUpdate = new UpdateService({
     serverUrl: config.serverUrl,
     internalToken: config.internalToken,
     patchHome: config.patchHome,
     version: VERSION,
     target: BUILD_TARGET,
-    hostState: hostStateStore,
     autoUpdateHosts: () => settings.autoUpdateHosts,
     isLinkOnline: port.isLinkOnline,
     activeCalls: () => audioServer?.activeCount() ?? 0,
@@ -240,6 +247,14 @@ async function startHost(
     logger,
     lifecycle,
   });
+  const hostEnv = new HostEnv({
+    patchHome: config.patchHome,
+    env: process.env,
+    announce: () => emit(describeHost()),
+    logger,
+    ...(testHooks?.readShellPath ? { readPath: testHooks.readShellPath } : {}),
+  });
+  let sandbox: SandboxState | undefined;
 
   const claude = new ClaudeProvision({
     sdkBackend: config.sdkBackend,
@@ -262,6 +277,8 @@ async function startHost(
     acpRegistry,
     components,
     selfUpdate,
+    hostEnv,
+    sandbox: () => sandbox,
     harness,
     speech: voice.speech,
     voiceLocal,
@@ -382,7 +399,10 @@ async function startHost(
         (err: unknown) => logger.error({ err }, 'self-update: failed after a too-old refusal'),
       );
     },
-    onAuthed: greeting.onAuthed,
+    onAuthed: (send, greeting_) => {
+      greeting.onAuthed(send, greeting_);
+      selfUpdate.checkNow();
+    },
     onFrame: router.route,
     onDisconnected: greeting.onDisconnected,
   });
@@ -462,6 +482,7 @@ async function startHost(
     accountService,
     sleepGuard,
     darkWake,
+    userEnv: hostEnv,
     routedBackend,
     secretsStore,
     codexSessions,
@@ -662,6 +683,11 @@ async function startHost(
   let shutdownHook: (() => void) | undefined;
   claudeAccounts.start();
 
+  hostEnv.start();
+  void checkSandbox(process.platform).then((state) => {
+    sandbox = state;
+    emit(describeHost());
+  });
   selfUpdate.start();
   claude.start();
   // A restart forgot which accounts were out; re-arm from the failed chats on disk.
@@ -698,6 +724,7 @@ async function startHost(
   // The speech stack, then the audio WSS.
   const speech = await voice.start();
   audioServer = await startAudioHost({
+    onIdle: () => selfUpdate.callsEnded(),
     config,
     logger,
     settings,
@@ -765,10 +792,17 @@ function isProcessEntrypoint(moduleUrl: string): boolean {
 
 if (isProcessEntrypoint(import.meta.url) && process.argv.includes(WATCHDOG_FLAG)) {
   // The update watchdog: this same build, run as the judge of the update it just started.
-  const home = join(process.env['HOME'] ?? homedir(), '.patch');
+  const user = homedir();
+  const home = join(process.env['HOME'] ?? user, '.patch');
   runWatchdog({
     home,
-    installedVersion: () => currentVersionOf(home, readlinkSync),
+    rollBack: async (from) => {
+      flipCurrent(home, from);
+      await opsFor(serviceManagerFor(process.platform)).start({
+        home: user,
+        uid: process.getuid?.() ?? 0,
+      });
+    },
     log: (line) => console.log(`[update-watchdog] ${new Date().toISOString()} ${line}`),
   }).then(
     () => process.exit(0),
@@ -777,6 +811,10 @@ if (isProcessEntrypoint(import.meta.url) && process.argv.includes(WATCHDOG_FLAG)
       process.exit(1);
     },
   );
+} else if (isProcessEntrypoint(import.meta.url) && process.argv.includes(SELF_CHECK_FLAG)) {
+  // Reaching here means every import above loaded: the bundle and the native pieces it needs.
+  console.log(`patch host ${VERSION}: self-check ok`);
+  process.exit(0);
 } else if (isProcessEntrypoint(import.meta.url)) {
   main().catch((err: unknown) => {
     console.error('[patch-daemon] fatal:', err);

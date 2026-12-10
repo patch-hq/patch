@@ -40,7 +40,8 @@ import { Readable } from 'node:stream';
 import type { Logger } from 'pino';
 import type { HostComponent, HostComponentProgressEvent, WireEvent } from '@patch/wire';
 import { sidecarRuntimeReady } from './audio/sidecarRuntime.js';
-import { verifyArtifactSignature, type HostManifest } from './selfUpdate.js';
+import { verifyArtifactSignature } from './update/fetch.js';
+import type { HostManifest } from './update/manifest.js';
 import { VOICE_COMPONENT_ID, VOICE_SENTINEL } from './voiceComponent.js';
 import { SPEAKER_COMPONENT_ID, SPEAKER_MODEL_FILE } from './audio/speakerId.js';
 

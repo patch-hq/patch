@@ -18,7 +18,7 @@ import { collectModels, LOCAL_FOLDER_POLICY, type HostOps } from './link/hostOps
 import { isNamedPipe, linkLegacySocket } from './legacySocket.js';
 import type { ModelCatalog } from './modelCatalog.js';
 import type { ModelEndpointRegistry } from './modelEndpoints.js';
-import type { SelfUpdateService } from './selfUpdateService.js';
+import type { UpdateService } from './update/service.js';
 
 export interface LocalHostControlsDeps {
   describe: () => HostInfoEvent;
@@ -32,7 +32,7 @@ export interface LocalHostControlsDeps {
   modelEndpoints: ModelEndpointRegistry;
   acpRegistry: AcpRegistry;
   components: Pick<ComponentManager, 'install' | 'remove'>;
-  selfUpdate: Pick<SelfUpdateService, 'update'>;
+  selfUpdate: Pick<UpdateService, 'update'>;
   logger: Logger;
 }
 

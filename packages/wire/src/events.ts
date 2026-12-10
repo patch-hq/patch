@@ -11,6 +11,7 @@ import { AccountRefusal, AccountState } from './accountState.js';
 import { z } from 'zod';
 import { openEnum } from './openEnum.js';
 import { HostUpdateStuck } from './host-update-stuck.js';
+import { HostUpdateStatus, SandboxState, UserEnvState } from './host-update-status.js';
 import { RecoveryLine } from './recovery-line.js';
 import { isValidTimeZone } from './cron-tz.js';
 import {
@@ -4273,6 +4274,12 @@ export const HostInfoEvent = z
      * waiting, and once the host is on the new build.
      */
     updateStuck: HostUpdateStuck.optional(),
+    /** The update record's projection; `updateStuck` and the fields above are derived from it for older readers. */
+    update: HostUpdateStatus.optional(),
+    /** The PATH chats run with: resolving, resolved, or why it could not be read. */
+    userEnv: UserEnvState.optional(),
+    /** Whether the agent sandbox works on this host. */
+    sandbox: SandboxState.optional(),
     /** Applies to NEW chats on this host (spec/02 § Permission mode). */
     permissionModeDefault: PermissionMode,
     /** How many of this host's chats carry a per-chat override. */

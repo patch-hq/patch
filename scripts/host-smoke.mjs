@@ -191,6 +191,18 @@ export async function main(argv) {
     const dangling = symlinkProblems(installDir);
     if (dangling.length) fail(`the installed host has broken symlinks:\n  ${dangling.join('\n  ')}`);
 
+    // 4b. The installer refuses a build that cannot pass this before it touches anything.
+    try {
+      const said = execFileSync(nodePath, [join(installDir, 'host.mjs'), '--self-check'], {
+        env: { HOME: home, USER: 'smoke', PATH: process.env.PATH },
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+      if (!said.includes('self-check ok')) fail(`--self-check did not say it was ok:\n${said}`);
+    } catch (err) {
+      fail(`--self-check failed: ${err.message}`);
+    }
+
     // 5. Start it, talking to nothing. A credential is seeded so it does not
     //    try to pair; its payload is all the host reads.
     const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');

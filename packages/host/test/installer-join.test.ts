@@ -8,10 +8,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { encodePairingUri } from '@patch/wire';
-import { runInstaller, readMachineSettings, type InstallerContext } from '../src/installer/main.js';
+import { runInstaller } from '../src/installer/main.js';
+import type { InstallerContext } from '../src/installer/types.js';
+import { readMachineSettings } from '../src/installer/machineSettings.js';
 import { parseJoinCode, relayFetch } from '../src/installer/join.js';
 import { relayBridgeEnv } from '../src/relayBridge.js';
-import type { ServiceDefinition, ServiceOps } from '../src/installer/service.js';
+import type { ServiceDefinition, ServiceOps } from '../src/installer/service/index.js';
 
 const tmps: string[] = [];
 const mkTmp = (p: string): string => {

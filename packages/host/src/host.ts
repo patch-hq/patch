@@ -17,7 +17,10 @@ import { platform, arch } from 'node:os';
 import {
   CLAUDE_BACKEND_ID,
   type HostTtsVoices,
+  type HostUpdateStatus,
   type HostUpdateStuck,
+  type SandboxState,
+  type UserEnvState,
   type TtsBackendId,
   type Open,
 } from '@patch/wire';
@@ -60,6 +63,12 @@ export interface HostDescriptionInput {
   updateWaitingForCalls?: boolean | undefined;
   /** The update has been held or failing long enough to tell the user. */
   updateStuck?: HostUpdateStuck | undefined;
+  /** The update record's projection. */
+  update?: HostUpdateStatus | undefined;
+  /** The PATH chats run with. */
+  userEnv?: UserEnvState | undefined;
+  /** Whether the agent sandbox works. */
+  sandbox?: SandboxState | undefined;
   permissionModeDefault: SdkPermissionMode;
   permissionOverrides: number;
   /**
@@ -188,6 +197,9 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.updateRefused ? { updateRefused: input.updateRefused } : {}),
     ...(input.updateWaitingForCalls ? { updateWaitingForCalls: true } : {}),
     ...(input.updateStuck ? { updateStuck: input.updateStuck } : {}),
+    ...(input.update ? { update: input.update } : {}),
+    ...(input.userEnv ? { userEnv: input.userEnv } : {}),
+    ...(input.sandbox ? { sandbox: input.sandbox } : {}),
     permissionModeDefault: input.permissionModeDefault,
     permissionOverrides: input.permissionOverrides,
     ...(input.defaultModel !== undefined ? { defaultModel: input.defaultModel } : {}),

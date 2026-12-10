@@ -223,6 +223,8 @@ export interface HostOptions {
   sleepGuard?: SleepGuard;
   /** Whether the host is in a full wake; a turn waits out a dark wake. */
   darkWake?: DarkWake;
+  /** Why a turn must not start on this host right now (its shell PATH is unknown); undefined when it may. */
+  userEnv?: { refusal(): string | undefined };
   /**
    * Optional AI title summariser (spec/04 § Name). When set, the host fires
    * it ONCE per chat as soon as the chat's first user message is accepted —
