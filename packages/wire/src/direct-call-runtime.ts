@@ -88,12 +88,6 @@ export interface DirectCallOptions {
    * time Silero reports speech has stopped, and a lower answer keeps listening.
    */
   turnComplete?: number;
-  /**
-   * `dictationTurnDetection`. Smart Turn is the only thing that ends a turn on
-   * a call, so a call does not start with it off — it says so rather than
-   * ending turns by some other rule.
-   */
-  detectTurns: boolean;
   /** Silero's speech probability at or above which the microphone is speech (`directCallVadThreshold`). */
   vadThreshold?: number;
   /** Speech shorter than this is not an utterance (`directCallMinSpeechMs`). */
@@ -142,10 +136,6 @@ export function startDirectCall(
   opts: DirectCallOptions,
   onStatus: (s: DirectCallStatus) => void,
 ): DirectCall {
-  if (!opts.detectTurns)
-    throw new Error(
-      'Smart Turn is switched off (Settings → Dictation → Turn detection); a direct call needs it to know when you have finished',
-    );
   const now = opts.now ?? Date.now;
   let ended = false;
   let muted = false;

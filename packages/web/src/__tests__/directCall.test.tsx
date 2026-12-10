@@ -354,7 +354,7 @@ describe('direct call', () => {
     expect(sent).toEqual([]);
   });
 
-  it('Smart Turn switched off: the call does not start and names it', async () => {
+  it('the dictation turn-detection setting does not stop a call starting', async () => {
     usePreferencesStore.setState({
       preferences: { ...PREFS, dictationTurnDetection: false },
     });
@@ -368,8 +368,7 @@ describe('direct call', () => {
         close: () => {},
       }),
     });
-    expect(directCallActive()).toBe(false);
-    expect(useUiStore.getState().errors.at(-1)?.detail).toMatch(/Smart Turn is switched off/);
+    expect(directCallActive()).toBe(true);
   });
 });
 
