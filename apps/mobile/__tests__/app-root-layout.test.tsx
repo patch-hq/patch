@@ -24,15 +24,16 @@ import {
   findHost,
   findAllHost,
   byType,
+  byTestId,
 } from './testUtils/render';
-import { Text as RNText } from 'react-native';
+import { Platform, Text as RNText } from 'react-native';
 import {
   routerMock,
   __resetRouterMock,
   __setRootNavigationReady,
   __setCurrentRoute,
 } from './stubs/expo-router';
-import { __setColorScheme } from './stubs/react-native';
+import { __setColorScheme, __emitKeyboardEvent } from './stubs/react-native';
 import { __setLastNotificationResponse } from './stubs/expo-notifications';
 import { __setFontsLoaded, __setFontsError } from './stubs/google-fonts';
 import { fonts } from '../src/lib/theme';
@@ -131,10 +132,10 @@ describe('RootLayout — bootstrap', () => {
 });
 
 describe('RootLayout — structure', () => {
-  it('mounts the SafeAreaView, StatusBar, Stack, and every persistent overlay', () => {
+  it('mounts the root frame, StatusBar, Stack, and every persistent overlay', () => {
     const r = renderRN(<RootLayout />);
     expect(findHost(r.root, byType('SafeAreaProvider'))).toBeTruthy();
-    expect(findHost(r.root, byType('SafeAreaView'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('root-frame'))).toBeTruthy();
     expect(findHost(r.root, byType('StatusBar'))).toBeTruthy();
     expect(findHost(r.root, byType('Stack'))).toBeTruthy();
     // The IncomingCallSheet/VoiceNoteOverlay/ChatLongPressSheet
@@ -147,11 +148,32 @@ describe('RootLayout — structure', () => {
   // The app draws edge-to-edge, so the ROOT owns both system-bar insets, once:
   // every in-tree screen (tab bar, chat composer, ...) sits clear of the
   // navigation buttons because of this one view, and nothing below it re-pads.
-  it('the root SafeAreaView claims the top AND bottom insets', () => {
+  it('the root frame claims the top AND bottom insets, and nothing else in the tree does', () => {
     const r = renderRN(<RootLayout />);
-    const safe = findAllHost(r.root, byType('SafeAreaView'));
-    expect(safe).toHaveLength(1);
-    expect(safe[0]!.props.edges).toEqual(['top', 'bottom']);
+    const frame = findHost(r.root, byTestId('root-frame'));
+    // The safe-area stub reports top 20, bottom 10.
+    expect(frame.props.style).toMatchObject({ paddingTop: 20, paddingBottom: 10 });
+    expect(findAllHost(r.root, byType('SafeAreaView'))).toHaveLength(0);
+  });
+
+  // SDK 58 draws edge-to-edge, and Android never resizes an edge-to-edge window
+  // for the keyboard: without this, the field being typed in sits behind it.
+  it('on Android the root frame lifts every screen above the keyboard, and drops back when it closes', () => {
+    const was = Platform.OS;
+    Platform.OS = 'android';
+    try {
+      const r = renderRN(<RootLayout />);
+      const bottom = (): unknown =>
+        (findHost(r.root, byTestId('root-frame')).props.style as { paddingBottom: number })
+          .paddingBottom;
+      expect(bottom()).toBe(10);
+      actSync(() => __emitKeyboardEvent('keyboardDidShow', { endCoordinates: { height: 300 } }));
+      expect(bottom()).toBe(310);
+      actSync(() => __emitKeyboardEvent('keyboardDidHide'));
+      expect(bottom()).toBe(10);
+    } finally {
+      Platform.OS = was;
+    }
   });
 
   it('the new-chat Stack.Screen has animation "none" (no slide-up, no dim — spec/15 New chat flow)', () => {
@@ -194,7 +216,7 @@ describe('RootLayout — fonts never block first paint', () => {
     // The navigator in particular has to exist, or expo-router throws on any
     // launch-time navigation.
     expect(findHost(r.root, byType('Stack'))).toBeTruthy();
-    expect(findHost(r.root, byType('SafeAreaView'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('root-frame'))).toBeTruthy();
   });
 
   it('paints on the platform default face until the fonts register, then swaps them in', () => {

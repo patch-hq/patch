@@ -454,6 +454,7 @@ function RootFrame({
   const keyboard = useAndroidKeyboardHeight();
   return (
     <View
+      testID="root-frame"
       style={{
         flex: 1,
         backgroundColor: background,
