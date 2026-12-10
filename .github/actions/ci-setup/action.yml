@@ -69,7 +69,11 @@ runs:
         done
         [ -n "$mirror" ] || { echo "::error::no apt mirror reachable"; exit 1; }
         echo "using apt mirror $mirror"
-        echo "$mirror" | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
+        # The chosen mirror first, then the others: apt's mirror+file method moves on to the
+        # next line when a download from one times out (azure timed out on a single
+        # universe .deb, three tries running, on 2026-12-10).
+        { echo "$mirror"; printf '%s\n' https://azure.archive.ubuntu.com/ubuntu/ https://archive.ubuntu.com/ubuntu/ https://mirror.us.leaseweb.net/ubuntu/ https://mirrors.xtom.com/ubuntu/ | grep -vxF "$mirror"; } \
+          | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
         sudo find /etc/apt -maxdepth 2 -type f \( -name '*.list' -o -name '*.sources' \) \
           -exec sed -E -i "s#https?://([a-z0-9-]+\.)*(archive|security)\.ubuntu\.com/ubuntu/?#$mirror#g" {} +
         # IPv4 only: runners have also failed to connect to the mirror over IPv6.
