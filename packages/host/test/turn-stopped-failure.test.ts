@@ -8,7 +8,6 @@ const facts = (over: Partial<FailureFacts> = {}): FailureFacts => ({
   traits: harnessTraitsForModel(undefined),
   historyFailure: undefined,
   stopStated: false,
-  sleptThrough: () => false,
   limit: undefined,
   now: 0,
   limitBehaviour: 'other_account',

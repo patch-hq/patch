@@ -12,7 +12,6 @@
 import type { ClaudeStoredAccount } from '@patch/auth';
 import {
   isAccountExhausted,
-  parseLimitResetsAt,
   type AccountRotation,
   type FailoverAccount,
   type RouteOptions,
@@ -138,7 +137,7 @@ export async function runClaudeOneShot<T>(
         accounts,
         accountId,
         message.slice(0, 200),
-        parseLimitResetsAt(message, Date.now()),
+        (err as { limit?: LimitFacts }).limit?.resetsAt,
       );
       deps.logger.info(
         { label, accountId, alsoSidelined: marked.slice(1) },

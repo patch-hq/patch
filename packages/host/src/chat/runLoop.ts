@@ -1,6 +1,4 @@
-import { turnKey } from '../turnControl.js';
 import { endAfterResult } from '../endAfterResult.js';
-import { withLimitStall } from '../limitStall.js';
 import type { SdkEnvelope } from '../sdkBackend.js';
 import { untilAborted } from '../untilAborted.js';
 import { removeFinishedTurn } from '../durableTurn.js';
@@ -12,7 +10,6 @@ import type { TurnRun } from './turnRun.js';
 export type RunLoopHost = ChatPart<
   | 'turnControl'
   | 'parks'
-  | 'recovery'
   | 'permissions'
   | 'turnOrigins'
   | 'lifecycle'
@@ -30,7 +27,7 @@ export type RunLoopHost = ChatPart<
   | 'stampTurnSummary'
   | 'titles'
   | 'pump',
-  'durableTurns' | 'limitStallGraceMs' | 'checkAgentResponseHooks'
+  'durableTurns' | 'checkAgentResponseHooks'
 >;
 
 /**
@@ -49,10 +46,7 @@ export async function runLoop(
   try {
     for await (const env of untilAborted(
       // A stream still open just after the result is the SDK process winding down, not more of the turn.
-      endAfterResult(
-        withLimitStall(stream(), host.opts.limitStallGraceMs),
-        (e) => e.type === 'result',
-      ),
+      endAfterResult(stream(), (e) => e.type === 'result'),
       run.abort.signal,
       (e) => e.type === 'tool_result',
     )) {
@@ -73,12 +67,10 @@ export async function runLoop(
     if (!sawResult) throw new TurnStoppedError();
     run.naturalEnd = 'completed';
     if (policy.settlesChat) return settleChat(host, run);
-    host.recovery.endRetries(turnKey(chatId, run.track));
     return true;
   } catch (err) {
     const outcome = host.failures.handle(chatId, err, run);
     run.error = outcome.turnError;
-    if (outcome.naturalEnd) run.naturalEnd = outcome.naturalEnd;
     return false;
     /* v8 ignore next -- coverage-v8 records a phantom always-0 branch at the try/catch->finally boundary; both the try's normal-return and this catch's return are exercised by tests, so this is an instrumentation artifact, not a reachable path. */
   } finally {

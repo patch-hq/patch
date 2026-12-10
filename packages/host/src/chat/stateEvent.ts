@@ -187,8 +187,6 @@ export class StateEventBuilder {
       turnOrigin: s.turnOrigin,
       // Whether the user killed the turn this state belongs to (spec/09 § A turn the user stopped).
       ...stoppedByField(this.host.turnControl.endedBy(chatId)),
-      // Whether an errored turn is final; the server reads it on the edge into `errored` to decide whether to notify.
-      turnRetrying: this.host.recovery.retrying(chatId),
       status: s.status,
       statusSummary: s.statusSummary,
       statusKind: s.statusKind,

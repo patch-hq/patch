@@ -7,7 +7,7 @@
 // nothing noticed for two days. These tests cover the three holes that made
 // that possible.
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,7 +16,7 @@ import { SNOOZE_UNTIL_COMPLETE, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError, type SdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
-import { asServerSees, lastFacts, lastOwed } from './serverView.js';
+import { lastFacts, lastOwed } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
@@ -112,110 +112,28 @@ describe('a usage limit is recognised from its structured fields', () => {
   });
 });
 
-describe('a transient SDK error is retried, not dropped', () => {
-  beforeEach(() => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it('re-sends the turn after the first backoff step and the chat recovers', async () => {
-    const { daemon, folder, metaStore } = makeHost(
-      throwingOnce('socket hang up', [
-        { type: 'assistant', content: 'second time lucky' },
-        { type: 'result', sessionId: 's2' },
-      ] as SdkEnvelope[]),
-      'retry',
-    );
+describe('a failed turn is failed, with the provider’s error', () => {
+  it('runs once, settles errored with the provider’s text, and is not sent again', async () => {
+    const { backend, calls } = alwaysThrows('socket hang up');
+    const { daemon, folder, events, metaStore } = makeHost(backend, 'failed');
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'flaky' });
-    await vi.advanceTimersByTimeAsync(100);
-    // The failure is still reported — surfaces must see it.
+    await new Promise((r) => setTimeout(r, 200));
+    expect(calls()).toBe(1);
     expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
-    expect(metaStore.read(chatId)?.lastError?.code).toBe('sdk_error');
-
-    // First ladder step is 10s; the retry then lands on its own.
-    await vi.advanceTimersByTimeAsync(10_000);
-    await vi.advanceTimersByTimeAsync(500);
-    expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-    // A retry that got through leaves no stale failure behind.
-    expect(metaStore.read(chatId)?.lastError).toBeUndefined();
-    expect(daemon.chatState.get(chatId)?.lastError).toBeNull();
-    daemon.shutdown();
-  });
-
-  it('gives up after the ladder rather than retrying forever', async () => {
-    const { backend, calls } = alwaysThrows('ECONNRESET');
-    const { daemon, folder } = makeHost(backend, 'giveup');
-    const chatId = await daemon.spawner.spawn({ folder, prompt: 'never works' });
-    await vi.advanceTimersByTimeAsync(100);
-    // Walk the whole ladder (10s + 30s + 90s) and well past the end of it.
-    await vi.advanceTimersByTimeAsync(400_000);
-    expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
-    // One original attempt plus three retries, and no more however long we wait.
-    expect(calls()).toBe(4);
-    daemon.shutdown();
-  });
-
-  // spec/09 § A turn that failed — the server notifies on the edge into
-  // `errored`, so each such frame has to say whether the ladder will go again.
-  it('marks every rung but the last as retrying on the frame that errors', async () => {
-    const { backend } = alwaysThrows('ECONNRESET');
-    const { daemon, folder, events } = makeHost(backend, 'retrying');
-    const chatId = await daemon.spawner.spawn({ folder, prompt: 'never works' });
-    await vi.advanceTimersByTimeAsync(100);
-    await vi.advanceTimersByTimeAsync(400_000);
-    const edges: (boolean | undefined)[] = [];
-    let prev: string | undefined;
-    for (const e of asServerSees(events)) {
-      if (e.type !== 'chat.state' || e.chatId !== chatId) continue;
-      if (e.activity === 'errored' && prev !== 'errored')
-        edges.push((e as { turnRetrying?: boolean }).turnRetrying);
-      prev = e.activity;
-    }
-    expect(edges).toEqual([true, true, true, false]);
+    expect(metaStore.read(chatId)?.lastError?.message).toContain('socket hang up');
+    expect(metaStore.read(chatId)?.pendingTurn).toBeUndefined();
+    expect(lastOwed(events, chatId)).toBeNull();
     daemon.shutdown();
   });
 });
 
-describe('an "until complete" snooze waits out the retry ladder', () => {
-  beforeEach(() => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it('is not ended by a transient error the ladder recovers from', async () => {
-    const { daemon, folder } = makeHost(
-      throwingOnce('socket hang up', [
-        { type: 'assistant', content: 'ok' },
-        { type: 'result', sessionId: 's2' },
-      ] as SdkEnvelope[]),
-      'snz-recover',
-    );
-    const chatId = await daemon.spawner.spawn({ folder, prompt: 'flaky' });
-    await daemon.snooze.set(chatId, SNOOZE_UNTIL_COMPLETE);
-    await vi.advanceTimersByTimeAsync(100);
-    expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
-    expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-
-    await vi.advanceTimersByTimeAsync(10_500);
-    expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-    expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(null);
-    const last = daemon.chatState.get(chatId)!.snoozeRecords.at(-1)!;
-    expect(last.outcome.kind).toBe('finished');
-    daemon.shutdown();
-  });
-
-  it('ends with the error once the ladder is exhausted', async () => {
+describe('an "until complete" snooze ends on a failed turn', () => {
+  it('ends with the error', async () => {
     const { backend } = alwaysThrows('ECONNRESET');
-    const { daemon, folder } = makeHost(backend, 'snz-exhaust');
+    const { daemon, folder } = makeHost(backend, 'snz-fail');
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'never works' });
     await daemon.snooze.set(chatId, SNOOZE_UNTIL_COMPLETE);
-    await vi.advanceTimersByTimeAsync(100);
-    expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-    await vi.advanceTimersByTimeAsync(400_000);
+    await new Promise((r) => setTimeout(r, 200));
     expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(null);
     expect(daemon.chatState.get(chatId)!.snoozeRecords.at(-1)!.outcome.kind).toBe('errored');
     daemon.shutdown();
@@ -241,7 +159,14 @@ describe('a restart mid-wait does not lose the turn', () => {
     // A 5-hour limit parks a turn for hours; every deploy restarts the host
     // inside that window. The timer dies with the process — meta.json is what
     // the next host reads, so the park has to be written there too.
-    const { daemon, folder, metaStore } = makeHost(throwingOnce(REAL_LIMIT), 'park');
+    const { daemon, folder, metaStore } = makeHost(
+      throwingOnce(REAL_LIMIT, [], {
+        kind: 'rate_limit',
+        status: 'rejected',
+        resetsAt: NOW + 3_600_000,
+      }),
+      'park',
+    );
     daemon.parks.setLimitBehaviour('other_account');
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'owed work' });
     await new Promise((r) => setTimeout(r, 40));
@@ -250,35 +175,6 @@ describe('a restart mid-wait does not lose the turn', () => {
     expect(meta?.pendingTurn?.message).toBe('owed work');
     daemon.shutdown();
   });
-
-  it('persists a turn parked between backoff steps too', async () => {
-    const { daemon, folder, metaStore } = makeHost(throwingOnce('socket hang up'), 'parkb');
-    const chatId = await daemon.spawner.spawn({ folder, prompt: 'retry me' });
-    await new Promise((r) => setTimeout(r, 40));
-
-    const meta = metaStore.read(chatId);
-    expect(meta?.pendingTurn?.message).toBe('retry me');
-    daemon.shutdown();
-  });
-
-  it('stops owing the turn once it has been re-sent', async () => {
-    const { daemon, folder, metaStore } = makeHost(
-      throwingOnce('socket hang up', [
-        { type: 'assistant', content: 'ok now' },
-        { type: 'result', sessionId: 's3' },
-      ] as SdkEnvelope[]),
-      'unpark',
-    );
-    const chatId = await daemon.spawner.spawn({ folder, prompt: 'transient' });
-    await new Promise((r) => setTimeout(r, 40));
-    expect(metaStore.read(chatId)?.pendingTurn).toBeDefined();
-
-    // Let the 10s first rung fire for real.
-    await new Promise((r) => setTimeout(r, 10_500));
-    expect(metaStore.read(chatId)?.pendingTurn).toBeUndefined();
-    expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-    daemon.shutdown();
-  }, 20_000);
 });
 
 describe('a session the SDK aborted unasked is never re-sent', () => {
@@ -288,7 +184,7 @@ describe('a session the SDK aborted unasked is never re-sent', () => {
     return e;
   }
 
-  it('the original prompt is not sent again, and there is no backoff ladder', async () => {
+  it('the original prompt is not sent again, and the chat waits for Continue', async () => {
     const prompts: string[] = [];
     const backend: SdkBackend = {
       async *run(opts: { prompt: unknown }) {
@@ -300,7 +196,7 @@ describe('a session the SDK aborted unasked is never re-sent', () => {
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'hung scan' });
     await new Promise((r) => setTimeout(r, 150));
     expect(prompts.filter((p) => p === 'hung scan')).toHaveLength(1);
-    expect(lastFacts(events, chatId)?.retrying).toBeNull();
+    expect(lastFacts(events, chatId)).toMatchObject({ interrupted: true });
     daemon.shutdown();
   });
 });

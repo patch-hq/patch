@@ -120,7 +120,7 @@ export class Startup {
     for (const m of metas) {
       const head = m.pendingTurn;
       if (head?.waitingFor === 'credit' && this.host.chatState.loaded(m.chatId)) {
-        this.host.recovery.restoreParked(m.chatId, 'credit', head);
+        this.host.recovery.restoreParked(m.chatId, head);
       }
     }
     this.resendLogTails(metas);
@@ -402,7 +402,7 @@ export class Startup {
       metaStore: this.host.metaStore,
       now: () => this.host.now(),
       emit: (e) => this.host.events.emit(e),
-      restoreCreditPark: (chatId, turn) => this.host.recovery.restoreParked(chatId, 'credit', turn),
+      restoreCreditPark: (chatId, turn) => this.host.recovery.restoreParked(chatId, turn),
       reattachOwedTurn: (chatId, turn, localId) =>
         this.refuseVisibly(
           chatId,
