@@ -2868,12 +2868,14 @@ const TimeOfDay = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const VOICE_START_MESSAGES_MIN = 1;
 export const VOICE_START_MESSAGES_MAX = 100;
 export const DEFAULT_VOICE_START_MESSAGES = 10;
-export const DIRECT_CALL_VAD_THRESHOLD_MIN = 0.1;
-export const DIRECT_CALL_VAD_THRESHOLD_MAX = 0.9;
+export const DIRECT_CALL_VAD_THRESHOLD_MIN = 0;
+export const DIRECT_CALL_VAD_THRESHOLD_MAX = 1;
 export const DIRECT_CALL_TURN_COMPLETE_MIN = 0.1;
 export const DIRECT_CALL_TURN_COMPLETE_MAX = 0.9;
 export const DIRECT_CALL_MIN_SPEECH_MS_MIN = 50;
 export const DIRECT_CALL_MIN_SPEECH_MS_MAX = 1000;
+export const DIRECT_CALL_TURN_END_QUIET_MS_MIN = 500;
+export const DIRECT_CALL_TURN_END_QUIET_MS_MAX = 30_000;
 export const DICTATION_PAUSE_SECONDS_MIN = 1;
 export const DICTATION_PAUSE_SECONDS_MAX = 30;
 /** The pauses Settings offers; any value in range can be set through the CLI. */
@@ -3170,6 +3172,20 @@ export const SharedSettings = z
       .int()
       .min(DIRECT_CALL_MIN_SPEECH_MS_MIN)
       .max(DIRECT_CALL_MIN_SPEECH_MS_MAX)
+      .optional(),
+    /** Direct calls: speech this long, heard while a reply is being read, stops it (barge-in). Absent is Pipecat's `start_secs`, 200. */
+    directCallInterruptMinSpeechMs: z
+      .number()
+      .int()
+      .min(DIRECT_CALL_MIN_SPEECH_MS_MIN)
+      .max(DIRECT_CALL_MIN_SPEECH_MS_MAX)
+      .optional(),
+    /** Direct calls: this much quiet ends the turn whatever Smart Turn says. Absent is Pipecat Smart Turn's `stop_secs`, 3000. */
+    directCallTurnEndQuietMs: z
+      .number()
+      .int()
+      .min(DIRECT_CALL_TURN_END_QUIET_MS_MIN)
+      .max(DIRECT_CALL_TURN_END_QUIET_MS_MAX)
       .optional(),
     /**
      * Direct calls: Smart Turn's probability at or above which the speaker has

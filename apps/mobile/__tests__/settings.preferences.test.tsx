@@ -1484,6 +1484,14 @@ describe('Voice page: frame', () => {
       findHost(r.root, byTestId('direct-vad-min-speech-400')).props.onPress();
     });
     expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallMinSpeechMs: 400 });
+    await actAsync(async () => {
+      findHost(r.root, byTestId('direct-interrupt-600')).props.onPress();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallInterruptMinSpeechMs: 600 });
+    await actAsync(async () => {
+      findHost(r.root, byTestId('direct-turn-end-5000')).props.onPress();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallTurnEndQuietMs: 5000 });
   });
 
   it('the finished-speaking threshold shows Smart Turn’s default and is written when picked', async () => {

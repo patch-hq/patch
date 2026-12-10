@@ -131,6 +131,8 @@ describe('Direct calls', () => {
       'Text to speech',
       'Speech sensitivity threshold',
       'Shortest speech that counts',
+      'Speech needed to interrupt',
+      'Wait before replying',
       'Finished-speaking threshold',
       'How the agent answers on a call',
       'Pause when quiet for',
@@ -262,6 +264,14 @@ describe('Direct calls', () => {
     await waitFor(() => expect(server.writes).toContainEqual({ directCallVadThreshold: 0.65 }));
     fireEvent.click(screen.getByTestId('direct-vad-min-speech-400'));
     await waitFor(() => expect(server.writes).toContainEqual({ directCallMinSpeechMs: 400 }));
+    expect(screen.getByTestId('direct-interrupt-200')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('direct-interrupt-600'));
+    await waitFor(() =>
+      expect(server.writes).toContainEqual({ directCallInterruptMinSpeechMs: 600 }),
+    );
+    expect(screen.getByTestId('direct-turn-end-3000')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('direct-turn-end-5000'));
+    await waitFor(() => expect(server.writes).toContainEqual({ directCallTurnEndQuietMs: 5000 }));
   });
 
   it('finished-speaking threshold: Smart Turn’s 0.5 shows until picked, and a pick is written', async () => {

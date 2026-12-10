@@ -417,12 +417,9 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
   await openLine(call);
 }
 
-function speechSettings(prefs: Parameters<typeof directCallVadSettings>[0]): {
-  vadThreshold: number;
-  minSpeechMs: number;
-} {
-  const { threshold, minSpeechMs } = directCallVadSettings(prefs);
-  return { vadThreshold: threshold, minSpeechMs };
+function speechSettings(prefs: Parameters<typeof directCallVadSettings>[0]) {
+  const { threshold, ...rest } = directCallVadSettings(prefs);
+  return { vadThreshold: threshold, ...rest };
 }
 
 async function openLine(spec: Spec): Promise<void> {

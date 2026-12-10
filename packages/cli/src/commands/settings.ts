@@ -308,6 +308,8 @@ const SETTING_KEYS: Record<string, string> = {
   'direct-call-vad-threshold': 'directCallVadThreshold',
   'direct-call-min-speech': 'directCallMinSpeechMs',
   'direct-call-turn-complete': 'directCallTurnComplete',
+  'direct-call-interrupt-min-speech': 'directCallInterruptMinSpeechMs',
+  'direct-call-turn-end-quiet': 'directCallTurnEndQuietMs',
   memory: 'harnessMemoryEnabled',
   'small-job-models': 'smallJobModels',
   'call-mode': 'callMode',

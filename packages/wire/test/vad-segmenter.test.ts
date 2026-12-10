@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  createVadSegmenter,
-  MIN_SILENCE_MS,
-  TURN_END_QUIET_MS,
-  type Utterance,
-} from '../src/vad-segmenter.js';
+import { createVadSegmenter, MIN_SILENCE_MS, type Utterance } from '../src/vad-segmenter.js';
 import { DEFAULT_SHARED_SETTINGS, SharedSettings } from '../src/events.js';
 import { directCallTurnComplete } from '../src/smart-turn.js';
-import { createSileroStepper, directCallVadSettings, SILERO_WINDOW } from '../src/silero-vad.js';
+import {
+  createSileroStepper,
+  DEFAULT_TURN_END_QUIET_MS,
+  directCallVadSettings,
+  SILERO_WINDOW,
+} from '../src/silero-vad.js';
 
 const W = SILERO_WINDOW;
 const win = (v = 1): Int16Array => new Int16Array(W).fill(v);
@@ -49,11 +49,24 @@ describe('VAD segmenter', () => {
     feed(seg, 5, 0.01);
     feed(seg, ms(150_000), 0.9);
     expect(seg.speaking).toBe(true);
-    feed(seg, ms(TURN_END_QUIET_MS) - 1, 0.01);
+    feed(seg, ms(DEFAULT_TURN_END_QUIET_MS) - 1, 0.01);
     expect(finals).toEqual([false]);
     feed(seg, 1, 0.01);
     expect(finals).toEqual([false, true]);
     feed(seg, ms(60_000), 0.01);
+    expect(finals).toEqual([false, true]);
+  });
+
+  it('the turn-end quiet is the setting', () => {
+    const finals: boolean[] = [];
+    const seg = createVadSegmenter({
+      turnEndQuietMs: 1000,
+      onPause: (_p, _s, final) => finals.push(final),
+    });
+    feed(seg, ms(600), 0.9);
+    feed(seg, ms(1000) - 1, 0.01);
+    expect(finals).toEqual([false]);
+    feed(seg, 1, 0.01);
     expect(finals).toEqual([false, true]);
   });
 
@@ -202,11 +215,16 @@ describe('Silero stepper', () => {
 });
 
 describe('direct-call speech settings', () => {
-  it('absent settings are Silero’s defaults', () => {
-    expect(directCallVadSettings({})).toEqual({ threshold: 0.7, minSpeechMs: 200 });
+  it('absent settings are Pipecat’s defaults', () => {
+    expect(directCallVadSettings({})).toEqual({
+      threshold: 0.7,
+      minSpeechMs: 200,
+      interruptMinSpeechMs: 200,
+      turnEndQuietMs: 3000,
+    });
     expect(
       directCallVadSettings({ directCallVadThreshold: 0.7, directCallMinSpeechMs: 100 }),
-    ).toEqual({
+    ).toMatchObject({
       threshold: 0.7,
       minSpeechMs: 100,
     });
