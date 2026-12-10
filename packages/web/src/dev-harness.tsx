@@ -20,17 +20,8 @@ import { SidebarExpandButton } from './components/SidebarExpandButton.js';
 import { useDiscardUnsentNewChats } from './lib/unsentNewChat.js';
 import { SidebarBackdrop } from './components/SidebarBackdrop.js';
 import { ColumnDivider } from './components/ColumnDivider.js';
-import { ChatPaneRoute } from './routes/ChatPaneRoute.js';
 import * as transcriptCache from './lib/transcriptCache.js';
-import { NewChatRoute } from './routes/NewChatRoute.js';
-import { SettingsPaneRoute } from './routes/SettingsPaneRoute.js';
-import { JobPaneRoute } from './routes/JobPaneRoute.js';
-import { TriagePaneRoute } from './routes/TriagePaneRoute.js';
 import { useInboxStore } from './stores/inboxStore.js';
-import { InboxPaneRoute } from './routes/InboxPaneRoute.js';
-import { JobsPaneRoute } from './routes/JobsPaneRoute.js';
-import { LifecycleRoute } from './routes/LifecycleRoute.js';
-import { IndexRedirect } from './routes/IndexRedirect.js';
 import { ToolsPanel } from './components/ToolsPanel.js';
 import { SideThreadsPanel, SideThreadsReconciler } from './components/SideThreadsPanel.js';
 import { useSideThreadsStore } from './stores/sideThreadsStore.js';
@@ -79,7 +70,12 @@ import { useComposerDraftStore } from './stores/composerDraftStore.js';
 import type { ChatEventEntry } from './stores/chatStore.js';
 import { usePresenceStore } from './stores/presenceStore.js';
 import { useTerminalStore } from './stores/terminalStore.js';
-import { resolvePane, useLayoutStore } from './stores/layoutStore.js';
+import { isBarePath } from './layout/boot.js';
+import { loadLayout, saveLayout } from './layout/persist.js';
+import { openPath, openRef, toggleRef } from './lib/open.js';
+import { focusedChatId, focusedRef, focusedTab } from './model/select.js';
+import { PaneTree } from './components/PaneTree.js';
+import { useLayoutStore } from './stores/layoutStore.js';
 import { setActiveWs, type PatchWs } from './api/ws.js';
 import { setModelCatalog } from './lib/models.js';
 import type { WireEvent } from '@patch/wire';
@@ -3146,7 +3142,7 @@ if (new URLSearchParams(window.location.search).get('sideThreads') === '1') {
   } as never);
   // The panel is docked to its chat's tab and closes when that tab is not the
   // focused one, so the chat has to be the focused tab here too.
-  useLayoutStore.getState().openTab({ kind: 'chat', chatId: 'chat_forked' });
+  openRef({ kind: 'chat', chatId: 'chat_forked' });
   useSideThreadsStore.getState().openThread('chat_forked', 'chat_forked-b2');
 }
 // The failure `chat_limit_blocked` died on, as the host reports it: patch's
@@ -3416,33 +3412,15 @@ const params = new URLSearchParams(window.location.search);
 
 const chatId = params.get('chat') ?? 'thread_manager';
 
-// A fixture's own tab-opening call has to run AFTER `ChatPaneRoute`'s mount
-// effect, which ALSO opens a tab (the plain chat named by `?chat=`) the
-// moment the tree mounts — the default ('active') placement means whichever
-// runs SECOND is the one left focused. `setTimeout`/`queueMicrotask` both
-// run before React's own passive-effect flush, so neither reliably comes
-// after it; `EditorFixtureBridge` instead runs as a REAL effect, placed as a
-// later sibling of `<Routes>` in the tree below — later siblings' effects
-// commit after earlier ones', so this always loses the race the right way.
-let pendingEditorFixtureTab: (() => void) | null = null;
-function registerEditorFixtureTab(open: () => void): void {
-  pendingEditorFixtureTab = open;
-}
-// `sessionStorage`, not a module-level flag: a spec proving reload-persistence
-// (editor-persist-state.spec.ts) does a REAL `page.reload()`, which re-runs
-// this whole script from scratch — a plain in-memory flag would be gone, and
-// the fixture would re-assert its OWN opening over whatever the reload just
-// restored from `localStorage`, masking the very thing being tested.
-// `sessionStorage` survives a reload in the same tab (only a closed tab
-// clears it), so "seed this once per test session" is exactly what it means.
+// A fixture's own tab to open once the layout is booted. `sessionStorage`, not a
+// module-level flag: a spec proving reload-persistence (editor-persist-state.spec.ts)
+// does a REAL `page.reload()`, which re-runs this whole script from scratch — a plain
+// in-memory flag would be gone, and the fixture would re-assert its OWN opening over
+// whatever the reload just restored from `localStorage`, masking the very thing being tested.
 const EDITOR_FIXTURE_APPLIED_KEY = 'patch-dev-harness-editor-fixture-applied';
-function EditorFixtureBridge(): null {
-  useEffect(() => {
-    if (sessionStorage.getItem(EDITOR_FIXTURE_APPLIED_KEY) === '1') return;
-    sessionStorage.setItem(EDITOR_FIXTURE_APPLIED_KEY, '1');
-    pendingEditorFixtureTab?.();
-  }, []);
-  return null;
+const editorFixture: { open: (() => void) | null } = { open: null };
+function registerEditorFixtureTab(open: () => void): void {
+  editorFixture.open = open;
 }
 
 // `?editor=browse` mounts the real EditorRail in file-browser mode alongside the
@@ -3945,7 +3923,7 @@ if (editorParam === 'browse' || fileStubParam === 'skill') {
   }) as typeof window.fetch;
   if (editorParam === 'browse') {
     registerEditorFixtureTab(() => {
-      useLayoutStore.getState().openTab({ kind: 'page', page: 'files', chatId });
+      openRef({ kind: 'files', chatId });
     });
   }
 }
@@ -3983,7 +3961,7 @@ if (editorParam === 'write') {
     modified: ['const wholeFileWrite = 1;', 'const secondLine = 2;', ''].join('\n'),
   });
   registerEditorFixtureTab(() => {
-    useLayoutStore.getState().openTab({ kind: 'file', chatId, path: 'src/brandNew.ts' });
+    openRef({ kind: 'file', chatId, path: 'src/brandNew.ts' });
   });
 }
 // `?editor=write-changeset` is the OTHER entry point to the same rule: a
@@ -4303,6 +4281,22 @@ if (params.get('inbox') === 'demo') {
 
 const initialRoute = params.get('route') ?? `/chats/${chatId}`;
 
+// Boot the layout as the app does (saved layout, then the route's page), without the
+// address bar: the harness's own URL carries its fixtures.
+if (!isBarePath(new URL(initialRoute, 'http://patch.local').pathname)) {
+  useLayoutStore.getState().load(loadLayout(localStorage));
+  openPath(initialRoute);
+  if (sessionStorage.getItem(EDITOR_FIXTURE_APPLIED_KEY) !== '1') {
+    sessionStorage.setItem(EDITOR_FIXTURE_APPLIED_KEY, '1');
+    editorFixture.open?.();
+  }
+  useLayoutStore.subscribe((state, prev) => {
+    if (state.root !== prev.root || state.focusedGroupId !== prev.focusedGroupId) {
+      saveLayout(localStorage, state);
+    }
+  });
+}
+
 // The real global shortcut hook, wired to handlers that only record which
 // action fired on `window.__shortcutCalls`. It lets e2e prove in a REAL browser
 // that a chord does (or does NOT) reach an app action — e.g. ⌘A must fall
@@ -4335,18 +4329,14 @@ function recordingHandlers(): ShortcutHandlers {
     // `onToggleEditor`/`onToggleTerminal` above.
     onFileBrowser: () => {
       record('fileBrowser')();
-      const chatId = useChatStore.getState().activeChatId;
-      if (!chatId) {
-        useLayoutStore.getState().openTab({ kind: 'page', page: 'host-files' });
-        return;
-      }
-      useLayoutStore.getState().openTab({ kind: 'page', page: 'files', chatId });
+      const chatId = focusedChatId(useLayoutStore.getState());
+      openRef(chatId ? { kind: 'files', chatId } : { kind: 'hostFiles' });
     },
     onSearchInFiles: record('searchInFiles'),
     // Recorded, and routed to the open composer exactly as AppShell does.
     onVoiceHoldStart: (at: number) => {
       record('voiceHoldStart')();
-      const open = useChatStore.getState().activeChatId;
+      const open = focusedChatId(useLayoutStore.getState());
       if (open) composerHotkeyDown(open, at);
     },
     onVoiceHoldEnd: (_held: number, at: number) => {
@@ -4359,7 +4349,7 @@ function recordingHandlers(): ShortcutHandlers {
     onToggleZen: () => {
       record('toggleZen')();
       const ui = useUiStore.getState();
-      if (ui.zenMode || useChatStore.getState().activeChatId) {
+      if (ui.zenMode || focusedChatId(useLayoutStore.getState())) {
         ui.setZenMode(!ui.zenMode);
       }
     },
@@ -4373,16 +4363,16 @@ function recordingHandlers(): ShortcutHandlers {
     // chord was recognised. Mirrors `AppShell.tsx`'s own wiring exactly.
     onToggleEditor: () => {
       record('toggleEditor')();
-      const chatId = useChatStore.getState().activeChatId;
+      const chatId = focusedChatId(useLayoutStore.getState());
       if (!chatId) return;
-      useLayoutStore.getState().toggleTab({ kind: 'page', page: 'files', chatId });
+      toggleRef({ kind: 'files', chatId });
     },
     onCaptureScreen: record('captureScreen'),
     onToggleTerminal: () => {
       record('toggleTerminal')();
-      const chatId = useChatStore.getState().activeChatId;
+      const chatId = focusedChatId(useLayoutStore.getState());
       if (!chatId) return;
-      useLayoutStore.getState().toggleTab({ kind: 'terminal', chatId });
+      toggleRef({ kind: 'terminal', chatId });
     },
     // Panes and tabs (spec/14 § Panes and tabs): recorded AND wired to the
     // real layoutStore actions, like `onVoiceHoldStart` below — an e2e spec
@@ -4390,22 +4380,22 @@ function recordingHandlers(): ShortcutHandlers {
     // was recognised. Mirrors `AppShell.tsx`'s own wiring exactly.
     onCloseTab: () => {
       record('closeTab')();
-      const layout = useLayoutStore.getState();
-      const pane = resolvePane(layout.root, layout.activePaneId);
-      if (pane.activeTabId) layout.closeTab(pane.id, pane.activeTabId);
+      const tab = focusedTab(useLayoutStore.getState());
+      if (tab) useLayoutStore.getState().closeTab(tab.id);
     },
     onPrevTab: () => {
       record('prevTab')();
-      useLayoutStore.getState().cycleActiveTab(-1);
+      useLayoutStore.getState().cycleTab(-1);
     },
     onNextTab: () => {
       record('nextTab')();
-      useLayoutStore.getState().cycleActiveTab(1);
+      useLayoutStore.getState().cycleTab(1);
     },
     onSplitPane: () => {
       record('splitPane')();
       const layout = useLayoutStore.getState();
-      layout.splitActivePane(layout.activePaneId, 'right');
+      const ref = focusedRef(layout);
+      if (ref) layout.place({ op: 'split', groupId: layout.focusedGroupId, edge: 'right', ref });
     },
   };
 }
@@ -4580,24 +4570,7 @@ function Harness(): JSX.Element {
         )}
         {/* Mirrors AppShell; it links, so it sits inside the router. Null until a host's update is stuck. */}
         <HostUpdateStuckBanner />
-        <Routes>
-          {/* Mirrors AppShell: `/` is where anything "take me back" points, and
-              it resolves to the Manager thread. */}
-          <Route path="/" element={<IndexRedirect />} />
-          <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-          <Route path="/chats/:chatId" element={<ChatPaneRoute ws={harnessWs} />} />
-          <Route path="/settings/*" element={<SettingsPaneRoute ws={harnessWs} />} />
-          <Route path="/jobs/new" element={<JobPaneRoute ws={harnessWs} />} />
-          <Route path="/jobs/:id" element={<JobPaneRoute ws={harnessWs} />} />
-          <Route path="/triage" element={<TriagePaneRoute ws={harnessWs} />} />
-          <Route path="/inbox" element={<InboxPaneRoute ws={harnessWs} />} />
-          <Route path="/jobs" element={<JobsPaneRoute ws={harnessWs} />} />
-          <Route path="/lifecycle/:kind" element={<LifecycleRoute />} />
-          <Route path="/connect" element={<ConnectRoute />} />
-        </Routes>
-        {/* A LATER sibling of `<Routes>` — see `EditorFixtureBridge`'s own
-            note on why its effect has to commit after `ChatPaneRoute`'s. */}
-        <EditorFixtureBridge />
+        <PaneTree ws={harnessWs} />
         {params.get('viewsync') === '1' ? <ViewPositionSync ws={harnessWs} /> : null}
         {/* Mirrors AppShell: after the routes, so its no-drag hole is folded
             in after `.chat-head`'s drag region (spec/05 § Window chrome). */}
