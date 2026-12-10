@@ -13,7 +13,7 @@ import type {
   TurnEndCause,
   WireEvent,
 } from '@patch/wire';
-import { OUT_OF_BAND_SEQ, headCodePoints } from '@patch/wire';
+import { OUT_OF_BAND_SEQ, headCodePoints, isRecoveryNotice } from '@patch/wire';
 import {
   applyEvents,
   cutToWindow,
@@ -855,7 +855,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
           const row = ensureRow(event.chatId);
           // What was said is the chat's preview; a line (a failure, a divider, a notice the host
           // wrote itself) is not what anyone said.
-          const quiet = event.synthetic === true || lineOf(event) !== null;
+          const quiet =
+            event.error === true ||
+            event.synthetic === true ||
+            isRecoveryNotice(event) ||
+            lineOf(event) !== null;
           chats[event.chatId] = {
             ...row,
             ...(quiet ? {} : { preview: headCodePoints(stripVoicePrefix(event.content), 140) }),
