@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import WebSocket from 'ws';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import { decode, encode, type WireEvent } from '@patch/wire';
+import { decode, encode, type WireEvent, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
@@ -169,7 +169,7 @@ describe('chat completion — real server, real desktop socket', () => {
     ws.send(
       encode({
         type: 'hello',
-        protocol: 4,
+        protocol: WIRE_PROTOCOL_VERSION,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',

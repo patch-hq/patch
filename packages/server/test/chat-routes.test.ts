@@ -10,6 +10,7 @@ import { turnStarted } from './support/turn-facts.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { goalSet } from './support/goal-set.js';
 
 async function makeApp(opts: {
   registry: Registry;
@@ -1738,31 +1739,7 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('POST /api/chats/:id/goal forwards chat.goal_request (patch/todo.md — /goal)', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/c1/goal',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { goal: 'Ship the release by Friday' },
-      });
-      expect(res.statusCode).toBe(200);
-      const sent = hostLink.sent.find((s) => s.event.type === 'chat.goal_request');
-      expect(sent).toBeDefined();
-      if (sent && sent.event.type === 'chat.goal_request') {
-        expect(sent.event.chatId).toBe('c1');
-        expect(sent.event.goal).toBe('Ship the release by Friday');
-      }
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('POST /api/chats/:id/goal forwards the goals to follow and both cadences; a bad cadence is a 400', async () => {
+  it('POST /api/chats/:id/goal forwards the goal set as chat.goal_request (patch/todo.md — /goal); a malformed set is a 400', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
@@ -1775,65 +1752,68 @@ describe('chat REST routes', () => {
           headers: { authorization: `Bearer ${jwt}` },
           payload: payload as Record<string, unknown>,
         });
-      const ok = await post({
-        goal: 'Ship it',
-        then: ['Write notes', 'Tag it'],
-        remindEvery: { unit: 'turns', n: 3 },
+      const goals = {
+        goals: [{ id: 'a', kind: 'prose', text: 'Ship it', items: [] }],
+        strictness: 'review',
         checkInEvery: { unit: 'minutes', n: 15 },
-      });
-      expect(ok.statusCode).toBe(200);
+        remindEvery: { unit: 'turns', n: 3 },
+      };
+      expect((await post({ goals })).statusCode).toBe(200);
       const sent = hostLink.sent.find((s) => s.event.type === 'chat.goal_request');
-      expect(sent?.event).toMatchObject({
-        type: 'chat.goal_request',
-        chatId: 'c1',
-        goal: 'Ship it',
-        then: ['Write notes', 'Tag it'],
-        remindEvery: { unit: 'turns', n: 3 },
-        checkInEvery: { unit: 'minutes', n: 15 },
-      });
-      const bad = await post({ goal: 'x', remindEvery: { unit: 'days', n: 1 } });
-      expect(bad.statusCode).toBe(400);
-      const empty = await post({ goal: 'x', then: [''] });
-      expect(empty.statusCode).toBe(400);
+      expect(sent?.event).toEqual({ type: 'chat.goal_request', chatId: 'c1', goals });
+      const badCadence = { ...goals, remindEvery: { unit: 'days', n: 1 } };
+      expect((await post({ goals: badCadence })).statusCode).toBe(400);
+      const emptyChecklist = { ...goals, goals: [{ ...goals.goals[0], kind: 'checklist' }] };
+      expect((await post({ goals: emptyChecklist })).statusCode).toBe(400);
+      expect((await post({ goal: 'Ship it' })).statusCode).toBe(400);
     } finally {
       await built.app.close();
     }
   });
 
-  it('mirrors the goal queue and cadences from the host chat.state onto the chat summary', async () => {
+  it('mirrors the goal set from the host chat.state onto the chat summary, and a null clears it', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
       hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      const list = async () => {
+        const res = await built.app.inject({
+          method: 'GET',
+          url: '/api/chats',
+          headers: { authorization: `Bearer ${jwt}` },
+        });
+        const body = res.json() as { chats: Array<Record<string, unknown>> };
+        return body.chats.find((c) => c['chatId'] === 'c1');
+      };
       hostLink.emit({
         type: 'chat.state',
         hostId: 'd1',
         chatId: 'c1',
-        goal: 'Ship it',
-        goalQueue: ['Write notes'],
-        goalReminderEvery: { unit: 'turns', n: 3 },
-        goalCheckInEvery: null,
+        goalSet: goalSet(),
+        statusSummary: 'Which branch?',
+        statusItems: ['main or dev'],
       } as never);
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats',
-        headers: { authorization: `Bearer ${jwt}` },
+      expect(await list()).toMatchObject({
+        goalSet: goalSet(),
+        statusItems: ['main or dev'],
       });
-      const body = res.json() as { chats: Array<Record<string, unknown>> };
-      const chat = body.chats.find((c) => c['chatId'] === 'c1');
-      expect(chat).toMatchObject({
-        goal: 'Ship it',
-        goalQueue: ['Write notes'],
-        goalReminderEvery: { unit: 'turns', n: 3 },
-        goalCheckInEvery: null,
-      });
+      hostLink.emit({ type: 'chat.state', hostId: 'd1', chatId: 'c1', lastUpdated: 1 } as never);
+      expect(await list()).toMatchObject({ goalSet: goalSet() });
+      hostLink.emit({
+        type: 'chat.state',
+        hostId: 'd1',
+        chatId: 'c1',
+        goalSet: null,
+        statusSummary: null,
+      } as never);
+      expect(await list()).toMatchObject({ goalSet: null, statusItems: [] });
     } finally {
       await built.app.close();
     }
   });
 
-  it('POST /api/chats/:id/goal accepts a null goal (clear)', async () => {
+  it('POST /api/chats/:id/goal accepts null goals (clear)', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
@@ -1843,11 +1823,11 @@ describe('chat REST routes', () => {
         method: 'POST',
         url: '/api/chats/c1/goal',
         headers: { authorization: `Bearer ${jwt}` },
-        payload: { goal: null },
+        payload: { goals: null },
       });
       expect(res.statusCode).toBe(200);
       const sent = hostLink.sent.find((s) => s.event.type === 'chat.goal_request');
-      expect(sent && sent.event.type === 'chat.goal_request' && sent.event.goal).toBe(null);
+      expect(sent && sent.event.type === 'chat.goal_request' && sent.event.goals).toBe(null);
     } finally {
       await built.app.close();
     }
@@ -1862,7 +1842,7 @@ describe('chat REST routes', () => {
         method: 'POST',
         url: '/api/chats/chat_does_not_exist_zzz999/goal',
         headers: { authorization: `Bearer ${jwt}` },
-        payload: { goal: 'x' },
+        payload: { goals: null },
       });
       expect(res.statusCode).toBe(404);
       expect(hostLink.sent.find((s) => s.event.type === 'chat.goal_request')).toBeUndefined();

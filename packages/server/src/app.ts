@@ -32,6 +32,7 @@ import {
   OUT_OF_BAND_SEQ,
   SPECIAL_THREAD_IDS,
   DEFAULT_RELAY_URL,
+  strictnessFromSetting,
 } from '@patch/wire';
 import { verifySurfaceCredential, verifyDaemonKey } from '@patch/auth';
 import { GIT_SHA, SERVER_SHA, VERSION } from './version.js';
@@ -2915,6 +2916,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       dataDir: jobsDataDir,
       logger: log.child({ component: 'job-store' }),
       watch: opts.jobsWatch ?? watchDefault,
+      ...(accountSettings
+        ? { goalStrictness: () => strictnessFromSetting(accountSettings.current().goalStringency) }
+        : {}),
     });
   }
   // The completion notifier's job gate (wired above, before the host-link

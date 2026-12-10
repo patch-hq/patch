@@ -2,6 +2,7 @@
 // (`patch.reply.request`, spec/03 § Cross-chat tools). The Manager call waits on
 // it for a chat on any host: the asking host and the chat's host differ here.
 
+import { goalSet } from './support/goal-set.js';
 import { describe, it, expect } from 'vitest';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
@@ -236,7 +237,7 @@ describe('the cross-host bridge answers patch.reply.request from its record', ()
 });
 
 describe('patch_peek carries where a chat says it stands', () => {
-  it('its status line, goal and to-dos, for a chat on any host', () => {
+  it('its status line, goals and to-dos, for a chat on any host', () => {
     const chatRegistry = new ChatRegistry();
     const chatLogStore = new ChatLogStore({ logger });
     chatRegistry.observe({
@@ -252,7 +253,7 @@ describe('patch_peek carries where a chat says it stands', () => {
       ts: 0,
       activity: 'idle',
       statusSummary: 'Tests green',
-      goal: 'Ship the build',
+      goalSet: goalSet(),
       todos: [{ text: 'tag the release', status: 'pending' }],
     } as WireEvent);
     chatLogStore.commit(msg(0, 'assistant', 'All 212 pass.'));
@@ -262,7 +263,7 @@ describe('patch_peek carries where a chat says it stands', () => {
     expect(out.result.chat_state).toMatchObject({
       hostId: 'host-b',
       statusSummary: 'Tests green',
-      goal: 'Ship the build',
+      goalSet: goalSet(),
       todos: [{ text: 'tag the release', status: 'pending' }],
       lastMessages: [{ role: 'assistant', content: 'All 212 pass.' }],
     });

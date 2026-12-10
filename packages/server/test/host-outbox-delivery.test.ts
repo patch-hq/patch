@@ -5,6 +5,7 @@
 // outbox file.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -176,7 +177,7 @@ describe('host outbox delivery', () => {
         clientType: 'host',
         clientVersion: '0.0.0-test',
         auth: daemonKey,
-        protocol: 4,
+        protocol: WIRE_PROTOCOL_VERSION,
         outboxEpoch: 'silent',
       }),
     );

@@ -2432,7 +2432,7 @@ export class JobDispatcher {
           ? { preferredAccountId: action.preferredAccountId }
           : {}),
         // spec/04 § Goals, spec/08 ## Action — set once, at creation.
-        ...(action.goal !== undefined ? { goal: action.goal } : {}),
+        ...(action.goals !== undefined ? { goals: action.goals } : {}),
         ...(action.loop !== undefined ? { loop: action.loop } : {}),
       };
     } else if (action.type === 'continue') {
@@ -2541,7 +2541,7 @@ export class JobDispatcher {
           ...(action.permissionMode !== undefined ? { permissionMode: action.permissionMode } : {}),
           // spec/04 § Goals, spec/08 ## Action — set once, when this fire
           // creates the durable chat.
-          ...(action.goal !== undefined ? { goal: action.goal } : {}),
+          ...(action.goals !== undefined ? { goals: action.goals } : {}),
           ...(action.loop !== undefined ? { loop: action.loop } : {}),
         };
       }

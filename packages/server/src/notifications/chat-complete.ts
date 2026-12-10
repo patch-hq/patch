@@ -15,7 +15,7 @@
 
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { isReservedSpecialThread, isTransientChatError } from '@patch/wire';
+import { goalSetOpen, isReservedSpecialThread, isTransientChatError } from '@patch/wire';
 import type { Job } from '../jobs/types.js';
 import type { ChatRegistry } from '../chat-registry.js';
 import type { NotificationRouter } from './router.js';
@@ -180,9 +180,9 @@ export class ChatCompletionNotifier {
     // nothing) that is silent on its own. Hold the ring until nothing is owed.
     // Absent `backgroundTasks` is not a count, so it holds nothing back.
     if (!this.owed.has(chatId)) return;
-    const goal =
-      event.goal !== undefined ? event.goal : (this.deps.chats.get(chatId)?.goal ?? null);
-    if ((event.backgroundTasks ?? 0) > 0 || goal !== null) return;
+    const goalSet =
+      event.goalSet !== undefined ? event.goalSet : (this.deps.chats.get(chatId)?.goalSet ?? null);
+    if ((event.backgroundTasks ?? 0) > 0 || goalSetOpen(goalSet)) return;
     this.owed.delete(chatId);
 
     // The special threads each reach the user through their own channel already,

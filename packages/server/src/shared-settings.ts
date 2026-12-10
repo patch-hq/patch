@@ -505,6 +505,8 @@ export class SharedSettingsService {
     // verdicts now live in code, and `goalGuidance` holds only extra guidance,
     // so an old saved copy is dropped rather than read as guidance.
     delete raw['goalEvalPrompt'];
+    // Rulings no longer refuse, so there is no refusal streak to limit.
+    delete raw['goalRefusalLimit'];
     // Chat titles and status lines were two switches. The status line is gone,
     // and the title switch is now `autoJobs.title`, keeping what it was set to.
     delete raw['statusGenerationEnabled'];
