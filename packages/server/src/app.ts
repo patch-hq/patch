@@ -1,6 +1,7 @@
 // Fastify app factory — exported separately from the listener so tests can
 // `await build()` and call `app.inject()` without binding a port.
 
+import type { SurfaceConnections } from './areas/connections.js';
 import type { FastifyInstance } from 'fastify';
 import { createServer } from './http/create-server.js';
 import { buildAccountsArea } from './areas/accounts.js';
@@ -143,6 +144,7 @@ export interface BuiltApp {
   presence: PresenceTracker;
   hostLink: HostLink;
   wsHub: WsHub;
+  connections: SurfaceConnections;
   chatRegistry: ChatRegistry;
   serverQueue: ServerQueue;
   composerDrafts: ComposerDraftStore;
@@ -237,6 +239,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     presence: core.presence,
     hostLink: core.hostLink,
     wsHub: hub,
+    connections: core.connections,
     chatRegistry: core.chatRegistry,
     serverQueue,
     composerDrafts: drafts.composerDrafts,
