@@ -2,7 +2,7 @@
 // § Pause): new shared settings an older server's snapshot does not carry.
 
 import { describe, expect, it } from 'vitest';
-import { AudioSessionStartEvent } from '../src/audio.js';
+import { AudioSessionStartEvent, HANDS_FREE_FOLLOW_UP_CHOICES } from '../src/audio.js';
 import {
   ChatCallRequestEvent,
   DEFAULT_SHARED_SETTINGS,
@@ -44,6 +44,46 @@ describe('agent call settings', () => {
       });
     }
     expect(SharedSettingsPatch.safeParse({ pauseWhenQuietMinutes: 7 }).success).toBe(false);
+  });
+});
+
+describe('hands-free follow-up window', () => {
+  it('is off by default', () => {
+    expect(DEFAULT_SHARED_SETTINGS.handsFreeFollowUpSeconds).toBe(0);
+  });
+
+  it('a snapshot from a server older than it still reads, as off', () => {
+    const { handsFreeFollowUpSeconds: _f, ...older } = DEFAULT_SHARED_SETTINGS;
+    expect(SharedSettings.parse(older).handsFreeFollowUpSeconds).toBe(0);
+  });
+
+  it('a write round-trips each offered choice and refuses any other', () => {
+    for (const n of HANDS_FREE_FOLLOW_UP_CHOICES) {
+      const patch = SharedSettingsPatch.parse({ handsFreeFollowUpSeconds: n });
+      expect(patch).toEqual({ handsFreeFollowUpSeconds: n });
+      expect(SharedSettings.parse({ ...DEFAULT_SHARED_SETTINGS, ...patch })).toMatchObject(patch);
+    }
+    expect(SharedSettingsPatch.safeParse({ handsFreeFollowUpSeconds: 7 }).success).toBe(false);
+    expect(SharedSettingsPatch.safeParse({ handsFreeFollowUpSeconds: -1 }).success).toBe(false);
+  });
+
+  it('a call start without it is valid (older clients), and with it carries it', () => {
+    const start = {
+      type: 'audio.session_start',
+      sessionId: 's',
+      accountId: 'a',
+      surfaceId: 'x',
+      surfaceKind: 'mobile',
+      chatId: 'c',
+      role: 'voice-call',
+      token: 't',
+      mode: 'hands-free',
+    };
+    expect(AudioSessionStartEvent.safeParse(start).success).toBe(true);
+    expect(AudioSessionStartEvent.parse({ ...start, followUpSeconds: 30 }).followUpSeconds).toBe(
+      30,
+    );
+    expect(AudioSessionStartEvent.safeParse({ ...start, followUpSeconds: 5 }).success).toBe(false);
   });
 });
 

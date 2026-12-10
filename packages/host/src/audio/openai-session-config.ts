@@ -3,8 +3,7 @@
 // for a surface to open it itself (openai-direct.ts): the instructions, the
 // voice agent's tools, the voice and its sound, and how the server hears turns.
 
-import { DEFAULT_CALL_VOICE, mergeConfig, modeRequiresAddress } from '@patch/wire/audio';
-import type { AudioSessionMode } from '@patch/wire/audio';
+import { DEFAULT_CALL_VOICE, mergeConfig } from '@patch/wire/audio';
 import type { DeclaredTool } from './voiceAgentCall.js';
 import type { EngineTokens } from './voiceCost.js';
 
@@ -22,26 +21,20 @@ export function realtimeTool(t: DeclaredTool): Record<string, unknown> {
 }
 
 /**
- * How the server's voice detection takes turns. In hands-free it neither answers
- * nor cuts a reply off by itself: the address rule decides whether it answers.
- * `answerItself: false` is for a call whose replies the host asks for.
+ * How the server's voice detection takes turns. `answerItself: false` is for a
+ * call whose replies the host asks for.
  */
-export function realtimeTurnDetection(
-  mode: AudioSessionMode,
-  answerItself = true,
-): Record<string, unknown> {
-  const answersEverything = !modeRequiresAddress(mode);
+export function realtimeTurnDetection(answerItself = true): Record<string, unknown> {
   return {
     type: 'server_vad',
-    create_response: answersEverything && answerItself,
-    interrupt_response: answersEverything,
+    create_response: answerItself,
+    interrupt_response: true,
   };
 }
 
 export interface RealtimeSessionParts {
   instructions: string;
   tools: readonly DeclaredTool[];
-  mode: AudioSessionMode;
   voice?: string;
   transcribeModel?: string;
   soundConfig?: Record<string, unknown>;
@@ -67,7 +60,7 @@ export function realtimeSession(parts: RealtimeSessionParts): Record<string, unk
           transcription: {
             model: parts.transcribeModel ?? DEFAULT_OPENAI_REALTIME_TRANSCRIBE_MODEL,
           },
-          turn_detection: realtimeTurnDetection(parts.mode, parts.answerItself),
+          turn_detection: realtimeTurnDetection(parts.answerItself),
         },
         output: {
           ...format,

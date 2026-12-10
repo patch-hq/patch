@@ -16,6 +16,7 @@ vi.mock('../src/lib/preferences', () => ({
   voiceConfigOrNull: () => null,
   callModeOrNull: () => null,
   pauseWhenQuietMinutes: () => prefs.quiet,
+  handsFreeFollowUpSeconds: () => 0,
 }));
 const cues = vi.hoisted(() => ({ played: [] as string[] }));
 vi.mock('../src/lib/callSounds', () => ({

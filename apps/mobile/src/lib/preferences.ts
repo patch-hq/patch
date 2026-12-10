@@ -38,6 +38,14 @@ export function addressWordOrNull(): string | null {
 }
 
 /**
+ * Hands-free follow-up window, in seconds (spec/07 § Session modes): 0 (off)
+ * until the preferences have loaded.
+ */
+export function handsFreeFollowUpSeconds(): number {
+  return useSettingsStore.getState().data?.preferences.handsFreeFollowUpSeconds ?? 0;
+}
+
+/**
  * Pause when quiet for, in minutes (spec/07 § Pause): 0 (off) until the
  * preferences have loaded, so a call never pauses on a guess.
  */
