@@ -76,6 +76,12 @@ describe('prune', () => {
     expect(mid.at).toBe(1);
   });
 
+  it('does not leave the same page twice in a row, so Back never appears to do nothing', () => {
+    const t = prune(walked('a', 'x', 'a'), gone)!;
+    expect(names(t)).toEqual(['a']);
+    expect(t.at).toBe(0);
+  });
+
   it('returns the same tab when nothing matches', () => {
     const t = walked('a', 'b');
     expect(prune(t, gone)).toBe(t);

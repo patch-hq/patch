@@ -39,13 +39,19 @@ export function replace(tab: Tab, ref: Ref): Tab {
 export const back = (tab: Tab): Tab => (canBack(tab) ? { ...tab, at: tab.at - 1 } : tab);
 export const forward = (tab: Tab): Tab => (canForward(tab) ? { ...tab, at: tab.at + 1 } : tab);
 
-/** Drop history entries matching `gone`. Null when the current entry matches: the tab itself is gone. */
+/** Drop history entries matching `gone`, and the repeat they leave behind. Null when the current entry matches: the tab itself is gone. */
 export function prune(tab: Tab, gone: (ref: Ref) => boolean): Tab | null {
   if (gone(current(tab))) return null;
-  const entries = tab.entries.filter((e) => !gone(e));
-  if (entries.length === tab.entries.length) return tab;
-  const before = tab.entries.slice(0, tab.at).filter((e) => !gone(e)).length;
-  return { ...tab, entries, at: before };
+  if (!tab.entries.some(gone)) return tab;
+  const entries: Ref[] = [];
+  let at = 0;
+  tab.entries.forEach((e, i) => {
+    if (gone(e)) return;
+    const last = entries.at(-1);
+    if (last === undefined || !sameRef(last, e)) entries.push(e);
+    if (i === tab.at) at = entries.length - 1;
+  });
+  return { ...tab, entries, at };
 }
 
 /** Clearing is always allowed: an editor's cleanup runs after its tab has navigated to a page that has no edits. */
