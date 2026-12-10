@@ -136,7 +136,9 @@ useVoiceStore.subscribe((s) => {
   // A direct call's agent at work (spec/07 § Direct calls).
   syncCallSoundLoop(
     'agent-working',
-    placing && (s.callDirect?.status.workingSince ?? null) !== null,
+    placing &&
+      (s.callDirect?.status.workingSince ?? null) !== null &&
+      s.callDirect?.status.line !== 'speaking',
   );
   // An agent's call rings over a paused call (spec/07 § Pause), never over a live one.
   syncCallSoundLoop(

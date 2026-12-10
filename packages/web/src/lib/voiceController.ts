@@ -49,7 +49,13 @@ useVoiceStore.subscribe((s) => {
   syncCallSoundLoop('connecting', live && !call.reconnecting && call.phase === 'connecting');
   syncCallSoundLoop('reconnecting', live && call.reconnecting);
   syncCallSoundLoop('agent-calling', s.incomingCall !== null && !live);
-  syncCallSoundLoop('agent-working', live && (call.direct?.status.workingSince ?? null) !== null);
+  // It stops the moment the agent starts speaking, even while its work goes on.
+  syncCallSoundLoop(
+    'agent-working',
+    live &&
+      (call.direct?.status.workingSince ?? null) !== null &&
+      call.direct?.status.line !== 'speaking',
+  );
 });
 
 /** Test seam: inject the audio-session opener (defaults to the real one). Used

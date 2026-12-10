@@ -62,8 +62,6 @@ const C5 = 523.25;
 const E5 = 659.25;
 const G5 = 783.99;
 const A4 = 440;
-const G4 = 392;
-const E4 = 329.63;
 
 export const CALL_SOUNDS: Record<CallSoundName, CallSoundSpec> = {
   // Connecting A: a soft single-note pulse.
@@ -83,12 +81,12 @@ export const CALL_SOUNDS: Record<CallSoundName, CallSoundSpec> = {
       return 0.5;
     },
   },
-  // Passed to the agent A: a single low tick.
+  // Passed to the agent: one soft, low note that swells and fades, not a tick.
   'passed-to-agent': {
     loop: false,
     draw: (c, t) => {
-      note(c, t, 220, 0.08, { type: 'triangle', gain: 0.2 });
-      return 0.15;
+      note(c, t, 196, 0.6, { gain: 0.04, attack: 0.15 });
+      return 0.65;
     },
   },
   // Reconnecting F: a muted two-tone, like a line searching.
@@ -140,14 +138,15 @@ export const CALL_SOUNDS: Record<CallSoundName, CallSoundSpec> = {
       return 2.7;
     },
   },
-  // Agent working (direct calls) E: two quiet alternating notes.
+  // Agent working (direct calls): one soft, low, warm pulse every five seconds,
+  // a slow swell of a fifth (A3 and E4) that fades away again. No attack, no
+  // high notes, about a fifth of the loudness of the other cues.
   'agent-working': {
     loop: true,
     draw: (c, t) => {
-      for (let i = 0; i < 6; i++) {
-        note(c, t + i * 0.8, i % 2 ? G4 : E4, 0.7, { gain: 0.035, attack: 0.25 });
-      }
-      return 4.8;
+      note(c, t, 220, 2.4, { gain: 0.022, attack: 0.9 });
+      note(c, t, 329.63, 2.4, { gain: 0.012, attack: 1.0 });
+      return 5;
     },
   },
   // Switched-over: a provider's session limit ended its session and the call
