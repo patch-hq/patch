@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shortCron, shortSchedule } from '../model/schedule.js';
+import { shortCron, shortSchedule, triggerFromText } from '../model/schedule.js';
 
 describe('shortCron', () => {
   it.each([
@@ -36,5 +36,25 @@ describe('shortSchedule', () => {
   it('words the follows condition', () => {
     expect(shortSchedule({ type: 'follows', jobId: 'a' })).toBe('After success');
     expect(shortSchedule({ type: 'follows', jobId: 'a', on: 'any' })).toBe('After a run');
+  });
+});
+
+describe('triggerFromText', () => {
+  it('turns a phrase into a cron trigger in the given zone', () => {
+    expect(triggerFromText('every weekday at 9am', 'Europe/London')).toEqual({
+      type: 'cron',
+      expression: '0 9 * * 1-5',
+      timezone: 'Europe/London',
+    });
+  });
+  it('leaves UTC as an absent zone', () => {
+    expect(triggerFromText('every 15 minutes', 'UTC')).toEqual({
+      type: 'cron',
+      expression: '*/15 * * * *',
+    });
+  });
+  it('says null for what the parser cannot place', () => {
+    expect(triggerFromText('every other week', 'UTC')).toBeNull();
+    expect(triggerFromText('', 'UTC')).toBeNull();
   });
 });

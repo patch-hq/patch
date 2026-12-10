@@ -1,43 +1,30 @@
-// The job defaults (default model, account autonomy prompt) live on the Jobs
-// page, not in Settings (spec/14 § Jobs view).
+// The job defaults (default model, account autonomy prompt) live on the
+// Settings → Jobs page.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { JobsRoute } from '../routes/JobsRoute.js';
+import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { SETTINGS_PAGES } from '../routes/settings/pages.js';
 import { reportHost } from './presenceHelpers.js';
-import { json, makeFetch, preferencesServer, resetSettingsState } from './settingsHarness.js';
+import {
+  json,
+  makeFetch,
+  preferencesServer,
+  renderSettings,
+  resetSettingsState,
+} from './settingsHarness.js';
 
-function renderJobsPage() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/jobs']}>
-        <JobsRoute />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-}
-
-describe('job defaults on the Jobs page', () => {
+describe('job defaults on the Settings Jobs page', () => {
   beforeEach(() => resetSettingsState());
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it('Settings no longer has a Jobs page', () => {
-    expect(SETTINGS_PAGES.map((p) => p.id)).not.toContain('jobs');
-  });
-
   it('the account autonomy prompt is edited on the Jobs page, and Reset restores the built-in default', async () => {
     const DEFAULT = "You are running autonomously, don't stop to ask the user questions";
     const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
-    renderJobsPage();
+    renderSettings('/settings/jobs');
     fireEvent.click(await screen.findByTestId('job-autonomy-prompt-default-edit'));
     const box = screen.getByTestId('job-autonomy-prompt-default') as HTMLTextAreaElement;
     expect(box.value).toBe(DEFAULT);
@@ -68,7 +55,7 @@ describe('job defaults on the Jobs page', () => {
       ),
     );
     reportHost('d1', { hostName: 'mac' });
-    renderJobsPage();
+    renderSettings('/settings/jobs');
     await waitFor(() =>
       expect(screen.getAllByRole('option', { name: 'Sonnet 5' })).toHaveLength(2),
     );
@@ -94,7 +81,7 @@ describe('job defaults on the Jobs page', () => {
       ),
     );
     reportHost('d1', { hostName: 'mac' });
-    renderJobsPage();
+    renderSettings('/settings/jobs');
     await waitFor(() =>
       expect(screen.getAllByRole('option', { name: 'Sonnet 5' })).toHaveLength(2),
     );

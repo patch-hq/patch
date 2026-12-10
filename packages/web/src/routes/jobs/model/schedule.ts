@@ -6,6 +6,7 @@
 import type { JobTrigger } from '@patch/wire/jobs';
 import { cronZoneLabel, runtimeTimeZone } from '@patch/wire';
 import { describeTrigger } from '../../../lib/jobDescribe.js';
+import { parseNaturalSchedule } from '../../../lib/naturalCron.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const SOURCE: Record<string, string> = {
@@ -58,4 +59,15 @@ export function shortSchedule(trigger: JobTrigger, viewerTimeZone?: string): str
     case 'recurrence':
       return describeTrigger(trigger, viewerTimeZone);
   }
+}
+
+/**
+ * The cron trigger a schedule box's text means, or null when the local parser
+ * cannot say. The caller then offers the AI translate, which returns an RRULE.
+ * A zone is written only when it is not UTC, which is what an absent one means.
+ */
+export function triggerFromText(text: string, timezone: string): JobTrigger | null {
+  const expression = parseNaturalSchedule(text);
+  if (expression === null) return null;
+  return { type: 'cron', expression, ...(timezone !== 'UTC' ? { timezone } : {}) };
 }
