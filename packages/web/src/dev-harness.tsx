@@ -4286,6 +4286,7 @@ const initialRoute = params.get('route') ?? `/chats/${chatId}`;
 if (!isBarePath(new URL(initialRoute, 'http://patch.local').pathname)) {
   useLayoutStore.getState().load(loadLayout(localStorage));
   openPath(initialRoute);
+  saveLayout(localStorage, useLayoutStore.getState());
   if (sessionStorage.getItem(EDITOR_FIXTURE_APPLIED_KEY) !== '1') {
     sessionStorage.setItem(EDITOR_FIXTURE_APPLIED_KEY, '1');
     editorFixture.open?.();

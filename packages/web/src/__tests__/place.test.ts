@@ -94,6 +94,13 @@ const rows: Row[] = [
     plan: { op: 'split', groupId: 'g2', edge: 'right', ref: chat('n') },
   },
   {
+    intent: 'side: a ref already open in the last group is focused, not opened again',
+    layout: two('g2'),
+    ref: chat('c'),
+    open: 'side',
+    plan: { op: 'focus', groupId: 'g2', tabId: 'g2-t0' },
+  },
+  {
     intent: 'side: neighbour on the right is reused, navigating its active tab',
     layout: two(),
     ref: chat('n'),

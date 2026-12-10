@@ -46,10 +46,13 @@ function here(ref: Ref, group: Group): Plan {
 }
 
 function side(layout: Layout, ref: Ref): Plan {
+  const open = focusOpen(layout, ref);
+  if (open) return open;
   const focused = focusedGroup(layout);
   const neighbour = rightNeighbour(layout.root, focused.id);
-  if (!neighbour) return { op: 'split', groupId: focused.id, edge: 'right', ref };
-  return focusOpen(layout, ref) ?? here(ref, neighbour);
+  return neighbour
+    ? here(ref, neighbour)
+    : { op: 'split', groupId: focused.id, edge: 'right', ref };
 }
 
 function tool(layout: Layout, ref: Ref): Plan {

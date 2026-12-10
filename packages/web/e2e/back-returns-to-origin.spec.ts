@@ -5,9 +5,9 @@ import { PIXEL_7, stubSettingsApi } from './settingsHarness.js';
 // you actually were. check all back buttons". A page's own Back control steps
 // back through the history the user actually took, and only goes to the page's
 // parent when there is nothing earlier to return to (spec/14 § Layout —
-// desktop). The job editor's half is in job-editor-back.spec.ts; this covers the
-// settings page ←, which always went to the settings list — so a page opened
-// from a chat's banner link sent the user to a list they had never seen.
+// desktop). The job editor's half is in job-editor-back.spec.ts; this covers a
+// settings page opened from a chat's banner link: the tab's own history takes
+// the user back to the chat.
 
 const CHAT = '/app/dev-harness.html?chat=chat_md';
 
@@ -53,9 +53,7 @@ async function spendEveryAccount(page: Page): Promise<void> {
 }
 
 test.describe('back controls return to where the user was', () => {
-  test.use(PIXEL_7);
-
-  test('a settings page opened from a chat goes back to that chat, not the settings list', async ({
+  test('a settings page opened from a chat goes back to that chat with the top bar', async ({
     page,
   }) => {
     await stubSettingsApi(page);
@@ -64,23 +62,30 @@ test.describe('back controls return to where the user was', () => {
     const banner = page.getByTestId('out-of-usage-banner');
     await expect(banner).toBeVisible();
 
-    await banner.getByRole('link', { name: 'Usage' }).tap();
+    await banner.getByRole('link', { name: 'Usage' }).click();
     await expect(page.getByTestId('settings-usage')).toBeVisible();
+    await expect(page.getByTestId('out-of-usage-banner')).toHaveCount(0);
 
-    await page.getByTestId('settings-usage').getByTestId('settings-back').tap();
+    await page.getByTestId('nav-back').click();
 
     await expect(page.getByTestId('settings-route')).toHaveCount(0);
     await expect(page.getByTestId('out-of-usage-banner')).toBeVisible();
+    await page.getByTestId('nav-forward').click();
+    await expect(page.getByTestId('settings-usage')).toBeVisible();
   });
 
-  test('a settings page loaded directly still goes back to the settings list', async ({ page }) => {
-    await stubSettingsApi(page);
-    await page.goto('/app/dev-harness.html?route=/settings/usage');
-    await expect(page.getByTestId('settings-usage')).toBeVisible();
+  test.describe('on a phone', () => {
+    test.use(PIXEL_7);
 
-    await page.getByTestId('settings-usage').getByTestId('settings-back').tap();
+    test('a settings page loaded directly goes back to the settings list', async ({ page }) => {
+      await stubSettingsApi(page);
+      await page.goto('/app/dev-harness.html?route=/settings/usage');
+      await expect(page.getByTestId('settings-usage')).toBeVisible();
 
-    await expect(page.getByTestId('settings-route')).toHaveAttribute('data-page', 'index');
-    await expect(page.getByTestId('settings-nav')).toBeVisible();
+      await page.getByTestId('settings-usage').getByTestId('settings-back').tap();
+
+      await expect(page.getByTestId('settings-route')).toHaveAttribute('data-page', 'index');
+      await expect(page.getByTestId('settings-nav')).toBeVisible();
+    });
   });
 });

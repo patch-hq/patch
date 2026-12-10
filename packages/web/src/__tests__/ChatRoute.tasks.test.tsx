@@ -105,7 +105,7 @@ describe('ChatRoute — task bar (spec/02 § Task list)', () => {
     renderChat();
     expect(screen.queryByTestId('task-bar')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('action-more'));
-    fireEvent.click(screen.getByTestId('action-add-tasks'));
+    fireEvent.click(screen.getByTestId('head-menu-tasks'));
     expect(screen.getByTestId('task-bar-head')).toHaveTextContent('Add tasks');
     expect(screen.getByTestId('task-add-input')).toBeInTheDocument();
     expect(screen.queryByTestId('task-bar-count')).not.toBeInTheDocument();
@@ -118,14 +118,14 @@ describe('ChatRoute — task bar (spec/02 § Task list)', () => {
     seed(LIST);
     renderChat();
     fireEvent.click(screen.getByTestId('action-more'));
-    expect(screen.queryByTestId('action-add-tasks')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('head-menu-tasks')).not.toBeInTheDocument();
   });
 
   it('queues typed tasks as a draft without telling the agent until Done', async () => {
     seed([]);
     renderChat();
     fireEvent.click(screen.getByTestId('action-more'));
-    fireEvent.click(screen.getByTestId('action-add-tasks'));
+    fireEvent.click(screen.getByTestId('head-menu-tasks'));
     const input = screen.getByTestId('task-add-input');
     for (const t of ['x', 'y', 'z']) {
       fireEvent.change(input, { target: { value: t } });
@@ -149,7 +149,7 @@ describe('ChatRoute — task bar (spec/02 § Task list)', () => {
     seed([]);
     renderChat();
     fireEvent.click(screen.getByTestId('action-more'));
-    fireEvent.click(screen.getByTestId('action-add-tasks'));
+    fireEvent.click(screen.getByTestId('head-menu-tasks'));
     const input = screen.getByTestId('task-add-input');
     fireEvent.change(input, { target: { value: 'x' } });
     fireEvent.keyDown(input, { key: 'Enter' });

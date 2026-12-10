@@ -4,8 +4,8 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, act, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
-import type { JSX } from 'react';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { shownPath } from './layoutFixtures.js';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -75,26 +75,11 @@ function seed(extra: Record<string, unknown> = {}): void {
   });
 }
 
-function Where(): JSX.Element {
-  const loc = useLocation();
-  return <span data-testid="where">{loc.pathname + loc.search}</span>;
-}
-
 function renderChat(): ReturnType<typeof render> {
   return render(
     <MemoryRouter initialEntries={['/chats/c1']}>
       <Routes>
-        <Route
-          path="*"
-          element={
-            <>
-              <Routes>
-                <Route path="/chats/:chatId" element={<ChatRoute ws={null} />} />
-              </Routes>
-              <Where />
-            </>
-          }
-        />
+        <Route path="/chats/:chatId" element={<ChatRoute ws={null} />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -126,9 +111,7 @@ describe('ChatRoute — a provider session that is gone', () => {
     renderChat();
     fireEvent.click(screen.getByTestId('session-gone-linked-chat'));
     expect(api.continueChat).toHaveBeenCalledWith('c1', {});
-    await waitFor(() =>
-      expect(screen.getByTestId('where').textContent).toBe('/chats/new?draft=draft-linked-g'),
-    );
+    await waitFor(() => expect(shownPath()).toBe('/chats/new?draft=draft-linked-g'));
   });
 
   it('a chat already continued offers no second linked chat', () => {
