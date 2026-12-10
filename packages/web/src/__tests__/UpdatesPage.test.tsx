@@ -119,7 +119,6 @@ function stubFetch(report: Partial<VersionReport> | null, status = 200): ReturnT
         : json({ error: 'unauthenticated' }, status);
     }
     if (u.includes('/api/settings')) return json(SETTINGS_PAYLOAD);
-    if (u.includes('/api/usage-report')) return json({ samples: [], chats: [] });
     if (u.includes('/api/secrets')) return json({ secrets: [] });
     return json({ ok: true });
   });
@@ -307,7 +306,7 @@ describe('Settings nav → Updates pip', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/settings/usage']}>
+        <MemoryRouter initialEntries={['/settings/providers']}>
           <Routes>
             <Route path="/settings/*" element={<SettingsRoute />} />
           </Routes>
@@ -328,7 +327,7 @@ describe('Settings nav → Updates pip', () => {
     reportHost('host-a', { hostName: 'laptop', updateAvailable: false });
     const qc = renderAtUsage();
     await reportLanded(qc);
-    expect(screen.getByTestId('settings-usage')).toBeInTheDocument();
+    expect(screen.getByTestId('settings-providers')).toBeInTheDocument();
     expect(screen.getByTestId('settings-nav-updates')).toBeInTheDocument();
     expect(screen.queryByTestId('settings-nav-updates-pip')).toBeNull();
   });

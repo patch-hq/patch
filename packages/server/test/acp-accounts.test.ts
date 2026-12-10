@@ -3,7 +3,7 @@
 // snapshot. A surface only ever sees its label, last four and state.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
@@ -177,8 +177,43 @@ describe('ACP accounts in the shared settings', () => {
     expect(() => svc.orderAcp('gemini', [b.id])).toThrow(/exactly once/);
     expect(() => svc.orderAcp('gemini', [b.id, o.id])).toThrow(/exactly once/);
     expect(svc.current().accountStrategy.acp).toBeUndefined();
-    svc.setAcpStrategy('round-robin');
-    expect(svc.current().accountStrategy).toMatchObject({ acp: 'round-robin', claude: 'priority' });
+    svc.setAcpStrategy('gemini', 'round-robin');
+    svc.setAcpStrategy('other', 'least-used');
+    expect(svc.current().accountStrategy).toMatchObject({
+      acp: { gemini: 'round-robin', other: 'least-used' },
+      claude: 'priority',
+    });
+    expect(() => svc.setAcpStrategy('nope', 'priority')).toThrow(/No ACP agent/);
+  });
+
+  it('carries the one strategy an older settings file held over to each agent that takes a key', () => {
+    writeFileSync(
+      join(dir, 'settings.json'),
+      JSON.stringify({
+        accountStrategy: { claude: 'priority', codex: 'priority', acp: 'least-used' },
+      }),
+    );
+    const strategy = make().current().accountStrategy.acp;
+    expect(strategy?.['gemini']).toBe('least-used');
+    expect(Object.values(strategy ?? {}).every((v) => v === 'least-used')).toBe(true);
+  });
+
+  it('puts an ACP account in the order or out of it within its own agent, and renames it', async () => {
+    const svc = make();
+    svc.update({
+      acpAgents: [{ id: 'other', label: 'Other', command: 'o', args: [], apiKeyEnv: 'OTHER_KEY' }],
+    });
+    const a = await svc.addAcpAccount('gemini', KEY_A, 'A');
+    const o = await svc.addAcpAccount('other', 'OtherAgentKeyForTests000000', 'O');
+    const b = await svc.addAcpAccount('gemini', KEY_B, 'B');
+    const labels = () => svc.secretsSummary().acp?.map((x) => `${x.label}:${x.auto ?? 'on'}`);
+    svc.updateAcpAccount('gemini', a.id, { auto: false });
+    expect(labels()).toEqual(['B:on', 'O:on', 'A:false']);
+    svc.updateAcpAccount('gemini', a.id, { auto: true, label: ' Renamed ' });
+    expect(labels()).toEqual(['B:on', 'O:on', 'Renamed:true']);
+    expect(o.agentId).toBe('other');
+    expect(b.agentId).toBe('gemini');
+    expect(() => svc.updateAcpAccount('gemini', a.id, { label: ' ' })).toThrow(/cannot be empty/);
   });
 
   it('takes each ACP account’s state from what its agent said on a host (decision 24)', async () => {

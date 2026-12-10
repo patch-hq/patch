@@ -32,7 +32,6 @@ import { toastText } from './helpers/errorTitle.js';
 
 /** Each page's own testid, so a test can say which page is showing. */
 const PAGE_TESTID: Record<string, string> = {
-  usage: 'settings-usage',
   chats: 'settings-chats',
   agent: 'settings-agent',
   mcp: 'settings-mcp',
@@ -49,6 +48,7 @@ const PAGE_TESTID: Record<string, string> = {
   hosts: 'settings-hosts',
   identity: 'settings-identity',
   providers: 'settings-providers',
+  services: 'settings-services',
   notifications: 'settings-notifications',
   devices: 'settings-devices',
   shortcuts: 'settings-shortcuts',
@@ -81,7 +81,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
       .getAllByRole('button')
       .filter((b) => b.getAttribute('data-testid')?.startsWith('settings-nav-'));
     const collapsed = [
-      'AI accounts',
+      'Providers',
       'Hosts',
       'Linked devices',
       'Connected services',
@@ -167,14 +167,14 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
   it('/settings itself shows Usage beside the nav, and is not an opened page', async () => {
     vi.stubGlobal('fetch', makeFetch());
     renderSettings('/settings');
-    await waitFor(() => expect(screen.getByTestId('settings-usage')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('settings-providers')).toBeInTheDocument());
     const route = screen.getByTestId('settings-route');
     expect(route).toHaveAttribute('data-page', 'index');
     // `.open` is what swaps the nav for the page on a phone; the index is the list.
     expect(route).not.toHaveClass('open');
     // Desktop shows Usage beside the nav even at the bare index — the nav
     // still marks it current.
-    expect(screen.getByTestId('settings-nav-usage')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('settings-nav-providers')).toHaveAttribute('aria-current', 'page');
   });
 
   it('says so on every page when the server cannot read its stored accounts and keys', async () => {
@@ -198,7 +198,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
   it('an unknown page shows the index (Usage) rather than a blank', async () => {
     vi.stubGlobal('fetch', makeFetch());
     renderSettings('/settings/nope');
-    await waitFor(() => expect(screen.getByTestId('settings-usage')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('settings-providers')).toBeInTheDocument());
     expect(screen.getByTestId('settings-route')).not.toHaveClass('open');
   });
 
@@ -208,7 +208,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
     await screen.findByTestId('settings-devices');
     fireEvent.click(await screen.findByTestId('settings-back'));
     await waitFor(() => expect(screen.getByTestId('settings-route')).not.toHaveClass('open'));
-    expect(screen.getByTestId('settings-usage')).toBeInTheDocument();
+    expect(screen.getByTestId('settings-providers')).toBeInTheDocument();
   });
 
   it('shows a route-level error with a working Retry when /api/settings fails', async () => {
@@ -1602,7 +1602,7 @@ describe('Settings → Agent', () => {
       vi.stubGlobal('fetch', makeFetch());
       reportHost('d1');
       const { container } = renderSettings('/settings');
-      await waitFor(() => expect(screen.getByTestId('settings-usage')).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByTestId('settings-providers')).toBeInTheDocument());
       const headings = Array.from(container.querySelectorAll('h2')).map((h) => h.textContent);
       for (const gone of [
         'Agent behavior',

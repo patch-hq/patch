@@ -320,11 +320,6 @@ async function stubServer(page) {
     r.fulfill(json({ archived: 4, hidden: 1, snoozed: 2, deleted: 0, automations: 0 })),
   );
   await page.route(api('/api/chats/folders*'), (r) => r.fulfill(json({ folders: [] })));
-  await page.route(api('/api/usage-report**'), (r) =>
-    r.fulfill(
-      json({ since: ago(7 * DAY), until: Date.now(), at: Date.now(), samples: [], chats: [] }),
-    ),
-  );
   await page.route(api('/api/jobs**'), (r) => {
     const u = new URL(r.request().url());
     const m = u.pathname.match(/^\/api\/jobs\/([^/]+)\/runs/);

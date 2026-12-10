@@ -59,7 +59,7 @@ describe('voice readiness', () => {
     expect(gapsFor({ feature: 'dictation', engine: 'groq' }, setup, noKey)[0]).toMatchObject({
       code: 'voice_key_missing',
       message: 'Dictation needs a Groq key.',
-      fix: { page: 'providers', row: 'key:groq' },
+      fix: { page: 'services', row: 'key:groq' },
     });
     expect(gapsFor({ feature: 'dictation', engine: 'groq' }, setup, ready, { mic: true })).toEqual(
       [],
@@ -71,7 +71,7 @@ describe('voice readiness', () => {
     const noKey = { ...ready, voiceKeys: { ...ready.voiceKeys, elevenlabs: false } };
     expect(gapsFor({ feature: 'spoken-alert' }, el, noKey)[0]).toMatchObject({
       code: 'voice_key_missing',
-      fix: { page: 'providers', row: 'key:elevenlabs' },
+      fix: { page: 'services', row: 'key:elevenlabs' },
     });
   });
 
@@ -80,7 +80,7 @@ describe('voice readiness', () => {
     const noKey = { ...ready, voiceKeys: { ...ready.voiceKeys, [provider]: false } };
     expect(gapsFor({ feature: 'spoken-alert' }, s, noKey)[0]).toMatchObject({
       code: 'voice_key_missing',
-      fix: { page: 'providers', row: `key:${provider}` },
+      fix: { page: 'services', row: `key:${provider}` },
     });
     expect(gapsFor({ feature: 'spoken-alert' }, s, ready)).toEqual([]);
   });
@@ -196,7 +196,7 @@ describe('a Local voice agent on Anthropic or Groq', () => {
     expect(gaps[0]).toMatchObject({
       code: 'voice_key_missing',
       message: `Calls need ${key}.`,
-      fix: { page: 'providers', row: `key:${provider}` },
+      fix: { page: 'services', row: `key:${provider}` },
     });
     expect(
       gapsFor({ feature: 'call', surface: 'call' }, on(provider, id), {

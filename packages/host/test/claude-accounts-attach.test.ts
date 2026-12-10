@@ -29,7 +29,6 @@ const late = (): ClaudeAccountsLate => ({
   outbox: { pending: () => [] },
   settings: { accountStrategy: { claude: 'priority', codex: 'priority' } },
   metaStore: { read: () => undefined },
-  usageHistory: { append: () => undefined },
   emit: () => undefined,
   send: () => undefined,
   onCredentialState: () => undefined,

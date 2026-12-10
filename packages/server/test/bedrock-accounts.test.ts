@@ -34,7 +34,6 @@ const hostInfo = (hostId: string, awsProfiles?: AwsProfileInfo[]): WireEvent =>
     voiceLocal: { whisper: false, parakeet: false, kokoro: false },
     voiceCatalog: {},
     autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
-    autoJobUsage: [],
     hostId,
     hostName: hostId,
     platform: 'darwin',
@@ -396,11 +395,11 @@ describe('Bedrock accounts in the shared settings', () => {
     const bedrock = await svc.addBedrock(WORK);
     const labels = () => svc.secretsSummary().claude.map((x) => `${x.label}:${x.auto ?? 'on'}`);
     expect(labels()).toEqual(['A:on', 'Work AWS:false']);
-    await svc.editClaude(bedrock.id, { auto: true });
+    await svc.setAuto('claude-code', bedrock.id, true);
     expect(labels()).toEqual(['A:on', 'Work AWS:true']);
-    await svc.editClaude(a.id, { auto: false });
+    await svc.setAuto('claude-code', a.id, false);
     expect(labels()).toEqual(['Work AWS:true', 'A:false']);
-    await svc.editClaude(a.id, { auto: true });
+    await svc.setAuto('claude-code', a.id, true);
     expect(labels()).toEqual(['Work AWS:true', 'A:true']);
     // A Bedrock account sent with auto on joins the order.
     const second = await svc.addBedrock({ ...WORK, awsProfile: 'p2', label: 'P2', auto: true });

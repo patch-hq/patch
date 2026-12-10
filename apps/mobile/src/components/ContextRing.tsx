@@ -98,7 +98,7 @@ export function ContextRing({
                 variant="quiet"
                 onPress={() => {
                   setOpen(false);
-                  router.push('/settings/usage' as Href);
+                  router.push('/settings/providers' as Href);
                 }}
               />
               <SettingsButton

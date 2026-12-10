@@ -17,7 +17,7 @@ export function SetupLine({ text, testID }: { text: string; testID: string }): R
         testID={`${testID}-setup`}
         accessibilityRole="button"
         hitSlop={8}
-        onPress={() => router.push('/settings/providers' as Href)}
+        onPress={() => router.push('/settings/services' as Href)}
       >
         <Text style={{ ...typography.meta, color: colors.leaf }}>Set up</Text>
       </Pressable>

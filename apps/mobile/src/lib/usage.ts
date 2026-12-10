@@ -24,18 +24,6 @@ export const SCOPE_LABEL: Record<UsageScope, string> = {
   overage: 'Extra usage',
 };
 
-export const SCOPE_ORDER: UsageScope[] = ['session', 'week', 'overage'];
-/** Where the Claude extra-usage add-on is turned on and managed. */
-export const EXTRA_USAGE_URL = 'https://claude.ai/settings/usage';
-
-/** Anthropic's reason code for an account that never bought the add-on. */
-export const OVERAGE_DISABLED_REASON = 'org_level_disabled_until';
-/** Anthropic's reason code when organisation policy prevents the add-on. */
-export const OVERAGE_ORG_DISABLED_REASON = 'org_level_disabled';
-
-/** Extra usage being off, in the one sentence patch uses for it everywhere. */
-export const EXTRA_USAGE_OFF_TEXT = 'extra usage is not enabled — nothing has been overspent';
-
 /** `100%`, or `—` when Anthropic reported a status but no figure. */
 export function formatUtilization(win: RateLimitWindow | undefined): string {
   if (!win || win.utilization === undefined) return '—';
@@ -80,13 +68,6 @@ export function formatReadAt(at: number | undefined, now: number = Date.now()): 
   const h = Math.floor(min / 60);
   if (h < 24) return `read ${h} h ago`;
   return `read ${Math.floor(h / 24)} d ago`;
-}
-
-/** Anthropic's reason code in words; an unrecognised code is shown raw. */
-export function describeDisabledReason(reason: string): string {
-  if (reason === OVERAGE_DISABLED_REASON) return EXTRA_USAGE_OFF_TEXT;
-  if (reason === OVERAGE_ORG_DISABLED_REASON) return 'disabled by organisation';
-  return reason;
 }
 
 /**

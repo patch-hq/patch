@@ -4,7 +4,7 @@ import type { ExperimentalFeatureKey } from '@patch/wire';
 // own address, /settings/<id>.
 
 export type SettingsPageId =
-  | 'usage'
+  | 'providers'
   | 'chats'
   | 'agent'
   | 'mcp'
@@ -19,7 +19,7 @@ export type SettingsPageId =
   | 'activity'
   | 'hosts'
   | 'identity'
-  | 'providers'
+  | 'services'
   | 'notifications'
   | 'devices'
   | 'shortcuts'
@@ -32,10 +32,10 @@ export type SettingsPageId =
 export const ADVANCED_GROUP = 'Advanced';
 
 export const SETTINGS_PAGES: { id: SettingsPageId; title: string; group: string }[] = [
-  { id: 'usage', title: 'AI accounts', group: 'Setup' },
+  { id: 'providers', title: 'Providers', group: 'Setup' },
   { id: 'hosts', title: 'Hosts', group: 'Setup' },
   { id: 'devices', title: 'Linked devices', group: 'Setup' },
-  { id: 'providers', title: 'Connected services', group: 'Setup' },
+  { id: 'services', title: 'Connected services', group: 'Setup' },
   { id: 'notifications', title: 'Notifications', group: 'Setup' },
   { id: 'agent', title: 'Agent', group: 'Agents' },
   { id: 'chats', title: 'Chats', group: 'Agents' },
@@ -57,13 +57,14 @@ export const SETTINGS_PAGES: { id: SettingsPageId; title: string; group: string 
   { id: 'account', title: 'Account', group: 'App' },
 ];
 
-/** Old addresses that still land somewhere: the Prompts page's prompts now live on their own pages. */
+/** Old addresses that still land somewhere: the Prompts page's prompts now live on their own pages, and AI accounts became Providers. */
 export const SETTINGS_PAGE_ALIASES: Readonly<Record<string, SettingsPageId>> = {
   prompts: 'agent',
+  usage: 'providers',
 };
 
 /** The page `/settings` itself shows beside the nav on a wide screen. */
-export const DEFAULT_SETTINGS_PAGE: SettingsPageId = 'usage';
+export const DEFAULT_SETTINGS_PAGE: SettingsPageId = 'providers';
 
 /** Pages that only exist while their switch in Settings → Experimental features is on. */
 export const EXPERIMENTAL_SETTINGS_PAGES: Readonly<

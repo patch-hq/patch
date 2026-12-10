@@ -15,7 +15,7 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { ProvidersPage } from '../src/components/settings/HostsSection';
+import { ModelEndpoints } from '../src/components/settings/ModelEndpoints';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { api } from '../src/api/rest';
 import { resetHosts, seedSettings } from './testUtils/settingsFixtures';
@@ -30,7 +30,7 @@ vi.mock('../src/api/rest', () => ({
 const URL_ = 'http://127.0.0.1:11434/v1';
 const mounted: ReactTestRenderer[] = [];
 async function open(): Promise<ReactTestRenderer> {
-  const r = renderRN(<ProvidersPage />);
+  const r = renderRN(<ModelEndpoints />);
   mounted.push(r);
   await flush();
   return r;
@@ -46,7 +46,7 @@ beforeEach(() => {
   vi.mocked(api.listSecrets).mockResolvedValue({ secrets: [] });
 });
 
-describe('mobile Settings → Providers → Model endpoints', () => {
+describe('mobile Settings → Providers → Your own models', () => {
   it('adds a Claude Code endpoint, then sends its key separately', async () => {
     seedSettings();
     usePresenceStore.setState({ connection: 'connected' });

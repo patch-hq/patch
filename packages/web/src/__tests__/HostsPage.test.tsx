@@ -47,7 +47,7 @@ function renderPage(page: Page): void {
           <Route path="/settings/hosts" element={<HostsPage />} />
           <Route path="/settings/agent" element={<AgentPage />} />
           <Route path="/settings/memories" element={<MemoriesPage />} />
-          <Route path="/settings/usage" element={<div data-testid="usage-page" />} />
+          <Route path="/settings/providers" element={<div data-testid="usage-page" />} />
           <Route path="/settings/manager" element={<div data-testid="manager-page" />} />
         </Routes>
       </MemoryRouter>

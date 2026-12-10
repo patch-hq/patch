@@ -79,7 +79,6 @@ describe('Claude on Amazon Bedrock accounts (spec/10 § Backend credentials)', (
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },
       voiceCatalog: {},
       autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
-      autoJobUsage: [],
     };
     const plain = decode(JSON.stringify(report));
     expect((plain as { awsProfiles?: unknown }).awsProfiles).toBeUndefined();

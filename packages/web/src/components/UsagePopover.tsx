@@ -26,7 +26,7 @@ import {
 } from '@patch/wire';
 import { usePresenceStore, type HostAccount } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { UsageBars } from '../routes/settings/accountList.js';
+import { UsageBars } from '../routes/settings/UsageBars.js';
 import { bedrockSpendText } from '../routes/settings/bedrockAccounts.js';
 import { formatReadAt, summariseContext } from '../lib/usage.js';
 
@@ -207,7 +207,7 @@ export function UsagePopover({
           </section>
         );
       })}
-      <Link className="usage-pop-link" to="/settings/usage" onClick={onClose}>
+      <Link className="usage-pop-link" to="/settings/providers" onClick={onClose}>
         Settings
       </Link>
     </div>,

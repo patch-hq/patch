@@ -67,7 +67,6 @@ describe('isRelayablePath', () => {
     expect(isRelayablePath('/api/voice/voiceprint')).toBe(true);
     expect(isRelayablePath('/api/accounts/claude-code/order')).toBe(true);
     expect(isRelayablePath('/api/hosts?x=1')).toBe(true);
-    expect(isRelayablePath('/api/usage-report?period=week')).toBe(true);
     expect(isRelayablePath('/api/auth/me')).toBe(true);
     expect(isRelayablePath('/api/auth/pair/start')).toBe(false);
     expect(isRelayablePath('/api/auth/daemon/pair/start')).toBe(false);

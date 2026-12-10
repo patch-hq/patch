@@ -85,7 +85,7 @@ export interface VoiceDeviceFacts {
 
 /** Where the one-step fix lives. */
 export interface SetupTarget {
-  page: 'providers' | 'voice' | 'dictation' | 'meetings' | 'hosts';
+  page: 'services' | 'voice' | 'dictation' | 'meetings' | 'hosts';
   /** The row on that page, as `key:<provider>`, `engine:<id>` or `component:<id>`. */
   row: string;
 }
@@ -216,7 +216,7 @@ function needMet(
         : {
             missing: withArticle(keyLabel(need.provider)),
             where: 'Settings → Connected services',
-            fix: { page: 'providers', row: `key:${need.provider}` },
+            fix: { page: 'services', row: `key:${need.provider}` },
           };
     case 'engine':
       return host.localEngines[need.engine]

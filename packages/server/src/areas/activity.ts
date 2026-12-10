@@ -4,7 +4,6 @@ import { type ActivityReader, createActivityReader } from '../activity.js';
 import { createBrowserUseReader, HostOfflineError } from '../browser-use.js';
 import { authedOrHost } from '../http/authed.js';
 import { ToolLog } from '../tool-log.js';
-import { createUsageReader, isUsagePeriod } from '../usage-report.js';
 import type { CoreArea } from './core.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -34,14 +33,8 @@ export function buildActivityArea(app: FastifyInstance, core: CoreArea): Activit
     logger: log.child({ component: 'tool-log' }),
   });
   hostLink.onEvent((event, fromHostId) => toolLog.observe(event, fromHostId));
-  const usageReader = createUsageReader({
-    hostLink,
-    onRefreshError: (period, err) =>
-      log.warn({ period, err: err.message }, 'usage: background re-read failed'),
-  });
   app.addHook('onClose', async () => {
     browserUse.close();
-    usageReader.close();
   });
 
   const unavailable = (error: string, err: unknown): { error: string; message: string } => ({
@@ -133,40 +126,6 @@ export function buildActivityArea(app: FastifyInstance, core: CoreArea): Activit
         ...(cursor !== undefined ? { cursor } : {}),
         ...(limit !== undefined ? { limit } : {}),
       });
-    }),
-  );
-
-  // Account limit history and per-chat token totals, read through every online
-  // host and merged. A named `period` comes from the server's cache so the page
-  // draws at once; `since`/`until` is a live read.
-  app.get(
-    '/api/usage-report',
-    authedOrHost(registry, async (req, reply) => {
-      const q = req.query as Record<string, string | undefined>;
-      if (q.period !== undefined) {
-        if (!isUsagePeriod(q.period)) {
-          return reply
-            .code(400)
-            .send({ error: 'invalid_input', message: 'period must be day, week or month' });
-        }
-        try {
-          return await usageReader.cached(q.period);
-        } catch (err) {
-          return reply.code(502).send(unavailable('usage_unavailable', err));
-        }
-      }
-      const until = q.until !== undefined ? Number(q.until) : Date.now();
-      const since = q.since !== undefined ? Number(q.since) : until - 7 * DAY_MS;
-      if (!Number.isFinite(since) || !Number.isFinite(until)) {
-        return reply
-          .code(400)
-          .send({ error: 'invalid_input', message: 'since/until must be numbers' });
-      }
-      try {
-        return await usageReader.query({ since, until });
-      } catch (err) {
-        return reply.code(502).send(unavailable('usage_unavailable', err));
-      }
     }),
   );
 

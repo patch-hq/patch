@@ -18,7 +18,7 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { ProvidersPage } from '../src/components/settings/HostsSection';
+import { ServicesPage } from '../src/components/settings/HostsSection';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { api, ApiError } from '../src/api/rest';
@@ -66,7 +66,7 @@ function state(providerKeys = KEYS) {
 
 const mounted: ReactTestRenderer[] = [];
 async function openKeys(): Promise<ReactTestRenderer> {
-  const r = renderRN(<ProvidersPage />);
+  const r = renderRN(<ServicesPage />);
   mounted.push(r);
   await flush(); // SecretsSection's load
   return r;
@@ -93,10 +93,10 @@ beforeEach(() => {
   });
 });
 
-describe('mobile Settings → Providers → provider keys (shared, spec/01 § Settings)', () => {
+describe('mobile Settings → Connected services → provider keys (shared, spec/01 § Settings)', () => {
   it('lists every key: set with its last four, or not set — never the value', async () => {
     const r = await openKeys();
-    expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Providers');
+    expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Connected services');
     expect(textOf(findHost(r.root, byTestId('provider-key-gemini-status')))).toBe(
       'Set · ends WXYZ',
     );

@@ -288,9 +288,8 @@ export interface BedrockAccountInput {
   auto?: boolean | undefined;
 }
 
-/** A change to a Claude account's row: `auto` on any, the rest on a Bedrock account only. */
+/** A change to a Bedrock account's row. */
 export interface ClaudeAccountEdit {
-  auto?: boolean | undefined;
   hostId?: string | undefined;
   awsProfile?: string | undefined;
   awsRegion?: string | undefined;
@@ -616,6 +615,16 @@ export class SharedSettingsService {
       }
     }
     raw['experimentalFeatures'] = false;
+    // One strategy covered every ACP agent's accounts; each agent now has its own.
+    const strategy = raw['accountStrategy'] as { acp?: unknown } | undefined;
+    if (typeof strategy?.acp === 'string') {
+      const shared = strategy.acp;
+      strategy.acp = Object.fromEntries(
+        resolveAcpAgents(raw['acpAgents'] as AcpAgentConfig[] | undefined)
+          .filter((a) => a.apiKeyEnv !== undefined)
+          .map((a) => [a.id, shared]),
+      );
+    }
     const parsed = SharedSettings.partial().strict().safeParse(raw);
     if (!parsed.success) {
       throw new Error(`${this.settingsPath} is not valid settings: ${parsed.error.message}`);
@@ -681,6 +690,7 @@ export class SharedSettingsService {
         connected: a.authJson !== null,
         ...(a.email ? { email: a.email } : {}),
         state: this.stateOf(a),
+        ...(a.auto !== undefined ? { auto: a.auto } : {}),
       })),
       providerKeys: PROVIDER_KEYS.map(({ id }) => {
         const value = this.secrets.providerKeys[id];
@@ -703,6 +713,7 @@ export class SharedSettingsService {
               label: a.label,
               ...(a.apiKey.length >= PROVIDER_KEY_MIN_LENGTH ? { last4: a.apiKey.slice(-4) } : {}),
               state: this.acpStateOf(a),
+              ...(a.auto !== undefined ? { auto: a.auto } : {}),
             })),
           }
         : {}),
@@ -799,11 +810,6 @@ export class SharedSettingsService {
     if (account) return this.stateOf(account);
     const acp = (this.secrets.acp ?? []).find((a) => a.id === accountId);
     if (acp) return this.acpStateOf(acp);
-    // An ACP agent's own sign-in on one host: the server holds no credential
-    // for it, and its state is what that host reported (decision 24).
-    if (accountId.startsWith('acp-login:')) {
-      return this.accountStates.stateFor(accountId, { hasCredential: true });
-    }
     return undefined;
   }
 
@@ -1442,8 +1448,7 @@ export class SharedSettingsService {
       },
     };
     this.recordProfileCheck(account.id, answer);
-    this.secrets.claude.push(account);
-    this.placeByAuto(account);
+    this.secrets.claude = placeByAuto([...this.secrets.claude, account], account);
     this.opts.logger?.info(
       { accountId: account.id, hostId: input.hostId, signedIn: answer.signedIn },
       'shared settings: Bedrock account added',
@@ -1453,17 +1458,14 @@ export class SharedSettingsService {
   }
 
   /**
-   * Change a Claude account's row: `auto` on any; host, profile, region,
-   * where requests run and the cap on a Bedrock account. A new host or
-   * profile is checked first, as an add is.
+   * Change a Bedrock account's row: host, profile, region, where requests run
+   * and the cap. A new host or profile is checked first, as an add is.
    */
   async editClaude(accountId: string, edit: ClaudeAccountEdit): Promise<void> {
     this.requireSecrets();
     const found = this.secrets.claude.find((a) => a.id === accountId);
     if (!found) throw new SettingsError(404, 'account_not_found', `No Claude account ${accountId}`);
-    const { auto, ...bedrockEdit } = edit;
-    const touchesBedrock = Object.values(bedrockEdit).some((v) => v !== undefined);
-    if (touchesBedrock && !found.bedrock) {
+    if (!found.bedrock) {
       throw new SettingsError(
         400,
         'invalid_input',
@@ -1499,26 +1501,21 @@ export class SharedSettingsService {
         this.accountStates.credentialReplaced(account.id);
       }
     }
-    if (auto !== undefined && auto !== (account.auto ?? true)) {
-      account.auto = auto;
-      this.placeByAuto(account);
-    }
     this.commit({ secrets: true });
   }
 
-  /**
-   * Keep accounts in the order first and those out of it after (spec/10 §
-   * Choosing an account): one ticked goes last in the order, one unticked
-   * goes after every account in it.
-   */
-  private placeByAuto(account: SharedClaudeAccount): void {
-    const rest = this.secrets.claude.filter((a) => a !== account);
-    const inOrder = rest.filter((a) => a.auto !== false);
-    const outOfOrder = rest.filter((a) => a.auto === false);
-    this.secrets.claude =
-      account.auto === false
-        ? [...inOrder, ...outOfOrder, account]
-        : [...inOrder, account, ...outOfOrder];
+  /** Put an account in the order or take it out (spec/10 § Choosing an account), on any provider. */
+  setAuto(backendId: BackendId, accountId: string, auto: boolean): void {
+    this.requireSecrets();
+    const account = this.find(backendId, accountId);
+    if (auto === (account.auto ?? true)) return;
+    account.auto = auto;
+    const key = accountsKeyForBackend(backendId);
+    this.secrets[key] = placeByAuto(
+      this.secrets[key] as SharedClaudeAccount[],
+      account as SharedClaudeAccount,
+    ) as never;
+    this.commit({ secrets: true });
   }
 
   private secretUpdate(
@@ -2093,9 +2090,31 @@ export class SharedSettingsService {
     this.commit({ secrets: true });
   }
 
-  /** How a turn picks among each ACP agent's accounts (spec/10 § Choosing an account). */
-  setAcpStrategy(strategy: AccountStrategy): void {
-    this.update({ accountStrategy: { ...this.settings.accountStrategy, acp: strategy } });
+  /** How a turn picks among one ACP agent's accounts (spec/10 § Choosing an account). */
+  setAcpStrategy(agentId: string, strategy: AccountStrategy): void {
+    this.acpAgentFor(agentId);
+    const acp = { ...this.settings.accountStrategy.acp, [agentId]: strategy };
+    this.update({ accountStrategy: { ...this.settings.accountStrategy, acp } });
+  }
+
+  /** Rename an ACP account, or put it in the order or take it out. */
+  updateAcpAccount(
+    agentId: string,
+    accountId: string,
+    edit: { label?: string | undefined; auto?: boolean | undefined },
+  ): void {
+    this.requireSecrets();
+    const account = this.findAcp(agentId, accountId);
+    if (edit.label !== undefined) {
+      if (!edit.label.trim())
+        throw new SettingsError(400, 'invalid_input', 'A label cannot be empty');
+      account.label = edit.label.trim();
+    }
+    if (edit.auto !== undefined && edit.auto !== (account.auto ?? true)) {
+      account.auto = edit.auto;
+      this.secrets.acp = placeByAuto(this.secrets.acp ?? [], account, (a) => a.agentId === agentId);
+    }
+    this.commit({ secrets: true });
   }
 
   removeAcpAccount(agentId: string, accountId: string): void {
@@ -2160,6 +2179,28 @@ export class SharedSettingsService {
     this.keyChecks.delete('anthropic');
     this.commit({ secrets: true });
   }
+}
+
+/**
+ * Keep accounts in the order first and those out of it after (spec/10 §
+ * Choosing an account): one ticked goes last in the order, one unticked goes
+ * after every account in it. `group` limits the move to the accounts that
+ * share a list, which take the places that list's accounts held.
+ */
+function placeByAuto<T extends { auto?: boolean | undefined }>(
+  list: readonly T[],
+  account: T,
+  group: (a: T) => boolean = () => true,
+): T[] {
+  const rest = list.filter((a) => a !== account && group(a));
+  const inOrder = rest.filter((a) => a.auto !== false);
+  const outOfOrder = rest.filter((a) => a.auto === false);
+  const placed =
+    account.auto === false
+      ? [...inOrder, ...outOfOrder, account]
+      : [...inOrder, account, ...outOfOrder];
+  let next = 0;
+  return list.map((a) => (group(a) ? placed[next++]! : a));
 }
 
 const SWEEP_DEFAULT_OPENING = 'You are the Manager, looking at chats that have just gone idle';

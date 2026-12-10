@@ -102,7 +102,7 @@ describe('host restart statuses', () => {
     ws.send(
       encode({
         type: 'hello',
-        protocol: 5,
+        protocol: 6,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',
@@ -129,7 +129,7 @@ describe('host restart statuses', () => {
         clientType: 'host',
         clientVersion: '1',
         auth: key,
-        protocol: 5,
+        protocol: 6,
         outboxEpoch: 'test',
       }),
     );

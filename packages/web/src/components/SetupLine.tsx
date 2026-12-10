@@ -8,7 +8,7 @@ export function SetupLine({ text, testid }: { text: string; testid: string }): J
   return (
     <span className="set-sub-line" data-testid={testid}>
       {text}{' '}
-      <Link to="/settings/providers" data-testid={`${testid}-setup`}>
+      <Link to="/settings/services" data-testid={`${testid}-setup`}>
         Set up
       </Link>
     </span>

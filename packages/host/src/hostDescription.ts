@@ -1,13 +1,7 @@
 // This host's `host.host` self-description, rebuilt from live state each time so a surface
 // never renders a stale backend or component list, and published after anything it reports changes.
 
-import {
-  type HostInfoEvent,
-  type SandboxState,
-  TTS_VOICE_SETTING,
-  TtsBackendId,
-  type AutoJobUsageRow,
-} from '@patch/wire';
+import { type HostInfoEvent, type SandboxState, TTS_VOICE_SETTING, TtsBackendId } from '@patch/wire';
 import type { AcpRegistry } from './acpRegistry.js';
 import type { ClaudeAccounts } from './accounts/claudeAccounts.js';
 import type { Daemon } from './chatRunner.js';
@@ -54,7 +48,6 @@ export interface HostDescriptionParts {
   voiceLedger: Pick<ReturnType<typeof createVoiceLedger>, 'totals'>;
   elevenLabsPlan: () => PlanCredits | undefined;
   providerLimits: Pick<ProviderLimits, 'list'>;
-  autoJobRows: () => AutoJobUsageRow[];
 }
 
 export function createHostDescription(settings: HostSettings, parts: () => HostDescriptionParts) {
@@ -78,7 +71,6 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       ...(settings.defaultModel !== undefined ? { defaultModel: settings.defaultModel } : {}),
       runsManager: settings.runsManager,
       scriptPayload: true,
-      acpLogin: true,
       managerFinished: true,
       managerClear: true,
       audioRelayHost: p.audioRelayHost,
@@ -134,7 +126,6 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       voiceLimits: p.providerLimits.list(),
       chatNameInterval: settings.chatNameInterval,
       autoJobs: settings.autoJobs,
-      autoJobUsage: p.autoJobRows(),
       autoResumeRateLimit: settings.autoResumeRateLimit || undefined,
       questionExpiry: settings.questionExpiry,
       questionExpirySeconds: settings.questionExpirySeconds,

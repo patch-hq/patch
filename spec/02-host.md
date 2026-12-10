@@ -368,10 +368,8 @@ An agent's credential is, in order: the key of one of its ACP accounts, which
 the server holds encrypted and sends with every settings snapshot (`10-auth.md`
 § Backend credentials), chosen per turn by the shared account order and the ACP
 account strategy and skipping an account the agent refused as limited or signed
-out (§ Choosing an account there); a shared provider key mapped to the same
-variable; or the
-agent's own sign-in on that host (Gemini CLI's Google login, for one), which
-Patch neither reads nor carries to other hosts. The host keeps the accounts it
+out (§ Choosing an account there); or a shared provider key mapped to the same
+variable. The host keeps the accounts it
 was last sent in memory and asks the agent again when they change.
 
 - A host offers the agents whose command it has. It asks each one, over
@@ -381,9 +379,8 @@ was last sent in memory and asks the agent again when they change.
   offers `default`). The answer is kept for ten minutes, a failed one for one,
   and asked again when the agent's entry or keys change. Each installed agent is
   a row in Settings → Hosts (`acp:<agent>`) with the state the agent gave:
-  ready, not signed in (add an API key for it under Settings → AI accounts, or
-  sign it in on that host from there with its own sign-in, `10-auth.md` §
-  Signing in), or not working, with the
+  ready, not signed in (add an API key for it under Settings → Providers), or
+  not working, with the
   agent's own words behind Details. A signed-out or broken agent lists no models
   and says why against the `acp` backend in the model picker.
 - A turn is one agent process: `initialize`, the chat's session (new, or the
@@ -502,8 +499,6 @@ This is separate from account choice (`10-auth.md` § Choosing an account): the 
 Some AI calls the host makes on its own, without the user chatting or pressing anything: the chat title (once, after a chat's first reply), the one-line label of each run of tool calls, the one-line summary a side branch carries when it sends its conclusion back, the goal checker (after each turn of a chat the user gave a goal), and speech from a paid engine for an automatic spoken alert. There is no AI status line: a chat's row shows its state and last message, and a declared question or report (`patch_ask_human`, `patch_surface`).
 
 The first three have a switch each, the shared setting `autoJobs` (`title`, `toolRunLabels`, `sendBackSummary`), in Settings → Chats and `patch settings set auto-job-title|auto-job-tool-run-labels|auto-job-send-back-summary on|off`. Titles and tool-run labels start on; send-back summaries start off, and with it off the quiet row carries the branch's own last words. The goal checker has no switch: setting a goal is the user's own request for it, and clearing the goal stops it. Paid spoken alerts follow `reach` (`notify` by default, so nothing is spoken).
-
-Every run is counted: the host appends one line per run to `auto-job-usage.jsonl` (job, billing, model, tokens the provider reported, dollars when it reported them, whether it failed), and paid speech is counted from the voice ledger. The totals ride on `host.host.autoJobUsage` and Settings → Usage → Automatic AI jobs shows one line per job summed over hosts, for this month and in all (`patch usage` prints the same). A signed-in account is billed as a subscription and shows runs and tokens with no dollars; an API key, Bedrock or model endpoint shows dollars; paid speech counts characters.
 
 ## Permission mode
 

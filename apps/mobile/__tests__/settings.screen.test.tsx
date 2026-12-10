@@ -54,7 +54,6 @@ vi.mock('../src/api/rest', () => ({
       tvs: [],
     }),
     webBotAuthStatus: vi.fn(),
-    usageReport: vi.fn(() => Promise.resolve({ samples: [], chats: [] })),
     setPreferences: vi.fn(),
     models: vi.fn(),
     listSecrets: vi.fn(),
@@ -133,10 +132,10 @@ describe('Settings tab — the list', () => {
     ).map((i) => textOf(i));
     expect(headers).toEqual(['Settings', 'Setup', 'Agents', 'Voice', 'Advanced', 'App']);
     expect(rowTitles(r)).toEqual([
-      'AI accounts',
+      'Providers',
       'Hosts',
       'Linked devices',
-      'Service keys',
+      'Connected services',
       'Notifications',
       'Agent',
       'Chats',
@@ -156,10 +155,10 @@ describe('Settings tab — the list', () => {
         /^settings-row-/.test(String(i.props.testID)),
       ).map((i) => String(i.props.accessibilityLabel));
     expect(inGroup('Setup')).toEqual([
-      'AI accounts',
+      'Providers',
       'Hosts',
       'Linked devices',
-      'Service keys',
+      'Connected services',
       'Notifications',
     ]);
     expect(inGroup('Agents')).toEqual(['Agent', 'Chats', 'Goals', 'Memories']);
@@ -379,7 +378,7 @@ describe('/settings/[page]', () => {
     await flush();
     expect(findHost(r.root, byTestId('settings-page-unknown'))).toBeTruthy();
     expect(settingsPage('nope')).toBeNull();
-    expect(settingsPage('usage')?.title).toBe('AI accounts');
+    expect(settingsPage('usage')?.id).toBe('providers');
     // The old Prompts address lands on Agent, where the agent's prompts are.
     expect(settingsPage('prompts')?.id).toBe('agent');
   });

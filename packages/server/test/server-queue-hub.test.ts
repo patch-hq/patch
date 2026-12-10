@@ -53,7 +53,6 @@ describe('server-run queue through the hub', () => {
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },
       voiceCatalog: {},
       autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
-      autoJobUsage: [],
       hostId: 'd1',
       hostName: 'host',
       platform: 'linux',
