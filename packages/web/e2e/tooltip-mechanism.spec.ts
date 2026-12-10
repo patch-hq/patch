@@ -16,7 +16,7 @@ test.describe('the app tooltip', () => {
     page,
   }) => {
     await page.goto(HARNESS);
-    const editorBtn = page.getByTestId('group-tool-editor');
+    const editorBtn = page.getByTestId('chat-tool-editor');
     await expect(editorBtn).toBeVisible();
     await expect(editorBtn).toHaveAttribute('title', EDITOR_TIP);
 
@@ -36,7 +36,7 @@ test.describe('the app tooltip', () => {
 
   test('appears on keyboard focus, for a control reached without a pointer', async ({ page }) => {
     await page.goto(HARNESS);
-    const editorBtn = page.getByTestId('group-tool-editor');
+    const editorBtn = page.getByTestId('chat-tool-editor');
     await expect(editorBtn).toBeVisible();
 
     await editorBtn.focus();
@@ -79,7 +79,7 @@ test.describe('the app tooltip', () => {
 
   test('dismisses on Escape and on scroll', async ({ page }) => {
     await page.goto(HARNESS);
-    const editorBtn = page.getByTestId('group-tool-editor');
+    const editorBtn = page.getByTestId('chat-tool-editor');
     await editorBtn.hover();
     const tooltip = page.getByTestId('app-tooltip');
     await expect(tooltip).toBeVisible();

@@ -40,7 +40,7 @@ test.describe('move a chat to another host', () => {
     });
 
     await page.getByTestId('action-more').click();
-    await page.getByTestId('action-move').click();
+    await page.getByTestId('head-menu-move').click();
     const modal = page.getByTestId('move-chat-modal');
     await expect(modal).toBeVisible();
     await expect(page.getByTestId('move-chat-from')).toHaveText(
@@ -71,7 +71,7 @@ test.describe('move a chat to another host', () => {
     );
     await page.goto('/app/dev-harness.html?chat=chat_md&hosts=two');
     await page.getByTestId('action-more').click();
-    await page.getByTestId('action-move').click();
+    await page.getByTestId('head-menu-move').click();
     await page.getByTestId('move-chat-folder').fill('/Users/dev/code');
     await page.getByTestId('move-chat-confirm').click();
     await expect(page.getByTestId('move-chat-error')).toHaveText(

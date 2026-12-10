@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { shownByGroup } from './support/layout';
 import { reportHost, stubSettingsApi, wsSent } from './settingsHarness.js';
 
 // The setup steps after the desktop app's first run (spec/05 § Desktop first
@@ -14,6 +15,12 @@ const CATALOGUE = {
   fetchedAt: '2026-01-01T00:00:00.000Z',
 };
 const SHOTS = process.env['PATCH_WELCOME_SHOTS'];
+
+/** Setup ends on a new chat, ready to type into: the layout shows it and the window leaves /welcome. */
+async function expectFinishedOnNewChat(page: Page): Promise<void> {
+  await expect(page.getByTestId('harness-root')).toBeAttached();
+  expect(await shownByGroup(page)).toEqual(['newChat']);
+}
 
 async function shot(page: Page, name: string): Promise<void> {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` });
@@ -186,7 +193,7 @@ test('this computer: every step, each choice written where Settings writes it', 
   await page.getByTestId('welcome-next').click();
   await page.getByTestId('welcome-skip').click();
   // Setup ends on a new chat, ready to type into — not the Manager.
-  await expect(page.getByTestId('welcome-finished')).toBeAttached();
+  await expectFinishedOnNewChat(page);
 });
 
 test('nothing connected: skipping says once what it costs, there is no model step, and the phone can be skipped', async ({
@@ -227,7 +234,7 @@ test('nothing connected: skipping says once what it costs, there is no model ste
   await expect(page.getByTestId('welcome-apk-qr')).toHaveAttribute('width', /\d+/);
   await shot(page, '6b-phone-nothing-connected');
   await page.getByTestId('welcome-skip').click();
-  await expect(page.getByTestId('welcome-finished')).toBeAttached();
+  await expectFinishedOnNewChat(page);
 });
 
 test('ChatGPT only: the model step offers ChatGPT models and moves every chat default off Claude', async ({
@@ -358,7 +365,7 @@ test('own server: no keep-running step, and the AI step can be skipped', async (
   await expect(page.getByTestId('welcome-phone')).toBeVisible();
   await expect(page.getByTestId('welcome-keep-running')).toHaveCount(0);
   await page.getByTestId('welcome-skip').click();
-  await expect(page.getByTestId('welcome-finished')).toBeAttached();
+  await expectFinishedOnNewChat(page);
 });
 
 test('ChatGPT sign-in from the welcome step shows the server’s device code', async ({ page }) => {

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { activeTab } from './support/layout';
 
 // Messages a chat exchanges with other agents are cards in the transcript:
 // "Sent to <chat>" for a `patch_send_to` this chat made, "From <chat>" for a
@@ -69,7 +70,7 @@ test.describe('messages exchanged with other agents', () => {
 
     await card.getByTestId('agent-msg-link').click();
     // The harness routes in memory: the chat that opened is the one now on screen.
-    await expect(page.getByTestId('chat-title').first()).toHaveText('Tea prices');
+    await expect(activeTab(page)).toHaveText('Tea prices');
     await expect(page.getByTestId('agent-msg-link')).toHaveCount(0);
   });
 
@@ -95,7 +96,7 @@ test.describe('messages exchanged with other agents', () => {
 
     await card.getByTestId('agent-msg-link').click();
     // The harness routes in memory: the chat that opened is the one now on screen.
-    await expect(page.getByTestId('chat-title').first()).toHaveText('Tea prices');
+    await expect(activeTab(page)).toHaveText('Tea prices');
     await expect(page.getByTestId('agent-msg-link')).toHaveCount(0);
   });
 

@@ -31,23 +31,20 @@ test.describe('Manager view', () => {
     await expect(page.getByTestId('reach-switch')).toHaveText(/Notify/);
   });
 
-  test('has a Manager settings gear beside Zen that opens Settings → Manager', async ({ page }) => {
+  test('has a Manager settings gear in the chat bar that opens Settings → Manager', async ({
+    page,
+  }) => {
     await page.goto(MANAGER);
     const gear = page.getByTestId('action-manager-settings');
     await expect(gear).toBeVisible();
     await expect(gear).toHaveAttribute('aria-label', 'Manager settings');
-    // Beside Zen, in the title row.
-    const zen = await page.getByTestId('action-zen').boundingBox();
-    const box = await gear.boundingBox();
-    expect(Math.abs(box!.y - zen!.y)).toBeLessThan(4);
-    expect(box!.x).toBeGreaterThan(zen!.x);
     await gear.click();
     await expect(page.getByTestId('settings-manager-page')).toBeVisible();
   });
 
   test('an ordinary chat has no Manager settings gear', async ({ page }) => {
     await page.goto(REGULAR);
-    await expect(page.getByTestId('action-zen')).toBeVisible();
+    await expect(page.getByTestId('chat-head')).toBeVisible();
     await expect(page.getByTestId('action-manager-settings')).toHaveCount(0);
     await expect(page.getByTestId('reach-switch')).toHaveCount(0);
   });

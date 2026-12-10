@@ -38,3 +38,31 @@ export async function splitRight(page: Page): Promise<void> {
   await page.keyboard.press('Meta+Backslash');
   await expect(groups(page)).toHaveCount(before + 1);
 }
+
+interface LayoutNode {
+  type: 'group' | 'split';
+  tabs?: { id: string; entries: { kind: string; chatId?: string }[]; at: number }[];
+  activeId?: string | null;
+  children?: { node: LayoutNode }[];
+}
+
+/** What each group shows, in reading order: its active tab's ref as `kind`, or `chat:<id>` for a chat. */
+export const shownByGroup = (page: Page): Promise<(string | null)[]> =>
+  page.evaluate(() => {
+    const store = (
+      window as unknown as {
+        __layoutStore: { getState(): { root: LayoutNode; focusedGroupId: string } };
+      }
+    ).__layoutStore;
+    const leaves = (n: LayoutNode): LayoutNode[] =>
+      n.type === 'group' ? [n] : n.children!.flatMap((c) => leaves(c.node));
+    return leaves(store.getState().root).map((g) => {
+      const tab = g.tabs!.find((t) => t.id === g.activeId);
+      const ref = tab?.entries[tab.at];
+      if (!ref) return null;
+      return ref.kind === 'chat' ? `chat:${ref.chatId}` : ref.kind;
+    });
+  });
+
+/** The tab on screen in the focused group; its text is what the chat or page is called. */
+export const activeTab = (page: Page): Locator => page.locator('.tab-row-focused .pane-tab.active');

@@ -1,19 +1,19 @@
 import { test, expect } from '@playwright/test';
 import { chordLabel } from './support/keyboard.js';
 
-// Real-browser e2e (dev harness, real ChatHeader + real CSS, no backend) for
-// spec/14 § Chat panel header: Archive is the direct, default header action and
-// Delete is tucked into the ⋯ overflow menu.
+// Real-browser e2e (dev harness, real ChatBar + real CSS, no backend) for
+// spec/14 § Chat bar: Archive is the direct, default action and Delete is
+// tucked into the ⋯ menu.
 //
 // The optimistic archive flip + revert-on-failure is covered deterministically
-// by the ChatHeader unit tests (there is no backend to hit here), so these
+// by the ChatBar unit tests (there is no backend to hit here), so these
 // tests cover what only a browser can show: which control is actually on the
 // rail, and that the anchored menu opens, reveals Delete, and dismisses.
 
-test.describe('chat header actions', () => {
+test.describe('chat bar actions', () => {
   test('Archive is a direct icon and Delete is hidden until the ⋯ menu opens', async ({ page }) => {
     await page.goto('/app/dev-harness.html?chat=chat_md');
-    await expect(page.locator('.chat-head')).toBeVisible();
+    await expect(page.locator('.chat-bar')).toBeVisible();
 
     const archive = page.getByTestId('action-archive');
     await expect(archive).toBeVisible();
@@ -24,10 +24,10 @@ test.describe('chat header actions', () => {
     await expect(archive).toHaveAttribute('title', `Archive (${chordLabel('A', { alt: true })})`);
 
     // Delete is not on the rail at all until the menu is opened.
-    await expect(page.getByTestId('action-delete')).toHaveCount(0);
+    await expect(page.getByTestId('head-menu-delete')).toHaveCount(0);
     await page.getByTestId('action-more').click();
     await expect(page.getByTestId('head-menu')).toBeVisible();
-    await expect(page.getByTestId('action-delete')).toBeVisible();
+    await expect(page.getByTestId('head-menu-delete')).toBeVisible();
   });
 
   test('the ⋯ menu dismisses on Escape and on a click off it', async ({ page }) => {
@@ -41,7 +41,7 @@ test.describe('chat header actions', () => {
 
     await more.click();
     await expect(page.getByTestId('head-menu')).toBeVisible();
-    await page.getByTestId('chat-title').click();
+    await page.getByTestId('chat-bar-where').click();
     await expect(page.getByTestId('head-menu')).toHaveCount(0);
   });
 
@@ -56,17 +56,17 @@ test.describe('chat header actions', () => {
   // A special thread has no Archive and no Move/Snooze/Delete, but it still
   // gets the ⋯ menu — that's the only door to Tools, Disable and Clear
   // context now that Tools is no longer a direct rail icon.
-  test('a special thread gets no archive, but keeps the ⋯ menu for Tools/Disable/Clear context', async ({
+  test('a special thread gets no archive, but keeps the ⋯ menu for Tools and Clear context', async ({
     page,
   }) => {
     await page.goto('/app/dev-harness.html?chat=thread_manager');
-    await expect(page.locator('.chat-head')).toBeVisible();
+    await expect(page.locator('.chat-bar')).toBeVisible();
     await expect(page.getByTestId('action-archive')).toHaveCount(0);
     await page.getByTestId('action-more').click();
-    await expect(page.getByTestId('action-delete')).toHaveCount(0);
-    await expect(page.getByTestId('action-tools')).toBeVisible();
-    await expect(page.getByTestId('action-disable')).toHaveCount(0);
-    await expect(page.getByTestId('action-clear-context')).toBeVisible();
+    await expect(page.getByTestId('head-menu-delete')).toHaveCount(0);
+    await expect(page.getByTestId('head-menu-tools')).toBeVisible();
+    await expect(page.getByTestId('head-menu-disable')).toHaveCount(0);
+    await expect(page.getByTestId('head-menu-clear-context')).toBeVisible();
   });
 
   // spec/06 § Session rotation — the manual Clear context control only makes
@@ -76,13 +76,13 @@ test.describe('chat header actions', () => {
     page,
   }) => {
     await page.goto('/app/dev-harness.html?chat=thread_manager');
-    await expect(page.locator('.chat-head')).toBeVisible();
+    await expect(page.locator('.chat-bar')).toBeVisible();
     await page.getByTestId('action-more').click();
-    await expect(page.getByTestId('action-clear-context')).toBeVisible();
+    await expect(page.getByTestId('head-menu-clear-context')).toBeVisible();
 
     await page.goto('/app/dev-harness.html?chat=chat_md');
-    await expect(page.locator('.chat-head')).toBeVisible();
+    await expect(page.locator('.chat-bar')).toBeVisible();
     await page.getByTestId('action-more').click();
-    await expect(page.getByTestId('action-clear-context')).toHaveCount(0);
+    await expect(page.getByTestId('head-menu-clear-context')).toHaveCount(0);
   });
 });

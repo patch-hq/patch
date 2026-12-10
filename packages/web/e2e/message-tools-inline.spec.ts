@@ -1,5 +1,4 @@
 import { test, expect } from '@playwright/test';
-import type { WireEvent } from '@patch/wire';
 
 // spec/14 § Messages — the side-thread, copy and retry buttons sit inside the
 // hover strip with the time, in line, not floating in the gutters.

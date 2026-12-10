@@ -134,7 +134,7 @@ test.describe('task bar', () => {
     await expect(page.getByTestId('chat-main')).toBeVisible();
     await expect(page.getByTestId('task-bar')).toHaveCount(0);
     await page.getByTestId('action-more').click();
-    await page.getByTestId('action-add-tasks').click();
+    await page.getByTestId('head-menu-tasks').click();
     await expect(page.getByTestId('task-bar-head')).toHaveText('Add tasks');
     const add = page.getByTestId('task-add-input');
     for (const t of ['x', 'y', 'z']) {

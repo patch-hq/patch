@@ -68,3 +68,22 @@ test('only the focused group’s tab row carries the accent', async ({ page }) =
   await expect(page.locator('.tab-row-focused')).toHaveCount(1);
   await expect(page.locator('.tab-row')).toHaveCount(2);
 });
+
+test('at phone width the tab row keeps the sidebar chevron, Back / Forward, the tab and + clear of each other', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(HARNESS);
+  const box = async (loc: ReturnType<typeof page.locator>) => (await loc.first().boundingBox())!;
+  const expand = await box(page.getByTestId('sidebar-expand'));
+  const back = await box(page.getByTestId('nav-back'));
+  const forward = await box(page.getByTestId('nav-forward'));
+  const tab = await box(tabs(page));
+  const plus = await box(page.locator('.tab-row-origin .tab-plus'));
+  expect(back.x).toBeGreaterThanOrEqual(expand.x + expand.width);
+  expect(forward.x).toBeGreaterThanOrEqual(back.x + back.width);
+  expect(tab.x).toBeGreaterThanOrEqual(forward.x + forward.width);
+  expect(plus.x).toBeGreaterThanOrEqual(tab.x + tab.width);
+  expect(plus.x + plus.width).toBeLessThanOrEqual(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

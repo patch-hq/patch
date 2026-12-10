@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { activeTab } from './support/layout';
 
 // spec/09 § bell — agent notifications behind a bell, with read state.
 
@@ -70,7 +71,7 @@ test.describe('notifications bell', () => {
 
     // click one: read + opens its chat
     await page.getByTestId('notif-item-n2').click();
-    await expect(page.getByTestId('chat-title')).toHaveText('July Seasonal Food');
+    await expect(activeTab(page)).toHaveText('July Seasonal Food');
     await expect(page.getByTestId('notif-badge')).toHaveCount(0);
     await expect(page.getByTestId('notif-bell')).toHaveAttribute(
       'aria-label',

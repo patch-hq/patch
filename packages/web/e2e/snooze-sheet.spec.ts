@@ -72,7 +72,7 @@ test.describe('snooze sheet', () => {
   }) => {
     await seed(page, THREE());
     await page.getByTestId('action-more').click();
-    await page.getByTestId('action-snooze').click();
+    await page.getByTestId('head-menu-snooze').click();
     await page.getByTestId('snooze-sheet-settings').click();
     await expect(page.getByTestId('snooze-sheet')).toHaveCount(0);
     await expect(page.getByTestId('snooze-morning-hour')).toBeVisible();
@@ -85,7 +85,7 @@ test.describe('snooze sheet', () => {
     await page.clock.setFixedTime(new Date('2026-10-21T10:00:00Z'));
     await seed(page, THREE());
     await page.getByTestId('action-more').click();
-    await page.getByTestId('action-snooze').click();
+    await page.getByTestId('head-menu-snooze').click();
     const sheet = page.getByTestId('snooze-sheet');
     await expect(sheet).toBeVisible();
     await expect(page.getByTestId('snooze-sheet-title')).toHaveText('Snooze');
@@ -127,7 +127,7 @@ test.describe('snooze sheet', () => {
     const calls = await stubSnooze(page);
     await seed(page, THREE());
     await page.getByTestId('action-more').click();
-    await page.getByTestId('action-snooze').click();
+    await page.getByTestId('head-menu-snooze').click();
     const slider = page.getByTestId('snooze-sheet-slider');
     await expect(page.getByTestId('snooze-sheet-slider-value')).toHaveText('');
     await expect(page.getByTestId('snooze-sheet-confirm')).toBeDisabled();
@@ -156,7 +156,7 @@ test.describe('snooze sheet', () => {
     const calls = await stubSnooze(page);
     await seed(page, THREE({ goal: 'Finish the billing migration' }));
     await page.getByTestId('action-more').click();
-    await page.getByTestId('action-snooze').click();
+    await page.getByTestId('head-menu-snooze').click();
     await page.getByTestId('snooze-sheet-preset-until-complete').click();
     await expect(page.getByTestId('snooze-sheet-confirm')).toHaveText('Snooze until complete');
     await page.getByTestId('snooze-sheet-confirm').click();
@@ -175,7 +175,7 @@ test.describe('snooze sheet', () => {
     await page.route('**/api/chats/*/goal', (route) => route.fulfill({ json: { ok: true } }));
     await seed(page, THREE({ chatStatus: { state: 'idle', since: 0 } }));
     await page.getByTestId('action-more').click();
-    await page.getByTestId('action-snooze').click();
+    await page.getByTestId('head-menu-snooze').click();
     const uc = page.getByTestId('snooze-sheet-preset-until-complete');
     await expect(uc).toBeEnabled();
     await uc.click();
@@ -198,7 +198,7 @@ test.describe('snooze sheet', () => {
       }),
     );
     await page.getByTestId('action-more').click();
-    await page.getByTestId('action-snooze').click();
+    await page.getByTestId('head-menu-snooze').click();
     await expect(page.getByTestId('snooze-sheet-preset-until-complete')).toBeEnabled();
   });
 
@@ -206,11 +206,11 @@ test.describe('snooze sheet', () => {
     const calls = await stubSnooze(page);
     await seed(page, THREE());
     await page.getByTestId('action-more').click();
-    await page.getByTestId('action-snooze').click();
+    await page.getByTestId('head-menu-snooze').click();
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('snooze-sheet')).toHaveCount(0);
     await page.getByTestId('action-more').click();
-    await page.getByTestId('action-snooze').click();
+    await page.getByTestId('head-menu-snooze').click();
     await page.getByTestId('snooze-sheet-scrim').click({ position: { x: 5, y: 5 } });
     await expect(page.getByTestId('snooze-sheet')).toHaveCount(0);
     expect(calls).toEqual([]);
@@ -220,7 +220,7 @@ test.describe('snooze sheet', () => {
     const calls = await stubSnooze(page);
     await seed(page, THREE());
     await page.getByTestId('action-more').click();
-    await page.getByTestId('action-snooze').click();
+    await page.getByTestId('head-menu-snooze').click();
     await page.getByTestId('snooze-sheet-preset-custom').click();
     const input = page.getByTestId('snooze-sheet-custom-input');
     await expect(input).toBeVisible();
@@ -245,7 +245,7 @@ test.describe('snooze sheet', () => {
   }) => {
     await seed(page, THREE());
     await page.getByTestId('action-more').click();
-    await page.getByTestId('action-snooze').click();
+    await page.getByTestId('head-menu-snooze').click();
     const box = page.getByTestId('snooze-sheet-run');
     await expect(box).toBeVisible();
     await expect(box).toContainText('Run in background');
@@ -265,7 +265,7 @@ test.describe('snooze sheet', () => {
       })),
     );
     await page.getByTestId('action-more').click();
-    await page.getByTestId('action-snooze').click();
+    await page.getByTestId('head-menu-snooze').click();
     await expect(page.getByTestId('snooze-sheet')).toBeVisible();
     await expect(page.getByTestId('snooze-sheet-run')).toHaveCount(0);
   });
@@ -335,7 +335,7 @@ test.describe('snooze sheet', () => {
     await stubSnooze(page);
     await seed(page, THREE());
     await page.getByTestId('action-more').click();
-    await page.getByTestId('action-snooze').click();
+    await page.getByTestId('head-menu-snooze').click();
     await page.getByTestId('snooze-sheet-preset-30-minutes').click();
     await page.getByTestId('snooze-sheet-confirm').click();
     const toast = page.getByTestId('toast');

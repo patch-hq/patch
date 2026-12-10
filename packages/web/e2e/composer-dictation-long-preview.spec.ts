@@ -1,4 +1,4 @@
-import { test, expect, type Locator, type Page } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import { fakeMicScript } from './support/fakeMic.js';
 
 // Real-browser e2e for the live dictation preview (spec/07 § Dictation into the

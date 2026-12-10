@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { tabs } from './support/layout';
 
 // The app's top row, measured (App Updates: "move the <> buttons to the
 // main page, left of top bar. patch in line with window controls. < has too
@@ -114,63 +115,38 @@ test.describe('the sidebar brand row', () => {
   });
 });
 
-test.describe('the chat panel header', () => {
-  test("names the model in the title's tooltip, not beside the title", async ({ page }) => {
-    // `recency=host` seeds the open chat with a model (claude-haiku-4-5).
-    await page.goto(`${HARNESS}&recency=host`);
-    await expect(page.getByTestId('chat-title')).toHaveAttribute('title', /Haiku 4\.5$/);
-    await expect(page.getByTestId('chat-head-model')).toHaveCount(0);
-  });
-
-  test('Back / Forward lead the header, in its own left zone ahead of the title', async ({
-    page,
-  }) => {
+test.describe('the first group’s tab row', () => {
+  test('Back / Forward lead the row, ahead of the first tab', async ({ page }) => {
     await page.goto(HARNESS);
-    await expect(page.getByTestId('chat-head')).toBeVisible();
-
-    const head = (await page.getByTestId('chat-head').boundingBox())!;
+    const row = (await page.locator('.tab-row-origin').boundingBox())!;
     const nav = (await page.getByTestId('nav-history').boundingBox())!;
-    const title = (await page.locator('.chat-head-title').boundingBox())!;
+    const tab = (await tabs(page).first().boundingBox())!;
 
     // Gone from the sidebar entirely — one set of these controls, not two.
     await expect(page.locator('.sb-brand [data-testid="nav-history"]')).toHaveCount(0);
-    expect(nav.x).toBeGreaterThanOrEqual(head.x);
-    expect(nav.x + nav.width).toBeLessThanOrEqual(title.x);
-    // On the header's own centre-line, like everything else in the row.
-    expect(Math.abs(nav.y + nav.height / 2 - (head.y + head.height / 2))).toBeLessThanOrEqual(1);
+    await expect(page.getByTestId('nav-history')).toHaveCount(1);
+    expect(nav.x).toBeGreaterThanOrEqual(row.x);
+    expect(nav.x + nav.width).toBeLessThanOrEqual(tab.x);
+    // On the row's baseline with the tabs: the row's bottom edge.
+    expect(Math.abs(nav.y + nav.height - (tab.y + tab.height))).toBeLessThanOrEqual(10);
   });
 
-  test('the chat name leads the header, right after the left zone', async ({ page }) => {
+  test('the first tab follows Back / Forward closely', async ({ page }) => {
     await page.goto(HARNESS);
-    const left = (await page.locator('.chat-head-left').boundingBox())!;
-    const title = (await page.locator('.chat-head-title').boundingBox())!;
-    // A group header is left-aligned (spec/14 § Groups), not centred.
-    expect(title.x - (left.x + left.width)).toBeLessThanOrEqual(8);
+    const nav = (await page.getByTestId('nav-history').boundingBox())!;
+    const tab = (await tabs(page).first().boundingBox())!;
+    expect(tab.x - (nav.x + nav.width)).toBeLessThanOrEqual(12);
   });
 
-  test('in the shell the header drags the window, but Back still takes its click', async ({
-    page,
-  }) => {
-    await asDesktopWindow(page);
+  test('Back walks the tab’s own history', async ({ page }) => {
     await page.goto(HARNESS);
-    const region = (loc: ReturnType<typeof page.locator>): Promise<string> =>
-      loc.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region').trim());
-
-    expect(await region(page.getByTestId('chat-head'))).toBe('drag');
-    // An element inside a drag region stops hit-testing altogether, so the
-    // whole left zone is punched back out.
-    expect(await region(page.locator('.chat-head-left'))).toBe('no-drag');
-
-    // Proved behaviourally: navigate, then walk back with the header's control.
-    // (The harness routes through a MemoryRouter, so the chat on screen is the
-    // reading of where we are, not the address bar.)
-    const title = page.getByTestId('chat-title');
-    await expect(title).toHaveText('Manager');
+    const tab = tabs(page).first();
+    await expect(tab).toContainText('Manager');
     await expect(page.getByTestId('nav-back')).toBeDisabled();
     await page.getByTestId('chat-row-chat_bus').click();
-    await expect(title).not.toHaveText('Manager');
+    await expect(tab).not.toContainText('Manager');
     await expect(page.getByTestId('nav-back')).toBeEnabled();
     await page.getByTestId('nav-back').click();
-    await expect(title).toHaveText('Manager');
+    await expect(tab).toContainText('Manager');
   });
 });

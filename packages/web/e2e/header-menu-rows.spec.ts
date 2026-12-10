@@ -16,7 +16,7 @@ test.describe('⋯ menu rows line up and the whole Snooze row is a button', () =
     const menu = page.getByTestId('head-menu');
     await expect(menu).toBeVisible();
 
-    const ids = ['action-tools', 'action-snooze', 'action-move', 'action-delete'];
+    const ids = ['head-menu-tools', 'head-menu-snooze', 'head-menu-move', 'head-menu-delete'];
     const iconX: number[] = [];
     const labelX: number[] = [];
     const heights: number[] = [];
@@ -50,7 +50,7 @@ test.describe('⋯ menu rows line up and the whole Snooze row is a button', () =
     await page.goto(HARNESS);
     await page.getByTestId('action-more').click();
     // Click the far right of the row, nowhere near the clock.
-    const box = (await page.getByTestId('action-snooze').boundingBox())!;
+    const box = (await page.getByTestId('head-menu-snooze').boundingBox())!;
     await page.mouse.click(box.x + box.width - 6, box.y + box.height / 2);
     await expect(page.getByTestId('snooze-sheet')).toBeVisible();
     await expect(page.locator('.snooze-preset').first()).toBeVisible();

@@ -84,7 +84,7 @@ test.describe('the Tools panel', () => {
   test('titles each tool switch with its state alone', async ({ page }) => {
     await page.goto('/app/dev-harness.html?chat=chat_md');
     await page.getByTestId('action-more').click();
-    await page.getByTestId('action-tools').click();
+    await page.getByTestId('head-menu-tools').click();
     await expect(page.getByTestId('tools-panel')).toBeVisible();
 
     const inPanel = await page.evaluate(() =>

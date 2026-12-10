@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
+import { tabs } from './support/layout';
 
 // spec/14 § New windows — real-browser e2e (dev harness, no backend) for the
-// three "open in new window" entry points. The dev harness has no Electron
+// "open in new window" entry points. The dev harness has no Electron
 // bridge, so every action here falls through to the ordinary browser
 // `window.open` path (lib/newWindow.ts) — exactly what a plain browser tab
 // user gets. `window.open('...', '_blank', ...)` is only genuinely
@@ -12,45 +13,30 @@ import { test, expect } from '@playwright/test';
 const CHAT = '/app/dev-harness.html?chat=chat_bus';
 const SPECIAL = '/app/dev-harness.html?chat=thread_manager';
 
-test.describe('chat header — Open chat in new window', () => {
-  test('sits beside the title and opens a popup at /app/chats/<id>?sidebar=hidden', async ({
+test.describe('tab menu — Open chat in new window', () => {
+  test('opens a popup at /app/chats/<id>?sidebar=hidden and leaves this window as it was', async ({
     page,
   }) => {
     await page.goto(CHAT);
-    const btn = page.getByTestId('action-open-window');
-    await expect(btn).toBeVisible();
-    // A real, tappable target.
-    const box = (await btn.boundingBox())!;
-    expect(box.width).toBeGreaterThanOrEqual(20);
-    expect(box.height).toBeGreaterThanOrEqual(20);
-
-    const [popup] = await Promise.all([page.waitForEvent('popup'), btn.click()]);
+    await tabs(page).first().click({ button: 'right' });
+    const [popup] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.getByRole('menuitem', { name: 'Open in new window' }).click(),
+    ]);
     expect(new URL(popup.url()).pathname).toBe('/app/chats/chat_bus');
     expect(new URL(popup.url()).searchParams.get('sidebar')).toBe('hidden');
     await popup.close();
-
-    // The window that opened it stays put — same chat, same URL.
-    await expect(page.locator('.chat-head')).toBeVisible();
+    await expect(page.locator('.chat-bar')).toBeVisible();
   });
 
-  test('is also shown, and works, for a special thread (Manager)', async ({ page }) => {
+  test('is also offered, and works, for a special thread (Manager)', async ({ page }) => {
     await page.goto(SPECIAL);
-    const btn = page.getByTestId('action-open-window');
-    await expect(btn).toBeVisible();
-    const [popup] = await Promise.all([page.waitForEvent('popup'), btn.click()]);
+    await tabs(page).first().click({ button: 'right' });
+    const [popup] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.getByRole('menuitem', { name: 'Open in new window' }).click(),
+    ]);
     expect(new URL(popup.url()).pathname).toBe('/app/chats/thread_manager');
-    await popup.close();
-  });
-
-  // On a phone the title takes the row: the button moves into the header menu.
-  test('is in the header menu at phone widths', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 800 });
-    await page.goto(CHAT);
-    await expect(page.getByTestId('action-open-window')).toBeHidden();
-    await page.getByTestId('action-hamburger').click();
-    const btn = page.getByTestId('hamburger-open-window');
-    const [popup] = await Promise.all([page.waitForEvent('popup'), btn.click()]);
-    expect(new URL(popup.url()).pathname).toBe('/app/chats/chat_bus');
     await popup.close();
   });
 });

@@ -64,7 +64,8 @@ test('docked, the panel sits inside its chat and goes with it; popped out, it st
   await page.getByTestId('chat-row-chat_forked').click();
   await expect(page.getByTestId('chat-row-chat_forked')).toHaveClass(/active/);
   await expect(panel).toHaveCount(0);
-  await page.getByTestId('action-threads').click();
+  await page.getByTestId('action-more').click();
+  await page.getByTestId('head-menu-threads').click();
   await expect(panel).toBeVisible();
 
   // Pop out, then change chats: it stays, same width.

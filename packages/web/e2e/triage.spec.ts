@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { shownByGroup } from './support/layout';
 
 // Triage (spec/14 § Triage): every waiting chat on one page as a card with the
 // chat's own composer. Real browser + real CSS, at desktop and phone width.
@@ -172,24 +173,17 @@ test.describe('triage — opening a chat', () => {
     // Reading it there marks it read, but its card stays to be answered.
     await expect(page.getByTestId('triage-title')).toHaveText(['first chat', 'second chat']);
     // A second ↗ reuses the same space beside rather than adding another group.
-    const groups = (): Promise<unknown> =>
-      page.evaluate(() =>
-        (
-          JSON.parse(localStorage.getItem('patch.layout.v2') ?? '{}') as {
-            groups?: { chatId: string | null }[];
-          }
-        ).groups?.map((g) => g.chatId),
-      );
-    await expect.poll(groups).toEqual([null, 't_a']);
+    const groups = (): Promise<unknown> => shownByGroup(page);
+    await expect.poll(groups).toEqual(['triage', 'chat:t_a']);
     await page.locator('[data-chat-id="t_b"]').getByTestId('triage-open').click();
-    await expect.poll(groups).toEqual([null, 't_b']);
+    await expect.poll(groups).toEqual(['triage', 'chat:t_b']);
     await expect(page.getByTestId('triage-route')).toBeVisible();
 
     // The sidebar's Triage link, with the chat beside focused, brings the same
     // Triage forward rather than opening a second one over the chat.
     await page.getByTestId('nav-triage').click();
     await expect(page.getByTestId('triage-route')).toHaveCount(1);
-    await expect.poll(groups).toEqual([null, 't_b']);
+    await expect.poll(groups).toEqual(['triage', 'chat:t_b']);
   });
 });
 

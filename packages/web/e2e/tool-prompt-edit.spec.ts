@@ -29,7 +29,7 @@ test('a Patch tool prompt can be edited, saved as a shared setting, and reset', 
 
   await page.goto(HARNESS);
   await page.getByTestId('action-more').click();
-  await page.getByTestId('action-tools').click();
+  await page.getByTestId('head-menu-tools').click();
 
   await page.getByTestId('tool-prompt-edit-patch_peek').click();
   const input = page.getByTestId('tool-prompt-input-patch_peek');
