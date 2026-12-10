@@ -117,6 +117,22 @@ function xmlEscape(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function xmlUnescape(s: string): string {
+  return s
+    .replace(/&quot;/g, '"')
+    .replace(/&gt;/g, '>')
+    .replace(/&lt;/g, '<')
+    .replace(/&amp;/g, '&');
+}
+
+/** The PATH the registered launchd agent already runs with, or undefined when there is no agent or it carries none. */
+export function registeredLaunchdPath(home: string): string | undefined {
+  const path = launchdPlistPath(home);
+  if (!existsSync(path)) return undefined;
+  const found = /<key>PATH<\/key><string>([^<]*)<\/string>/.exec(readFileSync(path, 'utf8'))?.[1];
+  return found ? xmlUnescape(found) : undefined;
+}
+
 /**
  * launchd job. `RunAtLoad` is start-at-boot; `KeepAlive=true`
  * is always-restart (whatever stopped it, including SIGTERM from another

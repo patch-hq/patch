@@ -27,6 +27,8 @@ import { installErrorText, UpdateStuckTracker } from './updateStuck.js';
 /** The server is asked every two minutes, the cadence it checks for releases. */
 export const UPDATE_CHECK_INTERVAL_MS = 2 * 60 * 1000;
 const PROBATION_BEAT_MS = 10_000;
+/** A scheduled check does not retry a build it attempted more recently than this; a failed install is tried again after it. */
+export const AUTO_UPDATE_RETRY_MS = 30 * 60 * 1000;
 
 export interface SelfUpdateServiceDeps extends Pick<LinkPort, 'send' | 'isLinkOnline'> {
   serverUrl: string;
@@ -138,12 +140,17 @@ export class SelfUpdateService {
       );
       announce();
     }
-    // Unattended hosts have no one to press Update; turns, watches and terminals outlive the restart. A version already attempted is not retried until a person asks.
+    // Unattended hosts have no one to press Update; turns, watches and terminals outlive the restart. A version attempted within the retry window is left alone, so a restart loop cannot hammer a broken build; after it, a failed install is tried again.
     if (this.deps.autoUpdateHosts() && (check.available || check.awaitingArtifact)) {
-      if (check.version && check.version === this.deps.hostState.get().lastAutoUpdateAttempt) {
+      const { lastAutoUpdateAttempt, lastAutoUpdateAttemptAt } = this.deps.hostState.get();
+      if (
+        check.version &&
+        check.version === lastAutoUpdateAttempt &&
+        Date.now() - (lastAutoUpdateAttemptAt ?? 0) < AUTO_UPDATE_RETRY_MS
+      ) {
         logger.warn(
-          { version: check.version },
-          'self-update: scheduled apply skipped, this version was already attempted and this host is still not on it; use Update to retry',
+          { version: check.version, retryAfterMs: AUTO_UPDATE_RETRY_MS },
+          'self-update: scheduled apply skipped, this version was attempted recently and this host is still not on it; it is retried automatically after the retry window, or use Update now',
         );
         return;
       }
@@ -276,7 +283,10 @@ export class SelfUpdateService {
       // Recorded only once the installer is about to run, so a deferred or artifact-pending
       // apply leaves the version free to retry.
       onInstallStart: (v) => {
-        this.deps.hostState.update({ lastAutoUpdateAttempt: v });
+        this.deps.hostState.update({
+          lastAutoUpdateAttempt: v,
+          lastAutoUpdateAttemptAt: Date.now(),
+        });
         try {
           logger.info(
             { version: v, attempt: countUpdateAttempt(patchHome, v) },

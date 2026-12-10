@@ -21,7 +21,7 @@ import {
   existsSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   authorityNotice,
   parseArgs,
@@ -36,6 +36,7 @@ import {
 } from '../src/installer/main.js';
 import {
   launchdPlist,
+  launchdPlistPath,
   systemdSecretsFile,
   systemdUnit,
   ServiceRegistrationError,
@@ -941,6 +942,31 @@ describe("a Mac's service PATH", () => {
       loginShellPath: () => '/opt/homebrew/bin:/usr/bin:/bin',
     });
     await runInstaller(ctx);
+    expect(envs[0]?.['PATH']).toBe('/opt/homebrew/bin:/usr/bin:/bin');
+  });
+
+  it('an unattended update keeps the PATH the service already has and starts no shell', async () => {
+    const home = mkTmp('patch-home-');
+    const { ops, envs } = capture();
+    const plist = launchdPlistPath(home);
+    mkdirSync(dirname(plist), { recursive: true });
+    writeFileSync(
+      plist,
+      '<dict><key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin</string></dict>',
+    );
+    const ctx = makeCtx({
+      home,
+      serviceOps: ops,
+      platform: 'darwin',
+      arch: 'arm64',
+      artifactDir: makeArtifact('darwin-arm64'),
+      argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
+      loginShellPath: () => {
+        throw new Error('spawnSync /bin/zsh ETIMEDOUT');
+      },
+    });
+    await runInstaller(ctx);
+    expect(streams(ctx).err).not.toContain("login shell's PATH");
     expect(envs[0]?.['PATH']).toBe('/opt/homebrew/bin:/usr/bin:/bin');
   });
 

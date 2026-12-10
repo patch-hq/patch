@@ -70,6 +70,7 @@ import {
   opsFor,
   hostLogSize,
   hostLogTail,
+  registeredLaunchdPath,
   ServiceRegistrationError,
   SERVICE_LABEL,
   SYSTEMD_UNIT,
@@ -746,12 +747,18 @@ async function runInstallerCore(ctx: InstallerContext): Promise<InstallResult> {
   // the user's tools — node, pnpm, gh, Homebrew's everything — so on macOS the
   // service gets the PATH the user's own login shell builds. A chat on a
   // freshly added Mac could otherwise run `uname` and nothing a project needs.
+  // An unattended run (a self-update) keeps the PATH the service already has,
+  // which an earlier interactive install read from the login shell: starting a
+  // login shell is slow and fails under load, and an update must not hang on it.
   let servicePath: string;
   try {
+    const registered =
+      ctx.platform === 'darwin' && args.nonInteractive ? registeredLaunchdPath(home) : undefined;
     servicePath =
-      ctx.platform === 'darwin'
+      registered ??
+      (ctx.platform === 'darwin'
         ? (ctx.loginShellPath ?? (() => loginShellPath(ctx.env)))()
-        : (ctx.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin');
+        : (ctx.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin'));
   } catch (err) {
     io.err(`patch install: ${(err as Error).message}`);
     return { code: 69 };

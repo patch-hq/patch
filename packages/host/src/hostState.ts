@@ -134,6 +134,8 @@ const HostStateFile = z
      * still tries it.
      */
     lastAutoUpdateAttempt: z.string().min(1).optional(),
+    /** When that attempt began (epoch ms); a scheduled check tries the same version again once enough time has passed. */
+    lastAutoUpdateAttemptAt: z.number().int().nonnegative().optional(),
     /**
      * Whether an unanswered `AskUserQuestion` on this host expires
      * (`host.settings` → `questionExpiry`), and the window in seconds it is
