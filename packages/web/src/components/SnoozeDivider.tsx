@@ -4,8 +4,7 @@
 
 import { useState, type JSX } from 'react';
 import { Clock } from 'lucide-react';
-import type { SnoozeRecord } from '@patch/wire';
-import { snoozeDividerText } from '../lib/snoozeBack.js';
+import { snoozeDividerText, type SnoozeRecord } from '@patch/wire';
 
 export function SnoozeDivider({ record }: { record: SnoozeRecord }): JSX.Element {
   const [open, setOpen] = useState(false);

@@ -79,21 +79,15 @@ export function GoalEditor({
   goal,
   plan,
   onSave,
-  onSaveAndSnooze,
   onClose,
-  initialText,
 }: {
   goal: string | null;
-  /** Text to start with when there is no goal yet, e.g. a drafted one. */
-  initialText?: string;
   plan: Required<GoalPlan>;
   /** `goal: null` clears. Called only when something changed. */
   onSave: (draft: GoalDraft) => void;
-  /** When given and no goal is set yet, offers "Set goal and snooze". */
-  onSaveAndSnooze?: (draft: GoalDraft) => void;
   onClose: () => void;
 }): JSX.Element {
-  const [text, setText] = useState(goal ?? initialText ?? '');
+  const [text, setText] = useState(goal ?? '');
   const [then, setThen] = useState<string[]>(plan.then);
   const [remind, setRemind] = useState<ReminderEvery | null>(plan.remindEvery);
   const [checkIn, setCheckIn] = useState<ReminderEvery | null>(plan.checkInEvery);
@@ -131,12 +125,6 @@ export function GoalEditor({
   function save(): void {
     if (next === '' && goal === null) return;
     if (changed) onSave(draft());
-    onClose();
-  }
-
-  function saveAndSnooze(): void {
-    if (next === '' || !onSaveAndSnooze) return;
-    onSaveAndSnooze(draft());
     onClose();
   }
 
@@ -219,17 +207,6 @@ export function GoalEditor({
           >
             {goal === null ? 'Set goal' : 'Save'}
           </button>
-          {goal === null && onSaveAndSnooze ? (
-            <button
-              type="button"
-              className="modal-btn primary-btn"
-              data-testid="goal-edit-save-snooze"
-              disabled={next === ''}
-              onClick={saveAndSnooze}
-            >
-              Set goal and snooze
-            </button>
-          ) : null}
         </div>
       </div>
     </ModalOverlay>

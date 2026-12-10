@@ -721,7 +721,7 @@ export const TOAST_STACK_MAX = 3;
 
 /** What the Snooze sheet is open for (spec/14 § Snooze sheet). */
 export type SnoozeSheetTarget =
-  | { kind: 'chat'; chatId: string }
+  | { kind: 'chat'; chatId: string; step?: 'goal' }
   | { kind: 'project'; folder: string; hostId: string; name: string }
   | { kind: 'chats'; chatIds: string[] };
 
@@ -730,12 +730,6 @@ interface UiState {
   snoozeSheet: SnoozeSheetTarget | null;
   openSnoozeSheet(target: SnoozeSheetTarget): void;
   closeSnoozeSheet(): void;
-  /** The chat whose "Snooze until complete" is being offered a drafted goal, or `null`. */
-  goalDraftSnooze: { chatId: string } | null;
-  openGoalDraftSnooze(chatId: string): void;
-  closeGoalDraftSnooze(): void;
-  /** The toast after a snooze: a title, an optional second line, and Undo. */
-  pushSnoozeToast(title: string, subline: string | null, undo: () => void): void;
   codexSignInHost: string | null;
   setCodexSignInHost(hostId: string | null): void;
   /** Hidden section expanded? Collapsed by default (spec/04 § Hidden). */
@@ -1561,29 +1555,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
   closeSnoozeSheet() {
     set({ snoozeSheet: null });
-  },
-  goalDraftSnooze: null,
-  openGoalDraftSnooze(chatId) {
-    set({ goalDraftSnooze: { chatId } });
-  },
-  closeGoalDraftSnooze() {
-    set({ goalDraftSnooze: null });
-  },
-  pushSnoozeToast(title, subline, undo) {
-    set({
-      errors: [
-        ...get().errors,
-        {
-          id: toastId(),
-          message: title,
-          level: 'info',
-          retry: null,
-          action: { label: 'Undo', run: undo },
-          detail: subline,
-          at: Date.now(),
-        },
-      ],
-    });
   },
   dismissError(id) {
     set({ errors: get().errors.filter((e) => e.id !== id) });

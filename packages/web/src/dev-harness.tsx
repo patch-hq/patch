@@ -38,7 +38,6 @@ import { ConfirmModal } from './components/ConfirmModal.js';
 import { PromptModal } from './components/PromptModal.js';
 import { DevErrorOverlay } from './components/DevErrorOverlay.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
-import { SnoozeGoalDraft } from './components/SnoozeGoalDraft.js';
 import { ErrorToasts } from './components/ErrorToasts.js';
 import { FeatureSetupModal } from './components/FeatureSetupModal.js';
 import { useAppTasksStore } from './stores/appTasksStore.js';
@@ -4614,7 +4613,6 @@ function Harness(): JSX.Element {
         <DictationPopup />
         <FeatureSetupModal />
         <SnoozeSheet />
-        <SnoozeGoalDraft />
         <TooltipHost />
         <DevErrorOverlay />
       </MemoryRouter>

@@ -17,9 +17,9 @@ import {
   DEFAULT_CLEANUP_PERIOD_DAYS,
   parseSmallJobModels,
   errorCopy,
+  hourLabel,
 } from '@patch/wire';
 import { patchShared } from './sharedWrite.js';
-import { hourLabel } from '../../lib/snoozePresets.js';
 import { Group, Row, SettingsPage } from './ui.js';
 
 /**

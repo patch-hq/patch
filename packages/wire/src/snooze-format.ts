@@ -29,6 +29,11 @@ const MONTH_NAMES = [
   'Dec',
 ];
 
+/** `9` → "9am", `17` → "5pm". */
+export function hourLabel(hour: number): string {
+  return `${hour % 12 || 12}${hour < 12 ? 'am' : 'pm'}`;
+}
+
 function clockOf(d: Date): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
@@ -56,15 +61,6 @@ export function formatSnoozeMoment(at: number, ref: number): string {
   const d = new Date(at);
   const sameDay = startOfDay(d) === startOfDay(new Date(ref));
   return sameDay ? clockOf(d) : `${DAY_NAMES[d.getDay()]!} ${clockOf(d)}`;
-}
-
-/** `25m`, `2h 10m` — how long a run has gone on. */
-export function formatElapsed(ms: number): string {
-  const minutes = Math.max(0, Math.floor(ms / MINUTE));
-  if (minutes < 60) return `${minutes}m`;
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
 function clock(at: number): string {

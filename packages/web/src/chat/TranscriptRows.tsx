@@ -2,7 +2,6 @@ import type { JSX } from 'react';
 import { modelHasCapability, sendToCall, turnEndOffersContinue } from '@patch/wire';
 import type { Row } from '@patch/wire/rows';
 import type { ChatRow } from '../stores/types.js';
-import { resnoozeTarget } from '../lib/resnoozeAfterAnswer.js';
 import { SnoozeDivider } from '../components/SnoozeDivider.js';
 import type { TranscriptModel } from './derive/transcriptModel.js';
 import { mcpAppCards } from './timeline/MessageAttachments.js';
@@ -97,9 +96,6 @@ export function renderRows(rows: readonly Row[], v: TranscriptView): JSX.Element
             onPermission={a.handlePermission}
             onApproveAll={a.handleApproveAllPending}
             onQuestionAnswer={a.handleQuestionAnswer}
-            {...(resnoozeTarget(row, Date.now()) !== null
-              ? { onQuestionAnswerAndSnooze: a.handleQuestionAnswerAndSnooze }
-              : {})}
             onQuestionCancel={a.handleQuestionCancel}
             onQuestionActivity={a.handleQuestionActivity}
             onUnqueue={a.handleUnqueue}

@@ -66,7 +66,7 @@ export interface SnoozeRow {
   snoozedUntil: number | null;
   goal?: unknown;
   chatStatus?: { state: string } | undefined;
-  runningAgents?: number | undefined;
+  runningAgents?: number | null | undefined;
   pendingWake?: unknown;
 }
 

@@ -52,11 +52,15 @@ import {
   type PermissionMode,
   isSnoozeUntilComplete,
   errorCopy,
+  formatWakeAt,
+  rowBack,
+  snoozeStateLine,
   SPECIAL_THREAD_IDS,
 } from '@patch/wire';
 import { StatusBadge } from './StatusBadge.js';
 import { CONNECT_PATH } from './ClaudeDisconnectedBanner.js';
 import { ProjectSnoozeMenu } from './ProjectSnoozeMenu.js';
+import { ProjectSnoozedRow } from './ProjectSnoozedRow.js';
 import { SidebarViewMenu } from './SidebarViewMenu.js';
 import { SidebarSortMenu } from './SidebarSortMenu.js';
 import { BatchPanel } from './BatchPanel.js';
@@ -81,15 +85,12 @@ import { connectionSummary, hostsDown } from '../lib/connectionSummary.js';
 import { api, ApiError } from '../api/rest.js';
 import { duplicateChat } from '../lib/duplicateChat.js';
 import type { ChatRow, DisplayBadge, SectionCounts } from '../stores/types.js';
-import { formatWakeTime } from './SnoozeMenu.js';
 import { StableNavigateProvider, useStableNavigate } from '../lib/useStableNavigate.js';
 import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.js';
 import { snoozedRowsForStore } from '../lib/snoozedRows.js';
-import { folderBackPill, rowBack } from '../lib/snoozeBack.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
-import { applySnooze, snoozeUntilComplete } from '../lib/snoozeApply.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { distinctPresets, snoozePresets } from '../lib/snoozePresets.js';
+import { chatName, snooze, snoozeUntilDone } from '../lib/snoozeApply.js';
+import { chosenNow, currentChoices } from '../lib/snoozePresets.js';
 import { useAmbiguousHostLabel } from '../lib/hostLabel.js';
 import { stripMarkdown } from '../lib/stripMarkdown.js';
 import {
@@ -133,7 +134,7 @@ import { NotificationBell } from './NotificationBell.js';
 import { useChatBadge } from './ChatStatusBadge.js';
 import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
 import { NewChatSplit } from './NewChatSplit.js';
-import { isRunning } from '../stores/types.js';
+import { isRunning, isSnoozed } from '../stores/types.js';
 import { count, plural } from '@patch/wire';
 
 // How long a row's badge must be QUIET before we show its new value.
@@ -915,10 +916,9 @@ function RegularSidebar({
               })}
             {!showSidebarSkeleton &&
               grouping === 'project' &&
-              view.folders.map(({ key, hostId, folder, rows }) => {
+              view.folders.map(({ key, hostId, folder, rows, snoozed }) => {
                 const collapsed = collapsedFolders.includes(key);
                 const projectName = projectLabel(folder, hostId, view.folders, hostNames);
-                const backPill = folderBackPill(rows);
                 return folderBasename(folder) === '' ? (
                   <section key={key} className="sb-folder" data-testid="folder-section-unfiled">
                     {rows.map((c) => (
@@ -996,11 +996,6 @@ function RegularSidebar({
                           {rows.length}
                         </span>
                       ) : null}
-                      {backPill === null ? null : (
-                        <span className="snooze-back-pill" data-testid={`folder-back-${folder}`}>
-                          {backPill}
-                        </span>
-                      )}
                       <span className="folder-head-actions">
                         <button
                           type="button"
@@ -1044,6 +1039,7 @@ function RegularSidebar({
                       : rows.map((c) => (
                           <ChatRowView key={c.chatId} row={c} active={activeChatId === c.chatId} />
                         ))}
+                    {collapsed ? null : <ProjectSnoozedRow folder={folder} rows={snoozed} />}
                   </section>
                 );
               })}
@@ -2128,13 +2124,13 @@ const ChatRowView = memo(function ChatRowView({
   // is no secondary line.
   const rawPreview = archived ? row.preview : null;
   const preview = rawPreview ? stripMarkdown(rawPreview) : null;
-  // spec/04 § Snooze → Back: a chat back from a snooze carries an inset and, if
-  // it did anything, a line saying what.
+  // spec/04 § Snooze → Back: a chat back from a snooze says what it did.
   const back = snoozed || archived || deleted || hidden ? null : rowBack(row);
+  const stateLine =
+    !snoozed && row.snoozeShown && isSnoozed(row) ? snoozeStateLine(row.snoozedUntil!) : null;
   const groupNum = useGroupIndex(row.chatId) !== null;
   const cls = [
     'sb-row',
-    back ? 'snooze-back-row' : '',
     pinned ? 'pinned' : '',
     special ? 'special' : '',
     // spec/06 § Disabled — a turned-off special thread greys out in the
@@ -2451,27 +2447,27 @@ const ChatRowView = memo(function ChatRowView({
               icon: <Clock size={14} aria-hidden />,
               run: () => undefined,
               submenu: [
-                ...distinctPresets(
-                  snoozePresets({
-                    morningHour: usePreferencesStore.getState().preferences.snoozeMorningHour,
-                    eveningHour: usePreferencesStore.getState().preferences.snoozeEveningHour,
-                  }),
-                ).map((preset) => ({
-                  id: `snooze-${preset.id}`,
-                  label: preset.label,
-                  icon: <Clock size={14} aria-hidden />,
-                  run: () =>
-                    applySnooze({
-                      targets: [row],
-                      until: preset.resolve(),
-                      name: stripMarkdown(deriveChatTitle(row.name)),
-                      isProject: false,
-                      navigate,
-                    }),
-                })),
+                ...currentChoices()
+                  .filter((c) => c.id !== 'until-done')
+                  .map((c) => ({
+                    id: `snooze-${c.id}`,
+                    label: c.label,
+                    icon: <Clock size={14} aria-hidden />,
+                    run: () => {
+                      const fresh = chosenNow(c.id);
+                      if (fresh) {
+                        snooze(navigate, {
+                          targets: [row],
+                          until: fresh.until,
+                          name: chatName(row),
+                          scope: 'chat',
+                        });
+                      }
+                    },
+                  })),
                 {
                   id: 'snooze-custom',
-                  label: 'Choose time…',
+                  label: 'Pick a time…',
                   icon: <Clock size={14} aria-hidden />,
                   run: () =>
                     useUiStore.getState().openSnoozeSheet({ kind: 'chat', chatId: row.chatId }),
@@ -2486,7 +2482,7 @@ const ChatRowView = memo(function ChatRowView({
               id: 'snooze-until-done',
               label: 'Snooze until done',
               icon: <Clock size={14} aria-hidden />,
-              run: () => snoozeUntilComplete(row, navigate),
+              run: () => snoozeUntilDone(row, navigate),
             },
           ]),
       ...(hidden
@@ -2712,6 +2708,12 @@ const ChatRowView = memo(function ChatRowView({
             {back.line.text}
           </span>
         ) : null}
+        {stateLine ? (
+          <span className="snooze-back-line" data-testid={`snooze-state-${row.chatId}`}>
+            <Clock size={12} aria-hidden />
+            {stateLine}
+          </span>
+        ) : null}
         {hostLabel && !special ? (
           <span className="preview" data-testid={`row-host-${row.chatId}`}>
             {hostLabel}
@@ -2725,7 +2727,7 @@ const ChatRowView = memo(function ChatRowView({
             <span className="when-time mono" data-testid={`snooze-when-${row.chatId}`}>
               {row.snoozedUntil === null
                 ? ''
-                : `${isSnoozeUntilComplete(row.snoozedUntil) ? 'until ' : ''}${formatWakeTime(row.snoozedUntil, row.goal !== null)}`}
+                : `${isSnoozeUntilComplete(row.snoozedUntil) ? 'until ' : ''}${formatWakeAt(row.snoozedUntil)}`}
             </span>
             <button
               type="button"
