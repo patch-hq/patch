@@ -119,10 +119,10 @@ async function bootWeb(harness: E2EHarness): Promise<void> {
   await until(() => usePresenceStore.getState().connection === 'connected', 5000, 'web connected');
   // The server has the web's feed resumed (its follow set) before the phone acts.
   const hub = harness.built.wsHub as unknown as {
-    surfaces: Map<string, Set<{ followedChats?: Set<string> }>>;
+    parts: { connections: { connsFor(id: string): { followedChats?: Set<string> }[] } };
   };
   await until(
-    () => [...(hub.surfaces.get('srf-web') ?? [])].some((c) => c.followedChats !== undefined),
+    () => hub.parts.connections.connsFor('srf-web').some((c) => c.followedChats !== undefined),
     5000,
     'web feed resumed',
   );
