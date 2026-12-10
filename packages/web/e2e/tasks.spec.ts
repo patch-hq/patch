@@ -124,8 +124,14 @@ test.describe('Tasks grouping', () => {
     await page.getByTestId('sidebar-grouping-tasks').click();
     const row = page.getByTestId('task-task-timesheet').getByTestId('chat-row-chat_furniture');
     await expect(row).toBeVisible();
-    await row.click({ button: 'right' });
-    await page.getByTestId('chat-context-menu-chat_furniture-move-to-task').click();
+    // The row re-renders as the grouping settles; a right-click that lands mid-render
+    // opens no menu, so open it again until the item is there.
+    const moveToTask = page.getByTestId('chat-context-menu-chat_furniture-move-to-task');
+    await expect(async () => {
+      await row.click({ button: 'right' });
+      await expect(moveToTask).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 20_000 });
+    await moveToTask.click();
     await expect(
       page.getByTestId('chat-context-menu-chat_furniture-task-task-timesheet'),
     ).toHaveClass(/is-current/);
