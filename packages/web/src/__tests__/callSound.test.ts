@@ -109,7 +109,7 @@ describe('call sounds', () => {
     expect(a.renders).toBe(CALL_SOUND_NAMES.length);
   });
 
-  it('draws the designed picks: connected rises, ended falls, passed to agent is one low tick', () => {
+  it('draws the designed picks: connected rises, ended falls, passed to agent is one soft low note', () => {
     const a = fakeAudio();
     const notesOf = (name: keyof typeof CALL_SOUNDS): number[] => {
       a.notes.length = 0;
@@ -119,11 +119,23 @@ describe('call sounds', () => {
     expect(notesOf('connected')).toEqual([523.25, 783.99]);
     expect(notesOf('reconnected')).toEqual(notesOf('connected'));
     expect(notesOf('ended')).toEqual([783.99, 659.25, 523.25]);
-    expect(notesOf('passed-to-agent')).toEqual([220]);
+    expect(notesOf('passed-to-agent')).toEqual([196]);
     expect(notesOf('paused')).toEqual([659.25, 523.25]);
     expect(notesOf('failed')).toEqual([330, 330, 247]);
     // A provider's session limit: a soft rising fourth, unlike the connected sound.
     expect(notesOf('switched')).toEqual([440, 587.33]);
+  });
+
+  it('the agent-working cue is one slow, low, soft pulse every few seconds', () => {
+    const a = fakeAudio();
+    const len = CALL_SOUNDS['agent-working'].draw(
+      new a.FakeOffline(1, 1, 22050) as unknown as BaseAudioContext,
+      0,
+    );
+    // One swell per cycle, nothing high, nothing repeating faster than every few seconds.
+    expect(len).toBeGreaterThanOrEqual(4);
+    expect(a.notes.every((n) => n.at === 0 && n.type === 'sine' && n.hz <= 400)).toBe(true);
+    expect(CALL_SOUNDS['agent-working'].loop).toBe(true);
   });
 
   it('every sound fits inside the length it reports, so a loop never cuts a note', () => {
