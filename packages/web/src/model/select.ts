@@ -25,6 +25,12 @@ export const focusedRef = (layout: Layout): Ref | undefined => {
   return tab && current(tab);
 };
 
+/** The chat the focused tab belongs to: a chat, or one of its tools and files. */
+export const focusedChatId = (layout: Layout): string | null => {
+  const ref = focusedRef(layout);
+  return ref ? chatIdOf(ref) : null;
+};
+
 /** The current ref of every group's active tab, left to right. */
 export const visibleRefs = (layout: Layout): Ref[] =>
   groupsOf(layout.root).flatMap((g) => {

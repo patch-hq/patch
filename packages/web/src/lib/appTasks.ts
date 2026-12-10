@@ -15,7 +15,7 @@
 // remount, a second window) does not show it twice.
 
 import { useAppTasksStore } from '../stores/appTasksStore.js';
-import { appNavigate } from './appNavigate.js';
+import { openPath } from './open.js';
 
 export interface AppTaskSpec {
   /** Stable per piece of work (`component:<hostId>:<id>`), so it is never listed twice. */
@@ -40,7 +40,7 @@ function raiseSystemNotification(message: string, href: string | null): void {
   const n = new Notification('Patch', { body: message, tag: `task:${message}` });
   n.onclick = (): void => {
     window.focus();
-    if (href !== null) appNavigate(href);
+    if (href !== null) openPath(href);
     n.close();
   };
 }

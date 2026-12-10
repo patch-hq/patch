@@ -763,26 +763,6 @@ export function BrowserView({
             <button
               type="button"
               className="bv-icon"
-              aria-label="Back"
-              data-testid="browser-back"
-              disabled={!v2 || !shown?.canGoBack}
-              onClick={() => nav('back')}
-            >
-              <ChevronLeft size={17} aria-hidden />
-            </button>
-            <button
-              type="button"
-              className="bv-icon"
-              aria-label="Forward"
-              data-testid="browser-forward"
-              disabled={!v2 || !shown?.canGoForward}
-              onClick={() => nav('forward')}
-            >
-              <ChevronRight size={17} aria-hidden />
-            </button>
-            <button
-              type="button"
-              className="bv-icon"
               aria-label="Reload"
               data-testid="browser-reload"
               disabled={!v2}

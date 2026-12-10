@@ -38,6 +38,8 @@ export interface LayoutState extends Layout {
   /** Closing a group's last tab removes the group; the last group of all stays, empty. */
   closeTab(tabId: string): void;
   closeGroup(groupId: string): void;
+  /** Close every other tab in the group of `tabId`. */
+  closeOthers(tabId: string): void;
   /** Close tabs whose current ref matches and drop matching history entries from the rest. */
   closeWhere(gone: (ref: Ref) => boolean): void;
   /** Reorder, move between groups, or drop on a group's edge to split it. */
@@ -128,6 +130,15 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
       }),
     closeTab: (tabId) => set(closed(get(), tabId)),
     closeGroup: (groupId) => set(withoutGroup(get(), groupId)),
+    closeOthers: (tabId) => {
+      const group = groupOf(get(), tabId);
+      if (!group) return;
+      const keep = group.tabs.filter((t) => t.id === tabId);
+      set({
+        root: updateGroup(get().root, group.id, (g) => ({ ...g, tabs: keep, activeId: tabId })),
+        focusedGroupId: group.id,
+      });
+    },
     closeWhere: (gone) => {
       let layout: Layout = get();
       for (const g of groupsOf(layout.root)) {

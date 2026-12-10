@@ -19,7 +19,6 @@ import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { ChatSearchResults } from '../components/ChatSearch.js';
 import { searchableQuery } from '../lib/chatSearch.js';
-import { NavHistoryControls } from '../components/NavHistoryControls.js';
 import { groupChats } from '../lib/chatGroups.js';
 import { isNearScrollBottom } from '../lib/scrollPaging.js';
 import {
@@ -88,7 +87,6 @@ export function LifecycleRoute(): JSX.Element {
       >
         <header className="route-head">
           <div className="route-head-title">
-            <NavHistoryControls />
             <h1 className="display">{LABELS[kind]}</h1>
           </div>
           {searchSection !== null && (

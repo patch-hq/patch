@@ -12,8 +12,7 @@ import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
 import { isHostAway } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
-import { ChatHeader } from '../components/ChatHeader.js';
-import { useGroupDrawsHeaderFor } from '../lib/groupHeaderContext.js';
+import { ChatBar } from '../components/ChatBar.js';
 import { RateLimitCard } from '../components/RateLimitCard.js';
 import { ChatFind } from '../components/ChatFind.js';
 import { ArchivedBanner } from '../components/ArchivedBanner.js';
@@ -136,7 +135,6 @@ function ChatScreen({
   const meetingFolded = useMeetingStore((s) => s.folded[chatId] === true);
   const meetingShown = isMeetingShown(meeting, meetingFolded);
   const chatDrop = useWholeChatDrop({ chatId, noComposer: composerBlocked });
-  const groupDrawsHeader = useGroupDrawsHeaderFor(chatId);
   const actions = useChatActions(chatId, ws, timeline);
   const turns = useTurnActions(chatId, ws, timeline, row?.model, editedToBranchRef);
   const { handlePromote, promoteHover, pendingApprovalCount } = actions;
@@ -212,7 +210,7 @@ function ChatScreen({
           {chatDrop.dropBlocked ? 'Can’t attach right now' : 'Drop to attach'}
         </div>
       ) : null}
-      {groupDrawsHeader ? null : <ChatHeader row={row} />}
+      <ChatBar row={row} />
       {/* Under the header, not across the top of the window: up there it sat
           on the desktop's traffic lights and the header's buttons. Only the
           focused pane draws it, so a split view shows it once. */}

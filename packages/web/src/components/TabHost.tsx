@@ -1,0 +1,106 @@
+// Tab content is mounted once per tab, into a detached host element the tab owns;
+// a group's content slot only adopts that element. Moving a tab to another group or
+// splitting it out therefore moves a DOM node instead of remounting its content, so
+// a chat, terminal or editor keeps its state. Only each group's active tab is mounted.
+import { memo, Suspense, useLayoutEffect, useRef, type JSX } from 'react';
+import { createPortal } from 'react-dom';
+import type { PatchWs } from '../api/ws.js';
+import { TAB_KINDS, type KindBehaviour } from '../layout/tabKinds.js';
+import { activeTab } from '../model/select.js';
+import { current, refKey } from '../model/tab.js';
+import { groupsOf } from '../model/tree.js';
+import type { Ref, Tab } from '../model/types.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { AppErrorBoundary } from './AppErrorBoundary.js';
+
+const hosts = new Map<string, HTMLElement>();
+const mounted = new Set<string>();
+
+function hostOf(tabId: string): HTMLElement {
+  let el = hosts.get(tabId);
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'tab-host';
+    el.style.display = 'contents';
+    hosts.set(tabId, el);
+  }
+  return el;
+}
+
+const HostedTab = memo(function HostedTab({
+  tab,
+  focused,
+  ws,
+}: {
+  tab: Tab;
+  focused: boolean;
+  ws: PatchWs | null;
+}): JSX.Element {
+  const el = hostOf(tab.id);
+  useLayoutEffect(() => {
+    mounted.add(tab.id);
+    return () => {
+      mounted.delete(tab.id);
+      // Deferred so StrictMode's simulated unmount/remount doesn't tear down a host still in use.
+      queueMicrotask(() => {
+        if (mounted.has(tab.id)) return;
+        hosts.get(tab.id)?.remove();
+        hosts.delete(tab.id);
+      });
+    };
+  }, [tab.id]);
+  const ref = current(tab);
+  const { Content } = TAB_KINDS[ref.kind] as KindBehaviour<Ref>;
+  return createPortal(
+    <AppErrorBoundary resetKey={refKey(ref)}>
+      <Suspense fallback={null}>
+        <Content
+          ref={ref}
+          tab={tab}
+          focused={focused}
+          ws={ws}
+          clearSeq={() => useLayoutStore.getState().clearSeq(tab.id)}
+        />
+      </Suspense>
+    </AppErrorBoundary>,
+    el,
+  );
+});
+
+/** Every group's active tab, mounted. One flat list keyed by tab, so a move never remounts. */
+export function TabHosts({ ws }: { ws: PatchWs | null }): JSX.Element {
+  const root = useLayoutStore((s) => s.root);
+  const focusedGroupId = useLayoutStore((s) => s.focusedGroupId);
+  return (
+    <>
+      {groupsOf(root).flatMap((g) => {
+        const tab = activeTab(g);
+        return tab
+          ? [<HostedTab key={tab.id} tab={tab} focused={g.id === focusedGroupId} ws={ws} />]
+          : [];
+      })}
+    </>
+  );
+}
+
+/** Where a group shows its active tab: adopts the tab's host element. */
+export function TabSlot({ tabId }: { tabId: string }): JSX.Element {
+  const slot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = slot.current;
+    const host = hostOf(tabId);
+    // Moving an element out of the document drops focus inside it: never re-append one
+    // that is already here, and give the cursor back when it really moves.
+    if (!el || host.parentElement === el) return;
+    const focused = document.activeElement;
+    el.appendChild(host);
+    if (
+      focused instanceof HTMLElement &&
+      focused !== document.activeElement &&
+      host.contains(focused)
+    ) {
+      focused.focus({ preventScroll: true });
+    }
+  }, [tabId]);
+  return <div ref={slot} className="tab-slot" style={{ display: 'contents' }} />;
+}

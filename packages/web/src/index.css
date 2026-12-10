@@ -551,32 +551,6 @@ body {
   font-size: var(--text-min);
   color: var(--ink-3);
 }
-/* A single tab detached into its own window (`/tab-window`): the tab bar is the
-   window's top row, so on the desktop shell the traffic lights float over the
-   first tab's title. Same treatment as `.sb-brand` — clear the lights, seat the
-   tabs on the lights' centre-line (a 31px tab sitting on the bar's bottom edge,
-   so a 53px bar puts its centre at `--overlay-titlebar-lights-centre`), and make
-   the bar the drag region with the tabs punched back out. */
-.overlay-titlebar [data-testid='tab-window'] .pane-tab-bar {
-  padding-left: var(--overlay-titlebar-inset);
-  height: 53px;
-  -webkit-app-region: drag;
-}
-.overlay-titlebar [data-testid='tab-window'] .pane-tab {
-  -webkit-app-region: no-drag;
-}
-/* The top-left group's header is the row the lights float over once the
-   sidebar is hidden: clear them (and the expand chevron). */
-.overlay-titlebar .three-col.sidebar-collapsed .chat-head.chat-head-group {
-  padding-left: 14px;
-}
-.overlay-titlebar
-  .three-col.sidebar-collapsed
-  .group-row
-  > .group-card:first-child
-  .chat-head.chat-head-group {
-  padding-left: calc(var(--overlay-titlebar-inset) + 36px);
-}
 .editor-window .editor-rail {
   border-left: 0;
   flex: 1;
@@ -694,176 +668,26 @@ body {
   bottom: 0;
 }
 
-/* ---------- Panes and tabs (spec/14 § Panes and tabs) ---------- */
+/* ---------- Groups and tabs (spec/14 § Panes and tabs) ---------- */
 
-/* ---------- Groups (spec/14 § Groups) ---------- */
-
-/* `PaneArea`'s root: a row of groups filling the slot `.chat-main` once held.
-   With one group there is no card chrome and it looks as it always did. */
-.group-row {
+/* The main area: the layout tree, filling the slot `.chat-main` once held. */
+.pane-area {
   display: flex;
   flex: 1;
   min-width: 0;
   min-height: 0;
-}
-.group-row {
-  gap: 0;
-  padding: 8px;
-  background: var(--bg-app);
-}
-.group-card {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-.group-card {
-  /* The query container the header's tool buttons collapse against. */
-  container-type: inline-size;
-  container-name: group;
-}
-.group-card-framed {
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  overflow: hidden;
-  position: relative;
-}
-/* A phone has no width to spare for gutters: the cards go full-bleed. */
-@media (max-width: 640px) {
-  .group-row {
-    padding: 0;
-  }
-  .group-card-framed {
-    border-radius: 0;
-    border-width: 1px 0;
-  }
-}
-.group-card-framed.group-card-focused {
-  border-color: var(--accent-soft);
-  box-shadow: 0 0 0 2px var(--accent-tint);
-}
-.group-row > .pane-divider {
-  flex-basis: 8px;
-  width: 8px;
-}
-.group-body {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-.group-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 44px;
-  box-sizing: border-box;
-  padding: 0 8px 0 14px;
-  border-bottom: 1px solid var(--line-soft);
-}
-.group-name {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-  font-family: 'Fraunces Variable', Fraunces, serif;
-  font-size: 17px;
-  font-weight: 500;
-}
-.group-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.group-close {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink-faint);
-  cursor: pointer;
-}
-.group-close:hover {
   background: var(--bg-soft);
-  color: var(--ink);
 }
-/* The fixed set of group colours. `.onscreen` is the number in a sidebar row
-   or a group's header. */
-.g1 {
-  --g: #46802f;
-  --gt: #e7f0dd;
-  --gs: #2f5521;
-}
-.g2 {
-  --g: #4a6fa5;
-  --gt: #e1e9f4;
-  --gs: #2d4c78;
-}
-.g3 {
-  --g: #9a5b8a;
-  --gt: #f1e3ee;
-  --gs: #6c3a61;
-}
-.g4 {
-  --g: #b07a12;
-  --gt: #f6ead0;
-  --gs: #7a5208;
-}
-.g5 {
-  --g: #3f8a86;
-  --gt: #dcefed;
-  --gs: #245f5c;
-}
-.onscreen,
-.group-num {
-  flex: none;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  box-sizing: border-box;
-  border-radius: 5px;
-  display: grid;
-  place-items: center;
-  font:
-    600 11px/1 Inter,
-    system-ui,
-    sans-serif;
-  background: var(--gt);
-  color: var(--gs);
-  cursor: pointer;
-}
-.group-num {
-  cursor: default;
-}
-.name.has-onscreen {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.name.has-onscreen .name-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.name.has-onscreen .onscreen {
-  margin-right: 0;
-}
-
-/* `PaneArea`'s own root fills the same flex slot `.chat-main` used to occupy
-   directly in `.three-col`. */
 .pane-split {
   display: flex;
   flex: 1;
   min-width: 0;
   min-height: 0;
 }
+/* A row of groups scrolls sideways once they hit their minimum width. */
 .pane-split-row {
   flex-direction: row;
+  overflow-x: auto;
 }
 .pane-split-column {
   flex-direction: column;
@@ -875,142 +699,124 @@ body {
 }
 
 .pane-divider {
-  flex: 0 0 5px;
-  background: transparent;
+  flex: 0 0 1px;
+  background: var(--line);
   position: relative;
   z-index: 5;
 }
 .pane-divider-row {
-  width: 5px;
   cursor: col-resize;
 }
 .pane-divider-column {
-  height: 5px;
   cursor: row-resize;
 }
+/* A wider invisible grab area over the 1px line. */
 .pane-divider::after {
   content: '';
   position: absolute;
-  inset: 0 2px;
-  background: var(--line);
+  background: transparent;
   transition: background 0.12s ease;
 }
+.pane-divider-row::after {
+  inset: 0 -3px;
+}
 .pane-divider-column::after {
-  inset: 2px 0;
+  inset: -3px 0;
 }
 .pane-divider:hover::after,
 .pane-divider:active::after {
-  background: var(--accent);
+  background: var(--accent-tint);
 }
 
-.pane {
+/* A group: its tab row, then the active tab's content. It is the query container
+   the chat bar's tool buttons collapse against. */
+.group-view {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-width: 0;
   min-height: 0;
+  container-type: inline-size;
+  container-name: group;
+}
+.group-content {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   background: var(--bg-elevated);
+  overflow: hidden;
+}
+.group-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
 }
 
-/* Chrome-style tab row (spec/14 § Panes and tabs): rounded tabs on a recessed
-   strip, the active one joined to the content below it with concave feet,
-   faint separators between inactive neighbours, the + at the end. */
-.pane-tab-bar {
+/* Chrome-style tab row: filled tabs on the recessed row, the active one white and
+   joined to the content below it, an accent edge on top in the focused group. */
+.tab-row {
   display: flex;
   align-items: flex-end;
-  flex: 0 0 auto;
-  height: 38px;
+  flex: 0 0 56px;
   box-sizing: border-box;
-  padding: 0 8px 0 8px;
+  gap: 4px;
+  padding: 0 10px;
   background: var(--bg-soft);
+}
+.tab-scroll {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
 }
-.pane-tab-bar::-webkit-scrollbar {
+.tab-scroll::-webkit-scrollbar {
   display: none;
+}
+.tab-row .nav-history {
+  align-self: flex-end;
+  height: 36px;
+  margin-right: 6px;
 }
 .pane-tab {
   position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 0 1 190px;
-  min-width: 64px;
-  height: 31px;
-  padding: 0 6px 0 12px;
+  flex: 0 1 200px;
+  min-width: 44px;
+  height: 36px;
+  padding: 0 8px 0 12px;
   box-sizing: border-box;
-  font-size: 16px;
+  font-size: 15px;
   color: var(--ink-3);
-  border-radius: 9px 9px 0 0;
+  background: var(--bg-panel);
+  border-radius: 10px 10px 0 0;
   cursor: pointer;
   user-select: none;
 }
-.pane-tab + .pane-tab::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 8px;
-  height: 14px;
-  width: 1px;
-  background: var(--line);
-}
-.pane-tab.active::before,
-.pane-tab.active + .pane-tab::before {
-  display: none;
-}
 .pane-tab:not(.active):hover {
   color: var(--ink-2);
-  background: var(--bg-panel);
+  background: color-mix(in srgb, var(--bg-panel) 70%, var(--line));
 }
 .pane-tab:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 .pane-tab.active {
-  z-index: 1;
   color: var(--ink);
   background: var(--bg-elevated);
 }
-.pane-tab.active::after {
-  content: '';
-  position: absolute;
-  left: -9px;
-  right: -9px;
-  bottom: 0;
-  height: 9px;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 0 0, transparent 8.5px, var(--bg-elevated) 9px) left / 9px 9px
-      no-repeat,
-    radial-gradient(circle at 100% 0, transparent 8.5px, var(--bg-elevated) 9px) right / 9px 9px
-      no-repeat;
-}
-.pane-focused .pane-tab.active {
+.tab-row-focused .pane-tab.active {
   box-shadow: inset 0 2px 0 var(--accent);
 }
-.pane-tab.drag-over {
-  background: var(--accent-tint);
-}
-.pane-tab-new {
-  display: grid;
-  place-items: center;
-  flex: none;
-  align-self: center;
-  width: 28px;
-  height: 28px;
-  margin: 0 0 3px 6px;
-  padding: 0;
-  background: none;
-  border: 0;
-  border-radius: 50%;
-  color: var(--ink-3);
-  cursor: pointer;
-}
-.pane-tab-new:hover {
-  background: var(--bg-panel);
-  color: var(--ink);
+.pane-tab .badge {
+  flex: 0 0 auto;
 }
 .pane-tab-title {
   flex: 1 1 auto;
@@ -1027,12 +833,11 @@ body {
   background: var(--ink-3);
 }
 .pane-tab-close {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   background: none;
   border: 0;
@@ -1040,141 +845,104 @@ body {
   color: var(--ink-3);
   cursor: pointer;
 }
+.pane-tab:not(.active):not(:hover) .pane-tab-close {
+  display: none;
+}
 .pane-tab-close:hover {
   background: var(--bg-soft);
   color: var(--ink);
 }
-.pane-close {
-  margin: 0 6px;
-  align-self: center;
+.tab-plus {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px 10px 0 0;
+  background: var(--bg-panel);
+  color: var(--ink-2);
+  cursor: pointer;
 }
-.pane-tab-bar-fill {
-  flex: 1;
-  min-width: 12px;
+.tab-plus:hover {
+  color: var(--ink);
+}
+.tab-drop-marker {
+  align-self: stretch;
+  flex: none;
+  width: 3px;
+  margin: 6px 0 0;
+  border-radius: 2px;
+  background: var(--accent);
 }
 
-.pane-content {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
+/* The top-left group's row is what the desktop shell's window controls float over
+   (spec/05 § Window chrome): once the sidebar is hidden, clear them and make the
+   row the window's drag region with the tabs punched back out. */
+.overlay-titlebar .three-col.sidebar-collapsed .tab-row-origin {
+  padding-left: calc(var(--overlay-titlebar-inset) + 36px);
+  -webkit-app-region: drag;
 }
-.pane-empty {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--ink-3);
-  font-size: var(--text-min);
+.overlay-titlebar .three-col.sidebar-collapsed .tab-row-origin :is(.pane-tab, .tab-plus, button) {
+  -webkit-app-region: no-drag;
 }
 
-/* Drop targets drawn over every pane that can take the tab being dragged
-   (spec/14 § Panes and tabs): the outer quarter on each side splits, the middle
-   adds a tab. The zone the pointer is over is the hot one. They ignore the
-   pointer so the pane's own drag listeners keep seeing the events. */
-.pane-droptargets {
+/* Drop zones drawn over a group while a tab is dragged: the outer quarter of a side
+   splits there. The middle accepts nothing. */
+.drop-zones {
   position: absolute;
   inset: 0;
   z-index: 10;
-  background: rgb(255 255 255 / 55%);
+}
+.drop-zone {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  font-size: 14px;
+  color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent-tint) 85%, transparent);
+  border: 1px dashed var(--accent);
   pointer-events: none;
 }
-.pane-dz {
-  position: absolute;
-  box-sizing: border-box;
-  display: grid;
-  place-items: center;
-  border: 2px dashed var(--accent-soft);
-  border-radius: 10px;
-  font:
-    600 14px Inter,
-    system-ui,
-    sans-serif;
-  color: var(--accent-strong);
+.drop-zone-left {
+  inset: 0 50% 0 0;
 }
-.pane-dz.hot {
-  background: var(--accent-tint);
-  border: 2px solid var(--accent);
+.drop-zone-right {
+  inset: 0 0 0 50%;
 }
-.pane-dz-left {
-  top: 6px;
-  bottom: 6px;
-  left: 6px;
-  width: calc(25% - 9px);
+.drop-zone-top {
+  inset: 0 0 50% 0;
 }
-.pane-dz-right {
-  top: 6px;
-  bottom: 6px;
-  right: 6px;
-  width: calc(25% - 9px);
-}
-.pane-dz-top {
-  top: 6px;
-  left: calc(25% + 3px);
-  right: calc(25% + 3px);
-  height: calc(25% - 9px);
-}
-.pane-dz-bottom {
-  bottom: 6px;
-  left: calc(25% + 3px);
-  right: calc(25% + 3px);
-  height: calc(25% - 9px);
-}
-.pane-dz-center {
-  top: calc(25% + 3px);
-  bottom: calc(25% + 3px);
-  left: calc(25% + 3px);
-  right: calc(25% + 3px);
+.drop-zone-bottom {
+  inset: 50% 0 0 0;
 }
 
-/* Between groups while a tab or chat row is dragged: a slot for a new group. */
-.gap-drop {
-  flex: none;
-  width: 56px;
-  margin: 0 -4px;
-  box-sizing: border-box;
-  display: grid;
-  place-items: center;
-  border: 2px dashed var(--accent-soft);
-  border-radius: 10px;
-  background: rgb(255 255 255 / 40%);
-  font:
-    600 14px Inter,
-    system-ui,
-    sans-serif;
-  color: var(--accent-strong);
-  writing-mode: vertical-rl;
+/* The slim bar at the top of a chat tab: where it runs on the left, its tools on the right. */
+.chat-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 12px 0 20px;
+  border-bottom: 1px solid var(--line);
 }
-.gap-drop.hot {
-  background: var(--accent-tint);
-  border: 2px solid var(--accent);
+.chat-bar-where {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--ink-3);
 }
-
-/* Over a group while a sidebar chat row is dragged: drop to show it there. */
-.gdrop {
-  position: absolute;
-  inset: 44px 0 0;
-  z-index: 20;
-  display: grid;
-  padding: 14px;
-  background: rgb(255 255 255 / 70%);
-}
-.gdrop .z {
-  display: grid;
-  place-items: center;
-  border: 2px dashed var(--accent-soft);
-  border-radius: 10px;
-  font:
-    600 14px Inter,
-    system-ui,
-    sans-serif;
-  color: var(--accent-strong);
-}
-.gdrop .z.hot {
-  background: var(--accent-tint);
-  border: 2px solid var(--accent);
+.chat-bar-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 2px;
+  margin-left: auto;
 }
 
 /* ---------- Sidebar ---------- */
@@ -10241,16 +10009,9 @@ button.view-file-download {
 }
 /* With the sidebar collapsed its expand button sits over the top-left corner
    of the content (`.sidebar-expand-btn`, 8px + 28px); the titles step past it. */
-/* The same chevron sits over the first pane's first tab. */
-.three-col.sidebar-collapsed .group-row > .group-card:first-child .pane:first-child .pane-tab-bar {
+/* The same chevron sits over the top-left group's first tab. */
+.three-col.sidebar-collapsed .tab-row-origin {
   padding-left: 44px;
-}
-/* …and over the top-left chat header's Back button (the overlay title bar has
-   its own, wider rule for the traffic lights). */
-.three-col.sidebar-collapsed .chat-head:not(.chat-head-group),
-.three-col.sidebar-collapsed .group-row > .group-card:first-child .chat-head.chat-head-group {
-  /* Back/Forward pull 12px left, and on a phone the card has no inset. */
-  padding-left: 52px;
 }
 .three-col.sidebar-collapsed .set-nav h1,
 .three-col.sidebar-collapsed .set-head {
@@ -18773,41 +18534,6 @@ select.permission-mode.is-pending {
   white-space: nowrap;
 }
 
-/* The chat header as a group header (spec/14 § Groups): one 44px row — nav,
-   badge · number · name, then the tool buttons and the per-chat controls. */
-.chat-head.chat-head-group {
-  flex: 0 0 44px;
-  box-sizing: border-box;
-  /* Back/Forward pull themselves 12px left, so 14px keeps them inside it. */
-  padding: 0 8px 0 14px;
-  gap: 6px;
-  border-bottom: 1px solid var(--line-soft);
-  background: var(--bg-elevated);
-}
-.chat-head-group .chat-head-left {
-  flex: 0 0 auto;
-}
-.chat-head-group .chat-head-title {
-  flex: 1 1 0;
-  align-items: flex-start;
-  text-align: left;
-}
-.chat-head-group .chat-head-title-row {
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-}
-.chat-head-group .chat-head-title-row .group-num {
-  margin: 0;
-}
-.chat-head-group .chat-title {
-  font-size: 17px;
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .status-row-wrap .status-row-content {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -19145,28 +18871,6 @@ select.permission-mode.is-pending {
   background: none;
   color: var(--text-muted);
   cursor: pointer;
-}
-.chat-head-group .chat-head-actions {
-  flex: 0 0 auto;
-  container-type: normal;
-  gap: 4px;
-}
-/* A group header is wider than its rail alone (it carries the tool buttons), so
-   it cannot be its own query container; the group card is. Narrow (the tool
-   buttons have already dropped to icons by 640px): the rail gives way to the
-   hamburger. */
-@container group (max-width: 480px) {
-  .chat-head-group .head-action-rail {
-    display: none;
-  }
-  .chat-head-group .head-hamburger {
-    display: inline-flex;
-  }
-}
-.group-tools {
-  display: flex;
-  gap: 2px;
-  flex: none;
 }
 .group-tool {
   display: inline-flex;
@@ -20566,19 +20270,11 @@ a.drop-target,
   font-weight: 600;
 }
 
-/* Zen mode — one chat, full screen, nothing else. Everything below is what a
-   chat shows that is not the conversation itself or the box to answer it. The
-   shell leaves out the sidebar, tools and side panels in JSX; the rest is
-   hidden here so a chat's own state (permission and question cards, the
-   transcript, the composer's text box and Send) is untouched. */
-.zen .group-row > .group-card:not(.group-card-focused),
-.zen .pane-split-child:not(:has(.pane-focused)),
-.zen .pane:not(.pane-focused),
-.zen .pane-tab-bar,
-.zen .group-head,
-.zen .chat-head-left,
-.zen .chat-head-actions,
-.zen .chat-title-open-window,
+/* Zen mode — the focused tab, full screen. The shell leaves out the sidebar and
+   every group's tab row in JSX; this hides what a chat shows that is not the
+   conversation or the box to answer it, so its own state (permission and question
+   cards, the transcript, the composer's text box and Send) is untouched. */
+.zen .chat-bar,
 .zen .job-tick-bar,
 .zen .archived-banner,
 .zen .status-list,
@@ -20588,12 +20284,6 @@ a.drop-target,
 .zen .composer-actions .composer-settings,
 .zen .composer-actions-end .context-ring {
   display: none;
-}
-.zen .chat-head {
-  justify-content: center;
-}
-.zen .chat-title-zen {
-  opacity: 0.5;
 }
 
 /* MCP Apps (SEP-1865): the server's template in a sandboxed frame under its tool row. */

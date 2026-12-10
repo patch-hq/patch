@@ -15,7 +15,6 @@ import { deriveChatTitle } from '../lib/chatTitle.js';
 import { relativeTime } from '../lib/relativeTime.js';
 import { openPadBesideChat } from '../lib/openPad.js';
 import { OpenableButton } from './OpenableLink.js';
-import { NavHistoryControls } from './NavHistoryControls.js';
 import { count } from '@patch/wire';
 
 export function PadBadge({ pad }: { pad: PadView }): JSX.Element | null {
@@ -97,9 +96,7 @@ export function PadsPage(): JSX.Element {
   return (
     <main className="pads-route" data-testid="pads-route">
       <header className="route-head">
-        <div className="route-head-title">
-          <NavHistoryControls />
-        </div>
+        <div className="route-head-title"></div>
         <button
           type="button"
           className="primary-btn pads-new"

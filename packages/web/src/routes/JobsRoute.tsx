@@ -26,7 +26,6 @@ import { JobDefaults } from './JobDefaults.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { Toggle } from '../components/Toggle.js';
-import { NavHistoryControls } from '../components/NavHistoryControls.js';
 import { jobTriggerLabel, actionVerb, actionTarget, jobChatId } from '../lib/jobDescribe.js';
 import { relativeTime } from '../lib/relativeTime.js';
 import { groupJobs, isArchivedJob, isExpiredJob, type JobGroups } from '../lib/jobGroups.js';
@@ -218,9 +217,7 @@ export function JobsRoute(): JSX.Element {
   return (
     <main className="jobs-route" data-testid="jobs-route">
       <header className="route-head">
-        <div className="route-head-title">
-          <NavHistoryControls />
-        </div>
+        <div className="route-head-title"></div>
         <Link to="/jobs/new" className="primary-btn pads-new" data-testid="jobs-new">
           <Plus size={16} aria-hidden /> New job
         </Link>

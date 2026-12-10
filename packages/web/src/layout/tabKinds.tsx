@@ -17,6 +17,8 @@ import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { PatchWs } from '../api/ws.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { stripMarkdown } from '../lib/stripMarkdown.js';
+import { sendViewInput } from '../lib/browserView.js';
+import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { SETTINGS_PAGES, SETTINGS_PAGE_ALIASES } from '../routes/settings/pages.js';
 import type { Kind, Ref, RefOf, Tab } from '../model/types.js';
@@ -34,7 +36,7 @@ export interface ContentProps<R extends Ref> {
   clearSeq(): void;
 }
 
-/** A tab whose page keeps its own history (browser, artifact): back/forward drive that, not the tab's entries. */
+/** A tab whose page keeps its own history (browser): back/forward drive that, not the tab's entries. */
 export interface NavAdapter {
   canBack: boolean;
   canForward: boolean;
@@ -49,7 +51,8 @@ export interface KindBehaviour<R extends Ref> {
   path(ref: R): string;
   parse(url: URL): R | null;
   Content: ComponentType<ContentProps<R>>;
-  nav?(tab: Tab): NavAdapter;
+  /** A hook: it reads the page's live state. */
+  useNav?(tab: Tab): NavAdapter;
 }
 
 const enc = encodeURIComponent;
@@ -170,6 +173,20 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     parse: (url) => {
       const chatId = chatSub('browser')(url);
       return chatId ? { kind: 'browser', chatId } : null;
+    },
+    useNav: (tab) => {
+      const { chatId } = tab.entries[tab.at] as RefOf<'browser'>;
+      const frame = useBrowserHandoffStore((s) => s.frames[chatId]);
+      const live = (frame?.inputVersion ?? 0) >= 2;
+      const go = (action: 'back' | 'forward') => (): void => {
+        if (frame) sendViewInput(chatId, frame.tabId, { kind: 'nav', action });
+      };
+      return {
+        canBack: live && frame?.canGoBack === true,
+        canForward: live && frame?.canGoForward === true,
+        back: go('back'),
+        forward: go('forward'),
+      };
     },
     Content: content(
       () => import('../components/BrowserView.js').then((m) => m.BrowserView),
