@@ -373,6 +373,7 @@ describe('direct call speech detection', () => {
       }) as never,
       player: () => ({
         prepare: () => ({ play: async () => {}, stop: () => {} }),
+        open: () => silentPlayback,
         close: () => {},
       }),
     });
