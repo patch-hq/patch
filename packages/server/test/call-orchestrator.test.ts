@@ -57,7 +57,7 @@ function makeRouter(dir: string): NotificationRouter {
     logger: silent,
     registry,
     presence,
-    wsHub: makeFakeWsHub() as never,
+    connections: makeFakeWsHub() as never,
     dataDir: dir,
   });
 }
@@ -77,7 +77,7 @@ describe('CallOrchestrator — fanout failure catches', () => {
       logger: silent,
       registry,
       presence,
-      wsHub: wsHub as never,
+      connections: wsHub as never,
       dataDir: dir,
     });
     // routeDesktop is synchronous and never throws itself; force a failure by
@@ -91,7 +91,7 @@ describe('CallOrchestrator — fanout failure catches', () => {
     });
     const orch = new CallOrchestrator({
       logger: silent,
-      wsHub: wsHub as never,
+      connections: wsHub as never,
       router,
       timeoutMs: 60_000,
       idGenerator: () => 'call-desktop-fail',
@@ -112,13 +112,13 @@ describe('CallOrchestrator — fanout failure catches', () => {
       logger: silent,
       registry,
       presence,
-      wsHub: wsHub as never,
+      connections: wsHub as never,
       dataDir: dir,
       // No pushBackend configured → routePush throws "no push backend configured".
     });
     const orch = new CallOrchestrator({
       logger: silent,
-      wsHub: wsHub as never,
+      connections: wsHub as never,
       router,
       timeoutMs: 60_000,
       idGenerator: () => 'call-push-fail',
@@ -137,7 +137,7 @@ describe('CallOrchestrator — default id/timeout/clock (no overrides injected)'
     const wsHub = makeFakeWsHub();
     // No idGenerator, no nowMs, no timeoutMs — exercises every `?? `/ternary
     // default branch in startCall()/now().
-    const orch = new CallOrchestrator({ logger: silent, wsHub: wsHub as never, router });
+    const orch = new CallOrchestrator({ logger: silent, connections: wsHub as never, router });
     const callId = await orch.startCall({ type: 'patch.call', chatId: 'c1' });
     // randomUUID() shape check (loose — just confirms it's not our fixture ids).
     expect(callId).toMatch(/^[0-9a-f-]{36}$/);
@@ -151,7 +151,7 @@ describe('CallOrchestrator — default id/timeout/clock (no overrides injected)'
     const wsHub = makeFakeWsHub();
     const orch = new CallOrchestrator({
       logger: silent,
-      wsHub: wsHub as never,
+      connections: wsHub as never,
       router,
       idGenerator: () => 'call-custom-clock',
       nowMs: () => 42,
@@ -167,7 +167,7 @@ describe('CallOrchestrator.handleResponse — unknown call / decline branches', 
     const dir = tmpDir();
     const router = makeRouter(dir);
     const wsHub = makeFakeWsHub();
-    const orch = new CallOrchestrator({ logger: silent, wsHub: wsHub as never, router });
+    const orch = new CallOrchestrator({ logger: silent, connections: wsHub as never, router });
     expect(() =>
       orch.handleResponse('srf-1', {
         type: 'chat.call_response',
@@ -185,7 +185,7 @@ describe('CallOrchestrator.handleResponse — unknown call / decline branches', 
     const wsHub = makeFakeWsHub();
     const orch = new CallOrchestrator({
       logger: silent,
-      wsHub: wsHub as never,
+      connections: wsHub as never,
       router,
       timeoutMs: 60_000,
       idGenerator: () => 'call-decline',
@@ -224,12 +224,12 @@ describe('CallOrchestrator — timeout fallback push failure', () => {
         logger: silent,
         registry,
         presence,
-        wsHub: wsHub as never,
+        connections: wsHub as never,
         dataDir: dir,
       });
       const orch = new CallOrchestrator({
         logger: silent,
-        wsHub: wsHub as never,
+        connections: wsHub as never,
         router,
         timeoutMs: 30_000,
         idGenerator: () => 'call-timeout-fail',
@@ -249,7 +249,7 @@ describe('CallOrchestrator — timeout fallback push failure', () => {
     const dir = tmpDir();
     const router = makeRouter(dir);
     const wsHub = makeFakeWsHub();
-    const orch = new CallOrchestrator({ logger: silent, wsHub: wsHub as never, router });
+    const orch = new CallOrchestrator({ logger: silent, connections: wsHub as never, router });
     await (orch as unknown as { timeoutCall: (id: string) => Promise<void> }).timeoutCall(
       'never-started',
     );
@@ -263,7 +263,7 @@ describe('CallOrchestrator — timeout fallback push failure', () => {
     const wsHub = makeFakeWsHub();
     const orch = new CallOrchestrator({
       logger: silent,
-      wsHub: wsHub as never,
+      connections: wsHub as never,
       router,
       idGenerator: () => 'call-double-timeout',
     });
@@ -291,7 +291,7 @@ describe('CallOrchestrator — timeout fallback push failure', () => {
       const wsHub = makeFakeWsHub();
       const orch = new CallOrchestrator({
         logger: silent,
-        wsHub: wsHub as never,
+        connections: wsHub as never,
         router,
         timeoutMs: 30_000,
         idGenerator: () => 'call-early-accept',
@@ -323,7 +323,7 @@ describe('CallOrchestrator — reach (spec/09 § Reaching the user)', () => {
     const routeSpy = vi.spyOn(router, 'route');
     const orch = new CallOrchestrator({
       logger: silent,
-      wsHub: wsHub as never,
+      connections: wsHub as never,
       router,
       idGenerator: () => 'call-auto',
       reach: () => 'auto-notify',
@@ -352,7 +352,7 @@ describe('CallOrchestrator — reach (spec/09 § Reaching the user)', () => {
     const routeSpy = vi.spyOn(router, 'route').mockResolvedValue();
     const orch = new CallOrchestrator({
       logger: silent,
-      wsHub: wsHub as never,
+      connections: wsHub as never,
       router,
       idGenerator: () => 'call-nobody',
       reach: () => 'auto-notify',
@@ -370,7 +370,7 @@ describe('CallOrchestrator — reach (spec/09 § Reaching the user)', () => {
     const wsHub = makeFakeWsHub();
     const orch = new CallOrchestrator({
       logger: silent,
-      wsHub: wsHub as never,
+      connections: wsHub as never,
       router: makeRouter(dir),
       idGenerator: () => 'call-ring',
       timeoutMs: 60_000,
@@ -385,7 +385,7 @@ describe('CallOrchestrator — reach (spec/09 § Reaching the user)', () => {
     const wsHub = makeFakeWsHub();
     const orch = new CallOrchestrator({
       logger: silent,
-      wsHub: wsHub as never,
+      connections: wsHub as never,
       router: makeRouter(dir),
       idGenerator: () => 'call-feed-auto',
       reach: () => 'auto-notify',
@@ -407,7 +407,7 @@ describe('CallOrchestrator — reach (spec/09 § Reaching the user)', () => {
     const routeSpy = vi.spyOn(router, 'route');
     const orch = new CallOrchestrator({
       logger: silent,
-      wsHub: wsHub as never,
+      connections: wsHub as never,
       router,
       idGenerator: () => 'call-feed-notify',
       timeoutMs: 60_000,
@@ -428,7 +428,7 @@ describe('CallOrchestrator — reach (spec/09 § Reaching the user)', () => {
     const wsHub = makeFakeWsHub();
     const orch = new CallOrchestrator({
       logger: silent,
-      wsHub: wsHub as never,
+      connections: wsHub as never,
       router: makeRouter(dir),
       idGenerator: () => 'call-bare',
       timeoutMs: 60_000,

@@ -10,29 +10,10 @@
 // NO FALLBACK: an invalid/unfetchable URL is a 4xx/502 the client surfaces,
 // never a silently empty preview.
 
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
-import { verifySurfaceCredential } from '@patch/auth';
 import type { Registry } from './registry.js';
-
-async function requireAuth(req: FastifyRequest, registry: Registry): Promise<void> {
-  const generic = (): Error & { statusCode?: number } => {
-    const e = new Error('unauthenticated') as Error & { statusCode?: number };
-    e.statusCode = 401;
-    return e;
-  };
-  const account = registry.getAccount();
-  if (!account) throw generic();
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) throw generic();
-  const jwt = authHeader.slice('Bearer '.length).trim();
-  try {
-    const claims = await verifySurfaceCredential(jwt, { userPublicKey: account.userPublicKey });
-    if (registry.isRevoked(claims.surface_id)) throw generic();
-  } catch {
-    throw generic();
-  }
-}
+import { authed } from './http/authed.js';
 
 export interface LinkPreviewRoutesDeps {
   logger: Logger;
@@ -299,67 +280,65 @@ export function registerLinkPreviewRoutes(app: FastifyInstance, deps: LinkPrevie
     return { ok: true, target };
   }
 
-  app.get<{ Querystring: { url?: string } }>('/api/link-preview', async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
-    const validated = validateUrl((req.query?.url ?? '').toString().trim());
-    if (!validated.ok) {
-      return reply
-        .code(validated.status)
-        .send({ error: validated.error, message: validated.message });
-    }
-    let target = validated.target;
-    // The timer stays armed through the body read: headers arriving promptly
-    // says nothing about whether the body ever finishes.
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-    try {
-      let res: Response;
-      let html: string;
-      try {
-        const fetched = await fetchCheckingRedirects(
-          target,
-          {
-            signal: controller.signal,
-            headers: { accept: 'text/html', 'user-agent': 'Patch-LinkPreview/1.0' },
-          },
-          deps.logger,
-        );
-        if (!fetched.ok) {
-          return reply
-            .code(fetched.status)
-            .send({ error: fetched.error, message: fetched.message });
-        }
-        res = fetched.res;
-        target = fetched.url;
-        if (!res.ok) {
-          return reply.code(502).send({ error: 'fetch_failed', message: `upstream ${res.status}` });
-        }
-        const contentType = res.headers.get('content-type') ?? '';
-        if (!contentType.includes('text/html')) {
-          return reply
-            .code(415)
-            .send({ error: 'unsupported_content_type', message: contentType || 'unknown' });
-        }
-        html = await res.text();
-      } catch (e) {
-        deps.logger.warn(
-          { url: target.toString(), err: (e as Error).message },
-          'link-preview fetch failed',
-        );
-        return reply.code(502).send({ error: 'fetch_failed', message: (e as Error).message });
+  app.get(
+    '/api/link-preview',
+    authed<{ Querystring: { url?: string } }>(deps.registry, async (req, reply) => {
+      const validated = validateUrl((req.query?.url ?? '').toString().trim());
+      if (!validated.ok) {
+        return reply
+          .code(validated.status)
+          .send({ error: validated.error, message: validated.message });
       }
-      const preview = parsePreview(html, target.toString());
-      return reply.code(200).send({ url: target.toString(), ...preview } satisfies LinkPreview);
-    } finally {
-      clearTimeout(timeout);
-    }
-  });
+      let target = validated.target;
+      // The timer stays armed through the body read: headers arriving promptly
+      // says nothing about whether the body ever finishes.
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+      try {
+        let res: Response;
+        let html: string;
+        try {
+          const fetched = await fetchCheckingRedirects(
+            target,
+            {
+              signal: controller.signal,
+              headers: { accept: 'text/html', 'user-agent': 'Patch-LinkPreview/1.0' },
+            },
+            deps.logger,
+          );
+          if (!fetched.ok) {
+            return reply
+              .code(fetched.status)
+              .send({ error: fetched.error, message: fetched.message });
+          }
+          res = fetched.res;
+          target = fetched.url;
+          if (!res.ok) {
+            return reply
+              .code(502)
+              .send({ error: 'fetch_failed', message: `upstream ${res.status}` });
+          }
+          const contentType = res.headers.get('content-type') ?? '';
+          if (!contentType.includes('text/html')) {
+            return reply
+              .code(415)
+              .send({ error: 'unsupported_content_type', message: contentType || 'unknown' });
+          }
+          html = await res.text();
+        } catch (e) {
+          deps.logger.warn(
+            { url: target.toString(), err: (e as Error).message },
+            'link-preview fetch failed',
+          );
+          return reply.code(502).send({ error: 'fetch_failed', message: (e as Error).message });
+        }
+        const preview = parsePreview(html, target.toString());
+        return reply.code(200).send({ url: target.toString(), ...preview } satisfies LinkPreview);
+      } finally {
+        clearTimeout(timeout);
+      }
+    }),
+  );
 
   // GET /api/link-preview/image?url=<absolute image url> — proxies the OG
   // image a preview points at, same-origin. A plain `<img src>` can't attach
@@ -371,82 +350,80 @@ export function registerLinkPreviewRoutes(app: FastifyInstance, deps: LinkPrevie
   // rather than the caller's, same rationale as the HTML fetch above, and the
   // web client turns the bytes into an object URL (same pattern as the file
   // browser's binary preview in chat-routes.ts).
-  app.get<{ Querystring: { url?: string } }>('/api/link-preview/image', async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
-    const validated = validateUrl((req.query?.url ?? '').toString().trim());
-    if (!validated.ok) {
-      return reply
-        .code(validated.status)
-        .send({ error: validated.error, message: validated.message });
-    }
-    const { target } = validated;
-    // Armed through the body read too, like the HTML fetch above.
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), IMAGE_FETCH_TIMEOUT_MS);
-    const tooLarge = () =>
-      reply.code(413).send({ error: 'image_too_large', message: 'image exceeds size limit' });
-    try {
-      let res: Response;
-      let contentType: string;
-      const chunks: Uint8Array[] = [];
-      try {
-        const fetched = await fetchCheckingRedirects(
-          target,
-          {
-            signal: controller.signal,
-            headers: { accept: 'image/*', 'user-agent': 'Patch-LinkPreview/1.0' },
-          },
-          deps.logger,
-        );
-        if (!fetched.ok) {
-          return reply
-            .code(fetched.status)
-            .send({ error: fetched.error, message: fetched.message });
-        }
-        res = fetched.res;
-        if (!res.ok) {
-          return reply.code(502).send({ error: 'fetch_failed', message: `upstream ${res.status}` });
-        }
-        contentType = res.headers.get('content-type') ?? '';
-        if (!contentType.startsWith('image/')) {
-          return reply
-            .code(415)
-            .send({ error: 'unsupported_content_type', message: contentType || 'unknown' });
-        }
-        const contentLength = Number(res.headers.get('content-length') ?? '0');
-        if (contentLength > MAX_IMAGE_BYTES) return tooLarge();
-        // The cap is enforced while reading, since content-length may be absent or wrong.
-        let total = 0;
-        if (res.body) {
-          for await (const chunk of res.body) {
-            total += chunk.byteLength;
-            if (total > MAX_IMAGE_BYTES) {
-              controller.abort();
-              return tooLarge();
-            }
-            chunks.push(chunk);
-          }
-        }
-      } catch (e) {
-        deps.logger.warn(
-          { url: target.toString(), err: (e as Error).message },
-          'link-preview image fetch failed',
-        );
-        return reply.code(502).send({ error: 'fetch_failed', message: (e as Error).message });
+  app.get(
+    '/api/link-preview/image',
+    authed<{ Querystring: { url?: string } }>(deps.registry, async (req, reply) => {
+      const validated = validateUrl((req.query?.url ?? '').toString().trim());
+      if (!validated.ok) {
+        return reply
+          .code(validated.status)
+          .send({ error: validated.error, message: validated.message });
       }
-      return reply
-        .code(200)
-        .header('content-type', contentType)
-        .header('cache-control', 'private, max-age=3600')
-        .send(Buffer.concat(chunks));
-    } finally {
-      clearTimeout(timeout);
-    }
-  });
+      const { target } = validated;
+      // Armed through the body read too, like the HTML fetch above.
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), IMAGE_FETCH_TIMEOUT_MS);
+      const tooLarge = () =>
+        reply.code(413).send({ error: 'image_too_large', message: 'image exceeds size limit' });
+      try {
+        let res: Response;
+        let contentType: string;
+        const chunks: Uint8Array[] = [];
+        try {
+          const fetched = await fetchCheckingRedirects(
+            target,
+            {
+              signal: controller.signal,
+              headers: { accept: 'image/*', 'user-agent': 'Patch-LinkPreview/1.0' },
+            },
+            deps.logger,
+          );
+          if (!fetched.ok) {
+            return reply
+              .code(fetched.status)
+              .send({ error: fetched.error, message: fetched.message });
+          }
+          res = fetched.res;
+          if (!res.ok) {
+            return reply
+              .code(502)
+              .send({ error: 'fetch_failed', message: `upstream ${res.status}` });
+          }
+          contentType = res.headers.get('content-type') ?? '';
+          if (!contentType.startsWith('image/')) {
+            return reply
+              .code(415)
+              .send({ error: 'unsupported_content_type', message: contentType || 'unknown' });
+          }
+          const contentLength = Number(res.headers.get('content-length') ?? '0');
+          if (contentLength > MAX_IMAGE_BYTES) return tooLarge();
+          // The cap is enforced while reading, since content-length may be absent or wrong.
+          let total = 0;
+          if (res.body) {
+            for await (const chunk of res.body) {
+              total += chunk.byteLength;
+              if (total > MAX_IMAGE_BYTES) {
+                controller.abort();
+                return tooLarge();
+              }
+              chunks.push(chunk);
+            }
+          }
+        } catch (e) {
+          deps.logger.warn(
+            { url: target.toString(), err: (e as Error).message },
+            'link-preview image fetch failed',
+          );
+          return reply.code(502).send({ error: 'fetch_failed', message: (e as Error).message });
+        }
+        return reply
+          .code(200)
+          .header('content-type', contentType)
+          .header('cache-control', 'private, max-age=3600')
+          .send(Buffer.concat(chunks));
+      } finally {
+        clearTimeout(timeout);
+      }
+    }),
+  );
 }

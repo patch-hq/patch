@@ -104,7 +104,9 @@ describe('Sidebar — Tasks grouping', () => {
     expect(within(veg).getByTestId('chat-row-cp')).toBeInTheDocument();
     expect(within(veg).getByTestId('task-count-veg')).toHaveTextContent('2');
     expect(screen.getByTestId('task-empty-empty')).toBeInTheDocument();
-    expect(within(screen.getByTestId('tasks-unsorted')).getByTestId('chat-row-c2')).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('tasks-unsorted')).getByTestId('chat-row-c2'),
+    ).toBeInTheDocument();
     const pinned = screen.getByTestId('pinned-section');
     expect(within(pinned).queryByTestId('chat-row-cp')).toBeNull();
     expect(within(pinned).getByTestId('chat-row-cq')).toBeInTheDocument();

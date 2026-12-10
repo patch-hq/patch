@@ -23,7 +23,10 @@ async function openTasks(page: Page, url = HARNESS): Promise<void> {
 test.describe('Tasks grouping', () => {
   test('the switch offers Tasks and draws areas, tasks and unsorted chats', async ({ page }) => {
     await openTasks(page);
-    await expect(page.getByTestId('sidebar-grouping-tasks')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('sidebar-grouping-tasks')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     for (const name of ['Home', 'Work', 'Patch']) {
       await expect(page.locator('.task-area .folder-head-label', { hasText: name })).toBeVisible();
     }
@@ -33,7 +36,9 @@ test.describe('Tasks grouping', () => {
     await expect(veg.getByTestId('chat-row-chat_md')).toBeVisible();
     await expect(page.getByTestId('task-empty-task-timesheet')).toBeVisible();
     await expect(page.getByTestId('tasks-unsorted')).toBeVisible();
-    await expect(page.getByTestId('tasks-unsorted').getByTestId('chat-row-chat_furniture')).toBeVisible();
+    await expect(
+      page.getByTestId('tasks-unsorted').getByTestId('chat-row-chat_furniture'),
+    ).toBeVisible();
     // The choice persists.
     await page.reload();
     await expect(page.getByTestId('tasks-list')).toBeVisible();
@@ -53,7 +58,9 @@ test.describe('Tasks grouping', () => {
     await page.getByTestId('new-area').click();
     await page.getByTestId('new-area-input').fill('Garden');
     await page.getByTestId('new-area-input').press('Enter');
-    await expect(page.locator('.task-area .folder-head-label', { hasText: 'Garden' })).toBeVisible();
+    await expect(
+      page.locator('.task-area .folder-head-label', { hasText: 'Garden' }),
+    ).toBeVisible();
 
     const head = page.locator('.task-area', { hasText: 'Garden' }).first();
     await head.locator('.folder-head').hover();
@@ -98,9 +105,9 @@ test.describe('Tasks grouping', () => {
     await page.getByTestId('task-tick-task-veg').click();
     // Navigating within the app does not cancel it.
     await page.getByTestId('chat-row-chat_bus').click();
-    await expect.poll(() => ops(page), { timeout: 10_000 }).toEqual([
-      { kind: 'task.complete', id: 'task-veg' },
-    ]);
+    await expect
+      .poll(() => ops(page), { timeout: 10_000 })
+      .toEqual([{ kind: 'task.complete', id: 'task-veg' }]);
     await expect(page.getByTestId('task-task-veg')).toHaveCount(0);
   });
 
@@ -110,9 +117,9 @@ test.describe('Tasks grouping', () => {
     await page.getByTestId('chat-context-menu-chat_furniture-move-to-task').click();
     await expect(page.getByTestId('chat-context-menu-chat_furniture-section-Work')).toBeVisible();
     await page.getByTestId('chat-context-menu-chat_furniture-task-task-timesheet').click();
-    await expect.poll(() => ops(page)).toEqual([
-      { kind: 'chat.assign', chatId: 'chat_furniture', taskId: 'task-timesheet' },
-    ]);
+    await expect
+      .poll(() => ops(page))
+      .toEqual([{ kind: 'chat.assign', chatId: 'chat_furniture', taskId: 'task-timesheet' }]);
     // Now under that task: its menu ticks it and offers Take out of task.
     await page.getByTestId('sidebar-grouping-tasks').click();
     const row = page.getByTestId('task-task-timesheet').getByTestId('chat-row-chat_furniture');
@@ -123,7 +130,9 @@ test.describe('Tasks grouping', () => {
       page.getByTestId('chat-context-menu-chat_furniture-task-task-timesheet'),
     ).toHaveClass(/is-current/);
     await page.getByTestId('chat-context-menu-chat_furniture-take-out').click();
-    await expect(page.getByTestId('tasks-unsorted').getByTestId('chat-row-chat_furniture')).toBeVisible();
+    await expect(
+      page.getByTestId('tasks-unsorted').getByTestId('chat-row-chat_furniture'),
+    ).toBeVisible();
   });
 
   test('a new chat from a task carries it as a chip and files the chat in it', async ({ page }) => {
@@ -134,7 +143,11 @@ test.describe('Tasks grouping', () => {
       await r.fulfill({
         status: 202,
         contentType: 'application/json',
-        body: JSON.stringify({ chatId: 'c-new-in-task', folder: '/home/tom/projects/bus', status: 'pending' }),
+        body: JSON.stringify({
+          chatId: 'c-new-in-task',
+          folder: '/home/tom/projects/bus',
+          status: 'pending',
+        }),
       });
     });
     await openTasks(page);
@@ -150,9 +163,9 @@ test.describe('Tasks grouping', () => {
     await page.getByTestId('composer-input').fill('start the timesheet');
     await page.getByTestId('composer-input').press('Meta+Enter');
     await expect.poll(() => spawned).toBe(true);
-    await expect.poll(() => ops(page)).toEqual([
-      { kind: 'chat.assign', chatId: 'c-new-in-task', taskId: 'task-timesheet' },
-    ]);
+    await expect
+      .poll(() => ops(page))
+      .toEqual([{ kind: 'chat.assign', chatId: 'c-new-in-task', taskId: 'task-timesheet' }]);
   });
 
   test('× on the Task chip starts the chat outside any task', async ({ page }) => {

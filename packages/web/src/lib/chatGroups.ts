@@ -768,7 +768,12 @@ export function groupByTasks(
       name: a.name,
       tasks: tasks
         .filter((t) => t.areaId === a.id)
-        .map((t) => ({ id: t.id, areaId: t.areaId, name: t.name, rows: rowsByTask.get(t.id) ?? [] })),
+        .map((t) => ({
+          id: t.id,
+          areaId: t.areaId,
+          name: t.name,
+          rows: rowsByTask.get(t.id) ?? [],
+        })),
     })),
     unsorted,
     pinnedInTask,

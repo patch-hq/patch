@@ -125,11 +125,7 @@ function TaskBlock({
   };
 
   return (
-    <div
-      className={`task${done ? ' is-done' : ''}`}
-      data-testid={`task-${task.id}`}
-      role="list"
-    >
+    <div className={`task${done ? ' is-done' : ''}`} data-testid={`task-${task.id}`} role="list">
       <div
         className={`task-row${dropOver ? ' drop-target' : ''}`}
         role="listitem"
@@ -325,7 +321,9 @@ function AreaBlock({
       </div>
       {collapsed
         ? null
-        : area.tasks.map((t) => <TaskBlock key={t.id} task={t} areas={areas} renderRow={renderRow} />)}
+        : area.tasks.map((t) => (
+            <TaskBlock key={t.id} task={t} areas={areas} renderRow={renderRow} />
+          ))}
       {!collapsed && adding ? (
         <div className="task-row task-new">
           <span className="task-tick" aria-hidden="true" />

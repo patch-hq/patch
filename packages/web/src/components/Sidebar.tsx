@@ -698,12 +698,14 @@ function RegularSidebar({
   const taskAreas = useTasksStore((s) => s.areas);
   const taskList = useTasksStore((s) => s.tasks);
   const tasksView = useMemo(
-    () => (grouping === 'tasks' ? groupByTasks(view.pinned, view.folders, taskAreas, taskList) : null),
+    () =>
+      grouping === 'tasks' ? groupByTasks(view.pinned, view.folders, taskAreas, taskList) : null,
     [grouping, view.pinned, view.folders, taskAreas, taskList],
   );
   // Pinned chats that sit in a task are drawn under it, not in Pinned.
   const pinnedShown = useMemo(
-    () => (tasksView ? view.pinned.filter((c) => !tasksView.pinnedInTask.has(c.chatId)) : view.pinned),
+    () =>
+      tasksView ? view.pinned.filter((c) => !tasksView.pinnedInTask.has(c.chatId)) : view.pinned,
     [view.pinned, tasksView],
   );
   const listedGroups = grouping === 'status' ? statusGroups : view.folders;

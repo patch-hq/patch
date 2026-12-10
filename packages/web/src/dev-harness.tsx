@@ -3097,7 +3097,12 @@ const harnessTasks: { areas: TaskArea[]; tasks: TaskItem[] } = {
       name: 'Plan the veg patch',
       chatIds: ['chat_md', 'chat_table'],
     },
-    { id: 'task-boiler', areaId: 'area-home', name: 'Get the boiler serviced', chatIds: ['chat_perm_mode'] },
+    {
+      id: 'task-boiler',
+      areaId: 'area-home',
+      name: 'Get the boiler serviced',
+      chatIds: ['chat_perm_mode'],
+    },
     {
       id: 'task-review',
       areaId: 'area-work',
@@ -3145,7 +3150,8 @@ function applyHarnessTaskOp(op: TaskOp): void {
       break;
     case 'task.complete': {
       const done = t.tasks.find((k) => k.id === op.id);
-      for (const c of done?.chatIds ?? []) useChatStore.getState().patchRow(c, { status: 'archived' });
+      for (const c of done?.chatIds ?? [])
+        useChatStore.getState().patchRow(c, { status: 'archived' });
       t.tasks = t.tasks.filter((k) => k.id !== op.id);
       break;
     }

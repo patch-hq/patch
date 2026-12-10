@@ -43,7 +43,6 @@ import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
 import type { ChatRegistry } from '../chat-registry.js';
 import { loadLinkSecret } from '../artifacts.js';
-import { requireAuth } from '../folder-routes.js';
 import { batchMessage, type PicturePlan } from './format.js';
 import { renderChangePictures, renderThumbnails } from './pictures.js';
 import { ScreensError, screensFor, type Screen } from './screens.js';
@@ -56,6 +55,7 @@ import {
   type Device,
   type PadRecord,
 } from './store.js';
+import { authed } from '../http/authed.js';
 import { count } from '@patch/wire';
 
 const BRIDGE_SURFACE_ID = 'pads-bridge';
@@ -459,18 +459,6 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): ()
     return reply.code(500).send({ error: (err as Error).message });
   }
 
-  async function authed(req: FastifyRequest, reply: FastifyReply): Promise<boolean> {
-    try {
-      await requireAuth(req, deps.registry);
-      return true;
-    } catch (e) {
-      reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: 'unauthenticated' });
-      return false;
-    }
-  }
-
   const originOf = (req: FastifyRequest): string => {
     const proto =
       (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim() ??
@@ -483,139 +471,154 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): ()
   // A Pad has no size cap: a plan review can hold dozens of screens.
   const BIG = { bodyLimit: Number.MAX_SAFE_INTEGER };
 
-  app.get('/api/pads', async (req, reply) => {
-    if (!(await authed(req, reply))) return;
-    return { pads: store.list().map(view) };
-  });
+  app.get(
+    '/api/pads',
+    authed(deps.registry, async () => {
+      return { pads: store.list().map(view) };
+    }),
+  );
 
   // What the New Pad form offers under "Based on": the real screens earlier
   // Pads captured, grouped by the app they were for.
-  app.get('/api/pads/library', async (req, reply) => {
-    if (!(await authed(req, reply))) return;
-    const apps = new Map<
-      string,
-      { padId: string; screenId: string; name: string; thumbUrl: string | null; device: Device }[]
-    >();
-    for (const pad of store.list()) {
-      if (!pad.app) continue;
-      const v = view(pad);
-      for (const s of v.screens) {
-        const list = apps.get(pad.app) ?? [];
-        list.push({
-          padId: pad.id,
-          screenId: s.id,
-          name: s.name,
-          thumbUrl: s.thumbUrl,
-          device: pad.device,
-        });
-        apps.set(pad.app, list);
-      }
-    }
-    return { apps: [...apps].map(([app, screens]) => ({ app, screens })) };
-  });
-
-  app.post<{ Body: Record<string, any> }>('/api/pads', BIG, async (req, reply) => {
-    if (!(await authed(req, reply))) return;
-    try {
-      const b = req.body ?? {};
-      if (!deps.chatRegistry.get(String(b['chatId'] ?? ''))) {
-        throw new PadError(400, `chatId "${String(b['chatId'])}" is not a chat on this server`);
-      }
-      const device: Device = b['device'] === 'phone' ? 'phone' : 'desktop';
-      const captured = Array.isArray(b['screens']) ? b['screens'] : [];
-      const picks = Array.isArray(b['from']) ? b['from'] : [];
-      const pad = store.create({
-        name: String(b['name'] ?? ''),
-        app: typeof b['app'] === 'string' && b['app'] ? b['app'] : null,
-        chatId: String(b['chatId']),
-        device,
-      });
-      try {
-        if (captured.length === 0 && picks.length === 0) {
-          // Blank: one empty screen to start designing on.
-          addCaptured(pad.id, [{ name: 'Screen 1', html: BLANK_PAGE }]);
+  app.get(
+    '/api/pads/library',
+    authed(deps.registry, async () => {
+      const apps = new Map<
+        string,
+        { padId: string; screenId: string; name: string; thumbUrl: string | null; device: Device }[]
+      >();
+      for (const pad of store.list()) {
+        if (!pad.app) continue;
+        const v = view(pad);
+        for (const s of v.screens) {
+          const list = apps.get(pad.app) ?? [];
+          list.push({
+            padId: pad.id,
+            screenId: s.id,
+            name: s.name,
+            thumbUrl: s.thumbUrl,
+            device: pad.device,
+          });
+          apps.set(pad.app, list);
         }
-        if (captured.length) addCaptured(pad.id, captured);
-        if (picks.length) addFromLibrary(pad.id, picks);
-        screensOf(pad.id);
-      } catch (err) {
-        store.remove(pad.id);
-        throw err;
       }
-      refreshThumbs(pad.id);
-      return view(store.mustGet(pad.id));
-    } catch (err) {
-      return fail(reply, err);
-    }
-  });
+      return { apps: [...apps].map(([app, screens]) => ({ app, screens })) };
+    }),
+  );
+
+  app.post(
+    '/api/pads',
+    BIG,
+    authed<{ Body: Record<string, any> }>(deps.registry, async (req, reply) => {
+      try {
+        const b = req.body ?? {};
+        if (!deps.chatRegistry.get(String(b['chatId'] ?? ''))) {
+          throw new PadError(400, `chatId "${String(b['chatId'])}" is not a chat on this server`);
+        }
+        const device: Device = b['device'] === 'phone' ? 'phone' : 'desktop';
+        const captured = Array.isArray(b['screens']) ? b['screens'] : [];
+        const picks = Array.isArray(b['from']) ? b['from'] : [];
+        const pad = store.create({
+          name: String(b['name'] ?? ''),
+          app: typeof b['app'] === 'string' && b['app'] ? b['app'] : null,
+          chatId: String(b['chatId']),
+          device,
+        });
+        try {
+          if (captured.length === 0 && picks.length === 0) {
+            // Blank: one empty screen to start designing on.
+            addCaptured(pad.id, [{ name: 'Screen 1', html: BLANK_PAGE }]);
+          }
+          if (captured.length) addCaptured(pad.id, captured);
+          if (picks.length) addFromLibrary(pad.id, picks);
+          screensOf(pad.id);
+        } catch (err) {
+          store.remove(pad.id);
+          throw err;
+        }
+        refreshThumbs(pad.id);
+        return view(store.mustGet(pad.id));
+      } catch (err) {
+        return fail(reply, err);
+      }
+    }),
+  );
 
   // Screens captured from the live app, added to a Pad that exists.
-  app.post<{ Params: { id: string }; Body: { screens?: { name: string; html: string }[] } }>(
+  app.post(
     '/api/pads/:id/screens',
     BIG,
-    async (req, reply) => {
-      if (!(await authed(req, reply))) return;
+    authed<{ Params: { id: string }; Body: { screens?: { name: string; html: string }[] } }>(
+      deps.registry,
+      async (req, reply) => {
+        try {
+          store.mustGet(req.params.id);
+          addCaptured(req.params.id, req.body?.screens ?? []);
+          screensOf(req.params.id);
+          store.touchFiles(req.params.id);
+          refreshThumbs(req.params.id);
+          return view(store.mustGet(req.params.id));
+        } catch (err) {
+          return fail(reply, err);
+        }
+      },
+    ),
+  );
+
+  app.get(
+    '/api/pads/:id',
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
       try {
-        store.mustGet(req.params.id);
-        addCaptured(req.params.id, req.body?.screens ?? []);
-        screensOf(req.params.id);
-        store.touchFiles(req.params.id);
-        refreshThumbs(req.params.id);
         return view(store.mustGet(req.params.id));
       } catch (err) {
         return fail(reply, err);
       }
-    },
+    }),
   );
 
-  app.get<{ Params: { id: string } }>('/api/pads/:id', async (req, reply) => {
-    if (!(await authed(req, reply))) return;
-    try {
-      return view(store.mustGet(req.params.id));
-    } catch (err) {
-      return fail(reply, err);
-    }
-  });
-
-  app.patch<{
-    Params: { id: string };
-    Body: { name?: string; device?: Device; share?: string; rotate?: boolean };
-  }>('/api/pads/:id', async (req, reply) => {
-    if (!(await authed(req, reply))) return;
-    try {
-      const pad = store.mustGet(req.params.id);
-      if (typeof req.body?.name === 'string' && req.body.name.trim())
-        pad.name = req.body.name.trim();
-      if (req.body?.device === 'desktop' || req.body?.device === 'phone')
-        pad.device = req.body.device;
-      const mode = req.body?.share;
-      if (mode !== undefined) {
-        if (mode === 'private') delete pad.share;
-        else if (mode === 'link' || mode === 'public') {
-          // A fresh token on first link share, or when asked to revoke the old link.
-          const token =
-            pad.share?.token && req.body?.rotate !== true
-              ? pad.share.token
-              : randomBytes(16).toString('hex');
-          pad.share = { mode, token };
-        } else throw new PadError(400, 'share must be private, link or public');
+  app.patch(
+    '/api/pads/:id',
+    authed<{
+      Params: { id: string };
+      Body: { name?: string; device?: Device; share?: string; rotate?: boolean };
+    }>(deps.registry, async (req, reply) => {
+      try {
+        const pad = store.mustGet(req.params.id);
+        if (typeof req.body?.name === 'string' && req.body.name.trim())
+          pad.name = req.body.name.trim();
+        if (req.body?.device === 'desktop' || req.body?.device === 'phone')
+          pad.device = req.body.device;
+        const mode = req.body?.share;
+        if (mode !== undefined) {
+          if (mode === 'private') delete pad.share;
+          else if (mode === 'link' || mode === 'public') {
+            // A fresh token on first link share, or when asked to revoke the old link.
+            const token =
+              pad.share?.token && req.body?.rotate !== true
+                ? pad.share.token
+                : randomBytes(16).toString('hex');
+            pad.share = { mode, token };
+          } else throw new PadError(400, 'share must be private, link or public');
+        }
+        store.save(pad);
+        return view(pad);
+      } catch (err) {
+        return fail(reply, err);
       }
-      store.save(pad);
-      return view(pad);
-    } catch (err) {
-      return fail(reply, err);
-    }
-  });
+    }),
+  );
 
-  app.delete<{ Params: { id: string } }>('/api/pads/:id', async (req, reply) => {
-    if (!(await authed(req, reply))) return;
-    try {
-      store.remove(req.params.id);
-      return reply.code(204).send();
-    } catch (err) {
-      return fail(reply, err);
-    }
-  });
+  app.delete(
+    '/api/pads/:id',
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+      try {
+        store.remove(req.params.id);
+        return reply.code(204).send();
+      } catch (err) {
+        return fail(reply, err);
+      }
+    }),
+  );
 
   // ---------------------------------- 2. editor + files (signed, iframe) --
 

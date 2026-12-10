@@ -3,22 +3,22 @@
 //  POST /api/auth/push/register    — JWT-authed; surface registers an Expo push token.
 //  POST /api/speak-test            — JWT-authed; send one `chat.speak` to exactly one surface.
 
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import { verifySurfaceCredential } from '@patch/auth';
 import type { ChatSpeakEvent } from '@patch/wire';
 import { PushTokenDeadError, type Registry } from '../registry.js';
 import type { HostLink } from '../host-link.js';
 import type { PresenceTracker } from '../presence.js';
-import type { WsHub } from '../ws-hub.js';
+import type { SurfaceConnections } from '../areas/connections.js';
+import { authed } from '../http/authed.js';
 
 export interface NotificationRoutesDeps {
   logger: Logger;
   registry: Registry;
   hostLink: HostLink;
   presence: PresenceTracker;
-  wsHub: WsHub;
+  connections: SurfaceConnections;
   nowMs?: () => number;
   idGenerator?: () => string;
 }
@@ -62,30 +62,6 @@ const SpeakTestBody = z
     message: 'give exactly one of surfaceId or kind',
   });
 
-async function requireAuth(
-  req: FastifyRequest,
-  registry: Registry,
-): Promise<{ accountId: string; surfaceId: string }> {
-  const generic = (): Error & { statusCode?: number } => {
-    const e = new Error('unauthenticated') as Error & { statusCode?: number };
-    e.statusCode = 401;
-    return e;
-  };
-  const account = registry.getAccount();
-  if (!account) throw generic();
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) throw generic();
-  const jwt = authHeader.slice('Bearer '.length).trim();
-  let claims;
-  try {
-    claims = await verifySurfaceCredential(jwt, { userPublicKey: account.userPublicKey });
-  } catch {
-    throw generic();
-  }
-  if (registry.isRevoked(claims.surface_id)) throw generic();
-  return { accountId: account.accountId, surfaceId: claims.surface_id };
-}
-
 export function registerNotificationRoutes(
   app: FastifyInstance,
   deps: NotificationRoutesDeps,
@@ -93,118 +69,101 @@ export function registerNotificationRoutes(
   const now = (): number => (deps.nowMs ? deps.nowMs() : Date.now());
 
   // ---- POST /api/auth/push/register ----
-  app.post('/api/auth/push/register', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      // Defensive: requireAuth only ever throws via its internal `generic()`
-      // helper, which always sets `.statusCode = 401` — the `?? 401` fallback
-      // is unreachable unless requireAuth's contract changes.
-      return (
-        reply
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    const parsed = PushRegisterBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
-    }
-    try {
-      deps.registry.registerPushToken({
-        surfaceId: auth.surfaceId,
-        accountId: auth.accountId,
-        token: parsed.data.token,
-        registeredAt: now(),
-        fresh: parsed.data.fresh === true,
-      });
-    } catch (e) {
-      if (!(e instanceof PushTokenDeadError)) throw e;
-      deps.logger.warn(
-        { surfaceId: auth.surfaceId, reason: e.reason },
-        'push token refused: Expo reported it dead',
-      );
-      return reply.code(409).send({ error: 'push_token_dead', message: e.message });
-    }
-    deps.logger.info({ surfaceId: auth.surfaceId }, 'push token registered');
-    return reply.code(200).send({ ok: true });
-  });
+  app.post(
+    '/api/auth/push/register',
+    authed(deps.registry, async (req, reply, auth) => {
+      const parsed = PushRegisterBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      try {
+        deps.registry.registerPushToken({
+          surfaceId: auth.surfaceId,
+          accountId: auth.accountId,
+          token: parsed.data.token,
+          registeredAt: now(),
+          fresh: parsed.data.fresh === true,
+        });
+      } catch (e) {
+        if (!(e instanceof PushTokenDeadError)) throw e;
+        deps.logger.warn(
+          { surfaceId: auth.surfaceId, reason: e.reason },
+          'push token refused: Expo reported it dead',
+        );
+        return reply.code(409).send({ error: 'push_token_dead', message: e.message });
+      }
+      deps.logger.info({ surfaceId: auth.surfaceId }, 'push token registered');
+      return reply.code(200).send({ ok: true });
+    }),
+  );
 
   // ---- POST /api/speak-test ----
-  app.post('/api/speak-test', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply.code(401).send({ error: (e as Error).message });
-    }
-    const parsed = SpeakTestBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
-    }
-    const body = parsed.data;
-    // By id, exactly that surface. By kind, the most recently heard live one.
-    const live = deps.presence
-      .snapshot()
-      .filter((r) => r.accountId === auth.accountId && r.status !== 'offline');
-    const target =
-      body.surfaceId !== undefined
-        ? live.find((r) => r.surfaceId === body.surfaceId)
-        : live
-            .filter((r) => r.surfaceKind === body.kind)
-            .sort((a, b) => b.lastHeartbeat - a.lastHeartbeat)[0];
-    if (!target) {
+  app.post(
+    '/api/speak-test',
+    authed(deps.registry, async (req, reply, auth) => {
+      const parsed = SpeakTestBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      const body = parsed.data;
+      // By id, exactly that surface. By kind, the most recently heard live one.
+      const live = deps.presence
+        .snapshot()
+        .filter((r) => r.accountId === auth.accountId && r.status !== 'offline');
+      const target =
+        body.surfaceId !== undefined
+          ? live.find((r) => r.surfaceId === body.surfaceId)
+          : live
+              .filter((r) => r.surfaceKind === body.kind)
+              .sort((a, b) => b.lastHeartbeat - a.lastHeartbeat)[0];
+      if (!target) {
+        deps.logger.info(
+          { surfaceId: body.surfaceId, kind: body.kind },
+          'speak-test: no such live surface',
+        );
+        return reply.code(404).send({ error: 'no such live surface' });
+      }
+      const callId = `speak-test-${deps.idGenerator ? deps.idGenerator() : now()}`;
+      const speak: ChatSpeakEvent = {
+        type: 'chat.speak',
+        callId,
+        chatId: body.chatId,
+        message: body.text,
+      };
+      if (!deps.connections.sendToSurface(target.surfaceId, speak)) {
+        deps.logger.warn(
+          { surfaceId: target.surfaceId, callId },
+          'speak-test: surface has no open socket',
+        );
+        return reply.code(409).send({ error: 'surface has no open connection' });
+      }
       deps.logger.info(
-        { surfaceId: body.surfaceId, kind: body.kind },
-        'speak-test: no such live surface',
+        {
+          callId,
+          surfaceId: target.surfaceId,
+          surfaceKind: target.surfaceKind,
+          chatId: body.chatId,
+        },
+        'speak-test: chat.speak sent to one surface',
       );
-      return reply.code(404).send({ error: 'no such live surface' });
-    }
-    const callId = `speak-test-${deps.idGenerator ? deps.idGenerator() : now()}`;
-    const speak: ChatSpeakEvent = {
-      type: 'chat.speak',
-      callId,
-      chatId: body.chatId,
-      message: body.text,
-    };
-    if (!deps.wsHub.sendToSurface(target.surfaceId, speak)) {
-      deps.logger.warn(
-        { surfaceId: target.surfaceId, callId },
-        'speak-test: surface has no open socket',
-      );
-      return reply.code(409).send({ error: 'surface has no open connection' });
-    }
-    deps.logger.info(
-      { callId, surfaceId: target.surfaceId, surfaceKind: target.surfaceKind, chatId: body.chatId },
-      'speak-test: chat.speak sent to one surface',
-    );
-    return reply.code(200).send({
-      ok: true,
-      callId,
-      surfaceId: target.surfaceId,
-      surfaceKind: target.surfaceKind,
-    });
-  });
+      return reply.code(200).send({
+        ok: true,
+        callId,
+        surfaceId: target.surfaceId,
+        surfaceKind: target.surfaceKind,
+      });
+    }),
+  );
 
   // ---- DELETE /api/auth/push/register ----
   // The device's master "Notifications off" switch: drop this surface's token so
   // no push is sent to it. Re-registering (POST) turns it back on.
-  app.delete('/api/auth/push/register', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    const removed = deps.registry.removePushTokenForSurface(auth.surfaceId);
-    deps.logger.info({ surfaceId: auth.surfaceId, removed }, 'push token unregistered');
-    return reply.code(200).send({ ok: true, removed });
-  });
+  app.delete(
+    '/api/auth/push/register',
+    authed(deps.registry, async (req, reply, auth) => {
+      const removed = deps.registry.removePushTokenForSurface(auth.surfaceId);
+      deps.logger.info({ surfaceId: auth.surfaceId, removed }, 'push token unregistered');
+      return reply.code(200).send({ ok: true, removed });
+    }),
+  );
 }

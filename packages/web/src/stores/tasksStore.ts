@@ -10,7 +10,13 @@
 // NO FALLBACK: an op with no connection is an error toast, not a silent drop.
 
 import { create } from 'zustand';
-import { errorCopy, type TaskArea, type TaskItem, type TaskOp, type TasksStateEvent } from '@patch/wire';
+import {
+  errorCopy,
+  type TaskArea,
+  type TaskItem,
+  type TaskOp,
+  type TasksStateEvent,
+} from '@patch/wire';
 import { getActiveWs } from '../api/ws.js';
 import { useUiStore } from './uiStore.js';
 
@@ -58,7 +64,9 @@ const timers = new Map<string, ReturnType<typeof setTimeout>>();
 export function sendTaskOp(op: TaskOp): boolean {
   const ws = getActiveWs();
   if (ws === null) {
-    useUiStore.getState().pushError(errorCopy.failed('edit'), { detail: 'Not connected to the server' });
+    useUiStore
+      .getState()
+      .pushError(errorCopy.failed('edit'), { detail: 'Not connected to the server' });
     return false;
   }
   ws.send({ type: 'tasks.op', op });

@@ -17,11 +17,9 @@ import {
   mintSurfaceCredential,
   verifySurfaceCredential,
   type DeviceSurfaceKind,
-  type SurfaceKind,
 } from '@patch/auth';
 import { ulid } from 'ulid';
 import { z } from 'zod';
-import { requireAuth } from './folder-routes.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import {
   decodeDeviceControl,
@@ -35,6 +33,7 @@ import { DIAG_CLIP_MAX_BYTES, DeviceDiag, DiagError } from './device-diag.js';
 import type { Timer } from '@patch/wire';
 import type { ScreenService } from './screens.js';
 import type { TvService } from './tv.js';
+import { authed } from './http/authed.js';
 
 /** A TV is a screen too: it is shown the same pages, cards and timers. */
 const isScreenKind = (kind: DeviceSurfaceKind): boolean => kind === 'screen' || kind === 'tv';
@@ -499,101 +498,96 @@ export function registerDeviceControlRoute(
   // Settings → Voice devices → Add device: a long-lived token the device is set
   // up with. It is shown once; revoking it (POST /api/auth/revoke) cuts the
   // device off, including a connection that is already open.
-  app.post('/api/devices', async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch {
-      return reply.code(401).send({ error: 'unauthenticated' });
-    }
-    const parsed = AddDeviceBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({
-        error: 'invalid_input',
-        message: 'label is required (1-60 characters), and kind is voice-device, screen or tv',
+  app.post(
+    '/api/devices',
+    authed(deps.registry, async (req, reply) => {
+      const parsed = AddDeviceBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error: 'invalid_input',
+          message: 'label is required (1-60 characters), and kind is voice-device, screen or tv',
+        });
+      }
+      const key = deps.registry.getAccountPrivateKey();
+      if (!key) return reply.code(503).send({ error: 'no_account' });
+      const surfaceId = ulid();
+      const token = await mintSurfaceCredential({
+        userPrivateKey: key,
+        surfaceId,
+        surfaceKind: parsed.data.kind,
+        label: parsed.data.label,
       });
-    }
-    const key = deps.registry.getAccountPrivateKey();
-    if (!key) return reply.code(503).send({ error: 'no_account' });
-    const surfaceId = ulid();
-    const token = await mintSurfaceCredential({
-      userPrivateKey: key,
-      surfaceId,
-      surfaceKind: parsed.data.kind,
-      label: parsed.data.label,
-    });
-    deps.registry.upsertSurface({
-      surfaceId,
-      surfaceKind: parsed.data.kind,
-      label: parsed.data.label,
-      issuedAt: Math.floor(now() / 1000),
-    });
-    deps.logger.info({ surfaceId, kind: parsed.data.kind }, 'device-control: device added');
-    // Where the device reaches this server from outside, when the server is told its public address.
-    const serverUrl = (process.env['PATCH_PUBLIC_URL'] ?? process.env['PATCH_SERVER_URL'] ?? '')
-      .trim()
-      .replace(/\/+$/, '');
-    return reply
-      .code(200)
-      .send({ surfaceId, label: parsed.data.label, token, serverUrl: serverUrl || null });
-  });
+      deps.registry.upsertSurface({
+        surfaceId,
+        surfaceKind: parsed.data.kind,
+        label: parsed.data.label,
+        issuedAt: Math.floor(now() / 1000),
+      });
+      deps.logger.info({ surfaceId, kind: parsed.data.kind }, 'device-control: device added');
+      // Where the device reaches this server from outside, when the server is told its public address.
+      const serverUrl = (process.env['PATCH_PUBLIC_URL'] ?? process.env['PATCH_SERVER_URL'] ?? '')
+        .trim()
+        .replace(/\/+$/, '');
+      return reply
+        .code(200)
+        .send({ surfaceId, label: parsed.data.label, token, serverUrl: serverUrl || null });
+    }),
+  );
 
   // spec/16 § Diagnostics: run one console command on a connected voice device.
   // The account's own surfaces only; a screen's or a device's token is refused.
-  app.post<{ Params: { id: string } }>('/api/devices/:id/diag', async (req, reply) => {
-    let callerKind: SurfaceKind;
-    try {
-      callerKind = (await requireAuth(req, deps.registry)).surfaceKind;
-    } catch {
-      return reply.code(401).send({ error: 'unauthenticated' });
-    }
-    if (isDeviceSurfaceKind(callerKind)) {
-      return reply
-        .code(403)
-        .send({ error: 'forbidden', message: 'a device cannot run diagnostics' });
-    }
-    const parsed = DiagBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply
-        .code(400)
-        .send({ error: 'invalid_input', message: 'command is required (1-255 characters)' });
-    }
-    const deviceId = req.params.id;
-    deps.logger.info({ deviceId, command: parsed.data.command }, 'device-control: diag');
-    try {
-      const clip =
-        parsed.data.audio === undefined ? undefined : Buffer.from(parsed.data.audio, 'base64');
-      if (
-        clip !== undefined &&
-        (clip.length === 0 || clip.length % 2 !== 0 || clip.length > DIAG_CLIP_MAX_BYTES)
-      ) {
-        return reply.code(400).send({
-          error: 'invalid_input',
-          message: 'audio is base64 PCM16 16 kHz mono, 15 seconds at most',
-        });
-      }
-      const answer = await diag.run(deviceId, parsed.data.command, clip);
-      return reply.code(answer.ok ? 200 : 422).send({
-        ok: answer.ok,
-        output: answer.output,
-        ...(answer.audio
-          ? {
-              audio: {
-                format: 'pcm_s16le',
-                sampleRate: 16000,
-                base64: answer.audio.toString('base64'),
-              },
-            }
-          : {}),
-      });
-    } catch (err) {
-      if (err instanceof DiagError) {
+  app.post(
+    '/api/devices/:id/diag',
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
+      if (isDeviceSurfaceKind(auth.surfaceKind)) {
         return reply
-          .code(err.code === 'device_offline' ? 409 : 504)
-          .send({ error: err.code, message: err.message });
+          .code(403)
+          .send({ error: 'forbidden', message: 'a device cannot run diagnostics' });
       }
-      throw err;
-    }
-  });
+      const parsed = DiagBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply
+          .code(400)
+          .send({ error: 'invalid_input', message: 'command is required (1-255 characters)' });
+      }
+      const deviceId = req.params.id;
+      deps.logger.info({ deviceId, command: parsed.data.command }, 'device-control: diag');
+      try {
+        const clip =
+          parsed.data.audio === undefined ? undefined : Buffer.from(parsed.data.audio, 'base64');
+        if (
+          clip !== undefined &&
+          (clip.length === 0 || clip.length % 2 !== 0 || clip.length > DIAG_CLIP_MAX_BYTES)
+        ) {
+          return reply.code(400).send({
+            error: 'invalid_input',
+            message: 'audio is base64 PCM16 16 kHz mono, 15 seconds at most',
+          });
+        }
+        const answer = await diag.run(deviceId, parsed.data.command, clip);
+        return reply.code(answer.ok ? 200 : 422).send({
+          ok: answer.ok,
+          output: answer.output,
+          ...(answer.audio
+            ? {
+                audio: {
+                  format: 'pcm_s16le',
+                  sampleRate: 16000,
+                  base64: answer.audio.toString('base64'),
+                },
+              }
+            : {}),
+        });
+      } catch (err) {
+        if (err instanceof DiagError) {
+          return reply
+            .code(err.code === 'device_offline' ? 409 : 504)
+            .send({ error: err.code, message: err.message });
+        }
+        throw err;
+      }
+    }),
+  );
 
   const announce = (a: Announcement): number => {
     const reachable = [...live.values()].filter(

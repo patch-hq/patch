@@ -1656,7 +1656,7 @@ describe('WS hub host gate', () => {
         hostId: 'daemon-1',
         label: 'attacker',
       });
-      const code = await connectExpectClose(h.url, 'daemon', daemonKey);
+      const code = await connectExpectClose(h.url, 'host', daemonKey);
       expect(code).toBe(4401);
     } finally {
       await h.close();
@@ -1674,7 +1674,7 @@ describe('WS hub host gate', () => {
         hostId: 'daemon-OTHER', // not the registered id
         label: 'rogue',
       });
-      const code = await connectExpectClose(h.url, 'daemon', daemonKey);
+      const code = await connectExpectClose(h.url, 'host', daemonKey);
       expect(code).toBe(4401);
     } finally {
       await h.close();
@@ -1691,7 +1691,7 @@ describe('WS hub host gate', () => {
         hostId: 'daemon-1',
         label: 'd',
       });
-      const code = await connectExpectClose(h.url, 'daemon', daemonKey);
+      const code = await connectExpectClose(h.url, 'host', daemonKey);
       expect(code).toBe(4401);
     } finally {
       await h.close();
@@ -1942,7 +1942,7 @@ describe('WS hub host gate', () => {
       await closed; // live socket severed
 
       // A subsequent host hello is rejected.
-      const reconnectCode = await connectExpectClose(h.url, 'daemon', daemonKey);
+      const reconnectCode = await connectExpectClose(h.url, 'host', daemonKey);
       expect(reconnectCode).toBe(4401);
     } finally {
       await h.close();

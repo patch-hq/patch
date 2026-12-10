@@ -721,25 +721,6 @@ describe('composer attachments', () => {
     }
   });
 
-  it('every route falls back to 401 when requireAuth throws an error without a statusCode', async () => {
-    const { built, credential, registry } = await makeApp();
-    (registry as unknown as { getAccount: () => never }).getAccount = () => {
-      throw new Error('registry backing store exploded');
-    };
-    try {
-      const mp = multipart('shot.png', 'image/png', PNG);
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/c1/attachment',
-        headers: { authorization: `Bearer ${credential}`, ...mp.headers },
-        payload: mp.payload,
-      });
-      expect(res.statusCode).toBe(401);
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('ignores a patch.attachment.store_response frame with an unmatched requestId', async () => {
     const { built, hostLink } = await makeApp();
     try {

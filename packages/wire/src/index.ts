@@ -223,6 +223,7 @@ export * from './accountState.js';
 // Claude on Amazon Bedrock: spend month and cap (spec/10 § Spending caps).
 export * from './bedrock.js';
 export * from './codec.js';
+export * from './persisted-names.js';
 export * from './openEnum.js';
 export * from './compatContract.js';
 export * from './host-health.js';

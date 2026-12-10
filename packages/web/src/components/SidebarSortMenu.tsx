@@ -13,7 +13,10 @@ export function SidebarSortMenu(): JSX.Element {
   const chatSort = useUiStore((s) => s.chatSort);
   const setChatSort = useUiStore((s) => s.setChatSort);
   const tasksOn = useExperimentalTasks();
-  const grouping = effectiveGrouping(useUiStore((s) => s.grouping), tasksOn);
+  const grouping = effectiveGrouping(
+    useUiStore((s) => s.grouping),
+    tasksOn,
+  );
   const setGrouping = useUiStore((s) => s.setGrouping);
   return (
     <>

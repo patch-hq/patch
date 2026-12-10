@@ -1,0 +1,42 @@
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { registerArtifactRoutes } from '../artifacts.js';
+import { CaptureStore, registerCaptureRoutes } from '../captures.js';
+import { registerPadRoutes } from '../pads/routes.js';
+import { configuredPublicUrl } from '../public-url.js';
+import type { CoreArea } from './core.js';
+
+export interface ArtifactsArea {
+  /** Where published pages live, and where signed pad links take their secret from. */
+  artifactsDir: string;
+}
+
+/**
+ * Pages and design spaces an agent puts in front of the user: the host
+ * publishes a page over the link and the server serves it from an unguessable
+ * URL in an opaque origin; pads are spaces the agent starts and the user edits.
+ */
+export function buildArtifactsArea(app: FastifyInstance, core: CoreArea): ArtifactsArea {
+  const { log, registry, accountDir, idGenerator, chatRegistry, hostLink } = core;
+  const artifactsDir = process.env['PATCH_ARTIFACTS_DIR'] ?? join(accountDir, 'artifacts');
+  registerArtifactRoutes(app, {
+    logger: log.child({ component: 'artifacts' }),
+    hostLink,
+    registry,
+    artifactsDir,
+  });
+  const captures = new CaptureStore(join(accountDir, 'captures'));
+  registerCaptureRoutes(app, { registry, store: captures });
+  registerPadRoutes(app, {
+    captures,
+    logger: log.child({ component: 'pads' }),
+    hostLink,
+    registry,
+    chatRegistry,
+    idGenerator,
+    publicUrl: configuredPublicUrl,
+    padsDir: process.env['PATCH_PADS_DIR'] ?? join(accountDir, 'pads'),
+    secretDir: artifactsDir,
+  });
+  return { artifactsDir };
+}
