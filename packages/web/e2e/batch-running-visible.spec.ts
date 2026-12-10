@@ -19,6 +19,37 @@ const RUNNING = {
   carryover: [],
 };
 
+async function routeRunning(page: import('@playwright/test').Page): Promise<void> {
+  await page.route('**/api/batch', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(RUNNING),
+    }),
+  );
+}
+
+test('the mini rail shows the running batch alone, and it expands into the batch view', async ({
+  page,
+}) => {
+  await routeRunning(page);
+  await page.goto(HARNESS);
+  await page.evaluate(() => localStorage.setItem('patch.layout.sidebarMini', 'true'));
+  await page.reload();
+
+  await expect(page.getByTestId('mini-batch')).toBeVisible();
+  await expect(page.locator('[data-testid^="mini-row-"]')).toHaveCount(0);
+
+  await page.getByTestId('mini-batch').click();
+  await expect(page.getByTestId('batch-running')).toBeVisible();
+});
+
+test('a collapsed sidebar stays on screen while a batch runs', async ({ page }) => {
+  await routeRunning(page);
+  await page.goto(`${HARNESS}?sidebar=hidden`);
+  await expect(page.getByTestId('batch-running')).toBeVisible();
+});
+
 test('a running batch takes over the sidebar until it is ended', async ({ page }) => {
   let running = true;
   await page.route('**/api/batch', (route) =>
