@@ -29,8 +29,6 @@ import type {
   VersionReport,
   StatusKind,
   TodoItem,
-  UsageSample,
-  ChatTokenUsage,
   BedrockRegionPrefix,
 } from '@patch/wire';
 import type { Hook, HookCreateBody, HookPatchBody } from '@patch/wire/hooks';
@@ -398,20 +396,6 @@ export interface NotificationsResponse {
   unread: number;
 }
 
-/** An ACP agent's sign-in on one host, as the server reports it (spec/10 § Signing in). */
-export interface AcpLoginView {
-  loginId: string;
-  hostId: string;
-  agentId: string;
-  methodId: string;
-  status: 'starting' | 'waiting' | 'complete' | 'failed' | 'cancelled';
-  url?: string;
-  userCode?: string;
-  /** The agent waits for a redirect on the host: paste the address the browser ended on. */
-  loopback?: boolean;
-  message?: string;
-}
-
 export interface ChatGPTSignInStarted {
   signInId: string;
   userCode: string;
@@ -474,12 +458,7 @@ export const api = {
   getNotifications: () => request<NotificationsResponse>('/api/notifications'),
   markNotificationsRead: (target: { ids: string[] } | { all: true }) =>
     request<NotificationsResponse>('/api/notifications/read', { method: 'POST', body: target }),
-  /** Settings → Usage: probe history and per-chat token totals for a window. */
-  usageReport: (params: { since: number; until: number }) =>
-    request<{
-      samples: (UsageSample & { hostId: string })[];
-      chats: (ChatTokenUsage & { hostId: string })[];
-    }>(`/api/usage-report?since=${params.since}&until=${params.until}`),
+  /** Settings → Providers: the `limit` chats that used the most tokens this calendar month. */
   webBotAuthStatus: () => request<WebBotAuthStatus>('/api/web-bot-auth'),
   listPads: () => request<{ pads: PadView[] }>('/api/pads'),
   getPad: (id: string) => request<PadView>(`/api/pads/${encodeURIComponent(id)}`),
@@ -1217,27 +1196,19 @@ export const api = {
       method: 'PUT',
       body: { accountIds },
     }),
-  setAcpStrategy: (strategy: AccountStrategy) =>
-    request<SharedState>('/api/accounts/acp/strategy', { method: 'PUT', body: { strategy } }),
-  // spec/10 § Signing in — an ACP agent's own sign-in, run on one host.
-  startAcpLogin: (agentId: string, hostId: string, methodId: string) =>
-    request<AcpLoginView>(`/api/accounts/acp/${encodeURIComponent(agentId)}/login`, {
-      method: 'POST',
-      body: { hostId, methodId },
+  setAcpStrategy: (agentId: string, strategy: AccountStrategy) =>
+    request<SharedState>(`/api/accounts/acp/${encodeURIComponent(agentId)}/strategy`, {
+      method: 'PUT',
+      body: { strategy },
     }),
-  acpLogin: (agentId: string, loginId: string) =>
-    request<AcpLoginView>(
-      `/api/accounts/acp/${encodeURIComponent(agentId)}/login/${encodeURIComponent(loginId)}`,
-    ),
-  acpLoginCallback: (agentId: string, loginId: string, url: string) =>
-    request<AcpLoginView>(
-      `/api/accounts/acp/${encodeURIComponent(agentId)}/login/${encodeURIComponent(loginId)}/callback`,
-      { method: 'POST', body: { url } },
-    ),
-  cancelAcpLogin: (agentId: string, loginId: string) =>
-    request<AcpLoginView>(
-      `/api/accounts/acp/${encodeURIComponent(agentId)}/login/${encodeURIComponent(loginId)}`,
-      { method: 'DELETE' },
+  updateAcpAccount: (
+    agentId: string,
+    accountId: string,
+    body: { label?: string; auto?: boolean },
+  ) =>
+    request<SharedState>(
+      `/api/accounts/acp/${encodeURIComponent(agentId)}/${encodeURIComponent(accountId)}`,
+      { method: 'PATCH', body },
     ),
   removeAcpAccount: (agentId: string, accountId: string) =>
     request<SharedState>(
@@ -1284,16 +1255,12 @@ export const api = {
   updateAccount: (
     backendId: SharedBackendId,
     accountId: string,
-    /** `auto` on any Claude account; the Bedrock fields on a Bedrock one. */
+    /** `auto` on any account; the Bedrock fields on a Bedrock one. */
     body: { token?: string; label?: string; auto?: boolean } & Partial<BedrockAccountFields>,
   ) =>
     request<SharedState>(`/api/accounts/${backendId}/${encodeURIComponent(accountId)}`, {
       method: 'PATCH',
       body,
-    }),
-  disconnectAccount: (backendId: SharedBackendId, accountId: string) =>
-    request<SharedState>(`/api/accounts/${backendId}/${encodeURIComponent(accountId)}/disconnect`, {
-      method: 'POST',
     }),
   removeAccount: (backendId: SharedBackendId, accountId: string) =>
     request<SharedState>(`/api/accounts/${backendId}/${encodeURIComponent(accountId)}`, {

@@ -90,7 +90,7 @@ class Relay<T> {
 }
 
 const NO_ACCOUNT =
-  'No Claude subscription account is available to run the voice agent (API-key and Bedrock accounts are never used). Sign one in under Settings → AI accounts, or choose another Thinking model.';
+  'No Claude subscription account is available to run the voice agent (API-key and Bedrock accounts are never used). Sign one in under Settings → Providers, or choose another Thinking model.';
 
 export function claudeSubscriptionModel(opts: ClaudeSubscriptionModelOptions): CascadeModel {
   return {

@@ -68,7 +68,7 @@ describe('OutOfUsageBanner — when credit has run out', () => {
     expect(reset.getAttribute('title')).toMatch(/^\d{1,2} \w{3,4} \d{2}:\d{2}$/);
     expect(reset.getAttribute('title')).not.toMatch(/UTC|GMT/);
     expect(screen.getByRole('link', { name: 'Usage' }).getAttribute('href')).toBe(
-      '/settings/usage',
+      '/settings/providers',
     );
   });
 

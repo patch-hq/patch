@@ -2,7 +2,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { ProviderOwnSettings } from '../routes/settings/ProvidersPage.js';
+import { ProviderOwnSettings } from '../routes/settings/ServicesPage.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import * as write from '../routes/settings/sharedWrite.js';

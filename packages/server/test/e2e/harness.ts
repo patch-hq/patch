@@ -361,7 +361,6 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
             voiceLocal: { whisper: false, parakeet: false, kokoro: false },
             voiceCatalog: {},
             autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
-            autoJobUsage: [],
           }),
         );
         // …and closes the burst with folders.list, which is what tells the

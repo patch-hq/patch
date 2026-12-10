@@ -12,7 +12,7 @@ import {
   ClaudeSettingsEditor,
   ClaudeSettingsRow,
 } from '../src/components/settings/ClaudeSettingsSection';
-import { HostDetail, ProvidersPage } from '../src/components/settings/HostsSection';
+import { HostDetail, ServicesPage } from '../src/components/settings/HostsSection';
 import { CLAUDE_ACK_TIMEOUT_MS } from '../src/components/settings/accountRows';
 import { renderRN, findHost, queryHost, byTestId, textOf, actAsync } from './testUtils/render';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
@@ -159,7 +159,7 @@ describe('settings.json editor', () => {
 
 describe('Providers page', () => {
   it('is shared: no host switcher and no per-host settings.json', () => {
-    const r = render(<ProvidersPage />);
+    const r = render(<ServicesPage />);
     expect(queryHost(r.root, byTestId('host-switcher'))).toBeNull();
     expect(queryHost(r.root, byTestId('claude-json-edit'))).toBeNull();
   });

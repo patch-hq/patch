@@ -152,10 +152,6 @@ export class HostReports {
     return this.hostInfo.get(hostId)?.scriptPayload === true;
   }
 
-  hostAcpLogin(hostId: string): boolean {
-    return this.hostInfo.get(hostId)?.acpLogin === true;
-  }
-
   /** Undefined until the host has described itself. */
   hostManagerFinished(hostId: string): boolean | undefined {
     const report = this.hostInfo.get(hostId);

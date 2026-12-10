@@ -219,13 +219,6 @@ export interface SdkRunOptions {
    */
   onResultCost?: ((costUsd: number) => void) | undefined;
   /**
-   * Told the tokens (and the cost, when it carries one) of a `result`, for
-   * counting what the host's own AI jobs use (autoJobUsage.ts). Unlike
-   * `onResultCost` these are the result's own figures, which for a one-shot
-   * query is the whole run.
-   */
-  onResultUsage?: ((usage: ResultUsage) => void) | undefined;
-  /**
    * The most this run may spend, in US dollars: Claude Code stops the query
    * when it is exceeded (`error_max_budget_usd`). Set on every Bedrock run, so
    * a monthly cap holds while turns are running (spec/10 § Spending caps).
@@ -1073,8 +1066,6 @@ export function createMockSdkBackend(opts: MockSdkBackendOptions = {}): MockSdkB
         // A scripted result carrying the SDK's `total_cost_usd` reports it as the real loops do.
         const cost = resultCostUsd(ev.raw);
         if (cost !== undefined) runOpts.onResultCost?.(cost);
-        const used = resultUsage(ev.raw);
-        if (used !== undefined) runOpts.onResultUsage?.(used);
         // Stamp the (stable) sessionId onto the result so the host captures
         // it and resumes into the SAME transcript next turn.
         const nativeId = entryIds.get(ev);
@@ -1321,33 +1312,6 @@ export function sdkCredential(auth: {
   return auth.bedrock !== undefined
     ? { oauthAccessToken: '', bedrock: auth.bedrock }
     : { oauthAccessToken: auth.accessToken };
-}
-
-/** What one Claude Code `result` says the run used. */
-export interface ResultUsage {
-  /** Fresh and cached input plus output tokens. */
-  tokens: number;
-  costUsd?: number;
-}
-
-/** The tokens (and `total_cost_usd`) on a Claude Code `result` message, when it carries them. */
-export function resultUsage(msg: unknown): ResultUsage | undefined {
-  if (typeof msg !== 'object' || msg === null) return undefined;
-  const m = msg as Record<string, unknown>;
-  if (m['type'] !== 'result') return undefined;
-  const u = m['usage'];
-  if (typeof u !== 'object' || u === null) return undefined;
-  const n = (k: string): number => {
-    const v = (u as Record<string, unknown>)[k];
-    return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
-  };
-  const tokens =
-    n('input_tokens') +
-    n('cache_creation_input_tokens') +
-    n('cache_read_input_tokens') +
-    n('output_tokens');
-  const costUsd = resultCostUsd(msg);
-  return { tokens, ...(costUsd !== undefined ? { costUsd } : {}) };
 }
 
 /** `total_cost_usd` on a Claude Code `result` message, when it carries one. */
@@ -2479,8 +2443,6 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
       if (plan.skip === -1) continue;
       // Counted before an error result throws: a failed run still cost what it cost.
       if (cost !== undefined) opts.onResultCost?.(cost);
-      const used = resultUsage(msg);
-      if (used !== undefined) opts.onResultUsage?.(used);
       // A process that listed its skills before one was added would answer
       // "unknown command" for it; reload now, before the prompt is handled.
       if (skillsMissingFromInit(msg, opts.cwd).length > 0) await q.reloadPlugins();

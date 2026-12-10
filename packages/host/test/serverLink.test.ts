@@ -70,7 +70,7 @@ interface FakeServer {
  * then replies `auth.ok` + `host.online` (the pinned contract). All later
  * frames are collected in `received`.
  */
-function startFakeServer(protocol = 6): Promise<FakeServer> {
+function startFakeServer(protocol = MIN_SERVER_PROTOCOL): Promise<FakeServer> {
   const wss = new WebSocketServer({ port: 0 });
   const received: Record<string, unknown>[] = [];
   let current: WebSocket | undefined;
@@ -657,7 +657,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -710,7 +710,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -751,7 +751,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             hosts: [],
             accountId: 'a',
             surfaceId: 'daemon-1',
@@ -772,7 +772,7 @@ describe('serverLink', () => {
       socket.emit('open');
       const json = JSON.stringify({
         type: 'auth.ok',
-        protocol: 6,
+        protocol: 7,
         hosts: [],
         accountId: 'acct-1',
         surfaceId: 'daemon-1',
@@ -790,7 +790,7 @@ describe('serverLink', () => {
       socket.emit('open');
       const json = JSON.stringify({
         type: 'auth.ok',
-        protocol: 6,
+        protocol: 7,
         hosts: [],
         accountId: 'acct-1',
         surfaceId: 'daemon-1',
@@ -825,7 +825,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -871,7 +871,7 @@ describe('serverLink', () => {
           Buffer.from(
             JSON.stringify({
               type: 'auth.ok',
-              protocol: 6,
+              protocol: 7,
               hosts: [],
               accountId: 'a',
               surfaceId: 'd',
@@ -943,7 +943,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -973,7 +973,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -986,7 +986,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -1039,7 +1039,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -1113,7 +1113,7 @@ describe('serverLink', () => {
     // roster fails this build's schema.
     const unreadableGreeting = JSON.stringify({
       type: 'auth.ok',
-      protocol: 6,
+      protocol: 7,
       accountId: 'acct-1',
       surfaceId: 'daemon-1',
       hosts: [{ host: { type: 'host.host' } }],
@@ -1175,7 +1175,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
             hosts: [],
@@ -1264,7 +1264,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 6,
+            protocol: 7,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',

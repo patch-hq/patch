@@ -11,7 +11,7 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { ProvidersPage } from '../src/components/settings/HostsSection';
+import { ServicesPage } from '../src/components/settings/HostsSection';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { api } from '../src/api/rest';
@@ -26,7 +26,7 @@ vi.mock('../src/api/rest', () => ({
 const ROW = 'provider-setting-claude-cleanupPeriodDays';
 const mounted: ReactTestRenderer[] = [];
 async function open(): Promise<ReactTestRenderer> {
-  const r = renderRN(<ProvidersPage />);
+  const r = renderRN(<ServicesPage />);
   mounted.push(r);
   await flush();
   return r;
@@ -55,7 +55,7 @@ beforeEach(() => {
   usePresenceStore.setState({ connection: 'connected' });
 });
 
-describe('mobile Settings → Providers → Claude settings', () => {
+describe('mobile Settings → Connected services → Claude settings', () => {
   it('shows Claude’s default when nothing is chosen', async () => {
     seedSettings();
     const r = await open();

@@ -129,7 +129,7 @@ describe('WS hub auth gate', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 5,
+          protocol: 6,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -326,7 +326,7 @@ describe('WS hub auth gate', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 5,
+          protocol: 6,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -1314,7 +1314,7 @@ describe('WS hub relay', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 5,
+          protocol: 6,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -1437,7 +1437,7 @@ describe('WS hub relay', () => {
     ws.send(
       JSON.stringify({
         type: 'hello',
-        protocol: 5,
+        protocol: 6,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',
@@ -1539,7 +1539,7 @@ describe('WS hub relay', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 5,
+          protocol: 6,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -1994,7 +1994,7 @@ async function connectExpectClose(
     ws.once('error', rej);
   });
   ws.send(
-    JSON.stringify({ type: 'hello', clientType, clientVersion: '0.0.0-test', auth, protocol: 5 }),
+    JSON.stringify({ type: 'hello', clientType, clientVersion: '0.0.0-test', auth, protocol: 6 }),
   );
   return new Promise<number>((resolve, reject) => {
     const t = setTimeout(() => reject(new Error('no close in time')), 3000);
@@ -2046,7 +2046,7 @@ describe('going-away notice carries the version (spec/12)', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 5,
+          protocol: 6,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',

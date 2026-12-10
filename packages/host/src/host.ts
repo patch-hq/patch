@@ -26,7 +26,6 @@ import {
 } from '@patch/wire';
 import type {
   AutoJobSettings,
-  AutoJobUsageRow,
   AwsProfileInfo,
   HostInfoEvent,
   HostBackend,
@@ -80,8 +79,6 @@ export interface HostDescriptionInput {
   runsManager: boolean;
   /** This host hands a script fire its trigger event (`PATCH_PAYLOAD_FILE`). */
   scriptPayload?: boolean | undefined;
-  /** Runs an ACP agent's own sign-in (`acp.login_request`). */
-  acpLogin?: boolean | undefined;
   managerFinished?: boolean | undefined;
   managerClear?: boolean | undefined;
   /**
@@ -129,7 +126,6 @@ export interface HostDescriptionInput {
    */
   chatNameInterval?: number | undefined;
   autoJobs: AutoJobSettings;
-  autoJobUsage: AutoJobUsageRow[];
   /** Whether this host auto-resumes turns blocked by a rate limit. */
   autoResumeRateLimit?: boolean | undefined;
   /**
@@ -205,7 +201,6 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.defaultModel !== undefined ? { defaultModel: input.defaultModel } : {}),
     runsManager: input.runsManager,
     ...(input.scriptPayload !== undefined ? { scriptPayload: input.scriptPayload } : {}),
-    ...(input.acpLogin !== undefined ? { acpLogin: input.acpLogin } : {}),
     ...(input.managerFinished !== undefined ? { managerFinished: input.managerFinished } : {}),
     ...(input.managerClear !== undefined ? { managerClear: input.managerClear } : {}),
     ...(input.audioRelayHost !== undefined ? { audioRelayHost: input.audioRelayHost } : {}),
@@ -250,7 +245,6 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.voiceLimits !== undefined ? { voiceLimits: input.voiceLimits } : {}),
     ...(input.chatNameInterval !== undefined ? { chatNameInterval: input.chatNameInterval } : {}),
     autoJobs: input.autoJobs,
-    autoJobUsage: input.autoJobUsage,
     ...(input.autoResumeRateLimit !== undefined
       ? { autoResumeRateLimit: input.autoResumeRateLimit }
       : {}),

@@ -143,7 +143,6 @@ export function buildHostsArea(
         hostName: h.host?.hostName ?? null,
         online: h.online,
         ...(h.host?.defaultModel !== undefined ? { defaultModel: h.host.defaultModel } : {}),
-        ...(h.host?.autoJobUsage !== undefined ? { autoJobUsage: h.host.autoJobUsage } : {}),
       })),
     })),
   );

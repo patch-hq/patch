@@ -15,13 +15,10 @@ import type {
   PermissionMode,
   ProviderKeyId,
   SettingsChangedEvent,
-  AcpLoginStatus,
   SharedSettings,
   BedrockRegionPrefix,
   TodoItem,
   ToolLogEntry,
-  UsageSample,
-  ChatTokenUsage,
   ManagerFinishedStatus,
 } from '@patch/wire';
 import type { GoalPlan } from '../stores/types.js';
@@ -48,15 +45,6 @@ import { ndjsonLines } from '@patch/wire/direct-call-runtime';
 
 /** The backends whose accounts are shared settings. */
 export type SharedBackendId = 'claude-code' | 'codex';
-
-/** What `GET /api/usage-report` answers: the window it covers, when it was read, and the figures. */
-export interface UsageReport {
-  since: number;
-  until: number;
-  at: number;
-  samples: (UsageSample & { hostId: string })[];
-  chats: (ChatTokenUsage & { hostId: string })[];
-}
 
 /** An uploaded attachment: the wire ref plus the relative URL to render it inline. */
 export type UploadedAttachment = AttachmentRef & { url: string };
@@ -344,20 +332,6 @@ export interface BedrockAccountInput {
 
 /** What a settings write answers with: the committed shared state. */
 export type SharedState = Omit<SettingsChangedEvent, 'type'>;
-
-/** An ACP agent's sign-in on one host, as the server reports it (spec/10 § Signing in). */
-export interface AcpLoginView {
-  loginId: string;
-  hostId: string;
-  agentId: string;
-  methodId: string;
-  status: AcpLoginStatus;
-  url?: string;
-  userCode?: string;
-  /** The agent waits for a redirect on the host: paste the address the browser ended on. */
-  loopback?: boolean;
-  message?: string;
-}
 
 export interface IssueReportingStatus {
   enabled: boolean;
@@ -716,16 +690,7 @@ export const api = {
       nextCursor?: number;
     }>(`/api/tool-log?${qs.toString()}`);
   },
-  /**
-   * Settings → Usage: probe history and per-chat token totals. A named period
-   * is answered from the server's cache at once; a window is read live.
-   */
-  usageReport: (params: { period: 'day' | 'week' | 'month' } | { since: number; until: number }) =>
-    request<UsageReport>(
-      'period' in params
-        ? `/api/usage-report?period=${params.period}`
-        : `/api/usage-report?since=${params.since}&until=${params.until}`,
-    ),
+  /** Settings → Providers: the `limit` chats that used the most tokens this calendar month. */
   listHooks: () => request<{ hooks: Hook[] }>('/api/hooks'),
   getHook: (id: string) => request<Hook>(`/api/hooks/${id}`),
   createHook: (body: HookCreateBody) => request<Hook>('/api/hooks', { method: 'POST', body }),
@@ -1252,27 +1217,19 @@ export const api = {
       method: 'PUT',
       body: { accountIds },
     }),
-  setAcpStrategy: (strategy: AccountStrategy) =>
-    request<SharedState>('/api/accounts/acp/strategy', { method: 'PUT', body: { strategy } }),
-  // spec/10 § Signing in — an ACP agent's own sign-in, run on one host.
-  startAcpLogin: (agentId: string, hostId: string, methodId: string) =>
-    request<AcpLoginView>(`/api/accounts/acp/${encodeURIComponent(agentId)}/login`, {
-      method: 'POST',
-      body: { hostId, methodId },
+  setAcpStrategy: (agentId: string, strategy: AccountStrategy) =>
+    request<SharedState>(`/api/accounts/acp/${encodeURIComponent(agentId)}/strategy`, {
+      method: 'PUT',
+      body: { strategy },
     }),
-  acpLogin: (agentId: string, loginId: string) =>
-    request<AcpLoginView>(
-      `/api/accounts/acp/${encodeURIComponent(agentId)}/login/${encodeURIComponent(loginId)}`,
-    ),
-  acpLoginCallback: (agentId: string, loginId: string, url: string) =>
-    request<AcpLoginView>(
-      `/api/accounts/acp/${encodeURIComponent(agentId)}/login/${encodeURIComponent(loginId)}/callback`,
-      { method: 'POST', body: { url } },
-    ),
-  cancelAcpLogin: (agentId: string, loginId: string) =>
-    request<AcpLoginView>(
-      `/api/accounts/acp/${encodeURIComponent(agentId)}/login/${encodeURIComponent(loginId)}`,
-      { method: 'DELETE' },
+  updateAcpAccount: (
+    agentId: string,
+    accountId: string,
+    body: { label?: string; auto?: boolean },
+  ) =>
+    request<SharedState>(
+      `/api/accounts/acp/${encodeURIComponent(agentId)}/${encodeURIComponent(accountId)}`,
+      { method: 'PATCH', body },
     ),
   removeAcpAccount: (agentId: string, accountId: string) =>
     request<SharedState>(
@@ -1343,17 +1300,13 @@ export const api = {
     body: {
       token?: string;
       label?: string;
-      /** In the order or not (spec/10 § Choosing an account); Claude accounts. */
+      /** In the order or not (spec/10 § Choosing an account). */
       auto?: boolean;
     } & Partial<Omit<BedrockAccountInput, 'label' | 'auto'>>,
   ) =>
     request<SharedState>(`/api/accounts/${backendId}/${encodeURIComponent(accountId)}`, {
       method: 'PATCH',
       body,
-    }),
-  disconnectAccount: (backendId: SharedBackendId, accountId: string) =>
-    request<SharedState>(`/api/accounts/${backendId}/${encodeURIComponent(accountId)}/disconnect`, {
-      method: 'POST',
     }),
   removeAccount: (backendId: SharedBackendId, accountId: string) =>
     request<SharedState>(`/api/accounts/${backendId}/${encodeURIComponent(accountId)}`, {

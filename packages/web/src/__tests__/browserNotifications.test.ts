@@ -41,8 +41,8 @@ describe('clicking a browser notification', () => {
     expect(useBatchStore.getState().mode).toBe('batch');
   });
 
-  it('opens Settings → Usage for an expired sign-in', () => {
-    expect(click({ chatId: 'x', kind: 'sign-in' })).toBe('/app/settings/usage');
+  it('opens Settings → Providers for an expired sign-in', () => {
+    expect(click({ chatId: 'x', kind: 'sign-in' })).toBe('/app/settings/providers');
   });
 
   it('opens Settings → Hosts for a host health warning', () => {

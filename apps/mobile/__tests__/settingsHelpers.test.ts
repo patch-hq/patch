@@ -4,14 +4,7 @@
 process.env.TZ = 'UTC';
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import {
-  describeDisabledReason,
-  EXTRA_USAGE_OFF_TEXT,
-  formatReadAt,
-  formatReset,
-  formatUntil,
-  formatUtilization,
-} from '../src/lib/usage';
+import { formatReadAt, formatReset, formatUntil, formatUtilization } from '../src/lib/usage';
 import { agoLabel, hostLabel, sendToHost } from '../src/components/settings/hostSend';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { usePresenceStore } from '../src/stores/presenceStore';
@@ -49,11 +42,6 @@ describe('usage wording', () => {
     expect(formatReadAt(now - 5 * 60_000, now)).toBe('read 5 min ago');
     expect(formatReadAt(now - 3 * 3_600_000, now)).toBe('read 3 h ago');
     expect(formatReadAt(now - 2 * 86_400_000, now)).toBe('read 2 d ago');
-  });
-
-  it('puts the never-bought add-on in the one sentence patch uses; other codes raw', () => {
-    expect(describeDisabledReason('org_level_disabled_until')).toBe(EXTRA_USAGE_OFF_TEXT);
-    expect(describeDisabledReason('something_else')).toBe('something_else');
   });
 });
 

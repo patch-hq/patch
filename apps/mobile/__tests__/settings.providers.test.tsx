@@ -1,16 +1,16 @@
-// Settings → Usage on mobile (spec/10 § Backend credentials, spec/01 §
-// Settings): the Claude and ChatGPT accounts every host draws from, ranked,
-// with the strategy that picks among them and each account's freshest usage
-// reading from any host. Every change is a server write that settles on the
-// committed shared state; a ChatGPT sign-in runs on one online host.
+// Settings → Providers on mobile (spec/10 § Backend credentials, spec/01 §
+// Settings): one card per provider, drawn the same way: accounts ranked when
+// there is more than one, the strategy that picks among them, each account's
+// freshest usage reading from any host, one Add account. Every change is a
+// server write that settles on the committed shared state.
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
 import { act } from 'react-test-renderer';
 import { bedrockMonth, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
-import { STRATEGY_HINT, UsagePage } from '../src/components/settings/CreditSourcesSection';
-import { PROVIDERS } from '../src/components/settings/providers';
+import { lightColors } from '../src/lib/theme';
+import { ProvidersPage } from '../src/components/settings/ProvidersPage';
 import {
   renderRN,
   findHost,
@@ -34,12 +34,16 @@ vi.mock('../src/api/rest', () => ({
     addAccount: vi.fn(),
     addBedrockAccount: vi.fn(),
     updateAccount: vi.fn(),
-    disconnectAccount: vi.fn(),
+    addAcpAccount: vi.fn(),
+    replaceAcpKey: vi.fn(),
+    removeAcpAccount: vi.fn(),
+    orderAcpAccounts: vi.fn(),
+    setAcpStrategy: vi.fn(),
+    updateAcpAccount: vi.fn(),
     removeAccount: vi.fn(),
     orderAccounts: vi.fn(),
     setAccountStrategy: vi.fn(),
     adoptAccount: vi.fn(),
-    usageReport: vi.fn(),
     chatgptSignInStart: vi.fn(),
     chatgptSignInStatus: vi.fn(),
     chatgptSignInCancel: vi.fn(),
@@ -77,7 +81,7 @@ function shared(claude = [WORK, PERSONAL], strategy: 'priority' | 'round-robin' 
 
 const mounted: ReactTestRenderer[] = [];
 async function render(): Promise<ReactTestRenderer> {
-  const r = renderRN(<UsagePage />);
+  const r = renderRN(<ProvidersPage />);
   mounted.push(r);
   await flush();
   return r;
@@ -87,7 +91,6 @@ const query = (r: ReactTestRenderer, id: string) => queryHost(r.root, byTestId(i
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(api.usageReport).mockResolvedValue({ samples: [], chats: [] });
   __clearLastAlert();
   resetHosts();
   seedSettings({
@@ -104,13 +107,14 @@ afterEach(() => {
   });
 });
 
-describe('mobile Settings → Usage — the shared accounts', () => {
+describe('mobile Settings → Providers — the shared accounts', () => {
   it('lists the accounts in order, with no host switcher', async () => {
     const r = await render();
     expect(textOf(get(r, 'account-claude-code-a'))).toContain('work');
     expect(textOf(get(r, 'account-claude-code-a'))).toContain('work@example.com');
-    expect(textOf(get(r, 'account-claude-code-a'))).toContain('Ready');
-    expect(textOf(get(r, 'account-claude-code-b'))).toContain('Signed out');
+    expect(textOf(get(r, 'account-claude-code-a'))).not.toContain('Ready');
+    expect(query(r, 'account-claude-code-a-state')).toBeNull();
+    expect(textOf(get(r, 'account-claude-code-b-state'))).toContain('Signed out');
     expect(query(r, 'host-switcher')).toBeNull();
   });
 
@@ -125,7 +129,7 @@ describe('mobile Settings → Usage — the shared accounts', () => {
     useSettingsStore.getState()._reset();
     seedSettings();
     const r2 = await render();
-    expect(textOf(get(r2, 'accounts-empty-codex'))).toContain('No Codex accounts yet');
+    expect(textOf(get(r2, 'accounts-empty-codex'))).toContain('No accounts');
   });
 
   it('shows the freshest usage reading any host took', async () => {
@@ -175,38 +179,42 @@ describe('mobile Settings → Usage — the shared accounts', () => {
     expect(api.orderAccounts).toHaveBeenCalledWith('claude-code', ['b', 'a']);
   });
 
-  it('sign out asks first, then signs the account out', async () => {
-    vi.mocked(api.disconnectAccount).mockResolvedValue(
-      shared([{ ...WORK, connected: false }, PERSONAL]),
-    );
+  it('has no Sign out: an account is signed in again or removed, and Remove asks first', async () => {
+    vi.mocked(api.removeAccount).mockResolvedValue(shared([PERSONAL]));
     const r = await render();
-    await pressMenuItem(r.root, 'account-claude-code-a-menu', 'account-claude-code-a-disconnect');
-    expect(__getLastAlert()?.message).toContain('Nothing uses it until it is signed in again');
-    expect(api.disconnectAccount).not.toHaveBeenCalled();
+    await actAsync(() => get(r, 'account-claude-code-a-menu').props.onPress());
+    expect(query(r, 'account-claude-code-a-disconnect')).toBeNull();
+    await actAsync(() => get(r, 'account-claude-code-a-remove').props.onPress());
+    expect(api.removeAccount).not.toHaveBeenCalled();
     await actAsync(async () => {
-      __getLastAlert()!.buttons!.find((b) => b.text === 'Sign out')!.onPress!();
+      __getLastAlert()!.buttons!.find((b) => b.text === 'Remove')!.onPress!();
       await flush();
     });
-    expect(api.disconnectAccount).toHaveBeenCalledWith('claude-code', 'a');
+    expect(api.removeAccount).toHaveBeenCalledWith('claude-code', 'a');
   });
-
-  it('adds a Claude account from a pasted token, and says a refusal in the server’s words', async () => {
+  it('adds a Claude account from an API key, and says a refusal in the server’s words', async () => {
     vi.mocked(api.addAccount).mockRejectedValue(
       Object.assign(new Error('HTTP 400'), {
-        body: { message: 'Anthropic rejected this token (HTTP 401)' },
+        body: { message: 'Anthropic rejected this key (HTTP 401)' },
       }),
     );
     const r = await render();
-    await actAsync(() => get(r, 'add-claude-account').props.onPress());
-    await actAsync(() => get(r, 'add-claude-token').props.onChangeText(' sk-ant-oat01-x '));
+    await pressMenuItem(
+      r.root,
+      'add-account-claude-code',
+      'add-account-claude-code-claude-api-key',
+    );
+    const input = get(r, 'add-claude-api-key-input');
+    expect(input.props.secureTextEntry).toBe(true);
+    await actAsync(() => input.props.onChangeText(' sk-ant-api03-x '));
     await actAsync(async () => {
-      get(r, 'add-claude-submit').props.onPress();
+      get(r, 'add-claude-api-key-submit').props.onPress();
       await flush();
     });
-    expect(api.addAccount).toHaveBeenCalledWith('claude-code', { token: 'sk-ant-oat01-x' });
-    expect(__getLastAlert()?.message).toBe('Anthropic rejected this token (HTTP 401)');
+    expect(api.addAccount).toHaveBeenCalledWith('claude-code', { apiKey: 'sk-ant-api03-x' });
+    expect(__getLastAlert()?.message).toBe('Anthropic rejected this key (HTTP 401)');
+    expect(query(r, 'add-claude-api-key-input')).not.toBeNull();
   });
-
   it('names no host anywhere on the page, and has no per-host login or refresh action', async () => {
     reportHost('h1', { hostName: 'hetzner' });
     reportHost('h2', { hostName: 'mac' });
@@ -219,19 +227,17 @@ describe('mobile Settings → Usage — the shared accounts', () => {
     expect(query(r, 'account-claude-code-a-refresh')).toBeNull();
   });
 
-  it('explains each account action in one line, and offers Rename', async () => {
+  it('offers each account only the actions that fit it, with one line saying what they do', async () => {
     const r = await render();
     await actAsync(() => get(r, 'account-claude-code-a-menu').props.onPress());
     expect(textOf(get(r, 'account-claude-code-a-rename'))).toContain('Rename');
     expect(textOf(get(r, 'account-claude-code-a-connect'))).toContain('Sign in again');
-    expect(textOf(get(r, 'account-claude-code-a-connect'))).toContain('Replace the stored login');
-    expect(textOf(get(r, 'account-claude-code-a-disconnect'))).toContain('Keep the row, forget');
-    expect(textOf(get(r, 'account-claude-code-a-remove'))).toContain('Remove');
+    expect(textOf(get(r, 'account-claude-code-a-connect'))).toContain('in your browser');
     expect(textOf(get(r, 'account-claude-code-a-remove'))).toContain(
       'Forget this account everywhere',
     );
+    expect(query(r, 'account-claude-code-a-key')).toBeNull();
   });
-
   it('renames an account from an inline field', async () => {
     vi.mocked(api.updateAccount).mockResolvedValue(
       shared([{ ...WORK, label: 'office' }, PERSONAL]),
@@ -248,9 +254,9 @@ describe('mobile Settings → Usage — the shared accounts', () => {
     expect(api.updateAccount).toHaveBeenCalledWith('claude-code', 'a', { label: 'office' });
   });
 
-  it('reads Extra usage on one line: Turn on link when never taken out, organisation when policy blocks it', async () => {
+  it('draws Extra usage only when it is on, and a full bar in the warning colour', async () => {
     reportHost('h1', { hostName: 'hetzner' });
-    const report = (disabledReason: string) =>
+    const report = (usage: object) =>
       usePresenceStore.getState().setHostAccount({
         type: 'host.account',
         hostId: 'h1',
@@ -263,41 +269,54 @@ describe('mobile Settings → Usage — the shared accounts', () => {
             label: 'work',
             connected: true,
             accountEmail: null,
-            usage: { at: 1_000, overage: { status: 'rejected', disabledReason } },
+            usage: { at: 1_000, ...usage },
           },
         ],
       });
-    report('org_level_disabled_until');
+    report({
+      session: { status: 'allowed', utilization: 1 },
+      overage: { status: 'rejected', disabledReason: 'org_level_disabled_until' },
+    });
     const r = await render();
-    const line = get(r, 'account-claude-code-a-usage-overage');
-    expect(textOf(line)).toContain('Extra usage');
-    expect(textOf(line)).toContain('Turn on ↗');
-    expect(textOf(line)).not.toMatch(/overspent|not enabled/);
-    expect(get(r, 'account-claude-code-a-usage-overage-manage').props.accessibilityRole).toBe(
-      'link',
+    expect(query(r, 'account-claude-code-a-usage-overage')).toBeNull();
+    expect(query(r, 'account-claude-code-a-usage-week')).toBeNull();
+    const fill = (id: string) =>
+      findHost(
+        get(r, id),
+        (i) =>
+          i.props.style?.backgroundColor !== undefined &&
+          i.props.style?.height === 5 &&
+          i.props.style?.width !== undefined,
+      );
+    expect(fill('account-claude-code-a-usage-session').props.style.backgroundColor).toBe(
+      lightColors.amber,
     );
     act(() => r.unmount());
-    report('org_level_disabled');
+    report({
+      session: { status: 'allowed', utilization: 0.2 },
+      overage: { status: 'allowed', utilization: 0.1 },
+    });
     const r2 = await render();
-    const line2 = textOf(get(r2, 'account-claude-code-a-usage-overage'));
-    expect(line2).toContain('disabled by organisation');
-    expect(line2).not.toContain('Turn on');
+    expect(textOf(get(r2, 'account-claude-code-a-usage-overage'))).toContain('Extra usage');
   });
-
-  it('describes each account-picking strategy', async () => {
+  it('shows the strategy only where there is more than one account to choose between', async () => {
     const r = await render();
-    expect(textOf(get(r, 'strategy-claude-code-hint'))).toBe(STRATEGY_HINT.priority);
-    expect(Object.keys(STRATEGY_HINT)).toHaveLength(4);
-    expect(get(r, 'strategy-claude-code-least-used').props.accessibilityHint).toBe(
-      STRATEGY_HINT['least-used'],
+    expect(textOf(get(r, 'strategy-claude-code-hint'))).toContain('still has allowance');
+    expect(get(r, 'strategy-claude-code-least-used').props.accessibilityHint).toContain(
+      'most allowance',
     );
+    seedClaude([WORK]);
+    const r2 = await render();
+    expect(query(r2, 'strategy-row-claude-code')).toBeNull();
+    expect(query(r2, 'accounts-head-claude-code')).toBeNull();
   });
-
-  it('draws every provider in the registry the same way', async () => {
+  it('draws Claude and ChatGPT as cards of the same shape, each with one Add account', async () => {
     const r = await render();
-    for (const p of PROVIDERS) expect(query(r, `accounts-${p.id}`)).not.toBeNull();
+    for (const id of ['claude-code', 'codex']) {
+      expect(query(r, `settings-provider-${id}`)).not.toBeNull();
+      expect(query(r, `add-account-${id}`)).not.toBeNull();
+    }
   });
-
   it('signs in to ChatGPT through the server with no host online, and shows the code', async () => {
     vi.mocked(api.chatgptSignInStart).mockResolvedValue({
       signInId: 's1',
@@ -308,7 +327,7 @@ describe('mobile Settings → Usage — the shared accounts', () => {
     });
     const r = await render();
     expect(query(r, 'chatgpt-no-host')).toBeNull();
-    expect(get(r, 'chatgpt-signin').props.disabled).toBeFalsy();
+    await pressMenuItem(r.root, 'add-account-codex', 'add-account-codex-chatgpt-subscription');
     await actAsync(() => get(r, 'chatgpt-signin').props.onPress());
     expect(api.chatgptSignInStart).toHaveBeenCalledWith({});
     expect(send).not.toHaveBeenCalled();
@@ -316,12 +335,13 @@ describe('mobile Settings → Usage — the shared accounts', () => {
     expect(query(r, 'chatgpt-login-cancel')).not.toBeNull();
   });
 
-  it('offers Claude sign-in from the phone, beside pasting a token', async () => {
+  it('offers Claude subscription, an API key and Bedrock from the one Add account', async () => {
     const r = await render();
-    expect(query(r, 'claude-signin-start')).not.toBeNull();
-    expect(query(r, 'add-claude-account')).not.toBeNull();
+    await actAsync(() => get(r, 'add-account-claude-code').props.onPress());
+    for (const c of ['claude-subscription', 'claude-api-key', 'bedrock']) {
+      expect(query(r, `add-account-claude-code-${c}`)).not.toBeNull();
+    }
   });
-
   it('no longer carries the limit setting: it is under Agent behaviour', async () => {
     const r = await render();
     expect(query(r, 'auto-resume-rate-limit')).toBeNull();
@@ -374,7 +394,7 @@ function seedClaude(claude: unknown[]): void {
   });
 }
 
-describe('mobile Settings → Usage — Bedrock accounts and Auto', () => {
+describe('mobile Settings → Providers — Bedrock accounts and Auto', () => {
   it('draws a Bedrock row with its tag and labelled Host, AWS profile, Region, Monthly and Spent lines', async () => {
     reportHost('h1', { hostName: 'mac-mini', awsProfiles: [] });
     seedClaude([WORK, WORK_AWS]);
@@ -407,7 +427,6 @@ describe('mobile Settings → Usage — Bedrock accounts and Auto', () => {
     expect(textOf(get(r, 'account-claude-code-w-edit'))).toBe('Edit');
     expect(textOf(get(r, 'account-claude-code-w-remove'))).toBe('Remove');
     expect(query(r, 'account-claude-code-w-connect')).toBeNull();
-    expect(query(r, 'account-claude-code-w-rename')).toBeNull();
     // Out of the order: no rank to move.
     expect(query(r, 'account-claude-code-w-up')).toBeNull();
   });
@@ -415,7 +434,7 @@ describe('mobile Settings → Usage — Bedrock accounts and Auto', () => {
   it('every Claude row starts with its Auto box; unticked rows sit last, unranked', async () => {
     seedClaude([WORK_AWS, WORK, PERSONAL]);
     const r = await render();
-    expect(textOf(get(r, 'accounts-header-claude-code'))).toBe('AutoAccount');
+    expect(textOf(get(r, 'accounts-head-claude-code'))).toBe('AutoAccount');
     const order = r.root
       .findAll(
         (i) =>
@@ -430,7 +449,7 @@ describe('mobile Settings → Usage — Bedrock accounts and Auto', () => {
     expect(get(r, 'account-claude-code-a-auto').props.accessibilityState.checked).toBe(true);
     expect(get(r, 'account-claude-code-w-auto').props.accessibilityState.checked).toBe(false);
     // ChatGPT accounts carry no Auto flag.
-    expect(query(r, 'accounts-header-codex')).toBeNull();
+    expect(query(r, 'accounts-head-codex')).toBeNull();
   });
 
   it('ticking Auto writes it to the server', async () => {
@@ -460,7 +479,7 @@ describe('mobile Settings → Usage — Bedrock accounts and Auto', () => {
     reportHost('h2', { hostName: 'old-host' }); // reports no awsProfiles: runs no Bedrock
     vi.mocked(api.addBedrockAccount).mockResolvedValue(shared([WORK, PERSONAL]));
     const r = await render();
-    await actAsync(() => get(r, 'add-bedrock-account').props.onPress());
+    await pressMenuItem(r.root, 'add-account-claude-code', 'add-account-claude-code-bedrock');
     expect(query(r, 'bedrock-form-host-h2')).toBeNull();
     // The one host that runs Bedrock is chosen already.
     expect(get(r, 'bedrock-form-host-h1').props.accessibilityState.selected).toBe(true);
@@ -497,7 +516,7 @@ describe('mobile Settings → Usage — Bedrock accounts and Auto', () => {
       Object.assign(new Error('HTTP 409'), { body: { message: 'mac-mini is offline' } }),
     );
     const r = await render();
-    await actAsync(() => get(r, 'add-bedrock-account').props.onPress());
+    await pressMenuItem(r.root, 'add-account-claude-code', 'add-account-claude-code-bedrock');
     await actAsync(() => get(r, 'bedrock-form-name').props.onChangeText('Work'));
     await actAsync(() => get(r, 'bedrock-form-profile-work').props.onPress());
     await actAsync(() => get(r, 'bedrock-form-cap').props.onChangeText('$50'));

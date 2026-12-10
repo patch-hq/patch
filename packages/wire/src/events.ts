@@ -93,7 +93,7 @@ import {
 import { ANTHROPIC_WORKSPACE_ID, ProviderKeyCheck, ProviderKeyId } from './provider-keys.js';
 import { HostVoiceLimit } from './providerLimit.js';
 import { HostTtsVoices, TtsBackendId } from './tts.js';
-import { AutoJobSettings, AutoJobUsageRow, DEFAULT_AUTO_JOBS } from './autoJobs.js';
+import { AutoJobSettings, DEFAULT_AUTO_JOBS } from './autoJobs.js';
 import { AcpAgentConfig, parseAcpModel } from './acpAgents.js';
 import { MODEL_ENDPOINT_ID, ModelEndpoints } from './modelEndpoints.js';
 import {
@@ -712,99 +712,9 @@ export const HostBackend = z
     state: z.enum(['present', 'installing', 'absent', 'logged-out', 'failed']),
     /** Why `failed`/`absent`, verbatim. Absent otherwise. */
     error: z.string().min(1).optional(),
-    /**
-     * An ACP agent's own sign-in methods that log in rather than take a key
-     * (`initialize.authMethods`), which Patch can run on this host
-     * (`acp.login_request`). Absent for every other backend, and for an agent
-     * that offers none.
-     */
-    loginMethods: z
-      .array(
-        z
-          .object({
-            id: z.string().min(1),
-            name: z.string().min(1),
-            description: z.string().optional(),
-          })
-          .strict(),
-      )
-      .optional(),
   })
   .strict();
 export type HostBackend = z.infer<typeof HostBackend>;
-
-/**
- * Where an ACP agent's own sign-in on one host stands (spec/10 § Signing in →
- * an ACP agent). The login lives in the agent's own files on that host: it is
- * never stored on the server or shared with another host.
- */
-export const AcpLoginStatus = z.enum(['starting', 'waiting', 'complete', 'failed', 'cancelled']);
-export type AcpLoginStatus = z.infer<typeof AcpLoginStatus>;
-
-/**
- * Server → host: run an ACP agent's own sign-in method (`authenticate`) on this
- * host. The host answers with `acp.login_update`s, the last one `complete`,
- * `failed` or `cancelled`. Sent only to a host that says `acpLogin`.
- */
-export const AcpLoginRequestEvent = z
-  .object({
-    type: z.literal('acp.login_request'),
-    hostId: z.string().min(1),
-    loginId: z.string().min(1),
-    agentId: z.string().min(1),
-    methodId: z.string().min(1),
-  })
-  .strict();
-export type AcpLoginRequestEvent = z.infer<typeof AcpLoginRequestEvent>;
-
-/**
- * Server → host: the address the person's browser ended on after signing in,
- * pasted on a surface. When the agent waits for its provider to redirect to a
- * loopback address on the host (`http://127.0.0.1:<port>/…`), a browser on any
- * other device cannot reach it; the host replays that address locally.
- */
-export const AcpLoginCallbackEvent = z
-  .object({
-    type: z.literal('acp.login_callback'),
-    hostId: z.string().min(1),
-    loginId: z.string().min(1),
-    url: z.string().min(1),
-  })
-  .strict();
-export type AcpLoginCallbackEvent = z.infer<typeof AcpLoginCallbackEvent>;
-
-/** Server → host: stop a sign-in that is still running. */
-export const AcpLoginCancelEvent = z
-  .object({
-    type: z.literal('acp.login_cancel'),
-    hostId: z.string().min(1),
-    loginId: z.string().min(1),
-  })
-  .strict();
-export type AcpLoginCancelEvent = z.infer<typeof AcpLoginCancelEvent>;
-
-/**
- * Host → server: how an ACP agent's sign-in on this host is going. `url` is the
- * address the agent asked the person to open and `userCode` a code to enter
- * there, as the agent gave them; `loopback` says the agent waits for a redirect
- * to an address on this host, which a browser elsewhere cannot reach, so a
- * surface offers to paste the address the browser ended on. `message` is why it
- * failed, or the agent's own words.
- */
-export const AcpLoginUpdateEvent = z
-  .object({
-    type: z.literal('acp.login_update'),
-    hostId: z.string().min(1),
-    loginId: z.string().min(1),
-    agentId: z.string().min(1),
-    status: AcpLoginStatus,
-    url: z.string().min(1).optional(),
-    userCode: z.string().min(1).optional(),
-    loopback: z.boolean().optional(),
-    message: z.string().optional(),
-  })
-  .strict();
-export type AcpLoginUpdateEvent = z.infer<typeof AcpLoginUpdateEvent>;
 
 /** State of one optional component on one host (spec/02 § Optional components). */
 export const HostComponentState = z.enum(['not-installed', 'downloading', 'installed', 'failed']);
@@ -3352,11 +3262,15 @@ export const SharedSettings = z
       .refine((m) => new Set(m).size === m.length, 'a model is named twice'),
     /**
      * How a turn picks its account, per provider (spec/10 § Choosing an
-     * account). `acp` covers every ACP agent's accounts, each agent ordered on
-     * its own; absent reads as `priority` (a settings file from before it).
+     * account). `acp` is one strategy per ACP agent, by agent id; an agent
+     * with none reads as `priority`.
      */
     accountStrategy: z
-      .object({ claude: AccountStrategy, codex: AccountStrategy, acp: AccountStrategy.optional() })
+      .object({
+        claude: AccountStrategy,
+        codex: AccountStrategy,
+        acp: z.record(z.string().min(1), AccountStrategy).optional(),
+      })
       .strict(),
     /**
      * The Claude account chat titles and status summaries run on (spec/10 §
@@ -3667,6 +3581,8 @@ export const SharedCodexAccount = z
     identity: z.string().min(1).optional(),
     /** Codex's own `auth.json` for this login, or `null` when disconnected. */
     authJson: z.string().min(1).nullable(),
+    /** In the order (spec/10 § Choosing an account). Absent reads as on. */
+    auto: z.boolean().optional(),
   })
   .strict();
 export type SharedCodexAccount = z.infer<typeof SharedCodexAccount>;
@@ -3683,6 +3599,8 @@ export const SharedAcpAccount = z
     agentId: z.string().min(1),
     label: z.string().min(1),
     apiKey: z.string().min(1),
+    /** In the order (spec/10 § Choosing an account). Absent reads as on. */
+    auto: z.boolean().optional(),
   })
   .strict();
 export type SharedAcpAccount = z.infer<typeof SharedAcpAccount>;
@@ -3781,6 +3699,8 @@ export const SharedSecretsSummary = z
           email: z.string().min(1).optional(),
           /** The account's one state, derived by the server (spec/10 § Account states). */
           state: AccountState.optional(),
+          /** In the order (spec/10 § Choosing an account). Absent reads as on. */
+          auto: z.boolean().optional(),
         })
         .strict(),
     ),
@@ -3808,6 +3728,8 @@ export const SharedSecretsSummary = z
             last4: z.string().min(1).max(4).optional(),
             /** The account's one state, derived by the server (spec/10 § Account states). */
             state: AccountState.optional(),
+            /** In the order (spec/10 § Choosing an account). Absent reads as on. */
+            auto: z.boolean().optional(),
           })
           .strict(),
       )
@@ -4328,11 +4250,6 @@ export const HostInfoEvent = z
      */
     scriptPayload: z.boolean().optional(),
     /**
-     * This host can run an ACP agent's own sign-in (`acp.login_request`).
-     * Optional: an older host never says, and is never asked.
-     */
-    acpLogin: z.boolean().optional(),
-    /**
      * This host delivers finished chats to the Manager (`manager.finished_run`).
      * Optional: an older host never says, and is never sent one; its chats are
      * kept until it is updated (spec/06 § Finished chats).
@@ -4452,8 +4369,6 @@ export const HostInfoEvent = z
     chatNameInterval: z.number().int().nonnegative().optional(),
     /** Which automatic AI jobs this host runs (`SharedSettings.autoJobs`). */
     autoJobs: AutoJobSettings,
-    /** What each automatic AI job has used on this host, from its own log. */
-    autoJobUsage: z.array(AutoJobUsageRow),
     /**
      * Whether this host will automatically retry a turn that was blocked by a
      * Claude API usage/rate limit (`host.settings` § autoResumeRateLimit).
@@ -7934,55 +7849,6 @@ export const PatchToolLogEntryEvent = z
   })
   .strict();
 export type PatchToolLogEntryEvent = z.infer<typeof PatchToolLogEntryEvent>;
-
-/** One reading of an account's limit windows, kept so Usage can chart how it went down. */
-export const UsageSample = z
-  .object({
-    ts: z.number().int().nonnegative(),
-    accountId: z.string().min(1),
-    label: z.string().min(1),
-    /** 0..1 fraction of each window spent, as the probe reported it. */
-    session: z.number().min(0).max(1).optional(),
-    week: z.number().min(0).max(1).optional(),
-    sessionResetsAt: z.number().optional(),
-    weekResetsAt: z.number().optional(),
-  })
-  .strict();
-export type UsageSample = z.infer<typeof UsageSample>;
-
-/** One chat's token total over a window, summed from its turn records. */
-export const ChatTokenUsage = z
-  .object({
-    chatId: z.string().min(1),
-    name: z.string().optional(),
-    tokens: z.number().int().nonnegative(),
-    costUsd: z.number().nonnegative(),
-    turns: z.number().int().nonnegative(),
-  })
-  .strict();
-export type ChatTokenUsage = z.infer<typeof ChatTokenUsage>;
-
-/** Server → host: this host's usage history and per-chat tokens for a window. */
-export const PatchUsageReadRequestEvent = z
-  .object({
-    type: z.literal('patch.usage.read.request'),
-    requestId: z.string().min(1),
-    since: z.number().int().nonnegative(),
-    until: z.number().int().nonnegative(),
-  })
-  .strict();
-export type PatchUsageReadRequestEvent = z.infer<typeof PatchUsageReadRequestEvent>;
-
-export const PatchUsageReadResponseEvent = z
-  .object({
-    type: z.literal('patch.usage.read.response'),
-    requestId: z.string().min(1),
-    ...hostIdField,
-    samples: z.array(UsageSample),
-    chats: z.array(ChatTokenUsage),
-  })
-  .strict();
-export type PatchUsageReadResponseEvent = z.infer<typeof PatchUsageReadResponseEvent>;
 
 export const PatchStopEvent = z
   .object({
@@ -12135,10 +12001,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   SettingsSecretUpdateEvent,
   SettingsAdoptRequestEvent,
   SettingsAdoptResponseEvent,
-  AcpLoginRequestEvent,
-  AcpLoginCallbackEvent,
-  AcpLoginCancelEvent,
-  AcpLoginUpdateEvent,
   SettingsAccountSignedInEvent,
   HostClaudeSettingsSetEvent,
   HostClaudeMemorySetEvent,
@@ -12238,8 +12100,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchBrowserUseRequestEvent,
   PatchBrowserUseResponseEvent,
   PatchToolLogEntryEvent,
-  PatchUsageReadRequestEvent,
-  PatchUsageReadResponseEvent,
   PatchStopEvent,
   PatchStopResponseEvent,
   PatchJobCreateEvent,
@@ -12506,10 +12366,6 @@ export const EVENT_SCHEMAS = {
   'settings.secret_update': SettingsSecretUpdateEvent,
   'settings.adopt.request': SettingsAdoptRequestEvent,
   'settings.adopt.response': SettingsAdoptResponseEvent,
-  'acp.login_request': AcpLoginRequestEvent,
-  'acp.login_callback': AcpLoginCallbackEvent,
-  'acp.login_cancel': AcpLoginCancelEvent,
-  'acp.login_update': AcpLoginUpdateEvent,
   'settings.account_signed_in': SettingsAccountSignedInEvent,
   'host.claude_settings_set': HostClaudeSettingsSetEvent,
   'host.claude_memory_set': HostClaudeMemorySetEvent,
@@ -12607,8 +12463,6 @@ export const EVENT_SCHEMAS = {
   'patch.browser_use.request': PatchBrowserUseRequestEvent,
   'patch.browser_use.response': PatchBrowserUseResponseEvent,
   'patch.tool_log.entry': PatchToolLogEntryEvent,
-  'patch.usage.read.request': PatchUsageReadRequestEvent,
-  'patch.usage.read.response': PatchUsageReadResponseEvent,
   'patch.stop': PatchStopEvent,
   'patch.stop.response': PatchStopResponseEvent,
   'patch.job_create': PatchJobCreateEvent,

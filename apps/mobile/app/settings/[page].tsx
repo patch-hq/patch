@@ -1,5 +1,5 @@
 // One Settings page, pushed over the tabs from the Settings list
-// (/settings/usage, /settings/agent, …). The static routes beside this file
+// (/settings/providers, /settings/agent, …). The static routes beside this file
 // (job-editor, layer, memory, mcp-server) outrank this dynamic one, so those
 // ids are never page ids.
 

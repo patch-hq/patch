@@ -62,7 +62,7 @@ describe('WS hub: a surface that stops answering', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 5,
+          protocol: 6,
           clientType: 'surface-cli',
           clientVersion: '0.0.0-test',
           auth: jwt,

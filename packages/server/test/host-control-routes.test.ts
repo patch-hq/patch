@@ -88,7 +88,6 @@ describe('host control routes', () => {
           voiceLocal: { whisper: false, parakeet: false, kokoro: false },
           voiceCatalog: {},
           autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
-          autoJobUsage: [],
           hostId: 'host-b',
           hostName: 'box-b',
           platform: 'linux',

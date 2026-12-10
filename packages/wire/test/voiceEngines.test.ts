@@ -406,12 +406,12 @@ describe('the Claude subscription group of the Thinking model picker', () => {
     ]);
   });
 
-  test('is a setup row to AI accounts when the account holds no Claude sign-in', () => {
+  test('is a setup row to Providers when the account holds no Claude sign-in', () => {
     const g = localModelGroups([], {}, chosen, false).groups.find(
       (x) => x.provider === 'claude-subscription',
     )!;
     expect(g.keyed).toBe(false);
-    expect(g.setup.page).toBe('usage');
+    expect(g.setup.page).toBe('providers');
   });
 
   test('has no price: tokens only', () => {

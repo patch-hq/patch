@@ -45,7 +45,7 @@ function openTarget(payload: BrowserNotifyPayload): void {
   // Lazy: a static import would load the batch store (and the REST client) with
   // every module that raises a notification.
   if (payload.kind === 'batch') void import('./batchNotifier.js').then((m) => m.showBatch());
-  else if (payload.kind === 'sign-in') openPath('/settings/usage');
+  else if (payload.kind === 'sign-in') openPath('/settings/providers');
   else if (payload.kind === 'host-health') openPath(hostSettingsPath(payload.hostId));
   else if (CHAT_KINDS.has(payload.kind) && payload.chatId) {
     openPath(`/chats/${encodeURIComponent(payload.chatId)}`);

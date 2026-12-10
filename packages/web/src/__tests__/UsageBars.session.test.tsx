@@ -2,7 +2,7 @@
 
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
-import { UsageBars } from '../routes/settings/accountList.js';
+import { UsageBars } from '../routes/settings/UsageBars.js';
 
 describe('UsageBars 5-hour row', () => {
   afterEach(cleanup);

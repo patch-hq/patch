@@ -35,7 +35,6 @@ import {
 } from './settings/pages.js';
 import { SettingsBackContext } from './settings/ui.js';
 import { useBehind } from './settings/UpdatesPage.js';
-import { UsagePage } from './settings/UsagePage.js';
 import { ChatsPage } from './settings/ChatsPage.js';
 import { AgentPage } from './settings/AgentPage.js';
 import { McpPage } from './settings/McpPage.js';
@@ -53,6 +52,7 @@ import { HostsPage } from './settings/HostsPage.js';
 import { AgentIdentityPage } from './settings/AgentIdentityPage.js';
 import { ActivityPage } from './settings/ActivityPage.js';
 import { ProvidersPage } from './settings/ProvidersPage.js';
+import { ServicesPage } from './settings/ServicesPage.js';
 import { DevicesPage } from './settings/DevicesPage.js';
 import { NotificationsPage } from './settings/NotificationsPage.js';
 import { UpdatesPage } from './settings/UpdatesPage.js';
@@ -60,7 +60,6 @@ import { AccountPage } from './settings/AccountPage.js';
 import { BugReportsPage } from './settings/BugReportsPage.js';
 
 const PAGE_COMPONENTS: Record<SettingsPageId, () => JSX.Element> = {
-  usage: UsagePage,
   chats: ChatsPage,
   agent: AgentPage,
   mcp: McpPage,
@@ -77,6 +76,7 @@ const PAGE_COMPONENTS: Record<SettingsPageId, () => JSX.Element> = {
   hosts: HostsPage,
   identity: AgentIdentityPage,
   providers: ProvidersPage,
+  services: ServicesPage,
   notifications: NotificationsPage,
   devices: DevicesPage,
   experimental: ExperimentalPage,

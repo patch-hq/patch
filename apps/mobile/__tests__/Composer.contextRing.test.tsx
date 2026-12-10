@@ -56,7 +56,7 @@ describe('context ring', () => {
       true,
     );
     actSync(() => findHost(r.root, byTestId('context-sheet-usage')).props['onPress']());
-    expect(routerMock.push).toHaveBeenCalledWith('/settings/usage');
+    expect(routerMock.push).toHaveBeenCalledWith('/settings/providers');
     expect(queryHost(r.root, byTestId('context-sheet'))).toBeNull();
   });
 

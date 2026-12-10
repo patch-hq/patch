@@ -11,7 +11,7 @@ export function notificationClickPath(
   if (kind === 'host-health')
     return hostId ? `/settings/hosts?host=${encodeURIComponent(hostId)}` : '/settings/hosts';
   if (kind === 'signin-request') return null;
-  if (kind === 'sign-in') return '/settings/usage';
+  if (kind === 'sign-in') return '/settings/providers';
   if (chatId) return `/chats/${chatId}`;
   return null;
 }
