@@ -1,6 +1,7 @@
 // The desktop app's first-run page (packages/desktop/src/setup/setup.html,
 // spec/05 § Desktop first run): Welcome (Set up Patch / Add to my Patch), Name
-// this device, Setting up Patch, and Add to my Patch with its six-character
+// this device, Where should your server live?, Setting up Patch, Install on that
+// computer, and Add to my Patch with its six-character
 // code, with the shell's bridge (`window.patchSetup`) stood in for by a
 // recorder so the page can be driven on its own, in a real browser.
 
@@ -24,9 +25,10 @@ async function open(page: Page): Promise<void> {
   await page.goto(PAGE);
 }
 
-// Set up Patch → Name this device → Continue sends the choice.
+// Set up Patch → This computer → Name this device → Continue sends the choice.
 async function chooseSetup(page: Page): Promise<void> {
   await page.getByTestId('choose-setup').click();
+  await page.getByTestId('where-here').click();
   await expect(page.getByTestId('computer-name')).toHaveValue('Test Mac');
   await page.getByTestId('start').click();
 }
@@ -34,6 +36,14 @@ async function chooseSetup(page: Page): Promise<void> {
 // Add to my Patch → Name this device → Continue opens the code form.
 async function chooseJoin(page: Page): Promise<void> {
   await page.getByTestId('choose-join').click();
+  await expect(page.getByTestId('computer-name')).toHaveValue('Test Mac');
+  await page.getByTestId('start').click();
+}
+
+// Set up Patch → Another device → Name this device → Continue opens Install on that computer.
+async function chooseOther(page: Page): Promise<void> {
+  await page.getByTestId('choose-setup').click();
+  await page.getByTestId('where-other').click();
   await expect(page.getByTestId('computer-name')).toHaveValue('Test Mac');
   await page.getByTestId('start').click();
 }
@@ -70,6 +80,7 @@ test.describe('first run', () => {
   }) => {
     await open(page);
     await page.getByTestId('choose-setup').click();
+    await page.getByTestId('where-here').click();
     await page.getByTestId('computer-name').fill('   ');
     await page.getByTestId('start').click();
     await expect(page.getByTestId('form-error')).toContainText('Give this device a name');
@@ -83,6 +94,99 @@ test.describe('first run', () => {
     await expect(page.getByTestId('computer-name')).toHaveValue('Test Mac');
     await page.getByTestId('name-back').click();
     await expect(page.getByTestId('choose-setup')).toBeVisible();
+  });
+
+  test('Set up Patch asks where the server lives, with two choices and Back', async ({ page }) => {
+    await open(page);
+    await page.getByTestId('choose-setup').click();
+    await expect(
+      page.getByRole('heading', { name: 'Where should your server live?' }),
+    ).toBeVisible();
+    await expect(page.getByTestId('where-here')).toHaveText('This computer');
+    await expect(page.getByTestId('where-other')).toHaveText('Another device');
+    await page.getByTestId('where-back').click();
+    await expect(page.getByTestId('welcome')).toBeVisible();
+    await page.getByTestId('choose-setup').click();
+    await page.getByTestId('where-other').click();
+    await page.getByTestId('name-back').click();
+    await expect(page.getByTestId('where')).toBeVisible();
+  });
+
+  test('This computer sends the local choice', async ({ page }) => {
+    await open(page);
+    await chooseSetup(page);
+    expect(await chosen(page)).toEqual([{ kind: 'local', name: 'Test Mac' }]);
+  });
+
+  test('Another device shows the install command, and Copy puts exactly it on the clipboard', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await open(page);
+    await chooseOther(page);
+    await expect(page.getByRole('heading', { name: 'Install on that computer' })).toBeVisible();
+    await expect(page.getByTestId('join-form')).toContainText('Run this on it');
+    await expect(page.getByTestId('join-form')).toContainText('Paste the code it prints');
+    await expect(page.getByText('Linked devices')).toBeHidden();
+    const command = (await page.getByTestId('install-command').textContent())!;
+    expect(command).toMatch(/^curl -fsSL https:\/\/\S+\/install\.sh \| sh$/);
+    await page.getByTestId('copy-command').click();
+    await expect(page.getByTestId('copy-command')).toHaveText('Copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
+  });
+
+  test('Another device starts in paste mode, the boxes are one toggle away, and a pasted code is sent as remote', async ({
+    page,
+  }) => {
+    await open(page);
+    await chooseOther(page);
+    await expect(page.getByTestId('pairing-code')).toBeFocused();
+    await expect(page.getByTestId('code-boxes')).toBeHidden();
+    await page.getByTestId('toggle-paste').click();
+    await expect(page.getByTestId('code-boxes')).toBeVisible();
+    await page.getByTestId('toggle-paste').click();
+    await page.getByTestId('pairing-code').fill(' patch-pair://?nonce=abc ');
+    await page.getByTestId('connect').click();
+    expect(await chosen(page)).toEqual([
+      { kind: 'remote', input: 'patch-pair://?nonce=abc', host: { name: 'Test Mac' } },
+    ]);
+    await expect(page.getByRole('heading', { name: 'Setting up Patch' })).toBeVisible();
+  });
+
+  test('on Another device a refused code returns to the form with the code still there', async ({
+    page,
+  }) => {
+    await open(page);
+    await chooseOther(page);
+    await page.getByTestId('pairing-code').fill('patch-pair://?nonce=old');
+    await page.getByTestId('connect').click();
+    await fail(page, 'That code is not right. Check it and try again.');
+    await page.getByTestId('retry').click();
+    await expect(page.getByRole('heading', { name: 'Install on that computer' })).toBeVisible();
+    await expect(page.getByTestId('pairing-code')).toHaveValue('patch-pair://?nonce=old');
+  });
+
+  test('Back from Install on that computer returns to the name', async ({ page }) => {
+    await open(page);
+    await chooseOther(page);
+    await page.getByTestId('back').click();
+    await expect(page.getByTestId('name-form')).toBeVisible();
+  });
+
+  test('Another device fits at phone width', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page);
+    await chooseOther(page);
+    const card = (await page.getByTestId('join-form').boundingBox())!;
+    for (const id of ['install-command', 'copy-command', 'pairing-code', 'connect']) {
+      const box = (await page.getByTestId(id).boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(Math.min(card.x + card.width, 390));
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
   });
 
   test('Set up Patch shows the full-window progress with its four steps', async ({ page }) => {
@@ -115,6 +219,7 @@ test.describe('first run', () => {
   }) => {
     await open(page);
     await page.getByTestId('choose-setup').click();
+    await page.getByTestId('where-here').click();
     await page.getByTestId('computer-name').fill('Studio');
     await page.getByTestId('start').click();
     await progress(page, 'host');
