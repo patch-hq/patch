@@ -31,7 +31,7 @@ Beside the state the status carries what surfaces would otherwise guess (all opt
 | Status                     | Wire                  | Means                                                                                                                                  |
 | -------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | Idle                       | `idle`                | No turn running and nothing owed                                                                                                       |
-| Running                    | `running`             | A turn is in flight, including one retrying a transient error                                                                          |
+| Running                    | `running`             | A turn is in flight                                                                                                                    |
 | Waiting for the user       | `waiting_for_user`    | A question is unresolved                                                                                                               |
 | Queued for an offline host | `queued_offline`      | The server holds a message for the chat's host, which is offline                                                                       |
 | Host restarting            | `host_restarting`     | The chat's host announced a restart and has not yet reattached, whatever the chat was doing                                            |
@@ -70,7 +70,7 @@ The server keeps to these. A host's report of its own state is a fact and always
 
 Nothing becomes Failed because a connection dropped, and nothing stays Running once its host has gone silent: the server's heartbeat check (§ Host → server disconnect) makes it Host offline within 15 seconds.
 
-Every status fact has one owner, and the others are given its current value, never its changes. The host owns, per chat: the turns running (id and branch), the requests open (approvals, questions, a blocking browser hand-off, each with its kind and whether a message settles it), how the last turn ended (the cause the host stated), a turn owed after a limit (scope, reset, account), a retry in progress (with when it goes round again, once timed; the status reads Running with the reason `retrying` and that time as `retryAt`, never as a limit's `resetsAt`), whether the last turn was cut off, a question the agent declared, the account and how the last turn failed. It derives them from its own disk records and sends the whole set for a chat as one snapshot (`host.chat_facts`) whenever any of it changes. On attaching it sends the snapshot of every chat it holds work for, then an explicit end marker (`complete`); a chat left out is at rest. The server replaces its copy with each snapshot and keeps nothing of its own about them. The server owns only: the messages its queue holds (by `localId`, until the host acknowledges or refuses it, the host leaves the account, or it expires after seven days away), the host being away, account state (`10-auth.md` § Account states) and its own queue; work the queue owes a chat counts as running, so a chat draining its queue never reads Idle between turns. Status is derived from the host's snapshot and these server facts alone. A turn refused before it could start (signed out, folder gone, provider session gone) is recorded by the host as a turn that started and ended failed with the reason, so it reads Waiting for sign-in or Failed rather than Idle. Turn and request events remain in the record and drive notifications; they never change status.
+Every status fact has one owner, and the others are given its current value, never its changes. The host owns, per chat: the turns running (id and branch), the requests open (approvals, questions, a blocking browser hand-off, each with its kind and whether a message settles it), how the last turn ended (the cause the host stated), a turn owed after a limit (scope, reset, account), a question the agent declared, the account and how the last turn failed. It derives them from its own disk records and sends the whole set for a chat as one snapshot (`host.chat_facts`) whenever any of it changes. On attaching it sends the snapshot of every chat it holds work for, then an explicit end marker (`complete`); a chat left out is at rest. The server replaces its copy with each snapshot and keeps nothing of its own about them. The server owns only: the messages its queue holds (by `localId`, until the host acknowledges or refuses it, the host leaves the account, or it expires after seven days away), the host being away, account state (`10-auth.md` § Account states) and its own queue; work the queue owes a chat counts as running, so a chat draining its queue never reads Idle between turns. Status is derived from the host's snapshot and these server facts alone. A turn refused before it could start (signed out, folder gone, provider session gone) is recorded by the host as a turn that started and ended failed with the reason, so it reads Waiting for sign-in or Failed rather than Idle. Turn and request events remain in the record and drive notifications; they never change status.
 
 ### Restarting, offline and failed
 
@@ -88,7 +88,7 @@ Each surface draws a failure with one component (web and phone), the same words 
 
 ### Continue
 
-A failed chat shows the failure under its turn (§ A turn that did not finish) with Continue and Retry on every surface. Continue is one request, `chat.continue_request`, sent the same way from web, mobile (the error row included) and `patch chats continue`; its message is always the one word "Continue", visible in the chat like any other message, and nothing is added to the turn unseen. Where the provider's adapter declares `resume`, the message goes into the chat's own saved session, so the agent carries on with its memory of the cut-off turn; where it does not, the same "Continue" is sent as an ordinary turn. The original message is never sent again. The server forwards a Continue only for a chat it reads as Failed; the host answers it from its own state, so a Continue that finds nothing to continue does nothing and one pressed after any number of restarts still works. The host never starts one itself. A turn that was only queued never began, and is sent as it was. An until-done snooze (`04-chats-and-folders.md` § Snooze) keeps waiting while a chat is interrupted, as the turn it waits on may still come back. An agent's background child has no one watching it and its parent is waiting on its result, so the host continues it as soon as it is back, whatever the setting, unless it has finished or been paused.
+A failed chat shows the failure under its turn (§ A turn that did not finish) with Continue and Retry on every surface. Continue is one request, `chat.continue_request`, sent the same way from web, mobile (the error row included) and `patch chats continue`; its message is always the one word "Continue", visible in the chat like any other message, and nothing is added to the turn unseen. Where the provider's adapter declares `resume`, the message goes into the chat's own saved session, so the agent carries on with its memory of the cut-off turn; where it does not, the same "Continue" is sent as an ordinary turn. The original message is never sent again. The server forwards a Continue only for a chat it reads as Failed; the host answers it from its own state, so a Continue that finds nothing to continue does nothing and one pressed after any number of restarts still works. The host never starts one itself, for any chat, an agent's background child included: a child whose process ended fails and its parent is told. A turn that was only queued never began, and is sent as it was.
 
 ### Limits and sign-in
 
@@ -101,13 +101,13 @@ A host reports a turn that met a limit as a fact on its end (`chat.turn_ended.li
 - Broken → Failed with reason `account_broken` and the provider's message under Details.
 - Ready or near limit again while the turn is still owed → Paused, with the card offering Send or Continue, until the turn runs or the host lets it go. A host that lets the owed turn go without running it (the user switched provider) leaves the chat Idle.
 
-A limit stands only while the host's latest `host.chat_facts` snapshot says it holds the owed turn (`owed` set, with its cause, `next` and `resumeAt`), whichever of the two facts reaches the server first. Surfaces read it from `chatStatus.limit`. An account re-run waiting to start is an owed turn with the failover cause, and a retry owed after a restart reads as `retrying`. The turn's end comes through the outbox and the frame live, so a turn's end that arrives after the host has already let the turn go never pauses the chat, and one that arrives before the frame pauses it once the frame does.
+A limit stands only while the host's latest `host.chat_facts` snapshot says it holds the owed turn (`owed` set, with its cause, `next` and `resumeAt`), whichever of the two facts reaches the server first. Surfaces read it from `chatStatus.limit`. An account re-run waiting to start is an owed turn with the failover cause. The turn's end comes through the outbox and the frame live, so a turn's end that arrives after the host has already let the turn go never pauses the chat, and one that arrives before the frame pauses it once the frame does.
 
 While it holds the turn, the host states the limit whole in its snapshot (`owed`: the account, the pool, the stated reset and the provider's words), and keeps it with the park on disk, so a snapshot sent after a restart that will never send the turn's end still says paused with its reset. The server never reads a chat as idle while its host says it holds an owed turn: with nothing stated about the limit, it is an unknown limit on the chat's account, read through that account's state.
 
-A host restart keeps a park and its hold. It arms no timer of its own and a usage reading may never come, so once the accounts are known after the restart (the first settings snapshot) the host looks at every park it carried over: one whose behaviour lets the host release it (`resume_at_reset`, `other_account`) and that may run now (its stated reset has passed, or an account it may use has credit) is released through the resume line at once; one whose reset is still ahead, with no credit anywhere it may run, has its reset re-armed and is released at it. A park waiting for the user (`switch_provider`, `ask`) is left for the user.
+A host restart keeps a park and its hold. A timer does not survive it, so once the accounts are known after the restart (the first settings snapshot) the host looks at every park it carried over: one whose behaviour lets the host release it (`resume_at_reset`, `other_account`) and whose stated reset has passed is released through the resume line at once; one whose reset is still ahead has its reset re-armed and is released at it. A park with no stated reset, or one waiting for the user (`switch_provider`, `ask`), is left for the user.
 
-None of these is retried on a timer, and out of credit is not retried at all: when credit is seen again the card reads that credit is available and offers Continue, and nothing runs until the user presses it. The card and the phone's limit bar say what happens next from the status's `limit.next`: resumes when the limit resets, continues on the next account with usage left, waits for a provider switch, or waits for Continue. The pause is held as the chat's status on the server and as the host's owed turn, so it outlasts any restart.
+The only thing that releases a park by itself is the reset the provider stated. Credit seen any other way (a usage reading, a key added) never starts a turn: the card reads that credit is available and offers Continue, and nothing runs until the user presses it. The card and the phone's limit bar say what happens next from the status's `limit.next`: resumes when the limit resets, continues on the next account with usage left, waits for a provider switch, or waits for Continue. The pause is held as the chat's status on the server and as the host's owed turn, so it outlasts any restart.
 
 The pause is a message in the transcript, not a banner: a full-width card under the turn it belongs to, because it is about the reply that is not coming yet.
 
@@ -124,49 +124,23 @@ The pause is a message in the transcript, not a banner: a full-width card under 
 
 Where Patch states a failure itself, the provider's sentence is not copy anywhere. A failure the provider states structurally is reported in Patch's own words, built from those fields, and that one account is what every surface shows: the transcript, the chat's failed status, and the run log of a job whose chat failed. The provider's sentence is diagnostic detail — it stays in the host log and as the raw field of the structured block — and is never rendered as the failure. Otherwise the same failure is read twice and the two disagree about which limit was even reached. This is driven off the structured fields, never off a match on the wording: a failure Patch has no structured account of keeps its real message, in full.
 
-### Transient errors
-
-Only transient errors retry automatically: a dropped provider connection, a 5xx or a crash mid-stream on a 10s / 30s / 90s ladder, and a 529 overload backing off from 5s, doubling to a 60s cap. Each attempt is shown in the chat as its own line ("Provider overloaded, retrying (attempt 2)") without recording the user's message again, so the retrying is never hidden. A retry waiting when the host restarts is still owed and carries on at start-up; an overload is never parked as a credit pause. The chat stays Running throughout and becomes Failed only when the ladder is spent. A stated limit never goes on this ladder. No setting gates it: a turn dropped by a network blip is not a preference.
-
 ### What a recovery leaves behind
 
-A turn that recovered is ONE turn, however many goes it took, and the provider
-is never handed the same message twice. One owner on the host decides what
-happens to an owed turn, whatever left it owed — a restart, the host sleeping,
-a session that stopped unasked, an account failover, a transient error, a
-paused turn released after a limit or credit. It has two outcomes only: the chat
-waits visibly (Interrupted, when the turn's process died with its machine), or
-the turn carries on:
+Patch sends only what a person sent, or what a person pressed Continue for. One owner on the
+host, `settle`, decides what a turn left owed carries on as:
 
-- The provider has it. Something the provider produced after the turn's message
-  is in the record (a `nativeRef`, or for older entries the provider's own output).
-  The host sends the one visible "Continue" as a new entry, on the same session.
-  If the session that holds the turn is gone, nothing is sent: the chat says it
-  can't continue.
-- The provider never took it. Only when it is known not to have the prompt is the
-  original delivered once more, and the record does NOT take it again: no second
-  user entry. That is known in two ways. The provider itself reported a refusal
-  (an error, a limit, a failover, a credit or retry park), and nothing it
-  produced follows the message. Or the runner's own record of what it wrote to
-  the provider shows the prompt was never written; a turn with no runner record
-  proves nothing. A cause alone is never enough, and "nothing came back" proves
-  nothing: a process that died with its host (a restart), a machine that slept
-  with the turn in flight, or a session the SDK aborted unasked may already have
-  had the prompt, so those turns show Interrupted with Continue.
-  This is an explicit branch, never a guess.
-- A turn the host's machine cut off is not sent at all: it shows Interrupted
-  with Continue (§ Continue), including when no owed record names it but the
-  log shows a turn that never ended.
-
-- The record never trails the host. The host's chat log is written before its
-  outbox, and the two are not one atomic step, so a host that dies between them
-  would leave the server a turn short. On start the host re-offers the last few
-  records of each chat it loads; the server already holds the ones it has and
-  takes only the missing, so nothing is duplicated and nothing is lost.
-
-So the record holds the original message exactly once on every path, and the
-only text ever added is "Continue". `retryOfSeq` is left to a person's own
-Retry in place (below).
+- The provider never took it, and the turn never started: an account that stated it is out of
+  credit before the turn ran. The original is delivered once more, and the record does NOT take
+  it again: no second user entry. That is known from the provider's own refusal with nothing it
+  produced following the message, or the runner's own record showing the prompt was never written;
+  a turn with no runner record proves nothing.
+- A park the provider stated a reset for is released at that reset: the original when the
+  provider never took it, otherwise the one visible "Continue" on the same session. If the session
+  that holds the turn is gone, nothing is sent: the chat says it can't continue.
+- Anything else is not sent. A turn whose process died with its host or its machine, a session the
+  SDK aborted, and a turn the provider's process ended without a result or an error are reported
+  `turn_stopped` (Retry and Continue on the failure), and the person decides. This includes a turn
+  the log shows never ended with no owed record naming it.
 
 - Retry on a settled turn forks. Retry in a message's long-press sheet sends
   `chat.fork_request` for the user turn (`04-chats-and-folders.md` § Branching)
@@ -338,13 +312,13 @@ A user's `chat.input` is either delivered or reported as failed. There are two h
 
 ### A host restarts
 
-- Turns, terminals, watches and background jobs run as their own processes and keep going. The host reattaches to them on start and loads only the chats with live or owed work, which includes a chat waiting on Continue, so its Continue still has a chat to act on after any number of restarts (`02-host.md` § Host restarts, § Chat loading).
+- Turns, terminals, watches and background jobs run as their own processes and keep going. The host reattaches to them on start and loads only the chats with live or owed work, which includes a chat whose last turn failed, so its Continue still has a chat to act on after any number of restarts (`02-host.md` § Host restarts, § Chat loading).
 - Every stop the host chooses (a self-update, a service restart, a signal) announces itself first, so the chats it was working on show Host restarting rather than Host offline (§ Chat status). A host that crashed is Host offline until it returns.
-- When the host is back each turn is live again, or ended while it was away and reported through the outbox, or, if its process is gone, Interrupted.
+- When the host is back each turn is live again, or ended while it was away and reported through the outbox, or, if its process is gone, failed as `turn_stopped` (§ Continue).
 
 ### A host's machine goes down
 
-- The turns' processes die with the machine. When the host is back, each turn that was running is Interrupted (§ Continue).
+- The turns' processes die with the machine. When the host is back, each turn that was running is failed as `turn_stopped` (§ Continue).
 - Chats with no turn owed come back idle and stay there — a reboot does not wake a chat that was already finished.
 - A turn that was mid-tool-call loses that tool call; the provider's session holds everything up to it.
 

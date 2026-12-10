@@ -345,7 +345,6 @@ function onState(w: Work, e: Of<'chat.state'>): void {
     ...w.facts,
     lastUpdated: e.lastUpdated,
     chatStatus,
-    turnRetrying: e.turnRetrying === true,
     ...(e.snoozeRecords !== undefined ? { snoozeRecords: e.snoozeRecords } : {}),
   };
   const end = e.chatStatus?.lastEnd;

@@ -744,7 +744,7 @@ export class RealStack {
       .filter((r) => !HOST_ONE_SHOTS.some((p) => r.text.startsWith(p))); // the host's own one-shot calls, not the conversation
   }
 
-  /** Setting a server account setting (e.g. autoContinueInterrupted). */
+  /** Setting a server account setting. */
   async setSetting(patch: Record<string, unknown>): Promise<void> {
     const r = await this.api('PATCH', '/api/settings/shared', patch);
     if (r.status >= 300)

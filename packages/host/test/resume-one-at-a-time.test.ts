@@ -116,13 +116,18 @@ async function parkChats(n: number, opts: { admitTimeoutMs?: number } = {}) {
 
 const settle = (ms = 400) => new Promise((r) => setTimeout(r, ms));
 
+/** Every chat's stated reset arrives at the same instant: each park's timer fires and joins the line. */
+const resetsArrive = (daemon: Daemon, ids: string[]): void => {
+  for (const id of ids) daemon.parks.armReset(id, 0);
+};
+
 describe('resuming parked turns', () => {
   it('starts them in the order they were parked, never in one tick, and loses none', async () => {
-    const { daemon, probe } = await parkChats(8);
+    const { daemon, probe, ids } = await parkChats(8);
     probe.limited = false;
 
-    expect(daemon.parks.releaseAll()).toBe(8);
-    // Staggered: the line has started only the first when the release returns.
+    resetsArrive(daemon, ids);
+    // Staggered: the timers have only been armed, nothing has started yet.
     expect(probe.order).toEqual([]);
     // Wait for the line to drain rather than guess how long eight staggered turns
     // take: on a slower disk (macOS) a fixed 800ms ended before the last one ran.
@@ -134,13 +139,13 @@ describe('resuming parked turns', () => {
   });
 
   it('six chats on one account all start within seconds while the first runs a long turn', async () => {
-    const { daemon, probe } = await parkChats(6);
+    const { daemon, probe, ids } = await parkChats(6);
     let finishFirst!: () => void;
     probe.longTurn = { prompt: 'turn-0', release: new Promise<void>((r) => (finishFirst = r)) };
     probe.limited = false;
 
     const t0 = Date.now();
-    expect(daemon.parks.releaseAll()).toBe(6);
+    resetsArrive(daemon, ids);
     for (let i = 0; i < 200 && probe.order.length < 6; i++) await settle(10);
 
     // Every owed turn has started, in order, though the first is still running.
@@ -155,11 +160,11 @@ describe('resuming parked turns', () => {
   });
 
   it('a turn that says nothing yet does not hold the line past the admit timeout', async () => {
-    const { daemon, probe } = await parkChats(3, { admitTimeoutMs: 50 });
+    const { daemon, probe, ids } = await parkChats(3, { admitTimeoutMs: 50 });
     probe.limited = false;
     let finish!: () => void;
     probe.silentTurn = { prompt: 'turn-0', release: new Promise<void>((r) => (finish = r)) };
-    daemon.parks.releaseAll();
+    resetsArrive(daemon, ids);
     await settle(400);
     expect(probe.order).toEqual(['turn-0', 'turn-1', 'turn-2']);
     finish();
@@ -171,7 +176,7 @@ describe('resuming parked turns', () => {
     const { daemon, probe, ids } = await parkChats(6);
 
     // The provider is STILL refusing: only the first is tried.
-    daemon.parks.releaseAll();
+    resetsArrive(daemon, ids);
     await settle();
     expect(probe.order).toEqual(['turn-0']);
     expect(probe.completed).toHaveLength(0);
@@ -184,11 +189,10 @@ describe('resuming parked turns', () => {
     // Credit returns, the line carries on from the FRONT, in order.
     probe.limited = false;
     probe.order.length = 0;
-    daemon.parks.releaseAll();
-    await settle(800);
+    resetsArrive(daemon, ids);
+    await vi.waitFor(() => expect(probe.completed).toHaveLength(6), { timeout: 15_000 });
 
     expect(probe.order).toEqual(Array.from({ length: 6 }, (_, i) => `turn-${i}`));
-    expect(probe.completed).toHaveLength(6);
     daemon.shutdown();
   });
 });
@@ -252,7 +256,7 @@ describe('a turn resumed onto a session with no transcript', () => {
     mode.limited = false;
     seen.length = 0;
 
-    daemon.parks.releaseAll();
+    daemon.parks.armReset(chatId, 0);
     await settle();
 
     // The resume tried `sess-dead` and was told there is no such conversation.
@@ -318,7 +322,7 @@ describe('a chat that never answered anything', () => {
     limited = false;
     runs.length = 0;
 
-    daemon.parks.releaseAll();
+    daemon.parks.armReset(chatId, 0);
     await settle();
 
     expect(runs).toEqual([{ resume: undefined, reseed: false }]);

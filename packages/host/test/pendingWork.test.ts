@@ -12,7 +12,6 @@ function make(
     activity: 'idle' | 'running';
     goal: boolean;
     owed: boolean;
-    interrupted: boolean;
     turnRunning: boolean;
   }> = {},
 ) {
@@ -23,7 +22,6 @@ function make(
     activity: 'idle',
     goal: false,
     owed: false,
-    interrupted: false,
     turnRunning: false,
     ...over,
   };
@@ -33,7 +31,6 @@ function make(
     delegates: { running: () => (o.delegates ? [{}] : []) },
     recovery: {
       isOwed: () => o.owed,
-      isInterrupted: () => o.interrupted,
     },
     turnControl: { isRunning: () => o.turnRunning },
     stateEvent: { aggregateActivity: () => o.activity as 'idle' | 'running' },
@@ -61,7 +58,6 @@ describe('PendingWork', () => {
       { activity: 'running' as const },
       { turnRunning: true },
       { owed: true },
-      { interrupted: true },
       { goal: true },
       { delegates: true },
       { wake: { fireAt: 1 } },

@@ -357,12 +357,11 @@ describe('ServerQueue', () => {
     expect(ids()).toEqual(['L1', 'L1']);
   });
 
-  test('a message the host holds as a turn, owed or retrying stays in flight', () => {
+  test('a message the host holds as a turn or owed stays in flight', () => {
     const q = make();
     hostFrame(q, state('idle'));
     q.enqueue('srf-1', input('L1'));
     chats.observe(hostSnapshot('c1', { pending: 1 }, 'd1'));
-    chats.observe(hostSnapshot('c1', { retrying: {} }, 'd1'));
     expect(ids()).toEqual(['L1']);
   });
 

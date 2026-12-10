@@ -341,7 +341,7 @@ So when a `user` turn settles and either holds, the notification is owed rather 
 
 A turn that errors out is the same news as one that finishes — the thing the user was waiting on is not coming — so it rings the same doorbell. It fires on the edge into `failed` (`12-error-and-offline.md` § Chat status; from `running`, or a pre-flight failure such as a missing folder), reads `<name> failed: <error>`, and is delivered exactly as § Chat completion is, to the same audience: a `user` turn, not stopped, on a chat that is not archived, deleted, snoozed (unless shown, § Snoozed chats), hidden, a special thread, or a job's with `notifyOnComplete: false`. The error is the failure's reason, flattened to one line and cut to 200 characters.
 
-A chat retrying a transient error stays running (`12-error-and-offline.md` § Transient errors), so only a spent ladder rings. Host offline, host restarting, paused until a reset and waiting for sign-in are not failures and never ring here; out of credit and a broken account are failures and do.
+Host offline, host restarting, paused until a reset and waiting for sign-in are not failures and never ring here; out of credit and a broken account are failures and do.
 
 ## Waiting on you
 

@@ -82,7 +82,7 @@ patch chats attach <id>                   # reattach to a live chat's TUI
 patch chats resume [<id>]                 # reopen the most recent chat's TUI, or the one named
 patch chats stop <id>                     # stop a chat
 patch chats resume-now <id>              # re-send a paused turn now instead of waiting for the reset
-patch chats continue <id>                 # continue an interrupted turn (12-error-and-offline.md § Continue)
+patch chats continue <id>                 # continue a failed turn (12-error-and-offline.md § Continue)
 patch chats account <id> [<accountId>]    # lock the chat to an account; no account returns it to Automatic (10-auth.md § Choosing an account)
 patch chats archive <id>                  # archive a chat (UI hides; its record stays on the server)
 patch chats hide <id> [--show]   # move a chat to Hidden, or back with --show (04-chats-and-folders.md § Hidden)

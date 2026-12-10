@@ -1017,8 +1017,8 @@ export const ChatMessageEvent = z
       .strict()
       .optional(),
     /**
-     * Present ONLY on a `system` line the host writes when it recovers a turn (retrying it,
-     * or finding it cut off by a restart). `content` carries the same words, so a surface
+     * Present ONLY on a `system` line an older host wrote when it recovered a turn.
+     * `content` carries the same words, so a surface
      * that predates the field shows the plain line.
      */
     recovery: RecoveryLine.optional(),
@@ -1695,8 +1695,6 @@ const chatStatusFields = {
   message: z.string().optional(),
   /** ms-epoch a pause lifts, when stated. */
   resetsAt: z.number().int().optional(),
-  /** ms-epoch a retry the host has scheduled goes round again, once it is timed. */
-  retryAt: z.number().int().optional(),
   /** The account a pause or sign-in is about. */
   accountId: z.string().min(1).optional(),
   /** On a status that comes from a limit: the limit, as the host reports it. */
@@ -1791,7 +1789,7 @@ export const HostChatFacts = z
     pending: z.number().int().nonnegative(),
     /** The limit a turn owed on it met; null when no turn is owed. */
     owed: OwedLimit.nullable(),
-    /** Another attempt is scheduled for a turn that met a transient error; `retryAt` is when, once it is timed. */
+    /** Retired: no host schedules a retry. Still stated, always null, until the minimum protocol next rises. */
     retrying: z.object({ retryAt: z.number().int().optional() }).strict().nullable(),
     /** The agent declared it is blocked on the user. */
     declaredQuestion: z.boolean(),
@@ -1984,18 +1982,6 @@ export const ChatStateEvent = z
      * finished — the behaviour it already had.
      */
     stoppedBy: StoppedBy.optional(),
-    /**
-     * Whether the host will run this errored turn again on its own — a rung
-     * of the SDK-error retry ladder is armed (spec/09 § A turn that failed).
-     * Stamped on the frame that flips the chat `errored`, so the server can
-     * tell a failure that is final from one the ladder will try again, and
-     * cleared as the next turn goes `running`.
-     *
-     * Optional, and absent means "not retrying". A host predating the field
-     * never sends it, so every rung of its ladder reads as a final failure —
-     * one notification too many per rung, never one too few.
-     */
-    turnRetrying: z.boolean().optional(),
     /**
      * How many of this chat's running items (agents, watches, stray processes)
      * are live, and how many of those are agents. The same list `chat.running`
@@ -5286,7 +5272,7 @@ export type ChatSettingsEvent = z.infer<typeof ChatSettingsEvent>;
 export const CONTINUE_TEXT = 'Continue';
 
 /**
- * Surface → server → host: Continue on an interrupted turn (spec/12 §
+ * Surface → server → host: Continue on a failed turn (spec/12 §
  * Continue). The host carries the turn on through a visible message in the
  * chat; nothing is added to it unseen.
  */

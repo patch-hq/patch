@@ -1,12 +1,5 @@
-import type {
-  ChatMessageEvent,
-  NativeRef,
-  RecoveryLine,
-  StoppedBy,
-  TurnOutcome,
-  WireEvent,
-} from '@patch/wire';
-import { recoveryLabel, type SystemLine } from '@patch/wire';
+import type { ChatMessageEvent, NativeRef, StoppedBy, TurnOutcome, WireEvent } from '@patch/wire';
+import type { SystemLine } from '@patch/wire';
 import type { ChatEvents, EmitContext } from './events.js';
 import type { ForkRun, TurnRequest } from './turnRequest.js';
 import type { TurnError } from '../providerError.js';
@@ -68,11 +61,6 @@ export class TurnEvents {
       },
       this.run.track,
     );
-  }
-
-  /** A recovery line on this turn's track. */
-  recovered(line: RecoveryLine): void {
-    this.notice(recoveryLabel(line), null, { recovery: line });
   }
 
   notice(content: string, line: SystemLine | null, extra: Partial<ChatMessageEvent> = {}): void {

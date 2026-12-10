@@ -121,13 +121,6 @@ export class Delegates {
       .map((m) => m.chatId);
   }
 
-  /** A child that is unsettled and not paused by the user: nobody is watching it. */
-  isUnattended(chatId: string): boolean {
-    const sub =
-      this.host.chatState.get(chatId)?.subagent ?? this.host.metaStore.read(chatId)?.subagent;
-    return sub !== undefined && sub.outcome === undefined && !sub.userPaused;
-  }
-
   /** The parent's subagents that have not finished. */
   running(parentChatId: string): Array<{ chatId: string; label: string }> {
     return this.host.chatState

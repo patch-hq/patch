@@ -311,12 +311,8 @@ export class FailureHandler {
       case 'modeDowngraded':
         return this.refuseModeDowngrade(chatId, action.err, errMsg, turn);
       case 'sessionAbort':
-        // The SDK aborted a turn nobody stopped. It may have taken the prompt, so nothing is sent
-        // again: the chat reads Interrupted and Continue is the way on (spec/12 § Continue).
         host.logger.warn({ chatId, error: errMsg }, 'session aborted without a stop');
-        host.recovery.markInterrupted(chatId);
-        idle();
-        return { turnError: { code: 'sdk_error', message: errMsg } };
+        return this.turnStopped(chatId, turn);
       case 'fail':
         return this.fail(chatId, err, errMsg, limit, action, turn);
     }

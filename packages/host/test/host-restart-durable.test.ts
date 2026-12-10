@@ -182,9 +182,7 @@ describe('a host restart is a blip', () => {
 
     const users = events.filter((e) => e.type === 'chat.message' && e.role === 'user');
     expect(users).toHaveLength(1);
-    expect(
-      events.filter((e) => e.type === 'chat.state' && (e as { interrupted?: boolean }).interrupted),
-    ).toEqual([]);
+    expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
     expect(prompts.every((p) => p === 'long job')).toBe(true);
   }, 60000);
 });
@@ -382,13 +380,11 @@ describe('other ways a host goes away', () => {
     await until(() => !existsSync(join(cfg.turnsDir, chatId)), 'the turn to finish');
     const userMessages = events.filter((e) => e.type === 'chat.message' && e.role === 'user');
     expect(userMessages).toHaveLength(1);
-    expect(
-      events.filter((e) => e.type === 'chat.state' && (e as { interrupted?: boolean }).interrupted),
-    ).toEqual([]);
-    expect(createMetaStore(home).read(chatId)?.interrupted).not.toBe(true);
+    expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
+    expect(createMetaStore(home).read(chatId)?.lastError ?? null).toBeNull();
   }, 60000);
 
-  it('loads the live and the interrupted chat among idle, snoozed, interrupted and live ones, and keeps the others as they were', async () => {
+  it('loads the live and the snoozed chat among idle, snoozed and live ones, and keeps the others as they were', async () => {
     const { folder, cfg, prompts, attached } = setupLive();
     let n = 0;
     const metaStore = createMetaStore(home);
@@ -407,10 +403,8 @@ describe('other ways a host goes away', () => {
     const first = make();
     const idle = await first.spawner.spawn({ folder });
     const snoozed = await first.spawner.spawn({ folder });
-    const interrupted = await first.spawner.spawn({ folder });
     const live = await first.spawner.spawn({ folder, prompt: 'long job' });
     metaStore.update(snoozed, (m) => ({ ...m, snoozedUntil: Date.now() + 3_600_000 }));
-    metaStore.update(interrupted, (m) => ({ ...m, interrupted: true }));
     await until(() => agentPidFor(cfg, live) !== undefined, 'claude to start');
     const pid = agentPidFor(cfg, live);
 
@@ -421,12 +415,9 @@ describe('other ways a host goes away', () => {
     await until(() => attached.length === 2, 'the live turn to reattach');
 
     expect(second.chatState.loaded(live)).toBeDefined();
-    // Interrupted waits on a Continue, which needs the chat loaded to act on.
-    expect(second.chatState.loaded(interrupted)).toBeDefined();
     expect(second.chatState.loaded(idle)).toBeUndefined();
     expect(second.chatState.loaded(snoozed)).toBeDefined();
     expect(agentPidFor(cfg, live)).toBe(pid);
-    expect(metaStore.read(interrupted)?.interrupted).toBe(true);
     expect(metaStore.read(snoozed)?.snoozedUntil).toBeGreaterThan(Date.now());
     expect(second.chatState.get(snoozed)?.snoozedUntil).not.toBeNull();
     writeFileSync(join(folder, 'go'), '');

@@ -7,6 +7,7 @@
 import type { ChatMessageEvent } from '../events.js';
 import { callNoteLine, type SystemLine, type TriggerSource } from '../line.js';
 import { parseAgentReturn } from '../agent-return.js';
+import { parseChatSend } from '../chat-send.js';
 import {
   hasTaskNotification,
   parseBackgroundTaskNotice,
@@ -112,6 +113,8 @@ function fromUserText(e: ChatMessageEvent): SystemLine | null {
   const returned = parseAgentReturn(content);
   if (returned) return { type: 'agent_returned', ...returned };
   if (e.jobTrigger) return triggerFromText(content, 'job');
+  // Another chat's `patch_send_to` is a "From" card, whoever started the turn.
+  if (parseChatSend(content)) return null;
   if (e.origin === 'machine') return triggerFromText(content, 'automated');
   return null;
 }

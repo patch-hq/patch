@@ -1,11 +1,11 @@
-// e2e: chats parked on a limit all start within seconds of credit returning,
+// e2e: chats parked on a limit all start within seconds of their stated reset,
 // through the REAL server and host (decision 25; the 20 Nov resume-line bug).
 //
 // Six chats were parked on one account at 19:39; credit returned at 20:30 and
 // the host released them, but its resume line started each only once the one in
 // front had FINISHED its turn, so they ran one after another for 80 minutes and
 // the last read "paused" long after its account had credit. Here three chats are
-// refused by the provider and parked; when credit returns every one is running
+// refused by the provider and parked; when the reset arrives every one is running
 // within seconds while the first is still in its long turn, as the server's own
 // status shows a surface.
 
@@ -72,13 +72,13 @@ describe('e2e: released turns after a limit', () => {
     }
     await until(() => ids.every((id) => status(id) === 'paused'), 5000, 'all three paused');
 
-    // Credit returns. Each released turn runs for a long time.
+    // The stated reset arrives for all three. Each released turn runs for a long time.
     let finish!: () => void;
     provider.hold = new Promise<void>((r) => (finish = r));
     provider.limited = false;
     started.length = 0;
     const t0 = Date.now();
-    expect(h.daemon.parks.releaseAll()).toBe(3);
+    for (const id of ids) h.daemon.parks.armReset(id, 0);
     await until(() => ids.every((id) => status(id) === 'running'), 5000, 'all three running');
     expect(Date.now() - t0).toBeLessThan(5000);
     expect(started).toEqual(['chat-0', 'chat-1', 'chat-2']);

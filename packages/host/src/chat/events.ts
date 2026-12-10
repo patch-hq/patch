@@ -13,7 +13,7 @@ import {
 import { heldMessageExpiredText } from '@patch/wire';
 import { ChatLog, HistoryWriteError } from '../chatLog.js';
 import type { NoteItem } from '../notes.js';
-import { recordEntries, restartResendAsOwnMessage } from '../recordEntries.js';
+import { recordEntries } from '../recordEntries.js';
 import { eventIdentity, identityHash } from '../history.js';
 import type { ChatContext, ChatOpts } from './context.js';
 import { ChatNotFoundError } from './errors.js';
@@ -505,9 +505,6 @@ export class ChatEvents {
         'record import: tool results whose stored body is missing are sent as references',
       );
     }
-    // An old chat's restart re-sends read as their own messages in the record, as they do in a chat
-    // written since (`restartResendAsOwnMessage`).
-    const restartState = { afterMarker: false };
-    return entries.map((e) => restartResendAsOwnMessage(e, restartState));
+    return entries;
   }
 }

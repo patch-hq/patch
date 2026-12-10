@@ -44,7 +44,7 @@ export class PendingWork {
   }
 
   /**
-   * What an until-done snooze waits for: a turn running, about to start, owed or cut off;
+   * What an until-done snooze waits for: a turn running, about to start, or owed;
    * work the server queue holds; an open goal; a running agent; a one-shot wake. Looping wakes and
    * background tasks do not hold it, and a watch holds it only through the goal, which defers its
    * judgement while the watch runs.
@@ -56,7 +56,6 @@ export class PendingWork {
       host.stateEvent.aggregateActivity(chatId) === 'running' ||
       host.turnControl.isRunning(chatId) ||
       host.recovery.isOwed(chatId) ||
-      host.recovery.isInterrupted(chatId) ||
       this.queueHeld.has(chatId) ||
       this.goalOpen(chatId) ||
       delegates ||
