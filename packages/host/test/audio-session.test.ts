@@ -473,7 +473,7 @@ describe('VoiceSession', () => {
     deps.logger = {
       ...deps.logger,
       warn: (_o: unknown, m: string) => warnings.push(m),
-    } as typeof deps.logger;
+    } as unknown as typeof deps.logger;
     const session = new VoiceSession(initBase, deps);
     session.onSessionStart();
     // A second of near-silence: below the speech level, VAD still opened an utterance.
