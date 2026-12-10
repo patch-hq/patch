@@ -22,6 +22,7 @@ import {
   type AskQuestion,
 } from '../lib/askUserQuestion';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
+import { count } from '@patch/wire';
 
 /** The label of the free-text escape hatch Claude Code always offers. */
 const OTHER = 'Other';
@@ -88,7 +89,7 @@ function QuestionCountdown({
           ? `timer paused while you are in this chat, ${Math.round(expiry.windowMs / 1000)} seconds to answer once you leave`
           : expired
             ? 'question expired'
-            : `${secondsLeft} ${secondsLeft === 1 ? 'second' : 'seconds'} left to answer`
+            : `${count(secondsLeft, 'second')} left to answer`
       }
       style={{
         position: 'absolute',

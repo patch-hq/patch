@@ -75,6 +75,7 @@ import {
   ToggleRow,
   WithSettings,
 } from './ui';
+import { plural } from '@patch/wire';
 
 /** The lists Settings shows for a provider, from whichever host read them. */
 export function useVoiceCatalog(provider: CatalogProvider): VoiceCatalogView {
@@ -116,7 +117,7 @@ export function catalogText(
   noun: string,
 ): string {
   const name = CATALOG_PROVIDER_LABEL[provider];
-  if (view.state === 'ready') return `${count} ${noun}${count === 1 ? '' : 's'}`;
+  if (view.state === 'ready') return `${count} ${plural(count, noun)}`;
   if (view.state === 'loading') return `Loading ${noun}s…`;
   if (view.state === 'failed') return `Could not read ${name}'s ${noun}s: ${view.message}`;
   return `Add an API key for ${name} in Settings → Connected services to list its ${noun}s.`;

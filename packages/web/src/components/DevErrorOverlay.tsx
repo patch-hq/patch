@@ -9,6 +9,7 @@ import type { JSX } from 'react';
 import { useState, useEffect, useCallback } from 'react';
 import { getDevErrors, clearDevErrors, onDevErrors } from '../lib/devErrorQueue.js';
 import type { DevError } from '../lib/devErrorQueue.js';
+import { count } from '@patch/wire';
 
 export function DevErrorOverlay(): JSX.Element | null {
   if (!import.meta.env.DEV) return null;
@@ -48,7 +49,7 @@ function DevErrorOverlayInner(): JSX.Element {
         onClick={() => setOpen(true)}
         title="Dev errors (⇧E)"
       >
-        {errors.length} error{errors.length !== 1 ? 's' : ''}
+        {count(errors.length, 'error')}
       </button>
     );
   }

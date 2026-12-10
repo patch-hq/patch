@@ -9,6 +9,7 @@ import { Command } from 'commander';
 import { finishedStatusLine, type ManagerFinishedStatus } from '@patch/wire';
 import type { CommonOpts } from './_common.js';
 import { accountChatsPath, emitJson, emitText, getTransport, run } from './_common.js';
+import { count } from '@patch/wire';
 
 interface ChatSummary {
   chatId: string;
@@ -110,7 +111,7 @@ export type SendFinishedResult = { sent: boolean } &
     | { outcome: 'refused'; reason: string }
   );
 
-const chatsWord = (n: number): string => `${n} chat${n === 1 ? '' : 's'}`;
+const chatsWord = (n: number): string => `${count(n, 'chat')}`;
 
 export function sendFinishedLine(res: SendFinishedResult): string {
   switch (res.outcome) {

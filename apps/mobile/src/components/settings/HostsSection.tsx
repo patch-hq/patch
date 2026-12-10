@@ -49,6 +49,7 @@ import { PROVIDERS } from './providers';
 import { SettingsPage } from './SettingsPage';
 import { OptionPicker } from '../OptionPicker';
 import { ButtonRow, Chevron, Dot, ErrorLine, Field, Muted, Row, SettingsButton } from './ui';
+import { count } from '@patch/wire';
 
 /** How a host's `platform` reads: macOS, Linux, Windows, else as reported. */
 export function platformLabel(platform: string): string {
@@ -563,7 +564,7 @@ function ReplaceHost({ host }: { host: HostPresence }): React.ReactElement | nul
       />
       {plan ? (
         <Row
-          title={`${plan.to.name} takes over ${plan.chats} ${plan.chats === 1 ? 'chat' : 'chats'}`}
+          title={`${plan.to.name} takes over ${count(plan.chats, 'chat')}`}
           subtitle="Carry each folder and session store to the same path."
           testID={`host-${host.hostId}-replace-plan`}
           stack

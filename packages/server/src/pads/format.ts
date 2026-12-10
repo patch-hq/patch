@@ -7,6 +7,7 @@
 
 import type { Change, PadRecord } from './store.js';
 import type { Screen } from './screens.js';
+import { count } from '@patch/wire';
 
 export function phrase(dx: number, dy: number): string {
   const parts: string[] = [];
@@ -74,7 +75,7 @@ export function batchMessage(opts: {
     lines.push(`   selector: ${c.target.selector}`);
   });
   return [
-    `[Pad] The user sent ${changes.length} change${changes.length === 1 ? '' : 's'} on "${pad.name}" (pad id: ${pad.id})`,
+    `[Pad] The user sent ${count(changes.length, 'change')} on "${pad.name}" (pad id: ${pad.id})`,
     '',
     ...lines,
     '',

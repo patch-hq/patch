@@ -2,7 +2,7 @@ import { formatWhen } from '../../lib/formatDateTime.js';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { type ChatBranch, type SystemContextItem, errorCopy } from '@patch/wire';
+import { type ChatBranch, type SystemContextItem, count, errorCopy } from '@patch/wire';
 import { useChatStore } from '../../stores/chatStore.js';
 import { api } from '../../api/rest.js';
 import { SkillRefChatContext } from '../../components/SkillRef.js';
@@ -237,7 +237,7 @@ export function SideThreadMarker({
     queryFn: () => api.getChatHistory(chatId, { branchId: branch.branchId }),
     refetchInterval: branch.running ? 2000 : false,
   });
-  const count = ownThreadEvents(
+  const messageCount = ownThreadEvents(
     (data?.events ?? []) as Array<{ seq: number }>,
     branch.forkFromSeq,
   ).length;
@@ -251,7 +251,7 @@ export function SideThreadMarker({
       onClick={() => openExistingSideThread(chatId, branch.branchId)}
     >
       <span className={`stp-dot ${dotClass}`} aria-hidden="true" />
-      Side thread{count > 0 ? ` · ${count} message${count === 1 ? '' : 's'}` : ''}
+      Side thread{messageCount > 0 ? ` · ${count(messageCount, 'message')}` : ''}
       {status ? ` · ${status}` : ''}
     </button>
   );

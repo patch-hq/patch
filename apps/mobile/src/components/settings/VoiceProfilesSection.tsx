@@ -36,6 +36,7 @@ import {
   SettingsButton,
   WithSettings,
 } from './ui';
+import { count } from '@patch/wire';
 
 const ACCESS: readonly VoiceProfileAccess[] = ['owner', 'household', 'guest'];
 const ACCESS_LABEL = { owner: 'Owner', household: 'Household', guest: 'Guest' } as const;
@@ -107,9 +108,7 @@ function Speakers({ preferences }: { preferences: AccountPreferences }): React.R
           key={p.id}
           testID={`voice-person-${p.id}`}
           title={p.name}
-          subtitle={
-            p.samples === 0 ? 'No voice yet' : `${p.samples} sample${p.samples === 1 ? '' : 's'}`
-          }
+          subtitle={p.samples === 0 ? 'No voice yet' : `${count(p.samples, 'sample')}`}
           subtitleTestID={`voice-person-${p.id}-state`}
           stack
           right={

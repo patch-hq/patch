@@ -5,6 +5,7 @@
 // all derive from the same ones.
 
 import { z } from 'zod';
+import { count } from './plural.js';
 
 export const SnoozeOutcomeKind = z.enum(['finished', 'waiting', 'errored', 'running', 'none']);
 export type SnoozeOutcomeKind = z.infer<typeof SnoozeOutcomeKind>;
@@ -79,7 +80,7 @@ export function snoozeSliderLabel(hours: number): string {
       : hours % 24 === 0
         ? [hours / 24, 'day']
         : [hours, 'hour'];
-  return `${n} ${unit}${n === 1 ? '' : 's'}`;
+  return count(n, unit);
 }
 
 /** How many records a chat keeps. */

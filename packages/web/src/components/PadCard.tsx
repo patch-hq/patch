@@ -9,6 +9,7 @@ import { Layers } from 'lucide-react';
 import { api } from '../api/rest.js';
 import { openPadBesideChat } from '../lib/openPad.js';
 import { PadBadge, PadThumb } from './PadsPage.js';
+import { count } from '@patch/wire';
 
 export function padIdOfArtifact(artifactId: string | undefined): string | null {
   return artifactId?.startsWith('pad-') ? artifactId.slice('pad-'.length) : null;
@@ -45,7 +46,7 @@ export function PadCard({
             <span data-testid="pad-card-error">Pad unavailable: {(error as Error).message}</span>
           ) : pad ? (
             <>
-              {screens} {screens === 1 ? 'screen' : 'screens'}
+              {count(screens, 'screen')}
               <PadBadge pad={pad} />
             </>
           ) : null}

@@ -1,3 +1,4 @@
+import { count } from './plural.js';
 // The ONE natural-language renderer for a cron expression (spec/08 § Cron).
 //
 // Every surface that shows a cron schedule reads it through here: the web Jobs
@@ -204,10 +205,6 @@ function parseHour(field: string): Hour | null {
   return null;
 }
 
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? '' : 's'}`;
-}
-
 // --- the describer ---------------------------------------------------------
 
 /**
@@ -289,9 +286,9 @@ export function describeCron(expression: string): string {
   // Once an hour, on the hour.
   if (minute.kind === 'fixed' && minute.m === 0) {
     if (hour.kind === 'all') return join('every hour');
-    if (hour.kind === 'step') return join(`every ${plural(hour.n, 'hour')}`);
+    if (hour.kind === 'step') return join(`every ${count(hour.n, 'hour')}`);
     if (hour.kind === 'window') {
-      const freq = hour.step === null ? 'every hour' : `every ${plural(hour.step, 'hour')}`;
+      const freq = hour.step === null ? 'every hour' : `every ${count(hour.step, 'hour')}`;
       return join(`${freq} between ${windowHour(hour.from)} and ${windowHour(hour.to)}`);
     }
     return '';
@@ -299,7 +296,7 @@ export function describeCron(expression: string): string {
 
   // Sub-hour intervals, optionally confined to an hour window.
   if (minute.kind === 'every' || minute.kind === 'step') {
-    const freq = minute.kind === 'every' ? 'every minute' : `every ${plural(minute.n, 'minute')}`;
+    const freq = minute.kind === 'every' ? 'every minute' : `every ${count(minute.n, 'minute')}`;
     if (hour.kind === 'all') return join(freq);
     if (hour.kind === 'window' && hour.step === null) {
       return join(`${freq} between ${windowHour(hour.from)} and ${windowHour(hour.to)}`);

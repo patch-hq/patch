@@ -12,6 +12,7 @@
 // setting (Settings → Voice calls).
 
 import type { McpServerConfig, McpServerTools, ToolGroup } from './events.js';
+import { count } from './plural.js';
 
 export interface ToolGroupInfo {
   id: ToolGroup;
@@ -135,7 +136,7 @@ export function mcpServerSummary(
   if (read === undefined) return 'Reading tools…';
   if ('error' in read) return `Not reachable: ${read.error}`;
   const off = read.tools.filter((t) => server.voiceOff.includes(t.name)).length;
-  const n = `${read.tools.length} ${read.tools.length === 1 ? 'tool' : 'tools'}`;
+  const n = `${count(read.tools.length, 'tool')}`;
   return off === 0 ? n : `${n} · ${off} turned off for the voice`;
 }
 
