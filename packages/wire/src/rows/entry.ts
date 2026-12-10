@@ -1,4 +1,6 @@
 import type {
+  ChatGoalEvent,
+  GoalTriggerKind,
   AttachmentRef,
   MessageCompaction,
   PermissionMode,
@@ -46,7 +48,8 @@ export interface Entry {
     | 'handoff'
     | 'handoff_link'
     | 'session_gone'
-    | 'note';
+    | 'note'
+    | 'goal_event';
   role?: 'user' | 'assistant' | 'system';
   content?: string;
   /** The chat a `handoff_link` row points at (spec/04 § Handoff budget). */
@@ -87,7 +90,9 @@ export interface Entry {
   jobTrigger?: boolean;
   origin?: 'machine';
   hookTrigger?: { hooks: Array<{ hookId: string; hookName: string }> };
-  goalTrigger?: { reason: string };
+  goalTrigger?: { kind: GoalTriggerKind; reason: string };
+  /** A `goal_event` entry: a goal starting, checked, met or impossible. */
+  goalEvent?: ChatGoalEvent;
   /** The quiet "host was offline" line. */
   hostOffline?: { hostName: string; from: number; to: number };
   recovery?: RecoveryLine;

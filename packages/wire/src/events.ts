@@ -57,11 +57,7 @@ import {
   DEFAULT_MEETING_NOTES_PROMPT,
   DEFAULT_MEETING_NOW_PROMPT,
 } from './meeting-prompts.js';
-import {
-  DEFAULT_GOAL_MODEL,
-  DEFAULT_GOAL_REFUSAL_LIMIT,
-  DEFAULT_GOAL_STRINGENCY,
-} from './goal-prompt.js';
+import { DEFAULT_GOAL_MODEL, DEFAULT_GOAL_STRINGENCY } from './goal-prompt.js';
 import {
   DEFAULT_MEETING_RESEARCH_SECONDS,
   DEFAULT_MEETING_SETTINGS,
@@ -72,6 +68,13 @@ import {
   MeetingWriteup,
 } from './meeting.js';
 import { SnoozeRecord } from './snooze.js';
+import {
+  GoalEventFields,
+  GoalSetInput,
+  GoalSetView,
+  GoalTriggerKind,
+  ReminderEvery,
+} from './goals.js';
 import {
   CLOUD_STT_ENGINES,
   CLOUD_TTS_ENGINES,
@@ -1061,12 +1064,12 @@ export const ChatMessageEvent = z
       .optional(),
     /**
      * Present ONLY on a user-role turn the host fired because the chat's
-     * goal evaluator judged the condition `not_met` (spec/04 § Goals). Carries
-     * the evaluator's own reason — the turn's `content` IS this, verbatim. A
-     * surface renders it as the same quiet transcript furniture as a hook
-     * block's resubmit. Additive/optional for the same reason as `compaction`.
+     * goal runner started itself (spec/04 § Goals): `started` when a goal
+     * begins, `continue` after a ruling that is not met, `question` when the
+     * judge asks the agent something. The turn's `content` IS `reason`,
+     * verbatim.
      */
-    goalTrigger: z.object({ reason: z.string() }).strict().optional(),
+    goalTrigger: z.object({ kind: GoalTriggerKind, reason: z.string() }).strict().optional(),
     /**
      * Present ONLY on a user-role turn the host started itself rather than a
      * person (spec/09 § Whose turn it was), mirroring `SendInputOptions.origin`
@@ -1385,6 +1388,20 @@ export const ChatNoteEvent = z
 export type ChatNoteEvent = z.infer<typeof ChatNoteEvent>;
 
 /**
+ * A goal starting, being checked, met or found impossible (spec/04 § Goals):
+ * one persisted row, so a surface draws it the same live and after reload.
+ */
+export const ChatGoalEvent = GoalEventFields.extend({
+  type: z.literal('chat.goal_event'),
+  chatId: z.string().min(1),
+  seq: z.number().int().nonnegative(),
+  createdAt: z.number().optional(),
+  ...recordBranchField,
+  ...forSurfaceIdField,
+}).strict();
+export type ChatGoalEvent = z.infer<typeof ChatGoalEvent>;
+
+/**
  * One block of a tool result's structured `content`, when it IS Anthropic's
  * content-block shape (see the comment on `ChatToolResultEvent.result`
  * above). Exported so any consumer that wants to detect an image (currently
@@ -1615,77 +1632,6 @@ export const ChatContextUsage = z
   })
   .strict();
 export type ChatContextUsage = z.infer<typeof ChatContextUsage>;
-
-/** Live progress on a chat's active goal (spec/04 § Goals). */
-export const GoalProgress = z
-  .object({
-    /** ms epoch the current goal was set. */
-    startedAt: z.number().int(),
-    /** How many settled turns the evaluator has judged this goal against. */
-    turnsEvaluated: z.number().int().nonnegative(),
-    /** Running total of input tokens the evaluator + resubmitted turns have spent. */
-    tokensSpent: z.number().int().nonnegative(),
-    /** The evaluator's most recent verdict, or `null` before the first one lands. */
-    lastVerdict: z.literal('not_met').nullable(),
-    /** The evaluator's most recent reason, or `null` before the first one lands. */
-    lastReason: z.string().nullable(),
-    /**
-     * True while the goal is on hold because the user stopped the chat's turn:
-     * the goal is still set but nothing is judging or resubmitting it until the
-     * next turn starts. Absent from hosts predating the field.
-     */
-    pausedByStop: z.boolean().optional(),
-    /**
-     * True while the judge says the agent is blocked on something only the user
-     * can give: the goal is held, not resubmitted, until the user's next turn starts.
-     */
-    waitingOnUser: z.boolean().optional(),
-    /**
-     * True while the judge says the agent is waiting on an outside party (not the
-     * user): the goal is held and the user is asked for nothing. Absent from
-     * hosts predating the field.
-     */
-    waitingOnOthers: z.boolean().optional(),
-    /**
-     * The evaluator's latest "is this on track?" read (spec/04 § Goals — check-in),
-     * taken on the goal's own cadence. Absent before the first check-in or when the
-     * goal has no cadence.
-     */
-    lastCheckIn: z
-      .object({
-        at: z.number().int(),
-        status: z.enum(['on_track', 'off_track']),
-        reason: z.string(),
-      })
-      .strict()
-      .nullable()
-      .optional(),
-  })
-  .strict();
-export type GoalProgress = z.infer<typeof GoalProgress>;
-
-/** A chat's most recently FINISHED goal (spec/04 § Goals). */
-export const FinishedGoal = z
-  .object({
-    condition: z.string().min(1),
-    startedAt: z.number().int(),
-    endedAt: z.number().int(),
-    turns: z.number().int().nonnegative(),
-    tokens: z.number().int().nonnegative(),
-    outcome: z.enum(['met', 'impossible']),
-    reason: z.string(),
-  })
-  .strict();
-export type FinishedGoal = z.infer<typeof FinishedGoal>;
-
-/**
- * How often a chat's reminder is re-injected into the agent's prompt: every `n`
- * of the agent's turns, or every `n` minutes (checked as a turn starts).
- */
-export const ReminderEvery = z
-  .object({ unit: z.enum(['turns', 'minutes']), n: z.number().int().min(1).max(10000) })
-  .strict();
-export type ReminderEvery = z.infer<typeof ReminderEvery>;
 
 /**
  * How a backend picks which of the shared accounts a turn starts on (spec/10 §
@@ -2131,32 +2077,10 @@ export const ChatStateEvent = z
      */
     preview: z.string().nullable().optional(),
     /**
-     * The chat's goal (patch/todo.md — `/goal`). Set from any surface's composer
-     * via `/goal <text>` and shown at the top of the chat so the user can always
-     * see what the agent is working towards. `null` when no goal is set; optional
-     * for back-compat with payloads predating the feature.
+     * The chat's goals (spec/04 § Goals): the ordered set, the judge's marks and
+     * where it has got to. `null` when none is set, including after a clear.
      */
-    goal: z.string().nullable().optional(),
-    /**
-     * Live progress on the chat's ACTIVE goal (spec/04 § Goals) — `null`
-     * exactly when `goal` is `null`; optional for back-compat.
-     */
-    goalProgress: GoalProgress.nullable().optional(),
-    /**
-     * The chat's most recently FINISHED goal (spec/04 § Goals — "A finished
-     * goal stays viewable from the chat header"). `null` until one has
-     * resolved met/impossible; optional for back-compat.
-     */
-    lastGoal: FinishedGoal.nullable().optional(),
-    /**
-     * Goals that start, in order, once the active one is judged met (spec/04 §
-     * Goals — sequence). Absent from hosts predating the field; empty when none.
-     */
-    goalQueue: z.array(z.string().min(1)).optional(),
-    /** How often the active goal is restated to the agent (spec/04 § Goals — reminders). */
-    goalReminderEvery: ReminderEvery.nullable().optional(),
-    /** How often the evaluator is asked whether the active goal is on track (spec/04 § Goals). */
-    goalCheckInEvery: ReminderEvery.nullable().optional(),
+    goalSet: GoalSetView.nullable().optional(),
     /**
      * The chat's reminder (patch/todo.md — Reminders). A configurable reminder to
      * do / not do something, set from any surface's composer via `/remind <text>`
@@ -2228,6 +2152,11 @@ export const ChatStateEvent = z
      * for a generated one or when nothing has landed; optional for back-compat.
      */
     statusDeclared: z.boolean().nullable().optional(),
+    /**
+     * What a declared `question` or `report` asks of the user, one line each;
+     * `statusSummary` stays the headline. Empty or absent when it lists nothing.
+     */
+    statusItems: z.array(z.string()).optional(),
     /**
      * The chat's todo list (patch/todo.md § Features to add — "todo list"),
      * mirrored from the agent's native TodoWrite so surfaces can show what it is
@@ -3072,8 +3001,6 @@ export const SharedSettings = z
     watchCheckInMinutes: z.number().int().positive(),
     /** The model that judges every chat's goal, whichever provider the chat runs on. */
     goalModel: z.string().min(1),
-    /** Consecutive refusals after which a goal stops pushing the agent. */
-    goalRefusalLimit: z.number().int().positive(),
     /** How far the judge looks: 1 starts from the last message, 2 from the recent chat, 3 checks every resource. It verifies before ruling at every level. */
     goalStringency: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     /**
@@ -3473,7 +3400,6 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   watchCheckInPrompt: DEFAULT_WATCH_CHECK_IN_PROMPT,
   watchCheckInMinutes: DEFAULT_WATCH_CHECK_IN_MINUTES,
   goalModel: DEFAULT_GOAL_MODEL,
-  goalRefusalLimit: DEFAULT_GOAL_REFUSAL_LIMIT,
   goalStringency: DEFAULT_GOAL_STRINGENCY,
   timezone: '',
   quietHoursStart: '23:00',
@@ -5027,7 +4953,9 @@ export const ChatInputEvent = z
      */
     trigger: z
       .discriminatedUnion('kind', [
-        z.object({ kind: z.literal('goal'), reason: z.string() }).strict(),
+        z
+          .object({ kind: z.literal('goal'), goalKind: GoalTriggerKind, reason: z.string() })
+          .strict(),
         z
           .object({
             kind: z.literal('hook'),
@@ -5277,11 +5205,11 @@ export const ChatSpawnRequestEvent = z
      */
     preferredAccountId: z.string().min(1).optional(),
     /**
-     * Set the chat's goal (spec/04 § Goals) the moment it is created — a job's
-     * `spawn`/`continue` action's own `goal` field (spec/08 ## Action).
+     * Set the chat's goals (spec/04 § Goals) the moment it is created — a job's
+     * `spawn`/`continue` action's own `goals` field (spec/08 ## Action).
      * Optional; a user-initiated spawn never sets it.
      */
-    goal: z.string().min(1).optional(),
+    goals: GoalSetInput.optional(),
     /**
      * Arm a recurring loop on the chat the moment it is created — a job's
      * `spawn`/`continue` action's own `loop` field (spec/08 ## Action). Same
@@ -6208,22 +6136,16 @@ export const ChatDeleteRequestEvent = z
 export type ChatDeleteRequestEvent = z.infer<typeof ChatDeleteRequestEvent>;
 
 /**
- * Surface → host set-goal (patch/todo.md — `/goal`). Sets the chat's goal to
- * `goal` (a `null` clears it). The host persists it to meta.json and echoes a
- * `chat.state` carrying `goal`, so every surface shows the goal at the top of
- * the chat. Mirrors the pin/archive request shape.
+ * Surface → host set-goals (patch/todo.md — `/goal`). Replaces the chat's goal
+ * set with `goals` (`null` clears it). The host persists it to meta.json and
+ * echoes a `chat.state` carrying `goalSet`, so every surface shows it at the top
+ * of the chat. Mirrors the pin/archive request shape.
  */
 export const ChatGoalRequestEvent = z
   .object({
     type: z.literal('chat.goal_request'),
     chatId: z.string().min(1),
-    goal: z.string().nullable(),
-    /** Goals that follow `goal`, in order, each starting when the one before is met. */
-    then: z.array(z.string().min(1)).max(50).optional(),
-    /** Restate the goal to the agent on this cadence. Absent/null = never. */
-    remindEvery: ReminderEvery.nullable().optional(),
-    /** Ask the evaluator whether the goal is on track on this cadence. Absent/null = never. */
-    checkInEvery: ReminderEvery.nullable().optional(),
+    goals: GoalSetInput.nullable(),
   })
   .strict();
 export type ChatGoalRequestEvent = z.infer<typeof ChatGoalRequestEvent>;
@@ -11942,6 +11864,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatToolResultEvent,
   ChatProviderContextEvent,
   ChatNoteEvent,
+  ChatGoalEvent,
   ChatPermissionRequestEvent,
   ChatPermissionExpiryUpdateEvent,
   ChatArtifactEvent,
@@ -12313,6 +12236,7 @@ export const EVENT_SCHEMAS = {
   'chat.tool_result': ChatToolResultEvent,
   'chat.provider_context': ChatProviderContextEvent,
   'chat.note': ChatNoteEvent,
+  'chat.goal_event': ChatGoalEvent,
   'chat.permission_request': ChatPermissionRequestEvent,
   'chat.permission_expiry_update': ChatPermissionExpiryUpdateEvent,
   'chat.artifact': ChatArtifactEvent,

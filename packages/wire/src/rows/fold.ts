@@ -544,6 +544,10 @@ function onNote(w: Work, e: Of<'chat.note'>): void {
   });
 }
 
+function onGoalEvent(w: Work, e: Of<'chat.goal_event'>): void {
+  appendOnce(w, { key: `ge${e.seq}`, seq: e.seq, rank: e.seq, kind: 'goal_event', goalEvent: e });
+}
+
 function onPermissionRequest(w: Work, e: Of<'chat.permission_request'>): void {
   // A side branch's own question goes to the side panel, not the main transcript.
   if (e.branchId !== undefined && e.branchId !== w.facts.activeBranchId) return;
@@ -620,6 +624,8 @@ export function fold(w: Work, event: WireEvent): void {
       return onArtifact(w, event);
     case 'chat.note':
       return onNote(w, event);
+    case 'chat.goal_event':
+      return onGoalEvent(w, event);
     case 'chat.permission_request':
       return onPermissionRequest(w, event);
     case 'chat.permission_response':

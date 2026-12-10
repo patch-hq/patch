@@ -16,6 +16,7 @@ import {
   ChatErrorCode,
   ChatMessageEvent,
   ChatNoteEvent,
+  ChatGoalEvent,
   ChatToolCallEvent,
   ChatToolResultEvent,
   NativeRef,
@@ -64,6 +65,7 @@ export type BlobRef = z.infer<typeof BlobRef>;
 export const LoggedEvent = z.discriminatedUnion('type', [
   ChatMessageEvent,
   ChatNoteEvent,
+  ChatGoalEvent,
   ChatToolCallEvent,
   ChatToolResultEvent,
   ChatArtifactEvent,
@@ -74,6 +76,7 @@ export type LoggedEvent = z.infer<typeof LoggedEvent>;
 export const LOGGED_EVENT_TYPES: ReadonlySet<LoggedEvent['type']> = new Set([
   'chat.message',
   'chat.note',
+  'chat.goal_event',
   'chat.tool_call',
   'chat.tool_result',
   'chat.artifact',
