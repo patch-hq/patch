@@ -69,6 +69,27 @@ describe('QuestionCard resnooze', () => {
     expect(onAnswerAndSnooze).not.toHaveBeenCalled();
   });
 
+  it('⌘⇧↵ in the Other box answers and snoozes; ⌘↵ answers alone', () => {
+    const onAnswer = vi.fn();
+    const onAnswerAndSnooze = vi.fn();
+    render(
+      <QuestionCard
+        entry={entry}
+        onAnswer={onAnswer}
+        onCancel={vi.fn()}
+        onAnswerAndSnooze={onAnswerAndSnooze}
+      />,
+    );
+    fireEvent.click(screen.getByText('Other'));
+    const box = screen.getByTestId('question-other-input');
+    fireEvent.change(box, { target: { value: 'mine' } });
+    fireEvent.keyDown(box, { key: 'Enter', metaKey: true, shiftKey: true });
+    expect(onAnswerAndSnooze).toHaveBeenCalledWith('req-1', { 'Which?': 'mine' });
+    expect(onAnswer).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
+    expect(onAnswer).toHaveBeenCalledWith('req-1', { 'Which?': 'mine' });
+  });
+
   it('has no snooze button without the handler', () => {
     render(<QuestionCard entry={entry} onAnswer={vi.fn()} onCancel={vi.fn()} />);
     expect(screen.queryByTestId('question-submit-snooze')).toBeNull();

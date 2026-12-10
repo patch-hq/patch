@@ -31,7 +31,7 @@ import {
 } from '../lib/askUserQuestion.js';
 import { sendChordSpoken } from '../lib/sendChord.js';
 import { shortcutLabel } from '../lib/shortcuts.js';
-import { isSubmitChord } from '../lib/submitChord.js';
+import { isSubmitChord, isSubmitSnoozeChord } from '../lib/submitChord.js';
 import { useQuestionDraftStore } from '../stores/questionDraftStore.js';
 import { count } from '@patch/wire';
 
@@ -324,6 +324,9 @@ function Footer({
           onClick={submitAndSnooze.onClick}
         >
           Send answer and snooze
+          <span className="btn-chord" data-testid="question-submit-snooze-chord" aria-hidden="true">
+            {shortcutLabel('⌘⇧↵')}
+          </span>
         </button>
       ) : null}
       <button type="button" data-testid="question-cancel" onClick={() => onCancel(requestId)}>
@@ -704,6 +707,13 @@ function QuestionForm({
                   // only `⌘↵` / `Ctrl↵` sends. A long answer is the normal case
                   // in this box, so the cheap key is the newline. IME
                   // composition is never hijacked.
+                  if (onAnswerAndSnooze && isSubmitSnoozeChord(e)) {
+                    // ⌘⇧↵ = Send answer and snooze, offered only when the
+                    // button is (the chat woke from a snooze to ask this).
+                    e.preventDefault();
+                    submit(onAnswerAndSnooze);
+                    return;
+                  }
                   if (!isSubmitChord(e)) return; // newline
                   // `⌘↵` is the send key, so it never leaves a stray newline
                   // behind either — prevented whether or not it can send.
