@@ -330,7 +330,6 @@ export class FailureHandler {
             ...(origin === 'machine' ? { origin } : {}),
           })
           ?.catch((e: unknown) => {
-            host.snooze.wakeIfComplete(chatId);
             host.logger.error({ chatId, err: e }, 'account failover re-run failed to start');
           });
         idle();

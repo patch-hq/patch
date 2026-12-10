@@ -313,7 +313,6 @@ export class Preflight {
     host.chatState.setActivity(chatId, 'running');
     host.goals.turnStarted(chatId);
     host.emitState(chatId);
-    host.snooze.resumeAfterAnswer(chatId);
   }
 
   /** Recorded before the SDK runs: from here a kill leaves no other trace of the turn. */

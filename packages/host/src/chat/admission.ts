@@ -8,6 +8,7 @@ export type AdmissionHost = ChatPart<
   | 'delegates'
   | 'hostFacts'
   | 'lifecycle'
+  | 'pending'
   | 'recovery'
   | 'parks'
   | 'turnControl'
@@ -58,6 +59,7 @@ export class Admission {
     if (!busy || this.seen(chatId).has(req.localId)) return false;
     if (req.fork) this.forkWaiting.add(chatId);
     this.sentBack.add(chatId);
+    host.pending.holdQueue(chatId);
     host.opts.emit({
       type: 'host.queue_input',
       hostId: host.opts.hostId,

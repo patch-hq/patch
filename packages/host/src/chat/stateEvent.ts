@@ -146,7 +146,7 @@ export class StateEventBuilder {
       pinnedAt: s.pinnedAt,
       disabled: s.disabled,
       // Hidden is the person's intent; a chat that needs them shows regardless, and re-hides when that settles.
-      hidden: s.hidden && !this.needsUser(s),
+      hidden: s.hidden && !this.needsUser(s.chatId),
       name: s.name,
       preview: s.preview,
       folder: s.folder,
@@ -158,8 +158,21 @@ export class StateEventBuilder {
     };
   }
 
-  private needsUser(s: ChatState): boolean {
-    return s.declaredStatus !== null || this.host.permissions.hasPending(s.chatId);
+  /**
+   * The chat is stopped on a person: a permission or question it is parked on, a status it
+   * declared, or an error the retry ladder has given up on. Hidden and snooze both show a chat
+   * through this, and it hides or snoozes again when it settles.
+   */
+  needsUser(chatId: string): boolean {
+    const state = this.host.chatState.get(chatId);
+    if (!state) return false;
+    const activity = this.aggregateActivity(chatId);
+    return (
+      state.declaredStatus !== null ||
+      this.host.permissions.hasPending(chatId) ||
+      activity === 'awaiting-permission' ||
+      (activity === 'errored' && !this.host.recovery.retrying(chatId))
+    );
   }
 
   private goals(s: ChatState) {
@@ -197,6 +210,7 @@ export class StateEventBuilder {
       turnSummary: s.turnSummary,
       snoozedUntil: s.snoozedUntil,
       snoozeRecords: s.snoozeRecords,
+      snoozeShown: s.snoozedUntil !== null && this.needsUser(chatId),
       runningSince: this.runningSince.get(chatId) ?? null,
     };
   }

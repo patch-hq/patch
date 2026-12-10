@@ -217,6 +217,8 @@ export function assembleLink(d: LinkDeps) {
       },
       'host.reconciled': () => daemon.startup.resumeAfterReconciliation(),
       'patch.queue_pull.response': (event) => queuePull.handleResponse(event),
+      'chat.queue_held': (event) =>
+        daemon.pending.setQueueHeld(event.chats, event.complete === true),
       'patch.api.response': (event) => serverApiClient.handleResponse(event),
       'patch.events.event': (event) => serverEventsClient.handleEvent(event),
       'patch.accounts.response': (event) => accountsClient.handleResponse(event),

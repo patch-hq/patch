@@ -272,8 +272,8 @@ export interface HostOptions {
    */
   goalWatchPollMs?: number;
   /**
-   * Writes the goal for a chat snoozed "until done" that has none
-   * (`goalDraft.ts`). Null when it cannot; the snooze is then refused. Optional
+   * Writes the goal offered to a chat snoozed "until done" that has none
+   * (`goalDraft.ts`). Null when it cannot, and the request then fails. Optional
    * so existing host tests never touch the SDK.
    */
   draftGoal?: (input: {
@@ -282,10 +282,6 @@ export interface HostOptions {
     folder: string;
     chatModel?: string;
   }) => Promise<string | null>;
-  /** How long a goal-held snooze may sit stranded before it ends. Tests only. */
-  snoozeStrandedGraceMs?: number;
-  /** The longest an "until done" snooze lasts. Tests only. */
-  snoozeUntilDoneLimitMs?: number;
   /**
    * Branch send-back summariser (spec/04 § Send back; `branchSendBackGen.ts`).
    * Same cheap-model shape as `summarizeToolRun`. THROWS on failure (NO
