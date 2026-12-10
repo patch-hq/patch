@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  goalCadenceWithUnit,
   goalEditorFrom,
   goalEditorInput,
   goalEditorIsAdvanced,
+  goalEditorIsBlank,
   goalEditorProblems,
   goalEditorReduce,
   type GoalEditorAction,
@@ -132,5 +134,36 @@ describe('goal editor', () => {
       ['c', ['u']],
     ]);
     expect(s.strictness).toBe('full');
+  });
+});
+
+describe('goalEditorIsBlank', () => {
+  const blank = () => goalEditorFrom(null, { id: 'g', strictness: 'review' });
+
+  it('is true until something is written or added', () => {
+    expect(goalEditorIsBlank(blank())).toBe(true);
+    expect(
+      goalEditorIsBlank(goalEditorReduce(blank(), { type: 'setText', goalId: 'g', text: ' ' })),
+    ).toBe(true);
+    expect(
+      goalEditorIsBlank(goalEditorReduce(blank(), { type: 'setText', goalId: 'g', text: 'x' })),
+    ).toBe(false);
+    expect(goalEditorIsBlank(goalEditorReduce(blank(), { type: 'addGoal', id: 'h' }))).toBe(false);
+    expect(
+      goalEditorIsBlank(
+        goalEditorReduce(blank(), { type: 'setKind', goalId: 'g', kind: 'checklist' }),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('goalCadenceWithUnit', () => {
+  it('starts at 5, keeps a count already chosen, and clears on off', () => {
+    expect(goalCadenceWithUnit(null, 'turns')).toEqual({ unit: 'turns', n: 5 });
+    expect(goalCadenceWithUnit({ unit: 'turns', n: 9 }, 'minutes')).toEqual({
+      unit: 'minutes',
+      n: 9,
+    });
+    expect(goalCadenceWithUnit({ unit: 'turns', n: 9 }, 'off')).toBeNull();
   });
 });

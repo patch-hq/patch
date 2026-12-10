@@ -41,11 +41,10 @@ export function NeedsYouBar({ chatId }: { chatId: string }): JSX.Element | null 
             </li>
           ))}
         </ul>
-        <div className="ny-actions">
-          <span className="sp" />
+        <div className="modal-actions">
           <button
             type="button"
-            className="b"
+            className="modal-btn"
             data-testid="needs-you-reject"
             onClick={() => pressAskReject(chatId)}
           >
@@ -53,7 +52,7 @@ export function NeedsYouBar({ chatId }: { chatId: string }): JSX.Element | null 
           </button>
           <button
             type="button"
-            className="b pri"
+            className="modal-btn primary-btn"
             data-testid="needs-you-done"
             onClick={() => pressAskDone(chatId)}
           >

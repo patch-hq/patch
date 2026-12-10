@@ -116,6 +116,23 @@ export function goalEditorReduce(
   }
 }
 
+/** The cadence picked when a unit is first chosen. */
+const DEFAULT_CADENCE_N = 5;
+
+/** A cadence after its unit is picked: `off` clears it, a unit keeps the count already set (else 5). */
+export function goalCadenceWithUnit(
+  current: ReminderEvery | null,
+  unit: ReminderEvery['unit'] | 'off',
+): ReminderEvery | null {
+  return unit === 'off' ? null : { unit, n: current?.n ?? DEFAULT_CADENCE_N };
+}
+
+/** Whether the editor is still the one empty prose goal it opens with: nothing has been asked for yet. */
+export function goalEditorIsBlank(state: GoalEditorState): boolean {
+  const [only] = state.goals;
+  return state.goals.length === 1 && only!.kind === 'prose' && only!.text.trim() === '';
+}
+
 /** Whether the editor needs its advanced layout: more than one goal, or any checklist. */
 export function goalEditorIsAdvanced(state: GoalEditorState): boolean {
   return state.goals.length > 1 || state.goals.some((g) => g.kind === 'checklist');

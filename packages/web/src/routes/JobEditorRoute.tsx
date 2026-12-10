@@ -15,13 +15,15 @@ import type { Job, JobAction, JobCreateBody, JobTrigger, WebhookScheme } from '@
 import { scriptVerdictLine } from '@patch/wire/jobs';
 import {
   goalEditorFrom,
+  goalEditorInput,
+  goalEditorIsBlank,
+  goalEditorProblems,
   goalEditorReduce,
   strictnessFromSetting,
   type GoalEditorState,
   type PermissionMode,
 } from '@patch/wire';
 import { GoalEditor } from '../components/goal/GoalEditor.js';
-import { jobGoalsInput, jobGoalsProblems } from '../components/goal/jobGoals.js';
 import {
   isJunkFolder,
   isReservedSpecialThread,
@@ -1342,7 +1344,10 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
         return;
       }
     }
-    const goalProblems = usesSpawnFields ? jobGoalsProblems(form.spawnGoals) : [];
+    const goalProblems =
+      usesSpawnFields && !goalEditorIsBlank(form.spawnGoals)
+        ? goalEditorProblems(form.spawnGoals)
+        : [];
     if (goalProblems.length > 0) {
       pushError(errorCopy.failed('set goal'), { detail: goalProblems.join('. ') });
       return;
@@ -3291,7 +3296,7 @@ function formToBody(form: FormState): Omit<JobCreateBody, 'concurrency' | 'timeo
       break;
   }
 
-  const goals = jobGoalsInput(form.spawnGoals);
+  const goals = goalEditorIsBlank(form.spawnGoals) ? null : goalEditorInput(form.spawnGoals);
   let action: JobAction;
   if (form.actionType === 'spawn' || form.actionType === 'continue') {
     // spawn (fresh chat each fire) and ensure (one durable chat) share shape.

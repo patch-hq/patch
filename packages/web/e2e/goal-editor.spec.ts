@@ -92,6 +92,21 @@ for (const [name, viewport] of [
       await expect(cards.nth(0)).toHaveAttribute('data-kind', 'checklist');
       await expect(cards.nth(0).getByTestId('goal-item')).toHaveCount(3);
       await expect(cards.nth(1)).toHaveAttribute('data-kind', 'prose');
+      const size = (id: string, card = 0) =>
+        cards
+          .nth(card)
+          .getByTestId(id)
+          .first()
+          .evaluate((n) => {
+            const s = getComputedStyle(n);
+            return { px: parseFloat(s.fontSize), weight: Number(s.fontWeight) };
+          });
+      const title = await size('goal-text');
+      const checkItem = await size('goal-item');
+      const proseText = await size('goal-text', 1);
+      expect(title.px).toBeGreaterThanOrEqual(checkItem.px);
+      expect(title.weight).toBe(500);
+      expect(proseText.px).toBe(checkItem.px);
       await page.getByTestId('goal-add').click();
       await expect(cards).toHaveCount(3);
       await cards.nth(2).getByTestId('goal-kind-checklist').click();

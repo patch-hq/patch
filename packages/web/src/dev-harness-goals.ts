@@ -72,6 +72,21 @@ const met = (): GoalSetView =>
     ],
   });
 
+const long = (): GoalSetView =>
+  set({
+    phase: 'working',
+    goals: ['Spec written', 'Built and deployed', 'Verified end to end'].map((title, g) =>
+      goal(
+        `g${g}`,
+        'checklist',
+        title,
+        Array.from({ length: 4 }, (_, i) =>
+          item(`g${g}i${i}`, `${title}: step ${i + 1}`, g === 0 && i < 2 ? 'done' : 'open', 'user'),
+        ),
+      ),
+    ),
+  });
+
 const base = {
   hostId: 'd1',
   permissionMode: 'auto' as const,
@@ -112,6 +127,13 @@ export const GOAL_ROWS: RowInput[] = [
     goalSet: met(),
   },
   { ...base, chatId: 'chat_goal_none', name: 'no-goal', chatStatus: { state: 'idle', since: 0 } },
+  {
+    ...base,
+    chatId: 'chat_goal_long',
+    name: 'long-goal',
+    chatStatus: { state: 'idle', since: 0 },
+    goalSet: long(),
+  },
   {
     ...base,
     chatId: 'chat_goal_open',

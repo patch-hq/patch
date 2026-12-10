@@ -1,6 +1,7 @@
 import type { Dispatch, JSX } from 'react';
 import {
   GOAL_STRICTNESS_LABELS,
+  goalCadenceWithUnit,
   type GoalEditorAction,
   type GoalEditorState,
   type GoalStrictness,
@@ -8,7 +9,6 @@ import {
 } from '@patch/wire';
 
 const STRICTNESS = Object.keys(GOAL_STRICTNESS_LABELS) as GoalStrictness[];
-const DEFAULT_N = 5;
 
 function Cadence({
   label,
@@ -32,12 +32,7 @@ function Cadence({
           aria-label={label}
           value={value?.unit ?? 'off'}
           onChange={(e) => {
-            const unit = e.target.value;
-            onChange(
-              unit === 'off'
-                ? null
-                : { unit: unit as ReminderEvery['unit'], n: value?.n ?? DEFAULT_N },
-            );
+            onChange(goalCadenceWithUnit(value, e.target.value as ReminderEvery['unit'] | 'off'));
           }}
         >
           <option value="off">{off}</option>

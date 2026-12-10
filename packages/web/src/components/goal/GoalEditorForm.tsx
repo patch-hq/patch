@@ -29,9 +29,9 @@ export function GoalEditorForm({
   const problems = goalEditorProblems(state);
   return (
     <div className="ge-form">
-      {heading && <h3>{goalEditorIsAdvanced(state) ? 'Goals' : 'Goal'}</h3>}
+      {heading && <h2 className="modal-title">{goalEditorIsAdvanced(state) ? 'Goals' : 'Goal'}</h2>}
       <GoalEditor state={state} dispatch={dispatch} />
-      <div className="foot">
+      <div className="modal-actions">
         <button type="button" className="modal-btn" data-testid="goal-cancel" onClick={onCancel}>
           Cancel
         </button>

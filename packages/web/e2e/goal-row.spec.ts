@@ -51,6 +51,20 @@ for (const [name, viewport] of [
       await page.screenshot({ path: `${SHOTS}/${name}-row-open.png` });
     });
 
+    test('a long set opens in full: three goals, twelve items, none clipped', async ({ page }) => {
+      await page.goto(chat('chat_goal_long'));
+      await page.getByTestId('goal-pill').click();
+      await expect(page.getByTestId('goal-list-goal')).toHaveCount(3);
+      const list = page.getByTestId('status-list');
+      const { scrollHeight, clientHeight } = await list.evaluate((n) => ({
+        scrollHeight: n.scrollHeight,
+        clientHeight: n.clientHeight,
+      }));
+      expect(scrollHeight).toBeLessThanOrEqual(clientHeight);
+      await expect(page.getByTestId('goal-edit-link')).toBeInViewport();
+      await page.screenshot({ path: `${SHOTS}/${name}-row-long.png` });
+    });
+
     test('a finished set is the same row; clearing it removes the row', async ({ page }) => {
       await page.route('**/api/chats/*/goal', (r) =>
         r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }),
