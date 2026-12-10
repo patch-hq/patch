@@ -38,52 +38,6 @@ import { WireDecodeError } from './errors.js';
 import { headCodePoints } from './codepoints.js';
 import { collectUnknownEnumValues } from './openEnum.js';
 
-/**
- * Host rename, accept-both: the canonical names are `hostId` / `host.*`. A peer
- * that predates the rename still sends `daemonId` / `daemon.*` (and
- * `clientType: 'host'`), so inbound frames are rewritten to the canonical
- * names before validation. Phase 3b deletes this.
- */
-const LEGACY_TYPES = new Set([
-  'daemon.online',
-  'daemon.offline',
-  'daemon.unauthenticated',
-  'daemon.host',
-  'daemon.account',
-]);
-
-export function canonicalizeHostNames(value: unknown): unknown {
-  const walk = (v: unknown): unknown => {
-    if (Array.isArray(v)) return v.map(walk);
-    if (v === null || typeof v !== 'object') return v;
-    const out: Record<string, unknown> = {};
-    for (const [k, child] of Object.entries(v as Record<string, unknown>)) {
-      if (k === 'daemonId' && !('hostId' in (v as object))) out.hostId = walk(child);
-      else if (k === 'daemonVersion' && !('hostVersion' in (v as object)))
-        out.hostVersion = walk(child);
-      // The Manager's host, once called the home host. Persisted
-      // registries still carry `homeHostId` / `homeDaemonId`; the `.strict()`
-      // RegistryFile would reject either and the server would crash-loop on boot.
-      else if ((k === 'homeDaemonId' || k === 'homeHostId') && !('managerHostId' in (v as object)))
-        out.managerHostId = walk(child);
-      // An older host's `host.info` still says `isHomeHost`.
-      else if (k === 'isHomeHost' && !('runsManager' in (v as object)))
-        out.runsManager = walk(child);
-      else out[k] = walk(child);
-    }
-    return out;
-  };
-  const walked = walk(value);
-  if (walked !== null && typeof walked === 'object' && !Array.isArray(walked)) {
-    const o = walked as Record<string, unknown>;
-    if (typeof o.type === 'string' && LEGACY_TYPES.has(o.type)) {
-      o.type = `host.${o.type.slice('daemon.'.length)}`;
-    }
-    if (o.clientType === 'daemon') o.clientType = 'host';
-  }
-  return walked;
-}
-
 /** Encode a typed event to a WebSocket text-frame string. */
 export function encode(event: WireEventT): string {
   return JSON.stringify(event);
@@ -98,7 +52,7 @@ export function decode(raw: string | Buffer | ArrayBuffer | Uint8Array): WireEve
   } catch (e) {
     throw new WireDecodeError('invalid JSON', preview(text), e as SyntaxError);
   }
-  const result = WireEvent.safeParse((parsed = canonicalizeHostNames(parsed)));
+  const result = WireEvent.safeParse(parsed);
   if (!result.success) {
     throw new WireDecodeError(
       'schema validation failed',
@@ -148,7 +102,7 @@ function preview(text: string): string {
 
 /** Type guard — narrows an unknown to a `WireEvent` without throwing. */
 export function isWireEvent(value: unknown): value is WireEventT {
-  return WireEvent.safeParse(canonicalizeHostNames(value)).success;
+  return WireEvent.safeParse(value).success;
 }
 
 // ---------------------------------------------------------------------------
@@ -265,7 +219,7 @@ export function decodeCompat(raw: string | Buffer | ArrayBuffer | Uint8Array): C
     }
     return qualified;
   };
-  const result = parse((parsed = canonicalizeHostNames(parsed)));
+  const result = parse(parsed);
   if (result.success) {
     return {
       ok: true,

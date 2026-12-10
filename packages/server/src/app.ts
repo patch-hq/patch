@@ -17,7 +17,6 @@ import { APP_CSP } from '@patch/wire/app-csp';
 import { ulid } from 'ulid';
 import type { Logger } from 'pino';
 import {
-  canonicalizeHostNames,
   DEFAULT_SHARED_SETTINGS,
   HOST_OUTBOX_EVENT_TYPES,
   isOutboxEvent,
@@ -408,25 +407,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     forceCloseConnections: true,
   });
 
-  // Host rename, accept-both: a surface or CLI that predates the rename still
-  // sends `daemonId` in a JSON body or query string. Rewrite it to `hostId`
-  // before validation so every route sees one name. Phase 3b deletes this.
-  app.addHook('preValidation', async (req) => {
-    const body: unknown = req.body;
-    if (
-      Array.isArray(body) ||
-      (typeof body === 'object' &&
-        body !== null &&
-        Object.getPrototypeOf(body) === Object.prototype)
-    ) {
-      req.body = canonicalizeHostNames(body);
-    }
-    const q = req.query as Record<string, unknown> | undefined;
-    if (q && typeof q === 'object' && 'daemonId' in q && !('hostId' in q)) {
-      const { daemonId, ...rest } = q;
-      req.query = { ...rest, hostId: daemonId };
-    }
-  });
   // Group 10 MAJOR (DX-M6): unified error envelope.
   // Existing routes already handle their own typed errors with explicit
   // statusCode + structured body. This handler is the safety net for cases
