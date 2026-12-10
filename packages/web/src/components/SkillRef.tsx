@@ -1,6 +1,6 @@
 // A skill named in the transcript, as a link to its own SKILL.md — the Edit-link
 // mechanism the Jobs view's Skill field uses (`resolveSkillLink`,
-// `openFileInBrowser`). Shared by the Skill tool-call row and a `/skill` in a
+// `openFile`). Shared by the Skill tool-call row and a `/skill` in a
 // sent user message.
 
 import type { JSX } from 'react';
@@ -8,7 +8,7 @@ import { createContext, useContext } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { useUiStore } from '../stores/uiStore.js';
+import { openFile } from '../lib/openFile.js';
 import { resolveSkillLink, type SkillLinkTarget } from '../routes/JobEditorRoute.js';
 
 /** The chat whose folder resolves skill names; Markdown rendered outside a chat has none. */
@@ -24,7 +24,6 @@ export function useSkillTarget(
   const chatRow = useChatStore((s) => s.chats[chatId]);
   const chats = useChatStore((s) => s.chats);
   const setActiveChat = useChatStore((s) => s.setActiveChat);
-  const openFileInBrowser = useUiStore((s) => s.openFileInBrowser);
   const folder = chatRow?.folder ?? '';
   const hostId = chatRow?.hostId ?? '';
   const { data } = useQuery({
@@ -52,7 +51,7 @@ export function useSkillTarget(
     open: () => {
       if (!target || 'reason' in target) return;
       setActiveChat(target.chatId);
-      openFileInBrowser(target);
+      void openFile(target);
     },
   };
 }

@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
 import { ChatRoute } from '../routes/ChatRoute.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { findByRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import type { WireEvent } from '@patch/wire';
@@ -85,12 +86,10 @@ describe('ChatRoute — artifact bar', () => {
     const chips = screen.getAllByTestId('artifact-bar-chip');
     fireEvent.click(chips[1]!); // the older one, "Bristol bus times"
 
-    const tab = useLayoutStore.getState().findTab({
-      kind: 'page',
-      page: 'artifact',
+    const tab = findByRef(useLayoutStore.getState(), {
+      kind: 'artifact',
       chatId,
       artifactId: 'a1',
-      url: '',
     });
     expect(tab).toBeDefined();
   });

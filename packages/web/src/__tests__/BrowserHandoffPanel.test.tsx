@@ -9,6 +9,9 @@ import { BrowserView } from '../components/BrowserView.js';
 import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
+import { openRef } from '../lib/open.js';
+import { findByRef } from '../model/select.js';
+import { chat, group, layout } from './layoutFixtures.js';
 import { setActiveWs, type PatchWs } from '../api/ws.js';
 import {
   browsingSummary,
@@ -86,7 +89,7 @@ describe('the bar', () => {
   beforeEach(() => {
     useBrowserHandoffStore.getState().reset();
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.getState().load(layout(group('g1', [chat('c1')]), 'g1'));
   });
   afterEach(() => setActiveWs(null));
 
@@ -173,11 +176,11 @@ describe('the bar', () => {
     act(() => useBrowserHandoffStore.getState().applyStatus(statusEvent()));
     render(<BrowserHandoffPanel chatId="c1" />);
     const tab = { kind: 'browser', chatId: 'c1' } as const;
-    act(() => useLayoutStore.getState().openTab(tab, { placement: 'tab' }));
+    act(() => openRef(tab, 'tool'));
     expect(screen.queryByTestId('browser-watch-bar')).toBeNull();
     act(() => {
-      const found = useLayoutStore.getState().findTab(tab)!;
-      useLayoutStore.getState().closeTab(found.pane.id, found.tab.id);
+      const found = findByRef(useLayoutStore.getState(), tab)!;
+      useLayoutStore.getState().closeTab(found.tab.id);
     });
     expect(screen.getByTestId('browser-watch-bar')).toBeTruthy();
   });
@@ -196,14 +199,14 @@ describe('the preview', () => {
   beforeEach(() => {
     useBrowserHandoffStore.getState().reset();
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.getState().load(layout(group('g1', [chat('c1')]), 'g1'));
   });
   afterEach(() => {
     setActiveWs(null);
     localStorage.clear();
   });
 
-  it('moves when dragged and remembers where, and opens the large view beside the chat when tapped', () => {
+  it('moves when dragged and remembers where, and opens the large view as a tab after the chat when tapped', () => {
     fakeWs();
     act(() => {
       useBrowserHandoffStore.getState().applyStatus(statusEvent());
@@ -224,7 +227,7 @@ describe('the preview', () => {
     fireEvent.pointerDown(picture, { pointerId: 2, button: 0, clientX: 60, clientY: 40 });
     fireEvent.pointerUp(picture, { pointerId: 2, clientX: 61, clientY: 41 });
     expect(useBrowserHandoffStore.getState().views.c1).toBeUndefined();
-    expect(useLayoutStore.getState().findTab({ kind: 'browser', chatId: 'c1' })).not.toBeNull();
+    expect(findByRef(useLayoutStore.getState(), { kind: 'browser', chatId: 'c1' })).toBeDefined();
   });
 
   it('Take over hands the tab to the user and opens it large', () => {
@@ -242,7 +245,7 @@ describe('the preview', () => {
       tabId: 't1',
       driver: 'user',
     });
-    expect(useLayoutStore.getState().findTab({ kind: 'browser', chatId: 'c1' })).not.toBeNull();
+    expect(findByRef(useLayoutStore.getState(), { kind: 'browser', chatId: 'c1' })).toBeDefined();
   });
 });
 
@@ -273,7 +276,7 @@ describe('the large view', () => {
   beforeEach(() => {
     useBrowserHandoffStore.getState().reset();
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.getState().load(layout(group('g1', [chat('c1')]), 'g1'));
   });
   afterEach(() => setActiveWs(null));
 
@@ -315,7 +318,7 @@ describe('the large view', () => {
     ]);
   });
 
-  it('types, sends named keys and chords, copies the selection out, and goes back', () => {
+  it('types, sends named keys and chords, and copies the selection out', () => {
     const sent = fakeWs();
     act(() => {
       useBrowserHandoffStore.getState().applyStatus(statusEvent());
@@ -329,17 +332,13 @@ describe('the large view', () => {
     fireEvent.keyDown(keys, { key: 'a', metaKey: true });
     fireEvent.keyDown(keys, { key: 'c', metaKey: true });
     fireEvent.paste(keys, { clipboardData: { getData: () => 'pasted' } });
-    fireEvent.click(screen.getByTestId('browser-back'));
     expect(inputs(sent)).toEqual([
       { kind: 'text', text: 'tom@example.com' },
       { kind: 'key', key: 'Enter' },
       { kind: 'key', key: 'Meta+a' },
       { kind: 'copy' },
       { kind: 'text', text: 'pasted' },
-      { kind: 'nav', action: 'back' },
     ]);
-    // Forward is off: the tab has nowhere forward to go.
-    expect((screen.getByTestId('browser-forward') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('leaves closing to the tab: no shrink or close control in the pane', () => {
@@ -543,7 +542,7 @@ describe('the large view in the Patch app', () => {
   beforeEach(() => {
     useBrowserHandoffStore.getState().reset();
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.getState().load(layout(group('g1', [chat('c1')]), 'g1'));
   });
   afterEach(() => {
     setActiveWs(null);

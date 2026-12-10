@@ -12,7 +12,7 @@
 
 import type { JSX } from 'react';
 import { resolveSkillLink } from '../routes/JobEditorRoute.js';
-import { useUiStore } from '../stores/uiStore.js';
+import { openFile } from '../lib/openFile.js';
 import { useChatStore } from '../stores/chatStore.js';
 
 /** The highlighted (or touched) row this panel previews. */
@@ -49,7 +49,6 @@ export function SkillPreviewPanel({
 }: SkillPreviewPanelProps): JSX.Element | null {
   const chats = useChatStore((s) => s.chats);
   const setActiveChat = useChatStore((s) => s.setActiveChat);
-  const openFileInBrowser = useUiStore((s) => s.openFileInBrowser);
 
   if (!item) return null;
 
@@ -103,7 +102,7 @@ export function SkillPreviewPanel({
           data-testid="composer-skill-preview-edit"
           onClick={() => {
             setActiveChat(target.chatId);
-            openFileInBrowser(target);
+            void openFile(target);
           }}
         >
           Edit

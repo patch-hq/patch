@@ -306,7 +306,7 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     },
     Content: content(
       () => import('../components/NewPadPage.js').then((m) => m.NewPadPage),
-      (NewPad, { ref }) => <NewPad chatId={ref.chatId} />,
+      (NewPad, { ref, tab }) => <NewPad chatId={ref.chatId} tabId={tab.id} />,
     ),
   },
   triage: {
@@ -339,13 +339,7 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     },
     Content: content(
       () => import('../components/ArtifactPane.js').then((m) => m.ArtifactPane),
-      (Artifact, { ref }) => (
-        <Artifact
-          chatId={ref.chatId}
-          artifactId={ref.artifactId}
-          url={`/api/chats/${enc(ref.chatId)}/artifact/${enc(ref.artifactId)}`}
-        />
-      ),
+      (Artifact, { ref }) => <Artifact chatId={ref.chatId} artifactId={ref.artifactId} />,
     ),
   },
   lifecycle: {

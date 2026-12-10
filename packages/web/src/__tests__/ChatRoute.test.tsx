@@ -22,6 +22,9 @@ import { setActiveWs } from '../api/ws.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 import type { ChatStatusInfo, WireEvent } from '@patch/wire';
 import { toastText } from './helpers/errorTitle.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { findByRef } from '../model/select.js';
+import { chat, group, layout } from './layoutFixtures.js';
 
 // G3-1/G3-4: opening the diff for a tool-call line fetches the FULL current
 // on-disk file content (modified side) from the host so Save commits a whole
@@ -3413,18 +3416,17 @@ describe('ChatRoute regression', () => {
   });
 
   it('opens a file inside the chat folder in a tab, and offers nothing for one outside it', () => {
-    const open = vi.spyOn(useUiStore.getState(), 'openFileInBrowser').mockImplementation(() => {});
-    try {
-      seedFileCard('c-file-tab', { absPath: 'foo/docs/spec.md', name: 'spec.md' });
-      renderChat('c-file-tab');
-      fireEvent.click(screen.getByTestId('view-file-open-tab'));
-      expect(open).toHaveBeenCalledWith(
-        { chatId: 'c-file-tab', path: 'docs/spec.md', name: 'spec.md' },
-        { placement: 'tab' },
-      );
-    } finally {
-      open.mockRestore();
-    }
+    seedFileCard('c-file-tab', { absPath: 'foo/docs/spec.md', name: 'spec.md' });
+    renderChat('c-file-tab');
+    useLayoutStore.getState().load(layout(group('g1', [chat('c-file-tab')]), 'g1'));
+    fireEvent.click(screen.getByTestId('view-file-open-tab'));
+    expect(
+      findByRef(useLayoutStore.getState(), {
+        kind: 'file',
+        chatId: 'c-file-tab',
+        path: 'docs/spec.md',
+      }),
+    ).toBeDefined();
   });
 
   it('has no open-in-tab for a file outside the chat folder', () => {

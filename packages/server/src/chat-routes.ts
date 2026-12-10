@@ -183,6 +183,15 @@ function latestArtifacts(store: ChatLogStore, chatId: string): Map<string, ChatA
   return latest;
 }
 
+const artifactRow = (e: ChatArtifactEvent) => ({
+  artifactId: e.artifactId,
+  title: e.title,
+  url: e.url,
+  path: e.path,
+  seq: e.seq,
+  updatedAt: e.updatedAt,
+});
+
 export interface ChatRoutesDeps {
   logger: Logger;
   registry: Registry;
@@ -839,15 +848,36 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
       const artifacts = [...latestArtifacts(deps.chatLogStore, req.params.id).values()]
         .filter((e) => isArchived(archivedState, e.artifactId, e.updatedAt) === wantArchived)
         .sort((a, b) => b.seq - a.seq)
-        .map((e) => ({
-          artifactId: e.artifactId,
-          title: e.title,
-          url: e.url,
-          path: e.path,
-          seq: e.seq,
-          updatedAt: e.updatedAt,
-        }));
+        .map(artifactRow);
       return reply.code(200).send({ artifacts });
+    },
+  );
+
+  // ---- GET /api/chats/:id/artifacts/:artifactId ----
+  // One artifact, archived or not, with the URL the server serves it at: an
+  // open artifact tab holds only the ids and asks for the URL here.
+  app.get<{ Params: { id: string; artifactId: string } }>(
+    '/api/chats/:id/artifacts/:artifactId',
+    async (req, reply) => {
+      try {
+        await requireAuth(req, deps.registry);
+      } catch (e) {
+        return reply
+          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
+          .send({ error: (e as Error).message });
+      }
+      if (!deps.chatRegistry.get(req.params.id)) {
+        return sendUnknownChat(reply, req.params.id);
+      }
+      if (!deps.chatLogStore) return reply.code(503).send({ error: 'chat_log_unavailable' });
+      await deps.chatLogStore.warm(req.params.id);
+      const found = latestArtifacts(deps.chatLogStore, req.params.id).get(req.params.artifactId);
+      if (!found) {
+        return reply
+          .code(404)
+          .send({ error: 'artifact_not_found', artifactId: req.params.artifactId });
+      }
+      return reply.code(200).send(artifactRow(found));
     },
   );
 

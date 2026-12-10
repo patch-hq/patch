@@ -4,8 +4,7 @@
 //     the site, how long, Watch and Stop — for when the user does not care to see;
 //   - the small preview, floating over the chat where the user drags it:
 //     the live tab, who has it, and Take over / Hand back / Done;
-//   - the large view (BrowserView): a pane beside the chat on a wide window,
-//     the whole screen on a narrow one.
+//   - the large view (BrowserView): a tab after the chat's own.
 // When the agent asks for the user (`patch_browser_handoff`) the bar says so
 // and the preview opens by itself. What is shown and typed travels only
 // between the host and this surface; the model never sees it.
@@ -39,27 +38,20 @@ import {
   type PreviewPosition,
 } from '../lib/browserHandoff.js';
 import { useBrowserWatch, useNow } from '../lib/browserView.js';
-import {
-  BROWSER_PANE_MIN_WINDOW,
-  browserTab,
-  dismissBrowser,
-  openBrowserLarge,
-} from '../lib/browserLayout.js';
-import { BrowserView, CHIP_LABEL, DriveAction, DriveChip, SiteTile } from './BrowserView.js';
+import { dismissBrowser } from '../lib/browserLayout.js';
+import { openRef } from '../lib/open.js';
+import { findByRef } from '../model/select.js';
+import { CHIP_LABEL, DriveAction, DriveChip, SiteTile } from './BrowserView.js';
+
+/** From the preview to the full browser: the tab replaces the preview. */
+function expand(chatId: string): void {
+  useBrowserHandoffStore.getState().setView(chatId, undefined);
+  openRef({ kind: 'browser', chatId }, 'tool');
+}
 
 /** A press that moves further than this is a drag of the preview, not a tap on it. */
 const DRAG_SLOP_PX = 4;
 const PREVIEW_MARGIN_PX = 12;
-
-function useWideWindow(): boolean {
-  const [wide, setWide] = useState(() => window.innerWidth >= BROWSER_PANE_MIN_WINDOW);
-  useEffect(() => {
-    const on = (): void => setWide(window.innerWidth >= BROWSER_PANE_MIN_WINDOW);
-    window.addEventListener('resize', on);
-    return () => window.removeEventListener('resize', on);
-  }, []);
-  return wide;
-}
 
 export function BrowserHandoffPanel({ chatId }: { chatId: string }): JSX.Element | null {
   const handoff = useBrowserHandoffStore((s) => s.handoffs[chatId]);
@@ -70,13 +62,12 @@ export function BrowserHandoffPanel({ chatId }: { chatId: string }): JSX.Element
   const timeline = useChatStore((s) => s.timelines[chatId]);
   const summaries = useChatStore((s) => s.toolRunSummaries[chatId]);
   const paneShowing = useLayoutStore((s) => {
-    const found = s.findTab(browserTab(chatId));
-    return found !== null && found.pane.activeTabId === found.tab.id;
+    const found = findByRef(s, { kind: 'browser', chatId });
+    return found !== undefined && found.group.activeId === found.tab.id;
   });
-  const wide = useWideWindow();
 
   const open = Boolean(status) || Boolean(handoff);
-  const now = useNow(open && !paneShowing && view !== 'screen');
+  const now = useNow(open && !paneShowing);
   if (!open) return null;
 
   const tabId = viewedTab(handoff, frame, status);
@@ -85,16 +76,6 @@ export function BrowserHandoffPanel({ chatId }: { chatId: string }): JSX.Element
   const summary = browsingSummary(timeline ?? [], summaries) ?? status?.action ?? null;
   const elapsed = status?.since !== undefined ? formatStopwatch(now - status.since) : null;
 
-  // Portalled to the body: a transformed ancestor in the chat pane would otherwise
-  // become the containing block of these fixed-position layers.
-  if (view === 'screen' && !wide) {
-    return createPortal(
-      <div className="bv-screen-wrap">
-        <BrowserView chatId={chatId} layout="screen" />
-      </div>,
-      document.body,
-    );
-  }
   if (paneShowing) return null;
   if (view === 'mini') {
     return createPortal(
@@ -256,7 +237,7 @@ function BrowserMini({
     if (d.moved) {
       if (pos) savePreviewPosition(pos);
     } else if ((e.target as HTMLElement).closest('.browser-mini-picture')) {
-      openBrowserLarge(chatId);
+      expand(chatId);
     }
   };
 
@@ -304,7 +285,7 @@ function BrowserMini({
           className="bv-icon"
           aria-label="Expand browser"
           data-testid="browser-handoff-expand"
-          onClick={() => openBrowserLarge(chatId)}
+          onClick={() => expand(chatId)}
         >
           <Maximize2 size={14} aria-hidden />
         </button>
@@ -346,7 +327,7 @@ function BrowserMini({
           state={state}
           handoffId={handoff?.handoffId}
           canDrive={v2}
-          onTakeOver={() => openBrowserLarge(chatId)}
+          onTakeOver={() => expand(chatId)}
         />
       </footer>
       <div

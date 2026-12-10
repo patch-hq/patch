@@ -23,7 +23,7 @@ import {
   type ArtifactRow,
   type ServerArtifact,
 } from '../lib/artifacts.js';
-import { artifactDescriptor, openArtifact } from '../lib/openArtifact.js';
+import { artifactRef } from '../lib/artifactRef.js';
 import { OpenableButton } from './OpenableLink.js';
 import { StatusPill, StatusRow } from './StatusRow.js';
 
@@ -109,13 +109,13 @@ export function ArtifactBar({ chatId }: { chatId: string }): JSX.Element | null 
     return (
       <OpenableButton
         key={a.artifactId}
-        opens={artifactDescriptor(a.url, chatId)}
+        opens={artifactRef(a.url, chatId)}
+        intent="side"
         className="artifact-link"
         data-testid="artifact-bar-chip"
         title={a.path}
         tabIndex={clipped ? -1 : undefined}
         style={clipped ? { visibility: 'hidden' } : undefined}
-        onOpen={() => openArtifact(a.url, chatId)}
       >
         {a.title}
       </OpenableButton>

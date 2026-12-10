@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
-import { useLayoutStore } from '../../../stores/layoutStore.js';
+import { openRef } from '../../../lib/open.js';
 import { useChatStore } from '../../../stores/chatStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
 import { getDesktopBridge } from '../../../lib/desktopBridge.js';
@@ -119,7 +119,7 @@ export function LinkFileCard({
       });
       ui.addRecentHostFile({ hostId: chatHostId, path: link.absPath, name: link.name });
     }
-    useLayoutStore.getState().openTab({ kind: 'page', page: 'host-files' }, { placement: 'tab' });
+    openRef({ kind: 'hostFiles' }, 'tab');
   };
   const Icon = link.isDirectory ? FolderOpen : FileText;
   return (

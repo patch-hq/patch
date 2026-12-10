@@ -126,11 +126,7 @@ export function BatchPanel(): JSX.Element {
           className={`batch-row ${activeChatId === chatId ? 'active' : ''}`}
           data-testid={`batch-row-${chatId}`}
         >
-          <OpenableLink
-            to={`/chats/${chatId}`}
-            opens={{ kind: 'chat', chatId }}
-            className="batch-row-link"
-          >
+          <OpenableLink opens={{ kind: 'chat', chatId }} className="batch-row-link">
             {batch.checkedIn && row ? <ChatStatusBadge row={row} /> : null}
             <span className="name">{deriveChatTitle(row?.name ?? null)}</span>
             {!batch.checkedIn ? <span className="batch-waiting">waiting</span> : null}

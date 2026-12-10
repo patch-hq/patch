@@ -28,6 +28,7 @@ import {
 import { forwardFrameKey } from '../lib/padFrameKeys.js';
 import { InlineEditText } from './InlineEditText.js';
 import { PadBadge } from './PadsPage.js';
+import { openRef } from '../lib/open.js';
 import { usePadsStore } from '../stores/padsStore.js';
 import { errorCopy } from '@patch/wire';
 import { registerPadMic } from '../lib/padMic.js';
@@ -199,9 +200,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
       pushError(errorCopy.failed('delete'), { detail: (e as Error).message });
       return;
     }
-    const layout = useLayoutStore.getState();
-    const found = layout.findTab({ kind: 'page', page: 'pad', padId });
-    if (found) layout.closeTab(found.pane.id, found.tab.id);
+    useLayoutStore.getState().closeWhere((ref) => ref.kind === 'pad' && ref.padId === padId);
     void usePadsStore.getState().refresh();
   }
 
@@ -240,7 +239,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
             data-testid="pad-open-chat"
             aria-label="Open chat"
             title="Open chat"
-            onClick={() => useLayoutStore.getState().showChat(pad.chatId)}
+            onClick={() => openRef({ kind: 'chat', chatId: pad.chatId }, 'here')}
           >
             <MessageSquare size={16} aria-hidden />
           </button>

@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { openRef } from '../../../lib/open.js';
 import { MessageSquareShare, Pause, Play, Square } from 'lucide-react';
 import { api } from '../../../api/rest.js';
 import type { ChatEventEntry } from '../../../stores/chatStore.js';
@@ -23,7 +23,6 @@ function DelegateControls({
   delegateId: string;
   delegate: RunningAgent;
 }): JSX.Element {
-  const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = async (action: DelegateAction): Promise<void> => {
@@ -31,7 +30,8 @@ function DelegateControls({
     setError(null);
     try {
       const res = await api.delegateControl(chatId, delegateId, action);
-      if (action === 'spin-off' && res.spunOffChatId) navigate(`/chats/${res.spunOffChatId}`);
+      if (action === 'spin-off' && res.spunOffChatId)
+        openRef({ kind: 'chat', chatId: res.spunOffChatId }, 'side');
     } catch (e) {
       setError(`Could not ${action.replace('-', ' ')}: ${(e as Error).message}`);
     } finally {
