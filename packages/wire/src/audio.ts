@@ -518,7 +518,7 @@ export interface LocalModelGroup {
   /** Holds what the provider needs: the account's key, or for the subscription group a signed-in Claude account. */
   keyed: boolean;
   /** What a group that is not `keyed` offers instead: the row's text and the Settings page it opens. */
-  setup: { text: string; page: 'providers' | 'usage' };
+  setup: { text: string; page: 'services' | 'providers' };
   /** A short note under the group's name, or null. */
   note: string | null;
   recommended: LocalModelChoice[];
@@ -570,7 +570,7 @@ export function localModelGroups(
   accountKeys: VoiceKeys,
   /** Open: chosen on a newer build, its provider may be one this build does not list. */
   chosen: { provider: Open<LocalModelProvider>; id: string },
-  /** The account holds a signed-in Claude subscription (Settings → AI accounts). */
+  /** The account holds a signed-in Claude subscription (Settings → Providers). */
   claudeSubscription: boolean,
 ): { groups: LocalModelGroup[]; notes: string[] } {
   const groups: LocalModelGroup[] = [];
@@ -590,7 +590,7 @@ export function localModelGroups(
         provider,
         label: SUBSCRIPTION_GROUP_LABEL,
         keyed: claudeSubscription,
-        setup: { text: 'Sign in a Claude account in AI accounts', page: 'usage' },
+        setup: { text: 'Sign in a Claude account in Providers', page: 'providers' },
         note: SUBSCRIPTION_GROUP_NOTE,
         recommended: models,
         rest: [],
@@ -644,7 +644,7 @@ export function localModelGroups(
       provider,
       label: name,
       keyed,
-      setup: { text: addKeyRowText(provider), page: 'providers' },
+      setup: { text: addKeyRowText(provider), page: 'services' },
       note: null,
       recommended: models.filter(recommends),
       rest: models.filter((m) => !recommends(m)),

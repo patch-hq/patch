@@ -201,11 +201,6 @@ export class WsHub {
     return this.parts.reports.takesScriptPayload(hostId);
   }
 
-  /** Can this host run an ACP agent's own sign-in (`host.host.acpLogin`)? */
-  hostAcpLogin(hostId: string): boolean {
-    return this.parts.reports.hostAcpLogin(hostId);
-  }
-
   /** Does this host take `manager.finished_run`? Undefined until it has described itself. */
   hostManagerFinished(hostId: string): boolean | undefined {
     return this.parts.reports.hostManagerFinished(hostId);

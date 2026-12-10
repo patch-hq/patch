@@ -8,7 +8,6 @@
 // first (spec/10 § Signing in).
 
 import { realMcpOAuthOps, type McpOAuthOps, type McpOAuthPending } from './mcp-oauth.js';
-import type { AcpLogins, AcpLoginView } from './acp-logins.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -18,7 +17,6 @@ import {
   BedrockRegionPrefix,
   ProviderKeyId,
   providerForBackendId,
-  resolveAcpAgents,
   SharedSettingsPatch,
 } from '@patch/wire';
 import {
@@ -55,8 +53,6 @@ export interface SettingsRoutesDeps {
   now?: () => number;
   /** The MCP OAuth network calls; tests stand in for the server's authorization server. */
   mcpOAuth?: McpOAuthOps;
-  /** ACP agents' own sign-ins on hosts (`acp-logins.ts`). */
-  acpLogins?: AcpLogins;
 }
 
 /**
@@ -94,7 +90,7 @@ const PatchBody = z
   .object({
     label: z.string().min(1).optional(),
     token: z.string().min(1).optional(),
-    /** In the order or not (spec/10 § Choosing an account); any Claude account. */
+    /** In the order or not (spec/10 § Choosing an account). */
     auto: z.boolean().optional(),
     // A Bedrock account's own fields; a new host or profile is checked again.
     hostId: BedrockFields.hostId.optional(),
@@ -505,24 +501,23 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
     handle(PatchBody, async (req, body) => {
       const backend = backendOf(req);
       const edit = {
-        auto: body.auto,
         hostId: body.hostId,
         awsProfile: body.awsProfile,
         awsRegion: body.awsRegion,
         regionPrefix: body.regionPrefix,
         monthlyCapUsd: body.monthlyCapUsd,
       };
-      const editing = Object.values(edit).some((v) => v !== undefined);
-      if (editing) {
+      if (Object.values(edit).some((v) => v !== undefined)) {
         if (backend !== 'claude-code') {
           throw new SettingsError(
             400,
             'invalid_input',
-            'Only a Claude account has auto and Amazon Bedrock settings',
+            'Only a Claude account has Amazon Bedrock settings',
           );
         }
         await shared.editClaude(accountOf(req), edit);
       }
+      if (body.auto !== undefined) shared.setAuto(backend, accountOf(req), body.auto);
       if (body.token !== undefined) {
         if (backend !== 'claude-code') {
           throw new SettingsError(
@@ -611,6 +606,9 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
     .object({ apiKey: z.string().min(1), label: z.string().min(1).optional() })
     .strict();
   const AcpKeyBody = z.object({ apiKey: z.string().min(1) }).strict();
+  const AcpPatchBody = z
+    .object({ label: z.string().min(1).optional(), auto: z.boolean().optional() })
+    .strict();
   const acpOf = (req: FastifyRequest) => req.params as { agentId: string; accountId: string };
   app.post(
     '/api/accounts/acp/:agentId',
@@ -618,70 +616,16 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
       await shared.addAcpAccount(acpOf(req).agentId, body.apiKey, body.label);
     }),
   );
-  // ---- An ACP agent's own sign-in on one host (spec/10 § Signing in) ----
-  // Run by the host; the login stays in the agent's own files there. Every
-  // surface polls the same answer: the address to open, a code, and whether
-  // to paste the address the browser ended on.
-  const AcpLoginStartBody = z
-    .object({ hostId: z.string().min(1), methodId: z.string().min(1) })
-    .strict();
-  const AcpLoginCallbackBody = z.object({ url: z.string().min(1) }).strict();
-  const loginRoute = <B>(
-    schema: z.ZodType<B> | undefined,
-    run: (p: { agentId: string; loginId: string }, body: B) => AcpLoginView,
-  ) =>
-    authed(deps.registry, async (req: FastifyRequest, reply: FastifyReply) => {
-      let body = undefined as B;
-      if (schema) {
-        const parsed = schema.safeParse(req.body ?? {});
-        if (!parsed.success) {
-          return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-        }
-        body = parsed.data;
-      }
-      try {
-        if (!deps.acpLogins) {
-          throw new SettingsError(
-            503,
-            'unavailable',
-            'Agent sign-in is not available on this server',
-          );
-        }
-        return reply.code(200).send(run(req.params as { agentId: string; loginId: string }, body));
-      } catch (e) {
-        if (e instanceof SettingsError) {
-          return reply.code(e.status).send({ error: e.code, message: e.message });
-        }
-        throw e;
-      }
-    });
-  app.post(
-    '/api/accounts/acp/:agentId/login',
-    loginRoute(AcpLoginStartBody, (p, body) => {
-      if (!resolveAcpAgents(shared.current().acpAgents).some((a) => a.id === p.agentId)) {
-        throw new SettingsError(404, 'unknown_agent', `No ACP agent ${p.agentId}`);
-      }
-      return deps.acpLogins!.start(body.hostId, p.agentId, body.methodId);
-    }),
-  );
-  app.get(
-    '/api/accounts/acp/:agentId/login/:loginId',
-    loginRoute(undefined, (p) => deps.acpLogins!.get(p.loginId, p.agentId)),
-  );
-  app.post(
-    '/api/accounts/acp/:agentId/login/:loginId/callback',
-    loginRoute(AcpLoginCallbackBody, (p, body) =>
-      deps.acpLogins!.callback(p.loginId, p.agentId, body.url),
-    ),
-  );
-  app.delete(
-    '/api/accounts/acp/:agentId/login/:loginId',
-    loginRoute(undefined, (p) => deps.acpLogins!.cancel(p.loginId, p.agentId)),
-  );
-
   app.put(
-    '/api/accounts/acp/strategy',
-    handle(StrategyBody, (_req, body) => shared.setAcpStrategy(body.strategy)),
+    '/api/accounts/acp/:agentId/strategy',
+    handle(StrategyBody, (req, body) => shared.setAcpStrategy(acpOf(req).agentId, body.strategy)),
+  );
+  app.patch(
+    '/api/accounts/acp/:agentId/:accountId',
+    handle(AcpPatchBody, (req, body) => {
+      const { agentId, accountId } = acpOf(req);
+      shared.updateAcpAccount(agentId, accountId, body);
+    }),
   );
   app.put(
     '/api/accounts/acp/:agentId/order',

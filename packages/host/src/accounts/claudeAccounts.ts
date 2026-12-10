@@ -45,7 +45,6 @@ import { buildClaudeReport } from './claudeReport.js';
 import { refuseTurn } from './claudeRefusal.js';
 import type { AccountLimitInfo, AccountRouting, TurnAccountHint } from '../providerAdapters.js';
 import { makeResolveOAuth } from '../registration.js';
-import type { UsageHistoryStore } from '../usageHistory.js';
 
 type Store = NonNullable<ReturnType<typeof readPatchStore>>;
 type StoredAccount = Store['accounts'][number];
@@ -69,7 +68,6 @@ export interface ClaudeAccountsLate {
   outbox: Pick<Outbox, 'pending'>;
   settings: Pick<HostSettings, 'accountStrategy'>;
   metaStore: Pick<MetaStore, 'read'>;
-  usageHistory: Pick<UsageHistoryStore, 'append'>;
   /** To every surface. */
   emit: (event: WireEvent) => void;
   /** To the server only. */
@@ -140,16 +138,6 @@ export class ClaudeAccounts {
       // A reading can restart work stalled on credit, and is the only event that
       // covers an account sidelined with no stated reset.
       onReading: (accountId, reading) => {
-        const { session, week } = reading.windows;
-        this.#attached().usageHistory.append({
-          ts: reading.at,
-          accountId,
-          label: this.label(accountId) ?? accountId,
-          ...(session?.utilization !== undefined ? { session: session.utilization } : {}),
-          ...(week?.utilization !== undefined ? { week: week.utilization } : {}),
-          ...(session?.resetsAt !== undefined ? { sessionResetsAt: session.resetsAt } : {}),
-          ...(week?.resetsAt !== undefined ? { weekResetsAt: week.resetsAt } : {}),
-        });
         if (reading.blocked) return;
         this.#creditResume.observedUsable(accountId, reading.at);
       },

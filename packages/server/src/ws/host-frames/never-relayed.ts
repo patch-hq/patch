@@ -35,7 +35,6 @@ export const NEVER_RELAYED: ReadonlySet<WireEvent['type']> = new Set([
   'settings.secret_update',
   'settings.adopt.response',
   'settings.account_signed_in',
-  'acp.login_update',
   'web_bot_auth.sign_request',
   'web_bot_auth.sign_response',
   // Consumed by the host-health tracker, which explains a host going offline.

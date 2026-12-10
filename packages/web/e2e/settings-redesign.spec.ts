@@ -22,7 +22,7 @@ import {
 // `aria-current` stand in for the URL.
 
 const PAGES = [
-  { id: 'usage', title: 'AI accounts', testid: 'settings-usage' },
+  { id: 'providers', title: 'Providers', testid: 'settings-providers' },
   { id: 'chats', title: 'Chats', testid: 'settings-chats' },
   { id: 'agent', title: 'Agent', testid: 'settings-agent' },
   { id: 'mcp', title: 'Tools (MCP)', testid: 'settings-mcp' },
@@ -33,7 +33,7 @@ const PAGES = [
   { id: 'voice', title: 'Voice calls', testid: 'settings-voice' },
   { id: 'hooks', title: 'Hooks', testid: 'settings-hooks-page' },
   { id: 'hosts', title: 'Hosts', testid: 'settings-hosts' },
-  { id: 'providers', title: 'Connected services', testid: 'settings-providers' },
+  { id: 'services', title: 'Connected services', testid: 'settings-services' },
   { id: 'devices', title: 'Linked devices', testid: 'settings-devices' },
   { id: 'updates', title: 'Updates', testid: 'settings-version' },
   { id: 'account', title: 'Account', testid: 'settings-account' },
@@ -144,8 +144,11 @@ test.describe('Settings — desktop', () => {
     await expect(route).toHaveAttribute('data-page', 'index');
     await expect(route).not.toHaveClass(/\bopen\b/);
     await expect(page.getByTestId('settings-nav')).toBeVisible();
-    await expect(page.getByTestId('settings-usage')).toBeVisible();
-    await expect(page.getByTestId('settings-nav-usage')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('settings-providers')).toBeVisible();
+    await expect(page.getByTestId('settings-nav-providers')).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
     // The phone's back arrow is not drawn beside a nav that is already there.
     await expect(page.getByTestId('settings-back')).toBeHidden();
     // The nav's groups, in order.
@@ -158,7 +161,7 @@ test.describe('Settings — desktop', () => {
     await expect(
       page.getByTestId('settings-nav').locator('button[data-testid^="settings-nav-"]'),
     ).toHaveText([
-      'AI accounts',
+      'Providers',
       'Hosts',
       'Linked devices',
       'Connected services',
@@ -212,7 +215,7 @@ test.describe('Settings — desktop', () => {
   test('an unknown page goes back to /settings', async ({ page }) => {
     await page.goto(settingsUrl('nope'));
     await expect(page.getByTestId('settings-route')).toHaveAttribute('data-page', 'index');
-    await expect(page.getByTestId('settings-usage')).toBeVisible();
+    await expect(page.getByTestId('settings-providers')).toBeVisible();
   });
 });
 
@@ -249,9 +252,9 @@ test.describe('Settings — phone', () => {
     const nav = page.getByTestId('settings-nav');
     await expect(nav).toBeVisible();
     await expect(page.getByTestId('settings-main')).toBeHidden();
-    await expect(page.getByTestId('settings-usage')).toBeHidden();
+    await expect(page.getByTestId('settings-providers')).toBeHidden();
     // Full-width rows, not a 220px sidebar.
-    const row = (await page.getByTestId('settings-nav-usage').boundingBox())!;
+    const row = (await page.getByTestId('settings-nav-providers').boundingBox())!;
     expect(row.width).toBeGreaterThan(PIXEL_7.viewport.width * 0.85);
     await noSidewaysScroll(page, 'list');
   });
@@ -343,7 +346,7 @@ test.describe('Settings — behaviour', () => {
           srv.secrets = { ...srv.secrets, claude: [accounts[1]!, accounts[0]!] };
       },
     });
-    await page.goto(settingsUrl('usage'));
+    await page.goto(settingsUrl('providers'));
     const rank = page.getByTestId('accounts-rank-claude-code');
     await expect(rank.locator('.set-ranked-item')).toHaveCount(2);
     await page
@@ -373,28 +376,28 @@ test.describe('Settings — behaviour', () => {
         ],
       },
     });
-    await page.goto(settingsUrl('usage'));
+    await page.goto(settingsUrl('providers'));
     await page.getByTestId('strategy-claude-code-least-used').click();
     await expect
       .poll(() => s2.writes.filter((w) => w.path.endsWith('/strategy')).map((w) => w.body))
       .toEqual([{ strategy: 'least-used' }]);
   });
 
-  test('an account’s ⋯ reveals its actions in place, and Disconnect names the account', async ({
+  test('an account’s ⋯ reveals its actions in place, and Remove names the account', async ({
     page,
   }) => {
     const s2 = await stubSettingsApi(page, {
       secrets: { claude: [{ id: 'a1', label: 'Work', connected: true }] },
     });
-    await page.goto(settingsUrl('usage'));
-    await expect(page.getByTestId('account-disconnect-claude-code-a1')).toHaveCount(0);
+    await page.goto(settingsUrl('providers'));
+    await expect(page.getByTestId('account-remove-claude-code-a1')).toHaveCount(0);
     await page.getByTestId('account-menu-claude-code-a1').click();
-    await page.getByTestId('account-disconnect-claude-code-a1').click();
+    await page.getByTestId('account-remove-claude-code-a1').click();
     await expect(page.getByTestId('confirm-modal')).toContainText('Work');
     await page.getByTestId('confirm-ok').click();
     await expect
       .poll(() => s2.writes.map((w) => `${w.method} ${w.path}`))
-      .toContain('POST /api/accounts/claude-code/a1/disconnect');
+      .toContain('DELETE /api/accounts/claude-code/a1');
   });
 
   test('MCP: toggling and adding send the whole list; a bad name is refused here', async ({
@@ -543,7 +546,7 @@ test.describe('Settings — behaviour', () => {
       secrets = [...secrets, { key, value: body.value }];
       return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
     });
-    await page.goto(settingsUrl('providers'));
+    await page.goto(settingsUrl('services'));
     await expect(page.getByTestId('secrets-empty')).toBeVisible();
 
     await page.getByTestId('secret-add').click();

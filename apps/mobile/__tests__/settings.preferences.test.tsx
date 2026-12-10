@@ -298,7 +298,7 @@ describe('Voice calls: the voice agent', () => {
     });
   });
 
-  it('Local sends the Claude subscription group to AI accounts when the account has no Claude sign-in', async () => {
+  it('Local sends the Claude subscription group to Providers when the account has no Claude sign-in', async () => {
     setAccountKeys({ openai: true });
     seedSettings();
     useSettingsStore.setState((st) => ({
@@ -312,7 +312,7 @@ describe('Voice calls: the voice agent', () => {
     }));
     const r = renderRN(<VoicePage />);
     expect(textOf(findHost(r.root, byTestId('voice-local-model-claude-subscription-addkey')))).toBe(
-      'Sign in a Claude account in AI accounts',
+      'Sign in a Claude account in Providers',
     );
   });
 

@@ -46,18 +46,18 @@ const BY_CODE: Record<string, { reason: string; fix: string; fixPath?: string }>
   },
   claude_oauth_missing: {
     reason: 'Claude is not signed in on the host that runs this job.',
-    fix: 'Add a Claude account in Settings → Usage.',
-    fixPath: '/settings/usage',
+    fix: 'Add a Claude account in Settings → Providers.',
+    fixPath: '/settings/providers',
   },
   claude_session_invalid: {
     reason: "The host's Claude sign-in has expired.",
-    fix: 'Sign in to Claude again in Settings → Usage.',
-    fixPath: '/settings/usage',
+    fix: 'Sign in to Claude again in Settings → Providers.',
+    fixPath: '/settings/providers',
   },
   claude_session_missing: {
     reason: 'Claude is not signed in on the host that runs this job.',
-    fix: 'Add a Claude account in Settings → Usage.',
-    fixPath: '/settings/usage',
+    fix: 'Add a Claude account in Settings → Providers.',
+    fixPath: '/settings/providers',
   },
   folder_not_found: {
     reason: "The job's folder does not exist on the host.",

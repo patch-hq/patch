@@ -302,7 +302,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     voiceLocal: { whisper: false, parakeet: false, kokoro: false },
     voiceCatalog: {},
     autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
-    autoJobUsage: [],
   },
   'host.account': {
     type: 'host.account',
@@ -479,29 +478,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     hostId: 'host-a',
     kind: 'codex-signin',
     id: 'work',
-  },
-  'acp.login_request': {
-    type: 'acp.login_request',
-    hostId: 'd1',
-    loginId: 'l1',
-    agentId: 'gemini',
-    methodId: 'oauth-personal',
-  },
-  'acp.login_callback': {
-    type: 'acp.login_callback',
-    hostId: 'd1',
-    loginId: 'l1',
-    url: 'http://127.0.0.1:41234/oauth2callback?code=x&state=y',
-  },
-  'acp.login_cancel': { type: 'acp.login_cancel', hostId: 'd1', loginId: 'l1' },
-  'acp.login_update': {
-    type: 'acp.login_update',
-    hostId: 'd1',
-    loginId: 'l1',
-    agentId: 'gemini',
-    status: 'waiting',
-    url: 'https://accounts.example.com/o/oauth2/auth?x=1',
-    loopback: true,
   },
   'settings.adopt.response': {
     type: 'settings.adopt.response',
@@ -1045,19 +1021,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     actionLabel: 'Clicking',
     since: 1_000,
     tabs: 1,
-  },
-  'patch.usage.read.request': {
-    type: 'patch.usage.read.request',
-    requestId: 'r1',
-    since: 1_000,
-    until: 5_000,
-  },
-  'patch.usage.read.response': {
-    type: 'patch.usage.read.response',
-    requestId: 'r1',
-    hostId: 'host-a',
-    samples: [{ ts: 2_000, accountId: 'a1', label: 'Work', week: 0.4, weekResetsAt: 9_000 }],
-    chats: [{ chatId: 'c1', name: 'A chat', tokens: 1200, costUsd: 0.5, turns: 3 }],
   },
   'patch.tool_log.entry': {
     type: 'patch.tool_log.entry',

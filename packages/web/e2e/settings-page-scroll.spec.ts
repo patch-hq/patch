@@ -67,7 +67,7 @@ test.describe('Settings page scrolling — desktop', () => {
       .getByTestId('settings-nav')
       .evaluate((el) => el.getBoundingClientRect().top);
     expect(navTopAfter).toBe(navTopBefore);
-    await expect(page.getByTestId('settings-nav-usage')).toBeInViewport();
+    await expect(page.getByTestId('settings-nav-providers')).toBeInViewport();
     // The route itself does not scroll on a wide window.
     const routeScroll = await page.evaluate(() => {
       const el = document.querySelector('.settings-route') as HTMLElement;
@@ -93,7 +93,7 @@ test.describe('Settings page scrolling — desktop', () => {
     expect(gap.over).toBeLessThanOrEqual(gap.pad + 30);
   });
 
-  for (const p of ['usage', 'agent', 'mcp', 'memories', 'manager']) {
+  for (const p of ['providers', 'agent', 'mcp', 'memories', 'manager']) {
     test(`${p}: a switch's hidden input is contained by the switch, not by the shell`, async ({
       page,
     }) => {

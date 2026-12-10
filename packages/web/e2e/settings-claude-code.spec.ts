@@ -31,16 +31,12 @@ test.describe('Settings → Agent / Memories / Hosts → Claude Code settings', 
     await stubSettingsApi(page);
   });
 
-  test('settings.json is on the host page, and Providers and Agent do not carry it', async ({
-    page,
-  }) => {
+  test('settings.json is on the host page, and Agent does not carry it', async ({ page }) => {
     await page.goto(HOSTS);
     await setClaudeSettings(page, [], { settingsJson: '{"model":"opus"}' });
     await expect(page.getByTestId(EDITOR)).toContainText('Customised');
     await page.goto(settingsUrl('agent'));
     await expect(page.getByTestId('claude-settings-shared')).toHaveCount(0);
-    await page.goto(settingsUrl('providers'));
-    await expect(page.getByTestId(EDITOR)).toHaveCount(0);
   });
 
   test('shows the host’s file and its memory entries', async ({ page }) => {

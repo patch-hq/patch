@@ -119,6 +119,16 @@ describe('SharedSettingsService', () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+  it('puts a ChatGPT account out of the order and back, as a Claude account', async () => {
+    const a = await service.addCodexApiKey('sk-aaaaaaaaaaaaaaaa', 'A');
+    await service.addCodexApiKey('sk-bbbbbbbbbbbbbbbb', 'B');
+    const labels = () => service.secretsSummary().codex.map((x) => `${x.label}:${x.auto ?? 'on'}`);
+    service.setAuto('codex', a.id, false);
+    expect(labels()).toEqual(['B:on', 'A:false']);
+    service.setAuto('codex', a.id, true);
+    expect(labels()).toEqual(['B:on', 'A:true']);
+  });
+
   it('starts from the defaults and reads an old preferences file as a partial one', () => {
     expect(service.current()).toMatchObject({
       ...DEFAULT_SHARED_SETTINGS,
@@ -992,7 +1002,6 @@ describe('SharedSettingsService', () => {
                 },
               },
         autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
-        autoJobUsage: [],
         hostId,
         hostName: hostId,
         platform: 'darwin',

@@ -16,9 +16,8 @@ import { assembleControl } from './assemble/control.js';
 import { createServerAsk } from './serverAsk.js';
 import type { LinkPort } from './linkPort.js';
 import { QueuePullClient } from './queuePull.js';
-import { type AutoJobUsageRow, type SandboxState } from '@patch/wire';
+import { type SandboxState } from '@patch/wire';
 import { createMetaStore } from './meta.js';
-import { createAutoJobLog } from './autoJobUsage.js';
 import type { MeetingManager } from './meeting.js';
 import { createMeetings } from './meetingSetup.js';
 import { BUILD_TARGET, BUILT_AT, GIT_SHA, VERSION } from './version.js';
@@ -61,7 +60,6 @@ import { createHostSettings } from './hostSettings.js';
 import { AudioRelayBridge } from './audio-relay-bridge.js';
 import { mcpAppServers } from './mcpServers.js';
 import { McpApps, mcpAppConnector } from './mcpApps.js';
-import { ChatTokenReader, UsageHistoryStore } from './usageHistory.js';
 import { ProviderKeyStore } from './providerKeys.js';
 import { createSecretsStore, type SecretsStore } from './secrets.js';
 import {
@@ -206,14 +204,6 @@ async function startHost(
     facts: voiceHostFacts,
     local: voiceLocal,
   } = voice;
-  // What the host's own AI jobs have used (autoJobUsage.ts), reported with the host's info.
-  const autoJobLog = createAutoJobLog(join(config.patchHome, 'auto-job-usage.jsonl'), () =>
-    publishHost(),
-  );
-  const autoJobRows = (): AutoJobUsageRow[] => [
-    ...autoJobLog.rows(Date.now()),
-    ...voiceLedger.speechRows(Date.now()),
-  ];
 
   const secretsStore: SecretsStore = createSecretsStore(config.patchHome);
   const harness = createHarness({
@@ -286,7 +276,6 @@ async function startHost(
     voiceLedger,
     elevenLabsPlan: voice.plan,
     providerLimits,
-    autoJobRows,
   }));
 
   /** Take the account default the server just sent, and tell the surfaces. */
@@ -453,8 +442,6 @@ async function startHost(
   // 4. Host (chat_state owner).
   const metaStore = createMetaStore(config.patchHome);
   removeRetiredHostState(config.patchHome, metaStore, logger);
-  const usageHistory = new UsageHistoryStore(config.patchHome);
-  const chatTokens = new ChatTokenReader(join(config.patchHome, 'chats'));
   // The special threads' folders live under the host user's own ~/.patch, never the working directory.
   const hostCwd = config.patchHome;
 
@@ -464,7 +451,6 @@ async function startHost(
     sdkBackend,
     routedBackend,
     accountService,
-    autoJobLog,
     runOnAccountWithCredit,
     runOnBackgroundAccount,
   });
@@ -507,7 +493,6 @@ async function startHost(
     outbox: hostOutbox,
     settings,
     metaStore,
-    usageHistory,
     ...port,
     onCredentialState: () => emit(describeHost()),
   });
@@ -652,8 +637,6 @@ async function startHost(
     aiJobs,
     mcpApps,
     secretsStore,
-    usageHistory,
-    chatTokens,
     specialThreads,
     harness,
     sleepGuard,

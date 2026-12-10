@@ -128,7 +128,7 @@ export function OutOfUsageBanner({
             {providerLabelForModel(model)} gave no reset time.
           </span>
         )}{' '}
-        <Link to="/settings/usage">Usage</Link>
+        <Link to="/settings/providers">Usage</Link>
       </span>
       {chatId !== undefined && (
         <span className="out-of-usage-switch">

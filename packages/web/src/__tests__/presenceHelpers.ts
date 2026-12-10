@@ -109,7 +109,6 @@ export function reportHost(
     hostVersion: '0.0.0-test',
     updateAvailable: false,
     autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
-    autoJobUsage: [],
     permissionModeDefault: permissionModeDefault ?? 'bypassPermissions',
     permissionOverrides: permissionOverrides ?? 0,
     runsManager: runsManager ?? true,

@@ -101,10 +101,10 @@ export function ModelEndpoints(): JSX.Element {
 
   const draft = adding;
   return (
-    <Group label="Model endpoints" testid="settings-model-endpoints">
+    <Group label="Your own models" testid="settings-model-endpoints">
       {endpoints.length === 0 && draft === null ? (
         <Note testid="model-endpoints-empty">
-          Ollama, LM Studio, llama.cpp, vLLM, OpenRouter or LiteLLM
+          Ollama, LM Studio, vLLM, OpenRouter and other OpenAI-compatible servers
         </Note>
       ) : null}
       {endpoints.map((e) => {
@@ -205,7 +205,7 @@ export function ModelEndpoints(): JSX.Element {
         );
       })}
       {draft === null ? (
-        <Row title="Add an endpoint" testid="model-endpoint-add-row">
+        <Row title="Add a server" testid="model-endpoint-add-row">
           <button
             type="button"
             className="set-btn primary"

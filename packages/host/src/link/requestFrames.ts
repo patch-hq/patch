@@ -22,7 +22,6 @@ import { createAiJobs } from '../aiJobs.js';
 import { handleHostFilesRequest } from '../hostFiles.js';
 import { McpApps } from '../mcpApps.js';
 import { handleBlobRequest } from '../blobFetch.js';
-import { ChatTokenReader, UsageHistoryStore } from '../usageHistory.js';
 import { type SecretsStore } from '../secrets.js';
 import {
   handleSkillsRequest,
@@ -71,8 +70,6 @@ export interface RequestFramesDeps {
   folderRegistry: FolderRegistry;
   mcpApps: McpApps;
   secretsStore: SecretsStore;
-  usageHistory: UsageHistoryStore;
-  chatTokens: ChatTokenReader;
   routedBackend: SdkBackend;
   describeHost: () => HostInfoEvent;
 }
@@ -80,7 +77,7 @@ export interface RequestFramesDeps {
 export function createRequestFrames(d: RequestFramesDeps): FrameTables {
   const { logger, daemon, watchDeps, modelCatalog, codexAccounts, modelEndpoints } = d;
   const { acpRegistry, claudeAccounts, accountService, aiJobs, folderRegistry, mcpApps } = d;
-  const { secretsStore, usageHistory, chatTokens, routedBackend, describeHost, patchHome } = d;
+  const { secretsStore, routedBackend, describeHost, patchHome } = d;
   const selfHostId = d.hostId;
   return {
     open: {
@@ -203,14 +200,6 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
           logger.error({ err, requestId }, 'browser_use request failed');
         });
       },
-      'patch.usage.read.request': (event, sender) =>
-        sender({
-          type: 'patch.usage.read.response',
-          requestId: event.requestId,
-          hostId: selfHostId,
-          samples: usageHistory.read(event.since, event.until),
-          chats: chatTokens.read(event.since, event.until),
-        }),
     },
     hostScoped: {
       'patch.folders_check.request': (event, sender) =>
