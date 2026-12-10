@@ -1,0 +1,147 @@
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import type { Logger } from 'pino';
+import { ulid } from 'ulid';
+import type { BuildOptions } from '../app.js';
+import { prepareAccountData } from '../account-data.js';
+import { ChatLogStore } from '../chat-log-store.js';
+import { attachRecordImport } from '../chat-record-import.js';
+import { ChatRegistry } from '../chat-registry.js';
+import { HostIngest } from '../host-ingest.js';
+import { HostInbox } from '../host-inbox.js';
+import { type HostLink, InboundHostLink } from '../host-link.js';
+import { JobChatLinks } from '../jobs/chat-links.js';
+import { ExpoPushBackend } from '../notifications/expo.js';
+import { NotificationLog } from '../notifications/log.js';
+import type { PushBackend } from '../notifications/router.js';
+import { PresenceTracker } from '../presence.js';
+import { Registry } from '../registry.js';
+import { SurfaceConnections } from './connections.js';
+
+const PRESENCE_SWEEP_INTERVAL_MS = 5_000;
+
+export interface CoreArea {
+  log: Logger;
+  registry: Registry;
+  /** The server's own files: the data folder itself. */
+  serverDir: string;
+  /** Everything that belongs to the account lives in its folder inside the data folder. */
+  accountDir: string;
+  now: () => number;
+  idGenerator: () => string;
+  presence: PresenceTracker;
+  connections: SurfaceConnections;
+  push: PushBackend;
+  /** What agents sent, with read state (the bell). The host link reports what it set aside here. */
+  notificationLog: NotificationLog;
+  jobChatLinks: JobChatLinks;
+  chatRegistry: ChatRegistry;
+  chatLogStore: ChatLogStore;
+  hostIngest: HostIngest;
+  hostInbox: HostInbox;
+  hostLink: HostLink;
+}
+
+/** What every other area stands on: identity, the account's data folder, the surfaces and the host link. */
+export function buildCoreArea(app: FastifyInstance, opts: BuildOptions): CoreArea {
+  const log = app.log as unknown as Logger;
+  const registry = opts.registry ?? (opts.dataDir ? Registry.load(opts.dataDir) : null);
+  if (!registry) throw new Error('build(): either registry or dataDir is required');
+
+  const serverDir = opts.dataDir ?? registry.dataDir;
+  // A data folder still in the old flat layout is moved over before anything opens a file.
+  const accountDir = opts.dataDir
+    ? prepareAccountData(opts.dataDir, log.child({ component: 'account-data' }))
+    : registry.dataDir;
+  const now = opts.nowMs ?? ((): number => Date.now());
+  const idGenerator = opts.idGenerator ?? ((): string => ulid());
+
+  const presence = new PresenceTracker();
+  // Nothing else ages a silent surface to `stale`, so /api/presence would call it online forever.
+  const presenceSweep = setInterval(() => presence.sweep(now()), PRESENCE_SWEEP_INTERVAL_MS);
+  presenceSweep.unref();
+  app.addHook('onClose', async () => clearInterval(presenceSweep));
+
+  const connections = new SurfaceConnections({
+    logger: log.child({ component: 'ws-hub' }),
+    presence,
+  });
+  const push = opts.pushBackend ?? new ExpoPushBackend();
+  const notificationLog = new NotificationLog({
+    dataDir: accountDir,
+    logger: log.child({ component: 'notification-log' }),
+    nowMs: now,
+    onChange: (snap) =>
+      void connections.sendToAll({ type: 'notifications.changed', unread: snap.unread }),
+  });
+
+  const jobChatLinks = new JobChatLinks({
+    dataDir: accountDir,
+    logger: log.child({ component: 'job-chat-links' }),
+  });
+  // The server owns what it last knew about each chat, so a restart begins from that.
+  const chatRegistry = new ChatRegistry({
+    logger: log.child({ component: 'chat-registry' }),
+    jobChatLinks,
+    persistPath: join(accountDir, 'chat-index.jsonl'),
+    legacyPath: join(accountDir, 'chat-registry.json'),
+  });
+  app.addHook('onClose', async () => chatRegistry.flush());
+  const chatLogStore = new ChatLogStore({
+    dataDir: accountDir,
+    logger: log.child({ component: 'chat-log-store' }),
+  });
+  // Built before the link: its ingest decides, per host frame, what the record keeps.
+  const hostIngest = new HostIngest({
+    chatLogStore,
+    chatRegistry,
+    logger: log.child({ component: 'host-ingest' }),
+    dataDir: accountDir,
+    managerHostId: () => registry.managerHostId(),
+  });
+  const hostInbox = new HostInbox({
+    dataDir: accountDir,
+    logger: log.child({ component: 'host-inbox' }),
+  });
+  const hostLink: HostLink =
+    opts.hostLink ??
+    new InboundHostLink({
+      logger: log.child({ component: 'host-link' }),
+      inbox: hostInbox,
+      ingest: hostIngest,
+      resolveChatHost: (chatId: string) => chatRegistry.get(chatId)?.hostId ?? null,
+      onRefused: ({ chatId, message }) =>
+        notificationLog.add({
+          message,
+          importance: 'normal',
+          ...(chatId !== undefined ? { chatId } : {}),
+        }),
+      managerHostId: () => registry.managerHostId(),
+      registeredHostIds: () => registry.registeredHostIds(),
+      hostName: (hostId: string) => registry.hostName(hostId),
+    });
+  app.addHook('onClose', async () => hostLink.close());
+
+  // First, so every later observer reads the state this event just wrote.
+  hostLink.onEvent((event) => chatRegistry.observe(event));
+  attachRecordImport(hostLink, chatLogStore, log);
+
+  return {
+    log,
+    registry,
+    serverDir,
+    accountDir,
+    now,
+    idGenerator,
+    presence,
+    connections,
+    push,
+    notificationLog,
+    jobChatLinks,
+    chatRegistry,
+    chatLogStore,
+    hostIngest,
+    hostInbox,
+    hostLink,
+  };
+}

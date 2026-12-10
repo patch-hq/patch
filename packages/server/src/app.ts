@@ -6,17 +6,12 @@ import { multipartByteRanges, parseByteRanges } from './byte-range.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve as resolvePath, sep } from 'node:path';
 import { existsSync, readFileSync, createReadStream, statSync } from 'node:fs';
-import Fastify, { type FastifyInstance } from 'fastify';
-import websocketPlugin from '@fastify/websocket';
-import { createLogging } from './logging.js';
-import { registerErrorEnvelope } from './http/error-handler.js';
-import multipartPlugin from '@fastify/multipart';
+import type { FastifyInstance } from 'fastify';
+import { createServer } from './http/create-server.js';
+import { buildCoreArea } from './areas/core.js';
 import staticPlugin from '@fastify/static';
-import rateLimitPlugin from '@fastify/rate-limit';
 import helmetPlugin from '@fastify/helmet';
 import { APP_CSP } from '@patch/wire/app-csp';
-import { ulid } from 'ulid';
-import type { Logger } from 'pino';
 import {
   DEFAULT_SHARED_SETTINGS,
   HOST_OUTBOX_EVENT_TYPES,
@@ -26,8 +21,6 @@ import {
   type NotifyEvent,
   type HealthzResponse,
   type WireEvent,
-  CLOSE_SERVER_RESTARTING,
-  restartingReason,
   heldMessageExpiredText,
   OUT_OF_BAND_SEQ,
   SPECIAL_THREAD_IDS,
@@ -64,8 +57,6 @@ import { NewChatDraftStore } from './new-chat-drafts.js';
 import { DraftAttachmentStore } from './draft-attachments.js';
 import { ManagerFinishedCollector } from './manager-finished.js';
 import { ChatLogStore } from './chat-log-store.js';
-import { prepareAccountData } from './account-data.js';
-import { HostIngest } from './host-ingest.js';
 import type { HostAwayTimers } from './host-away.js';
 import { ManagerHome, ManagerHomeError } from './manager-home.js';
 import { HostInbox } from './host-inbox.js';
@@ -78,7 +69,6 @@ import { ThreadRotator } from './thread-rotation.js';
 import { type HostLink, InboundHostLink } from './host-link.js';
 import type { WsHub } from './ws-hub.js';
 import { createWsHub } from './ws/index.js';
-import { SurfaceConnections } from './areas/connections.js';
 import { IngressReader } from './wire-ingress.js';
 import { registerAuthRoutes } from './auth-routes.js';
 import type { GeoResult } from './ip-geo.js';
@@ -128,7 +118,6 @@ import { registerSecretsRoutes } from './secrets-routes.js';
 import { registerWebBotAuthRoutes } from './web-bot-auth-routes.js';
 import { JobStore } from './jobs/store.js';
 import { JobDispatcher } from './jobs/dispatcher.js';
-import { JobChatLinks } from './jobs/chat-links.js';
 import { JobLogs } from './jobs/logs.js';
 import { JobAlerts, describeFailure } from './jobs/alerts.js';
 import { lateFireHandler } from './jobs/late-fire.js';
@@ -170,7 +159,7 @@ import { CaptureStore, registerCaptureRoutes } from './captures.js';
 import { registerBlobRoutes } from './blob-routes.js';
 import { registerTtsRoutes } from './tts-routes.js';
 import { registerDevDiagRoutes, registerJobsDiagRoutes } from './dev-diag.js';
-import { ExpoPushBackend, sendExpoData } from './notifications/expo.js';
+import { sendExpoData } from './notifications/expo.js';
 import { startHandoverPush } from './view-position-push.js';
 import { turnPhase } from './chat-status.js';
 import { authed } from './http/authed.js';
@@ -335,185 +324,26 @@ export const SCREEN_PAGE_CSP = [
 ].join('; ');
 
 export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
-  const logging = createLogging(opts.logger);
-  // forceCloseConnections: a restart never waits on a request still open (spec/12 § Server restarts).
-  const app = Fastify({
-    logger: logging.option,
-    trustProxy: 'loopback',
-    forceCloseConnections: true,
-  });
+  const { app, logging } = await createServer(opts);
 
-  registerErrorEnvelope(app);
-  // permessage-deflate, which `ws` leaves OFF unless the server opts in
-  // (spec/03 § Transport). A chat transcript is JSON and compresses several
-  // times over; without this every replay crossed the link raw. Thresholded
-  // so a one-line live frame is not worth a deflate round-trip, and
-  // concurrency-limited so a burst cannot pin the event loop. `zlib` contexts
-  // are the memory risk here, hence the modest window and the client-side
-  // no-context-takeover: this box has 4 GB and runs everything else too.
-  // The plugin's own pre-close closes every socket with no code, which a
-  // surface cannot tell from a dropped link. This hook is added first so it
-  // runs first: sockets already closing ignore the plugin's later close().
-  app.addHook('preClose', function (done) {
-    const server = (
-      this as unknown as {
-        websocketServer?: { clients: Set<{ close(c: number, r: string): void }> };
-      }
-    ).websocketServer;
-    const reason = restartingReason(opts.restartTarget?.() ?? null);
-    const clients = [...(server?.clients ?? [])] as Array<{
-      close(c: number, r: string): void;
-      terminate?(): void;
-      readyState?: number;
-    }>;
-    for (const client of clients) client.close(CLOSE_SERVER_RESTARTING, reason);
-    // A socket that does not answer the going-away notice (a phone asleep, a
-    // half-open link) would hold the restart open until it timed out. Each has
-    // had its notice; whatever has not closed after a moment is cut
-    // (spec/12 § Server restarts).
-    if (clients.length > 0) {
-      const cut = setTimeout(() => {
-        for (const client of clients) if (client.readyState !== 3) client.terminate?.();
-      }, WS_CLOSE_GRACE_MS);
-      cut.unref();
-    }
-    done();
-  });
-  await app.register(websocketPlugin, {
-    options: {
-      perMessageDeflate: {
-        threshold: 8 * 1024,
-        concurrencyLimit: 10,
-        zlibDeflateOptions: { level: 6, memLevel: 7, windowBits: 14 },
-        clientNoContextTakeover: true,
-        serverNoContextTakeover: true,
-      },
-    },
-  });
-  // spec/07 § End-to-end voice transport — the mobile voice-note upload
-  // (`POST /api/voice/note`) is multipart/form-data (chatId + audio m4a).
-  await app.register(multipartPlugin, {
-    limits: {
-      files: 1,
-      // A voice note is short; 25 MB is a generous ceiling (the route also
-      // re-checks the assembled clip size). Keeps a runaway upload bounded.
-      fileSize: 25 * 1024 * 1024,
-    },
-  });
-  await app.register(rateLimitPlugin, {
-    global: false,
-    // X-Forwarded-For is honoured because trustProxy is on.
-  });
-
-  const log: Logger = app.log as unknown as Logger;
-
-  const registry = opts.registry ?? (opts.dataDir ? Registry.load(opts.dataDir) : null);
-  if (!registry) {
-    throw new Error('build(): either registry or dataDir is required');
-  }
-  // spec/01 § Data folder. The server's own files stay at the top of the data
-  // folder; everything that belongs to the account lives in the account's
-  // folder inside it, and a data folder still in the old flat layout is moved
-  // over before anything below opens a file. A test that injects only a
-  // registry keeps the account's data beside it.
-  const serverDir = opts.dataDir ?? registry.dataDir;
-  const accountDir = opts.dataDir
-    ? prepareAccountData(opts.dataDir, log.child({ component: 'account-data' }))
-    : registry.dataDir;
-
-  const presence = new PresenceTracker({
-    sendToPhoneAfter: () => (accountSettings?.current() ?? DEFAULT_SETTINGS).sendToPhoneAfter,
-  });
-  // spec/01 + spec/05: surfaces heartbeat every 10s, timeout at 30s. Nothing
-  // else calls sweep(), so /api/presence would report connected-but-silent
-  // surfaces as `online` forever without this server-owned ticker. Sweeping
-  // every 5s ages a silent surface to `stale` within 30–35s of its last beat.
-  const PRESENCE_SWEEP_INTERVAL_MS = 5_000;
-  const presenceSweepTimer = setInterval(() => {
-    presence.sweep(opts.nowMs ? opts.nowMs() : Date.now());
-  }, PRESENCE_SWEEP_INTERVAL_MS);
-  // Don't let the sweeper keep the process (or test runner) alive.
-  presenceSweepTimer.unref();
-  app.addHook('onClose', async () => {
-    clearInterval(presenceSweepTimer);
-  });
-
-  const idGenerator = opts.idGenerator ?? ((): string => ulid());
-
-  // Server-only chatId → jobId links (spec/08 § Action, spec/14 § Sidebar —
-  // Automations). Same dataDir resolution as the jobs subsystem below; absent
-  // there is no dataDir (tests that inject a bare registry), so automations
-  // tagging is simply unavailable rather than forced with a fallback path.
-  const jobChatLinksDataDir = accountDir;
-  const jobChatLinks = jobChatLinksDataDir
-    ? new JobChatLinks({
-        dataDir: jobChatLinksDataDir,
-        logger: log.child({ component: 'job-chat-links' }),
-      })
-    : undefined;
-
-  const chatRegistry = new ChatRegistry({
-    logger: log.child({ component: 'chat-registry' }),
+  const core = buildCoreArea(app, opts);
+  const {
+    log,
+    registry,
+    serverDir,
+    accountDir,
+    idGenerator,
+    presence,
+    connections,
+    notificationLog,
     jobChatLinks,
-    // The server owns what it last knew about each chat, so a restart begins
-    // from that instead of from an empty index.
-    ...(jobChatLinksDataDir
-      ? {
-          persistPath: join(jobChatLinksDataDir, 'chat-index.jsonl'),
-          legacyPath: join(jobChatLinksDataDir, 'chat-registry.json'),
-        }
-      : {}),
-  });
-  app.addHook('onClose', async () => chatRegistry.flush());
-  // The chat record (spec/01 § Chat record). Built before the link: the link's
-  // ingest decides, per host frame, what the record keeps.
-  const chatLogStore = new ChatLogStore({
-    ...(jobChatLinksDataDir ? { dataDir: jobChatLinksDataDir } : {}),
-    logger: log.child({ component: 'chat-log-store' }),
-  });
-  const hostIngest = new HostIngest({
-    chatLogStore,
     chatRegistry,
-    logger: log.child({ component: 'host-ingest' }),
-    ...(accountDir ? { dataDir: accountDir } : {}),
-    managerHostId: () => registry.managerHostId(),
-  });
+    chatLogStore,
+    hostIngest,
+    hostInbox,
+    hostLink,
+  } = core;
   let wsHubRef: WsHub | undefined;
-  // The host connects INTO the server's /ws and authenticates with its
-  // EdDSA-JWT daemonKey (spec/10). The InboundHostLink owns each host's socket
-  // once the WS hello gate hands it over via `attachHost`; what is owed to a host
-  // is in `hostInbox` (spec/01 § Host inbox), on disk.
-  let notificationLogRef:
-    | { add(entry: { message: string; importance: 'normal'; chatId?: string }): unknown }
-    | undefined;
-  const hostInbox = new HostInbox({
-    ...(accountDir ? { dataDir: accountDir } : {}),
-    logger: log.child({ component: 'host-inbox' }),
-  });
-  const hostLink: HostLink =
-    opts.hostLink ??
-    new InboundHostLink({
-      logger: log.child({ component: 'host-link' }),
-      inbox: hostInbox,
-      ingest: hostIngest,
-      resolveChatHost: (chatId: string) => chatRegistry.get(chatId)?.hostId ?? null,
-      // An entry set aside, or a frame that could not be read, is on the bell for the
-      // account, not only in the log.
-      onRefused: ({ chatId, message }) =>
-        notificationLogRef?.add({
-          message,
-          importance: 'normal',
-          ...(chatId !== undefined ? { chatId } : {}),
-        }),
-      managerHostId: () => registry.managerHostId(),
-      registeredHostIds: () => registry.registeredHostIds(),
-      hostName: (hostId: string) => registry.hostName(hostId),
-    });
-
-  // Tap the host link so every event the host emits keeps our cache fresh.
-  // Host frames reach it first through the event gate below; this tap catches
-  // the frames the server injects itself.
-  hostLink.onEvent((event) => chatRegistry.observe(event));
   const queueTracker = new QueueTracker(chatRegistry);
   hostLink.onEvent((event) => queueTracker.observe(event));
 
@@ -565,7 +395,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     ...(opts.serverQueueStuck
       ? { stuckMs: opts.serverQueueStuck.stuckMs, stallSweepMs: opts.serverQueueStuck.sweepMs }
       : {}),
-    ...(jobChatLinksDataDir ? { dataDir: jobChatLinksDataDir } : {}),
+    ...(accountDir ? { dataDir: accountDir } : {}),
     logger: log.child({ component: 'server-queue' }),
   });
   chatRegistry.setOwedWork((chatId) => serverQueue.owes(chatId));
@@ -754,7 +584,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // Every cross-chat tool call, account-wide (Settings → Activity): each host
   // sends its calls through its outbox and the server keeps them.
   const toolLog = new ToolLog({
-    ...(jobChatLinksDataDir ? { dataDir: jobChatLinksDataDir } : {}),
+    ...(accountDir ? { dataDir: accountDir } : {}),
     logger: log.child({ component: 'tool-log' }),
   });
   hostLink.onEvent((event, fromHostId) => toolLog.observe(event, fromHostId));
@@ -771,14 +601,14 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const composerDrafts =
     opts.composerDrafts ??
     new ComposerDraftStore({
-      ...(jobChatLinksDataDir ? { dataDir: jobChatLinksDataDir } : {}),
+      ...(accountDir ? { dataDir: accountDir } : {}),
       logger: log.child({ component: 'composer-drafts' }),
       ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
     });
 
   // Each device's last speech-engine report, for direct calls (spec/05).
   const speechEngines = new SpeechEngineStore({
-    ...(jobChatLinksDataDir ? { dataDir: jobChatLinksDataDir } : {}),
+    ...(accountDir ? { dataDir: accountDir } : {}),
     logger: log.child({ component: 'speech-engines' }),
     ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
   });
@@ -787,7 +617,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const viewPosition =
     opts.viewPosition ??
     new ViewPositionStore({
-      ...(jobChatLinksDataDir ? { dataDir: jobChatLinksDataDir } : {}),
+      ...(accountDir ? { dataDir: accountDir } : {}),
       logger: log.child({ component: 'view-position' }),
       ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
     });
@@ -795,7 +625,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const newChatDrafts =
     opts.newChatDrafts ??
     new NewChatDraftStore({
-      ...(jobChatLinksDataDir ? { dataDir: jobChatLinksDataDir } : {}),
+      ...(accountDir ? { dataDir: accountDir } : {}),
       logger: log.child({ component: 'new-chat-drafts' }),
       ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
     });
@@ -812,7 +642,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     opts.composerAttachments ??
     new DraftAttachmentStore({
       fileName: 'composer-draft-attachments.json',
-      ...(jobChatLinksDataDir ? { dataDir: jobChatLinksDataDir } : {}),
+      ...(accountDir ? { dataDir: accountDir } : {}),
       logger: log.child({ component: 'composer-draft-attachments' }),
       ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
     });
@@ -820,7 +650,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     opts.newChatAttachments ??
     new DraftAttachmentStore({
       fileName: 'new-chat-draft-attachments.json',
-      ...(jobChatLinksDataDir ? { dataDir: jobChatLinksDataDir } : {}),
+      ...(accountDir ? { dataDir: accountDir } : {}),
       logger: log.child({ component: 'new-chat-draft-attachments' }),
       ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
     });
@@ -842,9 +672,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // Same dataDir resolution as the jobs subsystem: absent one (a test that
   // injects a bare registry with no disk), there is nowhere to persist
   // settings, so there is no store and the defaults stand.
-  const accountSettings = jobChatLinksDataDir
+  const accountSettings = accountDir
     ? new SharedSettingsService({
-        dataDir: jobChatLinksDataDir,
+        dataDir: accountDir,
         sendToHost: (hostId, event) => hostLink.sendTo(hostId, SETTINGS_SURFACE, event),
         onlineHostIds: () => hostLink.onlineHostIds(),
         broadcast: (event) => void connections.sendToAll(event),
@@ -855,6 +685,8 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
         logger: log.child({ component: 'shared-settings' }),
       })
     : undefined;
+  if (accountSettings)
+    presence.readSendToPhoneAfterFrom(() => accountSettings.current().sendToPhoneAfter);
   // The one switch over server, hosts and app updates (update-control.ts).
   const updateControl = opts.updateControl ?? new UpdateControl({ dataDir: null });
   updateControl.setAutoUpdate(
@@ -943,7 +775,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // Push backend: prefer injected (tests). Production always builds an
   // ExpoPushBackend — nothing to configure, nothing that can be missing, so a
   // server with no push set up (there is no such thing any more) still starts.
-  const pushBackend: PushBackend = opts.pushBackend ?? new ExpoPushBackend();
+  const pushBackend = core.push;
 
   // Handover (spec/05): a real move wakes the phones with a silent push once it
   // has held, so a phone that is put away is already there when it is opened.
@@ -971,10 +803,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // announcement waits here, by session, until the device joins its session.
   let deviceControl: DeviceControlHandle | undefined;
   const pendingDeviceSpeech = new Map<string, string>();
-  const connections = new SurfaceConnections({
-    logger: log.child({ component: 'ws-hub' }),
-    presence,
-  });
   const notificationRouter = new NotificationRouter({
     announce: (a) => deviceControl?.announce(a) ?? 0,
     logger: log.child({ component: 'notification-router' }),
@@ -991,17 +819,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     },
     ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
   });
-
-  // spec/09 § bell — what agents sent, with read state.
-  const notificationLog = new NotificationLog({
-    ...(notificationsDataDir ? { dataDir: notificationsDataDir } : {}),
-    logger: log.child({ component: 'notification-log' }),
-    ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
-    onChange: (snap) =>
-      void connections.sendToAll({ type: 'notifications.changed', unread: snap.unread }),
-  });
-
-  notificationLogRef = notificationLog;
 
   // spec/14 § Batch mode — one account-wide batch, persisted at
   // `<dataDir>/batch.json`. Built here (after the chat registry + notification
