@@ -20,14 +20,17 @@ describe('chat.message with error: true', () => {
     const list = useChatStore.getState().timelines['ce'] ?? [];
     const errs = list.filter((e) => e.seq === 7);
     expect(errs).toHaveLength(1);
-    expect(errs[0]!.kind).toBe('error');
-    expect(errs[0]!.content).toBe('This turn failed: Codex process exited (0)');
+    expect(errs[0]!.line).toMatchObject({
+      type: 'error',
+      text: 'This turn failed: Codex process exited (0)',
+    });
   });
 
   it('leaves an ordinary system message alone', () => {
     const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'cf', folder: '~/p' });
     s.applyEvent({ type: 'chat.message', chatId: 'cf', role: 'system', content: 'note', seq: 3 });
-    expect(useChatStore.getState().timelines['cf']?.[0]?.kind).toBe('message');
+    const first = useChatStore.getState().timelines['cf']?.[0];
+    expect(first?.line).toEqual({ type: 'notice', text: 'note' });
   });
 });

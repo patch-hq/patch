@@ -128,8 +128,11 @@ describe('chatStore.ensureChat', () => {
       error: { code: 'no_model_catalogue', message: 'that host has no last-used model' },
     });
     const tl = useChatStore.getState().timelines['c_new'] ?? [];
-    const err = tl.find((e) => e.kind === 'error');
-    expect(err?.errorCode).toBe('no_model_catalogue');
-    expect(err?.content).toBe('that host has no last-used model');
+    const err = tl.find((e) => e.line?.type === 'error')?.line;
+    expect(err).toMatchObject({
+      type: 'error',
+      code: 'no_model_catalogue',
+      text: 'that host has no last-used model',
+    });
   });
 });

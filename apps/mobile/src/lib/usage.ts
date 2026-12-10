@@ -54,12 +54,6 @@ export function formatReset(at: number, now: number = Date.now()): string {
   return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} ${time}`;
 }
 
-/** A turn's move to another account, with when the spent one comes back. */
-export function accountSwitchLine(sw: { from: string; to: string; until?: number }): string {
-  const back = sw.until !== undefined ? ` until ${formatReset(sw.until)}` : ' of credit';
-  return `Switched from ${sw.from} to ${sw.to} — ${sw.from} is out${back}`;
-}
-
 /** How long until an instant, coarsely — `in 28 min`, `in 3 h`, `now`. */
 export function formatUntil(at: number, now: number = Date.now()): string {
   const ms = at - now;

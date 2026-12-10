@@ -60,6 +60,6 @@ describe('compaction line', () => {
       createdAt: 2,
     } as never);
     const r = renderRN(<ChatDetailScreen />);
-    expect(findHost(r.root, byTestId('compaction'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('line-compaction'))).toBeTruthy();
   });
 });

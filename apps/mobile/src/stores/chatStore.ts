@@ -21,6 +21,7 @@ import {
   editTimeline,
   entriesOf,
   factsOf,
+  lineOf,
   noteTurnEnds,
   parkLocal,
   rowsStateOf,
@@ -41,7 +42,6 @@ import {
 } from './types';
 import type { RunningState } from './running';
 import { apiUrl } from '../config';
-import { accountSwitchLine } from '../lib/usage';
 import { refreshArtifactViewer } from '../components/ArtifactViewer';
 import { pruneTranscripts, saveResolution } from '../lib/transcriptCache';
 import { CHAT_WINDOW_SLACK, chatWindowOf, resetChatWindows } from '../lib/chatWindow';
@@ -853,26 +853,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
         }
         case 'chat.message': {
           const row = ensureRow(event.chatId);
-          // What was said is the chat's preview; the quiet lines (a failure, a divider, a notice
-          // the host wrote itself) are not what anyone said.
-          const quiet =
-            event.error ||
-            event.permissionModeChange !== undefined ||
-            event.hostOffline ||
-            event.recovery ||
-            event.synthetic ||
-            event.compaction ||
-            (event.role === 'system' &&
-              (event.sessionGone === true ||
-                event.sessionChange?.handoff !== undefined ||
-                event.handoffLink !== undefined));
-          const said =
-            event.role === 'system' && event.accountSwitch
-              ? accountSwitchLine(event.accountSwitch)
-              : stripVoicePrefix(event.content);
+          // What was said is the chat's preview; a line (a failure, a divider, a notice the host
+          // wrote itself) is not what anyone said.
+          const quiet = event.synthetic === true || lineOf(event) !== null;
           chats[event.chatId] = {
             ...row,
-            ...(quiet ? {} : { preview: headCodePoints(said, 140) }),
+            ...(quiet ? {} : { preview: headCodePoints(stripVoicePrefix(event.content), 140) }),
             // `lastUpdated` is the host's (`chat.state`), not this frame's arrival
             // time: a history read re-delivers entries, and stamping
             // "now" on each message would turn every read chat unread (as web).
@@ -1156,10 +1142,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         content?: unknown;
         error?: unknown;
         synthetic?: unknown;
-        sessionChange?: unknown;
-        handoffLink?: unknown;
-        permissionModeChange?: unknown;
-        accountSwitch?: unknown;
+        line?: unknown;
       };
       if (typeof e.seq !== 'number') continue;
       if (e.seq > lastSeq) lastSeq = e.seq;
@@ -1169,8 +1152,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         typeof e.content === 'string' &&
         !e.error &&
         !e.synthetic &&
-        e.permissionModeChange === undefined &&
-        e.accountSwitch === undefined;
+        e.line === undefined;
       if (spoken && e.seq >= previewSeq) {
         previewSeq = e.seq;
         const text = stripVoicePrefix(e.content as string);

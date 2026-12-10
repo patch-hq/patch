@@ -1333,11 +1333,13 @@ describe('a turn that goes wrong, and one that arrives twice', () => {
       seq: 1,
     } as never);
     const errors = (useChatStore.getState().timelines['c-err'] ?? []).filter(
-      (e) => e.kind === 'error',
+      (e) => e.line?.type === 'error',
     );
     expect(errors).toHaveLength(1);
-    expect(errors[0]?.content).toMatch(/not installed/);
-    expect(errors[0]?.errorCode).toBe('sdk_error');
+    expect(errors[0]?.line).toMatchObject({
+      text: expect.stringMatching(/not installed/),
+      code: 'sdk_error',
+    });
   });
 
   it('does not stack the same failure when it is replayed', () => {
@@ -1350,7 +1352,7 @@ describe('a turn that goes wrong, and one that arrives twice', () => {
     useChatStore.getState().applyEvent(err as never);
     useChatStore.getState().applyEvent(err as never);
     expect(
-      (useChatStore.getState().timelines['c-err2'] ?? []).filter((e) => e.kind === 'error'),
+      (useChatStore.getState().timelines['c-err2'] ?? []).filter((e) => e.line?.type === 'error'),
     ).toHaveLength(1);
   });
 
@@ -1426,7 +1428,9 @@ describe('a resolved daemon_unavailable notice clears itself', () => {
   }
 
   function errorRows() {
-    return (useChatStore.getState().timelines['c-blip'] ?? []).filter((e) => e.kind === 'error');
+    return (useChatStore.getState().timelines['c-blip'] ?? []).filter(
+      (e) => e.line?.type === 'error',
+    );
   }
 
   it('holds the notice while the chat is still errored', () => {
@@ -1494,7 +1498,7 @@ describe('a resolved daemon_unavailable notice clears itself', () => {
       lastUpdated: 2,
     } as never);
     expect(errorRows()).toHaveLength(1);
-    expect(errorRows()[0]?.errorCode).toBe('sdk_error');
+    expect(errorRows()[0]?.line).toMatchObject({ type: 'error', code: 'sdk_error' });
   });
 });
 

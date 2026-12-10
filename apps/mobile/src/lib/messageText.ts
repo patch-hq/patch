@@ -1,7 +1,7 @@
 // The text a transcript row gives up when the user copies it (spec/15 § Chat
 // detail — Copying message text). The WHOLE row, as the markdown/plain text
 // it arrived as: a message's content verbatim (not the rendered glyphs), a
-// tool call's summary + arguments + result, an error's message + code. Pure,
+// tool call's summary + arguments + result. Pure,
 // so each row kind's text is unit-tested without rendering.
 
 import type { ChatEventEntry } from '../stores/chatStore';
@@ -29,11 +29,6 @@ export function copyableText(entry: ChatEventEntry): string | null {
     case 'tool_result': {
       if (entry.toolResult === undefined) return entry.tool ? `${entry.tool} done` : null;
       return asText(entry.toolResult);
-    }
-    case 'error': {
-      const text = entry.content ?? '';
-      const full = entry.errorCode ? `${text}\n${entry.errorCode}` : text;
-      return full.trim() === '' ? null : full;
     }
     default: {
       const text = entry.content ?? '';

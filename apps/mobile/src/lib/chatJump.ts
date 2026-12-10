@@ -33,7 +33,9 @@ export function rowIndexForSeq(rows: readonly TimelineRow[], seq: number): numbe
   return rows.findIndex((r) => {
     switch (r.kind) {
       case 'entry':
-        return holdsSeq(r.entry, seq) || (r.span !== undefined && holdsSeq(r.span.first, seq));
+        return holdsSeq(r.entry, seq);
+      case 'lines':
+        return r.entries.some((e) => holdsSeq(e, seq));
       case 'tool':
       case 'sentTo':
         return holdsSeq(r.call, seq) || (r.result !== undefined && holdsSeq(r.result, seq));
