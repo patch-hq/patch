@@ -1,3 +1,5 @@
+@file:OptIn(UnstableReactNativeAPI::class)
+
 package dev.patchhq.app
 
 import android.content.ClipData
@@ -18,8 +20,11 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.UIManager
+import com.facebook.react.bridge.UIManagerListener
 import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.bridge.WritableArray
+import com.facebook.react.common.annotations.UnstableReactNativeAPI
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.uimanager.UIManagerHelper
 import java.io.File
@@ -36,7 +41,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * `attach(reactTag)` resolves the input's `ReactEditText` (an
  * `AppCompatEditText`, whose context-menu paste and input connection route
  * through `performReceiveContent` once a listener is set) through the UI manager
- * (Fabric) and installs the listener. A view that is not mounted yet rejects.
+ * (Fabric) and installs the listener, waiting for the mount if the view has not
+ * been created yet.
  *
  * TEXT IS UNTOUCHED: the listener only takes clip items whose URI resolves to
  * an image type and hands everything else back, so a text paste still goes
@@ -69,28 +75,91 @@ class PatchPasteModule(private val ctx: ReactApplicationContext) :
 
   @ReactMethod fun removeListeners(count: Int) {}
 
-  /** Install the image listener on the EditText behind React tag `tag`. */
+  /**
+   * Install the image listener on the EditText behind React tag `tag`.
+   *
+   * JS asks from an effect, which runs once React has committed but before
+   * Fabric has dispatched that commit's mount items to the UI thread, so the
+   * view may not exist yet. In that case this waits for the mount that creates
+   * it (`UIManagerListener.didMountItems`) rather than failing; `detach` ends
+   * the wait if JS stops caring first.
+   */
   @ReactMethod
   fun attach(tag: Int, promise: Promise) {
     UiThreadUtil.runOnUiThread {
       try {
-        val view =
-          UIManagerHelper.getUIManagerForReactTag(ctx, tag)?.resolveView(tag)
-            ?: throw IllegalStateException("no mounted view for tag $tag")
-        val edit =
-          view as? EditText
-            ?: throw IllegalStateException("view $tag is a ${view.javaClass.simpleName}, not an EditText")
-        ViewCompat.setOnReceiveContentListener(edit, MIME_TYPES, ImageReceiver(tag))
-        // A keyboard learns which MIME types a field accepts when it opens its
-        // input connection. If the field already has one, reopen it so Gboard
-        // offers images right away rather than after the next focus.
-        if (edit.hasFocus()) {
-          (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).restartInput(edit)
+        val uiManager =
+          UIManagerHelper.getUIManagerForReactTag(ctx, tag)
+            ?: throw IllegalStateException("no UI manager for tag $tag")
+        val view = uiManager.resolveView(tag)
+        if (view != null) {
+          install(tag, view)
+          promise.resolve(null)
+        } else {
+          waitForMount(uiManager, tag, promise)
         }
-        promise.resolve(null)
       } catch (e: Throwable) {
         promise.reject("paste_attach_failed", e.message ?: e.javaClass.simpleName, e)
       }
+    }
+  }
+
+  /** Stop waiting for `tag` to mount — the input went away before it did. */
+  @ReactMethod
+  fun detach(tag: Int) {
+    UiThreadUtil.runOnUiThread {
+      pending.remove(tag)?.let { (uiManager, waiter) ->
+        uiManager.removeUIManagerEventListener(waiter.listener)
+        waiter.promise.reject("paste_attach_cancelled", "input $tag was unmounted before it mounted")
+      }
+    }
+  }
+
+  private class Waiter(val promise: Promise, val listener: UIManagerListener)
+
+  private val pending = HashMap<Int, Pair<UIManager, Waiter>>()
+
+  private fun waitForMount(uiManager: UIManager, tag: Int, promise: Promise) {
+    val listener =
+      object : UIManagerListener {
+        override fun didMountItems(uiManager: UIManager) {
+          val view = uiManager.resolveView(tag) ?: return
+          pending.remove(tag)
+          uiManager.removeUIManagerEventListener(this)
+          try {
+            install(tag, view)
+            promise.resolve(null)
+          } catch (e: Throwable) {
+            promise.reject("paste_attach_failed", e.message ?: e.javaClass.simpleName, e)
+          }
+        }
+
+        override fun willDispatchViewUpdates(uiManager: UIManager) {}
+
+        override fun willMountItems(uiManager: UIManager) {}
+
+        override fun didDispatchMountItems(uiManager: UIManager) {}
+
+        override fun didScheduleMountItems(uiManager: UIManager) {}
+      }
+    pending.remove(tag)?.let { (old, waiter) ->
+      old.removeUIManagerEventListener(waiter.listener)
+      waiter.promise.reject("paste_attach_cancelled", "input $tag was attached again")
+    }
+    pending[tag] = uiManager to Waiter(promise, listener)
+    uiManager.addUIManagerEventListener(listener)
+  }
+
+  private fun install(tag: Int, view: View) {
+    val edit =
+      view as? EditText
+        ?: throw IllegalStateException("view $tag is a ${view.javaClass.simpleName}, not an EditText")
+    ViewCompat.setOnReceiveContentListener(edit, MIME_TYPES, ImageReceiver(tag))
+    // A keyboard learns which MIME types a field accepts when it opens its
+    // input connection. If the field already has one, reopen it so Gboard
+    // offers images right away rather than after the next focus.
+    if (edit.hasFocus()) {
+      (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).restartInput(edit)
     }
   }
 

@@ -44,61 +44,6 @@ export function relayStatus(): {
   return connection?.status ?? { state: 'idle', error: null };
 }
 
-function concat(parts: Uint8Array[]): Uint8Array {
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-  let at = 0;
-  for (const p of parts) {
-    out.set(p, at);
-    at += p.length;
-  }
-  return out;
-}
-
-const bytesOf = async (buffer: ArrayBuffer): Promise<Uint8Array> => new Uint8Array(buffer);
-
-/** React Native's form data is a list of parts, some of them files on the device. */
-interface NativePart {
-  fieldName: string;
-  string?: string;
-  uri?: string;
-  name?: string;
-  type?: string;
-}
-
-/** A value inside a multipart header's quotes, escaped as browsers do: a `"` or a line break would end the header early. */
-function quoteFormValue(value: string): string {
-  return value.replace(/"/g, '%22').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
-}
-
-/** The `Content-Disposition` header line for one part. */
-export function formDisposition(p: Pick<NativePart, 'fieldName' | 'uri' | 'name'>): string {
-  return (
-    `Content-Disposition: form-data; name="${quoteFormValue(p.fieldName)}"` +
-    (p.uri !== undefined ? `; filename="${quoteFormValue(p.name ?? 'file')}"` : '')
-  );
-}
-
-async function nativeFormBody(
-  parts: NativePart[],
-): Promise<{ bytes: Uint8Array; contentType: string }> {
-  const boundary = `----patch${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
-  const out: Uint8Array[] = [];
-  for (const p of parts) {
-    const disposition = formDisposition(p);
-    const type =
-      p.uri !== undefined ? `\r\nContent-Type: ${p.type ?? 'application/octet-stream'}` : '';
-    out.push(utf8(`--${boundary}\r\n${disposition}${type}\r\n\r\n`));
-    out.push(
-      p.uri !== undefined
-        ? await bytesOf(await (await (nativeFetch as FetchLike)(p.uri)).arrayBuffer())
-        : utf8(p.string ?? ''),
-    );
-    out.push(utf8('\r\n'));
-  }
-  out.push(utf8(`--${boundary}--\r\n`));
-  return { bytes: concat(out), contentType: `multipart/form-data; boundary=${boundary}` };
-}
-
 async function bodyBytes(
   body: unknown,
 ): Promise<{ bytes: Uint8Array; contentType?: string } | null> {
@@ -107,9 +52,6 @@ async function bodyBytes(
   if (body instanceof ArrayBuffer) return { bytes: new Uint8Array(body) };
   if (ArrayBuffer.isView(body))
     return { bytes: new Uint8Array(body.buffer, body.byteOffset, body.byteLength) };
-  if (typeof (body as { getParts?: unknown }).getParts === 'function') {
-    return nativeFormBody((body as { getParts(): NativePart[] }).getParts());
-  }
   if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
     return {
       bytes: utf8(body.toString()),

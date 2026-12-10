@@ -2,7 +2,7 @@
 // the PatchPaste native module (plugins/withImagePaste.js,
 // plugins/native/PatchPasteModule.kt).
 //
-// RN 0.76's Android TextInput has no paste event, so the composer hands its
+// React Native's Android TextInput has no paste event, so the composer hands its
 // input's React tag to the module, which installs an androidx
 // OnReceiveContentListener for image types on that EditText. From then on a
 // long-press → Paste of a clipboard image AND a keyboard's image insertion
@@ -39,6 +39,7 @@ export interface NativePastePayload {
 
 interface PatchPasteNativeModule {
   attach: (tag: number) => Promise<void>;
+  detach: (tag: number) => void;
   addListener: (event: string) => void;
   removeListeners: (count: number) => void;
 }
@@ -85,8 +86,14 @@ export function receiveImagePaste(input: unknown, handlers: ImagePasteHandlers):
     for (const e of p.errors) handlers.onError(`paste image failed: ${e}`);
     if (p.files.length > 0) handlers.onImages(p.files);
   });
+  let released = false;
   mod.attach(tag).catch((e: unknown) => {
+    if (released) return;
     handlers.onError(`image paste unavailable: ${(e as Error).message}`);
   });
-  return () => sub.remove();
+  return () => {
+    released = true;
+    mod.detach(tag);
+    sub.remove();
+  };
 }

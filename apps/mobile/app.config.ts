@@ -14,7 +14,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.0',
+  version: '0.3.1',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -165,7 +165,13 @@ const config: ExpoConfig = {
   // 0.3.0: Expo SDK 58 / React Native 0.88 (New Architecture only, Kotlin 2.2,
   // Gradle 9, targetSdk 36, edge-to-edge): a new native base, so this JS must not
   // reach a 0.2.x APK.
-  runtimeVersion: '0.3.0',
+  //
+  // 0.3.1: PatchPaste waits for the composer's view to mount (it attaches before
+  // Fabric has created it) and has a `detach` the JS now calls, and expo-updates
+  // reloads into a downloaded update even when the launch found none
+  // (patches/expo-updates@58.0.23.patch): both native, so this JS must not reach
+  // a 0.3.0 APK.
+  runtimeVersion: '0.3.1',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
