@@ -328,7 +328,7 @@ Every empty surface uses one pattern. A centred lucide icon (touch-sized, `ink-3
 - No chats — patch mark + "No chats yet" + "Tap + to start one."
 - No jobs — a clock icon + "No jobs yet" + "Ask Manager to create one, or add one here."
 - No channels — a channels icon + "No channels yet" + "Speakers appears here once connected."
-- Nothing snoozed — a clock icon + "Nothing snoozed" + "Snoozed chats wait here until their wake time."
+- Nothing snoozed — a clock icon + "Nothing snoozed" + "Snoozed chats wait here until they come back."
 - No batch running (§ Batch view) — a layers icon + "Start a batch" + "Pick when it checks in."
 - Nothing needs attention (§ View dropdown) — an inbox icon + "Nothing needs attention" + "You're all caught up."
 - Empty host folder (§ Host files and terminal) — a folder icon + "Empty folder" + "There is nothing in this folder."

@@ -67,11 +67,15 @@ export interface SnoozeRow {
   goal?: unknown;
   chatStatus?: { state: string } | undefined;
   runningAgents?: number | null | undefined;
-  pendingWake?: unknown;
+  pendingWake?: { every?: number | undefined } | null | undefined;
 }
 
 function holdsWork(row: SnoozeRow): boolean {
-  return row.chatStatus?.state === 'running' || (row.runningAgents ?? 0) > 0 || !!row.pendingWake;
+  return (
+    row.chatStatus?.state === 'running' ||
+    (row.runningAgents ?? 0) > 0 ||
+    (!!row.pendingWake && row.pendingWake.every === undefined)
+  );
 }
 
 /** "Until done" on a chat with nothing to wait for and no goal needs a goal to wait on first. */

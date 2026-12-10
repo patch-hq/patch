@@ -257,7 +257,7 @@ export async function handleLinkSummaryRequest(
   }
 }
 
-/** The goal "Snooze until complete" offers a chat with none; nothing is set, and a failure says why. */
+/** The goal "Until done" offers a chat with none; nothing is set, and a failure says why. */
 export async function handleGoalDraftRequest(
   event: import('@patch/wire').PatchGoalDraftRequestEvent,
   daemon: Daemon,

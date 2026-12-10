@@ -1,5 +1,5 @@
 // "Done" for a patch_ask_human (spec/04 § Current status): the user did what the
-// agent asked. The host clears the ask, tells the agent and restores the snooze.
+// agent asked. The host clears the ask and tells the agent; a snoozed chat drops back into its snooze.
 
 import { threadRowState, errorCopy } from '@patch/wire';
 import { api } from '../api/rest.js';

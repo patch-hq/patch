@@ -2524,7 +2524,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
   });
 
   // ---- POST /api/chats/:id/goal-draft ----
-  // spec/04 § Snooze. "Snooze until complete" on a chat with no goal offers one:
+  // spec/04 § Snooze. "Until done" on a chat with no goal offers one:
   // the host writes it from the conversation and returns it, setting nothing.
   // NO FALLBACK: a timeout is a 504 and a failed draft keeps its reason.
   const GOAL_DRAFT_TIMEOUT_MS = 90_000;
@@ -2601,7 +2601,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
 
   // ---- POST /api/chats/:id/ask-done ----
   // spec/04 § Current status. The user did what the chat's `patch_ask_human`
-  // asked: the host clears the ask, tells the agent and restores the snooze.
+  // asked: the host clears the ask and tells the agent; a snoozed chat drops back into its snooze.
   // 409 when the chat is not asking, so a stale Done is told so.
   app.post<{ Params: { id: string } }>('/api/chats/:id/ask-done', async (req, reply) => {
     let auth;

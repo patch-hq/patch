@@ -9060,7 +9060,7 @@ export const PatchLinkSummaryResponseEvent = z
 export type PatchLinkSummaryResponseEvent = z.infer<typeof PatchLinkSummaryResponseEvent>;
 
 // `patch.goal_draft.request` is server-originated: it backs
-// `POST /api/chats/:id/goal-draft`, the goal that "Snooze until complete" offers a
+// `POST /api/chats/:id/goal-draft`, the goal that "Until done" offers a
 // chat that has none (spec/04 § Snooze). The host writes the goal from the chat's
 // own conversation and only returns it; nothing is set until the user accepts or
 // edits it. NO FALLBACK: a draft that could not be written is `ok:false` with a

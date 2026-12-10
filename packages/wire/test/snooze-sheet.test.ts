@@ -122,7 +122,8 @@ describe('needsGoal', () => {
     ['a chat with a goal', row({ goal: 'ship it' }), false],
     ['a running turn', row({ chatStatus: { state: 'running' } }), false],
     ['running agents', row({ runningAgents: 2 }), false],
-    ['a pending self-wake', row({ pendingWake: { at: 1 } }), false],
+    ['a one-shot self-wake', row({ pendingWake: {} }), false],
+    ['a looping self-wake', row({ pendingWake: { every: 60_000 } }), true],
     ['a failed chat', row({ chatStatus: { state: 'failed' } }), true],
   ])('%s', (_n, r, want) => expect(needsGoal(r)).toBe(want));
 });

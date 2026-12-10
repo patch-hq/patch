@@ -135,7 +135,7 @@ export function projectSnoozeLine(
  */
 export function snoozeDividerText(record: SnoozeRecord): string {
   if (record.endedAt === null && isSnoozeUntilComplete(record.until)) {
-    return `Snoozed ${clock(record.startedAt)} – until complete`;
+    return `Snoozed ${clock(record.startedAt)} – until done`;
   }
   const end = record.endedAt ?? record.until;
   // A "snooze" that began and ended in the same minute with an error is not a

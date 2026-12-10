@@ -44,7 +44,7 @@ export const EMPTY_STATES = {
   },
   snoozed: {
     title: 'Nothing snoozed',
-    body: 'Snoozed chats wait here until their wake time.',
+    body: 'Snoozed chats wait here until they come back.',
   },
   // The Batch view with no batch running (spec/15 § Batch view): the start picker below it.
   batch: {
