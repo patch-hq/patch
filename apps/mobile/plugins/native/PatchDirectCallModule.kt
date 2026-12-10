@@ -257,7 +257,7 @@ class PatchDirectCallModule(private val ctx: ReactApplicationContext) :
 
   // ---- playback of a cloud engine's speech ----
 
-  private var track: AudioTrack? = null
+  @Volatile private var track: AudioTrack? = null
   private var playing: Promise? = null
 
   private fun finishPlayback() {
@@ -326,6 +326,97 @@ class PatchDirectCallModule(private val ctx: ReactApplicationContext) :
     main.post {
       finishPlayback()
       promise.resolve(null)
+    }
+  }
+
+  // ---- playback of a cloud engine's speech, as it arrives ----
+  //
+  // One AudioTrack in stream mode: `openPcmStream` starts it, `appendPcm` queues
+  // each chunk (written in order on its own thread, since a write blocks while
+  // the track's buffer is full), and `finishPcmStream` resolves once everything
+  // appended has played out. `stopPcm` ends it at once, like a whole piece.
+
+  private val streamWriter = Executors.newSingleThreadExecutor()
+  private var streamFrames = 0L
+
+  @ReactMethod
+  fun openPcmStream(sampleRate: Int, promise: Promise) {
+    main.post {
+      finishPlayback()
+      try {
+        val min =
+          AudioTrack.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+          )
+        val t =
+          AudioTrack.Builder()
+            .setAudioAttributes(
+              AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build(),
+            )
+            .setAudioFormat(
+              AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(sampleRate)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                .build(),
+            )
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .setBufferSizeInBytes(maxOf(min * 2, sampleRate))
+            .build()
+        streamFrames = 0
+        track = t
+        t.play()
+        promise.resolve(null)
+      } catch (e: Exception) {
+        Log.w(TAG, "direct call: playback failed: ${e.message}")
+        track = null
+        promise.reject("playback_failed", "the phone could not play the reply: ${e.message}", e)
+      }
+    }
+  }
+
+  /** Queue one chunk; a chunk that arrives after the stream was stopped is dropped. */
+  @ReactMethod
+  fun appendPcm(pcmBase64: String) {
+    val bytes = Base64.decode(pcmBase64, Base64.NO_WRAP)
+    main.post {
+      val t = track ?: return@post
+      streamFrames += bytes.size / 2
+      streamWriter.execute {
+        try {
+          t.write(bytes, 0, bytes.size)
+        } catch (_: IllegalStateException) {
+          // stopped while a write was waiting for room
+        }
+      }
+    }
+  }
+
+  /** Resolves when everything appended has played, or the stream was stopped. */
+  @ReactMethod
+  fun finishPcmStream(promise: Promise) {
+    main.post {
+      val t = track
+      if (t == null) {
+        promise.resolve(null)
+        return@post
+      }
+      playing = promise
+      val total = streamFrames
+      // After the queued writes: poll the playback head until it has passed them all.
+      streamWriter.execute {
+        try {
+          while (track === t && (t.playbackHeadPosition.toLong() and 0xFFFFFFFFL) < total) {
+            Thread.sleep(15)
+          }
+        } catch (_: Exception) {}
+        main.post { if (track === t) finishPlayback() }
+      }
     }
   }
 

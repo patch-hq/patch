@@ -14,6 +14,7 @@ import {
   directCallActive,
   endDirectCall,
   pauseDirectCall,
+  buildTextToSpeech,
   resumeDirectCall,
   startDirectCall,
   type PatchDirectCallModule,
@@ -285,5 +286,61 @@ describe('a direct call over a paused call', () => {
     expect(useVoiceStore.getState().activeSession?.chatId).toBe('c1');
     expect(useVoiceStore.getState().callDirect).not.toBeNull();
     await endDirectCall();
+  });
+});
+
+describe('a cloud reply streamed to the phone', () => {
+  const resolved = {
+    tts: { engine: 'openai', model: 'tts-1', voice: 'alloy', sound: {} },
+  } as never;
+  const stream = (lines: unknown[]) =>
+    async function* () {
+      yield* lines;
+    } as never;
+  const pcm = Buffer.from(Int16Array.from([1, 2]).buffer).toString('base64');
+
+  it('plays each chunk through the native stream as it arrives, in order', async () => {
+    const native: string[] = [];
+    const { mod } = fakeModule({
+      openPcmStream: async (rate) => void native.push(`open ${rate}`),
+      appendPcm: (b64) => void native.push(`append ${b64}`),
+      finishPcmStream: async () => void native.push('finish'),
+      stopPcm: async () => void native.push('stop'),
+    });
+    const { newDirectCallMeter } = await import('@patch/wire/direct-call-runtime');
+    const tts = buildTextToSpeech(resolved, {
+      chatId: 'c1',
+      post: (async () => ({})) as never,
+      stream: stream([
+        { pcmBase64: pcm, sampleRate: 24000 },
+        { pcmBase64: pcm, sampleRate: 24000 },
+        { done: true, costUsd: 0.01 },
+      ]),
+      mod,
+      meter: newDirectCallMeter(),
+    });
+    const piece = await tts.prepare('Hello.');
+    await piece.play();
+    expect(native).toEqual(['open 24000', `append ${pcm}`, `append ${pcm}`, 'finish']);
+  });
+
+  it('a build whose native module cannot stream plays the whole clip', async () => {
+    const played: string[] = [];
+    const { mod } = fakeModule({ playPcm: async (_b64, rate) => void played.push(`play ${rate}`) });
+    const { newDirectCallMeter } = await import('@patch/wire/direct-call-runtime');
+    const bodies: object[] = [];
+    const tts = buildTextToSpeech(resolved, {
+      chatId: 'c1',
+      post: (async (_p: string, body: object) => {
+        bodies.push(body);
+        return { pcmBase64: pcm, sampleRate: 24000, costUsd: null };
+      }) as never,
+      stream: stream([]),
+      mod,
+      meter: newDirectCallMeter(),
+    });
+    await (await tts.prepare('Hello.')).play();
+    expect(played).toEqual(['play 24000']);
+    expect(bodies[0]).not.toHaveProperty('stream');
   });
 });

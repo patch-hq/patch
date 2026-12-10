@@ -44,6 +44,7 @@ import { hookImages } from '../lib/hookImages.js';
 import type { OutgoingFile } from '../lib/sendQueue.js';
 import type { AudioSessionRole } from '@patch/wire/audio';
 import type { SpeechEngineReport } from '@patch/wire/direct-call';
+import { ndjsonLines } from '@patch/wire/direct-call-runtime';
 
 /** The backends whose accounts are shared settings. */
 export type SharedBackendId = 'claude-code' | 'codex';
@@ -1103,6 +1104,32 @@ export const api = {
       }
       throw e;
     }
+  },
+  // POST /api/voice/direct/speak with `stream` — the reply's audio as newline-delimited
+  // JSON lines, yielded as they arrive. Hanging up (`signal`) stops the engine.
+  voiceDirectStream: async function* (
+    path: string,
+    body: object,
+    signal: AbortSignal,
+  ): AsyncGenerator<unknown> {
+    const headers = new Headers({ 'content-type': 'application/json' });
+    const cred = loadCredential();
+    if (cred) headers.set('authorization', `Bearer ${cred}`);
+    const res = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body), signal });
+    if (!res.ok) {
+      const text = await res.text();
+      let message = `HTTP ${res.status}`;
+      try {
+        const b = JSON.parse(text) as { message?: unknown; error?: unknown };
+        if (typeof b.message === 'string') message = b.message;
+        else if (typeof b.error === 'string') message = b.error;
+      } catch {
+        // not JSON: the status stands
+      }
+      throw new Error(message);
+    }
+    if (!res.body) throw new Error('this browser cannot read a streamed answer');
+    yield* ndjsonLines(res.body);
   },
   // POST /api/voice/turn-check — dictation mode asks whether the speaker has
   // finished (spec/07 § Dictation mode). The host's own sentence on failure.

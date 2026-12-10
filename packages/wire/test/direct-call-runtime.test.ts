@@ -611,3 +611,203 @@ describe('replyStartSeq', () => {
     expect(replyStartSeq(undefined, false)).toBe(0);
   });
 });
+
+describe('cloud speech streamed to the device', () => {
+  type Line = Record<string, unknown>;
+  const chunk = (...samples: number[]): Line => ({
+    pcmBase64: Buffer.from(Int16Array.from(samples).buffer).toString('base64'),
+    sampleRate: 24000,
+  });
+  /** A streamed answer the test feeds a line at a time. */
+  function feed() {
+    const queue: Array<Line | Error> = [];
+    let wake: (() => void) | null = null;
+    const signalRef: { signal?: AbortSignal } = {};
+    const post = (_path: string, body: object, signal: AbortSignal) => {
+      signalRef.signal = signal;
+      void body;
+      return (async function* () {
+        for (;;) {
+          while (queue.length === 0) {
+            await new Promise<void>((r, rej) => {
+              wake = r;
+              signal.addEventListener('abort', () => rej(new Error('aborted')), { once: true });
+            });
+          }
+          const next = queue.shift()!;
+          if (next instanceof Error) throw next;
+          yield next;
+          if (next['done'] === true) return;
+        }
+      })();
+    };
+    return {
+      post,
+      push(...l: Array<Line | Error>) {
+        queue.push(...l);
+        wake?.();
+      },
+      signal: () => signalRef.signal!,
+    };
+  }
+  function player() {
+    const log: string[] = [];
+    let finish: (() => void) | null = null;
+    return {
+      log,
+      endPlayback: () => finish?.(),
+      stream: {
+        open: (rate: number) => {
+          log.push(`open ${rate}`);
+          return {
+            write: (pcm: Int16Array) => void log.push(`write ${[...pcm].join(',')}`),
+            finish: () =>
+              new Promise<void>((r) => {
+                log.push('finish');
+                finish = r;
+              }),
+            stop: () => {
+              log.push('stop');
+              finish?.();
+            },
+          };
+        },
+      },
+    };
+  }
+  async function make() {
+    const { cloudTextToSpeech, newDirectCallMeter } = await import('../src/direct-call-runtime.js');
+    const f = feed();
+    const p = player();
+    const meter = newDirectCallMeter();
+    const tts = cloudTextToSpeech({
+      post: (async () => ({})) as never,
+      chatId: 'c1',
+      engine: 'openai',
+      model: 'tts-1',
+      voice: 'alloy',
+      sound: {},
+      meter,
+      stream: { post: f.post, player: p.stream },
+    });
+    return { tts, f, p, meter };
+  }
+
+  it('a piece is ready at its first chunk and plays the rest as it arrives', async () => {
+    const { tts, f, p, meter } = await make();
+    f.push(chunk(1, 2));
+    const piece = await tts.prepare('Hello.');
+    expect(meter).toMatchObject({ ttsRequests: 1, ttsCharacters: 6 });
+    const playing = piece.play();
+    await flush();
+    expect(p.log).toEqual(['open 24000', 'write 1,2']);
+    f.push(chunk(3));
+    await flush();
+    expect(p.log).toContain('write 3');
+    f.push({ done: true, costUsd: 0.01 });
+    await flush();
+    expect(p.log.at(-1)).toBe('finish');
+    p.endPlayback();
+    await playing;
+    expect(meter.costUsd).toBe(0.01);
+    expect(meter.unpriced).toBe(false);
+    expect(meter.ttsAudioSeconds).toBeCloseTo(3 / 24000);
+  });
+
+  it('a prefetched piece buffers its chunks until its turn, then plays them in order', async () => {
+    const { tts, f, p } = await make();
+    f.push(chunk(1), chunk(2), { done: true, costUsd: null });
+    const piece = await tts.prepare('Later.');
+    await flush();
+    expect(p.log).toEqual([]);
+    const playing = piece.play();
+    await flush();
+    expect(p.log).toEqual(['open 24000', 'write 1', 'write 2', 'finish']);
+    p.endPlayback();
+    await playing;
+  });
+
+  it('stopping hangs up on the stream, stops the player and leaves the price unknown', async () => {
+    const { tts, f, p, meter } = await make();
+    f.push(chunk(1));
+    const piece = await tts.prepare('Hello.');
+    const playing = piece.play();
+    await flush();
+    piece.stop();
+    await playing;
+    expect(f.signal().aborted).toBe(true);
+    expect(p.log).toContain('stop');
+    expect(meter.unpriced).toBe(true);
+    piece.stop();
+  });
+
+  it('a stream that dies part-way fails play with the reason', async () => {
+    const { tts, f } = await make();
+    f.push(chunk(1));
+    const piece = await tts.prepare('Hello.');
+    const playing = piece.play();
+    await flush();
+    f.push({ error: { code: 'engine_failed', message: 'connection reset' } });
+    await expect(playing).rejects.toThrow('connection reset');
+  });
+
+  it('a stream that died before its turn fails when played, not before', async () => {
+    const { tts, f } = await make();
+    f.push(chunk(1), new Error('socket closed'));
+    const piece = await tts.prepare('Hello.');
+    await flush();
+    await expect(piece.play()).rejects.toThrow('socket closed');
+  });
+
+  it('an engine that fails before any audio fails prepare', async () => {
+    const { tts, f } = await make();
+    f.push({ error: { code: 'key_missing', message: 'The account has no OpenAI key' } });
+    await expect(tts.prepare('Hello.')).rejects.toThrow('no OpenAI key');
+    const { tts: empty, f: f2 } = await make();
+    f2.push({ done: true, costUsd: null });
+    await expect(empty.prepare('Hello.')).rejects.toThrow('no audio');
+  });
+
+  it('asks the server to stream, and a call names the engine when its stream dies', async () => {
+    const { cloudTextToSpeech, newDirectCallMeter } = await import('../src/direct-call-runtime.js');
+    const bodies: object[] = [];
+    const meter = newDirectCallMeter();
+    const tts = cloudTextToSpeech({
+      post: (async () => ({})) as never,
+      chatId: 'c1',
+      engine: 'openai',
+      model: 'tts-1',
+      voice: 'alloy',
+      sound: {},
+      meter,
+      stream: {
+        post: (_p, body) => {
+          bodies.push(body);
+          return (async function* () {
+            yield chunk(1);
+            throw new Error('the audio stream ended without finishing');
+          })();
+        },
+        player: player().stream,
+      },
+    });
+    const h = harness({ tts }, false);
+    h.call.agentText(0, 'Hello there.', true);
+    await flush();
+    await flush();
+    expect(bodies[0]).toMatchObject({ stream: true, engine: 'openai', text: 'Hello there.' });
+    expect(h.statuses.at(-1)?.failure).toMatch(/^OpenAI failed — the audio stream ended/);
+  });
+
+  it('reads newline-delimited JSON split anywhere across network reads', async () => {
+    const { ndjsonLines } = await import('../src/direct-call-runtime.js');
+    const enc = new TextEncoder();
+    const parts = ['{"a":1}\n{"b"', ':2}\n', '{"c":3}'].map((s) => enc.encode(s));
+    const body = (async function* () {
+      yield* parts;
+    })();
+    const out: unknown[] = [];
+    for await (const l of ndjsonLines(body)) out.push(l);
+    expect(out).toEqual([{ a: 1 }, { b: 2 }, { c: 3 }]);
+  });
+});

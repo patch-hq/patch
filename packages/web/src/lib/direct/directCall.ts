@@ -21,6 +21,7 @@ import {
   type DirectCall,
   type DirectCallMeter,
   type DirectCallPost,
+  type DirectCallStreamPost,
   type DirectTurnDetector,
 } from '@patch/wire/direct-call-runtime';
 import { api } from '../../api/rest.js';
@@ -44,6 +45,7 @@ export interface DirectCallDeps {
   player?: () => PcmPlayer;
   turn?: () => Promise<DirectTurnDetector>;
   post?: DirectCallPost;
+  stream?: DirectCallStreamPost;
 }
 
 interface Active {
@@ -162,6 +164,7 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
   const ctx = {
     chatId,
     post: deps.post ?? api.voiceDirect,
+    stream: deps.stream ?? api.voiceDirectStream,
     meter: spec.meter,
     player,
     bridge: getDesktopBridge(),

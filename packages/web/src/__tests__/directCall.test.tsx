@@ -101,6 +101,16 @@ afterEach(() => {
   cleanup();
 });
 
+const silentPlayback = { write: () => {}, finish: async () => {}, stop: () => {} };
+
+/** A streamed speak that answers each piece with one audio chunk, telling `seen` what was asked. */
+const speakStream = (seen: (path: string, body: object) => void) =>
+  async function* (path: string, body: object): AsyncGenerator<unknown> {
+    seen(path, body);
+    yield { pcmBase64: 'AAAA', sampleRate: 24000 };
+    yield { done: true, costUsd: null };
+  };
+
 describe('direct call', () => {
   it('a browser with no keys has No speech engine and nothing starts', async () => {
     usePresenceStore.setState({ hosts: { h1: hostWithKeys([]) } });
@@ -137,16 +147,15 @@ describe('direct call', () => {
   it('reads the reply a sentence at a time as it streams in, and never a tool call', async () => {
     const mic = fakeRecorder();
     const spoken: string[] = [];
-    const post = vi.fn(async (path: string, body: object) => {
-      if (path.endsWith('/speak')) spoken.push((body as { text: string }).text);
-      return path.endsWith('/speak') ? { pcmBase64: 'AAAA', sampleRate: 24000 } : { ok: true };
-    }) as never;
+    const post = vi.fn(async () => ({ ok: true })) as never;
     await startDirectCall('c1', {
       recorder: async () => mic.rec,
       turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
       post,
+      stream: speakStream((_, body) => spoken.push((body as { text: string }).text)),
       player: () => ({
         prepare: (): PreparedSpeech => ({ play: async () => {}, stop: () => {} }),
+        open: () => silentPlayback,
         close: () => {},
       }),
     });
@@ -187,16 +196,21 @@ describe('direct call', () => {
     const post = vi.fn(async (path: string, body: object) => {
       posts.push([path, body as Record<string, unknown>]);
       if (path.endsWith('/transcribe')) return { transcript: 'what is the status' };
-      if (path.endsWith('/speak')) return { pcmBase64: 'AAAA', sampleRate: 24000 };
       return { ok: true };
     }) as never;
     await startDirectCall('c1', {
       recorder: async () => mic.rec,
       turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
       post,
+      stream: speakStream((path, body) => posts.push([path, body as Record<string, unknown>])),
       player: () => ({
         prepare: (): PreparedSpeech => ({
           play: async () => void played.push('piece'),
+          stop: () => {},
+        }),
+        open: () => ({
+          write: () => {},
+          finish: async () => void played.push('piece'),
           stop: () => {},
         }),
         close: () => {},
@@ -281,6 +295,7 @@ describe('direct call', () => {
       }) as never,
       player: () => ({
         prepare: () => ({ play: async () => {}, stop: () => {} }),
+        open: () => silentPlayback,
         close: () => {},
       }),
     });
@@ -313,6 +328,7 @@ describe('direct call', () => {
       }) as never,
       player: () => ({
         prepare: () => ({ play: async () => {}, stop: () => {} }),
+        open: () => silentPlayback,
         close: () => {},
       }),
     });
@@ -392,6 +408,7 @@ describe('pausing a direct call', () => {
       post: (async () => ({})) as never,
       player: () => ({
         prepare: () => ({ play: async () => {}, stop: () => {} }),
+        open: () => silentPlayback,
         close: () => {},
       }),
     });
