@@ -17,7 +17,13 @@
 
 import { isPhantomTranscript } from './utterance-segmenter.js';
 import { createVadSegmenter, type Utterance } from './vad-segmenter.js';
-import { DEFAULT_MIN_SPEECH_MS, DEFAULT_VAD_THRESHOLD, SILERO_WINDOW } from './silero-vad.js';
+import {
+  DEFAULT_INTERRUPT_MIN_SPEECH_MS,
+  DEFAULT_MIN_SPEECH_MS,
+  DEFAULT_TURN_END_QUIET_MS,
+  DEFAULT_VAD_THRESHOLD,
+  SILERO_WINDOW,
+} from './silero-vad.js';
 import {
   completeSentencesEnd,
   speakablePieces,
@@ -99,6 +105,10 @@ export interface DirectCallOptions {
   vadThreshold?: number;
   /** Speech shorter than this is not an utterance (`directCallMinSpeechMs`). */
   minSpeechMs?: number;
+  /** Speech this long while a reply is read stops it (`directCallInterruptMinSpeechMs`). */
+  interruptMinSpeechMs?: number;
+  /** This much quiet ends the turn whatever Smart Turn says (`directCallTurnEndQuietMs`). */
+  turnEndQuietMs?: number;
   /** Clock for the agent-working timer (tests). */
   now?: () => number;
   /**
@@ -160,6 +170,7 @@ export function startDirectCall(
   const segmenter = createVadSegmenter({
     threshold: opts.vadThreshold ?? DEFAULT_VAD_THRESHOLD,
     minSpeechMs: opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS,
+    turnEndQuietMs: opts.turnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS,
     onPause: (pcm, seq, final) => {
       if (final) {
         if (failure?.engine === engines.turn.label) return;
@@ -444,7 +455,12 @@ export function startDirectCall(
       succeeded(engines.vad.label);
       const wasSpeaking = segmenter.speaking;
       segmenter.push(window, p);
-      if (!wasSpeaking && segmenter.speaking && speaking) stopReading();
+      if (
+        speaking &&
+        p >= (opts.vadThreshold ?? DEFAULT_VAD_THRESHOLD) &&
+        segmenter.voicedMs >= (opts.interruptMinSpeechMs ?? DEFAULT_INTERRUPT_MIN_SPEECH_MS)
+      )
+        stopReading();
       if (wasSpeaking !== segmenter.speaking) emit();
     });
   }

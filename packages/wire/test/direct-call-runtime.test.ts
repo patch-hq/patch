@@ -4,6 +4,7 @@ import {
   replyStartSeq,
   startDirectCall,
   type DirectCallEngines,
+  type DirectCallOptions,
   type DirectVad,
   type DirectCallStatus,
   PLAY_MARGIN_MS,
@@ -35,7 +36,7 @@ function fakeVad(): DirectVad & { resets: number } {
 }
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-function harness(over: Partial<DirectCallEngines> = {}, extra: { turnComplete?: number } = {}) {
+function harness(over: Partial<DirectCallEngines> = {}, extra: Partial<DirectCallOptions> = {}) {
   const sent: string[] = [];
   const statuses: DirectCallStatus[] = [];
   const played: string[] = [];
@@ -504,6 +505,34 @@ describe('direct call runtime', () => {
     await flush();
     expect(h.stopped).toEqual([]);
     expect(h.call.status().line).toBe('speaking');
+  });
+
+  it('speech shorter than the interrupt setting does not stop a reply; longer does', async () => {
+    const h = harness({}, { interruptMinSpeechMs: 600 });
+    h.call.agentText(1, 'This first sentence is long enough to be spoken on its own.', true);
+    await flush();
+    await flush();
+    h.say(400);
+    await flush();
+    expect(h.stopped).toEqual([]);
+    h.say(400);
+    await flush();
+    expect(h.stopped).toHaveLength(1);
+  });
+
+  it('the turn-end quiet is the setting: the turn is sent after it though Smart Turn says unfinished', async () => {
+    const h = harness(
+      { turn: { label: 'Smart Turn', probability: async () => 0.1 } },
+      { turnEndQuietMs: 1000 },
+    );
+    h.say(1500);
+    h.quiet(800);
+    await flush();
+    expect(h.sent).toEqual([]);
+    h.quiet(400);
+    await flush();
+    await flush();
+    expect(h.sent).toEqual(['hello there friend']);
   });
 
   it('muted or ended, nothing is heard or sent', async () => {

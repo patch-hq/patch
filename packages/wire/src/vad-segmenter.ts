@@ -15,17 +15,24 @@
 //
 // Time is counted in windows of 512 samples (32 ms), never wall-clock.
 
-import { DEFAULT_MIN_SPEECH_MS, DEFAULT_VAD_THRESHOLD, SILERO_WINDOW_MS } from './silero-vad.js';
+import {
+  DEFAULT_MIN_SPEECH_MS,
+  DEFAULT_TURN_END_QUIET_MS,
+  DEFAULT_VAD_THRESHOLD,
+  SILERO_WINDOW_MS,
+} from './silero-vad.js';
 
 export interface VadSegmenterOptions {
   /** Speech probability at or above which a window is speech. */
   threshold?: number;
   /** Speech shorter than this is not an utterance (and does not stop a reply being read). */
   minSpeechMs?: number;
+  /** This much quiet after speech ends the turn whatever the caller said. */
+  turnEndQuietMs?: number;
   /**
    * Silero has stopped hearing speech (`MIN_SILENCE_MS` of quiet after it).
    * Fires at the stop with the utterance so far, and again with `final` at
-   * `TURN_END_QUIET_MS`; the caller decides whether it is finished and, if so,
+   * `turnEndQuietMs`; the caller decides whether it is finished and, if so,
    * ends it with `cut(seq)`. It must end it when `final`.
    */
   onPause: (pcm: Int16Array, seq: number, final: boolean) => void;
@@ -33,8 +40,6 @@ export interface VadSegmenterOptions {
 
 /** Pipecat's `stop_secs` with Smart Turn: speech has stopped after this much quiet, and speech that never reached `minSpeechMs` is dropped. */
 export const MIN_SILENCE_MS = 200;
-/** Pipecat Smart Turn's `stop_secs`: this much quiet ends the turn whatever Smart Turn says. */
-export const TURN_END_QUIET_MS = 3000;
 /** Silero's `speech_pad_ms` default: audio kept either side of the speech. */
 export const SPEECH_PAD_MS = 30;
 
@@ -49,6 +54,8 @@ export interface VadSegmenter {
   push(window: Int16Array, probability: number): void;
   /** True once the speech has lasted `minSpeechMs`, until the utterance ends. */
   readonly speaking: boolean;
+  /** How long the model has called this utterance speech so far, in ms. */
+  readonly voicedMs: number;
   /** End the utterance now, unless speech has been heard since the pause numbered `seq`. */
   cut(seq: number): Utterance | null;
   /** End the utterance now whatever came before (null if it was not speech). */
@@ -72,7 +79,7 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
   const w = SILERO_WINDOW_MS;
   const minSpeechWindows = Math.ceil((opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS) / w);
   const minSilenceWindows = Math.ceil(MIN_SILENCE_MS / w);
-  const turnEndWindows = Math.ceil(TURN_END_QUIET_MS / w);
+  const turnEndWindows = Math.ceil((opts.turnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS) / w);
   const padWindows = Math.ceil(SPEECH_PAD_MS / w);
 
   let pad: Int16Array[] = [];
@@ -101,6 +108,9 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
   return {
     get speaking(): boolean {
       return confirmed;
+    },
+    get voicedMs(): number {
+      return voiced * w;
     },
     cut(seq) {
       if (!confirmed || seq !== heard) return null;

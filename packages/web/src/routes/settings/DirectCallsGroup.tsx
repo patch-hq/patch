@@ -18,7 +18,12 @@ import {
   DirectSttChoice,
   DirectTtsChoice,
 } from '@patch/wire/direct-call';
-import { MIN_SPEECH_MS_CHOICES, directCallVadSettings } from '@patch/wire/silero-vad';
+import {
+  INTERRUPT_MIN_SPEECH_MS_CHOICES,
+  MIN_SPEECH_MS_CHOICES,
+  TURN_END_QUIET_MS_CHOICES,
+  directCallVadSettings,
+} from '@patch/wire/silero-vad';
 import { directCallTurnComplete, TURN_COMPLETE_CHOICES } from '@patch/wire/smart-turn';
 import { CALL_ROW, CHATS_OWN_AGENT, type CatalogProvider } from '@patch/wire/audio';
 import {
@@ -348,7 +353,8 @@ function VadThresholdSlider({
 export function DirectCallSpeechRows(): JSX.Element {
   const prefs = usePreferencesStore((s) => s.preferences);
   const loaded = usePreferencesStore((s) => s.loaded);
-  const { threshold, minSpeechMs } = directCallVadSettings(prefs);
+  const { threshold, minSpeechMs, interruptMinSpeechMs, turnEndQuietMs } =
+    directCallVadSettings(prefs);
   const turnComplete = directCallTurnComplete(prefs);
   return (
     <>
@@ -374,6 +380,44 @@ export function DirectCallSpeechRows(): JSX.Element {
           testid="direct-vad-min-speech"
           onChange={(next) =>
             void patchShared('shortest speech', { directCallMinSpeechMs: Number(next) })
+          }
+        />
+      </Row>
+      <Row
+        title="Speech needed to interrupt"
+        sub="How long you must speak over the agent to stop it."
+        testid="direct-interrupt-row"
+        className="stack set-row-choices"
+      >
+        <Pills
+          label="Speech to interrupt"
+          options={INTERRUPT_MIN_SPEECH_MS_CHOICES}
+          labels={Object.fromEntries(INTERRUPT_MIN_SPEECH_MS_CHOICES.map((c) => [c, `${c} ms`]))}
+          value={String(interruptMinSpeechMs) as (typeof INTERRUPT_MIN_SPEECH_MS_CHOICES)[number]}
+          disabled={!loaded}
+          testid="direct-interrupt"
+          onChange={(next) =>
+            void patchShared('interrupt speech', { directCallInterruptMinSpeechMs: Number(next) })
+          }
+        />
+      </Row>
+      <Row
+        title="Wait before replying"
+        sub="Quiet after which what you said is sent even if you may not be finished."
+        testid="direct-turn-end-row"
+        className="stack set-row-choices"
+      >
+        <Pills
+          label="Wait before replying"
+          options={TURN_END_QUIET_MS_CHOICES}
+          labels={Object.fromEntries(
+            TURN_END_QUIET_MS_CHOICES.map((c) => [c, `${Number(c) / 1000} s`]),
+          )}
+          value={String(turnEndQuietMs) as (typeof TURN_END_QUIET_MS_CHOICES)[number]}
+          disabled={!loaded}
+          testid="direct-turn-end"
+          onChange={(next) =>
+            void patchShared('wait before replying', { directCallTurnEndQuietMs: Number(next) })
           }
         />
       </Row>

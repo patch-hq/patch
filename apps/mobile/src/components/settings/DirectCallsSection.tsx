@@ -31,7 +31,13 @@ import {
   DIRECT_CALL_VAD_THRESHOLD_MIN,
   compactModelLabel,
 } from '@patch/wire';
-import { MIN_SPEECH_MS_CHOICES, directCallVadSettings } from '@patch/wire/silero-vad';
+import {
+  DEFAULT_VAD_THRESHOLD,
+  INTERRUPT_MIN_SPEECH_MS_CHOICES,
+  MIN_SPEECH_MS_CHOICES,
+  TURN_END_QUIET_MS_CHOICES,
+  directCallVadSettings,
+} from '@patch/wire/silero-vad';
 import { directCallTurnComplete, TURN_COMPLETE_CHOICES } from '@patch/wire/smart-turn';
 import type { AccountPreferences, LinkedDevice } from '../../api/rest';
 import { space, typography, useTheme } from '../../lib/theme';
@@ -313,7 +319,7 @@ const VAD_THRESHOLD_SLIDER: SliderControl = {
   kind: 'slider',
   key: 'directCallVadThreshold',
   label: 'Speech threshold',
-  default: 0.5,
+  default: DEFAULT_VAD_THRESHOLD,
   min: DIRECT_CALL_VAD_THRESHOLD_MIN,
   max: DIRECT_CALL_VAD_THRESHOLD_MAX,
   step: 0.05,
@@ -329,7 +335,8 @@ export function DirectCallSpeechRows({
 }: {
   preferences: AccountPreferences;
 }): React.ReactElement {
-  const { threshold, minSpeechMs } = directCallVadSettings(preferences);
+  const { threshold, minSpeechMs, interruptMinSpeechMs, turnEndQuietMs } =
+    directCallVadSettings(preferences);
   const turnComplete = directCallTurnComplete(preferences);
   return (
     <>
@@ -351,6 +358,34 @@ export function DirectCallSpeechRows({
           labelOf={(c) => `${c} ms`}
           onSelect={(c) =>
             void patchShared('Shortest speech', { directCallMinSpeechMs: Number(c) })
+          }
+        />
+      </Row>
+      <Row title="Speech needed to interrupt" testID="direct-interrupt-row" stack>
+        <Chips
+          options={INTERRUPT_MIN_SPEECH_MS_CHOICES}
+          selected={
+            String(interruptMinSpeechMs) as (typeof INTERRUPT_MIN_SPEECH_MS_CHOICES)[number]
+          }
+          testIDPrefix="direct-interrupt"
+          labelPrefix="Speech to interrupt"
+          labelOf={(c) => `${c} ms`}
+          onSelect={(c) =>
+            void patchShared('Speech to interrupt', {
+              directCallInterruptMinSpeechMs: Number(c),
+            })
+          }
+        />
+      </Row>
+      <Row title="Wait before replying" testID="direct-turn-end-row" stack>
+        <Chips
+          options={TURN_END_QUIET_MS_CHOICES}
+          selected={String(turnEndQuietMs) as (typeof TURN_END_QUIET_MS_CHOICES)[number]}
+          testIDPrefix="direct-turn-end"
+          labelPrefix="Wait before replying"
+          labelOf={(c) => `${Number(c) / 1000} s`}
+          onSelect={(c) =>
+            void patchShared('Wait before replying', { directCallTurnEndQuietMs: Number(c) })
           }
         />
       </Row>
